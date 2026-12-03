@@ -3,6 +3,9 @@
 Base path: `/api/v1` · machine-readable description: `docs/openapi.yaml`,
 served at `GET /api/v1/openapi.json` and `/api/v1/openapi.yaml` (public, no data).
 
+AI clients such as ChatGPT do not use this API and do not need its token: they
+read the same data through the MCP endpoint with OAuth, see [`MCP.md`](MCP.md).
+
 ```bash
 export FEED_URL=https://your-app.herokuapp.com
 export API_TOKEN=...        # the value of the API_TOKEN config var

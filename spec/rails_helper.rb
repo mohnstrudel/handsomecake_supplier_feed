@@ -4,7 +4,7 @@ ENV["RAILS_ENV"] ||= "test"
 # Tests must not depend on the developer's shell: drop every tuning variable and
 # use a fixed API token.
 ENV.delete_if do |key, _|
-  key.start_with?("SYNC_", "HTTP_", "SCRAPER_", "REFRESH_", "RETRY_", "API_", "FNC_", "ADMIN_") ||
+  key.start_with?("SYNC_", "HTTP_", "SCRAPER_", "REFRESH_", "RETRY_", "API_", "FNC_", "ADMIN_", "MCP_", "OAUTH_") ||
     %w[FEEDS_PUBLIC PRODUCT_MAX_FAILURES NOT_FOUND_THRESHOLD SNAPSHOT_RETENTION_DAYS ROBOTS_CACHE_TTL_SECONDS].include?(key)
 end
 ENV["API_TOKEN"] = "test-api-token-0123456789abcdef"
@@ -36,6 +36,7 @@ RSpec.configure do |config|
   config.include FncHelpers
   config.include ApiHelpers, type: :request
   config.include AdminHelpers, type: :request
+  config.include McpHelpers
 
   config.before do
     # No real DNS lookups and no real sleeping, ever.

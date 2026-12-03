@@ -29,9 +29,10 @@ module Admin
 
     private
 
-    # Only ever redirect back into the admin area.
+    # Only ever redirect back into the admin area, or to the OAuth consent page
+    # that sent the administrator here.
     def safe_return_path(path)
-      path.to_s.start_with?("/admin") && !path.to_s.start_with?("//") ? path : admin_root_path
+      path.to_s.start_with?("/admin", "#{oauth_authorization_path}?") ? path : admin_root_path
     end
   end
 end

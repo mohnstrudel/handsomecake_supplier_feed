@@ -25,6 +25,17 @@ Rails.application.routes.draw do
   end
   match "api", to: "api/v1/errors#not_found", via: :all, defaults: { format: :json }
 
+  # MCP endpoint for AI clients, and the OAuth 2.1 authorization server that
+  # protects it (docs/MCP.md). The discovery documents are public and data-free.
+  match "mcp", to: "mcp#handle", via: %i[get post delete], format: false
+  get ".well-known/oauth-protected-resource(/mcp)", to: "oauth/metadata#protected_resource", format: false
+  get ".well-known/oauth-authorization-server", to: "oauth/metadata#authorization_server", format: false
+  use_doorkeeper do
+    controllers authorizations: "oauth/authorizations", tokens: "oauth/tokens"
+    # Clients are managed by administrators under /admin/connected_apps.
+    skip_controllers :applications, :authorized_applications, :token_info
+  end
+
   # Supplementary feeds
   get "feed", to: "feeds#show", constraints: { format: /xml|json/ }, defaults: { format: :xml }
 
@@ -44,5 +55,8 @@ Rails.application.routes.draw do
       end
     end
     resources :sync_runs, only: %i[index show create]
+    resources :connected_apps, only: %i[index new create edit update destroy] do
+      member { post :revoke }
+    end
   end
 end

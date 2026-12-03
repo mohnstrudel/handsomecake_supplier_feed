@@ -7,10 +7,23 @@ module Api
   # matters for a feed that grows at the head. The cursor is an opaque token
   # that encodes the position after the last returned row and the ordering it
   # belongs to; it cannot be reused with a different ordering.
+  #
+  # `next_cursor` is nil on the last page. `resume_cursor` is never nil once a
+  # position is known: it points behind the last returned row, or repeats the
+  # cursor that was passed in when the page is empty. A consumer that polls for
+  # news keeps it and continues from there on its next run.
   class CursorPaginator
     class InvalidCursor < StandardError; end
 
-    Page = Data.define(:records, :next_cursor, :has_more, :limit)
+    Page = Data.define(:records, :next_cursor, :has_more, :limit, :resume_cursor)
+
+    # A cursor for an arbitrary position: rows after (value, id) in the given
+    # ordering follow it. With id 0 that is "everything from `value` on" when
+    # ascending.
+    def self.cursor_at(order_column:, value:, id: 0, direction: :desc)
+      payload = { "o" => "#{order_column}:#{direction.to_s == 'asc' ? :asc : :desc}", "v" => value.utc.iso8601(6), "id" => id }
+      Base64.urlsafe_encode64(JSON.generate(payload), padding: false)
+    end
 
     def initialize(scope, order_column:, limit:, cursor: nil, direction: :desc, table: nil)
       @scope = scope
@@ -31,7 +44,13 @@ module Api
       rows = relation.limit(@limit + 1).to_a
       has_more = rows.size > @limit
       rows = rows.first(@limit)
-      Page.new(records: rows, next_cursor: has_more ? encode(rows.last) : nil, has_more: has_more, limit: @limit)
+      last = rows.last && encode(rows.last)
+      Page.new(records: rows, next_cursor: has_more ? last : nil, has_more: has_more, limit: @limit, resume_cursor: last || @cursor)
+    end
+
+    # The position the cursor stands for, as [Time, id]; nil without a cursor.
+    def position
+      @cursor && decode
     end
 
     private
@@ -51,8 +70,7 @@ module Api
     end
 
     def encode(record)
-      payload = { "o" => "#{@column}:#{@direction}", "v" => record.public_send(@column).utc.iso8601(6), "id" => record.id }
-      Base64.urlsafe_encode64(JSON.generate(payload), padding: false)
+      self.class.cursor_at(order_column: @column, value: record.public_send(@column), id: record.id, direction: @direction)
     end
 
     def decode

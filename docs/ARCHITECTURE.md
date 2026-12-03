@@ -6,13 +6,13 @@ build step and **no AI/LLM dependency**: every value it stores was produced by
 deterministic parsing code that can be re-run and tested.
 
 ```
-                Heroku Scheduler (one-off dyno, hourly)        Admin / API consumers
+                Heroku Scheduler (one-off dyno, hourly)        Admin / API and MCP clients
                          │  bin/rails suppliers:sync                    │
                          ▼                                              ▼
 ┌──────────────────────────────────────────────┐      ┌──────────────────────────────┐
 │ Synchronization::Runner  (advisory lock,     │      │ Puma web dyno                │
 │   SyncRun record, time budget)               │      │  /api/v1/*   Bearer token    │
-│  ├─ CatalogSync   newest-first scan,         │      │  /feed.xml|json              │
+│  ├─ CatalogSync   newest-first scan,         │      │  /feed.xml|json  /mcp OAuth  │
 │  │                checkpoint                 │      │  /admin      session cookie  │
 │  └─ ProductSync   one product, isolated      │      │  /up         health          │
 │       ├─ adapter.fetch_product_source        │      └──────────────┬───────────────┘
@@ -24,7 +24,7 @@ deterministic parsing code that can be re-run and tested.
 ┌──────────────────────────────────────────────┐      │ product_variants,            │
 │ Suppliers::Fnc::Adapter                      │─────▶│ product_images,              │
 │  CatalogParser · ProductParser               │writes│ product_changes, sync_runs,  │
-│  VariantParser · ImageParser · PageDocument  │      │ product_snapshots,           │
+│  VariantParser · ImageParser · PageDocument  │      │ product_snapshots, oauth_*,  │
 └───────────────┬──────────────────────────────┘      │ http_throttles, admin_*      │
                 │ Http::Client (the only way out)      └──────────────────────────────┘
                 ▼
@@ -39,7 +39,8 @@ deterministic parsing code that can be re-run and tested.
 | Supplier adapters | `app/services/suppliers/` | Everything supplier-specific. Turn pages into plain value objects (`CatalogPage`, `ProductData`, …). No database access. |
 | Normalisation | `app/services/normalization/` | Pure functions: dimensions, scale, release date, availability, currency. |
 | Synchronisation | `app/services/synchronization/` | Supplier-independent orchestration: scanning, checkpoints, identity, persistence, change detection, locking. |
-| Delivery | `app/controllers/api/v1`, `app/serializers`, `app/services/feeds`, `app/controllers/admin` | Read-only JSON API, feeds and the admin interface. |
+| Delivery | `app/controllers/api/v1`, `app/serializers`, `app/services/api`, `app/services/feeds`, `app/controllers/admin` | Read-only JSON API, feeds and the admin interface. |
+| MCP | `app/controllers/mcp_controller.rb`, `app/services/feed_mcp`, `app/controllers/oauth`, `app/services/oauth` | Read-only MCP endpoint for AI clients and the OAuth authorization server that protects it. |
 
 Adding a supplier touches only the adapter layer (see `AGENTS.md`).
 
@@ -157,6 +158,38 @@ A re-scrape that finds nothing new changes only `last_scraped_at`.
 | Product page 404/410 | Counted. Only after `NOT_FOUND_THRESHOLD` (3) consecutive answers on separate attempts is the product flagged `delisted_at` / `discontinued`. Nothing is ever deleted; it is relisted automatically if it returns. |
 | Empty or malformed catalog | Scan fails, checkpoint untouched, no product is delisted. |
 
+## MCP endpoint
+
+`POST /mcp` serves the Model Context Protocol to AI clients such as ChatGPT
+(details, tools and setup: [`MCP.md`](MCP.md)).
+
+* **Same data path as the REST API.** The tools (`list_product_changes`,
+  `get_product`, `get_sync_status`) read through `Api::ProductQuery`,
+  `Api::CursorPaginator` and the `Api::V1` serializers. `ProductQuery` holds the
+  filter and lookup logic that `Api::V1::ProductsController` uses as well, so
+  both interfaces answer from one implementation. The application never calls
+  its own HTTP API.
+* **Stateless.** The official `mcp` gem's Streamable HTTP transport is built
+  per request in stateless mode with JSON responses: no session, no open
+  stream, no memory between requests. One web dyno with a few threads serves
+  it; nothing else is provisioned.
+* **Read-only.** A tool call runs `SELECT`s. It cannot start a scrape, enqueue a
+  job or touch products, runs or the checkpoint. The only writes of an MCP
+  request are OAuth bookkeeping (`oauth_access_tokens.last_used_at`, refresh
+  token rotation).
+* **Delta by cursor.** `list_product_changes` pages by
+  `(content_changed_at, id)` ascending and returns a resume cursor on every
+  answer, also on an empty one, so the consumer keeps one opaque bookmark.
+  Changes younger than `MCP_CHANGE_SETTLE_SECONDS` are held back: a transaction
+  stamps `content_changed_at` before it commits, and a row that became visible
+  behind a cursor already handed out would be lost.
+* **OAuth 2.1.** The application is its own authorization server (Doorkeeper):
+  authorization code flow with PKCE (S256), refresh tokens, scope `feed:read`.
+  Clients are registered by an administrator (Admin → Connected apps), consent
+  is given by a signed-in administrator on every request, and redirect URIs are
+  limited to the hosts in `OAUTH_REDIRECT_HOSTS`. Issuer and resource URL are
+  derived from the request; no hostname is hard-coded.
+
 ## Outbound request safety
 
 `Http::Client.for_supplier` is the only constructor adapters use.
@@ -191,7 +224,18 @@ A re-scrape that finds nothing new changes only `last_scraped_at`.
   sessions (`admin_sessions`) referenced by a signed, HttpOnly, SameSite=Lax,
   Secure cookie; login is rate-limited; CSRF protection; strict Content
   Security Policy; `Cache-Control: no-store`.
-* `/up` is public and reveals nothing.
+* **MCP**: OAuth access tokens (opaque, one hour, stored as SHA-256 digests,
+  looked up on every request, so revocation is immediate), accepted only in the
+  `Authorization` header and only with the scope `feed:read`. Independent of the
+  REST token in both directions. Authorization codes, refresh tokens and client
+  secrets are stored as digests too. Access ends when an administrator revokes
+  it, and automatically when the administrator who granted it changes their
+  password or is deleted. Requests with a foreign `Origin` are refused. Rate
+  limits on `/mcp` and every OAuth endpoint. Codes, tokens, PKCE values and
+  client secrets are filtered from the logs, including logged redirect targets.
+* **Public, data-free endpoints**: `/up`, the OpenAPI document and the two
+  OAuth discovery documents under `/.well-known/`. They reveal endpoints and
+  capabilities, nothing else.
 
 ## Background work without a worker
 
@@ -207,4 +251,6 @@ Lograge for requests). Domain events use `EventLog` with an `event` key, e.g.
 `sync.started`, `catalog.page`, `catalog.scanned`, `catalog.incomplete`,
 `catalog.beyond_coverage`, `product.synced`, `product.failed`,
 `product.not_found`, `sync.refused`, `sync.skipped`, `sync.interrupted`,
-`sync.finished`, `http.request`, `http.retry`, `robots.refreshed`.
+`sync.finished`, `http.request`, `http.retry`, `robots.refreshed`,
+`mcp.tool_call`, `mcp.error`, `oauth.client_created`, `oauth.client_updated`,
+`oauth.access_revoked`, `oauth.client_deleted`.

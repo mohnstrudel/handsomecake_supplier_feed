@@ -1,0 +1,9 @@
+<% content_for :title, "Register an app" %>
+<h1 class="text-xl font-semibold text-zinc-900">Register an app</h1>
+<p class="mt-1 max-w-2xl text-sm text-zinc-600">
+  Registering creates the client ID (and secret) you enter in the app. It grants no access yet: that happens when the app
+  starts the sign-in and you confirm the consent page.
+</p>
+<div class="mt-4 max-w-2xl rounded-lg border border-zinc-200 bg-white p-6 shadow-sm">
+  <%= render "form", app: @app %>
+</div>

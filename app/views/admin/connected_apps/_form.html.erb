@@ -1,0 +1,43 @@
+<% field = "mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900" %>
+
+<% if app.errors.any? %>
+  <div class="mb-4 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+    <ul class="list-disc pl-4"><% app.errors.full_messages.each do |message| %><li><%= message %></li><% end %></ul>
+  </div>
+<% end %>
+
+<%# Without Turbo: the response to "create" shows the client secret and is not a redirect. %>
+<%= form_with url: app.persisted? ? admin_connected_app_path(app) : admin_connected_apps_path, method: app.persisted? ? :patch : :post,
+      class: "space-y-4", data: { turbo: false } do |form| %>
+  <div>
+    <%= form.label :name, "Name", class: "block text-sm font-medium text-zinc-700" %>
+    <%= form.text_field :name, value: app.name, required: true, maxlength: 100, class: field %>
+    <p class="mt-1 text-xs text-zinc-500">Shown on the consent page and in this list.</p>
+  </div>
+  <div>
+    <%= form.label :redirect_uri, "Redirect URI", class: "block text-sm font-medium text-zinc-700" %>
+    <%= form.text_area :redirect_uri, value: app.redirect_uri, required: true, rows: 2, class: "#{field} font-mono text-xs",
+          placeholder: "https://chatgpt.com/connector/oauth/…" %>
+    <p class="mt-1 text-xs text-zinc-500">
+      The callback URL the app shows when you add the MCP server, copied exactly. One per line. Only https URLs on
+      <span class="font-mono"><%= FeedSettings.oauth_redirect_hosts.join(", ") %></span> are accepted (setting <span class="font-mono">OAUTH_REDIRECT_HOSTS</span>).
+    </p>
+  </div>
+  <% unless app.persisted? %>
+    <fieldset>
+      <legend class="block text-sm font-medium text-zinc-700">Client type</legend>
+      <label class="mt-1 flex items-start gap-2 text-sm text-zinc-700">
+        <%= form.radio_button :client_type, "confidential", checked: app.confidential, class: "mt-0.5" %>
+        <span>With client secret <span class="text-zinc-500">(recommended: the app has to prove its identity when it fetches tokens)</span></span>
+      </label>
+      <label class="mt-1 flex items-start gap-2 text-sm text-zinc-700">
+        <%= form.radio_button :client_type, "public", checked: !app.confidential, class: "mt-0.5" %>
+        <span>Public client <span class="text-zinc-500">(no secret, PKCE only: for apps that cannot store one)</span></span>
+      </label>
+    </fieldset>
+  <% end %>
+  <div class="flex items-center gap-3">
+    <%= form.submit app.persisted? ? "Save" : "Register app", class: "cursor-pointer rounded-md bg-zinc-900 px-3 py-2 text-sm font-medium text-white hover:bg-zinc-700" %>
+    <%= link_to "Cancel", admin_connected_apps_path, class: "text-sm text-zinc-500 underline" %>
+  </div>
+<% end %>

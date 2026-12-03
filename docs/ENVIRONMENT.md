@@ -18,7 +18,7 @@ Secrets must never be committed.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `APP_HOST` | – | Comma-separated host names the app answers to (e.g. `your-app.herokuapp.com`). Enables Rails host authorization. |
+| `APP_HOST` | – | Comma-separated host names the app answers to: the exact name `heroku domains` shows (it carries a random suffix, e.g. `your-app-name-1a2b3c4d5e6f.herokuapp.com`) plus any custom domain. Enables Rails host authorization, and thereby fixes the hostnames the OAuth issuer and the MCP resource URL can take. |
 | `SCRAPER_CONTACT` | – | Contact URL or address appended to the outbound `User-Agent`, e.g. `https://handsomecake.example/bot`. |
 | `WEB_CONCURRENCY` | `0` (single process) | Puma workers. `1`–`2` on Basic/Standard-1X dynos. Leave unset on macOS (forked workers crash in the PostgreSQL driver there; Linux is unaffected). |
 | `RAILS_MAX_THREADS` | `3` | Puma threads per process. |
@@ -67,6 +67,18 @@ Per-invocation overrides for the rake tasks: `PAGES`, `UNTIL`, `MAX_PAGES`,
 | `FEEDS_PUBLIC` | `false` | `true` serves `/feed.xml` and `/feed.json` without a token. |
 | `ADMIN_SESSION_TTL_DAYS` | `14` | Admin session lifetime. |
 | `RAILS_LOG_LEVEL` | `info` | Log level. |
+
+### MCP endpoint and OAuth
+
+See [`MCP.md`](MCP.md). The defaults suit ChatGPT; none of these has to be set.
+There is no secret among them: OAuth client secrets are created under
+**Admin → Connected apps** and stored as digests.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `OAUTH_REDIRECT_HOSTS` | `chatgpt.com` | Comma-separated hosts an OAuth redirect URI may point to (https only). Checked when an app is registered and on every authorization request. |
+| `MCP_ALLOWED_ORIGINS` | `https://chatgpt.com` | Comma-separated browser origins that may call `/mcp` besides the application's own origin. Requests without an `Origin` header are not affected. |
+| `MCP_CHANGE_SETTLE_SECONDS` | `5` | Age a change must have before the MCP tool `list_product_changes` delivers it (protects the delta cursor against writes that commit late). `0` switches the delay off. |
 
 ### Seeding
 
