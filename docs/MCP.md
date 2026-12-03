@@ -381,8 +381,10 @@ In a ChatGPT conversation with the connector enabled:
 
 ### 5. Using it in a scheduled task
 
-Text to add to the task prompt (it contains no secret; the connector carries
-the authorization):
+The complete working rules for an AI client are in the
+[README](../README.md#working-rules-for-chatgpt-and-other-ai-clients). The text
+below is their short form for a task prompt (it contains no secret; the
+connector carries the authorization):
 
 > Lies neue und geänderte Produkte ausschließlich über den Connector
 > „HandsomeCake Supplier Feed“.

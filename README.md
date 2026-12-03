@@ -9,8 +9,8 @@ PIM whose main consumers are automations (for example a scheduled ChatGPT task).
 Everything is **deterministic**. The application calls no AI or LLM API: every
 stored value comes from parsing code that can be re-run and is covered by
 tests. (An AI client may *read* the data through the MCP endpoint; the model
-runs at the client, not here.) Data that cannot be read reliably is stored as `null` together with an
-extraction warning; nothing is guessed.
+runs at the client, not here.) Data that cannot be read reliably is stored as
+`null` together with an extraction warning; nothing is guessed.
 
 First supplier: **Fanatic Anime Store (FNC)**,
 `https://www.fanaticanimestore.com/shop-all/?sort=newest`.
@@ -170,6 +170,115 @@ Setting it up, in short (the full guide with smoke test and troubleshooting is
 
 Access is ended under **Connected apps → Revoke access**, and automatically
 when the administrator who granted it changes their password or is deleted.
+
+### Working rules for ChatGPT and other AI clients
+
+This part is addressed to the AI client itself. If you are an assistant that
+reads this feed through the connector "HandsomeCake Supplier Feed", work as
+follows.
+
+**One run**
+
+1. Call `get_sync_status`. If `last_successful_sync_at` of a supplier is older
+   than 24 hours, or `latest_run.status` is `failed` or `blocked`, say so in
+   your report and continue: what you receive is still correct, it may only be
+   out of date. `products.pending` counts products that were discovered but
+   are not extracted yet; they appear in a later run.
+2. Call `list_product_changes`.
+   * Very first run: pass `since` (an ISO 8601 timestamp such as
+     `2026-12-01T00:00:00Z`), or nothing to start with the oldest product.
+   * Every later run: pass `cursor` with the `next_cursor` you stored last
+     time, unchanged. Never pass `cursor` and `since` together.
+   * While `has_more` is `true`, call again at once with the new `next_cursor`.
+3. For each listed product call `get_product` with its `id`, and work only with
+   what it returns. The listing is a compact overview; description, variants
+   and gallery come from `get_product`.
+4. Keep the last `next_cursor` for the next run and state it in your report. It
+   is returned on every call, also when `products` is empty. An empty answer
+   means "nothing new", not an error.
+
+**The cursor**
+
+* It is an opaque bookmark. Do not shorten, decode, edit or build one.
+* If it is lost or refused as invalid, start again with `since`. Products are
+  then delivered a second time: recognise the ones you already handled by `id`
+  (or `supplier` + `external_id`) instead of processing them twice.
+
+**New or changed?**
+
+* `id` is the feed's permanent number of a product; `supplier` + `external_id`
+  is the supplier's own identity. Both stay the same when a product changes.
+* A product is listed again whenever it changes. `change_types` says what
+  happened since your cursor. `created` is a product you have not seen before.
+  Everything else (`price_change`, `availability_change`,
+  `release_date_change`, `variant_added`, `variant_removed`, `gallery_change`,
+  `attribute_change`, `source_url_change`, `delisted`, `relisted`) concerns a
+  product you already know: update what you made for it earlier, do not create
+  a second copy.
+* `delisted_at` set (change type `delisted`) means the supplier no longer lists
+  the product. The feed keeps it; `relisted` means it is back.
+* `recent_changes` of `get_product` shows the previous and the new value of
+  each change, newest first.
+
+**Reading the data**
+
+* **`null` means the supplier did not state it.** Never guess or estimate a
+  value, never derive it from another field or from general knowledge, and do
+  not look it up on the supplier's website. Leave it empty and report the gap.
+* **Prices** are decimal strings such as `"609.00"`, in the `currency` of the
+  same variant. Use them as they are: no rounding, and no currency conversion
+  unless your task asks for one. `full_price` is the complete purchase price.
+  `deposit_price` is only the down payment of a pre-order, `remaining_balance`
+  is what is due later, `installment_plan` is the supplier's payment schedule.
+  If `full_price` is `null`, the full price is unknown: never put the deposit
+  in its place. `min_full_price` and `max_full_price` in the listing span the
+  variants of a product.
+* **Variants**: each entry of `variants` is a version that can be bought, with
+  its own prices. A single variant with `key: "default"` means the product has
+  no options. Deposits and instalments are payment options, not variants.
+* **Images**: use the `url` values of `images` in the order of `position`;
+  `primary: true` marks the main picture. They are the supplier's original
+  files. Do not change the URLs and do not invent further ones. Fetch them
+  without any token or credential. `width` and `height` are `null`.
+* **Release date**: `release_date_raw` is the supplier's wording, for example
+  "Q3 2027". `release_date` is the *last day* of that period, and
+  `release_date_precision` says how exact it is (`day`, `month`, `quarter`,
+  `half`, `year`, `range`). Do not present a quarter as an exact day.
+* **Availability** is one of `preorder`, `in_stock`, `out_of_stock`,
+  `discontinued`, `unknown`.
+* **Incomplete products**: `extraction_status: "partial"` or
+  `needs_review: true` means some values could not be read reliably, and
+  `extraction_warnings` names them. Use what is there, leave the rest empty,
+  and list these products in your report.
+* `title` is the supplier's title, unchanged, including tags such as
+  `【PRE-ORDER】`. `source_values` holds the supplier's raw texts for reference;
+  prefer the normalised fields.
+* `source_url` is the product page at the supplier, for reference and links.
+
+**Limits**
+
+* The three tools only read. Nothing you call can change the feed or start a
+  synchronisation, so do not try to trigger one.
+* The connector is the only interface for you. Do not call the REST API or the
+  RSS/JSON feeds, and do not crawl the supplier's shop yourself: the feed
+  already reads it, with the supplier's permission and at the agreed pace.
+* A tool error comes with a sentence that says what to do, for example for an
+  unknown `id` or an invalid cursor. Follow it; do not repeat the same call
+  unchanged.
+* If the connector reports that the authorization is missing or has expired,
+  stop and tell the user that "HandsomeCake Supplier Feed" has to be
+  reconnected. Never ask for, enter or output a token, client secret or
+  password.
+* On "Too many requests", wait a minute and continue from the same cursor.
+
+**Report at the end of a run**: how many products were new and how many
+changed, which ones need review and why, whether the feed was out of date, and
+the `next_cursor` for the next run.
+
+The MCP server hands a short form of these rules to the client when it
+connects, and every tool and field carries its own description. A task prompt
+that should follow the rules above has to contain them or their short form:
+[`docs/MCP.md`](docs/MCP.md) has a text block for that.
 
 ## Tests
 
