@@ -93,6 +93,63 @@ RSpec.describe "Admin: connected apps", type: :request do
       end
     end
 
+    # The registration and edit forms are posted by the browser itself, not by
+    # Turbo: the answer to "create" shows the secret and is not a redirect.
+    # Rails checks the Origin header of such a request, and a browser sends
+    # "Origin: null" with a form post when the page's referrer policy is
+    # no-referrer, which Rails refuses with 422. Requests made by Turbo are not
+    # affected, so this only shows on these two forms.
+    describe "the forms as a browser posts them, with request forgery protection as in production" do
+      before { ActionController::Base.allow_forgery_protection = true }
+      after { ActionController::Base.allow_forgery_protection = false }
+
+      let(:origin) { "https://www.example.com" }
+      let(:fields) { { name: "ChatGPT", redirect_uri: McpHelpers::REDIRECT_URI, client_type: "confidential" } }
+
+      def form_token(action)
+        Nokogiri::HTML(response.body).at_css(%(form[action="#{action}"] input[name="authenticity_token"]))["value"]
+      end
+
+      it "serves admin pages with a referrer policy under which browsers send the origin with a form post" do
+        get new_admin_connected_app_path
+
+        # same-origin: no referrer for other sites (supplier CDN, external links), the real origin for our own forms.
+        expect(Nokogiri::HTML(response.body).css('meta[name="referrer"]').map { |meta| meta["content"] }).to eq([ "same-origin" ])
+      end
+
+      it "registers an app with the token of the form and the origin of the page" do
+        get new_admin_connected_app_path
+        token = form_token(admin_connected_apps_path)
+
+        expect { post admin_connected_apps_path, params: fields.merge(authenticity_token: token), headers: { "Origin" => origin } }
+          .to change(Doorkeeper::Application, :count).by(1)
+        expect(response).to have_http_status(:created)
+      end
+
+      it "saves an edited app the same way" do
+        app = create(:oauth_application)
+        get edit_admin_connected_app_path(app)
+        token = form_token(admin_connected_app_path(app))
+
+        patch admin_connected_app_path(app), params: { name: "Renamed", redirect_uri: McpHelpers::REDIRECT_URI, authenticity_token: token },
+                                             headers: { "Origin" => origin }
+
+        expect(response).to redirect_to(admin_connected_apps_path)
+        expect(app.reload.name).to eq("Renamed")
+      end
+
+      it "refuses a post whose origin is withheld or foreign, or whose token is forged" do
+        get new_admin_connected_app_path
+        token = form_token(admin_connected_apps_path)
+
+        [ [ token, "null" ], [ token, "https://attacker.example" ], [ "forged", origin ] ].each do |authenticity_token, sent_origin|
+          expect { post admin_connected_apps_path, params: fields.merge(authenticity_token: authenticity_token), headers: { "Origin" => sent_origin } }
+            .not_to change(Doorkeeper::Application, :count)
+          expect(response).to have_http_status(:unprocessable_content), "origin #{sent_origin} answered #{response.status}"
+        end
+      end
+    end
+
     describe "the list" do
       it "shows the MCP server URL and, per app, who authorised it and when it was last used" do
         app = create(:oauth_application, name: "ChatGPT")

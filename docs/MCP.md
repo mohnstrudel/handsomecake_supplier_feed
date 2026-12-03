@@ -425,6 +425,7 @@ those it already processed, by `id` or by `supplier` + `external_id`.
 | `/mcp` answers 403 to a browser-based client | Its `Origin` is not in `MCP_ALLOWED_ORIGINS`. |
 | `list_product_changes` is empty although products exist | They are still `pending` (see `get_sync_status`), younger than the settle time, or the cursor is already behind them. |
 | 429 | A rate limit. Wait a minute. |
+| 422 "The change you wanted was rejected" when registering or editing an app | The browser sent the form without a usable `Origin` header, so request forgery protection refused it. The admin layout's referrer policy must be `same-origin` (under `no-referrer` browsers send `Origin: null` with a form they post themselves). A privacy extension that strips the header has the same effect. |
 
 ## What was tested, and what was not
 
@@ -454,7 +455,8 @@ production mode (release command on an empty database, Puma, real HTTP
 requests, CSRF protection on): registering the app in the admin interface,
 sign-in → consent → code → tokens → `initialize`, `tools/list` and all three
 tools → refresh → "Revoke access", followed by a search of the server log for
-every credential that had been in play (none was found).
+every credential that had been in play (none was found). That run used a
+script, not a browser, and sent no `Origin` header.
 
 Not tested, because it needs the real client:
 
@@ -465,8 +467,13 @@ Not tested, because it needs the real client:
   (the tools are annotated read-only, which is what clients use to skip
   confirmation prompts);
 * whether the model opens the image URLs it receives;
-* the consent redirect in a real browser (the Content Security Policy that
-  permits it is asserted on the response header only).
+* the complete sequence sign-in → consent → redirect in a real browser with
+  the real client. The two browser behaviours it relies on were checked in
+  isolation with headless Chrome: a form the browser posts itself carries its
+  real `Origin` under the referrer policies these pages use (and `null` under
+  `no-referrer`, which is why the admin layout uses `same-origin`), and the
+  redirect that answers a form post is followed when the target origin is
+  listed in the `form-action` directive.
 
 ## Why these libraries
 
