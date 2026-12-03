@@ -4,7 +4,10 @@
     <title><%= [ content_for(:title), "Supplier Feed" ].compact.join(" · ") %></title>
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="robots" content="noindex,nofollow">
-    <meta name="referrer" content="no-referrer">
+    <%# same-origin, not no-referrer: other sites (the supplier's CDN, external links) still get no
+        referrer, but under no-referrer a browser sends "Origin: null" with a form it posts itself,
+        which request forgery protection refuses. Forms posted without Turbo depend on this. %>
+    <meta name="referrer" content="same-origin">
     <%= csrf_meta_tags %>
     <%= csp_meta_tag %>
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
