@@ -264,6 +264,103 @@ RSpec.describe Api::CursorPaginator do
     end
   end
 
+  describe "the resume cursor" do
+    def poll(cursor = nil, **options)
+      paginate(Product.published, order_column: "content_changed_at", direction: :asc, cursor: cursor, **options)
+    end
+
+    it "points behind the last returned row, also on the last page where next_cursor is nil" do
+      first = published_product(base_time)
+      second = published_product(base_time + 1.minute)
+
+      page = poll(limit: 5)
+
+      expect(page.records).to eq([ first, second ])
+      expect(page.next_cursor).to be_nil
+      expect(decode(page.resume_cursor)).to eq("o" => "content_changed_at:asc", "v" => (base_time + 1.minute).iso8601(6), "id" => second.id)
+    end
+
+    it "equals next_cursor while more rows are waiting" do
+      3.times { |index| published_product(base_time + index.minutes) }
+
+      page = poll(limit: 2)
+
+      expect(page.has_more).to be(true)
+      expect(page.resume_cursor).to eq(page.next_cursor)
+    end
+
+    it "repeats the cursor that was passed in when the page is empty" do
+      published_product(base_time)
+      bookmark = poll.resume_cursor
+
+      empty = poll(bookmark)
+
+      expect(empty.records).to be_empty
+      expect(empty.resume_cursor).to eq(bookmark)
+    end
+
+    it "is nil only when there is neither a row nor a cursor" do
+      expect(poll.resume_cursor).to be_nil
+    end
+
+    it "finds rows that appear after it was issued" do
+      published_product(base_time)
+      bookmark = poll.resume_cursor
+
+      later = published_product(base_time + 1.hour)
+
+      expect(poll(bookmark).records).to eq([ later ])
+    end
+
+    it "does not change what the descending listings of the REST API return" do
+      products = Array.new(3) { |index| published_product(base_time + index.minutes) }
+
+      page = paginate(limit: 5)
+
+      expect(page.records).to eq(products.reverse)
+      expect(page.next_cursor).to be_nil
+      expect(page.has_more).to be(false)
+    end
+  end
+
+  describe ".cursor_at" do
+    it "builds a cursor for a point in time: ascending, everything from that moment on follows it" do
+      before = published_product(base_time - 1.second)
+      at = published_product(base_time)
+      after = published_product(base_time + 1.second)
+
+      cursor = described_class.cursor_at(order_column: "content_changed_at", value: base_time, direction: :asc)
+      page = paginate(order_column: "content_changed_at", direction: :asc, cursor: cursor, limit: 5)
+
+      expect(page.records).to eq([ at, after ])
+      expect(page.records).not_to include(before)
+    end
+
+    it "keeps microseconds and normalises the zone to UTC" do
+      moment = Time.new(2026, 11, 1, 13, 0, 0.123456r, "+01:00")
+
+      cursor = described_class.cursor_at(order_column: "content_changed_at", value: moment, id: 7, direction: :asc)
+
+      expect(decode(cursor)).to eq("o" => "content_changed_at:asc", "v" => "2026-11-01T12:00:00.123456Z", "id" => 7)
+    end
+  end
+
+  describe "#position" do
+    it "is the decoded position of the cursor, or nil without one" do
+      cursor = described_class.cursor_at(order_column: "published_at", value: base_time, id: 12)
+
+      expect(described_class.new(Product.all, order_column: "published_at", limit: 1, cursor: cursor).position).to eq([ base_time, 12 ])
+      expect(described_class.new(Product.all, order_column: "published_at", limit: 1).position).to be_nil
+    end
+
+    it "rejects a cursor of another ordering" do
+      cursor = described_class.cursor_at(order_column: "published_at", value: base_time, id: 12)
+
+      expect { described_class.new(Product.all, order_column: "content_changed_at", limit: 1, cursor: cursor).position }
+        .to raise_error(described_class::InvalidCursor)
+    end
+  end
+
   describe "the order column" do
     it "must be a column of the model, so nothing else can reach the ORDER BY clause" do
       expect { described_class.new(Product.all, order_column: "published_at; DROP TABLE products", limit: 5) }

@@ -1,0 +1,22 @@
+<% response_error = local_assigns[:error_response] || (@pre_auth && !local_assigns[:message] ? @pre_auth.error_response : nil) %>
+<div class="rounded-lg border border-zinc-200 bg-white p-6 shadow-sm">
+  <h1 class="text-base font-semibold text-zinc-900">The app could not be connected</h1>
+  <p class="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+    <%= local_assigns[:message] || response_error&.body&.dig(:error_description) || "The authorization request is not valid." %>
+  </p>
+  <%# The one error an administrator fixes by hand: the callback URL the app uses is not
+      the one registered for it. Shown only when it lies on an allowed host. %>
+  <% requested = params[:redirect_uri] %>
+  <% if response_error&.name.to_s == "invalid_redirect_uri" && requested.is_a?(String) && Oauth::RedirectPolicy.allowed?(requested) %>
+    <p class="mt-4 text-sm text-zinc-600">The request asked to return to:</p>
+    <p class="mt-1 break-all rounded-md bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-800"><%= requested %></p>
+    <p class="mt-2 text-sm text-zinc-600">
+      If the app itself shows exactly this address as its callback URL, enter it as the redirect URI of the app.
+      Do not register an address you only know from a link someone sent you.
+    </p>
+  <% end %>
+  <p class="mt-4 text-sm text-zinc-600">
+    Nothing was authorised. Check the client ID and the redirect URI under
+    <%= link_to "Connected apps", admin_connected_apps_path, class: "underline" %> and start again from the app.
+  </p>
+</div>

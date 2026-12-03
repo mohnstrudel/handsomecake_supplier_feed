@@ -106,4 +106,16 @@ FactoryBot.define do
     sequence(:email) { |n| "admin#{n}@example.com" }
     password { "correct-horse-battery-staple" }
   end
+
+  # An OAuth client as an administrator registers it under "Connected apps".
+  factory :oauth_application, class: "Doorkeeper::Application" do
+    name { "ChatGPT" }
+    redirect_uri { "https://chatgpt.com/connector/oauth/test-callback" }
+    scopes { "feed:read offline_access" }
+    confidential { true }
+
+    trait :public do
+      confidential { false }
+    end
+  end
 end

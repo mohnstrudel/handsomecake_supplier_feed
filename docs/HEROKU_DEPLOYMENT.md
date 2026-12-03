@@ -8,8 +8,8 @@ check and scheduled work through Heroku Scheduler (no worker dyno, no Redis).
 > resources** (a dyno plan and Heroku Postgres). Run them yourself when you are ready.
 
 Facts in this guide were checked against the Heroku Dev Center and the Heroku
-CLI reference (v11) on 2026-12-03. Nothing here was run against a live Heroku
-account: the application has not been deployed.
+CLI reference (v11) on 2026-12-03. The CLI commands were not run against a live
+Heroku account when this guide was written.
 
 ## What is in the repository
 
@@ -50,6 +50,10 @@ heroku create your-app-name --region eu      # or --region us
 
 The default stack (heroku-24) is fine.
 
+Heroku gives the app a hostname with a random suffix, for example
+`your-app-name-1a2b3c4d5e6f.herokuapp.com`. `heroku domains` prints it. This
+guide writes `<app-host>` for that exact name.
+
 ## 3. Provision PostgreSQL
 
 ```bash
@@ -71,7 +75,7 @@ heroku config:set \
   API_TOKEN="$(openssl rand -hex 32)" \
   ADMIN_EMAIL="you@example.com" \
   ADMIN_PASSWORD="choose-a-long-passphrase" \
-  APP_HOST="your-app-name.herokuapp.com" \
+  APP_HOST="<app-host>" \
   SCRAPER_CONTACT="https://your-company.example/contact" \
   WEB_CONCURRENCY=1 \
   RAILS_MAX_THREADS=3
@@ -81,8 +85,10 @@ heroku config:set \
 deployment does not depend on what the buildpack may or may not set by default.
 `heroku config` lists what is set (it prints the secrets, so mind your screen).
 
-`APP_HOST` must list every host name the app is reached under (add your custom
-domain, comma-separated). All variables are described in `docs/ENVIRONMENT.md`.
+`APP_HOST` must list every host name the app is reached under, exactly as
+`heroku domains` prints it (add your custom domain, comma-separated). A name
+that does not match, such as `your-app-name.herokuapp.com` without the suffix,
+makes the app answer every request with "Blocked hosts". All variables are described in `docs/ENVIRONMENT.md`.
 
 The FNC supplier row is created by the seed with the robots policy
 `permission_granted`, because the operator confirmed FNC's permission (see
@@ -104,7 +110,7 @@ Check:
 
 ```bash
 heroku ps
-curl -sS https://your-app-name.herokuapp.com/up            # 200
+curl -sS https://<app-host>/up            # 200
 heroku run bin/rails suppliers:status
 ```
 
@@ -195,7 +201,7 @@ The token is the `API_TOKEN` config var.
 
 ```bash
 heroku config:get API_TOKEN
-curl -sS -H "Authorization: Bearer <token>" https://your-app-name.herokuapp.com/api/v1/products/latest?view=compact
+curl -sS -H "Authorization: Bearer <token>" https://<app-host>/api/v1/products/latest?view=compact
 ```
 
 Rotate without downtime:
@@ -210,7 +216,7 @@ Never put the token in a URL; the API rejects that.
 
 ## 9. Admin interface
 
-`https://your-app-name.herokuapp.com/admin` – sign in with `ADMIN_EMAIL` /
+`https://<app-host>/admin` – sign in with `ADMIN_EMAIL` /
 `ADMIN_PASSWORD`. To add a user or change a password:
 
 ```bash
@@ -218,9 +224,35 @@ heroku run -e 'EMAIL=you@example.com;PASSWORD=new-long-passphrase' -- bin/rails 
 ```
 
 Several variables are separated with `;`, so the passphrase itself must not
-contain one. This also signs that user out everywhere.
+contain one. This also signs that user out everywhere and revokes the access of
+every app that user connected to the MCP endpoint (section 10); reconnect the
+app afterwards.
 
-## 10. Logs and monitoring
+## 10. MCP endpoint for ChatGPT
+
+The MCP endpoint (`https://<app-host>/mcp`) needs no add-on and no new config
+var: the release phase creates its three OAuth tables, and the defaults of
+`OAUTH_REDIRECT_HOSTS` and `MCP_ALLOWED_ORIGINS` are ChatGPT's. `APP_HOST` must
+be set (section 4), because the OAuth issuer and the MCP server URL are derived
+from the hostname of the request.
+
+After the deploy:
+
+```bash
+curl -sS https://<app-host>/.well-known/oauth-authorization-server     # "issuer": "https://<app-host>"
+curl -sS -o /dev/null -w '%{http_code}\n' -X POST https://<app-host>/mcp   # 401: closed without a token
+```
+
+Then register ChatGPT under **Admin → Connected apps**, enter the client ID and
+secret in ChatGPT and confirm the consent page. [`MCP.md`](MCP.md) has the
+steps, the smoke test and the troubleshooting table.
+
+Client secrets are created in the admin interface and stored as digests; do not
+put them into config vars. To cut an app off immediately: **Connected apps →
+Revoke access**. Changing an administrator's password (section 9) also revokes
+everything that administrator authorised.
+
+## 11. Logs and monitoring
 
 ```bash
 heroku logs --tail                              # everything
@@ -242,7 +274,7 @@ If a run ends **`blocked`**, the supplier refused automated access (HTTP
 permission). The application does not try to get around that. Contact the
 supplier; the next scheduled run tries again normally.
 
-## 11. Backups
+## 12. Backups
 
 ```bash
 heroku pg:backups:schedule DATABASE_URL --at '02:00 Europe/Berlin'   # daily automatic backup
@@ -256,7 +288,7 @@ Capture a manual backup before risky operations. All product data can be
 re-fetched from the supplier, but change history and first-seen timestamps
 exist only in the database.
 
-## 12. Updating
+## 13. Updating
 
 ```bash
 git push heroku main        # migrations and seed run in the release phase

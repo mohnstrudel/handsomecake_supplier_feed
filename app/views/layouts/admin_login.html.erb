@@ -9,6 +9,7 @@
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
     <%= stylesheet_link_tag :app, "data-turbo-track": "reload" %>
     <%= javascript_importmap_tags %>
+    <%= yield :head %>
   </head>
   <body class="flex min-h-full items-center justify-center px-4 text-zinc-800 antialiased">
     <div class="w-full max-w-sm">

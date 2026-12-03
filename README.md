@@ -2,14 +2,15 @@
 
 A supplier data aggregation service: it discovers products at external
 suppliers, extracts and normalises their data, stores it in PostgreSQL and
-exposes it through an authenticated JSON API, RSS/JSON feeds and an admin
-interface. It is the foundation of a small PIM whose main consumers are
-automations (for example ChatGPT Actions).
+exposes it through an authenticated JSON API, RSS/JSON feeds, a read-only MCP
+endpoint for AI clients and an admin interface. It is the foundation of a small
+PIM whose main consumers are automations (for example a scheduled ChatGPT task).
 
 Everything is **deterministic**. The application calls no AI or LLM API: every
 stored value comes from parsing code that can be re-run and is covered by
-tests. Data that cannot be read reliably is stored as `null` together with an
-extraction warning; nothing is guessed.
+tests. (An AI client may *read* the data through the MCP endpoint; the model
+runs at the client, not here.) Data that cannot be read reliably is stored as
+`null` together with an extraction warning; nothing is guessed.
 
 First supplier: **Fanatic Anime Store (FNC)**,
 `https://www.fanaticanimestore.com/shop-all/?sort=newest`.
@@ -32,9 +33,13 @@ First supplier: **Fanatic Anime Store (FNC)**,
   attribute changes are recorded per product.
 * **REST API** under `/api/v1` with Bearer-token authentication, filters and
   cursor pagination; `/feed.xml` and `/feed.json`; OpenAPI 3.1 document.
+* **MCP endpoint** at `/mcp` for AI clients such as ChatGPT: three read-only
+  tools (`list_product_changes`, `get_product`, `get_sync_status`), protected by
+  OAuth 2.1 with consent by an administrator. A read never starts a scrape and
+  never changes feed data.
 * **Admin interface** (Hotwire + Tailwind): dashboard, product list and detail,
   manual import of one product by URL, re-fetch / re-parse / review actions,
-  synchronisation overview.
+  synchronisation overview, connected apps (register, see last use, revoke).
 * **Operations**: per-supplier PostgreSQL advisory lock, time-boxed resumable
   runs, retries with backoff, `Retry-After`, per-host rate limit, SSRF
   protection, robots.txt policy, JSON logs.
@@ -42,7 +47,8 @@ First supplier: **Fanatic Anime Store (FNC)**,
 ## Stack
 
 Ruby 4.0.10 · Rails 8.1 · PostgreSQL (development, test, production) · Puma ·
-Faraday · Nokogiri · Turbo/Stimulus · Tailwind CSS · RSpec + WebMock · RuboCop.
+Faraday · Nokogiri · Turbo/Stimulus · Tailwind CSS · `mcp` (official MCP SDK) ·
+Doorkeeper (OAuth) · RSpec + WebMock · RuboCop.
 One web dyno plus Heroku Scheduler: no Redis, no worker dyno, no Node.js.
 
 ## Run it locally
@@ -134,6 +140,146 @@ The token is accepted only in the `Authorization` header; a token in the URL is
 rejected. Full reference: [`docs/API.md`](docs/API.md) and
 [`docs/openapi.yaml`](docs/openapi.yaml).
 
+## MCP endpoint (ChatGPT and other AI clients)
+
+`https://<app-host>/mcp` speaks the Model Context Protocol (Streamable HTTP).
+It offers three read-only tools and is independent of the REST token: clients
+sign in with OAuth 2.1, and an administrator confirms the access once on a
+consent page of this application.
+
+| Tool | Purpose |
+| --- | --- |
+| `list_product_changes` | New and changed products since a cursor, oldest first. Always returns the cursor for the next run. |
+| `get_product` | One product in full: attributes, variants with prices, gallery, recent changes. |
+| `get_sync_status` | How fresh the feed is, per supplier. |
+
+Setting it up, in short (the full guide with smoke test and troubleshooting is
+[`docs/MCP.md`](docs/MCP.md)):
+
+1. **Heroku**: deploy. The release phase creates the OAuth tables; no add-on
+   and no new config var is needed (`APP_HOST` should already be set).
+2. **Admin → Connected apps → Register an app**: name `ChatGPT`, the callback
+   URL ChatGPT shows as redirect URI. The page then shows a client ID and, once,
+   a client secret.
+3. **ChatGPT**: add a custom MCP server with the URL `https://<app-host>/mcp`,
+   authentication OAuth, and the client ID and secret from step 2.
+4. **Connect**: ChatGPT opens the consent page; sign in as administrator and
+   choose "Allow access".
+5. **Check**: ask ChatGPT to call `get_product` with id 3 and compare the
+   answer with the product in the admin interface.
+
+Access is ended under **Connected apps → Revoke access**, and automatically
+when the administrator who granted it changes their password or is deleted.
+
+### Working rules for ChatGPT and other AI clients
+
+This part is addressed to the AI client itself. If you are an assistant that
+reads this feed through the connector "HandsomeCake Supplier Feed", work as
+follows.
+
+**One run**
+
+1. Call `get_sync_status`. If `last_successful_sync_at` of a supplier is older
+   than 24 hours, or `latest_run.status` is `failed` or `blocked`, say so in
+   your report and continue: what you receive is still correct, it may only be
+   out of date. `products.pending` counts products that were discovered but
+   are not extracted yet; they appear in a later run.
+2. Call `list_product_changes`.
+   * Very first run: pass `since` (an ISO 8601 timestamp such as
+     `2026-12-01T00:00:00Z`), or nothing to start with the oldest product.
+   * Every later run: pass `cursor` with the `next_cursor` you stored last
+     time, unchanged. Never pass `cursor` and `since` together.
+   * While `has_more` is `true`, call again at once with the new `next_cursor`.
+3. For each listed product call `get_product` with its `id`, and work only with
+   what it returns. The listing is a compact overview; description, variants
+   and gallery come from `get_product`.
+4. Keep the last `next_cursor` for the next run and state it in your report. It
+   is returned on every call, also when `products` is empty. An empty answer
+   means "nothing new", not an error.
+
+**The cursor**
+
+* It is an opaque bookmark. Do not shorten, decode, edit or build one.
+* If it is lost or refused as invalid, start again with `since`. Products are
+  then delivered a second time: recognise the ones you already handled by `id`
+  (or `supplier` + `external_id`) instead of processing them twice.
+
+**New or changed?**
+
+* `id` is the feed's permanent number of a product; `supplier` + `external_id`
+  is the supplier's own identity. Both stay the same when a product changes.
+* A product is listed again whenever it changes. `change_types` says what
+  happened since your cursor. `created` is a product you have not seen before.
+  Everything else (`price_change`, `availability_change`,
+  `release_date_change`, `variant_added`, `variant_removed`, `gallery_change`,
+  `attribute_change`, `source_url_change`, `delisted`, `relisted`) concerns a
+  product you already know: update what you made for it earlier, do not create
+  a second copy.
+* `delisted_at` set (change type `delisted`) means the supplier no longer lists
+  the product. The feed keeps it; `relisted` means it is back.
+* `recent_changes` of `get_product` shows the previous and the new value of
+  each change, newest first.
+
+**Reading the data**
+
+* **`null` means the supplier did not state it.** Never guess or estimate a
+  value, never derive it from another field or from general knowledge, and do
+  not look it up on the supplier's website. Leave it empty and report the gap.
+* **Prices** are decimal strings such as `"609.00"`, in the `currency` of the
+  same variant. Use them as they are: no rounding, and no currency conversion
+  unless your task asks for one. `full_price` is the complete purchase price.
+  `deposit_price` is only the down payment of a pre-order, `remaining_balance`
+  is what is due later, `installment_plan` is the supplier's payment schedule.
+  If `full_price` is `null`, the full price is unknown: never put the deposit
+  in its place. `min_full_price` and `max_full_price` in the listing span the
+  variants of a product.
+* **Variants**: each entry of `variants` is a version that can be bought, with
+  its own prices. A single variant with `key: "default"` means the product has
+  no options. Deposits and instalments are payment options, not variants.
+* **Images**: use the `url` values of `images` in the order of `position`;
+  `primary: true` marks the main picture. They are the supplier's original
+  files. Do not change the URLs and do not invent further ones. Fetch them
+  without any token or credential. `width` and `height` are `null`.
+* **Release date**: `release_date_raw` is the supplier's wording, for example
+  "Q3 2027". `release_date` is the *last day* of that period, and
+  `release_date_precision` says how exact it is (`day`, `month`, `quarter`,
+  `half`, `year`, `range`). Do not present a quarter as an exact day.
+* **Availability** is one of `preorder`, `in_stock`, `out_of_stock`,
+  `discontinued`, `unknown`.
+* **Incomplete products**: `extraction_status: "partial"` or
+  `needs_review: true` means some values could not be read reliably, and
+  `extraction_warnings` names them. Use what is there, leave the rest empty,
+  and list these products in your report.
+* `title` is the supplier's title, unchanged, including tags such as
+  `【PRE-ORDER】`. `source_values` holds the supplier's raw texts for reference;
+  prefer the normalised fields.
+* `source_url` is the product page at the supplier, for reference and links.
+
+**Limits**
+
+* The three tools only read. Nothing you call can change the feed or start a
+  synchronisation, so do not try to trigger one.
+* The connector is the only interface for you. Do not call the REST API or the
+  RSS/JSON feeds, and do not crawl the supplier's shop yourself: the feed
+  already reads it, with the supplier's permission and at the agreed pace.
+* A tool error comes with a sentence that says what to do, for example for an
+  unknown `id` or an invalid cursor. Follow it; do not repeat the same call
+  unchanged.
+* If the connector reports that the authorization is missing or has expired,
+  stop and tell the user that "HandsomeCake Supplier Feed" has to be
+  reconnected. Never ask for, enter or output a token, client secret or
+  password.
+* On "Too many requests", wait a minute and continue from the same cursor.
+
+**Report at the end of a run**: how many products were new and how many
+changed, which ones need review and why, whether the feed was out of date, and
+the `next_cursor` for the next run.
+
+The MCP server hands a short form of these rules to the client when it
+connects, and every tool and field carries its own description. A task prompt
+that should follow the rules above has to contain them or their short form:
+[`docs/MCP.md`](docs/MCP.md) has a text block for that.
+
 ## Tests
 
 ```bash
@@ -159,15 +305,20 @@ Heroku Scheduler jobs, logs, backups. The repository deploys nothing by itself.
 | [`docs/FNC_INTEGRATION.md`](docs/FNC_INTEGRATION.md) | How FNC pages are read, price and image rules, permission, limitations |
 | [`docs/API.md`](docs/API.md) | Endpoints, parameters, examples, errors |
 | [`docs/openapi.yaml`](docs/openapi.yaml) | OpenAPI 3.1 (also served at `/api/v1/openapi.json`) |
+| [`docs/MCP.md`](docs/MCP.md) | MCP endpoint: tools, delta cursor, OAuth, setup for Heroku and ChatGPT, smoke test |
 | [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) | Every environment variable |
 | [`docs/HEROKU_DEPLOYMENT.md`](docs/HEROKU_DEPLOYMENT.md) | Deployment and operations on Heroku |
 | [`AGENTS.md`](AGENTS.md) | Rules for people and coding agents changing this code |
 
 ## Out of scope
 
-Shopify product creation, LLM integrations, AI image classification, generated
-descriptions, translations, retail price calculation, payments, customers and
-orders.
+Shopify product creation, LLM calls made by the application, AI image
+classification, generated descriptions, translations, retail price calculation,
+payments, customers and orders. The MCP endpoint lets an AI client read the
+feed; what that client does with the data (drafts in a shop, e-mails) happens
+outside this application, which holds no Shopify or mail credentials. Also out
+of scope: write access over MCP, an image proxy, public or dynamic OAuth client
+registration, OpenID Connect.
 
 ## Known limitations
 
@@ -179,8 +330,11 @@ orders.
 * Admin-triggered work (re-fetch, "Sync now") runs in a thread of the web
   process. A dyno restart interrupts it; the request is persisted and the next
   scheduled run completes it.
-* The request rate limits of the API use an in-process counter, so they apply
-  per web process.
+* The request rate limits of the API, the MCP endpoint and the OAuth endpoints
+  use an in-process counter, so they apply per web process.
+* The MCP endpoint was tested against the protocol with the official SDK, not
+  against ChatGPT itself: `docs/MCP.md` lists what only a real connection can
+  confirm.
 * On macOS, leave `WEB_CONCURRENCY` unset when running the app in production
   mode locally: forked Puma workers crash there in the PostgreSQL driver because
   of a macOS fork-safety restriction. Linux (Heroku) is not affected.

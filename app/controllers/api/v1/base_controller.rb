@@ -43,11 +43,7 @@ module Api
         raw = params[name]
         return nil if raw.blank?
 
-        text = raw.to_s.strip
-        text = "#{text}T00:00:00" if text.match?(/\A\d{4}-\d{2}-\d{2}\z/)
-        # Without a zone the timestamp is UTC, whatever the server's own zone is.
-        text = "#{text}Z" if text.match?(/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?\z/)
-        Time.iso8601(text)
+        Timestamp.parse(raw)
       rescue ArgumentError
         raise InvalidParameter.new(name.to_s, "#{name} must be an ISO 8601 timestamp, for example 2026-12-01T00:00:00Z")
       end

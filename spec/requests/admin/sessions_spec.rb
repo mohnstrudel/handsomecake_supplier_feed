@@ -13,6 +13,8 @@ RSpec.describe "Admin authentication", type: :request do
                                  needs_review: true, published_at: Time.utc(2026, 11, 20, 12))
   end
   let!(:sync_run) { create(:sync_run, supplier: supplier, status: "failed", started_at: Time.utc(2026, 11, 20, 12)) }
+  let!(:connected_app) { create(:oauth_application) }
+  let!(:app_access) { Doorkeeper::AccessToken.create!(application: connected_app, resource_owner_id: admin.id, scopes: "feed:read", expires_in: 3600) }
 
   # Every page and every action of the admin area except the login form itself.
   admin_pages = %w[
@@ -22,6 +24,9 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/products/:product_id
     /admin/sync_runs
     /admin/sync_runs/:sync_run_id
+    /admin/connected_apps
+    /admin/connected_apps/new
+    /admin/connected_apps/:app_id/edit
   ].freeze
   admin_actions = [
     [ :post, "/admin/products" ],
@@ -29,17 +34,23 @@ RSpec.describe "Admin authentication", type: :request do
     [ :post, "/admin/products/:product_id/reparse" ],
     [ :post, "/admin/products/:product_id/retry_images" ],
     [ :patch, "/admin/products/:product_id/review" ],
-    [ :post, "/admin/sync_runs" ]
+    [ :post, "/admin/sync_runs" ],
+    [ :post, "/admin/connected_apps" ],
+    [ :patch, "/admin/connected_apps/:app_id" ],
+    [ :put, "/admin/connected_apps/:app_id" ],
+    [ :post, "/admin/connected_apps/:app_id/revoke" ],
+    [ :delete, "/admin/connected_apps/:app_id" ]
   ].freeze
 
   def path_for(template)
-    template.sub(":product_id", product.id.to_s).sub(":sync_run_id", sync_run.id.to_s)
+    template.sub(":product_id", product.id.to_s).sub(":sync_run_id", sync_run.id.to_s).sub(":app_id", connected_app.id.to_s)
   end
 
   def action_params(path)
     case path
     when "/admin/products" then { url: product_url }
     when "/admin/sync_runs" then { supplier: "fnc", mode: "incremental" }
+    when %r{\A/admin/connected_apps} then { name: "Another app", redirect_uri: "https://chatgpt.com/connector/oauth/another" }
     else {}
     end
   end
@@ -50,7 +61,9 @@ RSpec.describe "Admin authentication", type: :request do
       sync_runs: SyncRun.order(:id).map(&:attributes),
       changes: ProductChange.count,
       snapshots: ProductSnapshot.count,
-      sessions: AdminSession.count
+      sessions: AdminSession.count,
+      oauth_clients: Doorkeeper::Application.order(:id).map(&:attributes),
+      oauth_access: Doorkeeper::AccessToken.order(:id).map(&:attributes)
     }
   end
 
@@ -84,7 +97,7 @@ RSpec.describe "Admin authentication", type: :request do
         [ route.verb.downcase.to_sym, route.path.spec.to_s.delete_suffix("(.:format)") ]
       end
       listed = admin_pages.map { |path| [ :get, path ] } + admin_actions
-      normalised = listed.map { |verb, path| [ verb, path.sub(":product_id", ":id").sub(":sync_run_id", ":id") ] }
+      normalised = listed.map { |verb, path| [ verb, path.sub(/:(product|sync_run|app)_id/, ":id") ] }
 
       expect(normalised).to match_array(routed)
     end

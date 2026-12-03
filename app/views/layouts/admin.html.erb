@@ -24,6 +24,7 @@
           <%= nav_link "Products", admin_products_path, active: controller_name == "products" && action_name != "new" && action_name != "create" %>
           <%= nav_link "Synchronisation", admin_sync_runs_path, active: controller_name == "sync_runs" %>
           <%= nav_link "Import product", new_admin_product_path, active: controller_name == "products" && %w[new create].include?(action_name) %>
+          <%= nav_link "Connected apps", admin_connected_apps_path, active: controller_name == "connected_apps" %>
         </nav>
         <div class="flex items-center gap-3 text-sm text-zinc-500">
           <span class="hidden sm:inline"><%= current_admin&.email %></span>

@@ -53,6 +53,23 @@ module FeedSettings
     [ ENV["API_TOKEN"], *ENV["API_TOKENS"].to_s.split(",") ].filter_map { |t| t.to_s.strip.presence }.uniq
   end
 
+  # MCP endpoint. Changes younger than the settle time are held back, so that a
+  # write that commits a moment late cannot slip behind a consumer's cursor.
+  def mcp_change_settle_seconds = [ integer("MCP_CHANGE_SETTLE_SECONDS", 5), 0 ].max
+
+  # Browser origins that may call the MCP endpoint besides the application's own.
+  # Requests without an Origin header (server-to-server clients) are not affected.
+  def mcp_allowed_origins = list("MCP_ALLOWED_ORIGINS", %w[https://chatgpt.com])
+
+  # Hosts an OAuth client's redirect URI may point to. Nothing else can be
+  # registered or used, whoever asks.
+  def oauth_redirect_hosts = list("OAUTH_REDIRECT_HOSTS", %w[chatgpt.com]).map(&:downcase)
+
+  def list(key, default)
+    values = ENV[key].to_s.split(",").filter_map { |value| value.strip.presence }
+    values.empty? ? default : values.uniq
+  end
+
   def integer(key, default)
     value = ENV[key].to_s.strip
     value.match?(/\A-?\d+\z/) ? value.to_i : default
