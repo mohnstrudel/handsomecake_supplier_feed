@@ -1,0 +1,130 @@
+module Synchronization
+  # Writes parsed ProductData to the database in one transaction and records
+  # what changed. Returns :created (details available for the first time),
+  # :updated (meaningful content changed) or :unchanged.
+  class ProductPersister
+    Result = Data.define(:outcome, :changes, :product)
+
+    def initialize(product, data, sync_run: nil, now: Time.current)
+      @product = product
+      @data = data
+      @sync_run = sync_run
+      @now = now
+    end
+
+    def save!
+      Product.transaction do
+        @product.lock!
+        first_publication = !@product.published?
+        before = ContentState.from_product(@product)
+        after = ContentState.from_data(@data)
+        changes = first_publication ? [] : ChangeDetector.new(before, after).changes
+
+        assign_attributes(after, first_publication: first_publication, changed: changes.any?)
+        @product.save!
+        sync_variants
+        sync_images
+        sync_variant_images
+        record_changes(first_publication, changes)
+
+        outcome = first_publication ? :created : (changes.any? ? :updated : :unchanged)
+        Result.new(outcome: outcome, changes: changes, product: @product)
+      end
+    end
+
+    private
+
+    def assign_attributes(state, first_publication:, changed:)
+      warnings = @data.warnings.map(&:to_h)
+      severities = warnings.map { |warning| warning["severity"] }
+      prices = @data.variants.filter_map(&:full_price)
+      was_delisted = @product.delisted?
+
+      @product.assign_attributes(
+        original_title: @data.title, studio: @data.studio, character: @data.character, franchise: @data.franchise,
+        product_type: @data.product_type, scale: @data.scale, material: @data.material, description: @data.description,
+        features: @data.features, edition_size: @data.edition_size, availability: @data.availability,
+        release_date: @data.release_date, release_date_raw: @data.release_date_raw,
+        release_date_precision: @data.release_date_precision, dimensions: @data.dimensions,
+        packaging_dimensions: @data.packaging_dimensions, currency: @data.currency,
+        min_full_price: prices.min, max_full_price: prices.max,
+        raw_data: @product.raw_data.slice("catalog", "previous_source_urls", "manual_import").merge("source_values" => @data.source_values, "page" => @data.raw),
+        extraction_warnings: warnings,
+        extraction_status: severities.include?("error") ? "partial" : "complete",
+        content_hash: ContentState.digest(state),
+        last_scraped_at: @now, refetch_requested_at: nil,
+        consecutive_failures: 0, consecutive_not_found: 0, last_error: nil, delisted_at: nil
+      )
+      @product.thumbnail_url = @data.images.find(&:primary)&.thumbnail_url || @product.thumbnail_url
+      @product.published_at ||= @now
+      @product.content_changed_at = @now if first_publication || changed
+
+      needs_review = (severities & %w[review error]).any?
+      # A human review stays valid until the content changes again.
+      @product.reviewed_at = nil if changed
+      @product.needs_review = needs_review && @product.reviewed_at.nil?
+
+      @relisted = was_delisted
+    end
+
+    def sync_variants
+      existing = @product.variants.index_by(&:variant_key)
+      @data.variants.each do |variant|
+        record = existing.delete(variant.key) || @product.variants.build(variant_key: variant.key)
+        record.update!(
+          external_id: variant.external_id, name: variant.name, options: variant.options, scale: variant.scale,
+          full_price: variant.full_price, deposit_price: variant.deposit_price, remaining_balance: variant.remaining_balance,
+          installment_plan: variant.installment_plan, currency: variant.currency, price_source: variant.price_source,
+          dimensions: variant.dimensions, packaging_dimensions: variant.packaging_dimensions,
+          availability: variant.availability, position: variant.position, raw_data: variant.raw
+        )
+      end
+      existing.each_value(&:destroy!)
+      @product.variants.reset
+    end
+
+    def sync_images
+      existing = @product.images.index_by(&:image_key)
+      keep = @data.images.map(&:key)
+      existing.each { |key, record| record.destroy! unless keep.include?(key) }
+      # Clear the flag first: the "one primary image per product" index is checked per statement.
+      @product.images.where(primary: true).update_all(primary: false)
+
+      @data.images.each do |image|
+        record = existing[image.key] || @product.images.build(image_key: image.key)
+        record.update!(
+          external_id: image.external_id, original_url: image.original_url, source_url: image.source_url,
+          zoom_url: image.zoom_url, thumbnail_url: image.thumbnail_url, position: image.position, primary: image.primary,
+          width: image.width, height: image.height, alt_text: image.alt_text, content_hash: image.content_hash,
+          content_type: image.content_type, byte_size: image.byte_size, url_origin: image.url_origin,
+          verification_status: image.verification_status, last_verified_at: image.verified_at
+        )
+      end
+      @product.images.reset
+    end
+
+    def sync_variant_images
+      variants = @product.variants.index_by(&:variant_key)
+      images = @product.images.index_by(&:image_key)
+      wanted = @data.variants.flat_map { |variant| variant.image_keys.map { |key| [ variants[variant.key]&.id, images[key]&.id ] } }
+                    .select { |variant_id, image_id| variant_id && image_id }.uniq
+
+      current = ProductVariantImage.where(product_variant_id: variants.values.map(&:id))
+      current.reject { |link| wanted.include?([ link.product_variant_id, link.product_image_id ]) }.each(&:destroy!)
+      present = current.map { |link| [ link.product_variant_id, link.product_image_id ] }
+      (wanted - present).each { |variant_id, image_id| ProductVariantImage.create!(product_variant_id: variant_id, product_image_id: image_id) }
+    end
+
+    def record_changes(first_publication, changes)
+      if first_publication
+        create_change("created", nil, nil, { "title" => @data.title, "variants" => @data.variants.size, "images" => @data.images.size })
+      end
+      create_change("relisted", "delisted_at", nil, nil) if @relisted
+      changes.each { |change| create_change(change.change_type, change.field_name, change.previous_value, change.new_value) }
+    end
+
+    def create_change(type, field, previous, new)
+      @product.changes_log.create!(sync_run: @sync_run, change_type: type, field_name: field, previous_value: previous, new_value: new, detected_at: @now)
+    end
+  end
+end

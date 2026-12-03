@@ -1,0 +1,83 @@
+# Environment variables
+
+Every variable has a safe default except the secrets. Set them with
+`heroku config:set NAME=value` (production) or in your shell (development).
+Secrets must never be committed.
+
+## Required in production
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | Set automatically by the Heroku Postgres add-on. |
+| `SECRET_KEY_BASE` | Signs the admin session cookie. Set it yourself: `heroku config:set SECRET_KEY_BASE="$(openssl rand -hex 64)"`. Changing it signs every admin out. |
+| `RAILS_ENV`, `RACK_ENV` | `production`. Set explicitly in the deployment guide so the deployment does not rely on buildpack defaults. |
+| `API_TOKEN` | Bearer token for the REST API and feeds. Generate with `openssl rand -hex 32`. Without it the API answers `503 api_not_configured`. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Used by `db:seed` (run in the release phase) to create the first admin user if it does not exist. Password: at least 12 characters. Remove `ADMIN_PASSWORD` from the config afterwards if you prefer (`heroku config:unset ADMIN_PASSWORD`). |
+
+## Recommended in production
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `APP_HOST` | – | Comma-separated host names the app answers to (e.g. `your-app.herokuapp.com`). Enables Rails host authorization. |
+| `SCRAPER_CONTACT` | – | Contact URL or address appended to the outbound `User-Agent`, e.g. `https://handsomecake.example/bot`. |
+| `WEB_CONCURRENCY` | `0` (single process) | Puma workers. `1`–`2` on Basic/Standard-1X dynos. Leave unset on macOS (forked workers crash in the PostgreSQL driver there; Linux is unaffected). |
+| `RAILS_MAX_THREADS` | `3` | Puma threads per process. |
+| `API_TOKENS` | – | Additional comma-separated tokens, for rotation without downtime. |
+
+## Optional
+
+### Outbound HTTP
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SCRAPER_USER_AGENT` | `HandsomeCakeSupplierFeed/1.0 (supplier catalog synchronisation)` | Outbound `User-Agent`. The text before the first `/` is the robots.txt product token. |
+| `HTTP_OPEN_TIMEOUT` / `HTTP_READ_TIMEOUT` | `10` / `30` s | Connection and read timeouts. |
+| `HTTP_MAX_RETRIES` | `3` | Retries for transient failures. |
+| `HTTP_RETRY_BASE_DELAY` / `HTTP_MAX_BACKOFF` | `2` / `60` s | Exponential backoff: base and cap. |
+| `HTTP_MAX_RETRY_AFTER` | `120` s | Longest `Retry-After` the app waits for; longer ones end the run. |
+| `HTTP_MAX_RESPONSE_BYTES` | `5000000` | Responses larger than this are aborted. |
+| `HTTP_MAX_REDIRECTS` | `3` | Redirect hops followed (each re-validated). |
+| `SYNC_MIN_REQUEST_INTERVAL` | `5` s | Fallback spacing between requests to a supplier host when the supplier row sets none (FNC is seeded with 10 s). |
+| `ROBOTS_CACHE_TTL_SECONDS` | `86400` | How long a fetched robots.txt is reused. |
+
+### Synchronisation
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SYNC_INITIAL_PAGES` | `1` | Catalog pages scanned by the very first sync of a supplier. |
+| `SYNC_MAX_PAGES` | `10` | Upper bound of catalog pages per incremental scan. |
+| `SYNC_EXTRA_PAGES` | `1` | Pages scanned behind the boundary. |
+| `SYNC_BOUNDARY_RUN_LENGTH` | `3` | Consecutive known products that make a boundary. |
+| `SYNC_DETAIL_LIMIT` | `60` | Product pages fetched per run. |
+| `SYNC_MAX_RUNTIME_SECONDS` | `2400` | Time budget per run. Keep it below the scheduler interval. |
+| `REFRESH_BATCH_SIZE` | `15` | Products re-checked per `suppliers:refresh_existing` run. |
+| `RETRY_BATCH_SIZE` | `20` | Products retried per `suppliers:retry_failed` run. |
+| `PRODUCT_MAX_FAILURES` | `5` | Consecutive failures after which a product is no longer retried automatically. |
+| `NOT_FOUND_THRESHOLD` | `3` | Consecutive "not found" answers before a product is flagged as delisted. |
+| `SNAPSHOT_RETENTION_DAYS` | `180` | Raw page snapshots older than this are pruned. |
+
+Per-invocation overrides for the rake tasks: `PAGES`, `UNTIL`, `MAX_PAGES`,
+`DETAIL_LIMIT`, `MAX_RUNTIME`, `FORCE`.
+
+### API, feeds, admin
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `API_PAGE_SIZE_DEFAULT` / `API_PAGE_SIZE_MAX` | `25` / `100` | Page sizes. |
+| `FEEDS_PUBLIC` | `false` | `true` serves `/feed.xml` and `/feed.json` without a token. |
+| `ADMIN_SESSION_TTL_DAYS` | `14` | Admin session lifetime. |
+| `RAILS_LOG_LEVEL` | `info` | Log level. |
+
+### Seeding
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `FNC_ROBOTS_POLICY` | `permission_granted` | Robots policy written when the FNC supplier row is first created: `permission_granted` or `enforce`. See `docs/FNC_INTEGRATION.md`. |
+| `FNC_ROBOTS_PERMISSION_NOTE` | – | Free-text note stored with the supplier describing the permission. |
+
+### Development only
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_NAME` | Development database name. |
+| `TEST_ENV_NUMBER` | Suffix for the test database (parallel test runs). |

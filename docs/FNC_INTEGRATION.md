@@ -1,0 +1,154 @@
+# Fanatic Anime Store (FNC) integration
+
+Supplier slug: `fnc` · adapter: `Suppliers::Fnc::Adapter` ·
+catalog: `https://www.fanaticanimestore.com/shop-all/?sort=newest`
+
+Everything below was established by inspecting the live site on 2026-12-03 and
+is covered by tests against real (sanitised) pages in `spec/fixtures/fnc/`.
+
+## Permission and robots.txt
+
+FNC's `robots.txt` contains `User-agent: *` → `Disallow: /`. The application
+respects robots.txt by default (**`enforce`**): with that policy it refuses to
+crawl FNC and every run ends `blocked` before a single catalog request is made.
+
+The operator confirmed that HandsomeCake has FNC's permission for automated
+catalog access. That is recorded explicitly on the supplier row as
+`configuration["robots_policy"] = "permission_granted"` together with a note
+(`robots_permission_note`). In this mode the Disallow rules are not enforced,
+but robots.txt is still fetched, its `Crawl-delay` is honoured and the verdict
+stays visible.
+
+* The seed writes the policy only when the supplier row is first created
+  (`FNC_ROBOTS_POLICY`, default `permission_granted`).
+* To withdraw: `Supplier.find_by!(slug: "fnc").tap { |s| s.update!(configuration: s.configuration.merge("robots_policy" => "enforce")) }`
+  in `heroku run rails console`.
+* **Keep the written permission on file**, and consider asking FNC to allow the
+  `HandsomeCakeSupplierFeed` user agent in robots.txt, which would make the
+  permission machine-readable.
+
+Independent of the policy, the application never works around access controls:
+401/403/451 answers and CAPTCHA / bot-challenge pages stop the run immediately
+(`blocked`), with one request and no retry.
+
+## Request footprint
+
+* 10 seconds between requests to `www.fanaticanimestore.com`, 0.5 s between
+  `HEAD` requests to the image CDN (`cdn11.bigcommerce.com`), enforced across
+  all dynos.
+* An hourly incremental run with nothing new costs **2 requests** (two catalog
+  pages; robots.txt once a day).
+* A new product costs 1 page request, 2 price lookups per variant and one
+  `HEAD` per gallery image (first time only; positive checks are reused for 30 days).
+
+## Site facts
+
+FNC is a BigCommerce Stencil storefront.
+
+| What | Where |
+| --- | --- |
+| Catalog cards | `#product-listing-container article.card[data-entity-id]`, 20 per page |
+| Next page | `<link rel="next">` (never computed) |
+| Product ID | `.productView[data-entity-id]` (BigCommerce numeric ID, stable across URL/title changes) |
+| Specifications | `dl.productView-info` (`Brand`, `Product name`, `ES`, `Scale`, `Size`, `Price`, `Deposit`, `Materials`, `Estimated release time`) |
+| Options | `[data-product-option-change] [data-product-attribute]` radio groups |
+| Structured data | JSON-LD `Product`, `var BCData = {…}` |
+| Gallery | `.productView-thumbnails a[data-image-gallery-item]` |
+
+## Prices: the listed price is the deposit
+
+For pre-orders, the price shown on the catalog card, on the product page, in
+JSON-LD and in Open Graph is the **deposit** (Messmer: `$209.00`). The full
+price exists in three places, used in this order:
+
+1. **Storefront option price** – the theme's own
+   `POST /remote/v1/product-attributes/<id>` call with the "Full payment"
+   choice of the *Payment Choice* option selected (and "Deposit Only" for the
+   deposit). No session or login is involved; it is the request the page makes
+   when a visitor clicks the option.
+2. **`Price` specification field** (`609USD`; `239USD/349USD` for two scales,
+   mapped to variants by position and scale).
+3. **`Price:` line of the payment plan** in the description.
+
+All candidates are kept (`price_candidates`, API `view=full`). If they disagree
+the storefront price wins and a `full_price_mismatch` warning is raised. If no
+reliable full price exists, `full_price` is `null`, the product is `partial`,
+flagged for review and carries a `full_price_unknown` warning. The deposit is
+never promoted to a full price.
+
+*Payment Choice* (Deposit Only / Payment plan / Full payment) is a payment
+option, **not** a variant. Variants come from the other options (`figure scale`,
+`Version`, …). Products without payment options (in-stock items) use the listed
+price as the full price and have no deposit.
+
+Verified live:
+
+| Product | Variants (full / deposit) |
+| --- | --- |
+| 21577 Singularity Studio Messmer with LED | Default 609.00 / 209.00 USD, balance 400.00, instalments 200.00 + 200.00 |
+| 21615 Cloudlslet Studio Yagami Light | 1:6 239.00 / 79.00 · 1:4 349.00 / 129.00 |
+| 21632 WeArtDoing Costume Party Ruri & Hiyoko | Regular 249.00 / 89.00 · Pink 249.00 / 89.00 |
+| 21624 Rocket Toys Naruto Sage Mode (in stock) | Default 285.00 / no deposit |
+
+## Images: original resolution
+
+The gallery markup offers width renditions up to `2560w` and a "zoom" URL that
+is a 1280×1280 *bounding box* (a downscaled image). BigCommerce's CDN also
+serves the untouched upload when the size segment is `original`:
+
+```
+…/images/stencil/2560w/products/21577/455643/file.jpg?c=2      printed in the page
+…/images/stencil/original/products/21577/455643/file.jpg?c=2   original upload
+```
+
+Because the `original` URL is not printed in the page, the adapter confirms it
+with a `HEAD` request (HTTP 200, `image/*`) before exposing it
+(`url_origin: derived_verified`). If the check fails or is disabled, the largest
+URL that literally appears in the page is used (`url_origin: page`) and an
+`original_image_unverified` info warning is added. No URL is ever invented.
+
+Only the gallery container is read, so logos, payment icons, tracking pixels
+and "related products" never appear. Images are de-duplicated by BigCommerce
+image ID, kept in gallery order, the first one is primary, and CDN query
+parameters (`?c=2`) are preserved. Only URLs are stored, never image files.
+
+## Normalisation examples
+
+| Source | Normalised |
+| --- | --- |
+| `H68 W59 D42CM` | `{"height": 68, "width": 59, "depth": 42}` cm |
+| `Q3 2027` | `release_date: 2027-09-30`, `release_date_precision: quarter`, raw kept |
+| `1:6/1:4` | scale `1:6/1:4`, one variant per scale |
+| title tag `【PRE-ORDER】` / `【IN-STOCK】` + stock data | `preorder` / `in_stock` |
+| category `PRODUCTS/Video Game/Elden Ring` | franchise `Elden Ring` |
+
+## Known limitations
+
+* **Franchise** is taken only from an explicit specification field or from a
+  category path of the form `PRODUCTS/<group>/<franchise>`. Many FNC products
+  sit in generic buckets ("Others anime"); their franchise is `null`.
+* **Image width/height** are not known (a `HEAD` request does not reveal them);
+  the API returns `null`.
+* **`byte_size`** comes from the CDN's `Content-Length` for the request made and
+  can differ slightly from a browser download (content negotiation).
+* **Variant IDs**: when an option is a BigCommerce *modifier* every combination
+  reports the same base variant ID; such shared IDs are not exposed as
+  `external_id` (the stable `key` built from option IDs identifies the variant).
+* **Variant-specific images** are not published by FNC's gallery markup.
+* **No "last modified" timestamp** is exposed by the storefront;
+  `source_updated_at` stays empty and change detection relies on comparing content.
+* More than 24 option combinations per product are not enumerated
+  (`too_many_variants` warning).
+* Markup changes at FNC surface as `partial`/`failed` products with warnings and
+  as failing fixture tests after refreshing the fixtures; they are not silently
+  papered over.
+
+## Refreshing the fixtures
+
+```bash
+ruby script/sanitize_fixture.rb saved_page.html > spec/fixtures/fnc/<name>.html
+```
+
+The sanitiser redacts storefront/API/request tokens, Cloudflare parameters and
+personal e-mail addresses. Review the output before committing. The `*.aux.json`
+files are the `auxiliary` column of the corresponding `product_snapshots` row.

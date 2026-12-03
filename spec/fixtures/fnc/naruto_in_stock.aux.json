@@ -1,0 +1,76 @@
+{
+  "image_checks": {
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21624/457079/_2026-02-24_142951_707__83166.1796282623.jpg?c=2": {
+      "ok": true,
+      "etag": "a20591c8f37e4e96964eb55dea1e5b39",
+      "status": 200,
+      "byte_size": 133565,
+      "checked_at": "2026-12-03T17:59:54Z",
+      "content_type": "image/jpeg"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21624/457080/_2026-02-24_142954_770__44209.1796282623.jpg?c=2": {
+      "ok": true,
+      "etag": "b8142bc9fa8074ebef70d944b285fbad",
+      "status": 200,
+      "byte_size": 161341,
+      "checked_at": "2026-12-03T17:59:54Z",
+      "content_type": "image/jpeg"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21624/457081/_2026-02-24_142945_675__92710.1796282623.jpg?c=2": {
+      "ok": true,
+      "etag": "4da268ffd83c2dd6ba9f5e9921d78acb",
+      "status": 200,
+      "byte_size": 173441,
+      "checked_at": "2026-12-03T17:59:55Z",
+      "content_type": "image/jpeg"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21624/457082/_2026-02-24_142956_861__28529.1796282623.jpg?c=2": {
+      "ok": true,
+      "etag": "5ad169884cf6a2f9cb3cff5bcae06a39",
+      "status": 200,
+      "byte_size": 180647,
+      "checked_at": "2026-12-03T17:59:55Z",
+      "content_type": "image/jpeg"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21624/457083/_2026-02-24_142940_240__44843.1796282624.jpg?c=2": {
+      "ok": true,
+      "etag": "5f1f1d494bc5dc00f13ec017dd8d32fc",
+      "status": 200,
+      "byte_size": 128110,
+      "checked_at": "2026-12-03T17:59:56Z",
+      "content_type": "image/jpeg"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21624/457084/_2026-02-24_142950_172__63433.1796282624.jpg?c=2": {
+      "ok": true,
+      "etag": "af12af04579f98ba87c74334277766a1",
+      "status": 200,
+      "byte_size": 232457,
+      "checked_at": "2026-12-03T17:59:56Z",
+      "content_type": "image/jpeg"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21624/457085/_2026-02-24_142947_721__62425.1796282624.jpg?c=2": {
+      "ok": true,
+      "etag": "d81dfcdf10d9e8a230d5c8e709b63b99",
+      "status": 200,
+      "byte_size": 187053,
+      "checked_at": "2026-12-03T17:59:57Z",
+      "content_type": "image/jpeg"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21624/457086/_2026-02-24_142958_582__03980.1796282624.jpg?c=2": {
+      "ok": true,
+      "etag": "60baa5b3d08012a19279483a6524df27",
+      "status": 200,
+      "byte_size": 200132,
+      "checked_at": "2026-12-03T17:59:57Z",
+      "content_type": "image/jpeg"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21624/457087/_2026-02-24_142938_466__10408.1796282624.jpg?c=2": {
+      "ok": true,
+      "etag": "60bbba50efe6cc16f895eda60a31bcbf",
+      "status": 200,
+      "byte_size": 108227,
+      "checked_at": "2026-12-03T17:59:58Z",
+      "content_type": "image/jpeg"
+    }
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "image_checks": {
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21615/456846/2026-12-02_19.21.50__60943.1796210548.png?c=2": {
+      "ok": true,
+      "etag": "cf915334cef736244bda35e8c5d39fcb",
+      "status": 200,
+      "byte_size": 3401369,
+      "checked_at": "2026-12-03T18:00:44Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21615/456847/2026-12-02_19.21.30__43672.1796210548.png?c=2": {
+      "ok": true,
+      "etag": "c3c2d4dd9932e62ed510edf0847d36df",
+      "status": 200,
+      "byte_size": 3984660,
+      "checked_at": "2026-12-03T18:00:46Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21615/456848/2026-12-02_19.22.13__10224.1796210566.png?c=2": {
+      "ok": true,
+      "etag": "3757bdd48c0069b8fd704677fe881da8",
+      "status": 200,
+      "byte_size": 2358199,
+      "checked_at": "2026-12-03T18:00:45Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21615/456849/2026-12-02_19.22.04__08312.1796210564.png?c=2": {
+      "ok": true,
+      "etag": "a4ec070921ac34b6635640d849780d60",
+      "status": 200,
+      "byte_size": 2164182,
+      "checked_at": "2026-12-03T18:00:45Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21615/456850/2026-12-02_19.21.36__25928.1796210550.png?c=2": {
+      "ok": true,
+      "etag": "7ec5313af6514840501b5a8970ce3ac0",
+      "status": 200,
+      "byte_size": 3928523,
+      "checked_at": "2026-12-03T18:00:46Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21615/456851/2026-12-02_19.21.56__09060.1796210568.png?c=2": {
+      "ok": true,
+      "etag": "f5b8860c8a4897c9779e919a0e922e89",
+      "status": 200,
+      "byte_size": 3386503,
+      "checked_at": "2026-12-03T18:00:44Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21615/456852/2026-12-02_19.21.42__73133.1796210550.png?c=2": {
+      "ok": true,
+      "etag": "d70717476750c78a77cb9068183d6727",
+      "status": 200,
+      "byte_size": 3886273,
+      "checked_at": "2026-12-03T18:00:47Z",
+      "content_type": "image/png"
+    }
+  },
+  "option_prices": [
+    {
+      "body": "{\"data\":{\"sku\":null,\"upc\":null,\"mpn\":null,\"gtin\":null,\"weight\":null,\"base\":false,\"image\":null,\"out_of_stock_behavior\":\"label_option\",\"out_of_stock_message\":\"Out of stock\",\"available_modifier_values\":[1207,1208,188,513,190],\"in_stock_attributes\":[1207,1208,188,513,190],\"stock\":null,\"instock\":true,\"stock_message\":null,\"purchasable\":true,\"purchasing_message\":null,\"call_for_price_message\":null,\"disabled_option_values\":[],\"v3_variant_id\":24392,\"price\":{\"without_tax\":{\"formatted\":\"$239.00\",\"value\":239,\"currency\":\"USD\"},\"tax_label\":\"Tax\"},\"bulk_discount_rates\":[],\"selected_picklist_options\":[],\"picklist_products_details\":[]}}",
+      "role": "full",
+      "status": 200,
+      "selection": {
+        "71240": "1207",
+        "71241": "190"
+      },
+      "variant_key": "71240:1207"
+    },
+    {
+      "body": "{\"data\":{\"sku\":null,\"upc\":null,\"mpn\":null,\"gtin\":null,\"weight\":null,\"base\":false,\"image\":null,\"out_of_stock_behavior\":\"label_option\",\"out_of_stock_message\":\"Out of stock\",\"available_modifier_values\":[1207,1208,188,513,190],\"in_stock_attributes\":[1207,1208,188,513,190],\"stock\":null,\"instock\":true,\"stock_message\":null,\"purchasable\":true,\"purchasing_message\":null,\"call_for_price_message\":null,\"disabled_option_values\":[],\"v3_variant_id\":24392,\"price\":{\"without_tax\":{\"formatted\":\"$79.00\",\"value\":79,\"currency\":\"USD\"},\"tax_label\":\"Tax\"},\"bulk_discount_rates\":[],\"selected_picklist_options\":[],\"picklist_products_details\":[]}}",
+      "role": "deposit",
+      "status": 200,
+      "selection": {
+        "71240": "1207",
+        "71241": "188"
+      },
+      "variant_key": "71240:1207"
+    },
+    {
+      "body": "{\"data\":{\"sku\":null,\"upc\":null,\"mpn\":null,\"gtin\":null,\"weight\":null,\"base\":false,\"image\":null,\"out_of_stock_behavior\":\"label_option\",\"out_of_stock_message\":\"Out of stock\",\"available_modifier_values\":[1207,1208,188,513,190],\"in_stock_attributes\":[1207,1208,188,513,190],\"stock\":null,\"instock\":true,\"stock_message\":null,\"purchasable\":true,\"purchasing_message\":null,\"call_for_price_message\":null,\"disabled_option_values\":[],\"v3_variant_id\":24392,\"price\":{\"without_tax\":{\"formatted\":\"$349.00\",\"value\":349,\"currency\":\"USD\"},\"tax_label\":\"Tax\"},\"bulk_discount_rates\":[],\"selected_picklist_options\":[],\"picklist_products_details\":[]}}",
+      "role": "full",
+      "status": 200,
+      "selection": {
+        "71240": "1208",
+        "71241": "190"
+      },
+      "variant_key": "71240:1208"
+    },
+    {
+      "body": "{\"data\":{\"sku\":null,\"upc\":null,\"mpn\":null,\"gtin\":null,\"weight\":null,\"base\":false,\"image\":null,\"out_of_stock_behavior\":\"label_option\",\"out_of_stock_message\":\"Out of stock\",\"available_modifier_values\":[1207,1208,188,513,190],\"in_stock_attributes\":[1207,1208,188,513,190],\"stock\":null,\"instock\":true,\"stock_message\":null,\"purchasable\":true,\"purchasing_message\":null,\"call_for_price_message\":null,\"disabled_option_values\":[],\"v3_variant_id\":24392,\"price\":{\"without_tax\":{\"formatted\":\"$129.00\",\"value\":129,\"currency\":\"USD\"},\"tax_label\":\"Tax\"},\"bulk_discount_rates\":[],\"selected_picklist_options\":[],\"picklist_products_details\":[]}}",
+      "role": "deposit",
+      "status": 200,
+      "selection": {
+        "71240": "1208",
+        "71241": "188"
+      },
+      "variant_key": "71240:1208"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-zinc-50">
+  <head>
+    <title><%= [ content_for(:title), "Supplier Feed" ].compact.join(" · ") %></title>
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <meta name="referrer" content="no-referrer">
+    <%= csrf_meta_tags %>
+    <%= csp_meta_tag %>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <%= stylesheet_link_tag :app, "data-turbo-track": "reload" %>
+    <%= javascript_importmap_tags %>
+  </head>
+
+  <body class="h-full text-zinc-800 antialiased">
+    <header class="border-b border-zinc-200 bg-white">
+      <div class="mx-auto flex max-w-7xl items-center gap-6 px-4 py-3 sm:px-6">
+        <%= link_to admin_root_path, class: "flex items-center gap-2 text-sm font-semibold text-zinc-900" do %>
+          <span class="inline-block h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
+          HandsomeCake Supplier Feed
+        <% end %>
+        <nav class="flex flex-1 items-center gap-1" aria-label="Main">
+          <%= nav_link "Dashboard", admin_root_path, active: controller_name == "dashboard" %>
+          <%= nav_link "Products", admin_products_path, active: controller_name == "products" && action_name != "new" && action_name != "create" %>
+          <%= nav_link "Synchronisation", admin_sync_runs_path, active: controller_name == "sync_runs" %>
+          <%= nav_link "Import product", new_admin_product_path, active: controller_name == "products" && %w[new create].include?(action_name) %>
+        </nav>
+        <div class="flex items-center gap-3 text-sm text-zinc-500">
+          <span class="hidden sm:inline"><%= current_admin&.email %></span>
+          <%= button_to "Sign out", admin_logout_path, method: :delete, class: "rounded-md px-2 py-1 text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900" %>
+        </div>
+      </div>
+    </header>
+
+    <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <%= render "admin/shared/flash" %>
+      <%= yield %>
+    </main>
+  </body>
+</html>

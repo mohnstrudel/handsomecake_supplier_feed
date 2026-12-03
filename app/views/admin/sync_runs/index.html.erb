@@ -1,0 +1,56 @@
+<% content_for :title, "Synchronisation" %>
+<% field = "rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900" %>
+
+<div class="flex items-center justify-between">
+  <h1 class="text-xl font-semibold text-zinc-900">Synchronisation runs</h1>
+  <div class="flex gap-2">
+    <% @suppliers.select(&:active).each do |supplier| %>
+      <%= button_to "Sync #{supplier.slug} now", admin_sync_runs_path(supplier: supplier.slug, mode: "incremental"), class: "cursor-pointer rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700" %>
+    <% end %>
+  </div>
+</div>
+
+<%= form_with url: admin_sync_runs_path, method: :get, class: "mt-4 flex flex-wrap items-end gap-2", data: { controller: "autosubmit" } do |form| %>
+  <label class="text-xs font-medium text-zinc-600">Supplier
+    <%= form.select :supplier, options_for_select(@suppliers.map { |s| [ s.name, s.slug ] }, params[:supplier]), { include_blank: "All" }, class: "#{field} mt-1 block", data: { action: "change->autosubmit#now" } %>
+  </label>
+  <label class="text-xs font-medium text-zinc-600">Status
+    <%= form.select :status, options_for_select(SyncRun::STATUSES, params[:status]), { include_blank: "All" }, class: "#{field} mt-1 block", data: { action: "change->autosubmit#now" } %>
+  </label>
+  <%= link_to "Reset", admin_sync_runs_path, class: "px-2 py-1.5 text-sm text-zinc-500 underline" %>
+<% end %>
+
+<div class="mt-4 overflow-x-auto rounded-lg border border-zinc-200 bg-white shadow-sm">
+  <table class="min-w-full text-sm">
+    <thead class="border-b border-zinc-200 bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500">
+      <tr>
+        <th class="px-4 py-2 font-medium">Started</th><th class="px-2 py-2 font-medium">Finished</th><th class="px-2 py-2 text-right font-medium">Duration</th>
+        <th class="px-2 py-2 font-medium">Supplier</th><th class="px-2 py-2 font-medium">Mode</th><th class="px-2 py-2 font-medium">Status</th>
+        <th class="px-2 py-2 text-right font-medium">Pages</th><th class="px-2 py-2 text-right font-medium">Discovered</th><th class="px-2 py-2 text-right font-medium">New</th>
+        <th class="px-2 py-2 text-right font-medium">Changed</th><th class="px-2 py-2 text-right font-medium">Unchanged</th><th class="px-2 py-2 text-right font-medium">Failed</th>
+        <th class="px-2 py-2 text-right font-medium">Deferred</th><th class="px-2 py-2 text-right font-medium">Requests</th><th class="px-4 py-2 text-right font-medium">Errors</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-zinc-100">
+      <% @runs.each do |run| %>
+        <tr class="hover:bg-zinc-50">
+          <td class="px-4 py-2"><%= link_to admin_sync_run_path(run), class: "underline decoration-zinc-300" do %><%= timestamp(run.started_at) %><% end %></td>
+          <td class="px-2 py-2 text-zinc-600"><%= timestamp(run.finished_at) %></td>
+          <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums"><%= duration(run.duration_ms) %></td>
+          <td class="px-2 py-2"><%= run.supplier.slug %></td>
+          <td class="px-2 py-2"><%= run.mode %> <span class="text-xs text-zinc-400"><%= run.trigger %></span></td>
+          <td class="px-2 py-2"><%= badge run.status %></td>
+          <% [ run.pages_scanned, run.products_discovered, run.products_created, run.products_updated, run.products_unchanged ].each do |value| %>
+            <td class="px-2 py-2 text-right tabular-nums"><%= value %></td>
+          <% end %>
+          <td class="px-2 py-2 text-right tabular-nums <%= 'font-semibold text-rose-600' if run.products_failed.positive? %>"><%= run.products_failed %></td>
+          <td class="px-2 py-2 text-right tabular-nums"><%= run.products_deferred %></td>
+          <td class="px-2 py-2 text-right tabular-nums"><%= run.requests_count %></td>
+          <td class="px-4 py-2 text-right tabular-nums <%= 'font-semibold text-rose-600' if run.errors_count.positive? %>"><%= run.errors_count %></td>
+        </tr>
+      <% end %>
+      <% if @runs.empty? %><tr><td colspan="15" class="px-4 py-10 text-center text-zinc-500">No synchronisation runs recorded.</td></tr><% end %>
+    </tbody>
+  </table>
+</div>
+<%= render "admin/shared/pagination" %>

@@ -1,0 +1,1094 @@
+require "rails_helper"
+
+RSpec.describe "Admin products", type: :request do
+  # The application runs jobs on the in-process :async adapter; in specs they are only recorded.
+  def queue_adapter_for_test = ActiveJob::QueueAdapters::TestAdapter.new
+
+  let(:fnc) { create(:fnc_supplier) }
+  let(:t0) { Time.utc(2026, 11, 20, 12, 0, 0) }
+  let(:now) { t0 + 6.hours }
+  let(:messmer_url) { "https://www.fanaticanimestore.com/pre-order-singularity-studio-messmer-with-led/" }
+
+  around { |example| travel_to(now) { example.run } }
+
+  before { sign_in_admin }
+
+  def page = Nokogiri::HTML(response.body)
+  def page_text = page.text.squish
+  def listed_titles = page.css("table tbody tr td:nth-child(2) > a").map { |link| link.text.strip }
+  def alert_text = page.at_css("[role='alert']")&.text&.strip
+  def notice_text = page.at_css("[role='status']")&.text&.strip
+
+  def expect_no_supplier_request
+    expect(a_request(:any, /.*/)).not_to have_been_made
+  end
+
+  # The attributes of the product row that differ from an earlier state, as { name => [ before, after ] }.
+  def changed_attributes(product, before_attributes)
+    after_attributes = product.reload.attributes.except("updated_at")
+    after_attributes.filter_map { |name, value| [ name, [ before_attributes[name], value ] ] unless before_attributes[name] == value }.to_h
+  end
+
+  # A published product as the FNC adapter stores it: variants, images, a warning, source values and a change history.
+  def create_messmer
+    product = create(
+      :product, :published,
+      supplier: fnc, external_id: "21577", source_url: messmer_url,
+      original_title: "Alpha Messmer Statue", studio: "Singularity Studio", character: "Messmer", franchise: "Elden Ring",
+      product_type: "Statue", scale: "1:4", material: "Resin, PU", availability: "preorder",
+      release_date: Date.new(2027, 9, 30), release_date_raw: "Q3 2027", release_date_precision: "quarter", edition_size: 288,
+      dimensions: { "height" => 68, "width" => 59, "depth" => 42, "unit" => "cm", "raw" => "H68 W59 D42CM" },
+      packaging_dimensions: { "unlabeled" => [ 80, 70, 50 ], "unit" => "cm", "raw" => "80 x 70 x 50 cm" },
+      features: [ "LED" ], description: "A statue of Messmer the Impaler.\nSecond paragraph.",
+      currency: "USD", min_full_price: BigDecimal("609"), max_full_price: BigDecimal("689.5"),
+      thumbnail_url: "https://cdn11.bigcommerce.com/s-x/images/stencil/100x100/products/21577/1/front.jpg?c=2",
+      extraction_warnings: [
+        { "code" => "full_price_unknown", "message" => "No full price could be confirmed for variant EX", "field" => "variants.ex.full_price", "severity" => "review" },
+        { "code" => "image_unverified", "message" => "One original image could not be verified", "severity" => "info" }
+      ],
+      needs_review: true,
+      raw_data: {
+        "source_values" => {
+          "specifications" => { "Studio" => "Singularity Studio", "Scale" => "1/4", "Size" => "H68 W59 D42CM" },
+          "listed_price" => "$209.00", "payment_options" => [ "Deposit", "Full Payment" ], "payment_plan" => "Deposit 209USD, balance 400USD",
+          "breadcrumbs" => [ "Home", "Elden Ring" ], "categories" => [ "Elden Ring" ], "variant_options" => { "Version" => %w[Standard Deluxe EX] },
+          "title_tag" => "Pre-order", "structured_availability" => "https://schema.org/PreOrder"
+        },
+        "page" => { "product_id" => "21577" }
+      },
+      first_seen_at: t0 - 3.days, last_seen_at: t0, published_at: t0 - 3.days, content_changed_at: t0 - 1.day, last_scraped_at: t0
+    )
+    standard = create(
+      :product_variant,
+      product: product, variant_key: "standard", external_id: "501", name: "Standard", options: { "Version" => "Standard" }, scale: "1:4",
+      full_price: BigDecimal("609"), deposit_price: BigDecimal("209"), remaining_balance: BigDecimal("400"),
+      installment_plan: [ { "label" => "Deposit", "amount" => "209.00" }, { "label" => "Balance", "amount" => "400.00" } ],
+      availability: "preorder", position: 0, dimensions: { "height" => 68, "unit" => "cm" },
+      raw_data: { "price_candidates" => { "storefront_option_price" => "609.00", "specification_field" => "609USD" } }
+    )
+    create(:product_variant, product: product, variant_key: "deluxe", name: "Deluxe", full_price: BigDecimal("689.5"), deposit_price: BigDecimal("259"),
+                             remaining_balance: BigDecimal("430.5"), price_source: "specification_field", position: 1)
+    create(:product_variant, product: product, variant_key: "ex", name: "EX", full_price: nil, deposit_price: nil, remaining_balance: nil,
+                             currency: nil, price_source: nil, position: 2)
+    front = create(
+      :product_image,
+      product: product, image_key: "front", position: 0, primary: true, alt_text: "Front view",
+      original_url: "https://cdn11.bigcommerce.com/s-x/images/stencil/original/products/21577/1/front.jpg?c=2",
+      source_url: "https://cdn11.bigcommerce.com/s-x/images/stencil/1280x1280/products/21577/1/front.jpg?c=2",
+      thumbnail_url: "https://cdn11.bigcommerce.com/s-x/images/stencil/100x100/products/21577/1/front.jpg?c=2",
+      url_origin: "derived_verified", verification_status: "verified", content_type: "image/jpeg", byte_size: 123_456, last_verified_at: t0
+    )
+    create(:product_image, product: product, image_key: "back", position: 1,
+                           original_url: "https://cdn11.bigcommerce.com/s-x/images/stencil/original/products/21577/2/back.jpg?c=2")
+    ProductVariantImage.create!(product_variant: standard, product_image: front)
+    run = create(:sync_run, supplier: fnc, started_at: t0 - 1.day, finished_at: t0 - 1.day + 5.minutes)
+    create(:product_change, product: product, change_type: "created", field_name: nil, previous_value: nil,
+                            new_value: { "variants" => 3, "images" => 2 }, detected_at: t0 - 3.days)
+    create(:product_change, product: product, sync_run: run, detected_at: t0 - 1.day)
+    product
+  end
+
+  def create_pending(**attributes)
+    create(:product, supplier: fnc, external_id: nil, original_title: nil, source_url: "https://www.fanaticanimestore.com/delta-pending-import/",
+                     first_seen_at: t0, last_seen_at: t0, refetch_requested_at: t0, **attributes)
+  end
+
+  def create_failed(**attributes)
+    create(:product, :failed, supplier: fnc, external_id: "21700", original_title: "Echo Failed Fetch", first_seen_at: t0 - 2.days, last_seen_at: t0,
+                              needs_review: true, last_error: { "class" => "Http::StatusError", "message" => "HTTP 503 from supplier", "at" => "2026-11-20T09:00:00Z", "status" => 503 },
+                              **attributes)
+  end
+
+  describe "GET /admin/products" do
+    # Five products: A (complete, rich), B (complete, no images), C (delisted, unknown price), D (pending), E (failed).
+    let!(:alpha) { create_messmer }
+    let!(:bravo) do
+      create(:product, :published, supplier: fnc, external_id: "21624", original_title: "Bravo Naruto Figure", studio: "Rocket Toys", character: "Naruto Uzumaki",
+                                   franchise: "Naruto", availability: "in_stock", min_full_price: BigDecimal("129"), max_full_price: BigDecimal("129"),
+                                   first_seen_at: t0 - 1.day, last_seen_at: t0, published_at: t0 - 1.day)
+           .tap { |product| create(:product_variant, product: product, full_price: BigDecimal("129")) }
+    end
+    let!(:charlie) do
+      create(:product, :published, supplier: fnc, external_id: "20001", original_title: "Charlie Delisted Bust", studio: "Old Studio", franchise: "Bleach",
+                                   availability: "discontinued", min_full_price: nil, max_full_price: nil, delisted_at: t0 - 1.day,
+                                   first_seen_at: t0 - 10.days, last_seen_at: t0 - 5.days, published_at: t0 - 10.days)
+           .tap do |product|
+             create(:product_variant, product: product, full_price: nil, deposit_price: BigDecimal("50"))
+             create(:product_image, product: product)
+           end
+    end
+    let!(:delta) { create_pending(original_title: "Delta Pending Import") }
+    let!(:echo) { create_failed }
+
+    it "lists every known product, newest discovery first" do
+      get "/admin/products"
+
+      expect(response).to have_http_status(:ok)
+      expect(listed_titles).to eq([ "Delta Pending Import", "Bravo Naruto Figure", "Echo Failed Fetch", "Alpha Messmer Statue", "Charlie Delisted Bust" ])
+      expect(page_text).to include("5 results")
+    end
+
+    it "shows the key facts of each product" do
+      get "/admin/products"
+      rows = page.css("table tbody tr").to_h { |row| [ row.at_css("td:nth-child(2) > a").text.strip, row.css("td").map { |cell| cell.text.squish } ] }
+
+      expect(rows["Alpha Messmer Statue"]).to eq(
+        [ "", "Alpha Messmer Statue #21577 needs review", "fnc", "Singularity Studio", "Elden Ring", "609.00 – 689.50 USD", "3", "preorder", "2", "2026-11-17 12:00 UTC", "complete" ]
+      )
+      expect(rows["Bravo Naruto Figure"]).to include("129.00 USD", "in stock", "0")
+      expect(rows["Charlie Delisted Bust"]).to include("Charlie Delisted Bust #20001 delisted", "unknown", "discontinued")
+      expect(rows["Delta Pending Import"]).to include("Delta Pending Import", "—", "pending")
+      expect(rows["Echo Failed Fetch"]).to include("Echo Failed Fetch #21700 needs review", "failed")
+    end
+
+    it "links each row to the product page" do
+      get "/admin/products"
+
+      expect(page.css("table tbody tr td:nth-child(2) > a").map { |link| link["href"] }).to eq(
+        [ delta, bravo, echo, alpha, charlie ].map { |product| "/admin/products/#{product.id}" }
+      )
+    end
+
+    it "shows the source URL as the title of a product that has none yet" do
+      delta.update!(original_title: nil)
+
+      get "/admin/products"
+
+      expect(listed_titles.first).to eq("https://www.fanaticanimestore.com/delta-pending-import/")
+    end
+
+    describe "search" do
+      it "finds products by title, studio, character and franchise" do
+        { "messmer" => "Alpha Messmer Statue", "ROCKET" => "Bravo Naruto Figure", "uzumaki" => "Bravo Naruto Figure", "bleach" => "Charlie Delisted Bust" }.each do |term, title|
+          get "/admin/products", params: { q: term }
+
+          expect(response).to have_http_status(:ok)
+          expect(listed_titles).to eq([ title ]), "q=#{term} listed #{listed_titles}"
+        end
+      end
+
+      it "finds a product by its exact supplier id" do
+        get "/admin/products", params: { q: "21577" }
+
+        expect(listed_titles).to eq([ "Alpha Messmer Statue" ])
+      end
+
+      it "shows an empty state when nothing matches" do
+        get "/admin/products", params: { q: "gundam" }
+
+        expect(response).to have_http_status(:ok)
+        expect(listed_titles).to eq([])
+        expect(page_text).to include("No products match these filters.")
+        expect(page_text).to include("0 results")
+      end
+
+      it "treats wildcards and quotes as plain text" do
+        [ "%", "_", "' OR 1=1 --", "\\", "%' ; DROP TABLE products; --" ].each do |term|
+          get "/admin/products", params: { q: term }
+
+          expect(response).to have_http_status(:ok)
+          expect(listed_titles).to eq([]), "q=#{term.inspect} listed #{listed_titles}"
+        end
+        expect(Product.count).to eq(5)
+      end
+
+      it "escapes the search term when it is shown again" do
+        get "/admin/products", params: { q: %("><script>alert(1)</script>) }
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).not_to include("<script>alert(1)</script>")
+        expect(page.at_css("input[name='q']")["value"]).to eq(%("><script>alert(1)</script>))
+      end
+    end
+
+    describe "filters" do
+      it "filters by extraction status" do
+        { "pending" => [ "Delta Pending Import" ], "failed" => [ "Echo Failed Fetch" ],
+          "complete" => [ "Bravo Naruto Figure", "Alpha Messmer Statue", "Charlie Delisted Bust" ], "partial" => [] }.each do |status, titles|
+          get "/admin/products", params: { status: status }
+
+          expect(response).to have_http_status(:ok)
+          expect(listed_titles).to eq(titles), "status=#{status} listed #{listed_titles}"
+        end
+      end
+
+      it "filters by availability" do
+        get "/admin/products", params: { availability: "in_stock" }
+        expect(listed_titles).to eq([ "Bravo Naruto Figure" ])
+
+        get "/admin/products", params: { availability: "unknown" }
+        expect(listed_titles).to eq([ "Delta Pending Import", "Echo Failed Fetch" ])
+      end
+
+      it "filters by supplier" do
+        other = create(:supplier, slug: "other", name: "Other Supplier")
+        create(:product, :published, supplier: other, original_title: "Foxtrot Other Statue", first_seen_at: t0 - 5.hours, last_seen_at: t0)
+
+        get "/admin/products", params: { supplier: "other" }
+        expect(listed_titles).to eq([ "Foxtrot Other Statue" ])
+
+        get "/admin/products", params: { supplier: "fnc" }
+        expect(listed_titles.size).to eq(5)
+        expect(listed_titles).not_to include("Foxtrot Other Statue")
+
+        get "/admin/products", params: { supplier: "unknown-supplier" }
+        expect(response).to have_http_status(:ok)
+        expect(listed_titles).to eq([])
+      end
+
+      it "filters by a part of the studio or franchise name" do
+        get "/admin/products", params: { studio: "rocket" }
+        expect(listed_titles).to eq([ "Bravo Naruto Figure" ])
+
+        get "/admin/products", params: { franchise: "ELDEN" }
+        expect(listed_titles).to eq([ "Alpha Messmer Statue" ])
+
+        get "/admin/products", params: { studio: "%" }
+        expect(listed_titles).to eq([])
+      end
+
+      it "filters by discovery date" do
+        get "/admin/products", params: { days: "today" }
+        expect(listed_titles).to eq([ "Delta Pending Import" ])
+
+        get "/admin/products", params: { days: "7" }
+        expect(listed_titles).to eq([ "Delta Pending Import", "Bravo Naruto Figure", "Echo Failed Fetch", "Alpha Messmer Statue" ])
+
+        get "/admin/products", params: { days: "30" }
+        expect(listed_titles.size).to eq(5)
+      end
+
+      it "filters by attention flag" do
+        { "needs_review" => [ "Echo Failed Fetch", "Alpha Messmer Statue" ], "missing_images" => [ "Bravo Naruto Figure" ],
+          "unknown_price" => [ "Alpha Messmer Statue", "Charlie Delisted Bust" ], "delisted" => [ "Charlie Delisted Bust" ] }.each do |flag, titles|
+          get "/admin/products", params: { flag: flag }
+
+          expect(response).to have_http_status(:ok)
+          expect(listed_titles).to eq(titles), "flag=#{flag} listed #{listed_titles}"
+        end
+      end
+
+      it "combines filters" do
+        get "/admin/products", params: { status: "complete", flag: "needs_review", q: "statue", studio: "singularity", availability: "preorder", supplier: "fnc", days: "7" }
+
+        expect(listed_titles).to eq([ "Alpha Messmer Statue" ])
+      end
+
+      it "ignores filter values it does not know" do
+        get "/admin/products", params: { status: "exploded", availability: "sometimes", flag: "everything", days: "soon", page: "abc" }
+
+        expect(response).to have_http_status(:ok)
+        expect(listed_titles.size).to eq(5)
+      end
+
+      it "does not fail on nested or repeated search, status, sort and flag parameters" do
+        get "/admin/products?q[]=a&status[]=pending&availability[]=preorder&supplier[]=fnc&sort[]=title&direction[]=asc&flag[x]=y"
+
+        expect(response).to have_http_status(:ok)
+      end
+
+      it "does not fail on nested or repeated page, days, studio and franchise parameters" do
+        %w[page[]=2 days[]=7 studio[]=rocket franchise[]=naruto page[x]=2].each do |parameter|
+          get "/admin/products?#{parameter}"
+
+          expect(response).to have_http_status(:ok), "?#{parameter} answered #{response.status}"
+        end
+      end
+    end
+
+    describe "sorting" do
+      it "sorts by every offered column in both directions" do
+        Admin::ProductsController::SORTS.each_key do |sort|
+          %w[asc desc].each do |direction|
+            get "/admin/products", params: { sort: sort, direction: direction }
+
+            expect(response).to have_http_status(:ok), "sort=#{sort} direction=#{direction} answered #{response.status}"
+            expect(listed_titles.size).to eq(5)
+          end
+        end
+      end
+
+      it "sorts by title" do
+        get "/admin/products", params: { sort: "title", direction: "asc" }
+        expect(listed_titles).to eq([ "Alpha Messmer Statue", "Bravo Naruto Figure", "Charlie Delisted Bust", "Delta Pending Import", "Echo Failed Fetch" ])
+
+        get "/admin/products", params: { sort: "title", direction: "desc" }
+        expect(listed_titles).to eq([ "Echo Failed Fetch", "Delta Pending Import", "Charlie Delisted Bust", "Bravo Naruto Figure", "Alpha Messmer Statue" ])
+      end
+
+      it "sorts by full price and keeps unknown prices last in both directions" do
+        get "/admin/products", params: { sort: "price", direction: "asc" }
+        expect(listed_titles).to eq([ "Bravo Naruto Figure", "Alpha Messmer Statue", "Echo Failed Fetch", "Delta Pending Import", "Charlie Delisted Bust" ])
+
+        get "/admin/products", params: { sort: "price", direction: "desc" }
+        expect(listed_titles).to eq([ "Alpha Messmer Statue", "Bravo Naruto Figure", "Echo Failed Fetch", "Delta Pending Import", "Charlie Delisted Bust" ])
+      end
+
+      it "sorts by the number of variants and images" do
+        get "/admin/products", params: { sort: "variants", direction: "desc" }
+        expect(listed_titles).to eq([ "Alpha Messmer Statue", "Charlie Delisted Bust", "Bravo Naruto Figure", "Echo Failed Fetch", "Delta Pending Import" ])
+
+        get "/admin/products", params: { sort: "images", direction: "desc" }
+        expect(listed_titles).to eq([ "Alpha Messmer Statue", "Charlie Delisted Bust", "Echo Failed Fetch", "Delta Pending Import", "Bravo Naruto Figure" ])
+      end
+
+      it "sorts by discovery date ascending" do
+        get "/admin/products", params: { sort: "first_seen", direction: "asc" }
+
+        expect(listed_titles).to eq([ "Charlie Delisted Bust", "Alpha Messmer Statue", "Echo Failed Fetch", "Bravo Naruto Figure", "Delta Pending Import" ])
+      end
+
+      it "keeps the filters while sorting" do
+        get "/admin/products", params: { status: "complete", sort: "title", direction: "desc" }
+
+        expect(listed_titles).to eq([ "Charlie Delisted Bust", "Bravo Naruto Figure", "Alpha Messmer Statue" ])
+      end
+
+      it "ignores an unknown sort column safely" do
+        get "/admin/products"
+        default_order = listed_titles
+
+        [
+          "id", "password_digest", "created_at", "products.id", "original_title; DROP TABLE products; --",
+          "(SELECT password_digest FROM admin_users LIMIT 1)", "first_seen desc, (select pg_sleep(1))", "1", "", "TITLE"
+        ].each do |sort|
+          get "/admin/products", params: { sort: sort }
+
+          expect(response).to have_http_status(:ok), "sort=#{sort.inspect} answered #{response.status}"
+          expect(listed_titles).to eq(default_order), "sort=#{sort.inspect} changed the order"
+          expect(response.body).not_to include("password_digest")
+        end
+        expect(Product.count).to eq(5)
+        expect(AdminUser.count).to eq(1)
+      end
+
+      it "ignores an unknown sort direction safely" do
+        get "/admin/products", params: { sort: "title", direction: "desc" }
+        descending = listed_titles
+
+        [ "sideways", "desc; DROP TABLE products; --", "ASC", "asc nulls first, (select pg_sleep(1))" ].each do |direction|
+          get "/admin/products", params: { sort: "title", direction: direction }
+
+          expect(response).to have_http_status(:ok)
+          expect(listed_titles).to eq(descending), "direction=#{direction.inspect} changed the order"
+        end
+        expect(Product.count).to eq(5)
+      end
+    end
+
+    describe "pagination" do
+      before do
+        create_list(:product, 30, :published, supplier: fnc, first_seen_at: t0 - 20.days, last_seen_at: t0, published_at: t0 - 20.days)
+      end
+
+      it "shows 30 products per page" do
+        get "/admin/products"
+        expect(listed_titles.size).to eq(30)
+        expect(listed_titles.first(5)).to eq([ "Delta Pending Import", "Bravo Naruto Figure", "Echo Failed Fetch", "Alpha Messmer Statue", "Charlie Delisted Bust" ])
+        expect(page_text).to include("35 results · page 1 of 2")
+
+        get "/admin/products", params: { page: 2 }
+        expect(listed_titles.size).to eq(5)
+        expect(page_text).to include("35 results · page 2 of 2")
+      end
+
+      it "clamps a page number that is out of range or not a number" do
+        get "/admin/products", params: { page: 999 }
+        expect(response).to have_http_status(:ok)
+        expect(page_text).to include("page 2 of 2")
+
+        [ "0", "-3", "abc", "" ].each do |value|
+          get "/admin/products", params: { page: value }
+
+          expect(response).to have_http_status(:ok)
+          expect(page_text).to include("page 1 of 2")
+        end
+      end
+
+      it "paginates a filtered list" do
+        get "/admin/products", params: { status: "failed" }
+
+        expect(listed_titles).to eq([ "Echo Failed Fetch" ])
+        expect(page_text).to include("1 result")
+        expect(page_text).not_to include("page 1 of")
+      end
+    end
+
+    it "escapes supplier text" do
+      create(:product, :published, supplier: fnc, original_title: %(<script>alert("title")</script>), studio: "<img src=x onerror=alert(1)>",
+                                   franchise: "<b>bold</b>", first_seen_at: t0, last_seen_at: t0)
+
+      get "/admin/products"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include(%(<script>alert("title")</script>))
+      expect(response.body).not_to include("<img src=x onerror=alert(1)>")
+      expect(response.body).not_to include("<b>bold</b>")
+      expect(listed_titles).to include(%(<script>alert("title")</script>))
+    end
+
+    it "renders an empty catalogue" do
+      Product.destroy_all
+
+      get "/admin/products"
+
+      expect(response).to have_http_status(:ok)
+      expect(page_text).to include("No products match these filters.")
+    end
+  end
+
+  describe "GET /admin/products/:id" do
+    it "shows a published product with its attributes, warnings, variants, images and history" do
+      product = create_messmer
+
+      get "/admin/products/#{product.id}"
+
+      expect(response).to have_http_status(:ok)
+      expect(page.at_css("h1").text).to eq("Alpha Messmer Statue")
+      expect(page_text).to include("Fanatic Anime Store", "ID 21577", "complete", "preorder", "needs review")
+      expect(page.at_css("a[href='#{messmer_url}']")).to be_present
+
+      expect(page_text).to include("Extraction warnings", "full_price_unknown", "(variants.ex.full_price)", "No full price could be confirmed for variant EX", "image_unverified")
+      expect(page_text).to include("Studio / manufacturer Singularity Studio Studio: Singularity Studio")
+      expect(page_text).to include("Scale 1:4 Scale: 1/4")
+      expect(page_text).to include("Edition size 288")
+      expect(page_text).to include("Estimated release 2027-09-30 (quarter, latest day)")
+      expect(page_text).to include("Dimensions H 68 · W 59 · D 42 cm")
+      expect(page_text).to include("Packaging dimensions 80 × 70 × 50 cm")
+
+      expect(page_text).to include("Standard preorder 1:4 609.00 USD 209.00 USD 400.00 USD Deposit: 209.00, Balance: 400.00 storefront option price")
+      expect(page_text).to include("Deluxe — 689.50 USD 259.00 USD 430.50 USD — specification field")
+      expect(page_text).to match(/EX — unknown — —/)
+      expect(page_text).to include("Storefront listed price: $209.00 – with payment options this is the deposit, not the full price.")
+
+      expect(page_text).to include("Gallery (2 images, supplier order)", "1 of 2 originals verified.")
+      expect(response.body).to include("https://cdn11.bigcommerce.com/s-x/images/stencil/original/products/21577/1/front.jpg?c=2")
+      expect(response.body).to include("https://cdn11.bigcommerce.com/s-x/images/stencil/original/products/21577/2/back.jpg?c=2")
+
+      expect(page_text).to include("Change history", "price change variants.default.full_price", "First extraction (3 variant(s), 2 image(s))")
+      expect(page_text).to include("A statue of Messmer the Impaler.")
+      expect(page_text).to include("No stored snapshot.")
+    end
+
+    it "shows the old and the new value of a change as readable text" do
+      product = create_messmer
+      create(:product_change, product: product, change_type: "availability_change", field_name: "availability",
+                              previous_value: { "value" => "preorder" }, new_value: { "value" => "in_stock" }, detected_at: t0)
+
+      get "/admin/products/#{product.id}"
+
+      expect(page_text).to include(%("300.00" → "320.00"), %("preorder" → "in_stock"))
+      expect(response.body).not_to include("&amp;quot;")
+    end
+
+    it "offers the actions of a product" do
+      product = create_messmer
+
+      get "/admin/products/#{product.id}"
+      actions = page.css("form").to_h { |form| [ form["action"], form.at_css("button") ] }
+
+      expect(actions.keys).to include(
+        "/admin/products/#{product.id}/refetch", "/admin/products/#{product.id}/reparse",
+        "/admin/products/#{product.id}/retry_images", "/admin/products/#{product.id}/review"
+      )
+      expect(actions["/admin/products/#{product.id}/refetch"]["disabled"]).to be_nil
+      expect(actions["/admin/products/#{product.id}/reparse"]["disabled"]).to be_present
+      expect(page.at_css("form[action='/admin/products/#{product.id}/review'] input[name='_method']")["value"]).to eq("patch")
+    end
+
+    it "describes the stored snapshot and enables the parser re-run" do
+      product = create_messmer
+      body = "<html><body>#{'x' * 2000}</body></html>"
+      ProductSnapshot.store!(product, Suppliers::ProductSource.new(url: messmer_url, body: body, status: 200, auxiliary: { "option_prices" => [] }, fetched_at: t0))
+
+      get "/admin/products/#{product.id}"
+
+      expect(response).to have_http_status(:ok)
+      expect(page_text).to include("Stored snapshot: fetched 2026-11-20 12:00 UTC, HTTP 200")
+      expect(page_text).to include("SHA-256 #{Digest::SHA256.hexdigest(body).first(16)}")
+      expect(page_text).to include("Auxiliary supplier responses")
+      expect(page.at_css("form[action='/admin/products/#{product.id}/reparse'] button")["disabled"]).to be_nil
+    end
+
+    it "shows a pending product that has no details yet" do
+      product = create_pending
+
+      get "/admin/products/#{product.id}"
+
+      expect(response).to have_http_status(:ok)
+      expect(page.at_css("h1").text).to eq("https://www.fanaticanimestore.com/delta-pending-import/")
+      expect(page_text).to include("pending", "fetching…", "Details have not been fetched yet.", "No variants extracted.", "No changes recorded.", "No stored snapshot.")
+      expect(page.at_css("form[action='/admin/products/#{product.id}/refetch'] button")["disabled"]).to be_present
+    end
+
+    it "shows a failed product with its last error" do
+      product = create_failed
+
+      get "/admin/products/#{product.id}"
+
+      expect(response).to have_http_status(:ok)
+      expect(page_text).to include("Echo Failed Fetch", "failed", "needs review")
+      expect(page_text).to include("Last fetch failed (1 consecutive failure, 2026-11-20T09:00:00Z): HTTP 503 from supplier")
+      expect(page_text).not_to include("The data below is from the last successful extraction.")
+    end
+
+    it "shows a delisted, reviewed product" do
+      product = create_messmer
+      product.update!(delisted_at: t0, availability: "discontinued", needs_review: false, reviewed_at: t0,
+                      last_error: { "class" => "Http::NotFoundError", "message" => "HTTP 404", "at" => "2026-11-20T12:00:00Z" }, consecutive_failures: 3)
+
+      get "/admin/products/#{product.id}"
+
+      expect(response).to have_http_status(:ok)
+      expect(page_text).to include("delisted", "reviewed", "discontinued")
+      expect(page_text).to include("Last fetch failed (3 consecutive failures, 2026-11-20T12:00:00Z): HTTP 404 The data below is from the last successful extraction.")
+      expect(page.at_css("form[action='/admin/products/#{product.id}/review?state=reopen']")).to be_present
+    end
+
+    it "escapes supplier text" do
+      product = create(
+        :product, :published,
+        supplier: fnc, original_title: %(<script>alert("title")</script>), description: %(<img src=x onerror=alert(1)> & more),
+        extraction_warnings: [ { "code" => "<i>code</i>", "message" => "<script>alert('warning')</script>", "severity" => "review" } ],
+        raw_data: { "source_values" => { "specifications" => { "<b>label</b>" => "<script>alert('spec')</script>" } }, "note" => "</pre><script>alert('raw')</script>" },
+        last_error: { "message" => "<script>alert('error')</script>", "at" => "<u>now</u>" }
+      )
+      create(:product_variant, product: product, name: "<script>alert('variant')</script>")
+      create(:product_change, product: product, change_type: "attribute_change", field_name: "<b>field</b>",
+                              previous_value: { "value" => "<script>alert('old')</script>" }, new_value: { "value" => "<script>alert('new')</script>" }, detected_at: t0)
+
+      get "/admin/products/#{product.id}"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to match(/<script>alert\(/)
+      expect(response.body).not_to include("<img src=x onerror=alert(1)>")
+      expect(response.body).not_to include("<b>label</b>", "<b>field</b>", "<i>code</i>", "<u>now</u>")
+      expect(page.css("script").map(&:text).join).not_to include("alert(")
+      expect(page.at_css("h1").text).to eq(%(<script>alert("title")</script>))
+    end
+
+    it "answers 404 for an unknown product" do
+      get "/admin/products/#{(Product.maximum(:id) || 0) + 1}"
+      expect(response).to have_http_status(:not_found)
+
+      get "/admin/products/not-a-number"
+      expect(response).to have_http_status(:not_found)
+    end
+  end
+
+  describe "GET /admin/products/new" do
+    it "renders the import form with the supported suppliers" do
+      fnc
+      create(:supplier, slug: "retired", name: "Retired Supplier", active: false)
+
+      get "/admin/products/new"
+
+      expect(response).to have_http_status(:ok)
+      form = page.at_css("form[action='/admin/products']")
+      expect(form["method"]).to eq("post")
+      expect(form.at_css("input[name='url']")).to be_present
+      expect(page_text).to include("Import a single product", "Fanatic Anime Store (www.fanaticanimestore.com)")
+      expect(page_text).not_to include("Retired Supplier")
+    end
+
+    it "prefills the URL from the query string without running it as markup" do
+      get "/admin/products/new", params: { url: %("><script>alert(1)</script>) }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("<script>alert(1)</script>")
+      expect(page.at_css("input[name='url']")["value"]).to eq(%("><script>alert(1)</script>))
+      expect(Product.count).to eq(0)
+      expect(enqueued_jobs).to be_empty
+    end
+  end
+
+  describe "POST /admin/products (manual import)" do
+    before { fnc }
+
+    context "with a valid product URL of an active supplier" do
+      it "registers one pending product, enqueues the fetch and redirects to it" do
+        expect { post "/admin/products", params: { url: messmer_url } }.to change(Product, :count).from(0).to(1)
+
+        product = Product.last
+        expect(response).to redirect_to("/admin/products/#{product.id}")
+        expect(flash[:notice]).to eq("Product registered. Fetching details from Fanatic Anime Store…")
+        expect(product).to have_attributes(
+          supplier_id: fnc.id, source_url: messmer_url, external_id: nil, extraction_status: "pending", published_at: nil,
+          first_seen_at: now, last_seen_at: now, refetch_requested_at: now
+        )
+        expect(product.raw_data).to eq("manual_import" => { "requested_at" => "2026-11-20T18:00:00Z" })
+        expect(ProductFetchJob).to have_been_enqueued.exactly(:once).with(product.id)
+        expect(enqueued_jobs.size).to eq(1)
+      end
+
+      it "does not contact the supplier during the request" do
+        post "/admin/products", params: { url: messmer_url }
+
+        expect_no_supplier_request
+        expect(ProductSnapshot.count).to eq(0)
+      end
+
+      it "shows the registered product as pending" do
+        post "/admin/products", params: { url: messmer_url }
+        follow_redirect!
+
+        expect(response).to have_http_status(:ok)
+        expect(notice_text).to eq("Product registered. Fetching details from Fanatic Anime Store…")
+        expect(page_text).to include(messmer_url, "pending", "fetching…")
+      end
+
+      it "does not create a duplicate when the same URL is submitted again" do
+        post "/admin/products", params: { url: messmer_url }
+        product = Product.last
+
+        expect { post "/admin/products", params: { url: messmer_url } }.not_to change(Product, :count)
+
+        expect(response).to redirect_to("/admin/products/#{product.id}")
+        expect(flash[:notice]).to eq("This product is already known. Fetching fresh details…")
+        expect(ProductFetchJob).to have_been_enqueued.exactly(:twice).with(product.id)
+      end
+
+      it "recognises other spellings of the same URL as the same product" do
+        post "/admin/products", params: { url: messmer_url }
+        product = Product.last
+
+        [
+          "https://fanaticanimestore.com/pre-order-singularity-studio-messmer-with-led/",
+          "https://www.fanaticanimestore.com/pre-order-singularity-studio-messmer-with-led",
+          "https://WWW.FanaticAnimeStore.com/pre-order-singularity-studio-messmer-with-led/?utm_source=newsletter#reviews",
+          "https://www.fanaticanimestore.com:443/pre-order-singularity-studio-messmer-with-led/",
+          "  #{messmer_url}\n"
+        ].each do |spelling|
+          expect { post "/admin/products", params: { url: spelling } }.not_to change(Product, :count)
+
+          expect(response).to redirect_to("/admin/products/#{product.id}"), "#{spelling.inspect} was not recognised"
+        end
+        expect(product.reload.source_url).to eq(messmer_url)
+      end
+
+      it "stores the canonical URL, not the submitted spelling" do
+        post "/admin/products", params: { url: "https://FanaticAnimeStore.com/pre-order-singularity-studio-messmer-with-led?page=2#top" }
+
+        expect(Product.last.source_url).to eq(messmer_url)
+      end
+
+      it "re-fetches a product that the catalogue scan already knows without changing its data" do
+        product = create_messmer
+
+        expect { post "/admin/products", params: { url: messmer_url } }.not_to change(Product, :count)
+
+        expect(response).to redirect_to("/admin/products/#{product.id}")
+        expect(flash[:notice]).to eq("This product is already known. Fetching fresh details…")
+        expect(product.reload).to have_attributes(external_id: "21577", extraction_status: "complete", original_title: "Alpha Messmer Statue", refetch_requested_at: now)
+        expect(ProductFetchJob).to have_been_enqueued.exactly(:once).with(product.id)
+      end
+
+      it "registers different products separately" do
+        post "/admin/products", params: { url: messmer_url }
+        post "/admin/products", params: { url: "https://www.fanaticanimestore.com/pre-order-cloudlslet-studio-1-6-1-4-yagami-light/" }
+
+        expect(Product.pluck(:source_url)).to contain_exactly(messmer_url, "https://www.fanaticanimestore.com/pre-order-cloudlslet-studio-1-6-1-4-yagami-light/")
+        expect(enqueued_jobs.size).to eq(2)
+      end
+    end
+
+    context "with a URL that must be refused" do
+      {
+        "another host" => "https://evil.example.com/pre-order-singularity-studio-messmer-with-led/",
+        "a look-alike host with the supplier name as a prefix" => "https://www.fanaticanimestore.com.evil.example/pre-order-x/",
+        "a look-alike host with the supplier name as a suffix" => "https://evilfanaticanimestore.com/pre-order-x/",
+        "another subdomain of the supplier" => "https://shop.fanaticanimestore.com/pre-order-x/",
+        "the http scheme" => "http://www.fanaticanimestore.com/pre-order-singularity-studio-messmer-with-led/",
+        "the ftp scheme" => "ftp://www.fanaticanimestore.com/pre-order-x/",
+        "a javascript URL" => "javascript:alert(document.cookie)",
+        "a file URL" => "file:///etc/passwd",
+        "a data URL" => "data:text/html,<script>alert(1)</script>",
+        "a scheme-relative URL" => "//www.fanaticanimestore.com/pre-order-x/",
+        "a URL without a scheme" => "www.fanaticanimestore.com/pre-order-x/",
+        "the cloud metadata address over http" => "http://169.254.169.254/latest/meta-data/",
+        "the cloud metadata address over https" => "https://169.254.169.254/latest/meta-data/iam/security-credentials/",
+        "a loopback IPv4 address" => "https://127.0.0.1/pre-order-x/",
+        "a loopback IPv6 address" => "https://[::1]/pre-order-x/",
+        "localhost" => "https://localhost/pre-order-x/",
+        "a private network address" => "https://10.0.0.5/pre-order-x/",
+        "a numeric host" => "https://2130706433/pre-order-x/",
+        "the supplier host as userinfo of another host" => "https://www.fanaticanimestore.com@evil.example/pre-order-x/",
+        "the supplier host as a password of another host" => "https://user:www.fanaticanimestore.com@evil.example/pre-order-x/",
+        "credentials on the supplier host" => "https://user:secret@www.fanaticanimestore.com/pre-order-x/",
+        "the supplier host only in the fragment" => "https://evil.example/#https://www.fanaticanimestore.com/pre-order-x/",
+        "the supplier host only in the query" => "https://evil.example/pre-order-x/?next=https://www.fanaticanimestore.com/pre-order-x/",
+        "the supplier host only in the path" => "https://evil.example/www.fanaticanimestore.com/",
+        "a backslash trick" => "https://evil.example\\@www.fanaticanimestore.com/pre-order-x/",
+        "a non-default port" => "https://www.fanaticanimestore.com:8443/pre-order-x/",
+        "the supplier home page" => "https://www.fanaticanimestore.com/",
+        "the supplier host without a path" => "https://www.fanaticanimestore.com",
+        "the catalogue page" => "https://www.fanaticanimestore.com/shop-all/",
+        "the catalogue page with a query" => "https://www.fanaticanimestore.com/shop-all/?sort=newest&page=2",
+        "the cart" => "https://www.fanaticanimestore.com/cart.php",
+        "the login page" => "https://www.fanaticanimestore.com/login.php?action=create_account",
+        "the search page" => "https://www.fanaticanimestore.com/search.php?search_query=messmer",
+        "the checkout" => "https://www.fanaticanimestore.com/checkout",
+        "a brand page" => "https://www.fanaticanimestore.com/brands/singularity-studio/",
+        "a path below a product" => "https://www.fanaticanimestore.com/pre-order-singularity-studio-messmer-with-led/reviews/",
+        "the storefront price endpoint" => "https://www.fanaticanimestore.com/remote/v1/product-attributes/21577",
+        "a reserved single segment" => "https://www.fanaticanimestore.com/remote/",
+        "a path traversal" => "https://www.fanaticanimestore.com/../admin/",
+        "an encoded path traversal" => "https://www.fanaticanimestore.com/%2e%2e%2fadmin/",
+        "a slug with a dot" => "https://www.fanaticanimestore.com/robots.txt",
+        "a URL containing a space" => "https://www.fanaticanimestore.com/pre order x/",
+        "two URLs on two lines" => "https://www.fanaticanimestore.com/pre-order-x/\nhttps://evil.example/",
+        "plain text" => "the messmer statue please",
+        "a bare scheme" => "https://",
+        "an empty value" => "",
+        "only white space" => "   \t ",
+        "a URL longer than 500 characters" => "https://www.fanaticanimestore.com/#{'a' * 480}/"
+      }.each do |description, url|
+        it "refuses #{description} with 422: no product, no job, no request" do
+          expect { post "/admin/products", params: { url: url } }.not_to change(Product, :count)
+
+          expect(response).to have_http_status(:unprocessable_content)
+          expect(alert_text).to be_present
+          expect(page.at_css("form[action='/admin/products'] input[name='url']")).to be_present
+          expect(enqueued_jobs).to be_empty
+          expect_no_supplier_request
+        end
+      end
+
+      it "accepts a URL of exactly 500 characters and refuses one of 501" do
+        prefix = "https://www.fanaticanimestore.com/"
+        exactly = "#{prefix}#{'a' * (500 - prefix.length - 1)}/"
+        too_long = "#{prefix}#{'a' * (500 - prefix.length)}/"
+        expect([ exactly.length, too_long.length ]).to eq([ 500, 501 ])
+
+        post "/admin/products", params: { url: too_long }
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(alert_text).to eq("The URL is too long.")
+        expect(Product.count).to eq(0)
+
+        post "/admin/products", params: { url: exactly }
+        expect(response).to have_http_status(:found)
+        expect(Product.count).to eq(1)
+      end
+
+      it "explains why the URL was refused" do
+        post "/admin/products", params: { url: "" }
+        expect(alert_text).to eq("Enter the URL of a supplier product page.")
+
+        post "/admin/products", params: { url: "https://evil.example.com/pre-order-x/" }
+        expect(alert_text).to eq("The URL does not belong to a product page of a supported, active supplier.")
+      end
+
+      it "refuses a missing url parameter and a url that is not a string" do
+        post "/admin/products"
+        expect(response).to have_http_status(:unprocessable_content)
+
+        post "/admin/products", params: { url: [ messmer_url ] }
+        expect(response).to have_http_status(:unprocessable_content)
+
+        post "/admin/products", params: { url: { href: messmer_url } }
+        expect(response).to have_http_status(:unprocessable_content)
+
+        expect(Product.count).to eq(0)
+        expect(enqueued_jobs).to be_empty
+      end
+
+      it "shows the refused URL again without running it as markup" do
+        post "/admin/products", params: { url: %(https://evil.example/"><script>alert(1)</script>) }
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.body).not_to include("<script>alert(1)</script>")
+        expect(page.at_css("input[name='url']")["value"]).to eq(%(https://evil.example/"><script>alert(1)</script>))
+      end
+
+      it "refuses the product URL of an inactive supplier" do
+        fnc.update!(active: false)
+
+        expect { post "/admin/products", params: { url: messmer_url } }.not_to change(Product, :count)
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(alert_text).to eq("The URL does not belong to a product page of a supported, active supplier.")
+        expect(enqueued_jobs).to be_empty
+        expect_no_supplier_request
+      end
+
+      it "refuses every URL when no supplier is configured" do
+        Supplier.destroy_all
+
+        post "/admin/products", params: { url: messmer_url }
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(Product.count).to eq(0)
+        expect(enqueued_jobs).to be_empty
+      end
+
+      it "does not accept the URL of one supplier for another supplier's host" do
+        create(:supplier, slug: "other", name: "Other Supplier", base_url: "https://www.other-statues.example")
+
+        post "/admin/products", params: { url: "https://www.other-statues.example/shop-all/" }
+        expect(response).to have_http_status(:unprocessable_content)
+
+        post "/admin/products", params: { url: "https://www.other-statues.example/some-statue/" }
+        expect(response).to have_http_status(:found)
+        expect(Product.last).to have_attributes(source_url: "https://www.other-statues.example/some-statue/")
+        expect(Product.last.supplier.slug).to eq("other")
+      end
+    end
+  end
+
+  describe "POST /admin/products/:id/refetch" do
+    it "enqueues a fetch of the product and marks the request" do
+      product = create_messmer
+
+      expect { post "/admin/products/#{product.id}/refetch" }.to have_enqueued_job(ProductFetchJob).with(product.id, recheck_images: false).exactly(:once)
+
+      expect(response).to redirect_to("/admin/products/#{product.id}")
+      expect(flash[:notice]).to eq("Re-fetching product details from the supplier…")
+      expect(product.reload.refetch_requested_at).to eq(now)
+      expect_no_supplier_request
+    end
+
+    it "keeps the extracted data until the job has run" do
+      product = create_messmer
+      before_state = [ product.attributes.except("refetch_requested_at", "updated_at"), product.variants.map(&:attributes), product.images.map(&:attributes) ]
+
+      post "/admin/products/#{product.id}/refetch"
+      product.reload
+
+      expect([ product.attributes.except("refetch_requested_at", "updated_at"), product.variants.map(&:attributes), product.images.map(&:attributes) ]).to eq(before_state)
+      follow_redirect!
+      expect(page_text).to include("Re-fetching product details from the supplier…", "fetching…")
+    end
+
+    it "works for a failed product" do
+      product = create_failed
+
+      expect { post "/admin/products/#{product.id}/refetch" }.to have_enqueued_job(ProductFetchJob).with(product.id, recheck_images: false)
+
+      expect(product.reload).to have_attributes(extraction_status: "failed", refetch_requested_at: now)
+    end
+
+    it "answers 404 for an unknown product and enqueues nothing" do
+      post "/admin/products/#{(Product.maximum(:id) || 0) + 1}/refetch"
+
+      expect(response).to have_http_status(:not_found)
+      expect(enqueued_jobs).to be_empty
+    end
+
+    it "is not reachable with GET" do
+      product = create_messmer
+
+      get "/admin/products/#{product.id}/refetch"
+
+      expect(response).to have_http_status(:not_found)
+      expect(enqueued_jobs).to be_empty
+    end
+  end
+
+  describe "POST /admin/products/:id/retry_images" do
+    it "enqueues a fetch that verifies the gallery again" do
+      product = create_messmer
+
+      expect { post "/admin/products/#{product.id}/retry_images" }.to have_enqueued_job(ProductFetchJob).with(product.id, recheck_images: true).exactly(:once)
+
+      expect(response).to redirect_to("/admin/products/#{product.id}")
+      expect(flash[:notice]).to eq("Re-fetching the product and verifying its gallery again…")
+      expect(product.reload.refetch_requested_at).to eq(now)
+      expect(product.images.count).to eq(2)
+      expect_no_supplier_request
+    end
+
+    it "answers 404 for an unknown product and enqueues nothing" do
+      post "/admin/products/#{(Product.maximum(:id) || 0) + 1}/retry_images"
+
+      expect(response).to have_http_status(:not_found)
+      expect(enqueued_jobs).to be_empty
+    end
+  end
+
+  describe "POST /admin/products/:id/reparse" do
+    context "without a stored snapshot" do
+      it "shows an error, enqueues nothing and leaves the extracted data untouched" do
+        product = create_messmer
+        ignored = %w[last_error updated_at]
+        before_state = [ product.attributes.except(*ignored), product.variants.map(&:attributes), product.images.map(&:attributes), product.changes_log.map(&:attributes) ]
+
+        post "/admin/products/#{product.id}/reparse"
+
+        expect(response).to redirect_to("/admin/products/#{product.id}")
+        expect(flash[:alert]).to eq("Parser run failed: No stored snapshot to parse")
+        expect(enqueued_jobs).to be_empty
+        expect_no_supplier_request
+        product.reload
+        expect([ product.attributes.except(*ignored), product.variants.map(&:attributes), product.images.map(&:attributes), product.changes_log.map(&:attributes) ]).to eq(before_state)
+        expect(ProductSnapshot.count).to eq(0)
+
+        follow_redirect!
+        expect(response).to have_http_status(:ok)
+        expect(alert_text).to eq("Parser run failed: No stored snapshot to parse")
+        expect(notice_text).to be_nil
+      end
+
+      # Acceptance requirement: "reparse without a stored snapshot shows an error and changes nothing".
+      it "does not modify a published product at all" do
+        product = create_messmer
+        before_attributes = product.reload.attributes.except("updated_at")
+
+        post "/admin/products/#{product.id}/reparse"
+
+        expect(flash[:alert]).to eq("Parser run failed: No stored snapshot to parse")
+        expect(changed_attributes(product, before_attributes)).to eq({})
+      end
+
+      # Acceptance requirement: "reparse without a stored snapshot shows an error and changes nothing".
+      it "does not modify a product that is still pending" do
+        product = create_pending(refetch_requested_at: nil)
+        before_attributes = product.reload.attributes.except("updated_at")
+
+        post "/admin/products/#{product.id}/reparse"
+
+        expect(flash[:alert]).to eq("Parser run failed: No stored snapshot to parse")
+        expect(changed_attributes(product, before_attributes)).to eq({})
+      end
+    end
+
+    context "with a stored snapshot" do
+      let(:product) do
+        create(:product, supplier: fnc, external_id: fnc_id("messmer"), source_url: fnc_url("messmer"), original_title: nil, first_seen_at: t0, last_seen_at: t0)
+      end
+
+      before { ProductSnapshot.store!(product, fnc_source("messmer")) }
+
+      it "runs the parser on the snapshot without contacting the supplier" do
+        post "/admin/products/#{product.id}/reparse"
+
+        expect(response).to redirect_to("/admin/products/#{product.id}")
+        expect(flash[:alert]).to be_nil
+        expect(flash[:notice]).to match(/\AParser re-run on the stored snapshot: created \(0 change\(s\)\)\.\z/)
+        expect_no_supplier_request
+        expect(enqueued_jobs).to be_empty
+
+        product.reload
+        expect(product).to be_published
+        expect(product.extraction_status).to be_in(%w[complete partial])
+        expect(product.original_title).to be_present
+        expect(product.published_at).to eq(now)
+        expect(product.variants).not_to be_empty
+        expect(product.images).not_to be_empty
+        expect(ProductSnapshot.where(product: product).count).to eq(1)
+
+        follow_redirect!
+        expect(response).to have_http_status(:ok)
+        expect(page.at_css("h1").text).to eq(product.original_title)
+      end
+
+      it "reports an unchanged result when the parser is run a second time" do
+        post "/admin/products/#{product.id}/reparse"
+        content_changed_at = product.reload.content_changed_at
+
+        travel 1.hour
+        post "/admin/products/#{product.id}/reparse"
+
+        expect(flash[:notice]).to eq("Parser re-run on the stored snapshot: unchanged (0 change(s)).")
+        expect(product.reload.content_changed_at).to eq(content_changed_at)
+        expect_no_supplier_request
+      end
+    end
+
+    it "answers 404 for an unknown product" do
+      post "/admin/products/#{(Product.maximum(:id) || 0) + 1}/reparse"
+
+      expect(response).to have_http_status(:not_found)
+    end
+  end
+
+  describe "PATCH /admin/products/:id/review" do
+    it "marks the product as reviewed" do
+      product = create_messmer
+
+      patch "/admin/products/#{product.id}/review"
+
+      expect(response).to redirect_to("/admin/products/#{product.id}")
+      expect(flash[:notice]).to eq("Normalised data marked as reviewed.")
+      expect(product.reload).to have_attributes(needs_review: false, reviewed_at: now)
+      expect(enqueued_jobs).to be_empty
+    end
+
+    it "changes nothing else on the product" do
+      product = create_messmer
+      ignored = %w[needs_review reviewed_at updated_at]
+      before_state = product.attributes.except(*ignored)
+
+      patch "/admin/products/#{product.id}/review"
+
+      expect(product.reload.attributes.except(*ignored)).to eq(before_state)
+      expect(product.warnings.size).to eq(2)
+    end
+
+    it "shows the product as reviewed and removes it from the review list" do
+      product = create_messmer
+
+      patch "/admin/products/#{product.id}/review"
+      follow_redirect!
+
+      expect(page_text).to include("Normalised data marked as reviewed.", "reviewed")
+      expect(page_text).not_to include("needs review")
+      expect(page.at_css("form[action='/admin/products/#{product.id}/review?state=reopen']")).to be_present
+
+      get "/admin/products", params: { flag: "needs_review" }
+      expect(listed_titles).to eq([])
+    end
+
+    it "flags the product for review again with state=reopen" do
+      product = create_messmer
+      product.update!(needs_review: false, reviewed_at: t0)
+
+      patch "/admin/products/#{product.id}/review", params: { state: "reopen" }
+
+      expect(response).to redirect_to("/admin/products/#{product.id}")
+      expect(flash[:notice]).to eq("Product flagged for review.")
+      expect(product.reload).to have_attributes(needs_review: true, reviewed_at: nil)
+    end
+
+    it "treats any other state as a review" do
+      product = create_messmer
+
+      patch "/admin/products/#{product.id}/review", params: { state: "anything" }
+
+      expect(product.reload).to have_attributes(needs_review: false, reviewed_at: now)
+    end
+
+    it "answers 404 for an unknown product" do
+      patch "/admin/products/#{(Product.maximum(:id) || 0) + 1}/review"
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "is not reachable with GET or POST" do
+      product = create_messmer
+
+      get "/admin/products/#{product.id}/review"
+      expect(response).to have_http_status(:not_found)
+      post "/admin/products/#{product.id}/review"
+      expect(response).to have_http_status(:not_found)
+
+      expect(product.reload).to have_attributes(needs_review: true, reviewed_at: nil)
+    end
+  end
+
+  describe "routes that do not exist" do
+    it "offers no way to edit or delete a product" do
+      product = create_messmer
+
+      delete "/admin/products/#{product.id}"
+      expect(response).to have_http_status(:not_found)
+      patch "/admin/products/#{product.id}", params: { product: { original_title: "changed" } }
+      expect(response).to have_http_status(:not_found)
+      put "/admin/products/#{product.id}", params: { product: { original_title: "changed" } }
+      expect(response).to have_http_status(:not_found)
+      get "/admin/products/#{product.id}/edit"
+      expect(response).to have_http_status(:not_found)
+
+      expect(product.reload.original_title).to eq("Alpha Messmer Statue")
+    end
+  end
+end

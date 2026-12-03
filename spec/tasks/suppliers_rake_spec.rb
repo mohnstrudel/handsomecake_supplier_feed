@@ -1,0 +1,106 @@
+require "rails_helper"
+require "rake"
+
+RSpec.describe "rake suppliers:*" do
+  let!(:supplier) { create(:fnc_supplier) }
+
+  before(:all) do
+    Rake.application = Rake::Application.new
+    Rails.application.load_tasks
+  end
+
+  before do
+    Rake::Task.tasks.each(&:reenable)
+    stub_fnc_robots
+    stub_fnc_catalog_pages([ %w[messmer yagami] ])
+    stub_fnc_product("messmer")
+    stub_fnc_product("yagami")
+  end
+
+  def invoke(task, *arguments, env: {})
+    output = StringIO.new
+    original_stdout = $stdout
+    original_env = env.keys.to_h { |key| [ key, ENV[key] ] }
+    env.each { |key, value| ENV[key] = value }
+    $stdout = output
+    Rake::Task[task].reenable
+    Rake::Task[task].invoke(*arguments)
+    output.string
+  ensure
+    $stdout = original_stdout
+    original_env&.each { |key, value| value.nil? ? ENV.delete(key) : ENV[key] = value }
+  end
+
+  it "suppliers:sync synchronises every active supplier" do
+    output = invoke("suppliers:sync")
+
+    expect(output).to match(/fnc\s+initial\s+succeeded\s+pages=1 discovered=2 created=2/)
+    expect(supplier.sync_runs.sole).to have_attributes(trigger: "cli", status: "succeeded")
+  end
+
+  it "suppliers:sync[fnc] synchronises one supplier and reports scheduler runs as such" do
+    invoke("suppliers:sync", "fnc", env: { "DYNO" => "scheduler.1234" })
+
+    expect(supplier.sync_runs.sole.trigger).to eq("scheduler")
+  end
+
+  it "suppliers:sync aborts for an unknown supplier" do
+    expect { invoke("suppliers:sync", "nope") }.to raise_error(SystemExit).and output(/No active supplier/).to_stderr
+  end
+
+  it "suppliers:sync exits non-zero when the run fails, so the scheduler log shows it" do
+    stub_request(:get, fnc_catalog_url(1)).to_return(status: 403, body: "Forbidden")
+
+    expect { invoke("suppliers:sync") }.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
+    expect(supplier.sync_runs.sole.status).to eq("blocked")
+  end
+
+  it "suppliers:initial_sync requires an explicit boundary" do
+    expect { invoke("suppliers:initial_sync", "fnc") }.to raise_error(SystemExit).and output(/PAGES=.*UNTIL=/).to_stderr
+    expect(SyncRun.count).to eq(0)
+  end
+
+  it "suppliers:initial_sync scans the requested number of pages" do
+    invoke("suppliers:initial_sync", "fnc", env: { "PAGES" => "1", "DETAIL_LIMIT" => "1" })
+
+    expect(supplier.sync_runs.sole).to have_attributes(mode: "initial", pages_scanned: 1, products_created: 1, products_deferred: 1)
+    expect(supplier.sync_runs.sole.options).to include("pages" => 1, "detail_limit" => 1)
+  end
+
+  it "suppliers:refresh_existing and suppliers:retry_failed run their modes" do
+    invoke("suppliers:sync")
+    invoke("suppliers:refresh_existing")
+    invoke("suppliers:retry_failed", "fnc")
+
+    expect(supplier.sync_runs.order(:id).pluck(:mode)).to eq(%w[initial refresh retry])
+  end
+
+  it "suppliers:import imports one product by URL" do
+    output = invoke("suppliers:import", fnc_url("messmer"))
+
+    expect(output).to match(/created: #\d+ 【PRE-ORDER】Singularity Studio Messmer with LED \(status complete\)/)
+    expect(supplier.products.sole.min_full_price).to eq(BigDecimal("609"))
+  end
+
+  it "suppliers:import refuses URLs outside the supported suppliers" do
+    expect { invoke("suppliers:import", "https://example.com/x/") }.to raise_error(SystemExit).and output(/Import refused/).to_stderr
+    expect(WebMock::RequestRegistry.instance.requested_signatures.hash).to be_empty
+  end
+
+  it "suppliers:status prints the state without touching the supplier" do
+    invoke("suppliers:sync")
+    WebMock.reset!
+    output = invoke("suppliers:status")
+
+    expect(output).to include("fnc (Fanatic Anime Store)", "robots_policy=permission_granted", "products: 2", "newest 21577")
+  end
+
+  it "admin:create creates an admin user with a hashed password and enforces the minimum length" do
+    invoke("admin:create", env: { "EMAIL" => "Owner@Example.com", "PASSWORD" => "a-long-enough-passphrase" })
+    user = AdminUser.find_by!(email: "owner@example.com")
+
+    expect(user.password_digest).not_to include("a-long-enough-passphrase")
+    expect(user.authenticate("a-long-enough-passphrase")).to eq(user)
+    expect { invoke("admin:create", env: { "EMAIL" => "x@example.com", "PASSWORD" => "short" }) }.to raise_error(ActiveRecord::RecordInvalid)
+  end
+end

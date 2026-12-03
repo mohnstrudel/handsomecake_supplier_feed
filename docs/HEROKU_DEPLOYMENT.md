@@ -1,0 +1,269 @@
+# Deploying to Heroku
+
+The application is ready for Heroku: `Procfile`, Puma configuration,
+release-phase migrations, `DATABASE_URL`, JSON logs on STDOUT, a `/up` health
+check and scheduled work through Heroku Scheduler (no worker dyno, no Redis).
+
+> Nothing in this repository deploys by itself. The steps below create **paid
+> resources** (a dyno plan and Heroku Postgres). Run them yourself when you are ready.
+
+Facts in this guide were checked against the Heroku Dev Center and the Heroku
+CLI reference (v11) on 2026-12-03. Nothing here was run against a live Heroku
+account: the application has not been deployed.
+
+## What is in the repository
+
+| File | Purpose |
+| --- | --- |
+| `Procfile` | `web: bundle exec puma -C config/puma.rb` and `release: bundle exec rails db:migrate db:seed` |
+| `.ruby-version` / `Gemfile.lock` | Ruby 4.0.10 (Heroku installs the version recorded in `Gemfile.lock`) |
+| `config/puma.rb` | `PORT`, `WEB_CONCURRENCY`, `RAILS_MAX_THREADS` |
+| `config/database.yml` | `DATABASE_URL` in production, pool sized from the thread count |
+| `config/environments/production.rb` | SSL enforced, JSON logging to STDOUT, optional host authorization |
+| `Gemfile.lock` platforms | includes `x86_64-linux` and `aarch64-linux` |
+
+Assets: the Ruby buildpack runs `rake assets:precompile` during the build, which
+also compiles Tailwind CSS (`tailwindcss-rails` ships its own binary; no Node.js
+buildpack is needed).
+
+**Ruby version note.** The application is locked to Ruby 4.0.10, the 4.0 patch
+Heroku's supported-runtime table listed on the day this was checked. To move to
+a newer patch later: change `.ruby-version`, run `bundle update --ruby`, run the
+tests, commit and push.
+
+**Verified locally in production mode** (not on Heroku): with `RAILS_ENV=production`
+and an empty PostgreSQL database, `rails assets:precompile`, the release
+command (`rails db:migrate db:seed`, twice, to confirm it is repeatable) and the
+web command (`puma -C config/puma.rb`, single and clustered) were run, followed
+by requests against `/up`, the API, the feeds and the admin login.
+
+## 1. Prerequisites
+
+* A Heroku account with billing enabled and the Heroku CLI (`heroku login`).
+* This repository committed to git (`git add -A && git commit -m "Initial import"`).
+
+## 2. Create the app
+
+```bash
+heroku create your-app-name --region eu      # or --region us
+```
+
+The default stack (heroku-24) is fine.
+
+## 3. Provision PostgreSQL
+
+```bash
+heroku addons:create heroku-postgresql:essential-0
+heroku pg:wait
+```
+
+`essential-0` (1 GB, 20 connections) is ample: the application stores text and
+image URLs, plus one compressed page snapshot per product (roughly 35 KB each).
+`DATABASE_URL` is set automatically.
+
+## 4. Configuration
+
+```bash
+heroku config:set \
+  RAILS_ENV=production \
+  RACK_ENV=production \
+  SECRET_KEY_BASE="$(openssl rand -hex 64)" \
+  API_TOKEN="$(openssl rand -hex 32)" \
+  ADMIN_EMAIL="you@example.com" \
+  ADMIN_PASSWORD="choose-a-long-passphrase" \
+  APP_HOST="your-app-name.herokuapp.com" \
+  SCRAPER_CONTACT="https://your-company.example/contact" \
+  WEB_CONCURRENCY=1 \
+  RAILS_MAX_THREADS=3
+```
+
+`RAILS_ENV`, `RACK_ENV` and `SECRET_KEY_BASE` are set explicitly here so that the
+deployment does not depend on what the buildpack may or may not set by default.
+`heroku config` lists what is set (it prints the secrets, so mind your screen).
+
+`APP_HOST` must list every host name the app is reached under (add your custom
+domain, comma-separated). All variables are described in `docs/ENVIRONMENT.md`.
+
+The FNC supplier row is created by the seed with the robots policy
+`permission_granted`, because the operator confirmed FNC's permission (see
+`docs/FNC_INTEGRATION.md`). To deploy in the strict mode instead, set
+`FNC_ROBOTS_POLICY=enforce` **before the first deploy**.
+
+## 5. Deploy
+
+```bash
+git push heroku main
+```
+
+The **release phase** runs `rails db:migrate db:seed` before the new version
+receives traffic. A failing migration fails the release and the previous
+version keeps running. The seed is idempotent: it creates the FNC supplier and
+the first admin user only if they do not exist, and never overwrites changes.
+
+Check:
+
+```bash
+heroku ps
+curl -sS https://your-app-name.herokuapp.com/up            # 200
+heroku run bin/rails suppliers:status
+```
+
+To run migrations by hand: `heroku run bin/rails db:migrate`.
+
+## 6. First synchronisation
+
+The first sync is deliberately small: one catalog page (the 20 newest products).
+
+```bash
+heroku run bin/rails "suppliers:sync[fnc]"
+```
+
+To start with more history, say how much:
+
+```bash
+heroku run -e PAGES=3 -- bin/rails "suppliers:initial_sync[fnc]"       # the 3 newest catalog pages
+heroku run -e UNTIL=21500 -- bin/rails "suppliers:initial_sync[fnc]"   # back to a product ID or URL
+```
+
+`-e` (`--env`) sets environment variables for that one-off dyno only.
+
+At 10 seconds between requests a product takes roughly 30–60 seconds, so a run
+extracts at most `SYNC_DETAIL_LIMIT` (60) products within its time budget and
+defers the rest to the next run. Nothing is lost when a run stops early.
+
+One product by URL:
+
+```bash
+heroku run bin/rails "suppliers:import[https://www.fanaticanimestore.com/pre-order-singularity-studio-messmer-with-led/]"
+```
+
+## 7. Scheduled synchronisation (Heroku Scheduler)
+
+```bash
+heroku addons:create scheduler:standard
+heroku addons:open scheduler
+```
+
+Jobs are configured in the Scheduler dashboard (there is no CLI for it). Add:
+
+| Job command | Frequency | Purpose |
+| --- | --- | --- |
+| `bin/rails suppliers:sync` | Every hour | Incremental sync of all active suppliers (the default) |
+| `bin/rails suppliers:refresh_existing` | Every day | Re-check 15 existing products for price/availability/gallery changes |
+| `bin/rails suppliers:retry_failed` | Every day (optional) | Retry failed extractions (they are also retried automatically with back-off) |
+
+Scheduler runs each job in a one-off dyno, which is billed like any dyno for the
+time it runs.
+
+### Changing the frequency
+
+Scheduler offers "every 10 minutes", "every hour" and "every day". Edit the job
+in the dashboard. Two rules:
+
+* A scheduler dyno is stopped when its interval ends. Keep
+  `SYNC_MAX_RUNTIME_SECONDS` below the interval: the default `2400` (40 min)
+  suits hourly runs; for 10-minute runs use
+  `heroku config:set SYNC_MAX_RUNTIME_SECONDS=420 SYNC_DETAIL_LIMIT=8`.
+* Overlapping runs are harmless: a PostgreSQL advisory lock lets only one run
+  per supplier proceed; the other is recorded as `skipped`. Scheduler may also
+  occasionally skip or repeat a job; the sync is idempotent and catches up.
+
+To check the whole catalog for changes faster, raise `REFRESH_BATCH_SIZE` or run
+`suppliers:refresh_existing` hourly. Mind the supplier: every refreshed product
+is at least one page request.
+
+Heroku recommends a worker dyno for jobs longer than a few minutes. This
+application stays on Scheduler on purpose (no extra dynos): runs are time-boxed
+and resumable, so being stopped at the interval boundary is safe.
+
+### Running a sync manually
+
+```bash
+heroku run bin/rails suppliers:sync                       # all suppliers
+heroku run bin/rails "suppliers:sync[fnc]"                # one supplier
+heroku run bin/rails suppliers:refresh_existing
+heroku run -e FORCE=1 -- bin/rails suppliers:retry_failed # also products that exceeded the failure limit
+heroku run bin/rails suppliers:status
+```
+
+Or use **Synchronisation → Sync now** in the admin interface (runs inside the
+web dyno; prefer the commands above for long runs).
+
+## 8. API authentication
+
+The token is the `API_TOKEN` config var.
+
+```bash
+heroku config:get API_TOKEN
+curl -sS -H "Authorization: Bearer <token>" https://your-app-name.herokuapp.com/api/v1/products/latest?view=compact
+```
+
+Rotate without downtime:
+
+```bash
+heroku config:set API_TOKENS="<new-token>"      # both tokens are valid now
+# update the consumers, then:
+heroku config:set API_TOKEN="<new-token>" && heroku config:unset API_TOKENS
+```
+
+Never put the token in a URL; the API rejects that.
+
+## 9. Admin interface
+
+`https://your-app-name.herokuapp.com/admin` – sign in with `ADMIN_EMAIL` /
+`ADMIN_PASSWORD`. To add a user or change a password:
+
+```bash
+heroku run -e 'EMAIL=you@example.com;PASSWORD=new-long-passphrase' -- bin/rails admin:create
+```
+
+Several variables are separated with `;`, so the passphrase itself must not
+contain one. This also signs that user out everywhere.
+
+## 10. Logs and monitoring
+
+```bash
+heroku logs --tail                              # everything
+heroku logs --tail --process-type scheduler     # scheduled runs
+heroku logs --num 500 --process-type release    # release phase
+```
+
+Logs are JSON lines. Useful `event` values: `sync.finished` (one summary per
+run), `sync.refused` (blocked / rate limited), `catalog.incomplete`,
+`product.failed`, `sync.skipped`, `sync.interrupted`. A run that ends `failed`
+or `blocked` exits with status 1.
+
+Also available: `GET /api/v1/sync_runs/latest` (for external monitoring), the
+admin dashboard and `GET /up` for uptime checks. Heroku keeps only recent log
+lines; add a logging add-on if you need history.
+
+If a run ends **`blocked`**, the supplier refused automated access (HTTP
+401/403/451, a CAPTCHA/bot challenge, or robots.txt without recorded
+permission). The application does not try to get around that. Contact the
+supplier; the next scheduled run tries again normally.
+
+## 11. Backups
+
+```bash
+heroku pg:backups:schedule DATABASE_URL --at '02:00 Europe/Berlin'   # daily automatic backup
+heroku pg:backups:capture                                           # manual backup now
+heroku pg:backups                                                   # list
+heroku pg:backups:download                                          # latest.dump
+heroku pg:backups:restore b101 DATABASE_URL                         # restore (overwrites the database!)
+```
+
+Capture a manual backup before risky operations. All product data can be
+re-fetched from the supplier, but change history and first-seen timestamps
+exist only in the database.
+
+## 12. Updating
+
+```bash
+git push heroku main        # migrations and seed run in the release phase
+```
+
+## Costs to expect
+
+A web dyno plan, Heroku Postgres Essential-0 and the one-off dyno time of the
+scheduled jobs (an hourly run with nothing new takes well under a minute).
+Check current prices at heroku.com/pricing before provisioning.

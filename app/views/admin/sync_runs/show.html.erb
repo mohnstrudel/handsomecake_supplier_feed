@@ -1,0 +1,79 @@
+<% content_for :title, "Run ##{@run.id}" %>
+<% card = "rounded-lg border border-zinc-200 bg-white shadow-sm" %>
+<% heading = "border-b border-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-900" %>
+
+<div class="mb-3 text-sm"><%= link_to "← Synchronisation runs", admin_sync_runs_path, class: "text-zinc-500 underline" %></div>
+
+<div class="flex flex-wrap items-center gap-3">
+  <h1 class="text-xl font-semibold text-zinc-900">Run #<%= @run.id %> · <%= @run.supplier.name %></h1>
+  <%= badge @run.status %>
+  <span class="text-sm text-zinc-500"><%= @run.mode %> · triggered by <%= @run.trigger %></span>
+</div>
+
+<dl class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-6">
+  <%
+    facts = {
+      "Started" => timestamp(@run.started_at), "Finished" => timestamp(@run.finished_at), "Duration" => duration(@run.duration_ms),
+      "Catalog scan" => (@run.catalog_scan_complete ? "complete" : "not completed"), "Pages scanned" => @run.pages_scanned,
+      "Requests" => @run.requests_count, "Discovered" => @run.products_discovered, "New (details extracted)" => @run.products_created,
+      "Changed" => @run.products_updated, "Unchanged" => @run.products_unchanged, "Failed" => @run.products_failed, "Deferred" => @run.products_deferred
+    }
+  %>
+  <% facts.each do |label, value| %>
+    <div class="<%= card %> p-3">
+      <dt class="text-xs font-medium uppercase tracking-wide text-zinc-500"><%= label %></dt>
+      <dd class="mt-1 text-sm font-semibold text-zinc-900"><%= value %></dd>
+    </div>
+  <% end %>
+</dl>
+
+<section class="mt-4 <%= card %>">
+  <h2 class="<%= heading %>">Errors <span class="font-normal text-zinc-500">(<%= @run.errors_count %>)</span></h2>
+  <ul class="divide-y divide-zinc-100 text-sm">
+    <% @run.error_summary.each do |error| %>
+      <li class="px-4 py-2.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <%= badge error["scope"], :bad %>
+          <% if error["type"] %><code class="font-mono text-xs text-zinc-500"><%= error["type"] %></code><% end %>
+          <% if error["status"] %><span class="text-xs text-zinc-500">HTTP <%= error["status"] %></span><% end %>
+          <% if error["product_id"] %><%= link_to "product ##{error['product_id']}", admin_product_path(error["product_id"]), class: "text-xs underline" %><% end %>
+          <span class="ml-auto text-xs text-zinc-400"><%= error["at"] %></span>
+        </div>
+        <p class="mt-1 break-words text-zinc-700"><%= error["message"] %></p>
+        <% if error["url"] %><p class="break-all text-xs text-zinc-500"><%= error["url"] %></p><% end %>
+      </li>
+    <% end %>
+    <% if @run.error_summary.empty? %><li class="px-4 py-6 text-center text-zinc-500">No errors.</li><% end %>
+  </ul>
+</section>
+
+<div class="mt-4 grid gap-4 lg:grid-cols-2">
+  <% { "Checkpoint before" => @run.checkpoint_before, "Checkpoint after" => @run.checkpoint_after }.each do |label, checkpoint| %>
+    <section class="<%= card %>">
+      <h2 class="<%= heading %>"><%= label %></h2>
+      <% if checkpoint.present? %>
+        <pre class="max-h-72 overflow-auto px-4 py-3 font-mono text-xs text-zinc-700"><%= pretty_json(checkpoint) %></pre>
+      <% else %>
+        <p class="px-4 py-6 text-center text-sm text-zinc-500"><%= label.end_with?("after") ? "The checkpoint was not advanced by this run." : "No checkpoint existed before this run." %></p>
+      <% end %>
+    </section>
+  <% end %>
+</div>
+
+<section class="mt-4 <%= card %>">
+  <h2 class="<%= heading %>">Product changes detected in this run <span class="font-normal text-zinc-500">(<%= @changes.size %><%= "+" if @changes.size == 200 %>)</span></h2>
+  <ul class="divide-y divide-zinc-100 text-sm">
+    <% @changes.each do |change| %>
+      <li class="flex flex-wrap items-center gap-2 px-4 py-2">
+        <%= badge change.change_type, (change.change_type == "price_change" ? :warn : :neutral) %>
+        <%= link_to change.product.title.truncate(70), admin_product_path(change.product), class: "font-medium text-zinc-900 hover:underline" %>
+        <span class="text-xs text-zinc-500"><%= change_summary(change) %></span>
+      </li>
+    <% end %>
+    <% if @changes.empty? %><li class="px-4 py-6 text-center text-zinc-500">No product changes recorded.</li><% end %>
+  </ul>
+</section>
+
+<% if @run.options.present? %>
+  <p class="mt-4 text-xs text-zinc-500">Options: <code class="font-mono"><%= @run.options.to_json %></code></p>
+<% end %>

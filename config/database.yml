@@ -1,0 +1,22 @@
+# PostgreSQL is used in development, test and production.
+#
+# Connections: web threads plus the small in-process job pool used for
+# admin-triggered single-product fetches (see config/application.rb).
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  max_connections: <%= ENV.fetch("DB_POOL") { ENV.fetch("RAILS_MAX_THREADS", 3).to_i + 4 } %>
+
+development:
+  <<: *default
+  database: <%= ENV.fetch("DATABASE_NAME", "handsomecake_supplier_feed_development") %>
+
+test:
+  <<: *default
+  database: handsomecake_supplier_feed_test<%= ENV["TEST_ENV_NUMBER"] %>
+
+# On Heroku the DATABASE_URL config var is set by the Heroku Postgres add-on and
+# is merged over these values by Rails.
+production:
+  <<: *default
+  url: <%= ENV["DATABASE_URL"] %>

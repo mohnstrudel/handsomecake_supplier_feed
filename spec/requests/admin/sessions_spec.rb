@@ -1,0 +1,618 @@
+require "rails_helper"
+
+RSpec.describe "Admin authentication", type: :request do
+  # The application runs jobs on the in-process :async adapter; in specs they are only recorded.
+  def queue_adapter_for_test = ActiveJob::QueueAdapters::TestAdapter.new
+
+  let(:password) { AdminHelpers::ADMIN_PASSWORD }
+  let!(:admin) { create(:admin_user, email: "owner@example.com", password: password) }
+  let(:supplier) { create(:fnc_supplier) }
+  let(:product_url) { "https://www.fanaticanimestore.com/pre-order-singularity-studio-messmer-with-led/" }
+  let!(:product) do
+    create(:product, :published, supplier: supplier, external_id: "21615", original_title: "Confidential Statue Title",
+                                 needs_review: true, published_at: Time.utc(2026, 11, 20, 12))
+  end
+  let!(:sync_run) { create(:sync_run, supplier: supplier, status: "failed", started_at: Time.utc(2026, 11, 20, 12)) }
+
+  # Every page and every action of the admin area except the login form itself.
+  admin_pages = %w[
+    /admin
+    /admin/products
+    /admin/products/new
+    /admin/products/:product_id
+    /admin/sync_runs
+    /admin/sync_runs/:sync_run_id
+  ].freeze
+  admin_actions = [
+    [ :post, "/admin/products" ],
+    [ :post, "/admin/products/:product_id/refetch" ],
+    [ :post, "/admin/products/:product_id/reparse" ],
+    [ :post, "/admin/products/:product_id/retry_images" ],
+    [ :patch, "/admin/products/:product_id/review" ],
+    [ :post, "/admin/sync_runs" ]
+  ].freeze
+
+  def path_for(template)
+    template.sub(":product_id", product.id.to_s).sub(":sync_run_id", sync_run.id.to_s)
+  end
+
+  def action_params(path)
+    case path
+    when "/admin/products" then { url: product_url }
+    when "/admin/sync_runs" then { supplier: "fnc", mode: "incremental" }
+    else {}
+    end
+  end
+
+  def database_state
+    {
+      products: Product.order(:id).map(&:attributes),
+      sync_runs: SyncRun.order(:id).map(&:attributes),
+      changes: ProductChange.count,
+      snapshots: ProductSnapshot.count,
+      sessions: AdminSession.count
+    }
+  end
+
+  def set_cookie_lines
+    Array(response.headers["Set-Cookie"]).flat_map { |value| value.to_s.split("\n") }
+  end
+
+  def sign_in(email: admin.email, password: self.password)
+    post admin_login_path, params: { email: email, password: password }
+  end
+
+  def expect_login_redirect
+    expect(response).to have_http_status(:found)
+    expect(response).to redirect_to("/admin/login")
+  end
+
+  def with_forgery_protection
+    original = ActionController::Base.allow_forgery_protection
+    ActionController::Base.allow_forgery_protection = true
+    yield
+  ensure
+    ActionController::Base.allow_forgery_protection = original
+  end
+
+  describe "the access control list of this spec" do
+    it "covers every admin route" do
+      routed = Rails.application.routes.routes.filter_map do |route|
+        controller = route.defaults[:controller].to_s
+        next unless controller.start_with?("admin/") && controller != "admin/sessions"
+
+        [ route.verb.downcase.to_sym, route.path.spec.to_s.delete_suffix("(.:format)") ]
+      end
+      listed = admin_pages.map { |path| [ :get, path ] } + admin_actions
+      normalised = listed.map { |verb, path| [ verb, path.sub(":product_id", ":id").sub(":sync_run_id", ":id") ] }
+
+      expect(normalised).to match_array(routed)
+    end
+
+    it "sits behind Admin::BaseController, which requires a session before every action" do
+      controllers = Rails.application.routes.routes.filter_map { |route| route.defaults[:controller] }.grep(%r{\Aadmin/}).uniq - [ "admin/sessions" ]
+
+      controllers.each do |name|
+        klass = "#{name}_controller".camelize.constantize
+        filters = klass._process_action_callbacks.select { |callback| callback.kind == :before }.map(&:filter)
+
+        expect(klass.ancestors).to include(Admin::BaseController)
+        expect(filters).to include(:require_admin), "#{klass} does not run require_admin"
+      end
+    end
+  end
+
+  describe "when signed out" do
+    admin_pages.each do |template|
+      it "redirects GET #{template} to the login page" do
+        get path_for(template)
+
+        expect_login_redirect
+        expect(response.body).not_to include("Confidential Statue Title")
+        expect(response.body).not_to include(product.source_url)
+      end
+    end
+
+    it "asks to sign in and shows no admin data after the redirect" do
+      get "/admin/products"
+      follow_redirect!
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Please sign in.")
+      expect(response.body).to include("Sign in")
+      expect(response.body).not_to include("Confidential Statue Title")
+    end
+
+    admin_actions.each do |verb, template|
+      it "refuses #{verb.to_s.upcase} #{template}: nothing is enqueued and nothing changes" do
+        before_state = database_state
+
+        public_send(verb, path_for(template), params: action_params(template))
+
+        expect_login_redirect
+        expect(enqueued_jobs).to be_empty
+        expect(database_state).to eq(before_state)
+      end
+    end
+
+    it "refuses every action for an XHR / Turbo request as well" do
+      before_state = database_state
+
+      admin_actions.each do |verb, template|
+        public_send(verb, path_for(template), params: action_params(template), xhr: true)
+
+        expect_login_redirect
+      end
+      admin_pages.each do |template|
+        get path_for(template), headers: { "Accept" => "text/vnd.turbo-stream.html, text/html" }
+
+        expect_login_redirect
+      end
+
+      expect(enqueued_jobs).to be_empty
+      expect(database_state).to eq(before_state)
+    end
+
+    it "does not accept the API token as an admin credential" do
+      before_state = database_state
+
+      admin_pages.each do |template|
+        get path_for(template), headers: api_headers.merge("Accept" => "text/html")
+        expect_login_redirect
+
+        get path_for(template), params: { token: api_token }
+        expect_login_redirect
+      end
+      admin_actions.each do |verb, template|
+        public_send(verb, path_for(template), params: action_params(template), headers: { "Authorization" => "Bearer #{api_token}" })
+        expect_login_redirect
+      end
+
+      expect(enqueued_jobs).to be_empty
+      expect(database_state).to eq(before_state)
+    end
+
+    it "does not accept a forged, unsigned session cookie" do
+      session = admin.sessions.create!(last_active_at: Time.current)
+
+      [ session.id.to_s, "1", "0", "true", "null", "-1 OR 1=1" ].each do |value|
+        cookies["admin_session_id"] = value
+        get "/admin"
+
+        expect_login_redirect
+      end
+      expect(enqueued_jobs).to be_empty
+    end
+
+    it "redirects the root path into the protected admin area" do
+      get "/"
+      expect(response).to redirect_to("/admin")
+
+      follow_redirect!
+      expect_login_redirect
+    end
+
+    it "does not serve admin pages from a cache" do
+      get "/admin"
+
+      expect(response.headers["Cache-Control"].to_s).not_to include("public")
+    end
+  end
+
+  describe "GET /admin/login" do
+    it "renders the sign-in form" do
+      get "/admin/login"
+
+      expect(response).to have_http_status(:ok)
+      form = Nokogiri::HTML(response.body).at_css("form[action='/admin/login']")
+      expect(form).to be_present
+      expect(form["method"]).to eq("post")
+      expect(form.at_css("input[name='email']")).to be_present
+      expect(form.at_css("input[name='password'][type='password']")).to be_present
+      expect(response.body).to include('content="noindex,nofollow"')
+    end
+
+    it "forbids framing of the sign-in form" do
+      get "/admin/login"
+
+      expect(response.headers["Content-Security-Policy"]).to include("frame-ancestors 'none'", "form-action 'self'")
+    end
+
+    it "shows neither admin data nor the admin navigation" do
+      get "/admin/login"
+
+      expect(response.body).not_to include("Confidential Statue Title")
+      expect(response.body).not_to include("owner@example.com")
+      expect(response.body).not_to include("Sign out")
+    end
+
+    it "explains how to create the first admin when none exists" do
+      AdminUser.destroy_all
+
+      get "/admin/login"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("No admin user exists yet")
+    end
+
+    it "redirects an admin who is already signed in to the dashboard" do
+      sign_in
+
+      get "/admin/login"
+
+      expect(response).to redirect_to("/admin")
+    end
+  end
+
+  describe "POST /admin/login" do
+    context "with the correct password" do
+      it "signs the admin in and redirects to the dashboard" do
+        travel_to(Time.utc(2026, 12, 1, 9, 0, 0)) do
+          sign_in
+
+          expect(response).to redirect_to("/admin")
+          expect(flash[:notice]).to eq("Signed in.")
+          expect(AdminSession.count).to eq(1)
+          expect(AdminSession.last).to have_attributes(admin_user_id: admin.id, ip_address: "127.0.0.1", last_active_at: Time.utc(2026, 12, 1, 9, 0, 0))
+          expect(admin.reload.last_sign_in_at).to eq(Time.utc(2026, 12, 1, 9, 0, 0))
+
+          follow_redirect!
+          expect(response).to have_http_status(:ok)
+          expect(response.body).to include("Dashboard")
+          expect(response.body).to include("owner@example.com")
+          expect(response.body).to include("Sign out")
+        end
+      end
+
+      it "gives access to every admin page" do
+        sign_in
+
+        admin_pages.each do |template|
+          get path_for(template)
+
+          expect(response).to have_http_status(:ok), "GET #{template} answered #{response.status}"
+        end
+      end
+
+      it "ignores letter case and surrounding spaces in the email address" do
+        sign_in(email: "  OWNER@Example.COM ")
+
+        expect(response).to redirect_to("/admin")
+        expect(AdminSession.count).to eq(1)
+      end
+
+      it "returns to the admin page that was requested before signing in" do
+        get "/admin/products", params: { status: "failed", sort: "title" }
+        expect_login_redirect
+
+        sign_in
+
+        expect(response).to redirect_to("/admin/products?status=failed&sort=title")
+      end
+
+      it "does not return to a page requested by a refused action" do
+        post "/admin/products/#{product.id}/refetch"
+        expect_login_redirect
+
+        sign_in
+
+        expect(response).to redirect_to("/admin")
+        expect(enqueued_jobs).to be_empty
+      end
+
+      it "sets an HttpOnly, SameSite=Lax session cookie that does not expose the session id" do
+        sign_in
+
+        cookie = set_cookie_lines.find { |line| line.start_with?("admin_session_id=") }
+        expect(cookie).to be_present
+        expect(cookie).to match(/;\s*httponly/i)
+        expect(cookie).to match(/;\s*samesite=lax/i)
+        expect(cookie).to match(/;\s*expires=/i)
+        expect(cookie).to match(%r{;\s*path=/(;|\z)}i)
+        expect(set_cookie_lines).to all(match(/;\s*httponly/i))
+        expect(cookies["admin_session_id"]).not_to eq(AdminSession.last.id.to_s)
+        expect(cookies["admin_session_id"]).to include("--")
+      end
+
+      it "marks the session cookie Secure when the application enforces SSL" do
+        allow(Rails.application.config).to receive(:force_ssl).and_return(true)
+        https!
+
+        sign_in
+
+        cookie = set_cookie_lines.find { |line| line.start_with?("admin_session_id=") }
+        expect(cookie).to match(/;\s*secure/i)
+        expect(cookie).to match(/;\s*httponly/i)
+      end
+
+      it "never echoes the password" do
+        sign_in
+        expect(response.body).not_to include(password)
+
+        follow_redirect!
+        expect(response.body).not_to include(password)
+        expect(response.headers.to_h.to_s).not_to include(password)
+      end
+
+      it "keeps separate sessions for separate sign-ins" do
+        sign_in
+        first_cookie = cookies["admin_session_id"]
+        delete "/admin/logout"
+        sign_in
+
+        expect(AdminSession.count).to eq(1)
+        expect(cookies["admin_session_id"]).not_to eq(first_cookie)
+      end
+    end
+
+    context "with wrong credentials" do
+      {
+        "a wrong password" => -> { { email: admin.email, password: "wrong-horse-battery-staple" } },
+        "the password in another letter case" => -> { { email: admin.email, password: password.upcase } },
+        "a prefix of the password" => -> { { email: admin.email, password: password[0..-2] } },
+        "an unknown email address" => -> { { email: "nobody@example.com", password: password } },
+        "an empty password" => -> { { email: admin.email, password: "" } },
+        "an empty email address" => -> { { email: "", password: password } },
+        "no parameters" => -> { {} },
+        "the API token as the password" => -> { { email: admin.email, password: api_token } },
+        "nested parameters" => -> { { email: { "$ne" => "" }, password: { "$ne" => "" } } },
+        "a SQL fragment" => -> { { email: "' OR 1=1 --", password: "' OR 1=1 --" } }
+      }.each do |description, params|
+        it "does not sign in with #{description}" do
+          post admin_login_path, params: instance_exec(&params)
+
+          expect_login_redirect
+          expect(flash[:alert]).to eq("Invalid email or password.")
+          expect(AdminSession.count).to eq(0)
+          expect(cookies["admin_session_id"]).to be_blank
+          expect(admin.reload.last_sign_in_at).to be_nil
+
+          get "/admin"
+          expect_login_redirect
+        end
+      end
+
+      it "shows the same generic error for a wrong password and for an unknown email address" do
+        sign_in(password: "wrong-horse-battery-staple")
+        wrong_password = [ response.status, response.location, flash[:alert] ]
+        follow_redirect!
+        wrong_password_page = Nokogiri::HTML(response.body).at_css("[role='alert']").text
+
+        sign_in(email: "nobody@example.com")
+        unknown_email = [ response.status, response.location, flash[:alert] ]
+        follow_redirect!
+        unknown_email_page = Nokogiri::HTML(response.body).at_css("[role='alert']").text
+
+        expect(unknown_email).to eq(wrong_password)
+        expect(unknown_email_page).to eq(wrong_password_page)
+        expect(wrong_password_page).to eq("Invalid email or password.")
+        expect(response.body).not_to include("nobody@example.com")
+      end
+
+      it "does not sign in when no admin user exists" do
+        AdminUser.destroy_all
+
+        sign_in
+
+        expect_login_redirect
+        expect(AdminSession.count).to eq(0)
+      end
+
+      it "does not end an existing session of the same browser" do
+        sign_in
+        sign_in(password: "wrong-horse-battery-staple")
+
+        expect(AdminSession.count).to eq(1)
+        get "/admin"
+        expect(response).to have_http_status(:ok)
+      end
+    end
+  end
+
+  describe "sign-in rate limiting" do
+    before { allow(Rails.cache).to receive(:increment).and_return(11) }
+
+    it "refuses further attempts, even with the correct password, after 10 attempts in 3 minutes" do
+      sign_in
+
+      expect_login_redirect
+      expect(flash[:alert]).to eq("Too many attempts. Try again in a few minutes.")
+      expect(AdminSession.count).to eq(0)
+      expect(cookies["admin_session_id"]).to be_blank
+      expect(Rails.cache).to have_received(:increment).with(a_string_including("127.0.0.1"), 1, expires_in: 3.minutes)
+
+      get "/admin"
+      expect_login_redirect
+    end
+
+    it "still shows the sign-in form" do
+      get "/admin/login"
+
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "does not lock out an admin who is already signed in" do
+      allow(Rails.cache).to receive(:increment).and_return(1)
+      sign_in
+      allow(Rails.cache).to receive(:increment).and_return(11)
+
+      get "/admin/products"
+
+      expect(response).to have_http_status(:ok)
+    end
+  end
+
+  describe "DELETE /admin/logout" do
+    before { sign_in }
+
+    it "ends the session" do
+      expect { delete "/admin/logout" }.to change(AdminSession, :count).from(1).to(0)
+
+      expect_login_redirect
+      expect(flash[:notice]).to eq("Signed out.")
+      expect(cookies["admin_session_id"]).to be_blank
+    end
+
+    it "redirects every later admin request to the login page" do
+      delete "/admin/logout"
+
+      admin_pages.each do |template|
+        get path_for(template)
+
+        expect_login_redirect
+      end
+      post "/admin/products/#{product.id}/refetch"
+      expect_login_redirect
+      expect(enqueued_jobs).to be_empty
+    end
+
+    it "invalidates the cookie on the server, so replaying it does not work" do
+      stolen = cookies["admin_session_id"]
+      delete "/admin/logout"
+
+      cookies["admin_session_id"] = stolen
+      get "/admin"
+
+      expect_login_redirect
+    end
+
+    it "only ends the session of this browser" do
+      other_session = admin.sessions.create!(last_active_at: Time.current)
+
+      delete "/admin/logout"
+
+      expect(AdminSession.all).to eq([ other_session ])
+    end
+
+    it "is harmless when nobody is signed in" do
+      delete "/admin/logout"
+      delete "/admin/logout"
+
+      expect_login_redirect
+    end
+  end
+
+  describe "an established session" do
+    before { sign_in }
+
+    it "stops working when its database record is deleted" do
+      get "/admin"
+      expect(response).to have_http_status(:ok)
+
+      AdminSession.delete_all
+      get "/admin"
+
+      expect_login_redirect
+      post "/admin/products/#{product.id}/refetch"
+      expect_login_redirect
+      expect(enqueued_jobs).to be_empty
+    end
+
+    it "stops working when the admin user is deleted" do
+      admin.destroy!
+
+      get "/admin"
+
+      expect_login_redirect
+      expect(AdminSession.count).to eq(0)
+    end
+
+    it "stops working once it has been idle for longer than the session lifetime" do
+      AdminSession.last.update_column(:last_active_at, (FeedSettings.admin_session_ttl_days.days + 1.minute).ago)
+
+      get "/admin"
+
+      expect_login_redirect
+    end
+
+    it "keeps working within the session lifetime and records the activity" do
+      session = AdminSession.last
+      session.update_column(:last_active_at, (FeedSettings.admin_session_ttl_days.days - 1.hour).ago)
+
+      get "/admin"
+
+      expect(response).to have_http_status(:ok)
+      expect(session.reload.last_active_at).to be_within(1.minute).of(Time.current)
+    end
+
+    it "is bound to the signed cookie, not to a guessable id" do
+      session_id = AdminSession.last.id
+      cookies["admin_session_id"] = session_id.to_s
+
+      get "/admin"
+
+      expect_login_redirect
+    end
+
+    it "rejects a cookie whose signature was tampered with" do
+      value, signature = cookies["admin_session_id"].split("--", 2)
+      cookies["admin_session_id"] = "#{value}--#{signature.reverse}"
+
+      get "/admin"
+
+      expect_login_redirect
+    end
+
+    it "sends a restrictive Content-Security-Policy that forbids framing" do
+      [ "/admin", "/admin/products/#{product.id}" ].each do |path|
+        get path
+        policy = response.headers["Content-Security-Policy"]
+
+        expect(policy).to include("default-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'")
+        expect(policy).to match(/script-src 'self'/)
+        expect(policy).not_to include("unsafe-inline", "unsafe-eval")
+      end
+    end
+
+    it "sends admin pages with Cache-Control: no-store" do
+      get "/admin/products/#{product.id}"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Cache-Control"]).to eq("no-store")
+    end
+  end
+
+  describe "CSRF protection (enabled outside the test environment)" do
+    it "rejects an admin action without an authenticity token and accepts it with one" do
+      sign_in
+
+      with_forgery_protection do
+        post "/admin/products/#{product.id}/refetch"
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(enqueued_jobs).to be_empty
+        expect(product.reload.refetch_requested_at).to be_nil
+
+        post "/admin/products/#{product.id}/refetch", params: { authenticity_token: "forged-token" }
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(enqueued_jobs).to be_empty
+
+        post "/admin/sync_runs", params: { supplier: "fnc" }
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(enqueued_jobs).to be_empty
+
+        get "/admin/products/#{product.id}"
+        token = Nokogiri::HTML(response.body).at_css("form[action='/admin/products/#{product.id}/refetch'] input[name='authenticity_token']")["value"]
+        post "/admin/products/#{product.id}/refetch", params: { authenticity_token: token }
+        expect(response).to redirect_to("/admin/products/#{product.id}")
+        expect(enqueued_jobs.size).to eq(1)
+      end
+    end
+
+    it "rejects a sign-in without an authenticity token" do
+      with_forgery_protection do
+        sign_in
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(AdminSession.count).to eq(0)
+      end
+    end
+
+    it "does not apply to the token-authenticated API" do
+      with_forgery_protection do
+        get "/api/v1/products", headers: api_headers
+
+        expect(response).to have_http_status(:ok)
+      end
+    end
+  end
+end

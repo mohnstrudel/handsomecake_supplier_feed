@@ -1,2 +1,187 @@
-# handsomecake_supplier_feed
-Rails-Service, der Produktdaten externer Lieferanten (zuerst Fanatic Anime Store) deterministisch erfasst, normalisiert und in PostgreSQL speichert. Inkrementeller Sync, Preis- und     Bildextraktion, Änderungshistorie, JSON-REST-API mit Bearer-Token, RSS/JSON-Feeds und Admin-Oberfläche. Läuft auf Heroku mit Scheduler, ohne KI/LLM-Aufrufe.
+# HandsomeCake Supplier Feed
+
+A supplier data aggregation service: it discovers products at external
+suppliers, extracts and normalises their data, stores it in PostgreSQL and
+exposes it through an authenticated JSON API, RSS/JSON feeds and an admin
+interface. It is the foundation of a small PIM whose main consumers are
+automations (for example ChatGPT Actions).
+
+Everything is **deterministic**. The application calls no AI or LLM API: every
+stored value comes from parsing code that can be re-run and is covered by
+tests. Data that cannot be read reliably is stored as `null` together with an
+extraction warning; nothing is guessed.
+
+First supplier: **Fanatic Anime Store (FNC)**,
+`https://www.fanaticanimestore.com/shop-all/?sort=newest`.
+
+## What it does
+
+* **Catalog discovery** by following the supplier's real pagination links, with
+  stable supplier product IDs.
+* **Incremental synchronisation**: scans newest-first until it reaches products
+  it already confirmed, reads one page further, then saves a checkpoint. The
+  checkpoint only moves after a complete scan. A full historical import never
+  starts by itself.
+* **Product extraction**: title, studio, character, franchise, scale,
+  dimensions, release estimate, availability, variants, prices and the gallery.
+* **Prices** as exact decimals, with the full purchase price kept apart from
+  the deposit, the remaining balance and instalment plans.
+* **Images** as URLs of the original resolution, in gallery order, deduplicated,
+  each one verified to exist. No binaries are stored and there is no image proxy.
+* **Change history**: price, availability, release date, gallery, variant and
+  attribute changes are recorded per product.
+* **REST API** under `/api/v1` with Bearer-token authentication, filters and
+  cursor pagination; `/feed.xml` and `/feed.json`; OpenAPI 3.1 document.
+* **Admin interface** (Hotwire + Tailwind): dashboard, product list and detail,
+  manual import of one product by URL, re-fetch / re-parse / review actions,
+  synchronisation overview.
+* **Operations**: per-supplier PostgreSQL advisory lock, time-boxed resumable
+  runs, retries with backoff, `Retry-After`, per-host rate limit, SSRF
+  protection, robots.txt policy, JSON logs.
+
+## Stack
+
+Ruby 4.0.10 · Rails 8.1 · PostgreSQL (development, test, production) · Puma ·
+Faraday · Nokogiri · Turbo/Stimulus · Tailwind CSS · RSpec + WebMock · RuboCop.
+One web dyno plus Heroku Scheduler: no Redis, no worker dyno, no Node.js.
+
+## Run it locally
+
+Requirements: Ruby 4.0.10 and a local PostgreSQL server (14 or newer).
+
+```bash
+bundle install
+bin/rails db:prepare          # creates the databases, loads the schema
+bin/rails db:seed             # creates the FNC supplier row (safe to repeat)
+bin/rails tailwindcss:build   # admin stylesheet (bin/dev keeps it up to date afterwards)
+bin/rails admin:create EMAIL=you@example.com PASSWORD='a-long-passphrase'   # 12+ characters
+
+export API_TOKEN="$(openssl rand -hex 32)"
+bin/dev                       # web server and Tailwind watcher on http://localhost:3000
+```
+
+* Admin interface: <http://localhost:3000/admin>
+* API: `curl -H "Authorization: Bearer $API_TOKEN" http://localhost:3000/api/v1/products/latest`
+
+All settings are environment variables with safe defaults: see
+[`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md).
+
+## Synchronise
+
+```bash
+bin/rails "suppliers:sync[fnc]"                    # incremental sync of one supplier
+bin/rails suppliers:sync                           # all active suppliers
+bin/rails "suppliers:initial_sync[fnc]" PAGES=3    # explicit initial import: 3 newest catalog pages
+bin/rails "suppliers:initial_sync[fnc]" UNTIL=21500  # ... or back to a product ID / URL
+bin/rails suppliers:refresh_existing               # re-check a batch of known products
+bin/rails suppliers:retry_failed                   # retry failed extractions
+bin/rails "suppliers:import[https://www.fanaticanimestore.com/pre-order-singularity-studio-messmer-with-led/]"
+bin/rails suppliers:status
+```
+
+The first sync of a supplier reads one catalog page (the 20 newest products).
+With FNC's 10-second request spacing a product takes 30–60 seconds; a run
+extracts up to `SYNC_DETAIL_LIMIT` products and leaves the rest for the next
+run. To try it quickly: `DETAIL_LIMIT=3 bin/rails "suppliers:sync[fnc]"`.
+
+**robots.txt.** FNC's robots.txt disallows generic crawlers. The application
+enforces robots.txt by default; for FNC the seed records the operator's
+confirmation that FNC permits automated catalog access
+(`robots_policy: permission_granted`). See
+[`docs/FNC_INTEGRATION.md`](docs/FNC_INTEGRATION.md) for what that means and
+how to withdraw it. Access refusals (401/403, CAPTCHA, bot challenges) always
+stop a run; they are never worked around.
+
+## API
+
+```bash
+export FEED_URL=http://localhost:3000
+
+# Newest products, compact form for automations
+curl -sS -H "Authorization: Bearer $API_TOKEN" \
+  "$FEED_URL/api/v1/products/latest?supplier=fnc&view=compact"
+
+# New since a point in time
+curl -sS -H "Authorization: Bearer $API_TOKEN" \
+  "$FEED_URL/api/v1/products?supplier=fnc&since=2026-12-01T00:00:00Z&limit=50"
+
+# Changed since, with the changes
+curl -sS -H "Authorization: Bearer $API_TOKEN" \
+  "$FEED_URL/api/v1/products/updated?updated_since=2026-12-01T00:00:00Z"
+
+# One product (numeric id or supplier:external_id) and its history
+curl -sS -H "Authorization: Bearer $API_TOKEN" "$FEED_URL/api/v1/products/fnc:21577?view=full"
+curl -sS -H "Authorization: Bearer $API_TOKEN" "$FEED_URL/api/v1/products/fnc:21577/changes"
+
+# Filters
+curl -sS -H "Authorization: Bearer $API_TOKEN" \
+  "$FEED_URL/api/v1/products?availability=preorder&studio=Singularity%20Studio"
+
+# Next page
+curl -sS -H "Authorization: Bearer $API_TOKEN" "$FEED_URL/api/v1/products?cursor=<meta.next_cursor>"
+
+# Synchronisation status, suppliers, feeds
+curl -sS -H "Authorization: Bearer $API_TOKEN" "$FEED_URL/api/v1/sync_runs/latest"
+curl -sS -H "Authorization: Bearer $API_TOKEN" "$FEED_URL/api/v1/suppliers"
+curl -sS -H "Authorization: Bearer $API_TOKEN" "$FEED_URL/feed.json?supplier=fnc"
+
+# Public: health check and the OpenAPI document
+curl -sS "$FEED_URL/up"
+curl -sS "$FEED_URL/api/v1/openapi.json"
+```
+
+The token is accepted only in the `Authorization` header; a token in the URL is
+rejected. Full reference: [`docs/API.md`](docs/API.md) and
+[`docs/openapi.yaml`](docs/openapi.yaml).
+
+## Tests
+
+```bash
+bundle exec rspec        # the whole suite; needs PostgreSQL, never the network
+bin/rubocop
+bin/ci                   # setup, RuboCop, bundler-audit, importmap audit, Brakeman, RSpec
+```
+
+The suite runs against recorded, sanitised pages of the real supplier
+(`spec/fixtures/fnc`). Network access is disabled in tests.
+
+## Deploy
+
+[`docs/HEROKU_DEPLOYMENT.md`](docs/HEROKU_DEPLOYMENT.md) is the complete guide:
+create the app, PostgreSQL, config vars, deploy with release-phase migrations,
+Heroku Scheduler jobs, logs, backups. The repository deploys nothing by itself.
+
+## Documentation
+
+| Document | Content |
+| --- | --- |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Layers, data model, synchronisation algorithm, failure handling, security |
+| [`docs/FNC_INTEGRATION.md`](docs/FNC_INTEGRATION.md) | How FNC pages are read, price and image rules, permission, limitations |
+| [`docs/API.md`](docs/API.md) | Endpoints, parameters, examples, errors |
+| [`docs/openapi.yaml`](docs/openapi.yaml) | OpenAPI 3.1 (also served at `/api/v1/openapi.json`) |
+| [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) | Every environment variable |
+| [`docs/HEROKU_DEPLOYMENT.md`](docs/HEROKU_DEPLOYMENT.md) | Deployment and operations on Heroku |
+| [`AGENTS.md`](AGENTS.md) | Rules for people and coding agents changing this code |
+
+## Out of scope
+
+Shopify product creation, LLM integrations, AI image classification, generated
+descriptions, translations, retail price calculation, payments, customers and
+orders.
+
+## Known limitations
+
+* Products older than the first synchronised catalog pages are imported only
+  when asked for (`suppliers:initial_sync` with `PAGES` or `UNTIL`, or a manual
+  import).
+* Image width and height are unknown (`null`): images are verified with a
+  `HEAD` request and never downloaded.
+* Admin-triggered work (re-fetch, "Sync now") runs in a thread of the web
+  process. A dyno restart interrupts it; the request is persisted and the next
+  scheduled run completes it.
+* The request rate limits of the API use an in-process counter, so they apply
+  per web process.
+* On macOS, leave `WEB_CONCURRENCY` unset when running the app in production
+  mode locally: forked Puma workers crash there in the PostgreSQL driver because
+  of a macOS fork-safety restriction. Linux (Heroku) is not affected.
+* Supplier-specific limitations are listed in `docs/FNC_INTEGRATION.md`.

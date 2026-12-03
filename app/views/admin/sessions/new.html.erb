@@ -1,0 +1,25 @@
+<div class="rounded-lg border border-zinc-200 bg-white p-6 shadow-sm">
+  <h1 class="text-base font-semibold text-zinc-900">HandsomeCake Supplier Feed</h1>
+  <p class="mt-1 text-sm text-zinc-500">Sign in to the administration interface.</p>
+
+  <% if @no_admins %>
+    <p class="mt-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+      No admin user exists yet. Create one on the server with
+      <code class="font-mono text-xs">bin/rails admin:create EMAIL=… PASSWORD=…</code>
+    </p>
+  <% end %>
+
+  <%= form_with url: admin_login_path, class: "mt-5 space-y-4" do |form| %>
+    <div>
+      <%= form.label :email, class: "block text-sm font-medium text-zinc-700" %>
+      <%= form.email_field :email, required: true, autofocus: true, autocomplete: "username",
+            class: "mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900" %>
+    </div>
+    <div>
+      <%= form.label :password, class: "block text-sm font-medium text-zinc-700" %>
+      <%= form.password_field :password, required: true, autocomplete: "current-password",
+            class: "mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900" %>
+    </div>
+    <%= form.submit "Sign in", class: "w-full cursor-pointer rounded-md bg-zinc-900 px-3 py-2 text-sm font-medium text-white hover:bg-zinc-700" %>
+  <% end %>
+</div>

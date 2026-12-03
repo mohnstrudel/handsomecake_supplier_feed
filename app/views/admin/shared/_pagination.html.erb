@@ -1,0 +1,16 @@
+<% pagination = @pagination %>
+<% if pagination && pagination[:pages] > 1 %>
+  <nav class="mt-4 flex items-center justify-between text-sm text-zinc-600" aria-label="Pagination">
+    <span><%= number_with_delimiter(pagination[:total]) %> results · page <%= pagination[:page] %> of <%= pagination[:pages] %></span>
+    <span class="flex gap-2">
+      <% if pagination[:page] > 1 %>
+        <%= link_to "← Previous", url_for(request.query_parameters.merge(page: pagination[:page] - 1)), class: "rounded-md border border-zinc-300 bg-white px-3 py-1.5 hover:bg-zinc-50", data: { turbo_action: "advance" } %>
+      <% end %>
+      <% if pagination[:page] < pagination[:pages] %>
+        <%= link_to "Next →", url_for(request.query_parameters.merge(page: pagination[:page] + 1)), class: "rounded-md border border-zinc-300 bg-white px-3 py-1.5 hover:bg-zinc-50", data: { turbo_action: "advance" } %>
+      <% end %>
+    </span>
+  </nav>
+<% elsif pagination %>
+  <p class="mt-4 text-sm text-zinc-500"><%= number_with_delimiter(pagination[:total]) %> result<%= "s" unless pagination[:total] == 1 %></p>
+<% end %>

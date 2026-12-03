@@ -1,0 +1,97 @@
+<% content_for :title, "Products" %>
+<% field = "rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900" %>
+
+<div class="flex items-center justify-between">
+  <h1 class="text-xl font-semibold text-zinc-900">Products</h1>
+  <%= link_to "Import product by URL", new_admin_product_path, class: "rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700" %>
+</div>
+
+<%= form_with url: admin_products_path, method: :get, class: "mt-4 flex flex-wrap items-end gap-2",
+      data: { controller: "autosubmit", turbo_frame: "products", turbo_action: "advance" } do |form| %>
+  <%= form.hidden_field :sort, value: @sort %>
+  <%= form.hidden_field :direction, value: @direction %>
+  <label class="grow text-xs font-medium text-zinc-600">Search
+    <%= form.search_field :q, value: params[:q], placeholder: "Title, studio, character, franchise or supplier ID", class: "#{field} mt-1 block w-full", data: { action: "input->autosubmit#later" } %>
+  </label>
+  <label class="text-xs font-medium text-zinc-600">Supplier
+    <%= form.select :supplier, options_for_select(@suppliers.map { |s| [ s.name, s.slug ] }, params[:supplier]), { include_blank: "All" }, class: "#{field} mt-1 block", data: { action: "change->autosubmit#now" } %>
+  </label>
+  <label class="text-xs font-medium text-zinc-600">Status
+    <%= form.select :status, options_for_select(Product::EXTRACTION_STATUSES, params[:status]), { include_blank: "All" }, class: "#{field} mt-1 block", data: { action: "change->autosubmit#now" } %>
+  </label>
+  <label class="text-xs font-medium text-zinc-600">Availability
+    <%= form.select :availability, options_for_select(Product::AVAILABILITIES.map { |a| [ a.tr("_", " "), a ] }, params[:availability]), { include_blank: "All" }, class: "#{field} mt-1 block", data: { action: "change->autosubmit#now" } %>
+  </label>
+  <label class="text-xs font-medium text-zinc-600">Studio
+    <%= form.text_field :studio, value: params[:studio], class: "#{field} mt-1 block w-36", data: { action: "input->autosubmit#later" } %>
+  </label>
+  <label class="text-xs font-medium text-zinc-600">Franchise
+    <%= form.text_field :franchise, value: params[:franchise], class: "#{field} mt-1 block w-36", data: { action: "input->autosubmit#later" } %>
+  </label>
+  <label class="text-xs font-medium text-zinc-600">Discovered
+    <%= form.select :days, options_for_select([ [ "Today", "today" ], [ "Last 7 days", "7" ], [ "Last 30 days", "30" ] ], params[:days]), { include_blank: "Any time" }, class: "#{field} mt-1 block", data: { action: "change->autosubmit#now" } %>
+  </label>
+  <label class="text-xs font-medium text-zinc-600">Attention
+    <%= form.select :flag, options_for_select([ [ "Needs review", "needs_review" ], [ "Missing images", "missing_images" ], [ "Unknown full price", "unknown_price" ], [ "Delisted", "delisted" ] ], params[:flag]), { include_blank: "—" }, class: "#{field} mt-1 block", data: { action: "change->autosubmit#now" } %>
+  </label>
+  <%= form.submit "Filter", name: nil, class: "cursor-pointer rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50" %>
+  <%= link_to "Reset", admin_products_path, class: "px-2 py-1.5 text-sm text-zinc-500 underline" %>
+<% end %>
+
+<%= turbo_frame_tag "products", data: { turbo_action: "advance" } do %>
+  <div class="mt-4 overflow-x-auto rounded-lg border border-zinc-200 bg-white shadow-sm">
+    <table class="min-w-full text-sm">
+      <thead class="border-b border-zinc-200 bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500">
+        <tr>
+          <th class="px-3 py-2 font-medium"></th>
+          <th class="px-2 py-2 font-medium"><%= sort_link "Title", "title" %></th>
+          <th class="px-2 py-2 font-medium">Supplier</th>
+          <th class="px-2 py-2 font-medium"><%= sort_link "Studio", "studio" %></th>
+          <th class="px-2 py-2 font-medium"><%= sort_link "Franchise", "franchise" %></th>
+          <th class="px-2 py-2 text-right font-medium"><%= sort_link "Full price", "price" %></th>
+          <th class="px-2 py-2 text-right font-medium"><%= sort_link "Variants", "variants" %></th>
+          <th class="px-2 py-2 font-medium"><%= sort_link "Availability", "availability" %></th>
+          <th class="px-2 py-2 text-right font-medium"><%= sort_link "Images", "images" %></th>
+          <th class="px-2 py-2 font-medium"><%= sort_link "First discovered", "first_seen" %></th>
+          <th class="px-3 py-2 font-medium"><%= sort_link "Extraction", "status" %></th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-zinc-100">
+        <% @products.each do |product| %>
+          <tr class="hover:bg-zinc-50">
+            <td class="px-3 py-2">
+              <%= link_to admin_product_path(product), data: { turbo_frame: "_top" }, tabindex: -1 do %>
+                <% if product.thumbnail_url.present? %>
+                  <%= image_tag product.thumbnail_url, alt: "", loading: "lazy", referrerpolicy: "no-referrer", class: "h-14 w-11 rounded object-cover ring-1 ring-zinc-200" %>
+                <% else %>
+                  <span class="block h-14 w-11 rounded bg-zinc-100 ring-1 ring-zinc-200"></span>
+                <% end %>
+              <% end %>
+            </td>
+            <td class="max-w-sm px-2 py-2">
+              <%= link_to product.title, admin_product_path(product), data: { turbo_frame: "_top" }, class: "font-medium text-zinc-900 hover:underline" %>
+              <div class="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-zinc-500">
+                <% if product.external_id %><span>#<%= product.external_id %></span><% end %>
+                <% if product.needs_review %><%= badge "needs review", :warn %><% end %>
+                <% if product.delisted? %><%= badge "delisted", :bad %><% end %>
+              </div>
+            </td>
+            <td class="px-2 py-2 text-zinc-600"><%= product.supplier.slug %></td>
+            <td class="px-2 py-2"><%= product.studio.presence || tag.span("—", class: "text-zinc-400") %></td>
+            <td class="px-2 py-2"><%= product.franchise.presence || tag.span("—", class: "text-zinc-400") %></td>
+            <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums"><%= product.published? ? price_range(product) : tag.span("—", class: "text-zinc-400") %></td>
+            <td class="px-2 py-2 text-right tabular-nums"><%= product.variants_count %></td>
+            <td class="px-2 py-2"><%= badge product.availability %></td>
+            <td class="px-2 py-2 text-right tabular-nums <%= 'text-rose-600' if product.published? && product.images_count.zero? %>"><%= product.images_count %></td>
+            <td class="px-2 py-2 text-zinc-600"><%= timestamp(product.first_seen_at) %></td>
+            <td class="px-3 py-2"><%= badge product.extraction_status %></td>
+          </tr>
+        <% end %>
+        <% if @products.empty? %>
+          <tr><td colspan="11" class="px-4 py-10 text-center text-zinc-500">No products match these filters.</td></tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <%= render "admin/shared/pagination" %>
+<% end %>

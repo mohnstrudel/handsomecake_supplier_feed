@@ -1,0 +1,238 @@
+{
+  "image_checks": {
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457211/6__90744.1796300199.png?c=2": {
+      "ok": true,
+      "etag": "9f18d6019a510236f280ca5606a4c1ce",
+      "status": 200,
+      "byte_size": 2633554,
+      "checked_at": "2026-12-03T17:56:41Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457212/1__14996.1796300250.png?c=2": {
+      "ok": true,
+      "etag": "6139a4fb5f75fb86307dcc1928e8490e",
+      "status": 200,
+      "byte_size": 2575964,
+      "checked_at": "2026-12-03T17:56:42Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457214/9__42592.1796300199.png?c=2": {
+      "ok": true,
+      "etag": "ef5fd91ea0d46ba0b9cb9fab62d7582a",
+      "status": 200,
+      "byte_size": 2517454,
+      "checked_at": "2026-12-03T17:56:43Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457215/2__63691.1796300199.png?c=2": {
+      "ok": true,
+      "etag": "1e5dd60be7221d33b9a875b615bcc8bc",
+      "status": 200,
+      "byte_size": 2820439,
+      "checked_at": "2026-12-03T17:56:44Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457216/5__18577.1796300199.png?c=2": {
+      "ok": true,
+      "etag": "6c29e420a2e50230a1ef5a7baf993f7d",
+      "status": 200,
+      "byte_size": 2682192,
+      "checked_at": "2026-12-03T17:56:44Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457218/7__90939.1796300200.png?c=2": {
+      "ok": true,
+      "etag": "fbfe8d9f8902794e6aaa0504509f9cb8",
+      "status": 200,
+      "byte_size": 2384918,
+      "checked_at": "2026-12-03T17:56:45Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457219/8__99485.1796300255.png?c=2": {
+      "ok": true,
+      "etag": "6cbb473c5a3decbef5714c31d0420a1a",
+      "status": 200,
+      "byte_size": 2564388,
+      "checked_at": "2026-12-03T17:56:42Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457221/3__65076.1796300200.png?c=2": {
+      "ok": true,
+      "etag": "86b06a3deab28c7eefa64c4d2ae114db",
+      "status": 200,
+      "byte_size": 2778815,
+      "checked_at": "2026-12-03T17:56:46Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457222/4__19897.1796300200.png?c=2": {
+      "ok": true,
+      "etag": "a304b90d6ec1523fd88e2c1c1326eebd",
+      "status": 200,
+      "byte_size": 2732721,
+      "checked_at": "2026-12-03T17:56:47Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457223/4__91533.1796300231.png?c=2": {
+      "ok": true,
+      "etag": "61b7c2f1c7cce0ed7b642c01e3f018b9",
+      "status": 200,
+      "byte_size": 2411563,
+      "checked_at": "2026-12-03T17:56:47Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457225/9__59605.1796300231.png?c=2": {
+      "ok": true,
+      "etag": "623c15098aa0e766763f4cfaf085da7a",
+      "status": 200,
+      "byte_size": 2404542,
+      "checked_at": "2026-12-03T17:56:48Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457226/3__32011.1796300232.png?c=2": {
+      "ok": true,
+      "etag": "de3df88528ba2d8f12d166ec335df980",
+      "status": 200,
+      "byte_size": 2504285,
+      "checked_at": "2026-12-03T17:56:49Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457227/5__35494.1796300232.png?c=2": {
+      "ok": true,
+      "etag": "d9b3897e7293851354e51b220dd3c835",
+      "status": 200,
+      "byte_size": 3019125,
+      "checked_at": "2026-12-03T17:56:49Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457228/8__55159.1796300232.png?c=2": {
+      "ok": true,
+      "etag": "da601a362f291a7b1bc8289721f85384",
+      "status": 200,
+      "byte_size": 2688973,
+      "checked_at": "2026-12-03T17:56:50Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457229/7__91735.1796300232.png?c=2": {
+      "ok": true,
+      "etag": "b8504a165d0ac72133860294af4c30d2",
+      "status": 200,
+      "byte_size": 2581926,
+      "checked_at": "2026-12-03T17:56:50Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457230/1__74666.1796300247.png?c=2": {
+      "ok": true,
+      "etag": "e526f9c7b86bd42e4b4fa005c74f446a",
+      "status": 200,
+      "byte_size": 2525882,
+      "checked_at": "2026-12-03T17:56:41Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457232/6__12158.1796300233.png?c=2": {
+      "ok": true,
+      "etag": "3a8d2fc7cf564c50a113221be3a8e112",
+      "status": 200,
+      "byte_size": 2606637,
+      "checked_at": "2026-12-03T17:56:51Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457234/2__45233.1796300233.png?c=2": {
+      "ok": true,
+      "etag": "892abad6a35185664f40ce6f60b384ba",
+      "status": 200,
+      "byte_size": 2689841,
+      "checked_at": "2026-12-03T17:56:52Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457213/12__19865.1796300199.png?c=2": {
+      "ok": true,
+      "etag": "9afc596640fe8ec4ae211a38781a6cf8",
+      "status": 200,
+      "byte_size": 2702389,
+      "checked_at": "2026-12-03T17:56:43Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457217/11__83798.1796300200.png?c=2": {
+      "ok": true,
+      "etag": "6250f6bec91cd21c9402275ef26c778f",
+      "status": 200,
+      "byte_size": 2679766,
+      "checked_at": "2026-12-03T17:56:45Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457220/10__42969.1796300200.png?c=2": {
+      "ok": true,
+      "etag": "78cecc598007dbfba8694e6d3fc4c269",
+      "status": 200,
+      "byte_size": 2717564,
+      "checked_at": "2026-12-03T17:56:46Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457224/12__54297.1796300231.png?c=2": {
+      "ok": true,
+      "etag": "dbdb31b41b190e9c48f9a4d021f5a85c",
+      "status": 200,
+      "byte_size": 2423743,
+      "checked_at": "2026-12-03T17:56:48Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457231/11__02958.1796300233.png?c=2": {
+      "ok": true,
+      "etag": "17cf6ea6ec45010350c90cb7df0ac6eb",
+      "status": 200,
+      "byte_size": 2444079,
+      "checked_at": "2026-12-03T17:56:51Z",
+      "content_type": "image/png"
+    },
+    "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products/21632/457233/10__35362.1796300233.png?c=2": {
+      "ok": true,
+      "etag": "ee8c48383f7c4f3dd01b042b23c64c1e",
+      "status": 200,
+      "byte_size": 2394309,
+      "checked_at": "2026-12-03T17:56:52Z",
+      "content_type": "image/png"
+    }
+  },
+  "option_prices": [
+    {
+      "body": "{\"data\":{\"sku\":null,\"upc\":null,\"mpn\":null,\"gtin\":null,\"weight\":null,\"base\":false,\"image\":{\"data\":\"https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/{:size}/attribute_rule_images/y/332/127038_source_1796300420.png\",\"alt\":\"【PRE-ORDER】WeArtDoing Studio Costume Party Ruri & Hiyoko\"},\"out_of_stock_behavior\":\"label_option\",\"out_of_stock_message\":\"Out of stock\",\"available_modifier_values\":[13330,13331,13332],\"in_stock_attributes\":[13333,13334,13330,13331,13332],\"stock\":null,\"instock\":true,\"stock_message\":null,\"purchasable\":true,\"purchasing_message\":null,\"call_for_price_message\":null,\"disabled_option_values\":[],\"variantId\":2941,\"v3_variant_id\":24414,\"price\":{\"without_tax\":{\"formatted\":\"$249.00\",\"value\":249,\"currency\":\"USD\"},\"tax_label\":\"Tax\"},\"bulk_discount_rates\":[],\"selected_picklist_options\":[],\"picklist_products_details\":[]}}",
+      "role": "full",
+      "status": 200,
+      "selection": {
+        "71286": "13332",
+        "71287": "13333"
+      },
+      "variant_key": "71287:13333"
+    },
+    {
+      "body": "{\"data\":{\"sku\":null,\"upc\":null,\"mpn\":null,\"gtin\":null,\"weight\":null,\"base\":false,\"image\":{\"data\":\"https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/{:size}/attribute_rule_images/y/332/127038_source_1796300420.png\",\"alt\":\"【PRE-ORDER】WeArtDoing Studio Costume Party Ruri & Hiyoko\"},\"out_of_stock_behavior\":\"label_option\",\"out_of_stock_message\":\"Out of stock\",\"available_modifier_values\":[13330,13331,13332],\"in_stock_attributes\":[13333,13334,13330,13331,13332],\"stock\":null,\"instock\":true,\"stock_message\":null,\"purchasable\":true,\"purchasing_message\":null,\"call_for_price_message\":null,\"disabled_option_values\":[],\"variantId\":2941,\"v3_variant_id\":24414,\"price\":{\"without_tax\":{\"formatted\":\"$89.00\",\"value\":89,\"currency\":\"USD\"},\"tax_label\":\"Tax\"},\"bulk_discount_rates\":[],\"selected_picklist_options\":[],\"picklist_products_details\":[]}}",
+      "role": "deposit",
+      "status": 200,
+      "selection": {
+        "71286": "13330",
+        "71287": "13333"
+      },
+      "variant_key": "71287:13333"
+    },
+    {
+      "body": "{\"data\":{\"sku\":null,\"upc\":null,\"mpn\":null,\"gtin\":null,\"weight\":null,\"base\":false,\"image\":{\"data\":\"https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/{:size}/attribute_rule_images/f/484/127037_source_1796300419.png\",\"alt\":\"【PRE-ORDER】WeArtDoing Studio Costume Party Ruri & Hiyoko\"},\"out_of_stock_behavior\":\"label_option\",\"out_of_stock_message\":\"Out of stock\",\"available_modifier_values\":[13330,13331,13332],\"in_stock_attributes\":[13333,13334,13330,13331,13332],\"stock\":null,\"instock\":true,\"stock_message\":null,\"purchasable\":true,\"purchasing_message\":null,\"call_for_price_message\":null,\"disabled_option_values\":[],\"variantId\":2942,\"v3_variant_id\":24415,\"price\":{\"without_tax\":{\"formatted\":\"$249.00\",\"value\":249,\"currency\":\"USD\"},\"tax_label\":\"Tax\"},\"bulk_discount_rates\":[],\"selected_picklist_options\":[],\"picklist_products_details\":[]}}",
+      "role": "full",
+      "status": 200,
+      "selection": {
+        "71286": "13332",
+        "71287": "13334"
+      },
+      "variant_key": "71287:13334"
+    },
+    {
+      "body": "{\"data\":{\"sku\":null,\"upc\":null,\"mpn\":null,\"gtin\":null,\"weight\":null,\"base\":false,\"image\":{\"data\":\"https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/{:size}/attribute_rule_images/f/484/127037_source_1796300419.png\",\"alt\":\"【PRE-ORDER】WeArtDoing Studio Costume Party Ruri & Hiyoko\"},\"out_of_stock_behavior\":\"label_option\",\"out_of_stock_message\":\"Out of stock\",\"available_modifier_values\":[13330,13331,13332],\"in_stock_attributes\":[13333,13334,13330,13331,13332],\"stock\":null,\"instock\":true,\"stock_message\":null,\"purchasable\":true,\"purchasing_message\":null,\"call_for_price_message\":null,\"disabled_option_values\":[],\"variantId\":2942,\"v3_variant_id\":24415,\"price\":{\"without_tax\":{\"formatted\":\"$89.00\",\"value\":89,\"currency\":\"USD\"},\"tax_label\":\"Tax\"},\"bulk_discount_rates\":[],\"selected_picklist_options\":[],\"picklist_products_details\":[]}}",
+      "role": "deposit",
+      "status": 200,
+      "selection": {
+        "71286": "13330",
+        "71287": "13334"
+      },
+      "variant_key": "71287:13334"
+    }
+  ]
+}

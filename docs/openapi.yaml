@@ -1,0 +1,626 @@
+openapi: 3.1.0
+info:
+  title: HandsomeCake Supplier Feed API
+  version: "1.0.0"
+  summary: Read-only access to normalised supplier product data.
+  description: |
+    Deterministically extracted supplier product data (no AI in the pipeline).
+
+    Conventions:
+    - Authenticate with `Authorization: Bearer <token>`. Tokens are never accepted in the URL.
+    - All timestamps are UTC ISO 8601. All monetary amounts are decimal strings such as "609.00".
+    - Missing information is `null`; it is never guessed. `extraction_warnings` explains gaps.
+    - `full_price` is the complete purchase price. `deposit_price` is only the pre-order deposit.
+    - Lists use cursor pagination: pass `meta.next_cursor` back as `cursor` until `meta.has_more` is false.
+servers:
+  - url: https://YOUR-APP.herokuapp.com
+    description: Replace with your deployment (the served copy at /api/v1/openapi.json fills this in)
+security:
+  - bearerAuth: []
+tags:
+  - name: Products
+  - name: Suppliers
+  - name: Synchronisation
+  - name: Feeds
+  - name: Health
+paths:
+  /api/v1/suppliers:
+    get:
+      tags: [Suppliers]
+      operationId: listSuppliers
+      summary: List suppliers with their synchronisation checkpoint
+      responses:
+        "200":
+          description: Suppliers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Supplier" }
+                  meta: { $ref: "#/components/schemas/PageMeta" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/products:
+    get:
+      tags: [Products]
+      operationId: listProducts
+      summary: List products, newest first
+      description: >-
+        Products whose details have been extracted, ordered by published_at descending.
+        Pass extraction_status=pending or failed to list products that are known but not yet extracted.
+        A listing that includes pending or failed products is ordered by first_seen_at instead;
+        meta.order states the ordering in use.
+      parameters:
+        - $ref: "#/components/parameters/supplier"
+        - $ref: "#/components/parameters/since"
+        - $ref: "#/components/parameters/updated_since"
+        - $ref: "#/components/parameters/availability"
+        - $ref: "#/components/parameters/studio"
+        - $ref: "#/components/parameters/franchise"
+        - $ref: "#/components/parameters/extraction_status"
+        - $ref: "#/components/parameters/q"
+        - $ref: "#/components/parameters/view"
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200": { $ref: "#/components/responses/ProductPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/products/latest:
+    get:
+      tags: [Products]
+      operationId: listLatestProducts
+      summary: Newly discovered products
+      description: >-
+        Same as listProducts with a default limit of 20. Use since=<time of your last check>
+        to receive only products that became available after that moment.
+      parameters:
+        - $ref: "#/components/parameters/supplier"
+        - $ref: "#/components/parameters/since"
+        - $ref: "#/components/parameters/availability"
+        - $ref: "#/components/parameters/studio"
+        - $ref: "#/components/parameters/franchise"
+        - $ref: "#/components/parameters/view"
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200": { $ref: "#/components/responses/ProductPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/products/updated:
+    get:
+      tags: [Products]
+      operationId: listUpdatedProducts
+      summary: Products whose content changed
+      description: >-
+        Ordered by content_changed_at descending. Only meaningful changes count (price, availability,
+        release date, variants, gallery, attributes). With updated_since each product includes changes_since.
+      parameters:
+        - $ref: "#/components/parameters/supplier"
+        - $ref: "#/components/parameters/updated_since"
+        - $ref: "#/components/parameters/availability"
+        - $ref: "#/components/parameters/studio"
+        - $ref: "#/components/parameters/franchise"
+        - $ref: "#/components/parameters/view"
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200": { $ref: "#/components/responses/ProductPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/products/{id}:
+    get:
+      tags: [Products]
+      operationId: getProduct
+      summary: One product with variants, prices and images
+      parameters:
+        - $ref: "#/components/parameters/productId"
+        - $ref: "#/components/parameters/view"
+      responses:
+        "200":
+          description: Product
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Product" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/products/{id}/changes:
+    get:
+      tags: [Products]
+      operationId: listProductChanges
+      summary: Change history of one product
+      parameters:
+        - $ref: "#/components/parameters/productId"
+        - name: since
+          in: query
+          description: Only changes detected at or after this UTC ISO 8601 time.
+          schema: { type: string, format: date-time }
+        - name: change_type
+          in: query
+          description: Comma-separated change types.
+          schema: { type: string, examples: ["price_change,availability_change"] }
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: Changes, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/ProductChange" }
+                  meta: { $ref: "#/components/schemas/PageMeta" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/sync_runs:
+    get:
+      tags: [Synchronisation]
+      operationId: listSyncRuns
+      summary: Synchronisation runs, newest first
+      parameters:
+        - $ref: "#/components/parameters/supplier"
+        - name: status
+          in: query
+          description: Comma-separated statuses.
+          schema: { type: string, examples: ["failed,blocked,partial"] }
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: Runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/SyncRun" }
+                  meta: { $ref: "#/components/schemas/PageMeta" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/sync_runs/latest:
+    get:
+      tags: [Synchronisation]
+      operationId: getLatestSyncRun
+      summary: The most recent synchronisation run
+      description: Runs that were skipped because another run held the lock are ignored.
+      parameters:
+        - $ref: "#/components/parameters/supplier"
+      responses:
+        "200":
+          description: Run
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/SyncRun" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /feed.json:
+    get:
+      tags: [Feeds]
+      operationId: getJsonFeed
+      summary: JSON Feed 1.1 of newly published products
+      description: Requires the Bearer token unless the server sets FEEDS_PUBLIC=true.
+      parameters:
+        - $ref: "#/components/parameters/supplier"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: JSON Feed document
+          content:
+            application/feed+json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /feed.xml:
+    get:
+      tags: [Feeds]
+      operationId: getRssFeed
+      summary: RSS 2.0 feed of newly published products
+      description: Requires the Bearer token unless the server sets FEEDS_PUBLIC=true.
+      parameters:
+        - $ref: "#/components/parameters/supplier"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: RSS document
+          content:
+            application/rss+xml:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /up:
+    get:
+      tags: [Health]
+      operationId: healthCheck
+      summary: Health check
+      description: Returns 200 when the application has booted. Public; exposes no data.
+      security: []
+      responses:
+        "200":
+          description: Healthy
+          content:
+            text/html:
+              schema: { type: string }
+        "500":
+          description: The application failed to boot
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Value of the API_TOKEN (or one of API_TOKENS) configured on the server.
+  parameters:
+    supplier:
+      name: supplier
+      in: query
+      description: Supplier slug.
+      schema: { type: string, examples: [fnc] }
+    since:
+      name: since
+      in: query
+      description: Only products published (details first extracted) at or after this UTC ISO 8601 time.
+      schema: { type: string, format: date-time, examples: ["2026-12-01T00:00:00Z"] }
+    updated_since:
+      name: updated_since
+      in: query
+      description: Only products whose content changed at or after this UTC ISO 8601 time.
+      schema: { type: string, format: date-time }
+    availability:
+      name: availability
+      in: query
+      description: Comma-separated availability values.
+      schema: { type: string, examples: ["preorder", "preorder,in_stock"] }
+    studio:
+      name: studio
+      in: query
+      description: Exact studio / manufacturer name, case-insensitive.
+      schema: { type: string }
+    franchise:
+      name: franchise
+      in: query
+      description: Exact franchise name, case-insensitive.
+      schema: { type: string }
+    extraction_status:
+      name: extraction_status
+      in: query
+      description: >-
+        Comma-separated extraction statuses (pending, complete, partial, failed).
+        Including pending or failed orders the listing by first_seen_at.
+      schema: { type: string }
+    q:
+      name: q
+      in: query
+      description: Case-insensitive search in title, studio, character and franchise.
+      schema: { type: string }
+    view:
+      name: view
+      in: query
+      description: >-
+        compact = essentials with plain image URL list (recommended for AI consumers);
+        standard = all normalised data (default); full = standard plus original source values and provenance.
+        compact=true is accepted as a synonym for view=compact.
+      schema: { type: string, enum: [compact, standard, full], default: standard }
+    limit:
+      name: limit
+      in: query
+      description: Page size (maximum 100).
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    cursor:
+      name: cursor
+      in: query
+      description: Opaque cursor from meta.next_cursor of the previous page. Keep all other parameters unchanged.
+      schema: { type: string }
+    productId:
+      name: id
+      in: path
+      required: true
+      description: Numeric product id, or "<supplier>:<external_id>" such as "fnc:21577".
+      schema: { type: string }
+  responses:
+    ProductPage:
+      description: A page of products
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data:
+                type: array
+                items:
+                  anyOf:
+                    - $ref: "#/components/schemas/Product"
+                    - $ref: "#/components/schemas/CompactProduct"
+              meta: { $ref: "#/components/schemas/PageMeta" }
+    BadRequest:
+      description: Invalid parameter or cursor (codes invalid_parameter, invalid_cursor, token_in_url)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Missing or invalid Bearer token (code unauthorized)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Unknown resource (code not_found)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [unauthorized, token_in_url, api_not_configured, invalid_parameter, invalid_cursor, not_found, rate_limited]
+            message: { type: string }
+            details: { type: object }
+    PageMeta:
+      type: object
+      properties:
+        next_cursor: { type: [string, "null"] }
+        has_more: { type: boolean }
+        limit: { type: integer }
+        count: { type: integer }
+        order: { type: string, examples: ["published_at desc, id desc"] }
+    Money:
+      type: [string, "null"]
+      description: Decimal amount as a string, or null when unknown.
+      examples: ["609.00"]
+    Availability:
+      type: string
+      enum: [preorder, in_stock, out_of_stock, discontinued, unknown]
+    DimensionsCm:
+      type: [object, "null"]
+      description: Centimetres. Only the axes the supplier states are present.
+      properties:
+        height: { type: number }
+        width: { type: number }
+        depth: { type: number }
+        length: { type: number }
+        unlabeled:
+          type: array
+          description: Values the supplier listed without naming the axis.
+          items: { type: number }
+    Supplier:
+      type: object
+      properties:
+        slug: { type: string }
+        name: { type: string }
+        base_url: { type: string }
+        active: { type: boolean }
+        products_count: { type: integer, description: Published products. }
+        last_successful_sync_at: { type: [string, "null"], format: date-time }
+        checkpoint:
+          type: [object, "null"]
+          properties:
+            completed_at: { type: string, format: date-time }
+            newest_identity: { type: [string, "null"] }
+    CompactProduct:
+      type: object
+      properties:
+        id: { type: integer }
+        supplier: { type: string }
+        external_id: { type: [string, "null"] }
+        title: { type: [string, "null"] }
+        studio: { type: [string, "null"] }
+        character: { type: [string, "null"] }
+        franchise: { type: [string, "null"] }
+        scale: { type: [string, "null"] }
+        availability: { $ref: "#/components/schemas/Availability" }
+        release_date_raw: { type: [string, "null"] }
+        release_date: { type: [string, "null"], format: date }
+        edition_size: { type: [integer, "null"] }
+        dimensions_cm: { $ref: "#/components/schemas/DimensionsCm" }
+        variants:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              full_price: { $ref: "#/components/schemas/Money" }
+              deposit_price: { $ref: "#/components/schemas/Money" }
+              currency: { type: [string, "null"] }
+        features:
+          type: array
+          items: { type: string }
+        images:
+          type: array
+          description: Original-resolution image URLs in gallery order; the first is the primary image.
+          items: { type: string, format: uri }
+        source_url: { type: string, format: uri }
+        extraction_warnings:
+          type: array
+          description: Warning codes only.
+          items: { type: string }
+        published_at: { type: [string, "null"], format: date-time }
+        content_changed_at: { type: [string, "null"], format: date-time }
+        changes_since:
+          type: array
+          description: Present on /products/updated when updated_since is given.
+          items: { $ref: "#/components/schemas/ProductChange" }
+    Product:
+      type: object
+      properties:
+        id: { type: integer }
+        supplier: { type: string }
+        external_id: { type: [string, "null"], description: The supplier's own product ID. }
+        title: { type: [string, "null"], description: Original supplier title. }
+        studio: { type: [string, "null"] }
+        character: { type: [string, "null"] }
+        franchise: { type: [string, "null"] }
+        product_type: { type: [string, "null"] }
+        scale: { type: [string, "null"], examples: ["1:6", "1:6/1:4"] }
+        material: { type: [string, "null"] }
+        availability: { $ref: "#/components/schemas/Availability" }
+        release_date_raw: { type: [string, "null"], examples: ["Q3 2027"] }
+        release_date:
+          type: [string, "null"]
+          format: date
+          description: Latest day of the stated period (Q3 2027 becomes 2027-09-30).
+        release_date_precision:
+          type: [string, "null"]
+          enum: [day, month, quarter, half, year, range, null]
+        edition_size: { type: [integer, "null"] }
+        dimensions_cm: { $ref: "#/components/schemas/DimensionsCm" }
+        packaging_dimensions_cm: { $ref: "#/components/schemas/DimensionsCm" }
+        features:
+          type: array
+          items: { type: string }
+        description: { type: [string, "null"], description: Supplier description as plain text. }
+        variants:
+          type: array
+          items: { $ref: "#/components/schemas/Variant" }
+        images:
+          type: array
+          items: { $ref: "#/components/schemas/Image" }
+        source_url: { type: string, format: uri }
+        extraction_status: { type: string, enum: [pending, complete, partial, failed] }
+        extraction_warnings:
+          type: array
+          items: { $ref: "#/components/schemas/Warning" }
+        needs_review: { type: boolean }
+        first_seen_at: { type: [string, "null"], format: date-time }
+        published_at: { type: [string, "null"], format: date-time }
+        content_changed_at: { type: [string, "null"], format: date-time }
+        last_scraped_at: { type: [string, "null"], format: date-time }
+        delisted_at:
+          type: [string, "null"]
+          format: date-time
+          description: Set after the supplier page was repeatedly not found. The record is kept.
+        source_values:
+          type: object
+          description: view=full only. Original supplier values the normalised fields were derived from.
+        changes_since:
+          type: array
+          description: Present on /products/updated when updated_since is given.
+          items: { $ref: "#/components/schemas/ProductChange" }
+    Variant:
+      type: object
+      properties:
+        id: { type: integer }
+        key: { type: string, description: Stable key derived from the supplier's option values. }
+        external_id: { type: [string, "null"] }
+        name: { type: string }
+        options:
+          type: object
+          additionalProperties: { type: string }
+        scale: { type: [string, "null"] }
+        full_price: { $ref: "#/components/schemas/Money" }
+        deposit_price: { $ref: "#/components/schemas/Money" }
+        remaining_balance: { $ref: "#/components/schemas/Money" }
+        installment_plan:
+          type: array
+          items:
+            type: object
+            properties:
+              label: { type: string }
+              amount: { type: string }
+        currency: { type: [string, "null"], examples: [USD] }
+        availability: { type: [string, "null"] }
+        dimensions_cm: { $ref: "#/components/schemas/DimensionsCm" }
+        image_ids:
+          type: array
+          items: { type: integer }
+        price_source:
+          type: [string, "null"]
+          description: view=full only. Where full_price came from.
+          enum: [storefront_option_price, specification_field, description_payment_plan, listed_price, null]
+        price_candidates:
+          type: [object, "null"]
+          description: view=full only. Every price candidate found, per source.
+    Image:
+      type: object
+      properties:
+        id: { type: integer }
+        url: { type: string, format: uri, description: Highest-resolution URL that could be confirmed. }
+        position: { type: integer }
+        primary: { type: boolean }
+        alt: { type: [string, "null"] }
+        width: { type: [integer, "null"] }
+        height: { type: [integer, "null"] }
+        variant_ids:
+          type: array
+          items: { type: integer }
+        page_url: { type: [string, "null"], description: view=full only. Largest URL present in the page markup. }
+        zoom_url: { type: [string, "null"] }
+        thumbnail_url: { type: [string, "null"] }
+        url_origin:
+          type: string
+          description: view=full only. page = URL taken from the page; derived_verified = original rendition confirmed by a HEAD request.
+        verification_status: { type: string, enum: [unverified, verified, failed] }
+        content_type: { type: [string, "null"] }
+        byte_size: { type: [integer, "null"] }
+        last_verified_at: { type: [string, "null"], format: date-time }
+    Warning:
+      type: object
+      properties:
+        code: { type: string, examples: [full_price_unknown] }
+        message: { type: string }
+        field: { type: [string, "null"] }
+        severity: { type: string, enum: [info, review, error] }
+    ProductChange:
+      type: object
+      properties:
+        id: { type: integer }
+        product_id: { type: integer }
+        change_type:
+          type: string
+          enum: [created, price_change, release_date_change, availability_change, variant_added, variant_removed, gallery_change, attribute_change, source_url_change, delisted, relisted]
+        field: { type: [string, "null"] }
+        previous_value: {}
+        new_value: {}
+        detected_at: { type: string, format: date-time }
+        sync_run_id: { type: [integer, "null"] }
+    SyncRun:
+      type: object
+      properties:
+        id: { type: integer }
+        supplier: { type: string }
+        mode: { type: string, enum: [incremental, initial, refresh, retry, manual] }
+        trigger: { type: string }
+        status: { type: string, enum: [running, succeeded, partial, failed, blocked, interrupted, skipped] }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+        duration_ms: { type: [integer, "null"] }
+        catalog_scan_complete: { type: boolean }
+        pages_scanned: { type: integer }
+        products_discovered: { type: integer }
+        products_created: { type: integer }
+        products_updated: { type: integer }
+        products_unchanged: { type: integer }
+        products_failed: { type: integer }
+        products_deferred: { type: integer }
+        requests_count: { type: integer }
+        errors_count: { type: integer }
+        checkpoint_before: { type: [object, "null"] }
+        checkpoint_after: { type: [object, "null"] }
+        error_summary:
+          type: array
+          items: { type: object }

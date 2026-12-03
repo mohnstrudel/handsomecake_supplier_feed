@@ -1,0 +1,135 @@
+module Synchronization
+  # Fetches, parses and persists one product. Failures are isolated to the
+  # product: they are recorded on its row and reported as :failed, leaving
+  # every other product untouched. Only supplier-wide refusals (blocked,
+  # robots.txt, rate limiting) propagate, because continuing would be pointless
+  # or impolite.
+  class ProductSync
+    Result = Data.define(:outcome, :product, :changes, :error) do
+      def failed? = outcome == :failed
+    end
+
+    SUPPLIER_WIDE_ERRORS = [ Http::BlockedError, Http::RobotsDisallowedError, Http::RateLimitedError ].freeze
+
+    def initialize(supplier:, adapter: nil, sync_run: nil)
+      @supplier = supplier
+      @adapter = adapter || supplier.adapter_instance
+      @sync_run = sync_run
+    end
+
+    # recheck_images: ignore earlier image checks and verify the gallery again.
+    def call(product, recheck_images: false)
+      product.update_columns(last_attempted_at: Time.current)
+      previous = recheck_images ? nil : product.snapshot&.auxiliary
+      source = @adapter.fetch_product_source(product.source_url, previous: previous)
+      persist(product, source, store_snapshot: true)
+    rescue *SUPPLIER_WIDE_ERRORS
+      raise
+    rescue Http::NotFoundError => e
+      not_found(product, e)
+    rescue Http::Error, Suppliers::Error, Synchronization::Error, ActiveRecord::ActiveRecordError, JSON::ParserError => e
+      failure(product, e)
+    end
+
+    # Re-runs the parser on the stored snapshot. No request reaches the supplier.
+    def reparse(product)
+      snapshot = product.snapshot
+      # Nothing was attempted, so the product keeps its state: no error is recorded on it.
+      return Result.new(outcome: :failed, product: product, changes: [], error: Synchronization::Error.new("No stored snapshot to parse")) unless snapshot
+
+      persist(product, snapshot.to_source, store_snapshot: false)
+    rescue Suppliers::Error, Synchronization::Error, ActiveRecord::ActiveRecordError, JSON::ParserError => e
+      failure(product, e, count: false)
+    end
+
+    private
+
+    def persist(product, source, store_snapshot:)
+      data = @adapter.parse_product(source)
+      product = reconcile_identity(product, data)
+
+      result = Product.transaction do
+        ProductSnapshot.store!(product, source) if store_snapshot
+        ProductPersister.new(product, data, sync_run: @sync_run).save!
+      end
+
+      EventLog.info("product.synced", supplier: @supplier.slug, product: product.id, external_id: product.external_id,
+                                      outcome: result.outcome, changes: result.changes.size, warnings: data.warnings.size)
+      Result.new(outcome: result.outcome, product: product, changes: result.changes, error: nil)
+    end
+
+    # The page is the authority on the product's ID and canonical URL.
+    def reconcile_identity(product, data)
+      if product.external_id.present? && data.external_id.present? && product.external_id != data.external_id
+        raise IdentityConflictError, "#{product.source_url} now serves product #{data.external_id}, expected #{product.external_id}"
+      end
+
+      canonical = data.canonical_url && @adapter.canonical_product_url(data.canonical_url)
+      identity = ProductIdentity.new(@supplier)
+      by_id, by_url = identity.locate(external_id: data.external_id, url: canonical)
+
+      if by_id && by_id != product
+        # `product` is a URL-only stub of a product we already track by ID.
+        raise IdentityConflictError, "#{product.source_url} duplicates product ##{by_id.id}" if product.external_id.present?
+
+        by_id.update_columns(first_seen_at: [ by_id.first_seen_at, product.first_seen_at ].min)
+        product.destroy!
+        product = by_id
+      end
+
+      old_url = product.source_url
+      product = identity.adopt(product, by_url, external_id: data.external_id, url: canonical)
+      if canonical.present? && old_url != product.source_url && product.published?
+        product.changes_log.create!(sync_run: @sync_run, change_type: "source_url_change", field_name: "source_url",
+                                    previous_value: old_url, new_value: product.source_url, detected_at: Time.current)
+      end
+      product
+    end
+
+    def not_found(product, error)
+      count = product.consecutive_not_found + 1
+      attributes = { consecutive_not_found: count, consecutive_failures: product.consecutive_failures + 1, last_error: error_payload(error) }
+
+      # One missing page proves nothing. Only repeated "not found" answers on
+      # separate attempts flag the product as delisted, and nothing is deleted.
+      if count >= FeedSettings.not_found_threshold && !product.delisted?
+        attributes[:delisted_at] = Time.current
+        Product.transaction do
+          if product.published?
+            product.changes_log.create!(sync_run: @sync_run, change_type: "delisted", field_name: "delisted_at",
+                                        previous_value: { "availability" => product.availability },
+                                        new_value: { "consecutive_not_found" => count }, detected_at: Time.current)
+            attributes[:availability] = "discontinued"
+            attributes[:content_changed_at] = Time.current
+          end
+          product.update!(attributes)
+        end
+      else
+        attributes[:extraction_status] = "failed" unless product.published?
+        product.update!(attributes)
+      end
+
+      EventLog.warn("product.not_found", supplier: @supplier.slug, product: product.id, consecutive: count)
+      Result.new(outcome: :failed, product: product, changes: [], error: error)
+    end
+
+    def failure(product, error, count: true)
+      if product.persisted? && !product.destroyed?
+        attributes = { last_error: error_payload(error) }
+        attributes[:consecutive_failures] = product.consecutive_failures + 1 if count
+        # Existing good data is kept; only products that never had details become "failed".
+        attributes[:extraction_status] = "failed" unless product.published?
+        attributes[:needs_review] = true unless product.published?
+        product.update_columns(attributes.merge(updated_at: Time.current))
+      end
+
+      EventLog.warn("product.failed", supplier: @supplier.slug, product: product.id, error: error.class.name, message: error.message.truncate(300))
+      Result.new(outcome: :failed, product: product, changes: [], error: error)
+    end
+
+    def error_payload(error)
+      { "class" => error.class.name, "message" => error.message.to_s.truncate(500), "at" => Time.current.utc.iso8601,
+        "status" => (error.status if error.respond_to?(:status)) }.compact
+    end
+  end
+end
