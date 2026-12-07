@@ -103,6 +103,12 @@ module Suppliers
         end
       end
 
+      # The quantity the storefront states for the product as shown, before any
+      # option is chosen. FNC states one for goods in stock and none for pre-orders.
+      def stock_quantity
+        Normalization::Quantity.parse(bc_data["stock"])
+      end
+
       # The price the storefront shows before any option is chosen. For pre-orders
       # with a payment option this is the *deposit*, not the full price.
       def listed_price

@@ -65,6 +65,45 @@ module FeedSettings
   # registered or used, whoever asks.
   def oauth_redirect_hosts = list("OAUTH_REDIRECT_HOSTS", %w[chatgpt.com]).map(&:downcase)
 
+  # A gallery image is downloaded to a temporary file to hash and analyse it
+  # (Images::Download). Larger files are refused.
+  def image_max_bytes = integer("IMAGE_MAX_BYTES", 25_000_000)
+
+  # Outgoing mail. Without SMTP_ADDRESS nothing is sent (config/initializers/mail.rb).
+  SMTP_ENCRYPTIONS = %w[starttls tls none].freeze
+
+  def mail_from = ENV["MAIL_FROM"].presence || "HandsomeCake Supplier Feed <no-reply@localhost>"
+  def mail_configured? = smtp_settings.present?
+
+  def smtp_settings
+    address = ENV["SMTP_ADDRESS"].presence or return nil
+    port = integer("SMTP_PORT", 587)
+    user = ENV["SMTP_USERNAME"].presence
+    settings = {
+      address: address, port: port, domain: ENV["SMTP_DOMAIN"].presence,
+      user_name: user, password: (ENV["SMTP_PASSWORD"].presence if user),
+      authentication: (ENV["SMTP_AUTHENTICATION"].presence || "plain" if user),
+      open_timeout: 10, read_timeout: 30
+    }.compact
+
+    # Encrypted by default, so credentials never cross the network in clear text.
+    case smtp_encryption(port)
+    when "tls" then settings.merge(tls: true)
+    when "none" then settings.merge(enable_starttls: false, enable_starttls_auto: false)
+    else settings.merge(enable_starttls: true)
+    end
+  end
+
+  def smtp_encryption(port)
+    value = ENV["SMTP_ENCRYPTION"].to_s.strip.downcase
+    return value if SMTP_ENCRYPTIONS.include?(value)
+
+    port == 465 ? "tls" : "starttls"
+  end
+
+  # Host for links in mails: the first name in APP_HOST.
+  def app_host = ENV["APP_HOST"].to_s.split(",").filter_map { |host| host.strip.presence }.first
+
   def list(key, default)
     values = ENV[key].to_s.split(",").filter_map { |value| value.strip.presence }
     values.empty? ? default : values.uniq

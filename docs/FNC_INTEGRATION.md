@@ -40,6 +40,8 @@ Independent of the policy, the application never works around access controls:
   pages; robots.txt once a day).
 * A new product costs 1 page request, 2 price lookups per variant and one
   `HEAD` per gallery image (first time only; positive checks are reused for 30 days).
+* The synchronisation downloads no image. `Images::Download` fetches one on
+  demand: one `GET` to the CDN per image, in the same 0.5 s spacing.
 
 ## Site facts
 
@@ -89,6 +91,28 @@ Verified live:
 | 21615 Cloudlslet Studio Yagami Light | 1:6 239.00 / 79.00 · 1:4 349.00 / 129.00 |
 | 21632 WeArtDoing Costume Party Ruri & Hiyoko | Regular 249.00 / 89.00 · Pink 249.00 / 89.00 |
 | 21624 Rocket Toys Naruto Sage Mode (in stock) | Default 285.00 / no deposit |
+
+## Stock quantity
+
+The theme's `BCData` carries `stock`, and so does each storefront price lookup:
+
+| Product | `stock` |
+| --- | --- |
+| 21624 Rocket Toys Naruto Sage Mode (in stock) | `1` |
+| 21577 Messmer, 21615 Yagami Light, 21632 Ruri & Hiyoko (pre-orders) | `null`, on the page and in every lookup |
+
+So FNC states a quantity for goods in stock and none for pre-orders.
+
+* `products.stock_quantity` is the figure of the page as shown.
+* `product_variants.stock_quantity` is the figure of the variant's own lookup.
+  A product without options has one variant, which takes the page's figure. A
+  variant whose lookup states nothing stays empty; the page's figure is not
+  handed down to it.
+* Empty means "not stated". A sold-out product without a number is
+  `out_of_stock` with an empty quantity, not a quantity of `0`.
+
+The quantity is stored on every fetch, is not a recorded change and is not in
+the API (`docs/ARCHITECTURE.md`, "Stock quantity").
 
 ## Images: original resolution
 

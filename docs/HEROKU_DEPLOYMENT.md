@@ -2,7 +2,8 @@
 
 The application is ready for Heroku: `Procfile`, Puma configuration,
 release-phase migrations, `DATABASE_URL`, JSON logs on STDOUT, a `/up` health
-check and scheduled work through Heroku Scheduler (no worker dyno, no Redis).
+check, scheduled work through Heroku Scheduler and background jobs stored in
+PostgreSQL (no Redis; a worker dyno is optional, see section 14).
 
 > Nothing in this repository deploys by itself. The steps below create **paid
 > resources** (a dyno plan and Heroku Postgres). Run them yourself when you are ready.
@@ -15,7 +16,7 @@ Heroku account when this guide was written.
 
 | File | Purpose |
 | --- | --- |
-| `Procfile` | `web: bundle exec puma -C config/puma.rb` and `release: bundle exec rails db:migrate db:seed` |
+| `Procfile` | `web: bundle exec puma -C config/puma.rb`, `release: bundle exec rails db:migrate db:seed` and the optional `worker: bundle exec bin/jobs --mode async` (not started unless you scale it, section 14) |
 | `.ruby-version` / `Gemfile.lock` | Ruby 4.0.10 (Heroku installs the version recorded in `Gemfile.lock`) |
 | `config/puma.rb` | `PORT`, `WEB_CONCURRENCY`, `RAILS_MAX_THREADS` |
 | `config/database.yml` | `DATABASE_URL` in production, pool sized from the thread count |
@@ -294,8 +295,60 @@ exist only in the database.
 git push heroku main        # migrations and seed run in the release phase
 ```
 
+## 14. Background jobs
+
+Admin actions (re-fetch, manual import, "Sync now") run as background jobs.
+The jobs are stored in PostgreSQL; the release phase creates their tables
+(`solid_queue_*`). Nothing has to be provisioned.
+
+**Default: inside the web dyno.** Puma runs the jobs as threads of the web
+process. This needs no configuration and no further dyno.
+
+**Optional: a worker dyno.** When jobs should not share the web dyno:
+
+```bash
+heroku ps:scale worker=1                      # starts a second, paid dyno
+heroku config:set SOLID_QUEUE_IN_PUMA=false   # the web dyno stops running jobs
+```
+
+To go back: `heroku ps:scale worker=0` and
+`heroku config:unset SOLID_QUEUE_IN_PUMA`. Running both for a moment is
+harmless.
+
+Each process may open up to `RAILS_MAX_THREADS` + `JOB_THREADS` + 5 database
+connections (11 with the defaults), on demand. Essential-0 allows 20 in total
+for web, worker and scheduler dynos together; lower `JOB_THREADS` if you run
+several processes.
+
+```bash
+heroku logs --tail --process-type worker      # when a worker dyno runs
+heroku run bin/jobs check                     # validates config/queue.yml
+```
+
+## 15. Mail
+
+The application sends mail through an SMTP server of your choice. Without
+`SMTP_ADDRESS` it sends nothing.
+
+```bash
+heroku config:set \
+  SMTP_ADDRESS="smtp.your-provider.example" \
+  SMTP_PORT=587 \
+  SMTP_USERNAME="<user>" \
+  SMTP_PASSWORD="<password>" \
+  MAIL_FROM="HandsomeCake Supplier Feed <feed@your-domain.example>"
+
+heroku run -e TO=you@example.com -- bin/rails mail:test
+```
+
+The connection is encrypted (STARTTLS, or TLS on port 465). `MAIL_FROM` must be
+an address your provider lets you send from, otherwise it rejects the message.
+A mail add-on from the Heroku marketplace works as well: copy the SMTP values
+it sets into the variables above.
+
 ## Costs to expect
 
 A web dyno plan, Heroku Postgres Essential-0 and the one-off dyno time of the
-scheduled jobs (an hourly run with nothing new takes well under a minute).
+scheduled jobs (an hourly run with nothing new takes well under a minute). A
+worker dyno (section 14) and an SMTP provider cost extra if you use them.
 Check current prices at heroku.com/pricing before provisioning.

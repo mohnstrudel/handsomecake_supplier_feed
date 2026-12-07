@@ -1,9 +1,16 @@
 # Architecture
 
 HandsomeCake Supplier Feed is a single Rails application (a "majestic monolith")
-backed by PostgreSQL. It has no Redis, no separate worker dynos, no JavaScript
-build step and **no AI/LLM dependency**: every value it stores was produced by
-deterministic parsing code that can be re-run and tested.
+backed by PostgreSQL. It has no Redis and no JavaScript build step; background
+jobs are stored in PostgreSQL. The supplier feed has **no AI/LLM dependency**:
+every value it stores was produced by deterministic parsing code that can be
+re-run and tested.
+
+An import engine that prepares the products for a Shopify shop is being added
+in phases. It is a layer of its own: it reads the supplier data described here
+and never writes into it, so the feed, the API and the MCP endpoint stay
+deterministic when that layer starts to use a model API (`AGENTS.md`, rule 1).
+This document describes what exists.
 
 ```
                 Heroku Scheduler (one-off dyno, hourly)        Admin / API and MCP clients
@@ -35,12 +42,14 @@ deterministic parsing code that can be re-run and tested.
 
 | Layer | Location | Responsibility |
 | --- | --- | --- |
-| HTTP | `app/services/http/` | The only code that opens network connections. SSRF guard, robots.txt policy, per-host rate limit, timeouts, retries, size limit. |
+| HTTP | `app/services/http/` | The only code that opens network connections, to suppliers and to the APIs the application uses. SSRF guard, robots.txt policy, per-host rate limit, timeouts, retries, size limit. |
 | Supplier adapters | `app/services/suppliers/` | Everything supplier-specific. Turn pages into plain value objects (`CatalogPage`, `ProductData`, …). No database access. |
-| Normalisation | `app/services/normalization/` | Pure functions: dimensions, scale, release date, availability, currency. |
+| Normalisation | `app/services/normalization/` | Pure functions: dimensions, scale, release date, availability, currency, quantity. |
+| Images | `app/services/images/` | Downloads a gallery image to a temporary file and records its SHA-256. Nothing else is kept. |
 | Synchronisation | `app/services/synchronization/` | Supplier-independent orchestration: scanning, checkpoints, identity, persistence, change detection, locking. |
 | Delivery | `app/controllers/api/v1`, `app/serializers`, `app/services/api`, `app/services/feeds`, `app/controllers/admin` | Read-only JSON API, feeds and the admin interface. |
 | MCP | `app/controllers/mcp_controller.rb`, `app/services/feed_mcp`, `app/controllers/oauth`, `app/services/oauth` | Read-only MCP endpoint for AI clients and the OAuth authorization server that protects it. |
+| Jobs and mail | `app/jobs`, `config/queue.yml`, `app/mailers`, `config/initializers/mail.rb` | Background jobs (Solid Queue) and outgoing mail (SMTP). |
 
 Adding a supplier touches only the adapter layer (see `AGENTS.md`).
 
@@ -135,6 +144,18 @@ Timestamps exposed by the API:
 
 A re-scrape that finds nothing new changes only `last_scraped_at`.
 
+### Stock quantity
+
+`products.stock_quantity` and `product_variants.stock_quantity` hold the
+quantity the supplier states. `NULL` means the supplier states none, which is a
+different fact from `0`; "sold out" without a number changes the availability
+and leaves the quantity `NULL`.
+
+The quantity is written on every fetch but is **not** part of `ContentState`: a
+unit sold at the supplier is not a change of the product, so it creates no
+`ProductChange`, does not move `content_changed_at` and does not deliver the
+product to API and MCP consumers again. The API does not expose the quantity.
+
 ### Concurrency and interruption
 
 * `Synchronization::Lock` takes a PostgreSQL **session advisory lock** per
@@ -193,6 +214,8 @@ A re-scrape that finds nothing new changes only `last_scraped_at`.
 ## Outbound request safety
 
 `Http::Client.for_supplier` is the only constructor adapters use.
+`Http::Client.for_service` builds the client for an API the application is a
+customer of (see "API clients" below).
 
 * **Allow-list**: only the supplier's host plus hosts listed in
   `configuration["allowed_hosts"]` (for FNC: the BigCommerce CDN).
@@ -212,7 +235,43 @@ A re-scrape that finds nothing new changes only `last_scraped_at`.
   `Crawl-delay` across all dynos; descriptive `User-Agent`.
 * Manually entered URLs are never fetched as typed: they must canonicalise to a
   product URL of an active supplier first.
-* Images are stored as URLs only. There is no image proxy.
+* Images are stored as URLs and hashes only. There is no image proxy.
+
+### Image downloads
+
+The synchronisation never downloads an image; it confirms the original with a
+`HEAD` request. `Images::Download` fetches one image on demand, for code that
+has to look at it:
+
+* through the supplier's client (`Http::Client#get_binary`), so the allow-list,
+  the SSRF guard and the CDN's rate-limit slot apply, and no cookie or token is
+  sent;
+* refused while still arriving when larger than `IMAGE_MAX_BYTES`, and refused
+  when the answer is not an image;
+* written to a temporary file that exists only inside the caller's block.
+
+What stays is `product_images.sha256`, the SHA-256 of the bytes. It identifies
+the content: the existing `content_hash` is the CDN's ETag from the `HEAD`
+request, which identifies a file at the CDN but is not a hash of it. The hash
+is discarded when the image gets another URL or the CDN reports a different
+ETag for it.
+
+### API clients
+
+`Http::Client.for_service(hosts: [...])` is for the APIs the application will
+call itself (a model API, Shopify, an exchange-rate source). It differs from a
+supplier client in what an API needs:
+
+* the allow-list holds exactly the API's hosts; the SSRF guard and the pinned
+  connection are the same;
+* there is no robots.txt, because nothing is crawled;
+* a redirect is refused, so a credential header can never follow one;
+* the bot-challenge heuristics are off: an error body is JSON for the caller.
+  The body of a failed request is available on the error (`Http::Error#body`)
+  and is never logged.
+
+`post_json` sends a JSON body. Request logs (`http.request`) carry method, host,
+path and status: no headers, no bodies.
 
 ## Security of the delivery side
 
@@ -237,12 +296,39 @@ A re-scrape that finds nothing new changes only `last_scraped_at`.
   OAuth discovery documents under `/.well-known/`. They reveal endpoints and
   capabilities, nothing else.
 
-## Background work without a worker
+## Background work
 
-Admin actions (re-fetch, manual import, "sync now") use Active Job's in-process
-`:async` adapter. The intent is persisted first (`products.refetch_requested_at`),
-so if the web dyno restarts before the job runs, the next scheduled sync picks
-the product up.
+Jobs are stored in PostgreSQL by Solid Queue (`config/queue.yml`): there is no
+Redis, and a job that was enqueued survives a restart. The tables live in the
+application database.
+
+* **Who runs them.** By default Puma does, through Solid Queue's plugin
+  (`config/puma.rb`): supervisor, dispatcher and worker run as threads of the
+  web process, which fits a 512 MB dyno where three more Ruby processes would
+  not. With `SOLID_QUEUE_IN_PUMA=false` the web process leaves the jobs to a
+  separate job process: `worker` in the `Procfile` (`bin/jobs --mode async`).
+  Both at once is harmless; a job is claimed by one worker only.
+* **What runs as a job.** Admin actions: re-fetch, manual import, "Sync now".
+  The intent of a re-fetch is stored on the product first
+  (`products.refetch_requested_at`), so the next scheduled synchronisation
+  completes it even if the job is lost with its dyno.
+* **What does not.** The scheduled synchronisation is a rake task started by
+  Heroku Scheduler in a one-off dyno. A job and the task share the per-supplier
+  advisory lock.
+* **Recurring tasks** (`config/recurring.yml`): finished jobs are cleared
+  hourly in production.
+
+Why Solid Queue: the application needs jobs that outlive a dyno restart, and
+PostgreSQL is already there. Redis would be one more service to run for a few
+jobs an hour.
+
+## Mail
+
+Action Mailer sends through the SMTP server named in the environment
+(`SMTP_ADDRESS`, `docs/ENVIRONMENT.md`), with STARTTLS or TLS and timeouts.
+Without `SMTP_ADDRESS` nothing leaves the application: development writes
+messages to `tmp/mails`, production skips the delivery. `bin/rails mail:test
+TO=<address>` sends a test message.
 
 ## Logging
 
@@ -252,5 +338,6 @@ Lograge for requests). Domain events use `EventLog` with an `event` key, e.g.
 `catalog.beyond_coverage`, `product.synced`, `product.failed`,
 `product.not_found`, `sync.refused`, `sync.skipped`, `sync.interrupted`,
 `sync.finished`, `http.request`, `http.retry`, `robots.refreshed`,
+`image.downloaded`,
 `mcp.tool_call`, `mcp.error`, `oauth.client_created`, `oauth.client_updated`,
 `oauth.access_revoked`, `oauth.client_deleted`.

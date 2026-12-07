@@ -1,5 +1,4 @@
 # Fetches one product on behalf of an admin action or manual import.
-# Runs in-process (see config.active_job.queue_adapter).
 class ProductFetchJob < ApplicationJob
   queue_as :default
 

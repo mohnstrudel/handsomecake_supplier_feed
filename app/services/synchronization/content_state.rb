@@ -4,6 +4,10 @@ module Synchronization
   # The *meaningful* content of a product as a plain, comparable structure.
   # Scrape timestamps, warnings and raw payloads are deliberately absent, so a
   # re-scrape that finds nothing new produces an identical state and hash.
+  #
+  # The stock quantity is absent too: a unit sold at the supplier is not a
+  # change of the product, and must not deliver the product to every feed
+  # consumer again. Availability (in stock, sold out) is part of the state.
   module ContentState
     ATTRIBUTES = %w[
       original_title studio character franchise product_type scale material description

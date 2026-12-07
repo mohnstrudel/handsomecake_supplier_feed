@@ -5,6 +5,7 @@ require "active_model/railtie"
 require "active_job/railtie"
 require "active_record/railtie"
 require "action_controller/railtie"
+require "action_mailer/railtie"
 require "action_view/railtie"
 
 Bundler.require(*Rails.groups)
@@ -21,11 +22,13 @@ module HandsomecakeSupplierFeed
     config.time_zone = "UTC"
     config.active_record.default_timezone = :utc
 
-    # Admin-triggered single-product fetches run on a small in-process thread
-    # pool: no Redis and no worker dyno. The intent is stored in PostgreSQL
-    # first (products.refetch_requested_at), so work lost to a dyno restart is
-    # picked up by the next scheduled synchronisation.
-    config.active_job.queue_adapter = :async
+    # Background jobs are stored in PostgreSQL (Solid Queue): no Redis. They are
+    # run inside Puma or by a separate job process (config/puma.rb, bin/jobs),
+    # and a job that was enqueued survives a dyno restart. The intent of an
+    # admin action is still stored on the product first
+    # (products.refetch_requested_at), so the scheduled synchronisation picks
+    # the work up as well.
+    config.active_job.queue_adapter = :solid_queue
 
     config.generators do |generators|
       generators.system_tests = nil

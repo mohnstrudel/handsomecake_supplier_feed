@@ -7,6 +7,7 @@ class ProductVariant < ApplicationRecord
   validates :name, presence: true
   validates :full_price, :deposit_price, :remaining_balance, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
   validates :currency, format: { with: /\A[A-Z]{3}\z/ }, allow_nil: true
+  validates :stock_quantity, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
 
   def full_price_known? = full_price.present?
 end
