@@ -102,6 +102,39 @@ FactoryBot.define do
     catalog_scan_complete { true }
   end
 
+  factory :ai_model_price do
+    provider { "openai" }
+    model { "gpt-6-luna" }
+    input_per_million { BigDecimal("0.10") }
+    cached_input_per_million { BigDecimal("0.01") }
+    cache_write_per_million { BigDecimal("0.125") }
+    output_per_million { BigDecimal("0.50") }
+    currency { "USD" }
+    valid_from { Date.new(2026, 12, 7) }
+  end
+
+  # A finished, paid model call.
+  factory :ai_request do
+    provider { "openai" }
+    model { "gpt-6-luna" }
+    purpose { "content_review" }
+    prompt_version { "1" }
+    sequence(:fingerprint) { |n| Digest::SHA256.hexdigest("request-#{n}") }
+    status { "succeeded" }
+    estimated_cost { BigDecimal("0.01") }
+    cost_basis { "usage" }
+    started_at { Time.current }
+    finished_at { Time.current }
+
+    trait :reserved do
+      status { "reserved" }
+      reserved_cost { BigDecimal("0.01") }
+      estimated_cost { nil }
+      cost_basis { "none" }
+      finished_at { nil }
+    end
+  end
+
   factory :admin_user do
     sequence(:email) { |n| "admin#{n}@example.com" }
     password { "correct-horse-battery-staple" }

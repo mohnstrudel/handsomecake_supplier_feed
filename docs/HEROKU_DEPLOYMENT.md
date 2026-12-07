@@ -27,6 +27,14 @@ Assets: the Ruby buildpack runs `rake assets:precompile` during the build, which
 also compiles Tailwind CSS (`tailwindcss-rails` ships its own binary; no Node.js
 buildpack is needed).
 
+Image processing: the import layer scales gallery images with libvips
+(`ruby-vips` gem). The library is part of the Heroku stack image (heroku-24
+lists `libvips42t64`, libvips 8.15; the application needs 8.13 or newer), so
+no buildpack and no `Aptfile` are needed. This was read from Heroku's package
+list for the stack on 2026-12-07; the image code has run on macOS with libvips
+8.19 only. `heroku run bin/rails ai:benchmark` (without `CONFIRM`) sends
+nothing and says below its plan when images cannot be processed on the dyno.
+
 **Ruby version note.** The application is locked to Ruby 4.0.10, the 4.0 patch
 Heroku's supported-runtime table listed on the day this was checked. To move to
 a newer patch later: change `.ruby-version`, run `bundle update --ruby`, run the
@@ -346,9 +354,30 @@ an address your provider lets you send from, otherwise it rejects the message.
 A mail add-on from the Heroku marketplace works as well: copy the SMTP values
 it sets into the variables above.
 
+## 16. Model API (optional)
+
+The import layer can ask a model of the OpenAI API to review images and write
+texts (`docs/AI.md`). Nothing in the application calls a model by itself yet:
+the only caller is the benchmark an operator starts by hand, and without
+`OPENAI_API_KEY` no call is possible at all. Leave the variable unset until you
+want that.
+
+```bash
+heroku config:set OPENAI_API_KEY="<your-openai-api-key>"
+heroku run bin/rails ai:benchmark                 # prints the plan and its cost ceiling; sends nothing
+heroku run bin/rails ai:benchmark CONFIRM=yes     # paid: sends the requests
+heroku run bin/rails ai:costs                     # spent today and this month, by task and model
+```
+
+The budgets (`AI_DAILY_BUDGET_USD`, `AI_MONTHLY_BUDGET_USD`,
+`AI_MAX_COST_PER_PRODUCT_USD`) have conservative defaults and are described in
+`docs/ENVIRONMENT.md`. They limit what this application sends; set a spending
+limit for the key in the provider's console as well.
+
 ## Costs to expect
 
 A web dyno plan, Heroku Postgres Essential-0 and the one-off dyno time of the
 scheduled jobs (an hourly run with nothing new takes well under a minute). A
-worker dyno (section 14) and an SMTP provider cost extra if you use them.
+worker dyno (section 14), an SMTP provider and the model API (section 16,
+billed by the provider per request) cost extra if you use them.
 Check current prices at heroku.com/pricing before provisioning.

@@ -9,8 +9,9 @@ re-run and tested.
 An import engine that prepares the products for a Shopify shop is being added
 in phases. It is a layer of its own: it reads the supplier data described here
 and never writes into it, so the feed, the API and the MCP endpoint stay
-deterministic when that layer starts to use a model API (`AGENTS.md`, rule 1).
-This document describes what exists.
+deterministic although that layer uses a model API (`AGENTS.md`, rule 1). Its
+model work exists and is described in [`AI.md`](AI.md); nothing starts it
+automatically yet. This document describes what exists.
 
 ```
                 Heroku Scheduler (one-off dyno, hourly)        Admin / API and MCP clients
@@ -45,7 +46,8 @@ This document describes what exists.
 | HTTP | `app/services/http/` | The only code that opens network connections, to suppliers and to the APIs the application uses. SSRF guard, robots.txt policy, per-host rate limit, timeouts, retries, size limit. |
 | Supplier adapters | `app/services/suppliers/` | Everything supplier-specific. Turn pages into plain value objects (`CatalogPage`, `ProductData`, …). No database access. |
 | Normalisation | `app/services/normalization/` | Pure functions: dimensions, scale, release date, availability, currency, quantity. |
-| Images | `app/services/images/` | Downloads a gallery image to a temporary file and records its SHA-256. Nothing else is kept. |
+| Images | `app/services/images/` | Downloads a gallery image to a temporary file and records its SHA-256; scales images and builds numbered contact sheets for a model. Nothing but the hash is kept. |
+| Model work | `app/services/ai/`, `config/ai_model_prices.yml` | The import layer's calls to a model API: prompts with strict answer schemas, result cache, cost record, budgets, content review of images, product analysis, descriptions, translations. Writes only its own tables (`ai_*`, `image_reviews`). See [`AI.md`](AI.md). |
 | Synchronisation | `app/services/synchronization/` | Supplier-independent orchestration: scanning, checkpoints, identity, persistence, change detection, locking. |
 | Delivery | `app/controllers/api/v1`, `app/serializers`, `app/services/api`, `app/services/feeds`, `app/controllers/admin` | Read-only JSON API, feeds and the admin interface. |
 | MCP | `app/controllers/mcp_controller.rb`, `app/services/feed_mcp`, `app/controllers/oauth`, `app/services/oauth` | Read-only MCP endpoint for AI clients and the OAuth authorization server that protects it. |
@@ -296,6 +298,35 @@ path and status: no headers, no bodies.
   OAuth discovery documents under `/.well-known/`. They reveal endpoints and
   capabilities, nothing else.
 
+## Model work
+
+[`AI.md`](AI.md) is the full description. In short:
+
+* `Ai::Client` is the one way a model is called: result cache, price lookup,
+  budget reservation, request, cost record. `Ai::Providers::OpenAi` speaks the
+  provider's HTTP API through `Http::Client.for_service`; there is no SDK.
+* A model answers one question in a strict JSON schema
+  (`app/services/ai/prompts/`). What follows from an answer is decided by code
+  (`app/services/ai/tasks/`).
+* Its tables (`ai_model_prices`, `ai_requests`, `ai_results`, `image_reviews`)
+  are apart from the supplier data. An image review is keyed by the SHA-256 of
+  the file, not by the supplier's image row.
+* Images are prepared for a model by `Images::Processor` and
+  `Images::ContactSheet` in a temporary directory (`Images::Workspace`) that is
+  removed when the work on a product ends.
+
+Why an image library: a gallery of twenty images is reviewed in three requests
+on contact sheets instead of twenty, and a model needs a 768 px copy, not a
+20 MB original. The library is libvips, used through the `ruby-vips` gem
+(loaded only when an image is processed). It reads an image in strips and
+scales while it reads, so a large original costs little memory on a 512 MB
+dyno, and it is part of the Heroku stack image, so no buildpack is needed.
+Images come from a supplier's server and are treated as untrusted: the format
+is taken from the first bytes of the file (JPEG, PNG, GIF, WebP, AVIF; anything
+else is refused), libvips is told to block its loaders for riskier formats,
+and a file with more than 100 million pixels or a decoding error is refused
+rather than repaired.
+
 ## Background work
 
 Jobs are stored in PostgreSQL by Solid Queue (`config/queue.yml`): there is no
@@ -338,6 +369,6 @@ Lograge for requests). Domain events use `EventLog` with an `event` key, e.g.
 `catalog.beyond_coverage`, `product.synced`, `product.failed`,
 `product.not_found`, `sync.refused`, `sync.skipped`, `sync.interrupted`,
 `sync.finished`, `http.request`, `http.retry`, `robots.refreshed`,
-`image.downloaded`,
+`image.downloaded`, `ai.request`, `ai.retry`,
 `mcp.tool_call`, `mcp.error`, `oauth.client_created`, `oauth.client_updated`,
 `oauth.access_revoked`, `oauth.client_deleted`.

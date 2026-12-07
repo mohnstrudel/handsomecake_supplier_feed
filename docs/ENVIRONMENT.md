@@ -90,6 +90,32 @@ Links in mails use the first host name in `APP_HOST`.
 | --- | --- | --- |
 | `IMAGE_MAX_BYTES` | `25000000` | Largest gallery image that is downloaded for hashing and analysis. Larger files are refused. |
 
+### Model API
+
+Used by the import layer only; see [`AI.md`](AI.md). `OPENAI_API_KEY` is a
+secret. Without it no model is called. Nothing calls a model by itself yet: an
+operator starts the benchmark (`bin/rails ai:benchmark`).
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | – | API key for `api.openai.com`. Sent in the `Authorization` header only. |
+| `AI_VISION_MODEL` | `gpt-6-luna` | Model for the content review of images and the product analysis. |
+| `AI_CONTENT_MODEL` | `gpt-6-luna` | Model for descriptions and translations. |
+| `AI_CLASSIFICATION_MODEL` | `gpt-6-luna` | Model for small text decisions (franchise names). |
+| `AI_FALLBACK_MODEL` | `gpt-6.1-terra` | Stronger model, asked only about an image the vision model stayed unsure about. `none` switches it off: such images then go to a person. |
+| `AI_REASONING_EFFORT` | `low` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Not every model accepts every value. |
+| `AI_REQUEST_TIMEOUT` | `120` s | Longest wait for one answer. |
+| `AI_MAX_RETRIES` | `2` | Retries when the provider delivered nothing (at most 5). |
+| `AI_DAILY_BUDGET_USD` | `3` | Estimated cost allowed per calendar day. `0` allows no paid call. |
+| `AI_MONTHLY_BUDGET_USD` | `30` | Estimated cost allowed per calendar month. |
+| `AI_MAX_COST_PER_PRODUCT_USD` | `0.50` | Estimated cost allowed per product within 30 days. |
+| `AI_BENCHMARK_MAX_COST_USD` | `5` | Cost cap of one `ai:benchmark` invocation (`MAX_COST` overrides it per invocation). |
+| `BUSINESS_TIME_ZONE` | `Europe/Berlin` | Where a budget day and a budget month begin. |
+
+A model can be configured only if `config/ai_model_prices.yml` has a price for
+it. Per-invocation options of `ai:benchmark`: `LIMIT`, `PRODUCTS`, `MODELS`,
+`MAX_COST`, `CONFIRM`.
+
 ### API, feeds, admin
 
 | Variable | Default | Purpose |
