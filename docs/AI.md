@@ -218,6 +218,12 @@ shown. Per image, in this order:
    1,536 px**; if doubt remains, to the fallback model; if doubt still remains,
    a person decides.
 
+A file that cannot be downloaded or read is left to a person and the rest of
+the gallery is reviewed. A refusal is something else: when the image host
+answers 401, 403 or 451, shows a bot challenge, or robots.txt forbids the
+image, the review ends there and the refusal is reported. The host is not
+asked for the next image.
+
 The outcome per image is one of three statuses:
 
 | Status | Meaning |

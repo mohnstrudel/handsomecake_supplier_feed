@@ -58,6 +58,10 @@ module Ai
           verdict ||= begin
             entry = fetch(image)
             known_verdict(image, entry.sha256)
+          rescue Http::BlockedError, Http::RobotsDisallowedError
+            # A refusal is not a broken file. The host is not asked for the
+            # next image: the review ends here and the refusal is reported.
+            raise
           rescue Http::Error, Images::NotAnImageError => e
             unreviewed(image, "download_failed", e)
           rescue Images::Error => e

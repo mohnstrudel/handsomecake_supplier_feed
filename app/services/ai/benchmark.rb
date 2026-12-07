@@ -16,7 +16,10 @@ module Ai
     MAX_CONSECUTIVE_FAILURES = 3
     # Errors that end the run: going on could only fail again, or cost money
     # that is not there.
-    FATAL = [ BudgetExceededError, NotConfiguredError, UnknownPriceError, AuthenticationError, QuotaError, Http::BlockedError ].freeze
+    FATAL = [
+      BudgetExceededError, NotConfiguredError, UnknownPriceError, AuthenticationError, QuotaError,
+      Http::BlockedError, Http::RobotsDisallowedError
+    ].freeze
 
     # Assumptions of the plan, where nothing can be known before the run:
     # output tokens per call (answer plus reasoning) and how many images need

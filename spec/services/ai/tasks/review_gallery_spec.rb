@@ -280,6 +280,24 @@ RSpec.describe Ai::Tasks::ReviewGallery do
       expect(ImageReview.count).to eq(2)
     end
 
+    it "ends the review when the image host refuses access, and does not ask it for the next image" do
+      images = gallery(3)
+      refused = FakeWorkspace.new(failures: { images[1].id => Http::BlockedError.new("cdn answered HTTP 403", status: 403) })
+
+      expect { review(workspace: refused) }.to raise_error(Http::BlockedError, "cdn answered HTTP 403")
+      expect(refused.downloads).to eq([ images[0].id ])
+      expect(a_request(:post, AiHelpers::OPENAI_URL)).not_to have_been_made
+      expect(ImageReview.count).to eq(0)
+    end
+
+    it "ends the review when robots.txt forbids the image" do
+      images = gallery(2)
+      forbidden = FakeWorkspace.new(failures: { images[0].id => Http::RobotsDisallowedError.new("robots.txt disallows the image") })
+
+      expect { review(workspace: forbidden) }.to raise_error(Http::RobotsDisallowedError)
+      expect(forbidden.downloads).to be_empty
+    end
+
     it "leaves a file that is not a readable image to a person, without showing it to a model" do
       images = gallery(2)
       stub_openai_with { |body| openai_approve_all(body) }

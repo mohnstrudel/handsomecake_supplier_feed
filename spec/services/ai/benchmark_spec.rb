@@ -171,6 +171,21 @@ RSpec.describe Ai::Benchmark do
       expect(result["summary"]).to include("products_finished" => 0, "stopped" => "OpenAI rejected the API key or its permissions (HTTP 401).")
     end
 
+    it "stops at once when the supplier's image host refuses access" do
+      stub_openai_pipeline
+      refusing = Object.new
+      refusing.define_singleton_method(:open) do |_supplier, &block|
+        block.call(FakeWorkspace.new(failures: ProductImage.pluck(:id).index_with { Http::BlockedError.new("cdn answered HTTP 403", status: 403) }))
+      end
+
+      result = benchmark(products, workspaces: refusing).run
+
+      expect(result["summary"]).to include("products_finished" => 0, "stopped" => "cdn answered HTTP 403")
+      expect(result["first_pass"]["products"].size).to eq(1)
+      expect(result["second_pass"]).to be_nil
+      expect(openai_requests).to be_empty
+    end
+
     it "carries on after a product that fails, and reports the failure" do
       analyses = [ openai_http(openai_error(message: "Bad request", code: "invalid_value"), status: 400) ]
       stub_openai_pipeline("product_analysis" => -> { analyses.shift || openai_http(openai_answer(AiHelpers::SAMPLE_ANALYSIS)) })
