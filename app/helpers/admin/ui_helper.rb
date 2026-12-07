@@ -12,7 +12,12 @@ module Admin
       "complete" => :good, "succeeded" => :good, "verified" => :good, "in_stock" => :good,
       "partial" => :warn, "pending" => :info, "running" => :info, "preorder" => :info, "skipped" => :neutral,
       "interrupted" => :warn, "unverified" => :neutral, "out_of_stock" => :warn, "unknown" => :neutral,
-      "failed" => :bad, "blocked" => :bad, "discontinued" => :bad, "error" => :bad, "review" => :warn, "info" => :neutral
+      "failed" => :bad, "blocked" => :bad, "discontinued" => :bad, "error" => :bad, "review" => :warn, "info" => :neutral,
+      # The import layer: states of a prepared product, its variants, images and model calls.
+      "new" => :neutral, "waiting" => :info, "ready" => :good, "excluded" => :bad, "paused" => :warn, "eligible" => :good,
+      "manual_review" => :warn, "undecided" => :neutral, "approved" => :good, "active" => :good, "withdrawn" => :neutral,
+      "calculated" => :good, "manual" => :info, "manual_required" => :warn, "unavailable" => :bad,
+      "cached" => :neutral, "refused" => :warn, "reserved" => :info, "confirmed" => :good, "proposed" => :warn
     }.freeze
 
     def badge(text, tone = nil)

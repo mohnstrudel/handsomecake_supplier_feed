@@ -52,6 +52,23 @@ Rails.application.routes.draw do
         post :reparse
         post :retry_images
         patch :review
+        get :history
+      end
+      # The product as the shop will offer it (import layer).
+      resource :preparation, only: %i[show create update] do
+        post :run
+        patch :hold
+        patch :review
+        patch :unlock
+        patch "variants/:variant_id", action: :variant, as: :variant
+        patch "images/:image_id", action: :image, as: :image
+      end
+    end
+    resources :imports, only: :index
+    resources :franchises, only: %i[index update] do
+      member do
+        patch :confirm
+        post :merge
       end
     end
     resources :sync_runs, only: %i[index show create]

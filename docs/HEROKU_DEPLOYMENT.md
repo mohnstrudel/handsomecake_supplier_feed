@@ -400,6 +400,11 @@ heroku config:set IMPORT_AI_ENABLED=true
 Every such call is paid and counts against the budgets of section 16. Run a
 small `LIMIT` first and read `heroku run bin/rails ai:costs` afterwards.
 
+The same work is available in the admin interface: every product has a
+"Prepared data" tab, and `/admin/imports` shows where the prepared products
+stand and what the model work cost (`docs/IMPORT.md`, "The admin interface").
+A run started there is a background job (section 14).
+
 ## Costs to expect
 
 A web dyno plan, Heroku Postgres Essential-0 and the one-off dyno time of the

@@ -1,0 +1,94 @@
+<% content_for :title, "Shop import" %>
+<%
+  card = "rounded-lg border border-zinc-200 bg-white shadow-sm"
+  tile = "#{card} px-4 py-3"
+  field = "rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm"
+  day, month = @budget[:day], @budget[:month]
+  states = [
+    [ "new", "Taken in" ], [ "waiting", "Waiting" ], [ "failed", "Failed" ], [ "review", "Review" ], [ "ready", "Ready" ], [ "excluded", "Excluded" ]
+  ]
+%>
+
+<div class="flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <h1 class="text-xl font-semibold text-zinc-900">Shop import</h1>
+    <p class="mt-1 text-sm text-zinc-500">Products as the shop will offer them. Nothing here is written to a shop yet.</p>
+  </div>
+  <%= link_to "Franchises#{" (#{@proposed_franchises} to confirm)" if @proposed_franchises.positive?}", admin_franchises_path, class: "rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50" %>
+</div>
+
+<div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+  <div class="<%= tile %>">
+    <div class="text-xs uppercase tracking-wide text-zinc-500">Not prepared</div>
+    <div class="mt-1 text-2xl font-semibold tabular-nums text-zinc-900"><%= @not_taken_in %></div>
+    <div class="text-xs text-zinc-400">supplier listings</div>
+  </div>
+  <% states.each do |state, text| %>
+    <%= link_to admin_imports_path(state: state), class: "#{tile} hover:border-zinc-400 #{'ring-2 ring-zinc-900' if @state == state}" do %>
+      <div class="text-xs uppercase tracking-wide text-zinc-500"><%= text %></div>
+      <div class="mt-1 text-2xl font-semibold tabular-nums text-zinc-900"><%= @counts[state].to_i %></div>
+    <% end %>
+  <% end %>
+</div>
+
+<div class="mt-3 grid gap-3 sm:grid-cols-3">
+  <div class="<%= tile %>">
+    <div class="text-xs uppercase tracking-wide text-zinc-500">Model cost today</div>
+    <div class="mt-1 text-lg font-semibold tabular-nums text-zinc-900"><%= usd(day[:spent]) %></div>
+    <div class="text-xs text-zinc-500">of <%= usd(day[:limit], 2) %> · <%= usd([ day[:limit] - day[:spent], 0 ].max) %> left</div>
+  </div>
+  <div class="<%= tile %>">
+    <div class="text-xs uppercase tracking-wide text-zinc-500">Model cost this month</div>
+    <div class="mt-1 text-lg font-semibold tabular-nums text-zinc-900"><%= usd(month[:spent]) %></div>
+    <div class="text-xs text-zinc-500">of <%= usd(month[:limit], 2) %> · <%= usd([ month[:limit] - month[:spent], 0 ].max) %> left</div>
+  </div>
+  <div class="<%= tile %>">
+    <div class="text-xs uppercase tracking-wide text-zinc-500">Model work</div>
+    <div class="mt-1 text-lg font-semibold text-zinc-900"><%= @ai_blocker ? "off" : "on" %></div>
+    <div class="text-xs text-zinc-500"><%= @ai_blocker ? blocked_reason_text(@ai_blocker) : "content review, analysis, description and translations are asked of a model" %></div>
+  </div>
+</div>
+
+<%= form_with url: admin_imports_path, method: :get, class: "mt-4 flex flex-wrap items-center gap-2", data: { turbo_action: "advance" } do %>
+  <%= search_field_tag :q, text_param(:q), placeholder: "Title, character, SKU or key", class: "#{field} w-72", aria: { label: "Search" } %>
+  <%= select_tag :state, options_for_select([ [ "Any state", "" ] ] + PreparedProduct::STATES.map { |state| [ state.humanize, state ] }, @state), class: field, aria: { label: "State" } %>
+  <%= select_tag :hold, options_for_select([ [ "With or without hold", "" ], [ "Paused", "paused" ], [ "Excluded by a person", "excluded" ] ], @hold), class: field, aria: { label: "Hold" } %>
+  <%= submit_tag "Filter", name: nil, class: "cursor-pointer rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700" %>
+  <% if @state || @hold || text_param(:q) %><%= link_to "Reset", admin_imports_path, class: "text-sm text-zinc-500 underline" %><% end %>
+  <% if @held.any? %><span class="ml-auto text-xs text-zinc-500"><%= @held.map { |hold, count| "#{count} #{hold}" }.join(" · ") %></span><% end %>
+<% end %>
+
+<section class="mt-3 <%= card %>">
+  <div class="overflow-x-auto">
+    <table class="min-w-full text-sm">
+      <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
+        <tr>
+          <th class="px-4 py-2 font-medium">State</th><th class="px-2 py-2 font-medium">Product</th><th class="px-2 py-2 font-medium">Franchise</th>
+          <th class="px-2 py-2 font-medium">SKUs</th><th class="px-2 py-2 text-right font-medium">Price EUR</th><th class="px-2 py-2 font-medium">Open</th><th class="px-4 py-2 font-medium">Changed</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-zinc-100">
+        <% @prepared.each do |prepared| %>
+          <%
+            path = prepared_product_path(prepared)
+            name = prepared.title.presence || prepared.character.presence || prepared.import_key
+            prices = prepared.variants.select(&:active?).filter_map(&:price_eur)
+            open = prepared.excluded? ? prepared.exclusion_reasons : prepared.open_review_reasons
+          %>
+          <tr class="align-top">
+            <td class="whitespace-nowrap px-4 py-2"><%= badge prepared.state %><% if prepared.paused? %> <%= badge "paused" %><% end %></td>
+            <td class="px-2 py-2"><%= path ? link_to(name, path, class: "font-medium text-zinc-900 hover:underline") : name %>
+              <div class="font-mono text-xs text-zinc-400"><%= prepared.import_key %></div></td>
+            <td class="px-2 py-2"><%= prepared.franchise&.name || "—" %><% if prepared.franchise&.proposed? %> <%= badge "proposed" %><% end %></td>
+            <td class="px-2 py-2 font-mono text-xs text-zinc-600"><%= safe_join(prepared.variants.select(&:active?).filter_map(&:sku), tag.br) %></td>
+            <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums"><%= prices.any? ? [ prices.min, prices.max ].uniq.map { |price| number_with_precision(price, precision: 0, delimiter: ",") }.join(" – ") : "—" %></td>
+            <td class="px-2 py-2 text-xs text-zinc-600"><%= open.map { |entry| entry["code"].to_s.tr("_", " ") }.uniq.join(", ").presence || "—" %></td>
+            <td class="whitespace-nowrap px-4 py-2 text-xs text-zinc-500"><%= timestamp(prepared.updated_at) %></td>
+          </tr>
+        <% end %>
+        <% if @prepared.empty? %><tr><td colspan="7" class="px-4 py-8 text-center text-zinc-500">No prepared product<%= " matches" if @state || @hold || text_param(:q) %>. A listing is prepared from its "Prepared data" tab, or with <code class="font-mono text-xs">bin/rails imports:prepare</code>.</td></tr><% end %>
+      </tbody>
+    </table>
+  </div>
+  <%= render "admin/shared/pagination" %>
+</section>

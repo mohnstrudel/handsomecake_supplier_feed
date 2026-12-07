@@ -1,0 +1,152 @@
+module Admin
+  # The "Prepared data" tab of a product: what the shop will offer, what a
+  # person has to decide, and the decisions themselves. Everything a person
+  # changes goes through Imports::Decisions; a run is queued, never executed
+  # inside the request.
+  class PreparationsController < BaseController
+    TEXT_PARTS = Imports::CorrectionForm::COPY_PARTS.map(&:to_sym).freeze
+    PRODUCT_FIELDS = [
+      *Imports::CorrectionForm::TEXT.map(&:to_sym), :franchise_id, :release_date, :edition_size,
+      {
+        dimensions: Imports::CorrectionForm::SIDES.map(&:to_sym), packed_size: Imports::CorrectionForm::SIDES.map(&:to_sym), copy: TEXT_PARTS,
+        translations: Ai::Prompts::Translation::LANGUAGES.keys.to_h { |language| [ language.to_sym, TEXT_PARTS ] }
+      }
+    ].freeze
+    VARIANT_FIELDS = [ *Imports::CorrectionForm::VARIANT_TEXT.map(&:to_sym), :scale, :price_eur ].freeze
+
+    before_action :set_product
+    before_action :set_prepared, except: :create
+    before_action :require_prepared, except: %i[show create]
+
+    rescue_from Imports::Busy, Imports::Error, ActiveRecord::RecordInvalid do |error|
+      message = error.is_a?(ActiveRecord::RecordInvalid) ? error.record.errors.full_messages.to_sentence : error.message
+      redirect_to admin_product_preparation_path(@product), alert: message
+    end
+
+    def show
+      return unless @prepared
+
+      @steps = @prepared.steps.to_a
+      @variants = @prepared.variants.to_a
+      @images = @prepared.images.includes(:product_image).to_a
+      @franchises = Franchise.order(Arel.sql("lower(name)")).to_a
+      @ai_blocker = Imports::Pipeline.ai_blocker
+    end
+
+    # Takes the listing in and prepares it for the first time.
+    def create
+      prepared = Imports::Intake.call(@product)
+      queue(prepared)
+      redirect_to admin_product_preparation_path(@product), notice: "Preparing the product…"
+    end
+
+    def update
+      form = Imports::CorrectionForm.for_product(@prepared, params.fetch(:prepared, {}).permit(*PRODUCT_FIELDS).to_h)
+      return redirect_to(admin_product_preparation_path(@product), alert: form.errors.join(" ")) unless form.valid?
+
+      attributes = with_new_franchise(form.attributes)
+      corrected(decisions.correct(attributes), attributes.keys)
+    end
+
+    def variant
+      variant = @prepared.variants.find(params[:variant_id])
+      form = Imports::CorrectionForm.for_variant(variant, params.fetch(:variant, {}).permit(*VARIANT_FIELDS).to_h)
+      return redirect_to(admin_product_preparation_path(@product), alert: form.errors.join(" ")) unless form.valid?
+
+      corrected(decisions.correct_variant(variant, form.attributes), form.attributes.keys)
+    end
+
+    def unlock
+      variant = @prepared.variants.find(params[:variant_id]) if params[:variant_id].present?
+      record = variant || @prepared
+      field = text_param(:field)
+      return redirect_to(admin_product_preparation_path(@product), alert: "Unknown field.") unless record.class::PREPARED_FIELDS.include?(field)
+
+      decisions.unlock(field, variant: variant)
+      queue(@prepared)
+      redirect_to admin_product_preparation_path(@product), notice: "#{field.humanize} is prepared automatically again."
+    end
+
+    def image
+      image = @prepared.images.find(params[:image_id])
+      decision = { "approve" => "approved", "exclude" => "excluded", "undo" => nil }.fetch(params[:decision].to_s) { return head(:unprocessable_content) }
+      decisions.decide_image(image, decision)
+      redirect_to admin_product_preparation_path(@product, anchor: "images"), notice: "Image #{image.position + 1}: #{decision ? decision : 'decision taken back'}."
+    end
+
+    def run
+      return redirect_to(admin_product_preparation_path(@product), alert: "The product is on hold. Release it first.") if @prepared.held?
+
+      steps = Imports::Pipeline::STEP_NAMES & Array(params[:steps]).map(&:to_s)
+      steps |= @prepared.steps.select(&:failed?).map(&:name) if params[:retry] == "failed"
+      queue(@prepared, force: steps)
+      redirect_to admin_product_preparation_path(@product), notice: steps.any? ? "Running again: #{steps.join(', ')}…" : "Preparing the product…"
+    end
+
+    def hold
+      case params[:state]
+      when "pause" then decisions.pause(text_param(:note))
+      when "exclude" then decisions.exclude(text_param(:note))
+      when "release" then decisions.release
+      else return head(:unprocessable_content)
+      end
+      notices = { "pause" => "Paused: no run works on this product until it is released.", "exclude" => "Excluded from the import.", "release" => "Released." }
+      redirect_to admin_product_preparation_path(@product), notice: notices.fetch(params[:state])
+    end
+
+    def review
+      if params[:state] == "flag"
+        decisions.flag(text_param(:note))
+        return redirect_to(admin_product_preparation_path(@product), notice: "Flagged for review.")
+      end
+
+      decisions.finish_review
+      open = @prepared.reload.open_review_reasons
+      if open.any?
+        redirect_to admin_product_preparation_path(@product), alert: "Still open: #{open.map { |entry| entry['code'].tr('_', ' ') }.join(', ')}. These go away when their cause is settled."
+      else
+        redirect_to admin_product_preparation_path(@product), notice: "Review finished."
+      end
+    end
+
+    private
+
+    def set_product
+      @product = Product.includes(:supplier).find(params[:product_id])
+    end
+
+    def set_prepared
+      @prepared = Imports::Intake.linked(@product)
+    end
+
+    def require_prepared
+      redirect_to admin_product_preparation_path(@product), alert: "This product has not been prepared yet." unless @prepared
+    end
+
+    def decisions = Imports::Decisions.new(@prepared, by: current_admin.email)
+
+    # A franchise typed into the form is one the person vouches for.
+    def with_new_franchise(attributes)
+      name = params.dig(:prepared, :new_franchise).to_s.squish.presence or return attributes
+
+      franchise = Franchises::Directory.new.register(name: name.truncate(120, omission: ""), origin: "manual", status: "confirmed")
+      franchise.id == @prepared.franchise_id ? attributes.except("franchise_id") : attributes.merge("franchise_id" => franchise.id)
+    end
+
+    # What depends on a corrected field is built again by the steps.
+    def corrected(changed, fields)
+      return redirect_to(admin_product_preparation_path(@product), notice: "Nothing was changed.") unless changed && fields.any?
+
+      queue(@prepared)
+      named = (fields.map(&:to_s) - Imports::Decisions::COMPANIONS.values).map { |field| field.humanize.downcase }
+      redirect_to admin_product_preparation_path(@product), notice: "Saved and locked: #{named.join(', ')}.#{' Preparing again…' unless @prepared.held?}"
+    end
+
+    def queue(prepared, force: [])
+      return if prepared.held?
+
+      prepared.update_columns(run_requested_at: Time.current)
+      ProductPreparationJob.perform_later(prepared.id, force: force)
+    end
+  end
+end

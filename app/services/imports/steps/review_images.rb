@@ -39,10 +39,9 @@ module Imports
         PreparedImage.transaction do
           verdicts.each_with_index do |verdict, position|
             row = prepared.images.detect { |image| image.product_image_id == verdict.image.id } || prepared.images.build(product_image: verdict.image)
-            row.update!(
-              position: position, sha256: verdict.sha256, status: verdict.status, reasons: verdict.reasons, note: verdict.note,
-              image_review: reviews[verdict.sha256]
-            )
+            row.position = position
+            row.record_review(sha256: verdict.sha256, status: verdict.status, reasons: verdict.reasons, note: verdict.note, image_review: reviews[verdict.sha256])
+            row.save!
           end
           prepared.images.where.not(product_image_id: verdicts.map { |verdict| verdict.image.id }).destroy_all
         end
@@ -54,13 +53,13 @@ module Imports
         counts = verdicts.map(&:status).tally
         forbidden = verdicts.flat_map(&:reasons) & PRODUCT_EXCLUSIONS
 
-        review = []
-        review << reason("no_approved_image", "None of the #{total} images passed the content review.") if counts["approved"].to_i.zero?
-        review << reason("images_need_review", "#{counts['manual_review']} of #{total} images need a person's decision.") if counts["manual_review"].to_i.positive?
-        notes = counts["excluded"].to_i.positive? ? [ reason("images_excluded", "#{counts['excluded']} of #{total} images are left out.") ] : []
+        # What a person still has to decide about the images follows from how
+        # they stand now (Imports::State), not from this report: a decision
+        # about an image needs no new review.
+        notes = counts["excluded"].to_i.positive? ? [ reason("images_excluded", "The content review left out #{counts['excluded']} of #{total} images.") ] : []
 
         outcome(
-          details: { "images" => total }.merge(counts), review: review, notes: notes,
+          details: { "images" => total }.merge(counts), notes: notes,
           exclusion: forbidden.any? ? [ reason("explicit_content", forbidden.uniq.join(", ")) ] : []
         )
       end

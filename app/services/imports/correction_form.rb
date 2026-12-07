@@ -1,0 +1,143 @@
+module Imports
+  # Turns what a person typed into a form into values of prepared fields.
+  # Only fields that were submitted are looked at, and only those whose value
+  # differs from the present one come out: saving a form without touching a
+  # field does not lock it.
+  #
+  #   form = Imports::CorrectionForm.for_product(prepared, params)
+  #   form.errors      # => [ "Release date: not a date." ]
+  #   form.attributes  # => { "character" => "Satoru Gojo" }
+  class CorrectionForm
+    TEXT = %w[title character theme studio material warehouse_location].freeze
+    VARIANT_TEXT = %w[name edition color sku].freeze
+    SIDES = %w[height width depth].freeze
+    COPY_PARTS = %w[heading paragraph features].freeze
+    SCALE = /\A1:\d{1,3}(\.\d)?\z/
+    PRICE = /\A\d{1,6}([.,]\d{1,2})?\z/
+    NUMBER = /\A\d{1,4}([.,]\d{1,2})?\z/
+    LIMIT = 255
+
+    attr_reader :attributes, :errors
+
+    def self.for_product(prepared, input) = new(prepared, input).tap(&:read_product)
+    def self.for_variant(variant, input) = new(variant, input).tap(&:read_variant)
+
+    def initialize(record, input)
+      @record = record
+      @input = input.to_h.deep_stringify_keys
+      @attributes = {}
+      @errors = []
+    end
+
+    def valid? = errors.empty?
+
+    def read_product
+      TEXT.each { |name| take(name, text(@input[name])) if @input.key?(name) }
+      take("franchise_id", franchise) if @input.key?("franchise_id")
+      take("release_date", date("Release date", @input["release_date"])) if @input.key?("release_date")
+      take("edition_size", whole("Edition size", @input["edition_size"])) if @input.key?("edition_size")
+      %w[dimensions packed_size].each { |name| measurements(name) if @input[name].is_a?(Hash) }
+      take("copy", copy(@input["copy"])) if @input["copy"].is_a?(Hash)
+      translations if @input["translations"].is_a?(Hash)
+      # A date a person set is the date: it has no other basis.
+      @attributes["release_date_basis"] = (@attributes["release_date"] ? "manual" : nil) if @attributes.key?("release_date")
+    end
+
+    def read_variant
+      VARIANT_TEXT.each { |name| take(name, text(@input[name])) if @input.key?(name) }
+      if @input.key?("scale")
+        scale = text(@input["scale"])&.tr("/", ":")
+        if scale && !scale.match?(SCALE)
+          @errors << "Scale: write it as 1:4."
+        elsif scale != @record.scale
+          # A scale a person names is stated, not estimated.
+          @attributes.merge!("scale" => scale, "scale_basis" => (scale ? "stated" : nil))
+        end
+      end
+      take("price_eur", price(@input["price_eur"])) if @input.key?("price_eur")
+    end
+
+    private
+
+    def take(name, value)
+      return if value == :invalid
+
+      @attributes[name] = value unless @record.public_send(name) == value
+    end
+
+    def text(value)
+      value.is_a?(String) ? value.squish.truncate(LIMIT, omission: "").presence : nil
+    end
+
+    def franchise
+      id = text(@input["franchise_id"])
+      return nil if id.nil?
+      return id.to_i if id.match?(/\A\d+\z/) && Franchise.exists?(id: id.to_i)
+
+      @errors << "Franchise: not one of the shop's franchises."
+      :invalid
+    end
+
+    def date(label, value)
+      value = text(value) or return nil
+
+      Date.iso8601(value)
+    rescue Date::Error
+      @errors << "#{label}: not a date (YYYY-MM-DD)."
+      :invalid
+    end
+
+    def whole(label, value)
+      value = text(value) or return nil
+      return value.to_i if value.match?(/\A\d{1,7}\z/)
+
+      @errors << "#{label}: not a whole number."
+      :invalid
+    end
+
+    def price(value)
+      value = text(value) or return nil
+      return BigDecimal(value.tr(",", ".")) if value.match?(PRICE)
+
+      @errors << "Price: an amount in EUR such as 549 or 549.00."
+      :invalid
+    end
+
+    # Centimetres, as the supplier's measurements are stored. The supplier's
+    # own wording ("raw") belongs to the supplier's value and is not kept
+    # with a person's.
+    def measurements(name)
+      sides = SIDES.index_with { |side| text(@input[name][side]) }
+      if sides.values.compact.any? { |value| !value.match?(NUMBER) }
+        return @errors << "#{name.humanize}: centimetres as numbers, such as 42 or 42.5."
+      end
+
+      numbers = sides.compact.transform_values { |value| number(value) }
+      present = @record.public_send(name).to_h.slice(*SIDES)
+      return if numbers == present.transform_values { |value| number(value.to_s) }
+
+      @attributes[name] = numbers.empty? ? nil : numbers.merge("unit" => "cm")
+    end
+
+    def number(text)
+      value = BigDecimal(text.tr(",", "."))
+      value.frac.zero? ? value.to_i : value.to_f
+    end
+
+    def copy(input)
+      parts = {
+        "heading" => text(input["heading"]),
+        "paragraph" => input["paragraph"].to_s.gsub(/\s+/, " ").strip.presence,
+        "features" => input["features"].to_s.lines.map(&:squish).reject(&:empty?)
+      }
+      parts["heading"].nil? && parts["paragraph"].nil? && parts["features"].empty? ? nil : parts
+    end
+
+    def translations
+      present = @record.translations.to_h
+      languages = Ai::Prompts::Translation::LANGUAGES.keys & @input["translations"].keys
+      wanted = present.merge(languages.index_with { |language| copy(@input["translations"][language].to_h) }).compact
+      take("translations", wanted.presence)
+    end
+  end
+end

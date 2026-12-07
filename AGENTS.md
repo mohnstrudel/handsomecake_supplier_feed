@@ -94,7 +94,8 @@ it works.
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `ScaleEstimate`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
-| `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
+| `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
+| `app/services/imports/decisions.rb`, `correction_form.rb`, `app/controllers/admin/preparations_controller.rb`, `imports_controller.rb`, `franchises_controller.rb`, `app/jobs/product_preparation_job.rb` | A person's work on prepared products: `Imports::Decisions` (the only way a decision is made, logged), the form values, the admin tabs, and the job a run is queued as. |
 | `app/services/synchronization/` | `Runner`, `CatalogSync`, `ProductSync`, `ProductPersister`, `ChangeDetector`, `ContentState`, `Checkpoint`, `ProductIdentity`, `Lock`, `ManualImport`. Supplier-independent. |
 | `app/controllers/api/v1/`, `app/serializers/` | Read-only JSON API. |
 | `app/services/api/` | `ProductQuery` (filters, product lookup), `CursorPaginator`, `Timestamp`: shared by the REST API and the MCP tools. |
@@ -281,6 +282,24 @@ Read `docs/IMPORT.md` first.
 * **An exclusion for content is final for the run.** Do not add a path that
   prepares, shows or hands on an image that is not `approved`, or a product
   that was excluded for its content.
+* **A person's decision goes through `Imports::Decisions`**: under the
+  product's lock, written to `import_decisions`, followed by
+  `Imports::State.refresh!`. No controller writes a prepared row itself, and
+  no decision runs a step or asks a model. A run the admin interface starts
+  is `ProductPreparationJob`, never work inside the request.
+* **A person can leave any image out, and approve only an image the review
+  could not decide about.** What the content review excluded stays excluded:
+  do not add a decision, a status change or an admin action that approves
+  it, and do not weaken the check constraint
+  `prepared_images_approval_has_a_basis`. The admin interface shows approved
+  images only.
+* **A reason that names something missing cannot be accepted.** Add a code to
+  `Imports::State::ACKNOWLEDGEABLE` only if a product is complete without
+  anything being done about it.
+* **A hold is obeyed by the pipeline**, not by its callers: whatever starts a
+  run later must not have to remember it.
+* A new admin route gets a line in `spec/requests/admin/sessions_spec.rb`,
+  which proves that it needs a session and changes nothing without one.
 * Nothing may start a preparation on a schedule, and nothing may write to a
   shop, until the owner has released that (rule 12 applies in spirit).
 * Update `docs/IMPORT.md` in the same change.

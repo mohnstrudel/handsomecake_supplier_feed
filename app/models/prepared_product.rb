@@ -12,6 +12,9 @@ class PreparedProduct < ApplicationRecord
   # excluded: not to be imported
   STATES = %w[new waiting failed review ready excluded].freeze
   ELIGIBILITIES = %w[undecided eligible manual_review excluded].freeze
+  # A person's hold. paused: no run works on the product until it is
+  # resumed. excluded: a person ruled it out.
+  HOLDS = %w[paused excluded].freeze
   PREPARED_FIELDS = %w[
     franchise_id character theme studio material title copy translations
     warehouse_location release_date release_date_basis dimensions packed_size edition_size
@@ -27,14 +30,27 @@ class PreparedProduct < ApplicationRecord
   # In the order the pipeline created them, which is the order they run in:
   # reasons are listed in that order.
   has_many :steps, -> { order(:id) }, class_name: "ImportStep", dependent: :destroy, inverse_of: :prepared_product
+  has_many :decisions, class_name: "ImportDecision", dependent: :destroy, inverse_of: :prepared_product
 
   validates :import_key, presence: true, uniqueness: true
   validates :state, inclusion: { in: STATES }
   validates :eligibility, inclusion: { in: ELIGIBILITIES }
+  validates :hold, inclusion: { in: HOLDS }, allow_nil: true
 
   scope :in_state, ->(state) { where(state: state) }
 
   STATES.each { |name| define_method(:"#{name}?") { state == name } }
+
+  def held? = hold.present?
+  def paused? = hold == "paused"
+  def ruled_out? = hold == "excluded"
+
+  # A preparation was asked for in the admin interface and has not ended.
+  # A request nobody picked up for this long is not waited for any more.
+  def run_pending?(now = Time.current) = run_requested_at.present? && run_requested_at > now - 10.minutes
+
+  # Review reasons nobody accepted yet.
+  def open_review_reasons = review_reasons.reject { |entry| entry["acknowledged"] }
 
   def step(name) = steps.detect { |step| step.name == name.to_s }
   def approved_images = images.select(&:approved?)

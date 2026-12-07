@@ -15,6 +15,14 @@ RSpec.describe "Admin authentication", type: :request do
   let!(:sync_run) { create(:sync_run, supplier: supplier, status: "failed", started_at: Time.utc(2026, 11, 20, 12)) }
   let!(:connected_app) { create(:oauth_application) }
   let!(:app_access) { Doorkeeper::AccessToken.create!(application: connected_app, resource_owner_id: admin.id, scopes: "feed:read", expires_in: 3600) }
+  # The product as the import layer prepared it, with a variant, an image a person may decide about, and a proposed franchise.
+  let!(:franchise) { create(:franchise, name: "Confidential Franchise", status: "proposed") }
+  let!(:other_franchise) { create(:franchise, name: "Another Franchise") }
+  let!(:prepared) { create(:prepared_product, supplier_product: product, franchise: franchise, state: "review", title: "Confidential Prepared Title") }
+  let!(:prepared_variant) { create(:prepared_variant, prepared_product: prepared, sku: "CONFIDENTIAL-SKU") }
+  let!(:prepared_image) do
+    create(:prepared_image, prepared_product: prepared, product_image: create(:product_image, product: product), status: "manual_review", reviewed_status: "manual_review")
+  end
 
   # Every page and every action of the admin area except the login form itself.
   admin_pages = %w[
@@ -22,6 +30,10 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/products
     /admin/products/new
     /admin/products/:product_id
+    /admin/products/:product_id/history
+    /admin/products/:listing_id/preparation
+    /admin/imports
+    /admin/franchises
     /admin/sync_runs
     /admin/sync_runs/:sync_run_id
     /admin/connected_apps
@@ -34,6 +46,19 @@ RSpec.describe "Admin authentication", type: :request do
     [ :post, "/admin/products/:product_id/reparse" ],
     [ :post, "/admin/products/:product_id/retry_images" ],
     [ :patch, "/admin/products/:product_id/review" ],
+    [ :post, "/admin/products/:listing_id/preparation" ],
+    [ :patch, "/admin/products/:listing_id/preparation" ],
+    [ :put, "/admin/products/:listing_id/preparation" ],
+    [ :post, "/admin/products/:listing_id/preparation/run" ],
+    [ :patch, "/admin/products/:listing_id/preparation/hold" ],
+    [ :patch, "/admin/products/:listing_id/preparation/review" ],
+    [ :patch, "/admin/products/:listing_id/preparation/unlock" ],
+    [ :patch, "/admin/products/:listing_id/preparation/variants/:variant_id" ],
+    [ :patch, "/admin/products/:listing_id/preparation/images/:image_id" ],
+    [ :patch, "/admin/franchises/:franchise_id" ],
+    [ :put, "/admin/franchises/:franchise_id" ],
+    [ :patch, "/admin/franchises/:franchise_id/confirm" ],
+    [ :post, "/admin/franchises/:franchise_id/merge" ],
     [ :post, "/admin/sync_runs" ],
     [ :post, "/admin/connected_apps" ],
     [ :patch, "/admin/connected_apps/:app_id" ],
@@ -43,7 +68,10 @@ RSpec.describe "Admin authentication", type: :request do
   ].freeze
 
   def path_for(template)
-    template.sub(":product_id", product.id.to_s).sub(":sync_run_id", sync_run.id.to_s).sub(":app_id", connected_app.id.to_s)
+    {
+      ":product_id" => product, ":listing_id" => product, ":sync_run_id" => sync_run, ":app_id" => connected_app,
+      ":franchise_id" => franchise, ":variant_id" => prepared_variant, ":image_id" => prepared_image
+    }.reduce(template) { |path, (placeholder, record)| path.sub(placeholder, record.id.to_s) }
   end
 
   def action_params(path)
@@ -51,6 +79,14 @@ RSpec.describe "Admin authentication", type: :request do
     when "/admin/products" then { url: product_url }
     when "/admin/sync_runs" then { supplier: "fnc", mode: "incremental" }
     when %r{\A/admin/connected_apps} then { name: "Another app", redirect_uri: "https://chatgpt.com/connector/oauth/another" }
+    when %r{/preparation/hold\z} then { state: "exclude", note: "No." }
+    when %r{/preparation/unlock\z} then { field: "title" }
+    when %r{/preparation/variants/} then { variant: { sku: "CHANGED", price_eur: "1" } }
+    when %r{/preparation/images/} then { decision: "approve" }
+    when %r{/preparation/run\z} then { steps: %w[pricing] }
+    when %r{/preparation\z} then { prepared: { title: "Changed", character: "Changed" } }
+    when %r{/admin/franchises/:franchise_id/merge\z} then { target_id: other_franchise.id }
+    when %r{\A/admin/franchises} then { franchise: { name: "Changed" } }
     else {}
     end
   end
@@ -62,6 +98,8 @@ RSpec.describe "Admin authentication", type: :request do
       changes: ProductChange.count,
       snapshots: ProductSnapshot.count,
       sessions: AdminSession.count,
+      prepared: [ PreparedProduct, PreparedVariant, PreparedImage, Franchise, FranchiseAlias ].map { |model| model.order(:id).map(&:attributes) },
+      decisions: ImportDecision.count,
       oauth_clients: Doorkeeper::Application.order(:id).map(&:attributes),
       oauth_access: Doorkeeper::AccessToken.order(:id).map(&:attributes)
     }
@@ -97,7 +135,7 @@ RSpec.describe "Admin authentication", type: :request do
         [ route.verb.downcase.to_sym, route.path.spec.to_s.delete_suffix("(.:format)") ]
       end
       listed = admin_pages.map { |path| [ :get, path ] } + admin_actions
-      normalised = listed.map { |verb, path| [ verb, path.sub(/:(product|sync_run|app)_id/, ":id") ] }
+      normalised = listed.map { |verb, path| [ verb, path.sub(/:(product|sync_run|app|franchise)_id/, ":id").sub(":listing_id", ":product_id") ] }
 
       expect(normalised).to match_array(routed)
     end

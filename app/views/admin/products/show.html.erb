@@ -8,38 +8,18 @@
   heading = "border-b border-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-900"
 %>
 
-<div class="mb-3 text-sm"><%= link_to "← Products", admin_products_path, class: "text-zinc-500 underline" %></div>
-
 <div <%= busy ? 'data-controller=refresh data-refresh-interval-value=5000' : '' %>>
-  <div class="flex flex-wrap items-start justify-between gap-4">
-    <div class="min-w-0">
-      <h1 class="text-xl font-semibold text-zinc-900"><%= product.title %></h1>
-      <div class="mt-2 flex flex-wrap items-center gap-2 text-sm text-zinc-600">
-        <span><%= product.supplier.name %></span>
-        <% if product.external_id %><span class="text-zinc-400">·</span><span>ID <%= product.external_id %></span><% end %>
-        <%= badge product.extraction_status %>
-        <%= badge product.availability %>
-        <% if product.needs_review %><%= badge "needs review", :warn %><% end %>
-        <% if product.reviewed_at %><%= badge "reviewed", :good %><% end %>
-        <% if product.delisted? %><%= badge "delisted", :bad %><% end %>
-        <% if busy %><%= badge "fetching…", :info %><% end %>
-      </div>
-      <p class="mt-2 truncate text-sm">
-        <%= external_link product.source_url, product.source_url, class: "text-sky-700 underline" %>
-      </p>
-    </div>
-    <div class="flex flex-wrap gap-2">
-      <%= external_link "Open supplier page ↗", product.source_url, class: secondary %>
-      <%= button_to "Re-fetch details", refetch_admin_product_path(product), class: secondary, disabled: busy %>
-      <%= button_to "Re-run parser", reparse_admin_product_path(product), class: secondary, disabled: @snapshot.nil?, title: "Parses the stored snapshot again without contacting the supplier" %>
-      <%= button_to "Retry image extraction", retry_images_admin_product_path(product), class: secondary, disabled: busy %>
-      <% if product.needs_review || product.reviewed_at.nil? %>
-        <%= button_to "Mark reviewed", review_admin_product_path(product), method: :patch, class: "cursor-pointer rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700" %>
-      <% else %>
-        <%= button_to "Flag for review", review_admin_product_path(product, state: "reopen"), method: :patch, class: secondary %>
-      <% end %>
-    </div>
-  </div>
+  <%= render layout: "admin/products/header", locals: { product: product, tab: :supplier, busy: busy } do %>
+    <%= external_link "Open supplier page ↗", product.source_url, class: secondary %>
+    <%= button_to "Re-fetch details", refetch_admin_product_path(product), class: secondary, disabled: busy %>
+    <%= button_to "Re-run parser", reparse_admin_product_path(product), class: secondary, disabled: @snapshot.nil?, title: "Parses the stored snapshot again without contacting the supplier" %>
+    <%= button_to "Retry image extraction", retry_images_admin_product_path(product), class: secondary, disabled: busy %>
+    <% if product.needs_review || product.reviewed_at.nil? %>
+      <%= button_to "Mark reviewed", review_admin_product_path(product), method: :patch, class: "cursor-pointer rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700" %>
+    <% else %>
+      <%= button_to "Flag for review", review_admin_product_path(product, state: "reopen"), method: :patch, class: secondary %>
+    <% end %>
+  <% end %>
 
   <% if product.last_error.present? %>
     <div class="mt-4 rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">

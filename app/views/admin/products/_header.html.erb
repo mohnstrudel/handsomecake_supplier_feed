@@ -1,0 +1,39 @@
+<%# The head of every tab of a product: title, state, tabs. The block is the tab's own actions. %>
+<%
+  prepared = Imports::Intake.linked(product) unless local_assigns.key?(:prepared)
+  tabs = [
+    [ :supplier, "Supplier data", admin_product_path(product) ],
+    [ :prepared, "Prepared data", admin_product_preparation_path(product) ],
+    [ :history, "History & AI", history_admin_product_path(product) ]
+  ]
+%>
+<div class="mb-3 text-sm"><%= link_to "← Products", admin_products_path, class: "text-zinc-500 underline" %></div>
+
+<div class="flex flex-wrap items-start justify-between gap-4">
+  <div class="min-w-0">
+    <h1 class="text-xl font-semibold text-zinc-900"><%= product.title %></h1>
+    <div class="mt-2 flex flex-wrap items-center gap-2 text-sm text-zinc-600">
+      <span><%= product.supplier.name %></span>
+      <% if product.external_id %><span class="text-zinc-400">·</span><span>ID <%= product.external_id %></span><% end %>
+      <%= badge product.extraction_status %>
+      <%= badge product.availability %>
+      <% if product.needs_review %><%= badge "needs review", :warn %><% end %>
+      <% if product.reviewed_at %><%= badge "reviewed", :good %><% end %>
+      <% if product.delisted? %><%= badge "delisted", :bad %><% end %>
+      <% if local_assigns[:busy] %><%= badge "fetching…", :info %><% end %>
+    </div>
+    <p class="mt-2 truncate text-sm">
+      <%= external_link product.source_url, product.source_url, class: "text-sky-700 underline" %>
+    </p>
+  </div>
+  <div class="flex flex-wrap gap-2"><%= yield %></div>
+</div>
+
+<nav class="mt-4 flex gap-1 border-b border-zinc-200 text-sm" aria-label="Product">
+  <% tabs.each do |key, label, path| %>
+    <%= link_to path, class: "-mb-px flex items-center gap-2 border-b-2 px-3 py-2 font-medium #{key == tab ? 'border-zinc-900 text-zinc-900' : 'border-transparent text-zinc-500 hover:text-zinc-900'}", aria: { current: (key == tab ? "page" : nil) } do %>
+      <%= label %>
+      <% if key == :prepared && prepared %><%= badge(prepared.held? ? prepared.hold : prepared.state) %><% end %>
+    <% end %>
+  <% end %>
+</nav>

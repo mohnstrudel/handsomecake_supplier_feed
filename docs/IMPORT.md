@@ -41,7 +41,8 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 | `prepared_product_sources` | The supplier listings a prepared product is made from (N:M). Exactly one is `primary`: the listing that is read. Others are `alias`: former or parallel listings of the same product. |
 | `prepared_variants` | The variants the shop will offer: edition, colour, scale (with its basis), SKU, the whole price calculation, status (`active`, `excluded`, `withdrawn`). |
 | `prepared_variant_sources` | The supplier variants a prepared variant is made from: one `base`, and any number of `addon` variants whose full price is added. |
-| `prepared_images` | The outcome of the content review per gallery image: `approved`, `manual_review` or `excluded`, with reasons. |
+| `prepared_images` | Per gallery image: what the content review found (`reviewed_status`), what counts (`status`: `approved`, `manual_review` or `excluded`), the reasons, and a person's decision if there is one. |
+| `import_decisions` | The log of what a person decided about a prepared product: who, when, what. Entries are never changed. |
 | `import_steps` | One row per prepared product and step: status, input fingerprint, attempts, why it waits, the error, and what it reported. |
 | `franchises`, `franchise_aliases`, `franchise_characters` | The shop's franchises under all their spellings, and the characters known to belong to them. |
 | `exchange_rates` | ECB reference rates with their day and source. |
@@ -191,6 +192,7 @@ Three kinds of findings are kept apart, each as a list of
 | `below_minimum_price` | variants | Every variant costs less than 50 USD at the supplier. |
 | `explicit_content` | image_review | An image shows an explicit sexual act, a tentacle sexual act or a possibly sexualised minor. |
 | `not_a_statue` | analysis | A model is sure it is an action figure, a plush, a model kit, an accessory or something else. |
+| `manual_exclusion` | – | A person ruled the product out. It ends when the person releases the product. |
 
 ### Reasons for a person
 
@@ -202,8 +204,8 @@ Three kinds of findings are kept apart, each as a list of
 | `variant_option_unresolved` | variants | An option value is neither a scale, an edition nor a colour. |
 | `manual_price_required` | pricing | A variant costs 1000 USD or more at the supplier. |
 | `no_images` | image_review | The listing has no image. |
-| `no_approved_image` | image_review | No image passed the content review. |
-| `images_need_review` | image_review | A model could not decide about an image. |
+| `no_approved_image` | image_review | No image is approved. |
+| `images_need_review` | image_review | A model could not decide about an image, and no person has yet. |
 | `analysis_refused` | analysis | The model refused to answer. |
 | `product_type_unclear` | analysis | The model is unsure, or sees a bust. |
 | `model_concerns` | analysis | The model named something a person should check. |
@@ -221,15 +223,89 @@ Three kinds of findings are kept apart, each as a list of
 | `copy_refused`, `copy_length` | copy | The model refused, or the paragraph is not 55 to 85 words long. |
 | `translation_refused`, `translation_incomplete` | translation | The model refused, or a language is missing a part. Only complete languages are stored. |
 | `supplier_listing_gone` | – | The supplier row the product was made from no longer exists. |
+| `manual_review` | – | A person asked for a review. It ends when a review is finished. |
 
-`franchise_unknown`, `franchise_unconfirmed` and `supplier_listing_gone` are
-derived from how things stand, not stored with a step: confirming a franchise
-makes the next run report `ready` without any step running again.
+`franchise_unknown`, `franchise_unconfirmed`, `no_approved_image`,
+`images_need_review`, `supplier_listing_gone` and `manual_review` are derived
+from how things stand, not stored with a step: confirming a franchise or
+deciding about an image changes the state at once, without any step running
+again.
 
 ### Notes
 
 `scale_estimated`, `variants_below_minimum`, `price_kept`, `images_excluded`,
 `release_date_assumed`, `theme_in_sku`.
+
+## What a person decides
+
+`Imports::Decisions.new(prepared, by: email)` is the one way a person's
+decision reaches a prepared product; the admin interface calls nothing else.
+Every decision is made under the product's lock (while a run works on the
+product, `Imports::Busy` is raised and nothing changes), written to
+`import_decisions`, and followed by a new calculation of the state. No step
+runs inside a decision and no model is asked.
+
+| Decision | Effect |
+| --- | --- |
+| `correct`, `correct_variant` | Sets prepared fields and locks them. Only fields whose value differs are touched. Nothing but a prepared field can be set this way. |
+| `unlock` | Hands a field back. The step that writes it runs again on the next run, also when its input is what it was before the correction. `scale` and `release_date` take their basis with them. |
+| `finish_review` | Accepts every open reason that can be accepted, and ends a request for a review. |
+| `flag` | Asks for a review (`manual_review`), with a note. |
+| `pause` | No run works on the product, whoever starts it, until it is released. |
+| `exclude` | Rules the product out (`manual_exclusion`) until it is released. |
+| `release` | Ends a pause or a person's exclusion. It does not touch what a step excluded. |
+| `decide_image` | Approves or leaves out an image, or takes that back. See "Images". |
+
+**Accepting a reason.** Some reasons are doubts: the model named a concern,
+was unsure about the product type or the character, a paragraph is too long,
+a translation is missing. A person can accept those
+(`Imports::State::ACKNOWLEDGEABLE`); the reason stays in the list, marked
+with who accepted it, and no longer keeps the product in `review`. An
+acceptance is of the reason as it was worded: when a later run words it
+differently, it is a new finding and counts again. Every other reason names
+something that is missing or undecided (a price, a character, a franchise, a
+SKU, an image) and goes away only when that is settled.
+
+**A hold** is kept apart from the state the steps produce: `hold` is
+`paused` or `excluded`, with a note. `Imports::Pipeline` does not work on a
+held product, so a pause holds for the command line and for every later
+scheduler as well as for the admin interface.
+
+**A correction and what follows.** Locked fields are part of the fingerprints
+of the steps that build on them. After a correction the admin interface
+queues a run (`ProductPreparationJob`), which rebuilds what depends on the
+field: a corrected character changes title and SKUs, and the description is
+written again when model work is on. A release date a person sets has the
+basis `manual`.
+
+## The admin interface
+
+A product's page (`/admin/products/:id`) has three tabs:
+
+* **Supplier data**: what the supplier states, as before.
+* **Prepared data** (`/admin/products/:id/preparation`): state and reasons
+  with a hint how each is settled, every prepared field with its origin and
+  lock, variants with the whole price calculation, images with the outcome
+  of their review, the steps, and the decisions above. A listing that was
+  never prepared is taken in from here.
+* **History & AI**: the supplier's changes, the steps with their reports, the
+  log of decisions, every model call about the product with tokens and
+  estimated cost, and the review of each image.
+
+`/admin/imports` is the overview: how many listings are not prepared, how
+many prepared products are in each state, the model cost of the day and the
+month against the budgets, and the list with search and filters.
+`/admin/franchises` is the directory: confirm a proposed franchise, rename
+one, or merge a proposal into the franchise it really is. Confirming or
+merging changes the state of the franchise's products at once; a changed
+name reaches their titles with their next preparation, because nothing is
+run from there.
+
+A run is never executed inside a request. It is queued
+(`ProductPreparationJob`, Solid Queue) and obeys the same switches and
+budgets as every other run: without `IMPORT_AI_ENABLED` and a key, no click
+asks a model. "Run selected steps again" forces steps; a model's answer to an
+unchanged question still comes from the result cache.
 
 ## Variants
 
@@ -405,7 +481,20 @@ handed on to a shop.
 * An image that shows too much (for example uncovered genitals) is left out;
   the product goes on with the others.
 * An image a model could not decide about waits for a person; so does the
-  product.
+  product. The person approves it or leaves it out (`decide_image`).
+* A person can leave out any image, also an approved one.
+* **What the review excluded stays excluded.** No decision approves such an
+  image: `Imports::Decisions` refuses it, the admin interface does not offer
+  it, and a check constraint (`prepared_images_approval_has_a_basis`) makes
+  the database refuse a row that counts as approved without the review's
+  approval or a person's decision about an undecided image. A product that
+  was excluded for its content stays excluded whatever a person releases.
+* A person's decision belongs to the file it was made about: it survives a
+  new review of the same file, and ends when the supplier replaces the file
+  or when a later review excludes the image.
+* The admin interface shows only approved images. For an undecided image it
+  gives a link to the supplier's URL instead, so that looking at it is a
+  deliberate step.
 * An explicit sexual act, a tentacle sexual act or a possibly sexualised minor
   on any image excludes the whole product. No later step runs, and nothing of
   it is prepared for a shop, not even as a draft.
@@ -494,14 +583,22 @@ in the code and has tests; a different decision is a small change.
   again.
 * A listing that reappears under a new supplier ID is reported as a
   `possible_duplicate`; linking it to the existing prepared product as an
-  alias is a person's decision and has no screen yet.
+  alias is a person's decision and has no screen yet. Until then one of the
+  two is excluded by hand.
+* Running the analysis again asks the model only when the question changed
+  (other images, other listing data, a new prompt version). There is no
+  switch yet that sets a cached answer aside.
+* A prepared product whose supplier listing no longer exists has no page in
+  the admin interface: it appears in the overview without a link. The
+  synchronisation never deletes a listing, so this needs a manual deletion.
+* The admin interface has been rendered against the local development data
+  and is covered by request specs; nobody has worked a real backlog with it.
 * The preparation has run against the model stand-ins of the test suite only.
   See `AI.md`, "What has not been exercised yet".
 
 ## Not built yet
 
-Creating and updating products in Shopify, matching products that already
-exist in the shop, stock and availability, the admin views for prepared
-products (corrections, confirming a franchise, splitting and joining
-listings), the daily report, and anything that runs the preparation on a
-schedule.
+Creating and updating products in Shopify (and with it the "Shopify" tab of
+a product), matching products that already exist in the shop, stock and
+availability, splitting and joining listings, the daily report, and anything
+that runs the preparation on a schedule.
