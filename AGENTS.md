@@ -288,11 +288,14 @@ Read `docs/IMPORT.md` first.
   no decision runs a step or asks a model. A run the admin interface starts
   is `ProductPreparationJob`, never work inside the request.
 * **A person can leave any image out, and approve only an image the review
-  could not decide about.** What the content review excluded stays excluded:
-  do not add a decision, a status change or an admin action that approves
-  it, and do not weaken the check constraint
-  `prepared_images_approval_has_a_basis`. The admin interface shows approved
-  images only.
+  could not decide about.** What the content review excluded stays excluded,
+  and an image that may show a minor in a sexualised way (`possible_minor`,
+  `sexualised_minor`) can only be left out: do not add a decision, a status
+  change or an admin action that approves either, do not shorten
+  `PreparedImage::NEVER_APPROVED` and do not weaken the check constraints
+  `prepared_images_approval_has_a_basis` and
+  `prepared_images_no_approval_of_a_possible_minor`. The admin interface
+  shows approved images only.
 * **A reason that names something missing cannot be accepted.** Add a code to
   `Imports::State::ACKNOWLEDGEABLE` only if a product is complete without
   anything being done about it.

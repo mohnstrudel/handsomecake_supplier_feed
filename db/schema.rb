@@ -272,6 +272,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_130000) do
     t.index ["product_image_id"], name: "index_prepared_images_on_product_image_id"
     t.check_constraint "decision IS NULL OR (decision::text = ANY (ARRAY['approved'::character varying, 'excluded'::character varying]::text[]))", name: "prepared_images_decision_known"
     t.check_constraint "reviewed_status::text = ANY (ARRAY['approved'::character varying, 'manual_review'::character varying, 'excluded'::character varying]::text[])", name: "prepared_images_reviewed_status_known"
+    t.check_constraint "status::text <> 'approved'::text OR NOT (reasons @> '[\"possible_minor\"]'::jsonb OR reasons @> '[\"sexualised_minor\"]'::jsonb)", name: "prepared_images_no_approval_of_a_possible_minor"
     t.check_constraint "status::text <> 'approved'::text OR reviewed_status::text = 'approved'::text OR reviewed_status::text = 'manual_review'::text AND decision::text = 'approved'::text", name: "prepared_images_approval_has_a_basis"
     t.check_constraint "status::text = ANY (ARRAY['approved'::character varying, 'manual_review'::character varying, 'excluded'::character varying]::text[])", name: "prepared_images_status_known"
   end

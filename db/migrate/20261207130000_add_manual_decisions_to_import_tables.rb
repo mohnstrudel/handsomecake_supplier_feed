@@ -39,6 +39,13 @@ class AddManualDecisionsToImportTables < ActiveRecord::Migration[8.1]
       "status <> 'approved' OR reviewed_status = 'approved' OR (reviewed_status = 'manual_review' AND decision = 'approved')",
       name: "prepared_images_approval_has_a_basis"
     )
+    # An image that may show a minor in a sexualised way never counts as
+    # approved, whoever says so.
+    add_check_constraint(
+      :prepared_images,
+      "status <> 'approved' OR NOT (reasons @> '[\"possible_minor\"]'::jsonb OR reasons @> '[\"sexualised_minor\"]'::jsonb)",
+      name: "prepared_images_no_approval_of_a_possible_minor"
+    )
 
     create_table :import_decisions do |t|
       t.references :prepared_product, null: false, foreign_key: { on_delete: :cascade }, index: false

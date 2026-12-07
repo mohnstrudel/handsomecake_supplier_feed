@@ -349,7 +349,7 @@ RSpec.describe "Admin prepared product", type: :request do
     let(:product) { listing }
 
     it "are shown only when approved; an undecided one gets a link and a decision" do
-      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "uncertain", "possible_minor", "Hard to say." ]))
+      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "uncertain", "censored_genitals", "Hard to say." ]))
       prepared = prepare(product).prepared
       approved, undecided = prepared.images.to_a
 
@@ -359,7 +359,7 @@ RSpec.describe "Admin prepared product", type: :request do
       expect(shown).to eq([ approved.product_image.thumbnail_url.presence || approved.product_image.original_url ])
       expect(response.body).not_to include("src=\"#{undecided.product_image.original_url}\"")
       expect(page.css("#images a").map { |link| link["href"] }).to eq([ undecided.product_image.original_url ])
-      expect(page_text).to include("1 of 2 approved", "possible minor – Hard to say.", "Decide about the images below")
+      expect(page_text).to include("1 of 2 approved", "censored genitals – Hard to say.", "Decide about the images below")
       expect(page.css("#images form").map { |form| form["action"][/decision=(\w+)/, 1] }).to eq(%w[exclude approve exclude])
 
       patch image_admin_product_preparation_path(product, undecided, decision: "approve")
@@ -368,6 +368,26 @@ RSpec.describe "Admin prepared product", type: :request do
 
       patch image_admin_product_preparation_path(product, undecided, decision: "undo")
       expect(undecided.reload.status).to eq("manual_review")
+    end
+
+    it "never offers, and never accepts, the approval of an image that may show a minor; it can be left out" do
+      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "uncertain", "possible_minor", "Hard to say." ]))
+      prepared = prepare(product).prepared
+      image = prepared.images.second
+
+      get tab(product)
+      expect(page.css("#images form").map { |form| form["action"][/decision=(\w+)/, 1] }).to eq(%w[exclude exclude])
+      expect(page_text).to include("Cannot be approved, only left out.")
+
+      patch image_admin_product_preparation_path(product, image, decision: "approve")
+      follow_redirect!
+      expect(alert_text).to eq("This image may show a minor in a sexualised way; it can only be left out.")
+      expect(image.reload.status).to eq("manual_review")
+      expect(prepared.reload.state).to eq("review")
+
+      patch image_admin_product_preparation_path(product, image, decision: "exclude")
+      expect(image.reload.status).to eq("excluded")
+      expect(prepared.reload.state).to eq("ready")
     end
 
     it "never offers, and never accepts, the approval of an image the review excluded" do

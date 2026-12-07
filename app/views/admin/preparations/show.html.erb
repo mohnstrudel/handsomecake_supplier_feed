@@ -257,8 +257,10 @@
                 <% if image.decision %>
                   <%= button_to "Take back", image_admin_product_preparation_path(@product, image, decision: "undo"), method: :patch, class: small, disabled: busy %>
                 <% else %>
-                  <% if image.reviewed_status == "manual_review" %>
+                  <% if image.decision_allowed?("approved") %>
                     <%= button_to "Approve", image_admin_product_preparation_path(@product, image, decision: "approve"), method: :patch, class: small, disabled: busy, form: { data: { turbo_confirm: "Approve this image for the shop? Look at it first." } } %>
+                  <% elsif image.manual_review? %>
+                    <span class="w-full text-rose-700">Cannot be approved, only left out.</span>
                   <% end %>
                   <% unless image.reviewed_status == "excluded" %>
                     <%= button_to "Leave out", image_admin_product_preparation_path(@product, image, decision: "exclude"), method: :patch, class: small, disabled: busy %>
@@ -268,7 +270,7 @@
             </li>
           <% end %>
         </ul>
-        <p class="border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500">An image the content review excluded stays excluded. You can approve an image the review could not decide about, and leave out any image.</p>
+        <p class="border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500">An image the content review excluded stays excluded. You can approve an image the review could not decide about, and leave out any image. An image that may show a minor in a sexualised way can only be left out.</p>
       <% else %>
         <p class="px-4 py-8 text-center text-sm text-zinc-500">No image has been reviewed yet<%= @ai_blocker ? ": the content review needs a model" : "" %>.</p>
       <% end %>

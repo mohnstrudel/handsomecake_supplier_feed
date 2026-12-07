@@ -489,6 +489,14 @@ handed on to a shop.
   the database refuse a row that counts as approved without the review's
   approval or a person's decision about an undecided image. A product that
   was excluded for its content stays excluded whatever a person releases.
+* **An image that may show a minor in a sexualised way is never approved.**
+  When that is the review's doubt (`possible_minor`), or a model named the
+  rule about minors without a clear verdict (`sexualised_minor`), a person
+  can leave the image out and nothing else
+  (`PreparedImage::NEVER_APPROVED`, and the check constraint
+  `prepared_images_no_approval_of_a_possible_minor`). The doubts a person can
+  settle by approving are a censored image and an image the model could not
+  make out.
 * A person's decision belongs to the file it was made about: it survives a
   new review of the same file, and ends when the supplier replaces the file
   or when a later review excludes the image.

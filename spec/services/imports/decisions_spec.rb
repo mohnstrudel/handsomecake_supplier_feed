@@ -247,7 +247,8 @@ RSpec.describe Imports::Decisions do
   end
 
   describe "a decision about an image" do
-    let(:undecided) { openai_review(1 => "approved", 2 => [ "uncertain", "possible_minor", "Hard to say." ]) }
+    let(:undecided) { openai_review(1 => "approved", 2 => [ "uncertain", "censored_genitals", "Hard to say." ]) }
+    let(:possible_minor) { openai_review(1 => "approved", 2 => [ "uncertain", "possible_minor", "Hard to say." ]) }
 
     it "approves an image the review could not decide about, and the analysis sees it on the next run" do
       stub_openai_pipeline("content_review" => undecided)
@@ -300,6 +301,53 @@ RSpec.describe Imports::Decisions do
       expect { decisions(prepared).decide_image(image, "seen") }.to raise_error(Imports::Error)
       expect(image.reload.status).to eq("excluded")
       expect(prepared.decisions).to be_empty
+    end
+
+    it "never approves an image that may show a minor in a sexualised way; it can only be left out" do
+      stub_openai_pipeline("content_review" => possible_minor)
+      prepared = prepare(listing).prepared
+      image = prepared.images.second
+      expect(image).to have_attributes(status: "manual_review", reasons: %w[possible_minor])
+
+      expect { decisions(prepared).decide_image(image, "approved") }.to raise_error(Imports::Error, "This image may show a minor in a sexualised way; it can only be left out.")
+      expect(image.reload).to have_attributes(status: "manual_review", decision: nil)
+      expect(prepared.reload.state).to eq("review")
+      expect(prepared.decisions).to be_empty
+
+      decisions(prepared).decide_image(image, "excluded")
+      expect(image.reload.status).to eq("excluded")
+      expect(prepared.reload.state).to eq("ready")
+    end
+
+    it "does not approve an image either for which a model named the rule about minors without a clear verdict" do
+      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "approved", "sexualised_minor", "Contradicts itself." ]))
+      prepared = prepare(listing).prepared
+      image = prepared.images.second
+      expect(image).to have_attributes(status: "manual_review", reasons: %w[sexualised_minor])
+
+      expect { decisions(prepared).decide_image(image, "approved") }.to raise_error(Imports::Error, /can only be left out/)
+      expect(image.reload).to have_attributes(status: "manual_review", decision: nil)
+    end
+
+    it "is not stored as approved by the database either, whatever decision a row claims" do
+      stub_openai_pipeline("content_review" => possible_minor)
+      image = prepare(listing).prepared.images.second
+
+      expect { image.update_columns(status: "approved", decision: "approved") }.to raise_error(ActiveRecord::StatementInvalid, /prepared_images_no_approval_of_a_possible_minor/)
+    end
+
+    it "ends when a later review finds that the image may show a minor" do
+      stub_openai_pipeline("content_review" => undecided)
+      prepared = prepare(listing).prepared
+      decisions(prepared).decide_image(prepared.images.second, "approved")
+
+      AiResult.delete_all
+      ImageReview.delete_all
+      stub_openai_pipeline("content_review" => possible_minor)
+      prepare(prepared, force: %w[image_review])
+
+      expect(prepared.images.reload.second).to have_attributes(status: "manual_review", reasons: %w[possible_minor], decision: nil)
+      expect(prepared.reload.state).to eq("review")
     end
 
     it "cannot be forced past the database either" do

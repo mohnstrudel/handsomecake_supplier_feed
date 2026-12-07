@@ -61,7 +61,7 @@ module Imports
     # decision: "approved", "excluded" or nil to take a decision back.
     def decide_image(image, decision)
       own!(image, @prepared.images)
-      raise Error, "The content review excluded this image; it cannot be approved." unless image.decision_allowed?(decision)
+      raise Error, (decision == "approved" && image.approval_refusal) || "Unknown decision." unless image.decision_allowed?(decision)
 
       change("image_decision") do
         next nil if image.decision == decision
