@@ -91,6 +91,10 @@ it works.
 | `app/services/normalization/` | Pure functions: `Dimensions`, `Scale`, `ReleaseDate`, `Availability`, `Currency`, `Quantity`. |
 | `app/services/images/` | `Download`: fetches a gallery image to a temporary file and records its SHA-256. `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory. |
 | `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `Prompts::*`, `Tasks::*`, `Benchmark`. |
+| `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `ScaleEstimate`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
+| `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
+| `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
+| `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
 | `app/services/synchronization/` | `Runner`, `CatalogSync`, `ProductSync`, `ProductPersister`, `ChangeDetector`, `ContentState`, `Checkpoint`, `ProductIdentity`, `Lock`, `ManualImport`. Supplier-independent. |
 | `app/controllers/api/v1/`, `app/serializers/` | Read-only JSON API. |
 | `app/services/api/` | `ProductQuery` (filters, product lookup), `CursorPaginator`, `Timestamp`: shared by the REST API and the MCP tools. |
@@ -102,7 +106,7 @@ it works.
 | `app/jobs/`, `config/queue.yml`, `config/recurring.yml`, `bin/jobs` | Background jobs, stored in PostgreSQL by Solid Queue. |
 | `app/mailers/`, `config/initializers/mail.rb` | Outgoing mail (SMTP settings from the environment). |
 | `lib/tasks/suppliers.rake` | Entry points for Heroku Scheduler and the command line. |
-| `docs/` | Architecture, FNC integration, API, OpenAPI, MCP, model work (`AI.md`), environment, Heroku guide. |
+| `docs/` | Architecture, FNC integration, API, OpenAPI, MCP, model work (`AI.md`), preparation of products (`IMPORT.md`), environment, Heroku guide. |
 | `spec/fixtures/fnc/` | Recorded, sanitised supplier pages and their auxiliary responses. |
 
 ## Commands
@@ -231,11 +235,55 @@ Read `docs/AI.md` first.
 * **Money is `BigDecimal`** here as everywhere (rule 3): costs, budgets, prices.
 * **Paid calls need the operator.** Nothing in the repository may call a model
   on its own initiative during development or tests. `bin/rails ai:benchmark`
-  sends requests only with `CONFIRM=yes`; do not weaken that, and do not run
-  it with a confirmation unless the owner asked for that run.
+  sends requests only with `CONFIRM=yes`, and `bin/rails imports:prepare` asks
+  a model only with `IMPORT_AI_ENABLED=true`; do not weaken either, and do not
+  run them that way unless the owner asked for that run.
 * **Nothing secret or bulky in logs**: no prompt text, no supplier text, no
   answer, no key. `ai.request` carries counts and the cost.
 * Update `docs/AI.md` in the same change.
+
+## Changing the preparation of products
+
+Read `docs/IMPORT.md` first.
+
+* **Supplier tables are read, never written.** A step reads `products`,
+  `product_variants` and `product_images` and writes `prepared_*` and its own
+  `import_steps` row. The synchronisation must not learn about prepared
+  products: links to supplier rows cascade in the database.
+  `spec/services/imports/supplier_data_spec.rb` must keep passing unchanged.
+* **A prepared field is written through `PreparedFields`**: `prepare(origin,
+  …)` in a step, `correct(…)` for a person. No `update` on such a field, or a
+  correction is overwritten by the next run.
+* **A step is a subclass of `Imports::Steps::Base`** with `step`, `requires`,
+  `input` and `call`, listed in `Imports::Pipeline::STEPS`. `input` names
+  everything the step reads and nothing it writes: a step whose own result is
+  part of its fingerprint runs on every run. Not part of it: the time, the
+  exchange rate, prompt and model versions.
+* **A step reports, the pipeline decides.** A step returns an `Outcome` with
+  `review`, `exclusion` and `notes`, or raises `Imports::Blocked` when it
+  cannot run now. It does not set a state, skip another step or retry itself.
+  A new reason code gets a row in `docs/IMPORT.md`.
+* **No model call inside a transaction**, and none without
+  `context.require_model!` before it: that is what keeps the import silent
+  until the operator switched model work on (`IMPORT_AI_ENABLED`).
+* **Price rules live in `Pricing::Rules`.** A change of a number is a change
+  of the business rule: bump `Pricing::Rules::VERSION`, which is stored with
+  every calculation. Arithmetic stays exact (`Rational` inside, `BigDecimal`
+  in and out); `Pricing::Calculator` refuses a `Float`. A rate is read from
+  the ECB or missing, never estimated (rule 2).
+* **A price goes up only, a surcharge is drawn once.** Do not recalculate a
+  price because time passed or a rate changed, and do not draw a new
+  surcharge for a variant that has one.
+* **Titles, SKUs, dates and scales are rules, not model output.** A model may
+  name a character or a theme; what is built from the names is code
+  (`Imports::Title`, `Imports::Sku`, …) with a spec per boundary. Two variants
+  never share a SKU; a collision is reported, never resolved by a counter.
+* **An exclusion for content is final for the run.** Do not add a path that
+  prepares, shows or hands on an image that is not `approved`, or a product
+  that was excluded for its content.
+* Nothing may start a preparation on a schedule, and nothing may write to a
+  shop, until the owner has released that (rule 12 applies in spirit).
+* Update `docs/IMPORT.md` in the same change.
 
 ## Changing the MCP endpoint or the OAuth server
 

@@ -1,0 +1,182 @@
+require "rails_helper"
+require "rake"
+
+RSpec.describe "rake imports and pricing" do
+  before(:all) do
+    Rake.application = Rake::Application.new
+    Rails.application.load_tasks
+  end
+
+  before do
+    %w[imports:prepare imports:status pricing:rates pricing:quote].each { |task| Rake::Task[task].reenable }
+    seed_ai_prices
+  end
+
+  let(:supplier) { create(:fnc_supplier) }
+
+  def listing(number, **attributes)
+    supplier_listing(
+      supplier: supplier, original_title: "Elden Ring Messmer Statue #{number}", franchise: "Elden Ring", studio: "Studio #{number}",
+      release_date: Date.new(2027, 6, 30), release_date_precision: "day", **attributes
+    )
+  end
+
+  def invoke(task, env = {})
+    output = StringIO.new
+    original_stdout = $stdout
+    env.each { |key, value| ENV[key] = value }
+    $stdout = output
+    Rake::Task[task].invoke
+    output.string
+  ensure
+    $stdout = original_stdout
+    env.each_key { |key| ENV.delete(key) }
+  end
+
+  describe "imports:prepare" do
+    before { store_rate }
+
+    it "prepares what needs no model and says that no model was asked" do
+      first = listing(1)
+      listing(2, original_title: "Elden Ring Messmer Action Figure")
+
+      output = invoke("imports:prepare")
+
+      expect(output).to include("Product", "State", "Open points", "Elden Ring Messmer Statue 1", "image_review: ai_disabled", "action_figure")
+      expect(output).to include("States: 1 excluded, 1 waiting.", "No model was asked: IMPORT_AI_ENABLED is not set. Steps that need one are waiting.")
+      expect(output).not_to include("waiting_for_")
+      expect(PreparedProduct.find_by!(import_key: "fnc:#{first.external_id}").variants.sole.price_status).to eq("calculated")
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
+    it "asks no model with the switch alone: the key is missing" do
+      listing(1)
+
+      output = invoke("imports:prepare", "IMPORT_AI_ENABLED" => "true")
+
+      expect(output).to include("No model was asked: OPENAI_API_KEY is not set.")
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
+    it "asks a model when the operator switched that on, and shows what is left for a person" do
+      create(:franchise, name: "Elden Ring")
+      listing(1)
+      listing(2, franchise: "Hollow Knight")
+      workspaces = fake_workspaces
+      allow(Images::Workspace).to receive(:open) { |supplier, &block| workspaces.open(supplier, &block) }
+      stub_openai_pipeline(
+        "product_analysis" => lambda { |body|
+          known = openai_text(body).include?("Hollow Knight") ? "Hollow Knight" : "Elden Ring"
+          openai_http(openai_answer(AiHelpers::SAMPLE_ANALYSIS.merge("franchise" => known)))
+        },
+        "franchise_resolution" => openai_http(openai_answer({ "match" => nil, "short_name" => "Hollow Knight", "confidence" => "high" }))
+      )
+
+      output = invoke("imports:prepare", "IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => AiHelpers::TEST_API_KEY)
+
+      expect(output).to include("Elden Ring - Messmer | 1:6 Resin Statue | by Studio 1", "franchise_unconfirmed", "States: 1 ready, 1 review.")
+      expect(output).not_to include("No model was asked", "Model work stopped")
+      expect(AiRequest.pluck(:run_key).uniq.sole).to match(/\Aprepare-\d{8}-\d{6}\z/)
+    end
+
+    it "takes the newest listings up to LIMIT, or the ones named in PRODUCTS" do
+      old = listing(1, published_at: 2.days.ago)
+      listing(2, published_at: 1.hour.ago)
+
+      newest = invoke("imports:prepare", "LIMIT" => "1")
+      Rake::Task["imports:prepare"].reenable
+      named = invoke("imports:prepare", "PRODUCTS" => old.id.to_s)
+
+      expect(newest).to include("Statue 2")
+      expect(newest).not_to include("Statue 1")
+      expect(named).to include("Statue 1")
+      expect(named).not_to include("Statue 2")
+    end
+
+    it "says so when there is nothing to prepare" do
+      create(:product, supplier: supplier)
+
+      expect { invoke("imports:prepare") }.to raise_error(SystemExit).and output(/No extracted product was found/).to_stderr
+    end
+
+    it "writes nothing into the supplier data" do
+      product = listing(1)
+      before = [ product.reload.attributes, product.variants.map(&:attributes), product.images.map(&:attributes) ]
+
+      expect { invoke("imports:prepare") }.not_to change(ProductChange, :count)
+
+      expect([ product.reload.attributes, product.variants.map(&:attributes), product.images.map(&:attributes) ]).to eq(before)
+    end
+  end
+
+  describe "imports:status" do
+    it "shows where the prepared products stand and what they wait for" do
+      store_rate
+      listing(1)
+      listing(2, original_title: "Elden Ring Messmer Action Figure")
+      listing(3, images: 0)
+      invoke("imports:prepare")
+
+      output = invoke("imports:status")
+
+      expect(output).to include("Prepared products: 3")
+      expect(output).to match(/excluded\s+1/).and match(/waiting\s+2/)
+      expect(output).to include("Steps that wait:").and match(/analysis\s+ai_disabled|image_review\s+ai_disabled\s+1/)
+      expect(output).not_to include("waiting_for_")
+    end
+
+    it "shows why products need a person" do
+      create(:prepared_product, state: "review", review_reasons: [ { "code" => "franchise_unconfirmed" }, { "code" => "copy_length" } ])
+      create(:prepared_product, state: "review", review_reasons: [ { "code" => "franchise_unconfirmed" } ])
+
+      output = invoke("imports:status")
+
+      expect(output).to include("Why products need a person:")
+      expect(output).to match(/franchise_unconfirmed\s+2\n\s+copy_length\s+1/)
+    end
+
+    it "is short when nothing was prepared yet" do
+      expect(invoke("imports:status")).to eq("Prepared products: 0\n")
+    end
+  end
+
+  describe "pricing:rates" do
+    it "reads and stores the ECB's rate" do
+      stub_request(:get, Pricing::EcbFeed::URL).to_return(status: 200, body: Rails.root.join("spec/fixtures/ecb/eurofxref-daily.xml").read, headers: { "Content-Type" => "text/xml" })
+
+      expect(invoke("pricing:rates")).to eq("1 EUR = 1.0865 USD (ECB reference rate of 2026-12-07)\n")
+      expect(ExchangeRate.sole).to have_attributes(rate: BigDecimal("1.0865"), rate_date: Date.new(2026, 12, 7), source: "ecb")
+    end
+  end
+
+  describe "pricing:quote" do
+    it "shows the calculation for a full price, with the price for each surcharge" do
+      output = invoke("pricing:quote", "USD" => "609", "RATE" => "1.0865")
+
+      expect(output).to include(
+        "Full price at the supplier: 609.0 USD", "Rate: 1 EUR = 1.0865 USD (given)", "Shipping: 250 EUR", "Cost per item: 840.52 EUR",
+        "Price: 1500, 1505, 1515, 1520 EUR, depending on the variant's surcharge (0, 5, 15, 20)"
+      )
+    end
+
+    it "uses the stored ECB rate when none is given" do
+      store_rate("1.0865", date: Date.new(2026, 12, 7))
+
+      output = travel_to(Time.zone.local(2026, 12, 8, 9)) { invoke("pricing:quote", "USD" => "300") }
+
+      expect(output).to include("Rate: 1 EUR = 1.0865 USD (ECB, 2026-12-07)", "Price: 820, 825, 835, 840 EUR")
+    end
+
+    it "says what happens below 50 USD and from 1000 USD on" do
+      expect(invoke("pricing:quote", "USD" => "49.99", "RATE" => "1.0865")).to include("Below 50 USD: not imported.")
+      Rake::Task["pricing:quote"].reenable
+      expect(invoke("pricing:quote", "USD" => "1000", "RATE" => "1.0865")).to include("From 1000 USD on a person sets the price.")
+    end
+
+    it "refuses anything that is not a price, and estimates no rate" do
+      expect { invoke("pricing:quote", "USD" => "about 600") }.to raise_error(SystemExit).and output(/Give the supplier's full price/).to_stderr
+      Rake::Task["pricing:quote"].reenable
+      expect { invoke("pricing:quote", "USD" => "600") }.to raise_error(SystemExit).and output(/No recent ECB rate is stored/).to_stderr
+    end
+  end
+end

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_07_110000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -101,6 +101,56 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_110000) do
     t.index ["fingerprint"], name: "index_ai_results_on_fingerprint", unique: true
   end
 
+  create_table "exchange_rates", force: :cascade do |t|
+    t.string "base_currency", limit: 3, null: false
+    t.string "quote_currency", limit: 3, null: false
+    t.decimal "rate", precision: 14, scale: 6, null: false
+    t.date "rate_date", null: false
+    t.string "source", null: false
+    t.datetime "fetched_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["source", "base_currency", "quote_currency", "rate_date"], name: "index_exchange_rates_on_pair_and_date", unique: true
+    t.check_constraint "rate > 0::numeric", name: "exchange_rates_rate_positive"
+  end
+
+  create_table "franchise_aliases", force: :cascade do |t|
+    t.bigint "franchise_id", null: false
+    t.string "name", null: false
+    t.string "name_key", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["franchise_id"], name: "index_franchise_aliases_on_franchise_id"
+    t.index ["name_key"], name: "index_franchise_aliases_on_name_key", unique: true
+  end
+
+  create_table "franchise_characters", force: :cascade do |t|
+    t.bigint "franchise_id", null: false
+    t.string "name", null: false
+    t.string "name_key", null: false
+    t.string "origin", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["franchise_id", "name_key"], name: "index_franchise_characters_on_franchise_id_and_name_key", unique: true
+    t.index ["franchise_id"], name: "index_franchise_characters_on_franchise_id"
+    t.index ["name_key"], name: "index_franchise_characters_on_name_key"
+  end
+
+  create_table "franchises", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "official_name"
+    t.string "status", default: "proposed", null: false
+    t.string "origin", null: false
+    t.string "confidence"
+    t.jsonb "evidence", default: {}, null: false
+    t.string "shopify_metaobject_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index "lower((name)::text)", name: "index_franchises_on_lower_name", unique: true
+    t.index ["shopify_metaobject_id"], name: "index_franchises_on_shopify_metaobject_id", unique: true, where: "(shopify_metaobject_id IS NOT NULL)"
+    t.check_constraint "status::text = ANY (ARRAY['confirmed'::character varying, 'proposed'::character varying]::text[])", name: "franchises_status_known"
+  end
+
   create_table "http_throttles", force: :cascade do |t|
     t.string "host", null: false
     t.datetime "next_request_at", null: false
@@ -126,6 +176,24 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_110000) do
     t.index ["ai_request_id"], name: "index_image_reviews_on_ai_request_id"
     t.index ["sha256", "provider", "model", "prompt_version", "rules_version"], name: "index_image_reviews_on_image_and_reviewer", unique: true
     t.check_constraint "status::text = ANY (ARRAY['approved'::character varying, 'manual_review'::character varying, 'excluded'::character varying]::text[])", name: "image_reviews_status_known"
+  end
+
+  create_table "import_steps", force: :cascade do |t|
+    t.bigint "prepared_product_id", null: false
+    t.string "name", null: false
+    t.string "status", default: "pending", null: false
+    t.string "input_fingerprint", limit: 64
+    t.integer "attempts", default: 0, null: false
+    t.string "blocked_reason"
+    t.jsonb "error"
+    t.jsonb "result", default: {}, null: false
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["prepared_product_id", "name"], name: "index_import_steps_on_prepared_product_id_and_name", unique: true
+    t.index ["status", "name"], name: "index_import_steps_on_status_and_name"
+    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'running'::character varying, 'succeeded'::character varying, 'failed'::character varying, 'blocked'::character varying, 'skipped'::character varying]::text[])", name: "import_steps_status_known"
   end
 
   create_table "oauth_access_grants", force: :cascade do |t|
@@ -171,6 +239,127 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_110000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["uid"], name: "index_oauth_applications_on_uid", unique: true
+  end
+
+  create_table "prepared_images", force: :cascade do |t|
+    t.bigint "prepared_product_id", null: false
+    t.bigint "product_image_id", null: false
+    t.bigint "image_review_id"
+    t.integer "position", default: 0, null: false
+    t.string "sha256", limit: 64
+    t.string "status", default: "manual_review", null: false
+    t.jsonb "reasons", default: [], null: false
+    t.text "note"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["image_review_id"], name: "index_prepared_images_on_image_review_id"
+    t.index ["prepared_product_id", "position"], name: "index_prepared_images_on_prepared_product_id_and_position"
+    t.index ["prepared_product_id", "product_image_id"], name: "index_prepared_images_uniqueness", unique: true
+    t.index ["prepared_product_id"], name: "index_prepared_images_on_prepared_product_id"
+    t.index ["product_image_id"], name: "index_prepared_images_on_product_image_id"
+    t.check_constraint "status::text = ANY (ARRAY['approved'::character varying, 'manual_review'::character varying, 'excluded'::character varying]::text[])", name: "prepared_images_status_known"
+  end
+
+  create_table "prepared_product_sources", force: :cascade do |t|
+    t.bigint "prepared_product_id", null: false
+    t.bigint "product_id", null: false
+    t.string "role", default: "primary", null: false
+    t.string "source_url", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["prepared_product_id", "product_id"], name: "index_prepared_product_sources_uniqueness", unique: true
+    t.index ["prepared_product_id"], name: "index_prepared_product_sources_on_prepared_product_id"
+    t.index ["prepared_product_id"], name: "index_prepared_product_sources_one_primary", unique: true, where: "((role)::text = 'primary'::text)"
+    t.index ["product_id"], name: "index_prepared_product_sources_on_product_id"
+    t.check_constraint "role::text = ANY (ARRAY['primary'::character varying, 'alias'::character varying]::text[])", name: "prepared_product_sources_role_known"
+  end
+
+  create_table "prepared_products", force: :cascade do |t|
+    t.string "import_key", null: false
+    t.string "state", default: "new", null: false
+    t.string "eligibility", default: "undecided", null: false
+    t.jsonb "review_reasons", default: [], null: false
+    t.jsonb "exclusion_reasons", default: [], null: false
+    t.jsonb "notes", default: [], null: false
+    t.bigint "franchise_id"
+    t.string "character"
+    t.string "theme"
+    t.string "studio"
+    t.string "material"
+    t.string "title"
+    t.jsonb "copy"
+    t.jsonb "translations"
+    t.string "warehouse_location"
+    t.date "release_date"
+    t.string "release_date_basis"
+    t.jsonb "dimensions"
+    t.jsonb "packed_size"
+    t.integer "edition_size"
+    t.jsonb "analysis"
+    t.jsonb "field_origins", default: {}, null: false
+    t.string "locked_fields", default: [], null: false, array: true
+    t.datetime "prepared_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["franchise_id"], name: "index_prepared_products_on_franchise_id"
+    t.index ["import_key"], name: "index_prepared_products_on_import_key", unique: true
+    t.index ["state"], name: "index_prepared_products_on_state"
+    t.check_constraint "eligibility::text = ANY (ARRAY['undecided'::character varying, 'eligible'::character varying, 'manual_review'::character varying, 'excluded'::character varying]::text[])", name: "prepared_products_eligibility_known"
+    t.check_constraint "state::text = ANY (ARRAY['new'::character varying, 'waiting'::character varying, 'failed'::character varying, 'review'::character varying, 'ready'::character varying, 'excluded'::character varying]::text[])", name: "prepared_products_state_known"
+  end
+
+  create_table "prepared_variant_sources", force: :cascade do |t|
+    t.bigint "prepared_variant_id", null: false
+    t.bigint "product_variant_id", null: false
+    t.string "role", default: "base", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["prepared_variant_id", "product_variant_id"], name: "index_prepared_variant_sources_uniqueness", unique: true
+    t.index ["prepared_variant_id"], name: "index_prepared_variant_sources_on_prepared_variant_id"
+    t.index ["prepared_variant_id"], name: "index_prepared_variant_sources_one_base", unique: true, where: "((role)::text = 'base'::text)"
+    t.index ["product_variant_id"], name: "index_prepared_variant_sources_on_product_variant_id"
+    t.check_constraint "role::text = ANY (ARRAY['base'::character varying, 'addon'::character varying]::text[])", name: "prepared_variant_sources_role_known"
+  end
+
+  create_table "prepared_variants", force: :cascade do |t|
+    t.bigint "prepared_product_id", null: false
+    t.string "variant_key", null: false
+    t.integer "position", default: 0, null: false
+    t.string "status", default: "active", null: false
+    t.jsonb "status_reasons", default: [], null: false
+    t.string "name"
+    t.string "scale"
+    t.string "scale_basis"
+    t.string "edition"
+    t.string "color"
+    t.jsonb "unresolved_options", default: [], null: false
+    t.jsonb "dimensions"
+    t.string "sku"
+    t.decimal "supplier_price_usd", precision: 12, scale: 2
+    t.decimal "usd_per_eur", precision: 14, scale: 6
+    t.date "exchange_rate_date"
+    t.string "exchange_rate_source"
+    t.integer "price_surcharge_eur"
+    t.decimal "purchase_price_eur", precision: 14, scale: 4
+    t.decimal "shipping_cost_eur", precision: 10, scale: 2
+    t.decimal "gross_price_eur", precision: 14, scale: 4
+    t.decimal "price_eur", precision: 10, scale: 2
+    t.decimal "cost_per_item_eur", precision: 10, scale: 2
+    t.string "price_status", default: "pending", null: false
+    t.string "pricing_rules_version"
+    t.datetime "priced_at"
+    t.jsonb "field_origins", default: {}, null: false
+    t.string "locked_fields", default: [], null: false, array: true
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index "lower((sku)::text)", name: "index_prepared_variants_on_lower_sku", unique: true, where: "(sku IS NOT NULL)"
+    t.index ["prepared_product_id", "position"], name: "index_prepared_variants_on_prepared_product_id_and_position"
+    t.index ["prepared_product_id", "variant_key"], name: "index_prepared_variants_on_product_and_key", unique: true
+    t.index ["prepared_product_id"], name: "index_prepared_variants_on_prepared_product_id"
+    t.check_constraint "price_eur IS NULL OR price_eur >= 0::numeric", name: "prepared_variants_price_not_negative"
+    t.check_constraint "price_status::text = ANY (ARRAY['pending'::character varying, 'calculated'::character varying, 'manual'::character varying, 'manual_required'::character varying, 'unavailable'::character varying]::text[])", name: "prepared_variants_price_status_known"
+    t.check_constraint "price_surcharge_eur IS NULL OR (price_surcharge_eur = ANY (ARRAY[0, 5, 15, 20]))", name: "prepared_variants_surcharge_known"
+    t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'excluded'::character varying, 'withdrawn'::character varying]::text[])", name: "prepared_variants_status_known"
   end
 
   create_table "product_changes", force: :cascade do |t|
@@ -530,11 +719,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_110000) do
   add_foreign_key "ai_requests", "ai_model_prices", on_delete: :nullify
   add_foreign_key "ai_requests", "products", on_delete: :nullify
   add_foreign_key "ai_results", "ai_requests", on_delete: :nullify
+  add_foreign_key "franchise_aliases", "franchises", on_delete: :cascade
+  add_foreign_key "franchise_characters", "franchises", on_delete: :cascade
   add_foreign_key "image_reviews", "ai_requests", on_delete: :nullify
+  add_foreign_key "import_steps", "prepared_products", on_delete: :cascade
   add_foreign_key "oauth_access_grants", "admin_users", column: "resource_owner_id", on_delete: :cascade
   add_foreign_key "oauth_access_grants", "oauth_applications", column: "application_id", on_delete: :cascade
   add_foreign_key "oauth_access_tokens", "admin_users", column: "resource_owner_id", on_delete: :cascade
   add_foreign_key "oauth_access_tokens", "oauth_applications", column: "application_id", on_delete: :cascade
+  add_foreign_key "prepared_images", "image_reviews", on_delete: :nullify
+  add_foreign_key "prepared_images", "prepared_products", on_delete: :cascade
+  add_foreign_key "prepared_images", "product_images", on_delete: :cascade
+  add_foreign_key "prepared_product_sources", "prepared_products", on_delete: :cascade
+  add_foreign_key "prepared_product_sources", "products", on_delete: :cascade
+  add_foreign_key "prepared_products", "franchises", on_delete: :nullify
+  add_foreign_key "prepared_variant_sources", "prepared_variants", on_delete: :cascade
+  add_foreign_key "prepared_variant_sources", "product_variants", on_delete: :cascade
+  add_foreign_key "prepared_variants", "prepared_products", on_delete: :cascade
   add_foreign_key "product_changes", "products", on_delete: :cascade
   add_foreign_key "product_changes", "sync_runs", on_delete: :nullify
   add_foreign_key "product_images", "products", on_delete: :cascade

@@ -1,0 +1,95 @@
+namespace :imports do
+  desc "Prepare supplier products for the shop (no shop is written to). Options: LIMIT=20 PRODUCTS=12,15. " \
+       "A model is asked only with IMPORT_AI_ENABLED=true and a key."
+  task prepare: :environment do
+    limit = ENV["LIMIT"].to_s.match?(/\A\d+\z/) ? ENV["LIMIT"].to_i : 20
+    ids = ENV["PRODUCTS"].to_s.split(",").filter_map { |id| id.strip[/\A\d+\z/]&.to_i }
+    products = Imports::Runner.products(limit: limit, ids: ids)
+    abort "No extracted product was found. Synchronise the supplier first." if products.empty?
+
+    stamp = Time.current.utc.strftime("%Y%m%d-%H%M%S")
+    result = Imports::Runner.new(products: products, run_key: "prepare-#{stamp}").call
+
+    rows = result.rows.map do |row|
+      prepared = row.prepared
+      # A step that only waits for another step says nothing new.
+      open = prepared ? prepared.steps.select { |step| step.failed? || (step.blocked? && !step.blocked_reason.to_s.start_with?("waiting_for_")) } : []
+      waiting = open.map { |step| "#{step.name}: #{step.blocked_reason || step.error&.dig('class')}" }
+      [
+        row.product.id, row.error ? "error" : (row.locked ? "locked" : prepared.state), row.ran.size,
+        (prepared&.title || row.product.title).to_s.truncate(60),
+        (row.error || [ *waiting, *prepared.exclusion_reasons.map { |reason| reason["code"] }, *prepared.review_reasons.map { |reason| reason["code"] } ].uniq.join(", ")).to_s.truncate(90)
+      ]
+    end
+    puts Ai::BenchmarkReport.table([ "Product", "State", "Steps run", "Title", "Open points" ], rows)
+
+    puts "", "States: #{result.rows.filter_map { |row| row.prepared&.state }.tally.sort.map { |state, count| "#{count} #{state}" }.join(', ')}."
+    puts "Stopped: #{result.stopped}" if result.stopped
+    case result.ai_stop
+    when "ai_disabled" then puts "No model was asked: IMPORT_AI_ENABLED is not set. Steps that need one are waiting."
+    when "ai_not_configured" then puts "No model was asked: OPENAI_API_KEY is not set. Steps that need one are waiting."
+    when nil then nil
+    else puts "Model work stopped during the run: #{result.ai_stop}. The remaining steps are waiting."
+    end
+  end
+
+  desc "Where the prepared products stand"
+  task status: :environment do
+    puts "Prepared products: #{PreparedProduct.count}"
+    PreparedProduct.group(:state).order(:state).count.each { |state, count| puts "  #{state.ljust(10)} #{count}" }
+
+    waiting = ImportStep.where(status: "blocked").where.not("blocked_reason LIKE 'waiting_for_%'").group(:name, :blocked_reason).order(:name).count
+    puts "", "Steps that wait:" if waiting.any?
+    waiting.each { |(name, reason), count| puts "  #{name.ljust(14)} #{reason.to_s.ljust(22)} #{count}" }
+
+    failed = ImportStep.where(status: "failed").group(:name).order(:name).count
+    puts "", "Steps that failed:" if failed.any?
+    failed.each { |name, count| puts "  #{name.ljust(14)} #{count}" }
+
+    reasons = PreparedProduct.where(state: "review").pluck(:review_reasons).flatten.map { |reason| reason["code"] }.tally.sort_by { |code, count| [ -count, code ] }
+    puts "", "Why products need a person:" if reasons.any?
+    reasons.each { |code, count| puts "  #{code.ljust(28)} #{count}" }
+  end
+end
+
+namespace :pricing do
+  desc "Read the ECB's reference rate and store it"
+  task rates: :environment do
+    rate = Pricing::ExchangeRates.refresh!
+    puts "1 EUR = #{rate.rate.to_s('F')} USD (ECB reference rate of #{rate.rate_date.iso8601})"
+  end
+
+  desc "Show the price calculation for a full price in USD: USD=609 [RATE=1.0865]"
+  task quote: :environment do
+    abort "Give the supplier's full price: USD=609" unless ENV["USD"].to_s.match?(/\A\d+(\.\d{1,2})?\z/)
+
+    full_price = BigDecimal(ENV["USD"])
+    if ENV["RATE"].to_s.match?(/\A\d+(\.\d+)?\z/)
+      rate = BigDecimal(ENV["RATE"])
+      origin = "given"
+    else
+      stored = Pricing::ExchangeRates.current or abort "No recent ECB rate is stored. Run bin/rails pricing:rates, or give RATE=1.0865."
+      rate = stored.rate
+      origin = "ECB, #{stored.rate_date.iso8601}"
+    end
+
+    quote = Pricing::Calculator.call(full_price_usd: full_price, usd_per_eur: rate, surcharge_eur: 0)
+    puts "Full price at the supplier: #{full_price.to_s('F')} USD"
+    puts "Rate: 1 EUR = #{rate.to_s('F')} USD (#{origin})"
+    case quote.status
+    when :below_minimum then puts "Below #{Pricing::Rules::MINIMUM_USD} USD: not imported."
+    when :manual_price then puts "From #{Pricing::Rules::MANUAL_FROM_USD} USD on a person sets the price. Purchase price: #{quote.purchase_price_eur.to_s('F')} EUR."
+    else
+      puts "Purchase price: #{quote.purchase_price_eur.to_s('F')} EUR (including #{Pricing::Rules::GOODS_FLAT_EUR} EUR flat)"
+      puts "Shipping: #{quote.shipping_cost_eur.to_i} EUR"
+      puts "Gross price before rounding: #{quote.gross_price_eur.to_s('F')} EUR"
+      puts "Cost per item: #{quote.cost_per_item_eur.to_s('F')} EUR"
+      if quote.rounded_up
+        prices = Pricing::Rules::SURCHARGES.map { |surcharge| Pricing::Calculator.call(full_price_usd: full_price, usd_per_eur: rate, surcharge_eur: surcharge).price_eur.to_i }
+        puts "Price: #{prices.join(', ')} EUR, depending on the variant's surcharge (#{Pricing::Rules::SURCHARGES.join(', ')})"
+      else
+        puts "Price: #{quote.price_eur.to_i} EUR (exactly a multiple of ten, no surcharge)"
+      end
+    end
+  end
+end

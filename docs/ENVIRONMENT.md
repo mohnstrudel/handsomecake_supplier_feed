@@ -93,8 +93,10 @@ Links in mails use the first host name in `APP_HOST`.
 ### Model API
 
 Used by the import layer only; see [`AI.md`](AI.md). `OPENAI_API_KEY` is a
-secret. Without it no model is called. Nothing calls a model by itself yet: an
-operator starts the benchmark (`bin/rails ai:benchmark`).
+secret. Without it no model is called. Nothing calls a model by itself: an
+operator starts the benchmark (`bin/rails ai:benchmark`, with a confirmation)
+or the preparation of products (`bin/rails imports:prepare`, only with
+`IMPORT_AI_ENABLED=true`, see below).
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -115,6 +117,26 @@ operator starts the benchmark (`bin/rails ai:benchmark`).
 A model can be configured only if `config/ai_model_prices.yml` has a price for
 it. Per-invocation options of `ai:benchmark`: `LIMIT`, `PRODUCTS`, `MODELS`,
 `MAX_COST`, `CONFIRM`.
+
+### Preparation of products
+
+Used by the import layer only; see [`IMPORT.md`](IMPORT.md). Prices, titles
+and SKUs need no setting. Nothing prepares products by itself yet: an operator
+runs `bin/rails imports:prepare`.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `IMPORT_AI_ENABLED` | `false` | Whether the preparation may ask a model (content review, analysis, description, translation). Needs `OPENAI_API_KEY` as well. While it is off, the model steps wait and everything else is prepared. |
+| `IMPORT_STEP_MAX_ATTEMPTS` | `3` | How often a failed step is tried for the same input (1 to 10). After that it waits for a person or for changed data. |
+| `IMPORT_SCALES` | `1:1,1:2,1:3,1:4,1:6,1:7,1:8,1:10,1:12` | The scales an estimated scale is rounded to. |
+| `IMPORT_EDITIONS` | `Regular,Deluxe,Exclusive,Naughty,A,B,C,Combo` | The editions a supplier's option value may be read as. |
+| `EXCHANGE_RATE_MAX_AGE_DAYS` | `7` | How old the stored ECB reference rate may be for a price calculation (1 to 31). Without a rate that recent, prices wait. |
+
+Per-invocation options of `imports:prepare`: `LIMIT`, `PRODUCTS`; of
+`pricing:quote`: `USD`, `RATE`.
+
+The application requests `www.ecb.europa.eu` for the reference rate. No key is
+needed.
 
 ### API, feeds, admin
 

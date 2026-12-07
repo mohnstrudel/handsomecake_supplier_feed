@@ -80,7 +80,7 @@ module AiHelpers
 
   SAMPLE_ANALYSIS = {
     "product_type" => "statue", "product_type_confidence" => "high", "franchise" => "Elden Ring", "franchise_confidence" => "high",
-    "characters" => [ { "name" => "Messmer", "confidence" => "high" } ], "material_stated" => nil,
+    "characters" => [ { "name" => "Messmer", "confidence" => "high" } ], "theme" => nil, "material_stated" => nil,
     "visual_summary" => "A tall figure with a spear stands on a rocky base.", "features" => [ "LED flame" ], "concerns" => []
   }.freeze
   SAMPLE_COPY = { "heading" => "Messmer the Impaler", "paragraph" => Array.new(60, "word").join(" "), "features" => [ "LED flame" ] }.freeze
@@ -90,13 +90,15 @@ module AiHelpers
   }.freeze
 
   # A model that does all the work of the import layer without complaint.
-  # overrides: schema name => response for that kind of request, or a lambda that returns one.
+  # overrides: schema name => response for that kind of request, or a lambda
+  # that returns one (it is given the request body if it takes an argument).
   def stub_openai_pipeline(overrides = {})
     stub_openai_with do |body|
       schema = openai_schema(body)
       if overrides.key?(schema)
         override = overrides[schema]
-        next override.respond_to?(:call) ? override.call : override
+        next override unless override.respond_to?(:call)
+        next override.arity.zero? ? override.call : override.call(body)
       end
 
       case schema
