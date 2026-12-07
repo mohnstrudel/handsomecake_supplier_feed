@@ -163,6 +163,32 @@ module FeedSettings
   # Rates appear on working days only, so a few days are normal.
   def exchange_rate_max_age_days = integer("EXCHANGE_RATE_MAX_AGE_DAYS", 7).clamp(1, 31)
 
+  # The shop (docs/SHOPIFY.md). The domain is the permanent one,
+  # "<name>.myshopify.com"; anything else is taken as not set, so that a
+  # credential is never sent to another host. The credentials are secrets:
+  # either the client ID and secret of an app from the Dev Dashboard, or the
+  # permanent token of an older custom app.
+  SHOPIFY_DOMAIN = /\A[a-z0-9][a-z0-9-]*\.myshopify\.com\z/
+  SHOPIFY_API_VERSION = "2026-10".freeze
+
+  def shopify_shop_domain
+    domain = ENV["SHOPIFY_SHOP_DOMAIN"].to_s.strip.downcase.delete_prefix("https://").delete_suffix("/")
+    domain if domain.match?(SHOPIFY_DOMAIN)
+  end
+
+  def shopify_api_version
+    version = ENV["SHOPIFY_API_VERSION"].to_s.strip
+    version.match?(/\A20\d\d-(01|04|07|10)\z/) ? version : SHOPIFY_API_VERSION
+  end
+
+  def shopify_admin_token = ENV["SHOPIFY_ADMIN_TOKEN"].to_s.strip.presence
+  def shopify_client_id = ENV["SHOPIFY_CLIENT_ID"].to_s.strip.presence
+  def shopify_client_secret = ENV["SHOPIFY_CLIENT_SECRET"].to_s.strip.presence
+
+  def shopify_configured?
+    shopify_shop_domain.present? && (shopify_admin_token.present? || (shopify_client_id.present? && shopify_client_secret.present?))
+  end
+
   def list(key, default)
     values = ENV[key].to_s.split(",").filter_map { |value| value.strip.presence }
     values.empty? ? default : values.uniq

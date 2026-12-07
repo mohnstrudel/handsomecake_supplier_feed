@@ -505,3 +505,7 @@ exist in the shop, stock and availability, the admin views for prepared
 products (corrections, confirming a franchise, splitting and joining
 listings), the daily report, and anything that runs the preparation on a
 schedule.
+
+The connection to the shop exists and reads only: `bin/rails shopify:inspect`
+reports the shop's metafield definitions, metaobjects, locations and sales
+channels, which the writing steps will be built on ([`SHOPIFY.md`](SHOPIFY.md)).

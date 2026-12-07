@@ -61,6 +61,11 @@ First supplier: **Fanatic Anime Store (FNC)**,
   Corrections by a person are locked against later runs. It writes to no shop
   yet and runs only when an operator starts it; a model is asked only when
   that is switched on (`docs/IMPORT.md`).
+* **Shop connection** (import engine, in progress): a client for Shopify's
+  GraphQL Admin API that only reads, and `bin/rails shopify:inspect`, which
+  reports how the shop is set up (metafields, metaobjects, locations, sales
+  channels, languages, selling plan groups, comparable products). Nothing is
+  written to the shop (`docs/SHOPIFY.md`).
 * **Operations**: per-supplier PostgreSQL advisory lock, time-boxed resumable
   runs, retries with backoff, `Retry-After`, per-host rate limit, SSRF
   protection, robots.txt policy, JSON logs, background jobs that survive a
@@ -337,6 +342,7 @@ Heroku Scheduler jobs, logs, backups. The repository deploys nothing by itself.
 | [`docs/MCP.md`](docs/MCP.md) | MCP endpoint: tools, delta cursor, OAuth, setup for Heroku and ChatGPT, smoke test |
 | [`docs/AI.md`](docs/AI.md) | Model work of the import layer: what a model is asked, prompts, cost estimate, budgets, cache, benchmark |
 | [`docs/IMPORT.md`](docs/IMPORT.md) | Preparation of products for the shop: data model, steps and states, price calculation, titles, SKUs, franchises, open decisions |
+| [`docs/SHOPIFY.md`](docs/SHOPIFY.md) | Shop connection: app and access scopes, the read-only inspection, the client, the selling plan group question |
 | [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) | Every environment variable |
 | [`docs/HEROKU_DEPLOYMENT.md`](docs/HEROKU_DEPLOYMENT.md) | Deployment and operations on Heroku |
 | [`AGENTS.md`](AGENTS.md) | Rules for people and coding agents changing this code |
@@ -347,9 +353,10 @@ The rest of the import engine: Shopify product creation, stock
 synchronisation with the shop, the admin views for prepared products and the
 daily report. The preparation of products exists (`docs/IMPORT.md`) and uses
 the model work (`docs/AI.md`), but nothing runs it by itself and it writes to
-no shop. Until the engine is complete, the MCP endpoint lets an AI client read
-the feed, and what that client does with the data (drafts in a shop, e-mails)
-happens outside this application, which holds no Shopify credentials.
+no shop. The shop can be read (`docs/SHOPIFY.md`), not changed. Until the
+engine is complete, the MCP endpoint lets an AI client read the feed, and what
+that client does with the data (drafts in a shop, e-mails) happens outside
+this application.
 
 ## Out of scope
 

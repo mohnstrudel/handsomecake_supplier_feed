@@ -51,6 +51,7 @@ describes what exists.
 | Images | `app/services/images/` | Downloads a gallery image to a temporary file and records its SHA-256; scales images and builds numbered contact sheets for a model. Nothing but the hash is kept. |
 | Model work | `app/services/ai/`, `config/ai_model_prices.yml` | The import layer's calls to a model API: prompts with strict answer schemas, result cache, cost record, budgets, content review of images, product analysis, descriptions, translations. Writes only its own tables (`ai_*`, `image_reviews`). See [`AI.md`](AI.md). |
 | Preparation | `app/services/imports/`, `app/services/pricing/`, `app/services/franchises/` | The import layer's deterministic part: prepared products and variants, the steps of a preparation and their state, prices with the ECB rate, titles, SKUs, the franchise directory. Writes only its own tables (`prepared_*`, `import_steps`, `franchise*`, `exchange_rates`). See [`IMPORT.md`](IMPORT.md). |
+| Shop | `app/services/shopify/` | The connection to the shop's GraphQL Admin API: client, access token, read-only inspection of the shop's setup. Reads only; has no tables. See [`SHOPIFY.md`](SHOPIFY.md). |
 | Synchronisation | `app/services/synchronization/` | Supplier-independent orchestration: scanning, checkpoints, identity, persistence, change detection, locking. |
 | Delivery | `app/controllers/api/v1`, `app/serializers`, `app/services/api`, `app/services/feeds`, `app/controllers/admin` | Read-only JSON API, feeds and the admin interface. |
 | MCP | `app/controllers/mcp_controller.rb`, `app/services/feed_mcp`, `app/controllers/oauth`, `app/services/oauth` | Read-only MCP endpoint for AI clients and the OAuth authorization server that protects it. |
@@ -361,6 +362,30 @@ supplier stated; a model's reading of a character name or a calculated price
 in the same row would end that guarantee the first time a serializer is
 extended. The separation is also what lets one prepared product be made from
 several listings (a pre-order that returns as goods in stock).
+
+## Shop connection
+
+[`SHOPIFY.md`](SHOPIFY.md) is the full description. In short:
+
+* `Shopify::Client` is the one way the shop is reached: GraphQL Admin API,
+  version pinned in the URL, through `Http::Client.for_service` with the
+  shop's domain as the only host. It waits out the API's cost-based throttle
+  and treats an answer with errors as an error.
+* **It reads only.** `Shopify::Document` finds the operation types of a
+  GraphQL document, and the client refuses anything but queries before a
+  request is made. A writing client has to be built explicitly; nothing does
+  that yet.
+* `Shopify::AccessToken` obtains the token of a Dev Dashboard app with the
+  client credentials grant and keeps it in the memory of the process; a
+  permanent token of an older custom app is used as it is.
+* `Shopify::Inspection` reads the shop's setup (`bin/rails shopify:inspect`).
+  What the import has to fit into (metafield definitions, metaobjects,
+  locations, sales channels, the selling plan group) is taken from the shop,
+  not written into the code.
+
+Why no Shopify gem: `shopify_api` opens its own connections, which would be a
+second path to the network beside `Http::Client` (rule 6), and what is needed
+of it is one POST with a JSON body.
 
 ## Background work
 

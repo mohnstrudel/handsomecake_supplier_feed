@@ -400,6 +400,21 @@ heroku config:set IMPORT_AI_ENABLED=true
 Every such call is paid and counts against the budgets of section 16. Run a
 small `LIMIT` first and read `heroku run bin/rails ai:costs` afterwards.
 
+## 18. Shop connection (optional)
+
+The application can read how the Shopify shop is set up. It cannot change the
+shop. `docs/SHOPIFY.md` describes the app, its access scopes and the report.
+
+```bash
+heroku config:set SHOPIFY_SHOP_DOMAIN=<name>.myshopify.com
+heroku config:set SHOPIFY_CLIENT_ID=<client id> SHOPIFY_CLIENT_SECRET=<client secret>
+heroku run bin/rails shopify:inspect
+```
+
+The summary is printed; the full report is written to the dyno's temporary
+file system and is gone when the one-off dyno ends. Run the inspection locally
+when the file is needed.
+
 ## Costs to expect
 
 A web dyno plan, Heroku Postgres Essential-0 and the one-off dyno time of the

@@ -138,6 +138,23 @@ Per-invocation options of `imports:prepare`: `LIMIT`, `PRODUCTS`; of
 The application requests `www.ecb.europa.eu` for the reference rate. No key is
 needed.
 
+### Shopify
+
+Without the shop's domain and credentials nothing is sent to Shopify. What
+exists reads only (`bin/rails shopify:inspect`); see
+[`SHOPIFY.md`](SHOPIFY.md) for the app and its access scopes.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SHOPIFY_SHOP_DOMAIN` | – | The shop's `<name>.myshopify.com` domain. Any other host is not accepted. |
+| `SHOPIFY_CLIENT_ID` | – | Client ID of the app from the Dev Dashboard. |
+| `SHOPIFY_CLIENT_SECRET` | – | Its client secret. With the two, an access token is requested and renewed (valid 24 hours, kept in memory only). |
+| `SHOPIFY_ADMIN_TOKEN` | – | Permanent Admin API token of an older custom app. Used instead of the client credentials when set. Sent in the `X-Shopify-Access-Token` header only. |
+| `SHOPIFY_API_VERSION` | `2026-10` | Admin API version in the form `YYYY-MM` (a quarterly version). Anything else falls back to the default. |
+
+Per-invocation options of `shopify:inspect`: `PRODUCTS`, `SAMPLE_QUERY`,
+`SCAN`, `SELLING_PLAN_GROUP`, `FIND`.
+
 ### API, feeds, admin
 
 | Variable | Default | Purpose |

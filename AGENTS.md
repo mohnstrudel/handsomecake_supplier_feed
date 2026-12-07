@@ -94,6 +94,7 @@ it works.
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `ScaleEstimate`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
+| `app/services/shopify/`, `lib/tasks/shopify.rake` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`. |
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
 | `app/services/synchronization/` | `Runner`, `CatalogSync`, `ProductSync`, `ProductPersister`, `ChangeDetector`, `ContentState`, `Checkpoint`, `ProductIdentity`, `Lock`, `ManualImport`. Supplier-independent. |
 | `app/controllers/api/v1/`, `app/serializers/` | Read-only JSON API. |
@@ -106,7 +107,7 @@ it works.
 | `app/jobs/`, `config/queue.yml`, `config/recurring.yml`, `bin/jobs` | Background jobs, stored in PostgreSQL by Solid Queue. |
 | `app/mailers/`, `config/initializers/mail.rb` | Outgoing mail (SMTP settings from the environment). |
 | `lib/tasks/suppliers.rake` | Entry points for Heroku Scheduler and the command line. |
-| `docs/` | Architecture, FNC integration, API, OpenAPI, MCP, model work (`AI.md`), preparation of products (`IMPORT.md`), environment, Heroku guide. |
+| `docs/` | Architecture, FNC integration, API, OpenAPI, MCP, model work (`AI.md`), preparation of products (`IMPORT.md`), Shopify (`SHOPIFY.md`), environment, Heroku guide. |
 | `spec/fixtures/fnc/` | Recorded, sanitised supplier pages and their auxiliary responses. |
 
 ## Commands
@@ -145,6 +146,9 @@ Both must be clean.
 * **No model API.** Specs answer `api.openai.com` with WebMock stand-ins
   (`spec/support/ai_helpers.rb`) and use `FakeWorkspace` where a task would
   download or scale images. A spec never needs a key and never costs money.
+* **No shop.** Specs answer the Shopify API with the stand-in shop of
+  `spec/support/shopify_helpers.rb` (`stub_shop`, `stub_shopify`). A spec
+  never needs the shop's credentials.
 * Jobs use the `:test` queue adapter: specs assert that a job was enqueued and
   call `perform_now` when they need it to run.
 * Mail uses the `:test` delivery method: specs read
@@ -284,6 +288,38 @@ Read `docs/IMPORT.md` first.
 * Nothing may start a preparation on a schedule, and nothing may write to a
   shop, until the owner has released that (rule 12 applies in spirit).
 * Update `docs/IMPORT.md` in the same change.
+
+## Changing the Shopify integration
+
+Read `docs/SHOPIFY.md` first.
+
+* **Every request goes through `Shopify::Client`**, which goes through
+  `Http::Client.for_service` with the shop's domain as the only host. No
+  Shopify gem that opens its own connections (rule 6), no REST Admin API, no
+  browser automation.
+* **The client reads only.** It refuses a document that is not a query before
+  anything is sent. Do not build a client with `allow_mutations: true`, and do
+  not add a mutation, until the owner has released writing to the shop; when
+  that comes, a write path is a dry run by default and is never exercised
+  against the live shop from a development machine without the owner's word
+  for that run (rule 12 applies in spirit).
+* **Nothing about the shop is a constant.** IDs of locations, sales channels,
+  metafield definitions, metaobjects and selling plan groups are read from the
+  shop and checked, not written into the code. The inspection takes known IDs
+  as options for that reason.
+* **Credentials come from the environment and stay in memory** (rule 10). A
+  requested token is not written to the database, a cache store or a log, and
+  a message from Shopify is cleaned of the client secret before it is raised.
+* **The API version is pinned.** Raising `FeedSettings::SHOPIFY_API_VERSION`
+  is a change of its own: read the release notes and check every document
+  against the new version.
+* **A field that is not certain gets a query of its own** in the inspection,
+  so that one unknown field or missing scope does not hide the rest.
+* **Nothing secret or bulky in logs**: `shopify.request` carries the operation
+  name and the cost, never variables or answers.
+* **No second selling plan group**, and no repeated attempts to change one the
+  app does not own.
+* Update `docs/SHOPIFY.md` in the same change.
 
 ## Changing the MCP endpoint or the OAuth server
 

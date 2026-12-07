@@ -1,0 +1,183 @@
+# Stand-ins for Shopify's GraphQL Admin API. No spec reaches a shop: WebMock
+# answers with bodies shaped like the API's.
+module ShopifyHelpers
+  SHOP = "test-shop.myshopify.com".freeze
+  TOKEN = "shpat_test_00000000000000000000".freeze
+  CLIENT_ID = "client-id-0000".freeze
+  CLIENT_SECRET = "shpss_test_secret_0000".freeze
+  JSON_HEADERS = { "Content-Type" => "application/json" }.freeze
+
+  def shopify_url(version = "2026-10") = "https://#{SHOP}/admin/api/#{version}/graphql.json"
+  def shopify_token_url = "https://#{SHOP}/admin/oauth/access_token"
+
+  def shopify_cost(requested: 12, actual: 10, available: 1_990, maximum: 2_000, restore: 100)
+    { "requestedQueryCost" => requested, "actualQueryCost" => actual,
+      "throttleStatus" => { "maximumAvailable" => maximum, "currentlyAvailable" => available, "restoreRate" => restore } }
+  end
+
+  def shopify_ok(data, cost: shopify_cost)
+    { status: 200, body: JSON.generate({ "data" => data, "extensions" => { "cost" => cost } }), headers: JSON_HEADERS }
+  end
+
+  def shopify_failure(*errors, data: nil, cost: shopify_cost, include_data: false)
+    body = { "errors" => errors, "extensions" => { "cost" => cost } }
+    body["data"] = data if include_data
+    { status: 200, body: JSON.generate(body), headers: JSON_HEADERS }
+  end
+
+  def shopify_throttled(requested: 500, available: 100, restore: 100)
+    shopify_failure({ "message" => "Throttled", "extensions" => { "code" => "THROTTLED" } }, cost: shopify_cost(requested: requested, actual: nil, available: available, restore: restore))
+  end
+
+  def shopify_denied(field, scope)
+    shopify_failure(
+      { "message" => "Access denied for #{field} field. Required access: `#{scope}` access scope.", "path" => [ field ],
+        "extensions" => { "code" => "ACCESS_DENIED", "requiredAccess" => "`#{scope}` access scope." } },
+      data: nil, include_data: true
+    )
+  end
+
+  # The JSON bodies the application sent, in order, and the tokens they carried.
+  def shopify_requests = (@shopify_requests ||= [])
+  def shopify_tokens = (@shopify_tokens ||= [])
+  def shopify_operations = shopify_requests.map { |body| Shopify::Document.name(body["query"]) }
+
+  # Answers the calls in the given order and repeats the last answer.
+  def stub_shopify(*answers)
+    queue = answers.dup
+    stub_shopify_with { |_body| queue.size > 1 ? queue.shift : queue.first }
+  end
+
+  # Answers every call with what the block returns for the request body.
+  def stub_shopify_with(version: "2026-10")
+    stub_request(:post, shopify_url(version)).to_return do |request|
+      body = JSON.parse(request.body)
+      shopify_requests << body
+      shopify_tokens << request.headers["X-Shopify-Access-Token"]
+      yield body
+    end
+  end
+
+  def stub_shopify_token(*answers)
+    queue = answers.presence || [ shopify_token ]
+    stub_request(:post, shopify_token_url).to_return { |_request| queue.size > 1 ? queue.shift : queue.first }
+  end
+
+  def shopify_token(value = "shpua_issued_token_1", expires_in: 86_399)
+    { status: 200, body: JSON.generate({ "access_token" => value, "scope" => "read_products,read_inventory", "expires_in" => expires_in }), headers: JSON_HEADERS }
+  end
+
+  def static_token = Shopify::AccessToken.new(domain: SHOP, static_token: TOKEN, client_id: nil, client_secret: nil)
+
+  def issued_token(**options)
+    Shopify::AccessToken.new(domain: SHOP, static_token: nil, client_id: CLIENT_ID, client_secret: CLIENT_SECRET, **options)
+  end
+
+  def shopify_client(token: static_token, **options) = Shopify::Client.new(domain: SHOP, version: "2026-10", token: token, **options)
+
+  # A whole shop for Shopify::Inspection: answers every query by the name
+  # of its operation. overrides: operation name => response, or a lambda
+  # that is given the variables.
+  def stub_shop(overrides = {})
+    stub_shopify_with do |body|
+      name = Shopify::Document.name(body["query"])
+      override = overrides[name]
+      next override.respond_to?(:call) ? override.call(body["variables"].to_h) : override if override
+
+      shopify_ok(FAKE_SHOP.fetch(name).call(body["variables"].to_h))
+    end
+  end
+
+  def page(nodes, more: false, cursor: nil) = { "nodes" => nodes, "pageInfo" => { "hasNextPage" => more, "endCursor" => cursor } }
+  module_function :page
+
+  FRANCHISE_ENTRIES = [
+    { "id" => "gid://shopify/Metaobject/1", "handle" => "elden-ring", "displayName" => "Elden Ring", "updatedAt" => "2026-11-01T10:00:00Z",
+      "fields" => [ { "key" => "name", "value" => "Elden Ring" }, { "key" => "full_name", "value" => nil } ] },
+    { "id" => "gid://shopify/Metaobject/2", "handle" => "re-zero", "displayName" => "Re:Zero", "updatedAt" => "2026-11-02T10:00:00Z",
+      "fields" => [ { "key" => "name", "value" => "Re:Zero" }, { "key" => "full_name", "value" => "Re:Zero - Starting Life in Another World" } ] }
+  ].freeze
+
+  SAMPLE_PRODUCT = {
+    "id" => "gid://shopify/Product/9001", "title" => "Elden Ring - Malenia | 1:4 Resin Statue | by Example Studio", "handle" => "elden-ring-malenia",
+    "status" => "ACTIVE", "vendor" => "Example Studio", "productType" => "Collectibles > Comics > Figurines", "tags" => [ "SMM" ],
+    "templateSuffix" => "free-shipping-product", "createdAt" => "2026-11-20T08:00:00Z", "publishedAt" => "2026-11-20T09:00:00Z",
+    "hasOnlyDefaultVariant" => false, "tracksInventory" => true, "totalInventory" => 2, "requiresSellingPlan" => false,
+    "variantsCount" => { "count" => 1 }, "mediaCount" => { "count" => 8 },
+    "variants" => { "nodes" => [ {
+      "id" => "gid://shopify/ProductVariant/9101", "title" => "Regular / 1:4", "sku" => "example-studio-malenia-regular-1-to-4", "price" => "1520.00",
+      "compareAtPrice" => nil, "position" => 1, "taxable" => true, "inventoryPolicy" => "DENY", "inventoryQuantity" => 2,
+      "selectedOptions" => [ { "name" => "Edition", "value" => "Regular" }, { "name" => "Scale", "value" => "1:4" } ],
+      "inventoryItem" => { "id" => "gid://shopify/InventoryItem/9201", "tracked" => true, "requiresShipping" => true, "unitCost" => { "amount" => "840.52", "currencyCode" => "EUR" } }
+    } ] },
+    "metafields" => { "nodes" => [
+      { "namespace" => "custom", "key" => "franchise", "type" => "metaobject_reference", "value" => "gid://shopify/Metaobject/1" },
+      { "namespace" => "custom", "key" => "release_date", "type" => "date", "value" => "2027-09-30" }
+    ] }
+  }.freeze
+
+  FAKE_SHOP = {
+    "InspectShop" => ->(_) { { "shop" => {
+      "id" => "gid://shopify/Shop/1", "name" => "HandsomeCake Test", "myshopifyDomain" => SHOP, "currencyCode" => "EUR", "ianaTimezone" => "Europe/Berlin",
+      "taxesIncluded" => true, "weightUnit" => "KILOGRAMS", "plan" => { "publicDisplayName" => "Basic", "partnerDevelopment" => false, "shopifyPlus" => false }
+    } } },
+    "InspectScopes" => ->(_) { { "currentAppInstallation" => { "accessScopes" => Shopify::Scopes::INSPECTION.map { |handle| { "handle" => handle } } } } },
+    "InspectLocations" => ->(_) { { "locations" => { "nodes" => [
+      { "id" => "gid://shopify/Location/76340855113", "name" => "In Production", "isActive" => true, "fulfillsOnlineOrders" => true,
+        "hasActiveInventory" => true, "isFulfillmentService" => false, "address" => { "formatted" => [ "Shenzhen", "China" ] } },
+      { "id" => "gid://shopify/Location/2", "name" => "Germany", "isActive" => true, "fulfillsOnlineOrders" => true,
+        "hasActiveInventory" => true, "isFulfillmentService" => false, "address" => { "formatted" => [ "Berlin", "Germany" ] } }
+    ] } } },
+    "InspectPublications" => ->(_) { { "publications" => { "nodes" => [
+      { "id" => "gid://shopify/Publication/1", "autoPublish" => true, "supportsFuturePublishing" => true, "catalog" => { "id" => "gid://shopify/AppCatalog/1", "title" => "Online Store", "status" => "ACTIVE" } },
+      { "id" => "gid://shopify/Publication/2", "autoPublish" => false, "supportsFuturePublishing" => false, "catalog" => { "id" => "gid://shopify/AppCatalog/2", "title" => "Shop", "status" => "ACTIVE" } }
+    ] } } },
+    "InspectLocales" => ->(_) { { "shopLocales" => [
+      { "locale" => "en", "name" => "English", "primary" => true, "published" => true },
+      { "locale" => "de", "name" => "German", "primary" => false, "published" => true },
+      { "locale" => "fr", "name" => "French", "primary" => false, "published" => true },
+      { "locale" => "it", "name" => "Italian", "primary" => false, "published" => false }
+    ] } },
+    "InspectMetafieldDefinitions" => lambda { |variables|
+      definitions = if variables["ownerType"] == "PRODUCT"
+        [
+          { "id" => "gid://shopify/MetafieldDefinition/1", "name" => "Franchise", "namespace" => "custom", "key" => "franchise", "description" => nil,
+            "pinnedPosition" => 1, "metafieldsCount" => 412, "type" => { "name" => "metaobject_reference", "category" => "REFERENCE" },
+            "validations" => [ { "name" => "metaobject_definition_id", "type" => "metaobject_definition_id", "value" => "gid://shopify/MetaobjectDefinition/1" } ] },
+          { "id" => "gid://shopify/MetafieldDefinition/2", "name" => "Release Date", "namespace" => "custom", "key" => "release_date", "description" => nil,
+            "pinnedPosition" => 2, "metafieldsCount" => 390, "type" => { "name" => "date", "category" => "DATE_TIME" }, "validations" => [] }
+        ]
+      else
+        [ { "id" => "gid://shopify/MetafieldDefinition/9", "name" => "Edition", "namespace" => "custom", "key" => "edition", "description" => nil,
+            "pinnedPosition" => nil, "metafieldsCount" => 120, "type" => { "name" => "single_line_text_field", "category" => "TEXT" },
+            "validations" => [ { "name" => "choices", "type" => "list.single_line_text_field", "value" => "[\"Regular\",\"Naughty\",\"A\",\"B\",\"C\",\"Combo\"]" } ] } ]
+      end
+      { "metafieldDefinitions" => page(definitions) }
+    },
+    "InspectMetaobjectDefinitions" => ->(_) { { "metaobjectDefinitions" => page([
+      { "id" => "gid://shopify/MetaobjectDefinition/1", "type" => "franchise", "name" => "Franchise", "description" => nil, "displayNameKey" => "name", "metaobjectsCount" => 2,
+        "fieldDefinitions" => [ { "key" => "name", "name" => "Name", "type" => { "name" => "single_line_text_field" } }, { "key" => "full_name", "name" => "Full name", "type" => { "name" => "single_line_text_field" } } ] },
+      { "id" => "gid://shopify/MetaobjectDefinition/2", "type" => "studio", "name" => "Studio", "description" => nil, "displayNameKey" => "name", "metaobjectsCount" => 0,
+        "fieldDefinitions" => [ { "key" => "name", "name" => "Name", "type" => { "name" => "single_line_text_field" } } ] }
+    ]) } },
+    "InspectMetaobjects" => ->(variables) { { "metaobjects" => page(variables["type"] == "franchise" ? FRANCHISE_ENTRIES : []) } },
+    "InspectSellingPlanGroups" => lambda { |variables|
+      groups = variables["query"] == "app_id:ALL" ? [ { "id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments", "merchantCode" => "partial-payments", "appId" => "seal-subscriptions", "summary" => "2 payments", "options" => [ "Deposit" ], "productsCount" => { "count" => 310 } } ] : []
+      { "sellingPlanGroups" => { "nodes" => groups } }
+    },
+    "InspectSellingPlanGroup" => ->(variables) { { "sellingPlanGroup" => { "id" => variables["id"], "name" => "Partial Payments", "merchantCode" => "partial-payments", "appId" => "seal-subscriptions", "summary" => "2 payments", "options" => [ "Deposit" ], "productsCount" => { "count" => 310 } } } },
+    "InspectProductsOverview" => ->(_) { { "products" => page([
+      { "id" => "gid://shopify/Product/1", "status" => "ACTIVE", "vendor" => "Example Studio", "productType" => "Collectibles > Comics > Figurines", "templateSuffix" => "free-shipping-product", "tags" => [ "SMM", "Preorder" ] },
+      { "id" => "gid://shopify/Product/2", "status" => "ACTIVE", "vendor" => "Other Studio", "productType" => "Collectibles > Comics > Figurines", "templateSuffix" => "free-shipping-product", "tags" => [ "SMM" ] },
+      { "id" => "gid://shopify/Product/3", "status" => "DRAFT", "vendor" => "Example Studio", "productType" => "", "templateSuffix" => nil, "tags" => [] }
+    ]) } },
+    "InspectProductSample" => ->(_) { { "products" => { "nodes" => [ SAMPLE_PRODUCT ] } } },
+    "InspectProductCategory" => ->(_) { { "product" => { "category" => { "id" => "gid://shopify/TaxonomyCategory/ae-2-1", "name" => "Figurines", "fullName" => "Arts & Entertainment > Hobbies & Creative Arts > Collectibles > Figurines" } } } },
+    "InspectProductSellingPlans" => ->(_) { { "product" => { "sellingPlanGroupsCount" => { "count" => 1 }, "sellingPlanGroups" => { "nodes" => [ { "id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments", "appId" => "seal-subscriptions" } ] } } } },
+    "InspectProductPublications" => ->(_) { { "product" => { "resourcePublicationsV2" => { "nodes" => [ { "isPublished" => true, "publishDate" => "2026-11-20T09:00:00Z", "publication" => { "id" => "gid://shopify/Publication/1" } } ] } } } },
+    "InspectProductTranslations" => ->(variables) { { "product" => { "translations" => [ { "key" => "title", "value" => "Titel (#{variables['locale']})", "outdated" => false } ] } } },
+    "InspectProductInventory" => ->(_) { { "product" => { "variants" => { "nodes" => [ { "id" => "gid://shopify/ProductVariant/9101", "inventoryItem" => { "inventoryLevels" => { "nodes" => [
+      { "location" => { "id" => "gid://shopify/Location/76340855113", "name" => "In Production" }, "quantities" => [ { "name" => "available", "quantity" => 2 }, { "name" => "on_hand", "quantity" => 2 }, { "name" => "committed", "quantity" => 0 } ] }
+    ] } } } ] } } } }
+  }.freeze
+end
