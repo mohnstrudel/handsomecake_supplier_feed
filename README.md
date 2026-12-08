@@ -61,6 +61,12 @@ First supplier: **Fanatic Anime Store (FNC)**,
   Corrections by a person are locked against later runs. It writes to no shop
   yet and runs only when an operator starts it; a model is asked only when
   that is switched on (`docs/IMPORT.md`).
+* **Working on prepared products** in the admin interface: every product has
+  the tabs "Supplier data", "Prepared data" and "History & AI". A person
+  corrects fields, sets a price, decides about an image the content review
+  left open, finishes a review, pauses or excludes a product, confirms a
+  franchise; every decision is logged. An overview shows the states and what
+  the model work cost against its budgets.
 * **Shop connection** (import engine, in progress): a client for Shopify's
   GraphQL Admin API that only reads, and `bin/rails shopify:inspect`, which
   reports how the shop is set up (metafields, metaobjects, locations, sales
@@ -350,13 +356,13 @@ Heroku Scheduler jobs, logs, backups. The repository deploys nothing by itself.
 ## Not built yet
 
 The rest of the import engine: Shopify product creation, stock
-synchronisation with the shop, the admin views for prepared products and the
-daily report. The preparation of products exists (`docs/IMPORT.md`) and uses
-the model work (`docs/AI.md`), but nothing runs it by itself and it writes to
-no shop. The shop can be read (`docs/SHOPIFY.md`), not changed. Until the
-engine is complete, the MCP endpoint lets an AI client read the feed, and what
-that client does with the data (drafts in a shop, e-mails) happens outside
-this application.
+synchronisation with the shop and the daily report. The preparation of
+products exists with its admin views (`docs/IMPORT.md`) and uses the model
+work (`docs/AI.md`), but nothing runs it by itself and it writes to no shop.
+The shop can be read (`docs/SHOPIFY.md`), not changed. Until the engine is
+complete, the MCP endpoint lets an AI client read the feed, and what that
+client does with the data (drafts in a shop, e-mails) happens outside this
+application.
 
 ## Out of scope
 

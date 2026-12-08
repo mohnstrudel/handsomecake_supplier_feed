@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_07_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_130000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -178,6 +178,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_120000) do
     t.check_constraint "status::text = ANY (ARRAY['approved'::character varying, 'manual_review'::character varying, 'excluded'::character varying]::text[])", name: "image_reviews_status_known"
   end
 
+  create_table "import_decisions", force: :cascade do |t|
+    t.bigint "prepared_product_id", null: false
+    t.string "action", null: false
+    t.string "decided_by", null: false
+    t.jsonb "details", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.index ["prepared_product_id", "id"], name: "index_import_decisions_on_prepared_product_id_and_id"
+  end
+
   create_table "import_steps", force: :cascade do |t|
     t.bigint "prepared_product_id", null: false
     t.string "name", null: false
@@ -252,11 +261,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_120000) do
     t.text "note"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "reviewed_status", default: "manual_review", null: false
+    t.string "decision"
+    t.string "decided_by"
+    t.datetime "decided_at"
     t.index ["image_review_id"], name: "index_prepared_images_on_image_review_id"
     t.index ["prepared_product_id", "position"], name: "index_prepared_images_on_prepared_product_id_and_position"
     t.index ["prepared_product_id", "product_image_id"], name: "index_prepared_images_uniqueness", unique: true
     t.index ["prepared_product_id"], name: "index_prepared_images_on_prepared_product_id"
     t.index ["product_image_id"], name: "index_prepared_images_on_product_image_id"
+    t.check_constraint "decision IS NULL OR (decision::text = ANY (ARRAY['approved'::character varying, 'excluded'::character varying]::text[]))", name: "prepared_images_decision_known"
+    t.check_constraint "reviewed_status::text = ANY (ARRAY['approved'::character varying, 'manual_review'::character varying, 'excluded'::character varying]::text[])", name: "prepared_images_reviewed_status_known"
+    t.check_constraint "status::text <> 'approved'::text OR NOT (reasons @> '[\"possible_minor\"]'::jsonb OR reasons @> '[\"sexualised_minor\"]'::jsonb)", name: "prepared_images_no_approval_of_a_possible_minor"
+    t.check_constraint "status::text <> 'approved'::text OR reviewed_status::text = 'approved'::text OR reviewed_status::text = 'manual_review'::text AND decision::text = 'approved'::text", name: "prepared_images_approval_has_a_basis"
     t.check_constraint "status::text = ANY (ARRAY['approved'::character varying, 'manual_review'::character varying, 'excluded'::character varying]::text[])", name: "prepared_images_status_known"
   end
 
@@ -301,10 +318,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_120000) do
     t.datetime "prepared_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "hold"
+    t.text "hold_note"
+    t.text "review_note"
+    t.jsonb "acknowledged_reasons", default: [], null: false
+    t.datetime "run_requested_at"
     t.index ["franchise_id"], name: "index_prepared_products_on_franchise_id"
     t.index ["import_key"], name: "index_prepared_products_on_import_key", unique: true
     t.index ["state"], name: "index_prepared_products_on_state"
     t.check_constraint "eligibility::text = ANY (ARRAY['undecided'::character varying, 'eligible'::character varying, 'manual_review'::character varying, 'excluded'::character varying]::text[])", name: "prepared_products_eligibility_known"
+    t.check_constraint "hold IS NULL OR (hold::text = ANY (ARRAY['paused'::character varying, 'excluded'::character varying]::text[]))", name: "prepared_products_hold_known"
     t.check_constraint "state::text = ANY (ARRAY['new'::character varying, 'waiting'::character varying, 'failed'::character varying, 'review'::character varying, 'ready'::character varying, 'excluded'::character varying]::text[])", name: "prepared_products_state_known"
   end
 
@@ -722,6 +745,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_120000) do
   add_foreign_key "franchise_aliases", "franchises", on_delete: :cascade
   add_foreign_key "franchise_characters", "franchises", on_delete: :cascade
   add_foreign_key "image_reviews", "ai_requests", on_delete: :nullify
+  add_foreign_key "import_decisions", "prepared_products", on_delete: :cascade
   add_foreign_key "import_steps", "prepared_products", on_delete: :cascade
   add_foreign_key "oauth_access_grants", "admin_users", column: "resource_owner_id", on_delete: :cascade
   add_foreign_key "oauth_access_grants", "oauth_applications", column: "application_id", on_delete: :cascade

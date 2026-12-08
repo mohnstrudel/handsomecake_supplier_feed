@@ -15,6 +15,8 @@ module Imports
   #   that do not depend on it still run: a price needs no model.
   # * A step that fails is tried again on later runs, IMPORT_STEP_MAX_ATTEMPTS
   #   times for the same input. Then it waits for a person.
+  # * A product a person paused or ruled out is not worked on at all,
+  #   whoever starts the run.
   class Pipeline
     STEPS = [
       Steps::CheckEligibility, Steps::ReadVariants, Steps::CalculatePrices, Steps::ReviewImages, Steps::Analyze,
@@ -56,7 +58,7 @@ module Imports
         @ai_stop = nil
         @supplier_refused = false
         product = @prepared.supplier_product
-        ran = product ? work(product, Array(force).map(&:to_s)) : []
+        ran = product && !@prepared.held? ? work(product, Array(force).map(&:to_s)) : []
         State.refresh!(@prepared)
         EventLog.info("import.prepared", prepared_product: @prepared.id, state: @prepared.state, ran: ran)
         Result.new(prepared: @prepared, ran: ran, locked: false, ai_stop: @ai_stop, supplier_refused: @supplier_refused)

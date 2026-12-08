@@ -181,6 +181,15 @@ FactoryBot.define do
     supplier_price_usd { BigDecimal("300.00") }
   end
 
+  factory :prepared_image do
+    prepared_product
+    product_image
+    sequence(:position) { |n| n }
+    sequence(:sha256) { |n| format("%064x", n) }
+    status { "approved" }
+    reviewed_status { "approved" }
+  end
+
   factory :admin_user do
     sequence(:email) { |n| "admin#{n}@example.com" }
     password { "correct-horse-battery-staple" }

@@ -1,0 +1,345 @@
+<% content_for :title, "#{@product.title} · prepared" %>
+<%
+  prepared = @prepared
+  busy = prepared&.run_pending?
+  primary = "cursor-pointer rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50"
+  secondary = "cursor-pointer rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50"
+  small = "cursor-pointer rounded border border-zinc-300 bg-white px-2 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50"
+  card = "rounded-lg border border-zinc-200 bg-white shadow-sm"
+  heading = "border-b border-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-900"
+  field = Admin::ImportsHelper::FIELD_CLASS
+  label = "block text-xs font-medium uppercase tracking-wide text-zinc-500"
+%>
+
+<div <%= busy ? 'data-controller=refresh data-refresh-interval-value=4000' : '' %>>
+  <%= render layout: "admin/products/header", locals: { product: @product, tab: :prepared, prepared: prepared } do %>
+    <% if prepared && !prepared.held? %>
+      <%= button_to "Prepare again", run_admin_product_preparation_path(@product), class: secondary, disabled: busy, title: "Runs every step whose input changed. Steps that are done are not repeated." %>
+      <% if @steps.any?(&:failed?) %>
+        <%= button_to "Retry failed steps", run_admin_product_preparation_path(@product, retry: "failed"), class: secondary, disabled: busy %>
+      <% end %>
+      <% if prepared.review? %>
+        <%= button_to "Finish review", review_admin_product_preparation_path(@product), method: :patch, class: primary, disabled: busy, title: "Accepts the doubts listed below. What is missing stays open." %>
+      <% end %>
+    <% end %>
+  <% end %>
+
+  <% if prepared.nil? %>
+    <section class="mt-4 <%= card %> px-4 py-8 text-center">
+      <p class="text-sm text-zinc-600">This listing has not been prepared for the shop yet.</p>
+      <% if @product.published? %>
+        <div class="mt-4 flex justify-center"><%= button_to "Prepare product", admin_product_preparation_path(@product), class: primary %></div>
+        <p class="mt-3 text-xs text-zinc-500">Reads the variants and calculates the prices. A model is asked only when model work is switched on. Nothing is written to a shop.</p>
+      <% else %>
+        <p class="mt-2 text-xs text-zinc-500">Its details have not been extracted yet.</p>
+      <% end %>
+    </section>
+  <% else %>
+    <section class="mt-4 <%= card %>">
+      <div class="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 text-sm">
+        <div class="flex items-center gap-2"><span class="text-zinc-500">State</span> <%= badge prepared.state %></div>
+        <div class="flex items-center gap-2"><span class="text-zinc-500">Import</span> <%= badge prepared.eligibility %></div>
+        <% if prepared.held? %><div class="flex items-center gap-2"><span class="text-zinc-500">Hold</span> <%= badge prepared.hold %><% if prepared.hold_note %><span class="text-zinc-600"><%= prepared.hold_note %></span><% end %></div><% end %>
+        <% if busy %><%= badge "being prepared…", :info %><% end %>
+        <div class="text-zinc-500">Key <code class="font-mono text-xs text-zinc-700"><%= prepared.import_key %></code></div>
+        <div class="text-zinc-500">Prepared <%= timestamp(prepared.prepared_at, fallback: "not completely yet") %></div>
+      </div>
+      <% if @ai_blocker %>
+        <p class="border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500">No model is asked at the moment: <%= blocked_reason_text(@ai_blocker) %>. Variants and prices are prepared all the same.</p>
+      <% end %>
+    </section>
+
+    <% if prepared.exclusion_reasons.any? || prepared.review_reasons.any? || prepared.notes.any? %>
+      <section class="mt-4 <%= card %>">
+        <h2 class="<%= heading %>">What was found</h2>
+        <ul class="divide-y divide-zinc-100 text-sm">
+          <% prepared.exclusion_reasons.each do |entry| %>
+            <li class="flex items-start gap-3 px-4 py-2.5"><%= badge "excluded", :bad %>
+              <span><code class="font-mono text-xs text-zinc-500"><%= entry["code"] %></code><br><%= entry["detail"] %></span></li>
+          <% end %>
+          <% prepared.review_reasons.each do |entry| %>
+            <li class="flex items-start gap-3 px-4 py-2.5">
+              <%= entry["acknowledged"] ? badge("accepted", :neutral) : badge("review", :warn) %>
+              <span class="<%= 'text-zinc-500' if entry["acknowledged"] %>">
+                <code class="font-mono text-xs text-zinc-500"><%= entry["code"] %></code><% if entry["step"] %> <span class="text-xs text-zinc-400">(<%= entry["step"] %>)</span><% end %><br>
+                <%= entry["detail"] %>
+                <% if entry["acknowledged"] %>
+                  <span class="block text-xs text-zinc-400">Accepted by <%= entry["acknowledged_by"] %></span>
+                <% elsif (hint = reason_hint(entry["code"])) %>
+                  <span class="block text-xs text-amber-700"><%= hint %></span>
+                <% else %>
+                  <span class="block text-xs text-zinc-400">A doubt: "Finish review" accepts it.</span>
+                <% end %>
+              </span>
+            </li>
+          <% end %>
+          <% prepared.notes.each do |entry| %>
+            <li class="flex items-start gap-3 px-4 py-2.5"><%= badge "note", :neutral %>
+              <span class="text-zinc-600"><code class="font-mono text-xs text-zinc-500"><%= entry["code"] %></code><br><%= entry["detail"] %></span></li>
+          <% end %>
+        </ul>
+      </section>
+    <% end %>
+
+    <%= form_with url: admin_product_preparation_path(@product), method: :patch, scope: :prepared, class: "mt-4 #{card}" do |form| %>
+      <h2 class="<%= heading %>">Prepared data <span class="font-normal text-zinc-500">(a value you change is locked: no later run and no model overwrites it)</span></h2>
+      <fieldset <%= "disabled" if busy %> class="space-y-5 px-4 py-4">
+        <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <div class="md:col-span-2 lg:col-span-3">
+            <%= form.label :title, "Title", class: label %> <%= origin_note(prepared, "title") %>
+            <%= form.text_field :title, value: prepared.title, class: field %>
+          </div>
+          <div>
+            <%= form.label :franchise_id, "Franchise", class: label %> <%= origin_note(prepared, "franchise_id") %>
+            <%= form.select :franchise_id, options_for_select(@franchises.map { |franchise| [ franchise.proposed? ? "#{franchise.name} (proposed)" : franchise.name, franchise.id ] }, prepared.franchise_id), { include_blank: "— none —" }, class: field %>
+            <%= form.text_field :new_franchise, placeholder: "or a new franchise", class: "#{field} mt-1.5", autocomplete: "off" %>
+          </div>
+          <% [ [ "character", "Character" ], [ "theme", "Theme" ], [ "studio", "Studio / manufacturer" ], [ "material", "Material" ] ].each do |name, text| %>
+            <div>
+              <%= form.label name, text, class: label %> <%= origin_note(prepared, name) %>
+              <%= form.text_field name, value: prepared.public_send(name), class: field %>
+            </div>
+          <% end %>
+          <div>
+            <%= form.label :warehouse_location, "Warehouse location", class: label %> <%= origin_note(prepared, "warehouse_location") %>
+            <%= form.select :warehouse_location, options_for_select([ Imports::WarehouseLocation::IN_PRODUCTION, Imports::WarehouseLocation::WAREHOUSE_CHINA, prepared.warehouse_location ].compact.uniq, prepared.warehouse_location), { include_blank: "— not stated —" }, class: field %>
+          </div>
+          <div>
+            <%= form.label :release_date, "Release date", class: label %> <%= origin_note(prepared, "release_date") %>
+            <%= form.date_field :release_date, value: prepared.release_date&.iso8601, class: field %>
+            <% if prepared.release_date_basis %><p class="mt-1 text-xs text-zinc-400">Basis: <%= prepared.release_date_basis.tr("_", " ") %></p><% end %>
+          </div>
+          <div>
+            <%= form.label :edition_size, "Edition size", class: label %> <%= origin_note(prepared, "edition_size") %>
+            <%= form.number_field :edition_size, value: prepared.edition_size, min: 0, class: field %>
+          </div>
+          <% [ [ "dimensions", "Dimensions (cm)" ], [ "packed_size", "Packed product size (cm)" ] ].each do |name, text| %>
+            <div>
+              <span class="<%= label %>"><%= text %></span> <%= origin_note(prepared, name) %>
+              <div class="mt-0.5 grid grid-cols-3 gap-2">
+                <% Imports::CorrectionForm::SIDES.each do |side| %>
+                  <%= text_field_tag "prepared[#{name}][#{side}]", prepared.public_send(name).to_h[side], placeholder: side.capitalize, class: field, inputmode: "decimal", aria: { label: "#{text} #{side}" } %>
+                <% end %>
+              </div>
+              <% if name == "packed_size" %><p class="mt-1 text-xs text-zinc-400">Never derived from the figure's measurements.</p><% end %>
+            </div>
+          <% end %>
+        </div>
+
+        <div class="grid gap-4 lg:grid-cols-3">
+          <%
+            texts = [ [ "English", "prepared[copy]", prepared.copy.to_h, origin_note(prepared, "copy") ] ]
+            Ai::Prompts::Translation::LANGUAGES.each { |code, name| texts << [ name, "prepared[translations][#{code}]", prepared.translations.to_h[code].to_h, origin_note(prepared, "translations") ] }
+          %>
+          <% texts.each do |name, prefix, text, note| %>
+            <div class="space-y-1.5">
+              <span class="<%= label %>">Description · <%= name %></span> <%= note %>
+              <%= text_field_tag "#{prefix}[heading]", text["heading"], placeholder: "Heading", class: field, aria: { label: "#{name} heading" } %>
+              <%= text_area_tag "#{prefix}[paragraph]", text["paragraph"], rows: 7, placeholder: "Paragraph", class: field, aria: { label: "#{name} paragraph" } %>
+              <%= text_area_tag "#{prefix}[features]", features_text(text["features"]), rows: 4, placeholder: "Features, one per line", class: field, aria: { label: "#{name} features" } %>
+            </div>
+          <% end %>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <%= form.submit "Save and prepare again", class: primary %>
+          <span class="text-xs text-zinc-500">Title, SKUs, description and translations follow what you correct<%= @ai_blocker ? "" : "; a changed description or name is sent to the model again" %>.</span>
+        </div>
+      </fieldset>
+    <% end %>
+
+    <% locked = prepared.locked_fields - Imports::Decisions::COMPANIONS.values %>
+    <% if locked.any? %>
+      <section class="mt-4 <%= card %>">
+        <h2 class="<%= heading %>">Locked fields</h2>
+        <ul class="flex flex-wrap gap-2 px-4 py-3 text-sm">
+          <% locked.each do |name| %>
+            <li class="flex items-center gap-2 rounded-md bg-sky-50 px-2.5 py-1 text-sky-800 ring-1 ring-inset ring-sky-200">
+              <%= name.humanize %>
+              <%= button_to "unlock", unlock_admin_product_preparation_path(@product, field: name), method: :patch, class: "cursor-pointer text-xs underline", disabled: busy, title: "Hands the field back to the automatic preparation" %>
+            </li>
+          <% end %>
+        </ul>
+      </section>
+    <% end %>
+
+    <section class="mt-4 <%= card %>">
+      <h2 class="<%= heading %>">Variants and prices</h2>
+      <div class="overflow-x-auto">
+        <table class="min-w-full text-sm">
+          <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
+            <tr>
+              <th class="px-4 py-2 font-medium">Variant</th><th class="px-2 py-2 font-medium">Scale</th><th class="px-2 py-2 font-medium">Edition</th>
+              <th class="px-2 py-2 font-medium">Colour</th><th class="px-2 py-2 font-medium">SKU</th><th class="px-2 py-2 font-medium">Price EUR</th>
+              <th class="px-2 py-2 font-medium">Calculation</th><th class="px-4 py-2"></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-zinc-100">
+            <% @variants.each do |variant| %>
+              <% form_id = "variant-#{variant.id}" %>
+              <tr class="align-top <%= 'bg-zinc-50 text-zinc-500' unless variant.active? %>">
+                <td class="px-4 py-2">
+                  <%= text_field_tag "variant[name]", variant.name, form: form_id, class: field, aria: { label: "Name" } %>
+                  <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
+                    <%= badge variant.status %>
+                    <% Array(variant.status_reasons).each do |entry| %><span><%= entry["code"].to_s.tr("_", " ") %></span><% end %>
+                    <% if variant.unresolved_options.any? %><span class="text-amber-700">unresolved: <%= variant.unresolved_options.map { |option| option.is_a?(Hash) ? option.values.join(" ") : option }.join(", ") %></span><% end %>
+                  </div>
+                </td>
+                <td class="w-24 px-2 py-2">
+                  <%= text_field_tag "variant[scale]", variant.scale, form: form_id, placeholder: "1:4", class: field, aria: { label: "Scale" } %>
+                  <% if variant.scale_estimated? %><span class="text-xs text-amber-700">estimated</span><% end %>
+                </td>
+                <td class="w-28 px-2 py-2"><%= text_field_tag "variant[edition]", variant.edition, form: form_id, class: field, aria: { label: "Edition" } %></td>
+                <td class="w-28 px-2 py-2"><%= text_field_tag "variant[color]", variant.color, form: form_id, class: field, aria: { label: "Colour" } %></td>
+                <td class="px-2 py-2">
+                  <%= text_field_tag "variant[sku]", variant.sku, form: form_id, class: "#{field} font-mono", aria: { label: "SKU" } %>
+                  <%= origin_note(variant, "sku") %>
+                </td>
+                <td class="w-28 px-2 py-2">
+                  <%= text_field_tag "variant[price_eur]", (variant.price_eur && number_with_precision(variant.price_eur, precision: 2)), form: form_id, class: "#{field} text-right tabular-nums", inputmode: "decimal", aria: { label: "Price in EUR" } %>
+                  <span class="mt-1 inline-block"><%= badge variant.price_status %></span>
+                </td>
+                <td class="px-2 py-2 text-xs text-zinc-600">
+                  <% if variant.supplier_price_usd %>
+                    <%= number_with_precision(variant.supplier_price_usd, precision: 2, delimiter: ",") %> USD at the supplier
+                    <% if variant.usd_per_eur %>
+                      <br>1 EUR = <%= variant.usd_per_eur.to_s("F") %> USD (<%= variant.exchange_rate_source %>, <%= variant.exchange_rate_date&.iso8601 %>)
+                      <br>purchase <%= eur(variant.purchase_price_eur) %> · shipping <%= eur(variant.shipping_cost_eur) %>
+                      <br>gross <%= eur(variant.gross_price_eur) %> · surcharge <%= variant.price_surcharge_eur %> EUR
+                      <br>cost per item <%= eur(variant.cost_per_item_eur) %> · rules <%= variant.pricing_rules_version %>
+                    <% end %>
+                  <% else %>
+                    No full price at the supplier.
+                  <% end %>
+                </td>
+                <td class="whitespace-nowrap px-4 py-2 text-right">
+                  <%= form_with url: variant_admin_product_preparation_path(@product, variant), method: :patch, id: form_id do %>
+                    <%= submit_tag "Save", class: small, disabled: busy %>
+                  <% end %>
+                  <% (variant.locked_fields - Imports::Decisions::COMPANIONS.values).each do |name| %>
+                    <%= button_to "unlock #{name.humanize.downcase}", unlock_admin_product_preparation_path(@product, field: name, variant_id: variant.id), method: :patch, class: "mt-1 cursor-pointer text-xs text-sky-700 underline", disabled: busy %>
+                  <% end %>
+                </td>
+              </tr>
+            <% end %>
+            <% if @variants.empty? %><tr><td colspan="8" class="px-4 py-6 text-center text-zinc-500">No variants prepared yet.</td></tr><% end %>
+          </tbody>
+        </table>
+      </div>
+      <p class="border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500">A calculated price only ever goes up. A price you set stays as it is.</p>
+    </section>
+
+    <section class="mt-4 <%= card %>" id="images">
+      <h2 class="<%= heading %>">Images <span class="font-normal text-zinc-500">(<%= @images.count(&:approved?) %> of <%= @images.size %> approved; only approved images are used)</span></h2>
+      <% if @images.any? %>
+        <ul class="grid gap-3 p-4 sm:grid-cols-3 lg:grid-cols-5">
+          <% @images.each do |image| %>
+            <% source = image.product_image %>
+            <li class="flex flex-col rounded-md border border-zinc-200 p-2 text-xs">
+              <% if image.approved? %>
+                <%= image_tag source.thumbnail_url.presence || source.original_url, alt: "Image #{image.position + 1}", loading: "lazy", referrerpolicy: "no-referrer", class: "aspect-[3/4] w-full rounded object-cover" %>
+              <% else %>
+                <div class="flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded bg-zinc-100 px-2 text-center text-zinc-500">
+                  <span>Not shown</span>
+                  <% if image.manual_review? %><%= external_link "Open at the supplier ↗", source.original_url, class: "text-sky-700 underline" %><% end %>
+                </div>
+              <% end %>
+              <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                <span class="text-zinc-400">#<%= image.position + 1 %></span> <%= badge image.status %>
+                <% if image.decision %><span class="text-sky-700">by <%= image.decided_by %></span><% end %>
+              </div>
+              <% if image.reasons.any? || image.note.present? %>
+                <p class="mt-1 text-zinc-600"><%= Array(image.reasons).map { |reason| reason.to_s.tr("_", " ") }.join(", ") %><%= " – " if image.reasons.any? && image.note.present? %><%= image.note %></p>
+              <% end %>
+              <% if image.decision && image.reviewed_status != image.status %><p class="mt-1 text-zinc-400">Review: <%= image.reviewed_status.tr("_", " ") %></p><% end %>
+              <div class="mt-auto flex flex-wrap gap-1.5 pt-2">
+                <% if image.decision %>
+                  <%= button_to "Take back", image_admin_product_preparation_path(@product, image, decision: "undo"), method: :patch, class: small, disabled: busy %>
+                <% else %>
+                  <% if image.decision_allowed?("approved") %>
+                    <%= button_to "Approve", image_admin_product_preparation_path(@product, image, decision: "approve"), method: :patch, class: small, disabled: busy, form: { data: { turbo_confirm: "Approve this image for the shop? Look at it first." } } %>
+                  <% elsif image.manual_review? %>
+                    <span class="w-full text-rose-700">Cannot be approved, only left out.</span>
+                  <% end %>
+                  <% unless image.reviewed_status == "excluded" %>
+                    <%= button_to "Leave out", image_admin_product_preparation_path(@product, image, decision: "exclude"), method: :patch, class: small, disabled: busy %>
+                  <% end %>
+                <% end %>
+              </div>
+            </li>
+          <% end %>
+        </ul>
+        <p class="border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500">An image the content review excluded stays excluded. You can approve an image the review could not decide about, and leave out any image. An image that may show a minor in a sexualised way can only be left out.</p>
+      <% else %>
+        <p class="px-4 py-8 text-center text-sm text-zinc-500">No image has been reviewed yet<%= @ai_blocker ? ": the content review needs a model" : "" %>.</p>
+      <% end %>
+    </section>
+
+    <div class="mt-4 grid gap-4 lg:grid-cols-2">
+      <section class="<%= card %>">
+        <h2 class="<%= heading %>">Steps</h2>
+        <%= form_with url: run_admin_product_preparation_path(@product), method: :post do %>
+          <table class="min-w-full text-sm">
+            <tbody class="divide-y divide-zinc-100">
+              <% @steps.each do |step| %>
+                <tr class="align-top">
+                  <td class="w-8 py-2 pl-4"><%= check_box_tag "steps[]", step.name, false, id: "step-#{step.name}", disabled: busy || prepared.held?, aria: { label: "Run #{step.name} again" } %></td>
+                  <td class="px-2 py-2 font-medium text-zinc-900"><label for="step-<%= step.name %>"><%= step.name.tr("_", " ") %></label></td>
+                  <td class="px-2 py-2"><%= badge step.status %></td>
+                  <td class="px-2 py-2 text-xs text-zinc-600">
+                    <% if step.blocked? %><%= blocked_reason_text(step.blocked_reason) %><% end %>
+                    <% if step.failed? %><span class="text-rose-700"><%= step.error.to_h["class"] %>: <%= step.error.to_h["message"] %></span> (attempt <%= step.attempts %> of <%= FeedSettings.import_step_max_attempts %>)<% end %>
+                    <% if step.succeeded? && step.details.any? %><%= step.details.map { |key, value| "#{key.tr('_', ' ')}: #{value.is_a?(Array) ? value.join(', ') : value}" }.join(" · ").truncate(160) %><% end %>
+                  </td>
+                  <td class="px-4 py-2 text-right text-xs text-zinc-500"><%= timestamp(step.finished_at) %></td>
+                </tr>
+              <% end %>
+              <% if @steps.empty? %><tr><td class="px-4 py-6 text-center text-zinc-500">No step has run yet.</td></tr><% end %>
+            </tbody>
+          </table>
+          <% if @steps.any? %>
+            <div class="flex items-center gap-3 border-t border-zinc-200 px-4 py-2.5">
+              <%= submit_tag "Run selected steps again", class: small, disabled: busy || prepared.held? %>
+              <span class="text-xs text-zinc-500">A model's answer to an unchanged question comes from the cache and costs nothing.</span>
+            </div>
+          <% end %>
+        <% end %>
+      </section>
+
+      <section class="<%= card %>">
+        <h2 class="<%= heading %>">Decisions</h2>
+        <div class="space-y-4 px-4 py-3 text-sm">
+          <% if prepared.held? %>
+            <div class="flex items-center gap-3">
+              <%= button_to "Release", hold_admin_product_preparation_path(@product, state: "release"), method: :patch, class: primary %>
+              <span class="text-xs text-zinc-500"><%= prepared.paused? ? "Paused: no run works on this product." : "Excluded by a person: it is not imported." %></span>
+            </div>
+          <% else %>
+            <%= form_with url: review_admin_product_preparation_path(@product, state: "flag"), method: :patch, class: "flex flex-wrap items-center gap-2" do %>
+              <%= text_field_tag :note, nil, placeholder: "What should be looked at?", class: "#{field} max-w-xs", aria: { label: "Note for the review" } %>
+              <%= submit_tag "Mark for review", class: secondary %>
+            <% end %>
+            <%= form_with url: hold_admin_product_preparation_path(@product), method: :patch, class: "flex flex-wrap items-center gap-2" do %>
+              <%= text_field_tag :note, nil, placeholder: "Reason (optional)", class: "#{field} max-w-xs", aria: { label: "Reason for the hold" } %>
+              <%= button_tag "Pause", name: "state", value: "pause", class: secondary, title: "No run works on the product until it is released" %>
+              <%= button_tag "Exclude from the import", name: "state", value: "exclude", class: secondary %>
+            <% end %>
+            <p class="text-xs text-zinc-500">A pause stops every run for this product. An exclusion rules it out until it is released. What the content review excluded cannot be released here.</p>
+          <% end %>
+        </div>
+        <h3 class="border-t border-zinc-200 px-4 py-2 text-xs font-medium uppercase tracking-wide text-zinc-500">Supplier listings</h3>
+        <ul class="divide-y divide-zinc-100 text-sm">
+          <% prepared.sources.each do |source| %>
+            <li class="flex items-center gap-2 px-4 py-2">
+              <%= badge source.role, (source.primary? ? :good : :neutral) %>
+              <%= link_to "Product #{source.product_id}", admin_product_path(source.product_id), class: "text-sky-700 underline" %>
+              <span class="truncate text-xs text-zinc-500"><%= source.source_url %></span>
+            </li>
+          <% end %>
+          <% if prepared.sources.empty? %><li class="px-4 py-3 text-zinc-500">The supplier's listing no longer exists.</li><% end %>
+        </ul>
+      </section>
+    </div>
+  <% end %>
+</div>

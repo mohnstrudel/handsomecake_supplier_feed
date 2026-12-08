@@ -1,0 +1,229 @@
+require "rails_helper"
+
+# The import dashboard, the History & AI tab and the franchise directory.
+RSpec.describe "Admin shop import", type: :request do
+  def queue_adapter_for_test = ActiveJob::QueueAdapters::TestAdapter.new
+
+  let(:supplier) { create(:fnc_supplier) }
+  let(:attributes) do
+    {
+      supplier: supplier, original_title: "Elden Ring Messmer the Impaler 1/6 Scale Statue", franchise: "Elden Ring",
+      character: "Messmer the Impaler", studio: "Dragon Studio", scale: "1:6",
+      release_date: Date.new(2027, 6, 30), release_date_precision: "day"
+    }
+  end
+  let(:admin) { create(:admin_user, password: AdminHelpers::ADMIN_PASSWORD) }
+
+  before do
+    seed_ai_prices
+    store_rate
+    create(:franchise, name: "Elden Ring")
+    stub_openai_pipeline
+    sign_in_admin(admin)
+  end
+
+  def listing(**changes) = supplier_listing(**attributes, **changes)
+  def other_listing(number, **changes) = listing(external_id: number.to_s, source_url: "https://www.fanaticanimestore.com/p#{number}/", **changes)
+  def page = Nokogiri::HTML(response.body)
+  def page_text = page.text.squish
+  def alert_text = page.at_css("[role='alert']")&.text&.strip
+  def notice_text = page.at_css("[role='status']")&.text&.strip
+  def rows = page.css("table tbody tr").map { |row| row.text.squish }
+  def bloodborne = { "product_analysis" => openai_http(openai_answer(AiHelpers::SAMPLE_ANALYSIS.merge("franchise" => "Bloodborne", "characters" => [ { "name" => "The Hunter", "confidence" => "high" } ]))),
+                     "franchise_resolution" => openai_http(openai_answer({ "match" => nil, "short_name" => "Bloodborne", "confidence" => "high" })) }
+
+  describe "the dashboard" do
+    it "needs a signed-in administrator" do
+      delete admin_logout_path
+
+      [ admin_imports_path, admin_franchises_path, history_admin_product_path(listing) ].each do |path|
+        get path
+        expect(response).to redirect_to(admin_login_path)
+      end
+    end
+
+    it "is empty before anything was prepared, and counts the listings that wait" do
+      listing
+      other_listing(2, original_title: "Not extracted", extraction_status: "pending", published_at: nil)
+
+      get admin_imports_path
+
+      expect(response).to have_http_status(:ok)
+      expect(page_text).to include("Not prepared 1 supplier listings", "No prepared product.", "Model work off model work is switched off (IMPORT_AI_ENABLED)")
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
+    it "lists prepared products with state, SKUs, price and what is open, and filters them" do
+      ready = prepare(listing).prepared
+      stub_openai_pipeline(bloodborne)
+      review = prepare(other_listing(2, franchise: nil, character: "The Hunter", original_title: "Bloodborne The Hunter 1/6")).prepared
+      paused = Imports::Intake.call(other_listing(3, character: "Malenia", original_title: "Elden Ring Malenia 1/6"))
+      Imports::Decisions.new(paused, by: admin.email).pause
+      other_listing(4, character: "Radahn")
+
+      get admin_imports_path
+
+      expect(page_text).to include("Not prepared 1 supplier listings", "Taken in 1", "Review 1", "Ready 1", "Franchises (1 to confirm)", "1 paused")
+      expect(rows.size).to eq(3)
+      expect(rows.find { |row| row.include?(ready.title) }).to include("ready", ready.variants.first.sku, ready.import_key, "Elden Ring")
+      expect(rows.find { |row| row.include?("The Hunter") }).to include("review", "Bloodborne proposed", "franchise unconfirmed")
+      expect(page.at_css("a[href='#{admin_product_preparation_path(ready.supplier_product)}']").text).to eq(ready.title)
+
+      get admin_imports_path(state: "review")
+      expect(rows.sole).to include(review.import_key)
+      get admin_imports_path(hold: "paused")
+      expect(rows.sole).to include(paused.import_key, "paused")
+      get admin_imports_path(q: ready.variants.first.sku.downcase)
+      expect(rows.sole).to include(ready.import_key)
+      get admin_imports_path(q: "100%_nothing", state: "nonsense", hold: [ "x" ], page: "-3")
+      expect(response).to have_http_status(:ok)
+      expect(page_text).to include("No prepared product matches.")
+    end
+
+    it "shows what the model work cost and what is left of the budgets" do
+      prepare(listing)
+
+      with_env("IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => AiHelpers::TEST_API_KEY, "AI_DAILY_BUDGET_USD" => "2", "AI_MONTHLY_BUDGET_USD" => "30") do
+        get admin_imports_path
+      end
+
+      spent = AiRequest.paid.sum(:estimated_cost)
+      expect(spent).to be_positive
+      expect(page_text).to include(
+        "Model cost today #{Ai::Cost.format(spent)} USD of 2.00 USD · #{Ai::Cost.format(BigDecimal('2') - spent)} USD left",
+        "Model cost this month #{Ai::Cost.format(spent)} USD of 30.00 USD", "Model work on"
+      )
+    end
+  end
+
+  describe "the History & AI tab" do
+    it "shows steps, decisions, model calls with their cost, and the review of each image" do
+      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "uncertain", "possible_minor", "Hard to say." ]))
+      product = listing
+      prepared = prepare(product).prepared
+      Imports::Decisions.new(prepared, by: admin.email).decide_image(prepared.images.second, "excluded")
+      create(:product_change, product: product, change_type: "price_change", field_name: "variants.default.full_price", previous_value: { "value" => "500.0" }, new_value: { "value" => "550.0" })
+
+      get history_admin_product_path(product)
+
+      expect(response).to have_http_status(:ok)
+      requests = AiRequest.where(product_id: product.id)
+      expect(page_text).to include(
+        "Changes at the supplier", "price change variants.default.full_price",
+        "Decisions by a person", "image decision #{admin.email}", "decision: excluded",
+        "Preparation steps", "image review succeeded", "translation succeeded",
+        "Model work (#{requests.paid.count} paid calls, 0 from the cache,", "#{Ai::Cost.format(requests.paid.sum(:estimated_cost))} USD estimated)",
+        "content review", "product analysis", "gpt-6-luna",
+        "Content review of the images", "possible minor – Hard to say.", "excluded by #{admin.email}"
+      )
+      expect(response.body).not_to include(AiHelpers::TEST_API_KEY)
+    end
+
+    it "works for a product nobody prepared" do
+      product = listing
+
+      get history_admin_product_path(product)
+
+      expect(page_text).to include("The product has not been prepared yet.", "No model has been asked about this product.", "Nobody has decided anything about this product.")
+    end
+
+    it "is one of three tabs on every page of the product" do
+      product = listing
+      prepared = prepare(product).prepared
+
+      [ admin_product_path(product), admin_product_preparation_path(product), history_admin_product_path(product) ].each do |path|
+        get path
+        links = page.css("nav[aria-label='Product'] a")
+        expect(links.map { |link| link["href"] }).to eq([ admin_product_path(product), admin_product_preparation_path(product), history_admin_product_path(product) ])
+        expect(links.select { |link| link["aria-current"] == "page" }.map { |link| link["href"] }).to eq([ path ])
+        expect(links[1].text.squish).to eq("Prepared data #{prepared.state}")
+      end
+    end
+  end
+
+  describe "franchises" do
+    let(:directory) { Franchises::Directory.new }
+
+    it "lists proposed franchises first, with their spellings and products" do
+      stub_openai_pipeline(bloodborne)
+      prepare(other_listing(2, franchise: nil, character: "The Hunter", original_title: "Bloodborne The Hunter 1/6"))
+
+      get admin_franchises_path
+
+      expect(rows.map { |row| row[/\A(proposed|confirmed)/] }).to eq(%w[proposed confirmed])
+      expect(rows.first).to include("model", "Bloodborne", "Characters: The Hunter")
+      expect(page.at_css("form[action='#{confirm_admin_franchise_path(Franchise.find_by!(name: 'Bloodborne'))}']")).to be_present
+    end
+
+    it "confirms a proposed franchise, and its products are ready without any step running" do
+      stub_openai_pipeline(bloodborne)
+      prepared = prepare(other_listing(2, franchise: nil, character: "The Hunter", original_title: "Bloodborne The Hunter 1/6")).prepared
+      franchise = prepared.franchise
+      expect(prepared.state).to eq("review")
+      openai_requests.clear
+
+      expect { patch confirm_admin_franchise_path(franchise) }.not_to have_enqueued_job
+
+      follow_redirect!
+      expect(notice_text).to start_with("\"Bloodborne\" is a franchise of the shop now. 1 prepared product(s) updated")
+      expect(franchise.reload.status).to eq("confirmed")
+      expect(prepared.reload.state).to eq("ready")
+      expect(openai_requests).to be_empty
+    end
+
+    it "renames a franchise and still finds it under its old name; the title follows with the next preparation" do
+      prepared = prepare(listing).prepared
+      franchise = prepared.franchise
+
+      patch admin_franchise_path(franchise), params: { franchise: { name: " Elden Ring: Nightreign ", official_name: "ELDEN RING NIGHTREIGN Deluxe" } }
+
+      expect(franchise.reload).to have_attributes(name: "Elden Ring: Nightreign", official_name: "ELDEN RING NIGHTREIGN Deluxe")
+      expect(directory.find("elden ring")).to eq(franchise)
+      expect(directory.find("Elden Ring Nightreign")).to eq(franchise)
+      expect(directory.find("elden ring nightreign deluxe")).to eq(franchise)
+      expect(prepared.reload.title).to start_with("Elden Ring - ")
+      prepare(prepared)
+      expect(prepared.reload.title).to start_with("Elden Ring: Nightreign - ")
+    end
+
+    it "refuses a name another franchise has, or no name" do
+      franchise = Franchise.find_by!(name: "Elden Ring")
+      directory.register(name: "Bloodborne", origin: "manual", status: "confirmed")
+
+      patch admin_franchise_path(franchise), params: { franchise: { name: "bloodborne" } }
+      follow_redirect!
+      expect(alert_text).to include("already")
+
+      patch admin_franchise_path(franchise), params: { franchise: { name: " " } }
+      follow_redirect!
+      expect(alert_text).to eq("Name can't be blank")
+      expect(franchise.reload.name).to eq("Elden Ring")
+    end
+
+    it "merges a proposal into the franchise it really is: spellings, characters and products go over" do
+      stub_openai_pipeline(bloodborne)
+      prepared = prepare(other_listing(2, franchise: nil, character: "The Hunter", original_title: "Bloodborne The Hunter 1/6")).prepared
+      proposal = prepared.franchise
+      target = directory.register(name: "Bloodborne: The Old Hunters", origin: "manual", status: "confirmed")
+
+      post merge_admin_franchise_path(proposal), params: { target_id: target.id }
+
+      follow_redirect!
+      expect(notice_text).to start_with("\"Bloodborne\" is now a spelling of \"Bloodborne: The Old Hunters\". 1 prepared product(s) updated")
+      expect(Franchise.exists?(proposal.id)).to be(false)
+      expect(directory.find("bloodborne")).to eq(target)
+      expect(target.characters.pluck(:name)).to eq([ "The Hunter" ])
+      expect(prepared.reload).to have_attributes(franchise_id: target.id, state: "ready")
+    end
+
+    it "does not merge a franchise into itself or into nothing" do
+      franchise = Franchise.find_by!(name: "Elden Ring")
+
+      post merge_admin_franchise_path(franchise), params: { target_id: franchise.id }
+      follow_redirect!
+      expect(alert_text).to eq("Choose the franchise it belongs to.")
+      post merge_admin_franchise_path(franchise), params: { target_id: "" }
+      expect(Franchise.exists?(franchise.id)).to be(true)
+    end
+  end
+end

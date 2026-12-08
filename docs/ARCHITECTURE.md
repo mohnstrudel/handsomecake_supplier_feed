@@ -355,6 +355,15 @@ rather than repaired.
   no new answer of a model, overwrites it.
 * One process at a time works on a prepared product (`Imports::Lock`, an
   advisory lock in a namespace of its own, apart from the supplier lock).
+* **A person's decisions** (corrections, holds, the end of a review, a
+  decision about an image) go through `Imports::Decisions`: under the same
+  lock, logged in `import_decisions`, followed by a new calculation of the
+  state. The admin interface (`Admin::PreparationsController`,
+  `ImportsController`, `FranchisesController`) calls nothing else, and a run
+  it asks for is a job (`ProductPreparationJob`), never part of the request.
+* **What the content review excluded cannot be approved by a person.** The
+  rule is in `PreparedImage`, in `Imports::Decisions` and, as a check
+  constraint, in the database.
 
 Why tables of its own instead of columns on `products`: rule 1 of `AGENTS.md`.
 What the API, the feeds and the MCP endpoint deliver must stay what the

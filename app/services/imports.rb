@@ -17,6 +17,9 @@ module Imports
     end
   end
 
+  # Another process is working on the prepared product right now.
+  class Busy < Error; end
+
   # Something a step found out about a product, for a person:
   #   Reason.new("sku_collision", "also the SKU of prepared product 12")
   Reason = Data.define(:code, :detail) do
