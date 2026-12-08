@@ -376,7 +376,7 @@ Decided by the owner on 2026-12-08:
 | --- | --- |
 | A product the shop already has is completed: what is missing (SKU, translations, sales channels, …) is added. | Linked and planned (see [Products the shop already has](#products-the-shop-already-has)); written by the push, which was never run as a write. |
 | A studio the shop does not have is created by the app (`write_metaobjects`). An edition is still never created. | Planned and built into the push; never exercised against a shop. |
-| The instalment plan is assigned automatically, through Seal (see [The selling plan group](#the-selling-plan-group)). | Built into the push. Reading Seal's rules is verified (2026-12-08); the appending call was never sent. |
+| The instalment plan is assigned automatically, through Seal (see [The selling plan group](#the-selling-plan-group)). | Built into the push and exercised once (2026-12-08, one product): the product joined Shopify's group within seconds and nothing else in the group changed. |
 | The starting stock is always 2, also where the supplier has goods in stock and states no quantity. To be refined later. | `ProductPlan::STARTING_STOCK`. |
 
 ## The push
@@ -393,10 +393,10 @@ needs three things said: who (`BY`), which products (`PRODUCTS`) and which
 shop (`CONFIRM`, the configured domain, typed out). Only then the task builds
 a client that may write, for that run.
 
-**No write has been run yet.** The shop has granted the app read scopes only
-(a version with the write scopes is released and waits for the shop's
-approval, 2026-12-08), and the first write to the live shop needs the owner's
-word for that run.
+**No mutation has been sent to Shopify yet.** The shop granted the app the
+write scopes on 2026-12-08. The one write so far went to Seal: one product
+was appended to its rule (see [The selling plan group](#the-selling-plan-group)).
+Every write to the live shop needs the owner's word for that run.
 
 What a push does, in this order:
 
@@ -570,24 +570,40 @@ What the first reading with a token showed (2026-12-08):
   1225 variants. 22 products (all but one created 2026-12-02 to 12-04) and
   468 variants are in Shopify's group and not in Seal's rule; nothing the
   rule lists as a whole product is missing in the group. The newest product
-  the rule lists is of 2026-05-07. Products get into the group on a way that
-  does not reach the rule as its API shows it.
+  the rule lists is of 2026-05-07. The reason (owner, 2026-12-08): the plan
+  is assigned on the product's page in the Shopify admin, which may add a
+  product to another app's group; Seal's rule does not learn of it.
 
 What follows:
 
 * Whether a product has the plan is asked of Shopify
   (`Shopify::ProductState`), never of Seal. Seal's list is only used to not
   append a product twice.
-* **Not known: what Seal does to the group when a rule is appended to.** If
-  it wrote the group again from its rule, the products the rule does not
-  list would lose the plan. The first append is therefore one product, with
-  the members of Shopify's group read before and after
-  (`sellingPlanGroup.products`, `.productVariants`: queries) and compared.
-  Until that was done, do not append for several products in one run.
-* Also not known: the answer to the appending call, and how long Seal takes
-  to bring a product into Shopify's group. A push whose read-back does not
-  show the group yet ends `incomplete`; the next run asks Seal first and
-  appends nothing twice.
+* A product the owner assigned by hand is in the group and not in the rule.
+  The import leaves it so: it appends only where Shopify says the product
+  lacks the plan.
+
+**The first append** (2026-12-08, with the owner's word, one product through
+`shopify:push`). The question was what Seal does to the group when its rule
+is appended to: had it written the group again from its rule, the 22
+products and 468 variants the rule does not list would have lost the plan.
+The members of Shopify's group (`sellingPlanGroup.products`,
+`.productVariants`: queries) and the entries of the rule were read before
+and after:
+
+| | Before | After |
+| --- | --- | --- |
+| Products in Shopify's group | 948 | 949 |
+| Variants in Shopify's group | 1225 | 1225 |
+| Entries of Seal's rule | 1747 | 1748 |
+
+Nothing left the group; the one product joined it, and the rule gained the
+one entry `{"product_id": "<product>", "variant_id": null}`. The product
+was in Shopify's group when the push read it back, seconds after the call,
+and a third reading seven minutes later showed the same.
+So appending adds, as Seal documents it, and the push may append for every
+product of a run. Should a read-back ever not show the group yet, the push
+ends `incomplete`; the next run asks Seal first and appends nothing twice.
 
 Appending is a write to the shop's configuration like any other: dry run by
 default, the owner's word first.
