@@ -152,7 +152,8 @@ module Shopify
           # product the shop already has is recognised by it.
           "attributes" => OPTIONS.keys.to_h { |attribute| [ attribute, variant[attribute].presence ] }.compact,
           "tracked" => true, "inventoryPolicy" => "DENY", "weight" => 0, "quantity" => STARTING_STOCK
-        }
+          # The SKU carries the scale: where that was estimated, so was the SKU.
+        }.merge(variant.scale_estimated? ? { "estimated" => true } : {})
       end
       rows.each do |row|
         row["options"].each { |name, value| blocker("option_value_missing", "Variant \"#{row['name']}\" has no value for the option #{name}, which other variants have.") if value.blank? }

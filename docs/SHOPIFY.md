@@ -306,7 +306,7 @@ missing). `Shopify::Completion` compares it with the plan:
 | Part | Added when | Otherwise |
 | --- | --- | --- |
 | Description, vendor, product type | the shop's field is empty | left; a different vendor or type is listed |
-| SKU, cost per item | the variant has none | left; a different value is listed |
+| SKU, cost per item | the variant has none | left; a different value is listed. A SKU built on an **estimated** scale is not added (`estimate_not_added`): it would stay, and it follows once a person has set the scale. |
 | Metafields | the product has no value for the key | left; a different value is listed. A text that differs only in spacing or capitals counts as the same. An **estimated** scale is not added (`estimate_not_added`). |
 | Images | the product has no image at all | left |
 | Translations | the language has no title or no description | left. The title is the shop's title in the other language, not the prepared one. The description is the prepared text of that language: it describes the same product and is not a translation of the shop's own description. |
@@ -374,8 +374,8 @@ Decided by the owner on 2026-12-08:
 
 | Decision | State |
 | --- | --- |
-| A product the shop already has is completed: what is missing (SKU, translations, sales channels, …) is added. | Linked and planned (see [Products the shop already has](#products-the-shop-already-has)); written by the push. The completing calls for variants and metafields (`UpdateVariants`, `SetMetafields`) were not sent to the shop yet. |
-| A studio the shop does not have is created by the app (`write_metaobjects`). An edition is still never created. | Planned and built into the push; `CreateEntry` was not sent to the shop yet. |
+| A product the shop already has is completed: what is missing (SKU, translations, sales channels, …) is added. | Linked and planned (see [Products the shop already has](#products-the-shop-already-has)); written by the push; first done on 2026-12-08 for four products. |
+| A studio the shop does not have is created by the app (`write_metaobjects`). An edition is still never created. | Planned and built into the push; first done on 2026-12-08 (one studio). |
 | The instalment plan is assigned automatically, through Seal (see [The selling plan group](#the-selling-plan-group)). | Built into the push and exercised once (2026-12-08, one product): the product joined Shopify's group within seconds and nothing else in the group changed. |
 | The starting stock is always 2, also where the supplier has goods in stock and states no quantity. To be refined later. | `ProductPlan::STARTING_STOCK`. |
 
@@ -400,14 +400,16 @@ from a development machine):
 | --- | --- | --- |
 | One product the shop had, lacking only the instalment plan | Seal's `append-product-variants` | The product in the group "Partial Payments"; nothing else in the group changed (see [The selling plan group](#the-selling-plan-group)). |
 | One new product | `CreateProduct`, `UpdateProduct` (5 images), `RegisterTranslations` (German, French), `Publish` (6 channels), Seal's `append-product-variants` | A draft with SKU, price, cost, a stock of 2 at the shop's location, 9 metafields, 5 images (all `READY`), both translations, all six channels and the instalment plan. |
+| Four products the shop had | `SetMetafields` (the edition) for each, `UpdateVariants` (the SKU) for one | The edition and the SKU where they were missing; title, status, tags, price, cost and stock as before. Two SKUs were held back: they are built on an estimated scale. |
+| One new product with two variants, of a studio the shop lacked | `CreateEntry`, then as above, with the option's name in both languages | The studio's entry, published, and a draft with both variants (SKU, price, cost, a stock of 2 each), 7 images, the instalment plan. |
 
 Every request was accepted as it was built from the schema. One thing was
 learned: **a draft is published nowhere.** Shopify lists the channels of a
 draft as staged (`isPublished: false`) until the product is activated, so the
 read-back, which asked for `isPublished`, reported all six channels as still
 missing. `Shopify::ProductState` now counts a channel the product is selected
-for, published or staged. Not sent to the shop yet: `CreateEntry`,
-`UpdateVariants`, `SetMetafields`.
+for, published or staged. With these runs every document of
+`Shopify::Mutations` was sent to the shop at least once.
 
 Every further write to the live shop needs the owner's word for that run.
 

@@ -136,6 +136,30 @@ RSpec.describe Shopify::Completion do
     ])
   end
 
+  # Two products of the first run that completed existing products (2026-12-08): no SKU in the shop, the scale estimated.
+  it "does not add a SKU that was built on an estimated scale, and adds what is no estimate" do
+    plan = linked_plan(scale: nil, original_title: "Elden Ring Messmer the Impaler Statue", variants: [ { full_price: BigDecimal("609.00"), dimensions: { "height" => 30, "unit" => "cm" } } ])
+    expect(plan.variants.sole).to include("sku" => "dragon-studio-messmer-regular-1-to-6", "estimated" => true)
+    product = complete_product(plan, variants: [ shop_variant("sku" => nil) ], metafields: stored(plan, except: %w[scale edition]))
+
+    completion = described_class.call(plan, state_of(product))
+
+    expect(completion.additions.map(&:field)).to eq(%w[metafield.edition])
+    expect(completion.problems.map { |problem| [ problem.code, problem.blocks, problem.detail ] }).to eq([
+      [ "estimate_not_added", false, "The SKU dragon-studio-messmer-regular-1-to-6 is built on the estimated scale 1:6: it is not added to a product the shop already has. It follows once a person has set the scale." ],
+      [ "estimate_not_added", false, "The scale 1:6 is an estimate: it is not added to a product the shop already has." ]
+    ])
+  end
+
+  it "adds the SKU of a variant whose scale the supplier states" do
+    plan = linked_plan
+    expect(plan.variants.sole).not_to have_key("estimated")
+
+    completion = described_class.call(plan, state_of(complete_product(plan, variants: [ shop_variant("sku" => nil) ])))
+
+    expect(completion.additions.map { |addition| [ addition.field, addition.value ] }).to eq([ [ "variant.sku", sku ] ])
+  end
+
   it "never touches title, status, tags, template, price or stock, whatever they are" do
     plan = linked_plan
     product = complete_product(plan, status: "ARCHIVED", tags: [], templateSuffix: nil, variants: [ shop_variant("sku" => sku, "price" => "0.00", "inventoryPolicy" => "CONTINUE") ])
