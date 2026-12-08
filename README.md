@@ -75,7 +75,10 @@ First supplier: **Fanatic Anime Store (FNC)**,
   `bin/rails shopify:plan` shows what a prepared product would be in the shop.
   A product the shop already has is linked (`bin/rails shopify:link`) and
   then completed instead of created: the plan lists what it lacks and leaves
-  what it has. Nothing is written to the shop (`docs/SHOPIFY.md`).
+  what it has. `bin/rails shopify:push` shows, as a dry run, every request
+  that would create the draft or complete the product; it writes only when
+  the operator names themselves, the products and the shop, and that has not
+  been done yet (`docs/SHOPIFY.md`).
 * **Operations**: per-supplier PostgreSQL advisory lock, time-boxed resumable
   runs, retries with backoff, `Retry-After`, per-host rate limit, SSRF
   protection, robots.txt policy, JSON logs, background jobs that survive a

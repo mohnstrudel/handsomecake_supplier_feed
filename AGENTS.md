@@ -94,6 +94,7 @@ it works.
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `ScaleEstimate`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
+| `app/services/shopify/push.rb`, `mutations.rb`, `push_report.rb`, `app/models/shop_push.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Mutations` (every document that changes the shop), table `shop_pushes` (every push with its steps). |
 | `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`). |
 | `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
@@ -320,22 +321,42 @@ Read `docs/SHOPIFY.md` first.
   `Http::Client.for_service` with the shop's domain as the only host. No
   Shopify gem that opens its own connections (rule 6), no REST Admin API, no
   browser automation.
-* **The client reads only.** It refuses a document that is not a query before
-  anything is sent. Do not build a client with `allow_mutations: true`, and do
-  not add a mutation, until the owner has released writing to the shop; when
-  that comes, a write path is a dry run by default and is never exercised
-  against the live shop from a development machine without the owner's word
-  for that run (rule 12 applies in spirit).
+* **The client reads only, unless it was built to write.** It refuses a
+  document that is not a query before anything is sent. One place builds a
+  client with `allow_mutations: true`, and a Seal client with
+  `allow_writes: true`: the task `shopify:push`, for one run, when the
+  operator said who (`BY`), which products (`PRODUCTS`) and which shop
+  (`CONFIRM`). Do not add a second place, a default that writes, or a way
+  around one of the three. `spec/services/shopify/push_spec.rb` checks it.
+* **A write to the live shop needs the owner's word for that run.** There is
+  no test shop. Do not run `shopify:push` with `WRITE=yes` from a development
+  machine, in CI or on a schedule unless the owner asked for that run (rule
+  12 applies in spirit). A dry run is always allowed: it sends queries only.
+* **Every mutation is in `Shopify::Mutations`**, read from the schema of the
+  pinned API version. No mutation elsewhere, no REST Admin API.
+* **A product is created once, by `productSet` without an identifier, and
+  then only completed.** Never send `productSet` for a product that exists:
+  it replaces the lists it is given. The starting stock is part of the
+  creating call and of no other; do not add a step that sets or adjusts
+  stock on a product that exists. The `shop_products` row is written right
+  after the product was created, before anything else is sent.
+* **A request the shop accepted proves nothing.** A push reads the product
+  back and compares it with the plan; `done` means nothing is missing. Do
+  not mark a push done from the answers of its mutations.
+* **Every push is recorded** in `shop_pushes` with its steps, dry runs
+  included, and a finished row is never changed.
 * **Nothing about the shop is a constant.** IDs of locations, sales channels,
   metafield definitions, metaobjects and selling plan groups are read from the
   shop and checked, not written into the code. The inspection takes known IDs
   as options for that reason. `Shopify::References` stores a reading with its
   time; which entries a metafield takes is read from its definition. A reading
   is complete or replaces nothing.
-* **The shop's entries are used, never invented.** A franchise, studio, scale,
+* **The shop's entries are used, never invented.** A franchise, scale,
   edition or colour the shop has no entry for is a problem of the plan that a
   person settles. Do not create an entry to make a product pass, an edition
-  least of all, and do not pick one of several locations for the stock.
+  least of all, and do not pick one of several locations for the stock. The
+  one exception is the owner's: a studio the shop lacks is created with its
+  name (`ProductPlan#creates`). Do not widen it to another kind of entry.
 * **A plan only reads.** `Shopify::ProductPlan` reads the database;
   `Shopify::ExistingProducts` sends queries. What blocks a plan blocks every
   later write: do not add a path that writes a product whose plan is blocked,
@@ -368,10 +389,9 @@ Read `docs/SHOPIFY.md` first.
   name and the cost, never variables or answers.
 * **No second selling plan group**, and no repeated attempts to change one the
   app does not own. The instalment plan belongs to Seal: a product gets into
-  it through `Seal::Client#append_products` and no other way. Do not add a
-  call for Seal's "edit rule", which replaces the products of a rule, and do
-  not build a Seal client with `allow_writes: true` before the owner has
-  released that write.
+  it through `Seal::Client#append_products` and no other way, after Seal was
+  asked whether its rule lists the product already. Do not add a call for
+  Seal's "edit rule", which replaces the products of a rule.
 * Update `docs/SHOPIFY.md` in the same change.
 
 ## Changing the MCP endpoint or the OAuth server

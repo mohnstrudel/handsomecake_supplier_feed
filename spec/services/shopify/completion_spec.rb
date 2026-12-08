@@ -87,7 +87,7 @@ RSpec.describe Shopify::Completion do
       [ "selling_plan", "Partial Payments (through Seal's API)" ]
     ])
     expect(completion.additions.map { |addition| [ addition.field, addition.target ] }.first(3)).to eq([
-      [ "variant.sku", "gid://shopify/ProductVariant/7201" ], [ "variant.cost", "gid://shopify/InventoryItem/7301" ], [ "metafield.scale", ShopifyHelpers::SHOP_PRODUCT_ID ]
+      [ "variant.sku", "gid://shopify/ProductVariant/7201" ], [ "variant.cost", "gid://shopify/ProductVariant/7201" ], [ "metafield.scale", ShopifyHelpers::SHOP_PRODUCT_ID ]
     ])
     expect(completion.additions.third.value).to eq("namespace" => "hsmc_meta", "key" => "scale", "type" => "list.metaobject_reference", "value" => [ "gid://shopify/Metaobject/301" ])
     expect(completion.additions.last.value).to eq(group.merge("via" => "seal"))

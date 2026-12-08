@@ -18,6 +18,12 @@ module Shopify
     # Only needed if the owner wants the import to do that.
     OPTIONAL = %w[write_metaobjects].freeze
 
+    # What Shopify::Push needs before it sends anything: the product with
+    # variants, media and metafields, the starting stock, the sales channels
+    # and the translations. The instalment plan is Seal's and needs no scope
+    # of Shopify's.
+    WRITING = %w[write_products write_inventory write_publications write_translations].freeze
+
     # Following sales: order webhooks for the stock ledger.
     STOCK = %w[read_orders].freeze
 

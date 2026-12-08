@@ -104,7 +104,7 @@ module Shopify
         if shop["sku"].blank? then add("variant.sku", shop["id"], row["sku"], row["sku"]) if row["sku"]
         elsif row["sku"] && !shop["sku"].casecmp?(row["sku"]) then keep("variant.sku", shop["sku"], row["sku"])
         end
-        if shop["cost"].nil? then add("variant.cost", shop["inventory_item_id"], row["cost"], "#{row['cost']} EUR") if row["cost"]
+        if shop["cost"].nil? then add("variant.cost", shop["id"], row["cost"], "#{row['cost']} EUR") if row["cost"]
         elsif row["cost"] && decimal(shop["cost"]) != decimal(row["cost"]) then keep("variant.cost", shop["cost"], row["cost"])
         end
         keep("variant.price", shop["price"], row["price"]) if row["price"] && decimal(shop["price"]) != decimal(row["price"])
@@ -156,7 +156,7 @@ module Shopify
           if field["estimated"]
             note("estimate_not_added", "The #{field['key']} #{field['shows']} is an estimate: it is not added to a product the shop already has.")
           else
-            add(name, @state.id, field.slice("namespace", "key", "type", "value"), field["shows"])
+            add(name, @state.id, field.slice("namespace", "key", "type", "value", "pending"), field["shows"])
           end
         elsif !same?(field, shop)
           keep(name, shown(shop), field["shows"])

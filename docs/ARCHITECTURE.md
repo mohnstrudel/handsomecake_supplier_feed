@@ -380,10 +380,10 @@ several listings (a pre-order that returns as goods in stock).
   version pinned in the URL, through `Http::Client.for_service` with the
   shop's domain as the only host. It waits out the API's cost-based throttle
   and treats an answer with errors as an error.
-* **It reads only.** `Shopify::Document` finds the operation types of a
-  GraphQL document, and the client refuses anything but queries before a
-  request is made. A writing client has to be built explicitly; nothing does
-  that yet.
+* **It reads only unless it was built to write.** `Shopify::Document` finds
+  the operation types of a GraphQL document, and the client refuses anything
+  but queries before a request is made. A writing client is built in one
+  place, the task `shopify:push`, for a run the operator confirmed.
 * `Shopify::AccessToken` obtains the token of a Dev Dashboard app with the
   client credentials grant and keeps it in the memory of the process; a
   permanent token of an older custom app is used as it is.
@@ -407,6 +407,12 @@ several listings (a pre-order that returns as goods in stock).
   `Shopify::Completion` lists what it lacks; what it has is never replaced.
   The link is a table of its own, with a foreign key that restricts, because
   it is the one thing that keeps a product from being created twice.
+* `Shopify::Push` writes: a new product is created once as a draft
+  (`productSet`, with the starting stock) and linked at once; everything
+  else, for new and existing products alike, is the completion of what the
+  product lacks, so that a retry is the same code as a first run. It reads
+  the product back before it calls anything done, and records every step in
+  `shop_pushes`. A dry run is the default.
 
 * `Seal::Client` reaches Seal Subscriptions' Merchant API, a second service
   behind `Http::Client.for_service`. The shop's instalment plan is a selling

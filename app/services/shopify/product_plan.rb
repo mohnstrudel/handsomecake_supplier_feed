@@ -50,7 +50,7 @@ module Shopify
 
     Plan = Data.define(
       :prepared_id, :built_at, :references_read_at, :target, :product, :variants, :metafields, :media, :translations,
-      :publications, :stock_location, :selling_plan, :problems
+      :publications, :stock_location, :selling_plan, :creates, :problems
     ) do
       # "complete": the shop has the product (target says which), and only
       # what it lacks is added (Shopify::Completion). "create": a new draft.
@@ -75,6 +75,8 @@ module Shopify
       @existing = existing
       @now = now
       @problems = []
+      # Entries the shop lacks and the import may create: a studio, nothing else.
+      @creates = []
     end
 
     # A product that is excluded or not prepared yet has no plan: what it
@@ -87,7 +89,7 @@ module Shopify
       unless PLANNED_STATES.include?(@prepared.state)
         return Plan.new(
           prepared_id: @prepared.id, built_at: @now, references_read_at: @references.read_at, target: target, product: nil, variants: [],
-          metafields: [], media: [], translations: [], publications: [], stock_location: nil, selling_plan: nil, problems: @problems
+          metafields: [], media: [], translations: [], publications: [], stock_location: nil, selling_plan: nil, creates: [], problems: @problems
         )
       end
 
@@ -96,7 +98,7 @@ module Shopify
       Plan.new(
         prepared_id: @prepared.id, built_at: @now, references_read_at: @references.read_at, target: target,
         product: product, variants: variants, metafields: metafields, media: media, translations: translations,
-        publications: publications, stock_location: stock_location, selling_plan: selling_plan, problems: @problems
+        publications: publications, stock_location: stock_location, selling_plan: selling_plan, creates: @creates, problems: @problems
       )
     end
 
@@ -216,7 +218,7 @@ module Shopify
     def metafields
       [
         single("franchise", franchise_entry),
-        single("manufacturer", studio_entry),
+        single("manufacturer", studio_entry, pending: @creates.detect { |entry| entry["metafield"] == "manufacturer" }),
         list("scale", "scale_not_in_shop", "scale"),
         list("edition", "edition_not_in_shop", "edition"),
         list("color", "color_not_in_shop", "colour"),
@@ -244,10 +246,13 @@ module Shopify
 
     def field(key, type, value, shows) = { "namespace" => References::NAMESPACE, "key" => key, "type" => type, "value" => value, "shows" => shows }
 
-    def single(key, entry)
-      return nil unless entry && definition(key, "metaobject_reference")
+    # pending: an entry that does not exist yet and is created before the
+    # product is written. The field has no value until then.
+    def single(key, entry, pending: nil)
+      return nil unless (entry || pending) && definition(key, "metaobject_reference")
+      return field(key, "metaobject_reference", entry.shop_id, entry.name) if entry
 
-      field(key, "metaobject_reference", entry.shop_id, entry.name)
+      field(key, "metaobject_reference", nil, "#{pending['name']} (entry to be created)").merge("pending" => pending["type"])
     end
 
     # One entry of the shop per distinct value of the active variants.
@@ -303,7 +308,10 @@ module Shopify
       if @prepared.studio.blank?
         blocker("studio_missing", "The prepared product names no studio.")
       elsif type && @studio_entry.nil?
-        blocker("studio_not_in_shop", "\"#{@prepared.studio}\" is not among the shop's #{@references.entries(type).size} manufacturer entries (#{type}).")
+        # The one kind of entry the import may create (owner, 2026-12-08).
+        name = @prepared.studio.to_s.squish
+        note("studio_to_create", "\"#{name}\" is not among the shop's #{@references.entries(type).size} manufacturer entries (#{type}): the entry is created with the product.")
+        @creates << { "type" => type, "name" => name, "metafield" => "manufacturer" }
       end
       @studio_entry
     end

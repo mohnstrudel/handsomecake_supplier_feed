@@ -215,14 +215,19 @@ RSpec.describe Shopify::ProductPlan do
       expect(metafield(plan, "franchise")).to be_nil
     end
 
-    it "is a studio the shop does not have" do
+    it "is not a studio the shop does not have: that entry, and no other kind, is created with the product" do
       plan = plan_for(prepared_product(studio: "Cloudlslet Studio"))
 
-      expect(plan.blockers.map { |problem| [ problem.code, problem.detail ] }).to eq([
-        [ "studio_not_in_shop", "\"Cloudlslet Studio\" is not among the shop's 2 manufacturer entries (vendor_manufacturer)." ]
-      ])
+      expect(plan).not_to be_blocked
+      expect(plan.notes.map { |problem| [ problem.code, problem.detail ] }).to include(
+        [ "studio_to_create", "\"Cloudlslet Studio\" is not among the shop's 2 manufacturer entries (vendor_manufacturer): the entry is created with the product." ]
+      )
+      expect(plan.creates).to eq([ { "type" => "vendor_manufacturer", "name" => "Cloudlslet Studio", "metafield" => "manufacturer" } ])
+      expect(metafield(plan, "manufacturer")).to eq(
+        "namespace" => "hsmc_meta", "key" => "manufacturer", "type" => "metaobject_reference", "value" => nil,
+        "shows" => "Cloudlslet Studio (entry to be created)", "pending" => "vendor_manufacturer"
+      )
       expect(plan.product["vendor"]).to eq("Cloudlslet Studio")
-      expect(metafield(plan, "manufacturer")).to be_nil
     end
 
     it "is a shop that was never read" do

@@ -46,6 +46,7 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 | `import_steps` | One row per prepared product and step: status, input fingerprint, attempts, why it waits, the error, and what it reported. |
 | `franchises`, `franchise_aliases`, `franchise_characters` | The shop's franchises under all their spellings, and the characters known to belong to them. A franchise the shop has carries the shop's entry (`shopify_metaobject_id`). |
 | `shop_references` | What a product in the shop refers to, as last read from the shop: location, sales channels, languages, metafield definitions and their entries ([`SHOPIFY.md`](SHOPIFY.md)). |
+| `shop_pushes` | What the import did, or in a dry run would do, to the shop for a prepared product: every step with what was sent and what the shop answered ([`SHOPIFY.md`](SHOPIFY.md), "The push"). |
 | `shop_products` | Which product of the shop a prepared product is: one the shop already had (`existing`) or one the import created (`created`), how it was recognised and who said so. It is what keeps a product from being created twice; a prepared product that has one cannot be deleted. |
 | `exchange_rates` | ECB reference rates with their day and source. |
 
@@ -620,4 +621,5 @@ shop's franchises into the directory, so that a franchise the shop has needs
 no confirmation), `bin/rails shopify:link` finds and links the products the
 shop already has, and `bin/rails shopify:plan` shows what a prepared product
 would be in the shop, or what the shop's product lacks, and what stands in
-the way. Nothing writes it yet.
+the way. `bin/rails shopify:push` is a dry run of the write unless it is told
+who, which products and which shop; it was never run as a write.

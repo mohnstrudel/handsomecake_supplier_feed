@@ -34,6 +34,8 @@ class PreparedProduct < ApplicationRecord
   # The shop's product this one is. It outlives everything: without it the
   # import would create the product a second time.
   has_one :shop_product, dependent: :restrict_with_exception, inverse_of: :prepared_product
+  # What was written to the shop for it, and every dry run.
+  has_many :shop_pushes, dependent: :delete_all
 
   validates :import_key, presence: true, uniqueness: true
   validates :state, inclusion: { in: STATES }

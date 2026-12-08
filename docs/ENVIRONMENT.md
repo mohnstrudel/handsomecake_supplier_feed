@@ -154,7 +154,11 @@ exists reads only (`bin/rails shopify:inspect`); see
 
 Per-invocation options of `shopify:inspect`: `PRODUCTS`, `SAMPLE_QUERY`,
 `SCAN`, `SELLING_PLAN_GROUP`, `FIND`; of `shopify:plan`: `PRODUCTS`, `LIMIT`,
-`CHECK`.
+`CHECK`; of `shopify:link`: `PRODUCT`, `SHOP_PRODUCT`, `CONFIRM`, `UNLINK`,
+`BY`; of `shopify:push`: `PRODUCTS`, `LIMIT`, `BY`, and for a write `WRITE=yes`
+with `CONFIRM=<the shop's domain>` (see [`SHOPIFY.md`](SHOPIFY.md), "The
+push"). None of these is a setting: a write is never switched on by the
+environment of the app.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |

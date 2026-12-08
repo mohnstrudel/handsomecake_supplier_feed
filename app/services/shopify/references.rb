@@ -98,6 +98,12 @@ module Shopify
       end
 
       def key(name) = Imports::Names.title_key(name)
+
+      # An entry the import has just created in the shop. The next reading
+      # brings it anyway; until then a plan has to know it.
+      def add_entry(type:, shop_id:, handle:, name:, now: Time.current)
+        ShopReference.create!(kind: "entry", reference_type: type, shop_id: shop_id, handle: handle, name: name, name_key: key(name), data: { "created_by_import" => true }, read_at: now)
+      end
     end
 
     def initialize(rows = ShopReference.order(:id).to_a)

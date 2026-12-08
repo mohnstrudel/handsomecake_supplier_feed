@@ -251,4 +251,75 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
       expect(ShopProduct.count).to eq(0)
     end
   end
+
+  describe "shopify:push" do
+    def in_push_directory
+      Dir.mktmpdir do |directory|
+        stub_const("Shopify::PushReport::DIRECTORY", Pathname(directory))
+        yield directory
+      end
+    end
+
+    # A ready product and a shop that can be written to, with its references read.
+    def pushable
+      prepared = ready_product
+      shop = WritableShop.new(self)
+      Shopify::ReferenceSync.call(client: shopify_client)
+      shopify_requests.clear
+      [ prepared, shop ]
+    end
+
+    it "sends nothing when the shop is not configured" do
+      expect { invoke("shopify:push") }.to raise_error(SystemExit).and output(/Shopify is not configured\. Nothing was sent\./).to_stderr
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
+    it "is a dry run unless it is told otherwise: it prints what would be sent, writes it to a file and sends queries only" do
+      prepared, shop = pushable
+
+      in_push_directory do |directory|
+        output = invoke("shopify:push", configured)
+
+        expect(output).to include(
+          "Prepared product #{prepared.id} (supplier product #{prepared.supplier_product.id}): DRY RUN, nothing was sent (create)",
+          "planned  create_product  CreateProduct: \"Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio\" as DRAFT; dragon-studio-messmer-regular-1-to-6",
+          "stock 2", "planned  translations    RegisterTranslations: de.title, de.body_html, fr.title, fr.body_html", "planned  sales_channels  Publish: 2 channels",
+          "skipped  selling_plan", "Seal is not configured (SEAL_API_TOKEN)", "1 planned",
+          "This was a dry run: nothing was changed in the shop. A write needs WRITE=yes CONFIRM=#{ShopifyHelpers::SHOP} BY=<your name> PRODUCTS=<IDs>."
+        )
+        file = JSON.parse(File.read(File.join(directory, Dir.children(directory).sole)))
+        expect(file["pushes"].sole).to include("dry_run" => true, "status" => "planned", "started_by" => "dry run")
+        expect(file["pushes"].sole["steps"].first.dig("variables", "input", "status")).to eq("DRAFT")
+      end
+      expect(shop.mutations).to be_empty
+      expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])
+      expect(ShopPush.sole).to have_attributes(dry_run: true, status: "planned")
+    end
+
+    it "writes only when it is told who, which products and which shop" do
+      prepared, shop = pushable
+      product = { "PRODUCTS" => prepared.supplier_product.id.to_s }
+      write = configured.merge("WRITE" => "yes")
+
+      expect { invoke("shopify:push", write.merge(product, "CONFIRM" => ShopifyHelpers::SHOP)) }.to raise_error(SystemExit).and output(/A write needs a name/).to_stderr
+      expect { invoke("shopify:push", write.merge("BY" => "Anton", "CONFIRM" => ShopifyHelpers::SHOP)) }.to raise_error(SystemExit).and output(/A write names its products/).to_stderr
+      expect { invoke("shopify:push", write.merge(product, "BY" => "Anton")) }.to raise_error(SystemExit).and output(/confirmed with the shop's domain: CONFIRM=#{ShopifyHelpers::SHOP}\. Nothing was sent\./).to_stderr
+      expect { invoke("shopify:push", write.merge(product, "BY" => "Anton", "CONFIRM" => "another-shop.myshopify.com")) }.to raise_error(SystemExit).and output(/Nothing was sent/).to_stderr
+      expect(shop.mutations).to be_empty
+      expect(shopify_requests).to be_empty
+      expect(ShopPush.count).to eq(0)
+    end
+
+    it "creates the draft when all three are said, and says so" do
+      prepared, shop = pushable
+
+      in_push_directory do
+        output = invoke("shopify:push", configured.merge("WRITE" => "yes", "PRODUCTS" => prepared.supplier_product.id.to_s, "BY" => "Anton", "CONFIRM" => ShopifyHelpers::SHOP))
+
+        expect(output).to include("written, and the shop's product still lacks something (create #{shop.product['id']})", "ok       create_product", "1 incomplete", "This was a WRITE to #{ShopifyHelpers::SHOP}.")
+      end
+      expect(shop.product).to include("status" => "DRAFT", "title" => "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
+      expect(prepared.reload.shop_product).to have_attributes(origin: "created", linked_by: "Anton")
+    end
+  end
 end

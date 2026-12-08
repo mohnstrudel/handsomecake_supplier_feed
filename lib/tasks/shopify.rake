@@ -157,4 +157,43 @@ namespace :shopify do
       abort "Not linked: #{e.message}"
     end
   end
+
+  desc "Bring prepared products into the shop: create a draft, or add what a linked product lacks. A DRY RUN unless WRITE=yes: " \
+       "it says what would be sent and sends queries only. Options: PRODUCTS=12,15 (supplier product IDs; default for a dry run: " \
+       "every product that is ready) LIMIT=20 BY=<your name> WRITE=yes CONFIRM=<the shop's domain> (really writes to that shop)"
+  task push: :environment do
+    write = ENV["WRITE"].to_s.strip.downcase == "yes"
+    by = ENV["BY"].to_s.strip.presence
+    ids = ENV["PRODUCTS"].to_s.split(",").filter_map { |id| id.strip[/\A\d+\z/]&.to_i }
+    limit = ENV["LIMIT"].to_s.match?(/\A\d+\z/) ? ENV["LIMIT"].to_i : 20
+    domain = FeedSettings.shopify_shop_domain
+    abort "Shopify is not configured. Nothing was sent. See docs/SHOPIFY.md." unless Shopify::Client.new.configured?
+
+    if write
+      # Three things a person has to say for a write: who, which products, which shop.
+      abort "A write needs a name: BY=<your name>. Nothing was sent." unless by
+      abort "A write names its products: PRODUCTS=<supplier product IDs>. Nothing was sent." if ids.empty?
+      abort "A write is confirmed with the shop's domain: CONFIRM=#{domain}. Nothing was sent." unless ENV["CONFIRM"].to_s.strip == domain
+    end
+
+    scope = PreparedProduct.includes(:supplier_product).order(:id)
+    scope = ids.any? ? scope.joins(:sources).where(prepared_product_sources: { product_id: ids }).distinct : scope.in_state("ready")
+    products = scope.limit(limit).to_a
+    abort "No prepared product was found#{ids.any? ? ' for these IDs' : ' that is ready'}. Nothing was sent." if products.empty?
+
+    # The one place a client that may write is built, and only for this run.
+    push = Shopify::Push.new(by: by || "dry run", client: Shopify::Client.new(allow_mutations: write), seal: Seal::Client.new(allow_writes: write), write: write)
+    pushes = products.map do |prepared|
+      result = push.call(prepared)
+      puts Shopify::PushReport.text(result, prepared), ""
+      result
+    rescue Imports::Busy => e
+      puts "Prepared product #{prepared.id}: #{e.message}", ""
+      nil
+    end.compact
+
+    puts pushes.map(&:status).tally.map { |status, count| "#{count} #{status}" }.join(", ").presence || "Nothing was done."
+    puts write ? "This was a WRITE to #{domain}." : "This was a dry run: nothing was changed in the shop. A write needs WRITE=yes CONFIRM=#{domain} BY=<your name> PRODUCTS=<IDs>."
+    puts "Everything that was#{' or would be' unless write} sent: #{Shopify::PushReport.write(pushes)}" if pushes.any?
+  end
 end

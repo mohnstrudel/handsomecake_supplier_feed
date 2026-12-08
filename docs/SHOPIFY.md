@@ -243,7 +243,8 @@ A problem either blocks or is a note:
 | `references_missing`, `references_outdated` | yes | The shop was never read, or more than 24 hours ago. |
 | `title_missing`, `description_missing`, `no_variant`, `sku_missing`, `price_missing`, `cost_missing`, `no_image` | yes | The prepared product lacks something. |
 | `option_value_missing`, `variants_indistinct` | yes | A variant has no value for an option another variant has, or two variants have the same values. |
-| `franchise_not_in_shop`, `studio_missing`, `studio_not_in_shop`, `scale_not_in_shop`, `edition_not_in_shop`, `color_not_in_shop`, `warehouse_location_not_in_shop` | yes | The shop has no entry for the value. **No entry is created automatically**, an edition least of all. |
+| `franchise_not_in_shop`, `studio_missing`, `scale_not_in_shop`, `edition_not_in_shop`, `color_not_in_shop`, `warehouse_location_not_in_shop` | yes | The shop has no entry for the value. **No entry is created automatically**, an edition least of all. |
+| `studio_to_create` | no | The shop has no entry for the studio. This one kind of entry the import may create (owner, 2026-12-08): the plan lists it under `creates`, and the `manufacturer` metafield waits for it (`pending`). |
 | `stock_location_unclear`, `no_sales_channel` | yes | The shop does not give one clear answer. |
 | `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a product of the same studio whose title has every word of the character's name (`Shopify::ExistingProducts`). The product the prepared one is linked to does not count; any other one does, also for a linked product. |
 | `metafield_undefined`, `metafield_type`, `metafield_choice`, `translation_missing`, `warehouse_location_open` | no | Something is left out. |
@@ -368,9 +369,70 @@ Decided by the owner on 2026-12-08:
 
 | Decision | State |
 | --- | --- |
-| A product the shop already has is completed: what is missing (SKU, translations, sales channels, …) is added. | Linked and planned (see [Products the shop already has](#products-the-shop-already-has)); nothing writes it yet. |
-| A studio the shop does not have is created by the app (`write_metaobjects`). An edition is still never created. | Not built: the product is blocked. |
-| The instalment plan is assigned automatically, through Seal (see [The selling plan group](#the-selling-plan-group)). | The plan names the way; the call exists and is refused until writing is released. |
+| A product the shop already has is completed: what is missing (SKU, translations, sales channels, …) is added. | Linked and planned (see [Products the shop already has](#products-the-shop-already-has)); written by the push, which was never run as a write. |
+| A studio the shop does not have is created by the app (`write_metaobjects`). An edition is still never created. | Planned and built into the push; never exercised against a shop. |
+| The instalment plan is assigned automatically, through Seal (see [The selling plan group](#the-selling-plan-group)). | Built into the push; never exercised, and Seal's answers are still unverified. |
+
+## The push
+
+```bash
+bin/rails shopify:push                    # DRY RUN for every product that is ready
+bin/rails shopify:push PRODUCTS=1,8       # DRY RUN for these supplier products
+bin/rails shopify:push PRODUCTS=1 WRITE=yes CONFIRM=<the shop's domain> BY="<your name>"   # writes
+```
+
+`Shopify::Push` brings a prepared product into the shop, or says what that
+would send. **A dry run is the default** and sends queries only. A write
+needs three things said: who (`BY`), which products (`PRODUCTS`) and which
+shop (`CONFIRM`, the configured domain, typed out). Only then the task builds
+a client that may write, for that run.
+
+**No write has been run yet.** The app has read scopes only, and the first
+write to the live shop needs the owner's word for that run.
+
+What a push does, in this order:
+
+| Step | What is sent | |
+| --- | --- | --- |
+| The plan | queries | Whatever blocks the plan ends the push (`blocked`); nothing is sent. The app's scopes are checked first, so that no write begins that would be refused halfway. |
+| `create_entry` | `metaobjectCreate` | A studio the shop lacks: its name and nothing else, visible. Not created when the shop's entries need more than a name. |
+| `create_product` | `productSet` without an identifier | A new product only: a **draft** with options, variants (SKU, price, cost, tracked, not oversold), the starting stock and the metafields. The row in `shop_products` is written at once. |
+| What the product lacks | | `Shopify::Completion` against the product as it is now; for a product the shop already had, this is the whole push. |
+| `product_fields`, `images` | `productUpdate` | An empty description, vendor or type; the approved images for a product without any. Shopify fetches the images from the supplier's URLs. |
+| `variants` | `productVariantsBulkUpdate` | A missing SKU or cost. |
+| `metafields` | `metafieldsSet` | Missing values. |
+| `translations` | `translationsRegister` | Per product and per option, against the digest of the text that is translated, read just before. |
+| `sales_channels` | `publishablePublish` | The channels the product is not on. |
+| `selling_plan` | Seal's `append-product-variants` | For a pre-order. Seal is asked first whether its rule lists the product; then nothing is sent. Without a token, or without exactly one rule of the group's name, the step is `skipped` and the product stays incomplete. |
+| Reading back | queries | The product is read again and compared with the plan. `done` only when nothing is missing; for a new product also when nothing differs from what was sent. |
+
+**The starting stock is written by the creating call and by nothing else.**
+A second push finds the product linked and only completes it, and a
+completion never touches stock. That is what makes a retry safe.
+
+**`productSet` is used for creating only.** On a product that exists it
+would replace the lists it is given (variants, metafields).
+
+A push is a row of `shop_pushes`, dry runs included: status (`blocked`,
+`planned`, `done`, `incomplete`, `failed`), who started it, and every step
+with the operation, its variables, and the `userErrors` the shop answered.
+The task writes the same to `tmp/shopify/push-<time>.json`. A step the shop
+refuses is recorded and the others are still tried; the next push adds what
+is still missing.
+
+If the shop created the product and the row that links it could not be
+written, the next plan finds the product by its SKU and title and stops
+(`sku_in_shop`, `title_in_shop`): a person links it. Nothing is created
+beside it.
+
+Not part of a push: activating the draft, the weight (Shopify's default of 0
+is relied on), the status of each image after Shopify processed it, and
+anything about a product that changed at the supplier after it was written.
+
+The shapes of the mutations were read from the API's schema (version
+2026-10, introspection with the read-only app) and from nothing else:
+**none of them has been sent**. Specs run them against an in-memory shop
+(`spec/support/writable_shop.rb`) that keeps what they set.
 
 ## Reading only
 
@@ -378,7 +440,9 @@ Decided by the owner on 2026-12-08:
   (`Shopify::Document`). A document with a mutation or a subscription raises
   `Shopify::ReadOnlyError`; no request is made.
 * A client that may write has to be built with `allow_mutations: true`.
-  Nothing in the application does that.
+  One place does that: the task `shopify:push` with `WRITE=yes`, a name, the
+  products and the shop's domain typed out. `spec/services/shopify/push_spec.rb`
+  checks that there is no second place.
 * `spec/services/shopify/document_spec.rb` checks that every document of the
   inspection is a query, and `spec/tasks/shopify_rake_spec.rb` checks what
   the task sent.
@@ -473,8 +537,9 @@ it has to happen by itself). What Seal's documentation and its PHP client say
 of a rule with the list it is given. The application has no call for it.
 
 What exists: `Seal::Client` (reads; `append_products` is refused unless the
-client was built with `allow_writes: true`, which nothing does), `Seal::Rules`
-(finds the rule with a name and tells whether a product is in it) and
+client was built with `allow_writes: true`, which only a confirmed
+`shopify:push` does), `Seal::Rules` (finds the rule with a name and tells
+whether a product is in it), the step `selling_plan` of the push, and
 
 ```bash
 bin/rails seal:rules     # the rules and how many products each lists; reads only
@@ -490,8 +555,8 @@ owner's word first.
 
 ## Not built yet
 
-Creating drafts, media, metafields, translations, the starting stock, the
-selling plan, sales channels, completing a product the shop has, creating a
-studio entry, reading back and comparing, publishing. The plan and the
-completion say what would be written; nothing writes it. The link of a
-product has no place in the admin interface yet; the task makes it.
+Activating a draft after it was verified, the status of each image, pushes
+from the admin interface or a job, and everything about a product that
+changes after it was written (stock, availability, prices). The push exists
+and was never run as a write. The link of a product and the push have no
+place in the admin interface yet; the tasks do both.

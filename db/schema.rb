@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_08_110000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_08_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -557,6 +557,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_08_110000) do
     t.check_constraint "shopify_product_id::text ~ '^gid://shopify/Product/[0-9]+$'::text", name: "shop_products_id_is_a_product"
   end
 
+  create_table "shop_pushes", force: :cascade do |t|
+    t.bigint "prepared_product_id", null: false
+    t.string "action"
+    t.boolean "dry_run", default: true, null: false
+    t.string "status", null: false
+    t.string "started_by", null: false
+    t.string "shopify_product_id"
+    t.jsonb "steps", default: [], null: false
+    t.jsonb "problems", default: [], null: false
+    t.datetime "finished_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["prepared_product_id"], name: "index_shop_pushes_on_prepared_product_id"
+    t.check_constraint "NOT dry_run OR (status::text = ANY (ARRAY['blocked'::character varying, 'planned'::character varying]::text[]))", name: "shop_pushes_dry_run_writes_nothing"
+    t.check_constraint "status::text = ANY (ARRAY['blocked'::character varying, 'planned'::character varying, 'done'::character varying, 'incomplete'::character varying, 'failed'::character varying]::text[])", name: "shop_pushes_status_known"
+  end
+
   create_table "shop_references", force: :cascade do |t|
     t.string "kind", null: false
     t.string "reference_type"
@@ -800,6 +817,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_08_110000) do
   add_foreign_key "product_variants", "products", on_delete: :cascade
   add_foreign_key "products", "suppliers"
   add_foreign_key "shop_products", "prepared_products", on_delete: :restrict
+  add_foreign_key "shop_pushes", "prepared_products", on_delete: :cascade
   add_foreign_key "solid_queue_batch_executions", "solid_queue_batches", column: "batch_id", on_delete: :cascade
   add_foreign_key "solid_queue_batch_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_blocked_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
