@@ -177,7 +177,7 @@ the time of the reading (`Shopify::References.refresh!`):
 | `publication` | Every sales channel |
 | `locale` | The shop's languages, which is the primary one, which are published |
 | `metafield_definition` | The product metafields of the shop's own namespace (`hsmc_meta`): type, choices, and the kind of entry a reference takes |
-| `entry` | Every entry of every kind a metafield of that namespace points to, all pages |
+| `entry` | Every entry of every kind a metafield of that namespace points to, all pages. A franchise entry also carries the category the shop's own products of that franchise have (`hsmc_meta.category`), when more than half of them agree |
 | `selling_plan_group` | The groups of all apps, and which of them this app created |
 
 Rules of a reading:
@@ -220,7 +220,7 @@ no code that could.
 | Part | Rule |
 | --- | --- |
 | Product | Title and description as prepared (`Imports::DescriptionHtml` builds the HTML and escapes every text), vendor in the shop's spelling of the studio, tag `SMM`, template `free-shipping-product`, status `DRAFT`. |
-| Product type, category | **Open**: no rule yet, both stay empty (see [Decisions that are open](#decisions-that-are-open)). |
+| Product type, category | The category is the one the shop's other products of the franchise carry. The product type follows from it and says what the object is: "Anime and Manga" gives `Collectibles > Comics > Figurines`, "Computer Games" gives `Collectibles > Video Games > Figurines` (`PRODUCT_TYPES`). Without a clear category, or for a category without a rule, the field stays empty with a note. |
 | Variants | The active variants in order. SKU, price and cost per item as decimals in text. Stock is tracked, cannot be oversold, weight 0. Edition, scale and colour are options only where the variants differ in them; one variant has no option. |
 | Starting stock | 2 per variant (`STARTING_STOCK`) at the shop's one active location of its own. With several such locations nothing is chosen. |
 | Metafields | `hsmc_meta.franchise`, `manufacturer`, `scale`, `edition`, `color`, `warehouse_location` as references to the shop's entries; `release_date`, `dimensions`, `edition_size` as values. A field the shop does not define, or defines with another type, is left out with a note. |
@@ -240,8 +240,8 @@ A problem either blocks or is a note:
 | `franchise_not_in_shop`, `studio_missing`, `studio_not_in_shop`, `scale_not_in_shop`, `edition_not_in_shop`, `color_not_in_shop`, `warehouse_location_not_in_shop` | yes | The shop has no entry for the value. **No entry is created automatically**, an edition least of all. |
 | `stock_location_unclear`, `no_sales_channel` | yes | The shop does not give one clear answer. |
 | `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a product of the same studio whose title has every word of the character's name (`Shopify::ExistingProducts`). |
-| `metafield_undefined`, `metafield_type`, `translation_missing`, `warehouse_location_open` | no | Something is left out. |
-| `product_type_open` | no | Product type and category are not decided. |
+| `metafield_undefined`, `metafield_type`, `metafield_choice`, `translation_missing`, `warehouse_location_open` | no | Something is left out. |
+| `product_type_open` | no | Product type, or product type and category, could not be decided; the note says why. |
 | `selling_plan_by_hand`, `selling_plan_group_missing` | no | The instalment plan cannot be assigned by this app. |
 
 ## What the shop showed
@@ -273,10 +273,16 @@ Read on 2026-12-08, with queries only.
 
 | Question | Until it is decided |
 | --- | --- |
-| Product type ("Collectibles > Comics > Figurines", "Collectibles > Video Games > Figurines", …) and `hsmc_meta.category` ("Anime and Manga", "Computer Games", …). Both follow the kind of franchise, which the import does not know. A rule could take them from the shop's other products of the same franchise. | Both stay empty. |
-| A studio the shop does not have. The app could create the entry with `write_metaobjects`, or a person creates it. | The product is blocked. |
-| The instalment plan (see [The selling plan group](#the-selling-plan-group)). | Assigned by hand, as before. |
-| How an existing shop product is linked to a prepared one, and what the import may change on it afterwards. | The product is blocked. |
+| The product type for the categories "Books & Films" (23 franchises) and "Other" (15). | The type stays empty, the category is set. |
+| The 14 franchises whose products do not agree on a category or that have no product with one, and a franchise that is new to the shop. | Both stay empty. |
+
+Decided by the owner on 2026-12-08 and not built yet:
+
+| Decision | Until it is built |
+| --- | --- |
+| A product the shop already has is completed: what is missing (SKU, translations, sales channels, …) is added. | The product is blocked. |
+| A studio the shop does not have is created by the app (`write_metaobjects`). An edition is still never created. | The product is blocked. |
+| The instalment plan is assigned automatically, through Seal (see [The selling plan group](#the-selling-plan-group)). | Assigned by hand, as before. |
 
 ## Reading only
 
@@ -363,17 +369,36 @@ The reading of 2026-12-08 confirmed the first part: the group is visible
 and belongs to Seal Subscriptions, not to this app. The owner assigns it by
 hand today and would like it to happen by itself.
 
-If the app cannot do it, the assignment has to come from Seal's side. Seal
-has a Merchant API of its own (token in the `X-Seal-Token` header, base URL
-`https://app.sealsubscriptions.com/shopify/merchant/api/`). Its documentation
-lists "Edit subscription rule" and, as far as it could be read on 2026-12-08,
-a call that appends products to a rule (`PUT
-/subscription-rule/append-product-variants`). **That call was read from a
-summary of the page, not from its text, and has not been tried**: before it
-is built, read Seal's documentation again, and it needs a Seal token from the
-owner. It would be a second service behind `Http::Client.for_service`, and a
-write to the shop's configuration like any other (dry run by default, the
-owner's word first).
+So the assignment goes through Seal's own Merchant API (owner, 2026-12-08:
+it has to happen by itself). What Seal's documentation and its PHP client say
+(read on 2026-12-08):
+
+| | |
+| --- | --- |
+| Base URL | `https://app.sealsubscriptions.com/shopify/merchant/api/` |
+| Token | per shop, from the Seal app (Settings, General Settings, API), sent in the `X-Seal-Token` header |
+| Rules | `GET subscription-rules?page=1`, `GET subscription-rule?id=<id>` |
+| Adding products | `PUT subscription-rule/append-product-variants` with `{"id": <rule>, "product_variants": [{"product_id": "<product>", "variant_id": null}]}`; `null` stands for all variants, and what the rule has stays |
+| Limit | 10 requests at a time per token, HTTP 503 beyond |
+
+"Edit subscription rule" (`PUT subscription-rule`) **replaces** the products
+of a rule with the list it is given. The application has no call for it.
+
+What exists: `Seal::Client` (reads; `append_products` is refused unless the
+client was built with `allow_writes: true`, which nothing does), `Seal::Rules`
+(finds the rule with a name and tells whether a product is in it) and
+
+```bash
+bin/rails seal:rules     # the rules and how many products each lists; reads only
+```
+
+Not known yet, because the documentation does not show it and no token was
+there: the exact form of Seal's answers, whether a rule names its Shopify
+selling plan group, and whether a product ID is Shopify's number (the
+examples suggest it). `seal:rules` writes the first page as Seal answered it
+to `tmp/seal/`; read it before the appending call is used. Appending is a
+write to the shop's configuration like any other: dry run by default, the
+owner's word first.
 
 ## Not built yet
 

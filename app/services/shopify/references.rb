@@ -19,6 +19,10 @@ module Shopify
     NAMESPACE = "hsmc_meta".freeze
     PAGE = 250
     PAGE_LIMIT = 40
+    # Products are read in smaller pages (two metafields each), and there
+    # are many more of them than of anything else.
+    PRODUCT_PAGE = 100
+    PRODUCT_PAGE_LIMIT = 500
     ALL_APPS = "app_id:ALL".freeze
 
     Reading = Data.define(:read_at, :counts)
@@ -55,6 +59,18 @@ module Shopify
         query ReferenceMetaobjects($type: String!, $first: Int!, $after: String) {
           metaobjects(type: $type, first: $first, after: $after) {
             nodes { id handle displayName }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      GRAPHQL
+      # Which category the shop's own products of a franchise carry.
+      product_conventions: <<~GRAPHQL,
+        query ReferenceProductConventions($first: Int!, $after: String) {
+          products(first: $first, after: $after) {
+            nodes {
+              franchise: metafield(namespace: "#{NAMESPACE}", key: "franchise") { value }
+              category: metafield(namespace: "#{NAMESPACE}", key: "category") { value }
+            }
             pageInfo { hasNextPage endCursor }
           }
         }
@@ -148,7 +164,11 @@ module Shopify
           definition[:data]["points_to"] = type if type
         end
 
-        locations + publications + locales + definitions + wanted.flat_map { |type| entries(type) } + selling_plan_groups
+        rows = wanted.flat_map { |type| entries(type) }
+        franchise_type = definitions.detect { |definition| definition[:handle] == "#{NAMESPACE}.franchise" }&.dig(:data, "points_to")
+        add_conventions(rows.select { |row| row[:reference_type] == franchise_type }) if franchise_type && definitions.any? { |definition| definition[:handle] == "#{NAMESPACE}.category" }
+
+        locations + publications + locales + definitions + rows + selling_plan_groups
       end
 
       private
@@ -195,13 +215,31 @@ module Shopify
       end
 
       def entries(type)
-        pages(:metaobjects, "metaobjects", "type" => type).map do |node|
+        pages(:metaobjects, "metaobjects", { "type" => type }).map do |node|
           row("entry", node["id"], node["displayName"].presence || node["handle"], handle: node["handle"], reference_type: type)
         end
       end
 
       # Shopify lets an app change only the groups it created itself: which
       # ones those are is part of the reading.
+      # What the shop's products of a franchise are filed under. A franchise
+      # gets a category only when more than half of its products agree.
+      def add_conventions(franchises)
+        tallies = Hash.new { |hash, key| hash[key] = Hash.new(0) }
+        pages(:product_conventions, "products", {}, size: PRODUCT_PAGE, limit: PRODUCT_PAGE_LIMIT).each do |node|
+          franchise = node.dig("franchise", "value").presence
+          category = node.dig("category", "value").to_s.squish.presence
+          tallies[franchise][category] += 1 if franchise && category
+        end
+        franchises.each do |row|
+          tally = tallies[row[:shop_id]]
+          next if tally.empty?
+
+          category, count = tally.max_by { |_name, number| number }
+          row[:data] = row[:data].merge("categories" => tally, "category" => (category if count * 2 > tally.values.sum)).compact
+        end
+      end
+
       def selling_plan_groups
         own = nodes(:selling_plan_groups, "sellingPlanGroups", "query" => nil).map { |node| node["id"] }
         nodes(:selling_plan_groups, "sellingPlanGroups", "query" => ALL_APPS).map do |node|
@@ -226,17 +264,17 @@ module Shopify
 
       # Every page of a list. A list that does not end is an error, not a
       # truncated reading: half a list of studios would create duplicates.
-      def pages(query, field, variables = {})
+      def pages(query, field, variables = {}, size: PAGE, limit: PAGE_LIMIT)
         found = []
         cursor = nil
-        PAGE_LIMIT.times do
-          connection = @client.query(QUERIES.fetch(query), variables.merge("first" => PAGE, "after" => cursor)).data.fetch(field)
+        limit.times do
+          connection = @client.query(QUERIES.fetch(query), variables.merge("first" => size, "after" => cursor)).data.fetch(field)
           found.concat(Array(connection["nodes"]))
           return found unless connection.dig("pageInfo", "hasNextPage")
 
           cursor = connection.dig("pageInfo", "endCursor")
         end
-        raise Error, "The shop's list #{field} did not end after #{PAGE_LIMIT} pages."
+        raise Error, "The shop's list #{field} did not end after #{limit} pages."
       end
     end
   end

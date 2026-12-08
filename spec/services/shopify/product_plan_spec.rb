@@ -41,7 +41,7 @@ RSpec.describe Shopify::ProductPlan do
       expect(plan).not_to be_blocked
       expect(plan.product).to include(
         "title" => "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio", "vendor" => "Dragon Studio",
-        "tags" => [ "SMM" ], "templateSuffix" => "free-shipping-product", "status" => "DRAFT", "productType" => nil
+        "tags" => [ "SMM" ], "templateSuffix" => "free-shipping-product", "status" => "DRAFT", "productType" => "Collectibles > Video Games > Figurines"
       )
       expect(plan.product["descriptionHtml"]).to start_with("<h3>").and include("<p>")
     end
@@ -66,7 +66,8 @@ RSpec.describe Shopify::ProductPlan do
         "edition" => [ "list.metaobject_reference", [ "gid://shopify/Metaobject/401" ] ],
         "warehouse_location" => [ "metaobject_reference", "gid://shopify/Metaobject/601" ],
         "release_date" => [ "date", prepared.release_date.iso8601 ],
-        "edition_size" => [ "single_line_text_field", "199" ]
+        "edition_size" => [ "single_line_text_field", "199" ],
+        "category" => [ "single_line_text_field", "Computer Games" ]
       )
       expect(plan.metafields.map { |field| field["namespace"] }.uniq).to eq([ "hsmc_meta" ])
     end
@@ -90,7 +91,7 @@ RSpec.describe Shopify::ProductPlan do
 
     it "names the instalment plan of a pre-order and says that another app owns it" do
       expect(plan.selling_plan).to eq("id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments", "app" => "Seal Subscriptions", "assignable" => false)
-      expect(codes_of(plan.notes)).to eq(%w[product_type_open selling_plan_by_hand])
+      expect(codes_of(plan.notes)).to eq(%w[selling_plan_by_hand])
     end
 
     it "sends nothing and writes nothing" do
@@ -106,7 +107,7 @@ RSpec.describe Shopify::ProductPlan do
     it "can be written as JSON" do
       json = JSON.parse(JSON.generate(plan.as_json))
 
-      expect(json).to include("prepared_id" => prepared.id, "problems" => [ a_hash_including("code" => "product_type_open", "blocks" => false), a_hash_including("code" => "selling_plan_by_hand") ])
+      expect(json).to include("prepared_id" => prepared.id, "problems" => [ a_hash_including("code" => "selling_plan_by_hand", "blocks" => false) ])
       expect(json["variants"].first["price"]).to be_a(String)
     end
   end
@@ -268,7 +269,43 @@ RSpec.describe Shopify::ProductPlan do
 
       expect(plan.selling_plan).to be_nil
       expect(metafield(plan, "warehouse_location")).to include("value" => "gid://shopify/Metaobject/602", "shows" => "Released in China")
-      expect(codes_of(plan.notes)).to eq(%w[product_type_open])
+      expect(codes_of(plan.notes)).to eq([])
+    end
+  end
+
+  describe "product type and category" do
+    def products_of(franchise, *categories)
+      nodes = categories.map { |category| { "franchise" => { "value" => "gid://shopify/Metaobject/#{franchise}" }, "category" => { "value" => category } } }
+      { "ReferenceProductConventions" => shopify_ok({ "products" => ShopifyHelpers.page(nodes) }) }
+    end
+
+    def note_of(plan) = plan.notes.detect { |problem| problem.code == "product_type_open" }&.detail
+
+    it "follow the category the shop's other products of the franchise carry: a statue of a game character is a figurine" do
+      plan = plan_for(prepared_product)
+
+      expect(plan.product["productType"]).to eq("Collectibles > Video Games > Figurines")
+      expect(metafield(plan, "category")["value"]).to eq("Computer Games")
+      expect(plan_for(prepared_product(shop: products_of(101, "Anime and Manga"))).product["productType"]).to eq("Collectibles > Comics > Figurines")
+    end
+
+    it "stay empty when the shop's products of the franchise do not agree, or when it has none" do
+      split = plan_for(prepared_product(shop: products_of(101, "Anime and Manga", "Computer Games")))
+      none = plan_for(prepared_product(shop: products_of(102, "Anime and Manga")))
+
+      expect(split.product["productType"]).to be_nil
+      expect(metafield(split, "category")).to be_nil
+      expect(note_of(split)).to eq("Product type and category stay empty: the shop's products of \"Elden Ring\" do not agree on a category.")
+      expect(note_of(none)).to eq("Product type and category stay empty: the shop has no product of \"Elden Ring\" with a category.")
+      expect(split).not_to be_blocked
+    end
+
+    it "keep the category and leave the type open where there is no rule for the category" do
+      plan = plan_for(prepared_product(shop: products_of(101, "Books & Films")))
+
+      expect(plan.product["productType"]).to be_nil
+      expect(note_of(plan)).to eq("Product type stays empty: there is no rule for the category \"Books & Films\".")
+      expect(plan.notes.map(&:detail)).to include("\"Books & Films\" is not among the choices of hsmc_meta.category: it is left out.")
     end
   end
 

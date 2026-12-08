@@ -153,7 +153,12 @@ exists reads only (`bin/rails shopify:inspect`); see
 | `SHOPIFY_API_VERSION` | `2026-10` | Admin API version in the form `YYYY-MM` (a quarterly version). Anything else falls back to the default. |
 
 Per-invocation options of `shopify:inspect`: `PRODUCTS`, `SAMPLE_QUERY`,
-`SCAN`, `SELLING_PLAN_GROUP`, `FIND`.
+`SCAN`, `SELLING_PLAN_GROUP`, `FIND`; of `shopify:plan`: `PRODUCTS`, `LIMIT`,
+`CHECK`.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SEAL_API_TOKEN` | – | Token of Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan. Without it nothing is sent to Seal. Sent in the `X-Seal-Token` header only. What exists reads only (`bin/rails seal:rules`). |
 
 ### API, feeds, admin
 

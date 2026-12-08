@@ -229,6 +229,13 @@ module ShopifyHelpers
     "ReferenceMetafieldDefinitions" => ->(_) { { "metafieldDefinitions" => page(REFERENCE_DEFINITIONS) } },
     "ReferenceMetaobjectDefinitions" => ->(_) { { "metaobjectDefinitions" => page(REFERENCE_TYPES.map { |id, type| { "id" => "gid://shopify/MetaobjectDefinition/#{id}", "type" => type, "name" => type.humanize } }) } },
     "ReferenceMetaobjects" => ->(variables) { { "metaobjects" => page(REFERENCE_ENTRIES.fetch(variables["type"], [])) } },
+    # Elden Ring: mostly "Computer Games". Re:Zero: "Anime and Manga". Deathnote: no agreement.
+    "ReferenceProductConventions" => ->(_) { { "products" => page([
+      [ 101, "Computer Games" ], [ 101, "Computer Games" ], [ 101, "Anime and Manga" ], [ 102, "Anime and Manga" ],
+      [ 103, "Anime and Manga" ], [ 103, "Computer Games" ], [ nil, "Other" ], [ 102, nil ]
+    ].map { |franchise, category| {
+      "franchise" => (franchise && { "value" => "gid://shopify/Metaobject/#{franchise}" }), "category" => (category && { "value" => category })
+    } }) } },
     "ReferenceSellingPlanGroups" => ->(variables) { { "sellingPlanGroups" => { "nodes" => variables["query"] == "app_id:ALL" ? [ SEAL_GROUP ] : [] } } },
     "ExistingVariants" => ->(_) { { "productVariants" => { "nodes" => [] } } },
     "ExistingProducts" => ->(_) { { "products" => { "nodes" => [] } } }

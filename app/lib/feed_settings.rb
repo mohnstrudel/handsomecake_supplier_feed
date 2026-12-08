@@ -185,6 +185,11 @@ module FeedSettings
   def shopify_client_id = ENV["SHOPIFY_CLIENT_ID"].to_s.strip.presence
   def shopify_client_secret = ENV["SHOPIFY_CLIENT_SECRET"].to_s.strip.presence
 
+  # Seal Subscriptions owns the shop's instalment plan ("Partial Payments").
+  # Its Merchant API is the only way to add a product to it (docs/SHOPIFY.md).
+  # The token is sent in the X-Seal-Token header only.
+  def seal_api_token = ENV["SEAL_API_TOKEN"].to_s.strip.presence
+
   def shopify_configured?
     shopify_shop_domain.present? && (shopify_admin_token.present? || (shopify_client_id.present? && shopify_client_secret.present?))
   end

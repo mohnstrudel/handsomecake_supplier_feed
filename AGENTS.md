@@ -95,6 +95,7 @@ it works.
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
 | `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`). |
+| `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
 | `app/services/imports/decisions.rb`, `correction_form.rb`, `app/controllers/admin/preparations_controller.rb`, `imports_controller.rb`, `franchises_controller.rb`, `app/jobs/product_preparation_job.rb` | A person's work on prepared products: `Imports::Decisions` (the only way a decision is made, logged), the form values, the admin tabs, and the job a run is queued as. |
 | `app/services/synchronization/` | `Runner`, `CatalogSync`, `ProductSync`, `ProductPersister`, `ChangeDetector`, `ContentState`, `Checkpoint`, `ProductIdentity`, `Lock`, `ManualImport`. Supplier-independent. |
@@ -351,7 +352,11 @@ Read `docs/SHOPIFY.md` first.
 * **Nothing secret or bulky in logs**: `shopify.request` carries the operation
   name and the cost, never variables or answers.
 * **No second selling plan group**, and no repeated attempts to change one the
-  app does not own.
+  app does not own. The instalment plan belongs to Seal: a product gets into
+  it through `Seal::Client#append_products` and no other way. Do not add a
+  call for Seal's "edit rule", which replaces the products of a rule, and do
+  not build a Seal client with `allow_writes: true` before the owner has
+  released that write.
 * Update `docs/SHOPIFY.md` in the same change.
 
 ## Changing the MCP endpoint or the OAuth server

@@ -106,6 +106,13 @@ RSpec.describe Shopify::References do
       expect(references.definition("packed_size")).to be_nil
     end
 
+    it "knows the category the shop's products of a franchise carry, when more than half of them agree" do
+      expect(references.entry("franchise", "Elden Ring").data).to eq("categories" => { "Computer Games" => 2, "Anime and Manga" => 1 }, "category" => "Computer Games")
+      expect(references.entry("franchise", "Re:Zero").data["category"]).to eq("Anime and Manga")
+      expect(references.entry("franchise", "Deathnote").data).to eq("categories" => { "Anime and Manga" => 1, "Computer Games" => 1 })
+      expect(references.entry("scale", "1:6").data).to eq({})
+    end
+
     it "names the sales channels as a person knows them" do
       expect(references.publications.map(&:name)).to eq([ "Online Store", "Shop" ])
     end

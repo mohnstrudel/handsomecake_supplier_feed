@@ -402,6 +402,13 @@ several listings (a pre-order that returns as goods in stock).
   (`bin/rails shopify:plan`). `Shopify::ExistingProducts` asks the shop
   whether it has the product already. Both only read.
 
+* `Seal::Client` reaches Seal Subscriptions' Merchant API, a second service
+  behind `Http::Client.for_service`. The shop's instalment plan is a selling
+  plan group that belongs to Seal's app, so Shopify's API refuses to add a
+  product to it for anyone else; Seal's own API can. The client reads only
+  (`bin/rails seal:rules`); its one change, appending products to a rule, is
+  refused unless the client was built for writing, which nothing does yet.
+
 Why no Shopify gem: `shopify_api` opens its own connections, which would be a
 second path to the network beside `Http::Client` (rule 6), and what is needed
 of it is one POST with a JSON body.

@@ -34,6 +34,13 @@ module Shopify
       Imports::WarehouseLocation::WAREHOUSE_CHINA => "warehouse-china"
     }.freeze
     PREORDER_GROUP = "Partial Payments".freeze
+    # The product type says what the object is, not where its character
+    # comes from: a statue of a game character is a figurine, not a video
+    # game. The category the shop files the franchise under decides which.
+    PRODUCT_TYPES = {
+      "Anime and Manga" => "Collectibles > Comics > Figurines",
+      "Computer Games" => "Collectibles > Video Games > Figurines"
+    }.freeze
     # References older than this are read again before a plan counts.
     MAX_AGE = 24.hours
 
@@ -159,12 +166,31 @@ module Shopify
       blocker("title_missing", "The prepared product has no title.") if @prepared.title.blank?
       html = Imports::DescriptionHtml.render(@prepared.copy)
       blocker("description_missing", "The prepared product has no description.") if html.nil?
-      note("product_type_open", "Product type and the shop's category are not decided by a rule yet: both stay empty.")
-
       {
         "title" => @prepared.title.presence, "descriptionHtml" => html, "vendor" => studio_entry&.name || @prepared.studio.presence,
-        "productType" => nil, "tags" => [ TAG ], "templateSuffix" => TEMPLATE, "status" => STATUS
+        "productType" => product_type, "tags" => [ TAG ], "templateSuffix" => TEMPLATE, "status" => STATUS
       }
+    end
+
+    # The category the shop's other products of the franchise carry.
+    def category
+      return @category if defined?(@category)
+
+      @category = franchise_entry&.data&.dig("category")
+    end
+
+    def product_type
+      type = PRODUCT_TYPES[category]
+      return type if type
+
+      reason =
+        if franchise_entry.nil? then "the franchise is not in the shop"
+        elsif category then "there is no rule for the category \"#{category}\""
+        elsif franchise_entry.data["categories"].present? then "the shop's products of \"#{franchise_entry.name}\" do not agree on a category"
+        else "the shop has no product of \"#{franchise_entry.name}\" with a category"
+        end
+      note("product_type_open", "Product type #{category ? 'stays' : 'and category stay'} empty: #{reason}.")
+      nil
     end
 
     # --- metafields -------------------------------------------------------
@@ -179,7 +205,8 @@ module Shopify
         single("warehouse_location", warehouse_entry),
         plain("release_date", "date", @prepared.release_date&.iso8601),
         plain("dimensions", "single_line_text_field", dimensions_text),
-        plain("edition_size", "single_line_text_field", @prepared.edition_size&.to_s)
+        plain("edition_size", "single_line_text_field", @prepared.edition_size&.to_s),
+        plain("category", "single_line_text_field", category)
       ].compact
     end
 
@@ -219,7 +246,11 @@ module Shopify
     end
 
     def plain(key, type, value)
-      return nil if value.blank? || !definition(key, type)
+      return nil if value.blank?
+
+      found = definition(key, type) or return nil
+      choices = found.data["choices"]
+      return note("metafield_choice", "\"#{value}\" is not among the choices of #{References::NAMESPACE}.#{key}: it is left out.") && nil if choices && choices.exclude?(value)
 
       field(key, type, value, value)
     end
@@ -227,13 +258,13 @@ module Shopify
     def entry_type(key) = @references.definition(key)&.data&.dig("points_to")
 
     def franchise_entry
-      @franchise_entry ||= begin
-        franchise = @prepared.franchise
-        type = entry_type("franchise")
-        entry = franchise && type && (linked(franchise, type) || @references.entry(type, franchise.name))
-        blocker("franchise_not_in_shop", "\"#{franchise.name}\" is not a franchise entry of the shop.") if franchise && type && entry.nil?
-        entry
-      end
+      return @franchise_entry if defined?(@franchise_entry)
+
+      franchise = @prepared.franchise
+      type = entry_type("franchise")
+      @franchise_entry = (franchise && type && (linked(franchise, type) || @references.entry(type, franchise.name))) || nil
+      blocker("franchise_not_in_shop", "\"#{franchise.name}\" is not a franchise entry of the shop.") if franchise && type && @franchise_entry.nil?
+      @franchise_entry
     end
 
     def linked(franchise, type)
