@@ -52,7 +52,8 @@ RSpec.describe Shopify::ProductPlan do
       expect(plan.variants).to eq([ {
         "key" => variant.variant_key, "name" => "Regular / 1:6", "sku" => "dragon-studio-messmer-regular-1-to-6",
         "price" => "#{variant.price_eur.to_i}.00", "cost" => variant.cost_per_item_eur.round(2).to_s("F").then { |text| text.sub(/\.(\d)\z/, '.\10') },
-        "options" => {}, "tracked" => true, "inventoryPolicy" => "DENY", "weight" => 0, "quantity" => 2
+        "options" => {}, "attributes" => { "edition" => "Regular", "scale" => "1:6" },
+        "tracked" => true, "inventoryPolicy" => "DENY", "weight" => 0, "quantity" => 2
       } ])
       expect(plan.variants.first.values_at("price", "cost")).to all(match(/\A\d+\.\d{2}\z/))
       expect(plan.stock_location).to eq("id" => "gid://shopify/Location/11", "name" => "Main Warehouse")
@@ -89,9 +90,30 @@ RSpec.describe Shopify::ProductPlan do
       expect(plan.publications).to eq([ { "id" => "gid://shopify/Publication/21", "name" => "Online Store" }, { "id" => "gid://shopify/Publication/22", "name" => "Shop" } ])
     end
 
-    it "names the instalment plan of a pre-order and says that another app owns it" do
-      expect(plan.selling_plan).to eq("id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments", "app" => "Seal Subscriptions", "assignable" => false)
+    it "names the instalment plan of a pre-order and says that it is Seal's: the product gets into it through Seal's API" do
+      expect(plan.selling_plan).to eq(
+        "id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments", "app" => "Seal Subscriptions", "assignable" => false, "via" => "seal"
+      )
+      expect(plan.notes.map { |problem| [ problem.code, problem.detail ] }).to eq([
+        [ "selling_plan_through_seal", "\"Partial Payments\" belongs to Seal Subscriptions: the product is added to it through Seal's API, not Shopify's." ]
+      ])
+    end
+
+    it "knows no way into a group of an app it does not know, and can assign a group of its own" do
+      foreign = { "ReferenceSellingPlanGroups" => lambda { |variables|
+        shopify_ok({ "sellingPlanGroups" => { "nodes" => variables["query"] ? [ ShopifyHelpers::SEAL_GROUP.merge("appId" => "Other App") ] : [] } })
+      } }
+      product = prepared_product(shop: foreign)
+      plan = plan_for(product)
+
+      expect(plan.selling_plan).to include("assignable" => false, "via" => nil)
       expect(codes_of(plan.notes)).to eq(%w[selling_plan_by_hand])
+
+      ShopReference.where(kind: "selling_plan_group").find_each { |group| group.update!(data: group.data.merge("own" => true)) }
+      plan = plan_for(product)
+
+      expect(plan.selling_plan).to include("assignable" => true, "via" => "shopify")
+      expect(plan.notes).to be_empty
     end
 
     it "sends nothing and writes nothing" do
@@ -107,7 +129,7 @@ RSpec.describe Shopify::ProductPlan do
     it "can be written as JSON" do
       json = JSON.parse(JSON.generate(plan.as_json))
 
-      expect(json).to include("prepared_id" => prepared.id, "problems" => [ a_hash_including("code" => "selling_plan_by_hand", "blocks" => false) ])
+      expect(json).to include("prepared_id" => prepared.id, "target" => nil, "problems" => [ a_hash_including("code" => "selling_plan_through_seal", "blocks" => false) ])
       expect(json["variants"].first["price"]).to be_a(String)
     end
   end
@@ -124,7 +146,9 @@ RSpec.describe Shopify::ProductPlan do
       expect(plan.variants.map { |variant| variant["options"] }).to eq([ { "Edition" => "Regular", "Scale" => "1:6" }, { "Edition" => "Naughty", "Scale" => "1:4" } ])
       expect(metafield(plan, "scale")).to include("value" => %w[gid://shopify/Metaobject/301 gid://shopify/Metaobject/302], "shows" => "1:6, 1:4")
       expect(metafield(plan, "edition")["value"]).to eq(%w[gid://shopify/Metaobject/401 gid://shopify/Metaobject/402])
-      expect(metafield(plan, "dimensions")["value"]).to eq("Regular 1:6: H33 × W11 × D11 cm | Naughty 1:4: H50.5 cm")
+      # Written as the shop's products have it.
+      expect(metafield(plan, "dimensions")["value"]).to eq("Regular 1:6: H33 W11 D11 cm | Naughty 1:4: H50.5 cm")
+      expect(plan.variants.map { |variant| variant["attributes"] }).to eq([ { "edition" => "Regular", "scale" => "1:6" }, { "edition" => "Naughty", "scale" => "1:4" } ])
       expect(plan.translations.first["options"]).to eq("Edition" => "Edition", "Scale" => "Maßstab")
       expect(plan.translations.last["options"]).to eq("Edition" => "Édition", "Scale" => "Échelle")
     end
@@ -353,6 +377,43 @@ RSpec.describe Shopify::ProductPlan do
         "title:\"Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio\"",
         "vendor:\"Dragon Studio\" AND \"messmer\""
       ])
+    end
+  end
+
+  describe "a product that is linked to one of the shop" do
+    let(:prepared) { prepared_product }
+    let(:found) do
+      { "ExistingProducts" => lambda { |variables|
+        nodes = [
+          { "id" => ShopifyHelpers::SHOP_PRODUCT_ID, "title" => "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio", "status" => "ACTIVE" },
+          { "id" => "gid://shopify/Product/9", "title" => "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio", "status" => "DRAFT" }
+        ]
+        shopify_ok({ "products" => { "nodes" => variables["query"].start_with?("title:") ? nodes.first(1) : nodes } })
+      } }
+    end
+
+    def existing(overrides) = Shopify::ExistingProducts.new(client: (stub_shop_references(overrides) && shopify_client))
+
+    it "is to be created while there is no link" do
+      expect(plan_for(prepared)).to have_attributes(target: nil, action: "create")
+    end
+
+    it "is to be completed, and the linked product does not stand in the way" do
+      Imports::Decisions.new(prepared, by: "owner@example.com").link_shop_product(ShopifyHelpers::SHOP_PRODUCT_ID, title: "Messmer in the shop", basis: "title")
+      plan = plan_for(prepared.reload, existing: existing(found.merge("ExistingProducts" => lambda { |variables|
+        found["ExistingProducts"].call(variables.merge("query" => "title:"))
+      })))
+
+      expect(plan).to have_attributes(action: "complete", target: { "id" => ShopifyHelpers::SHOP_PRODUCT_ID, "origin" => "existing", "basis" => "title", "title" => "Messmer in the shop" })
+      expect(plan).not_to be_blocked
+      expect(plan.product).to include("title" => "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
+    end
+
+    it "is stopped by another product of the shop that looks like it: the link may point at the wrong one" do
+      Imports::Decisions.new(prepared, by: "owner@example.com").link_shop_product(ShopifyHelpers::SHOP_PRODUCT_ID)
+      plan = plan_for(prepared.reload, existing: existing(found))
+
+      expect(plan.blockers.map { |problem| [ problem.code, problem.detail[/gid\S+\d/] ] }).to eq([ [ "similar_in_shop", "gid://shopify/Product/9" ] ])
     end
   end
 end

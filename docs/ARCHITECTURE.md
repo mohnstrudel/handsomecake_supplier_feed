@@ -401,6 +401,12 @@ several listings (a pre-order that returns as goods in stock).
   everything that would be written, and what stands in the way
   (`bin/rails shopify:plan`). `Shopify::ExistingProducts` asks the shop
   whether it has the product already. Both only read.
+* A product the shop has is linked, not created: `shop_products` says which
+  product of the shop a prepared product is (`Shopify::ProductLinks`, a
+  person's decision). `Shopify::ProductState` reads that product and
+  `Shopify::Completion` lists what it lacks; what it has is never replaced.
+  The link is a table of its own, with a foreign key that restricts, because
+  it is the one thing that keeps a product from being created twice.
 
 * `Seal::Client` reaches Seal Subscriptions' Merchant API, a second service
   behind `Http::Client.for_service`. The shop's instalment plan is a selling

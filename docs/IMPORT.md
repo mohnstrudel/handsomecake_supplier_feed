@@ -46,6 +46,7 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 | `import_steps` | One row per prepared product and step: status, input fingerprint, attempts, why it waits, the error, and what it reported. |
 | `franchises`, `franchise_aliases`, `franchise_characters` | The shop's franchises under all their spellings, and the characters known to belong to them. A franchise the shop has carries the shop's entry (`shopify_metaobject_id`). |
 | `shop_references` | What a product in the shop refers to, as last read from the shop: location, sales channels, languages, metafield definitions and their entries ([`SHOPIFY.md`](SHOPIFY.md)). |
+| `shop_products` | Which product of the shop a prepared product is: one the shop already had (`existing`) or one the import created (`created`), how it was recognised and who said so. It is what keeps a product from being created twice; a prepared product that has one cannot be deleted. |
 | `exchange_rates` | ECB reference rates with their day and source. |
 
 Enumerations are check constraints in the database, not only validations.
@@ -256,6 +257,7 @@ runs inside a decision and no model is asked.
 | `exclude` | Rules the product out (`manual_exclusion`) until it is released. |
 | `release` | Ends a pause or a person's exclusion. It does not touch what a step excluded. |
 | `decide_image` | Approves or leaves out an image, or takes that back. See "Images". |
+| `link_shop_product`, `unlink_shop_product` | Says which product of the shop this one is, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Products the shop already has"). One product of the shop belongs to one prepared product. The link of a product the import created cannot be removed. |
 
 **Accepting a reason.** Some reasons are doubts: the model named a concern,
 was unsure about the product type or the character, a paragraph is too long,
@@ -615,5 +617,7 @@ that runs the preparation on a schedule.
 The connection to the shop exists and reads only ([`SHOPIFY.md`](SHOPIFY.md)):
 `bin/rails shopify:references` reads what a product refers to (and takes the
 shop's franchises into the directory, so that a franchise the shop has needs
-no confirmation), and `bin/rails shopify:plan` shows what a prepared product
-would be in the shop and what stands in the way. Nothing writes it yet.
+no confirmation), `bin/rails shopify:link` finds and links the products the
+shop already has, and `bin/rails shopify:plan` shows what a prepared product
+would be in the shop, or what the shop's product lacks, and what stands in
+the way. Nothing writes it yet.

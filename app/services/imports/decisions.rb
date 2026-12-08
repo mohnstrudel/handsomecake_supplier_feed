@@ -109,6 +109,40 @@ module Imports
       end
     end
 
+    # Says which product of the shop this one is. From then on the import
+    # completes that product and creates no second one. id: the product's
+    # number or gid; basis: how it was recognised (ShopProduct::BASES).
+    def link_shop_product(id, title: nil, basis: "manual")
+      id = ShopProduct.gid(id)
+      raise Error, "\"#{id}\" is not a product of the shop." unless id.match?(ShopProduct::ID)
+      raise Error, "Unknown basis." unless ShopProduct::BASES.include?(basis.to_s)
+
+      change("link_shop_product") do
+        link = @prepared.shop_product
+        next nil if link&.shopify_product_id == id
+        raise Error, "The product is linked to #{link.shopify_product_id} already. Remove that link first." if link
+
+        other = ShopProduct.find_by(shopify_product_id: id)
+        raise Error, "Prepared product #{other.prepared_product_id} is linked to this product of the shop." if other
+
+        @prepared.create_shop_product!(shopify_product_id: id, origin: "existing", basis: basis.to_s, title: title.to_s.squish.presence, linked_by: @by)
+        { "shop_product" => id, "basis" => basis.to_s }
+      end
+    end
+
+    # Takes a link back that a person or a match made. A product the import
+    # created keeps its link: without it the product would be created again.
+    def unlink_shop_product
+      change("unlink_shop_product") do
+        link = @prepared.shop_product or next nil
+        raise Error, "The import created this product in the shop: the link stays." if link.created?
+
+        link.destroy!
+        @prepared.association(:shop_product).reset
+        { "shop_product" => link.shopify_product_id }
+      end
+    end
+
     private
 
     def hold(kind, note)

@@ -394,6 +394,61 @@ RSpec.describe Imports::Decisions do
     end
   end
 
+  describe "a link to a product of the shop" do
+    let(:prepared) { prepare(listing).prepared }
+    let(:shop_id) { "gid://shopify/Product/7001" }
+
+    it "says which product of the shop this one is, with who said so and why" do
+      expect(decisions(prepared).link_shop_product("7001", title: "  Messmer in the shop ", basis: "title")).to be(true)
+
+      expect(prepared.reload.shop_product).to have_attributes(
+        shopify_product_id: shop_id, origin: "existing", basis: "title", title: "Messmer in the shop", linked_by: admin, number: "7001"
+      )
+      expect(logged(prepared)).to eq([ [ "link_shop_product", admin, { "shop_product" => shop_id, "basis" => "title" } ] ])
+      expect(prepared.state).to eq("ready")
+    end
+
+    it "is made once: the same link again changes nothing, another one needs the first to be removed" do
+      decisions(prepared).link_shop_product(shop_id)
+
+      expect(decisions(prepared).link_shop_product(shop_id)).to be(false)
+      expect { decisions(prepared).link_shop_product("7002") }.to raise_error(Imports::Error, /linked to #{shop_id} already/)
+      expect(prepared.reload.shop_product.shopify_product_id).to eq(shop_id)
+      expect(prepared.decisions.count).to eq(1)
+    end
+
+    it "does not give one product of the shop to two prepared products" do
+      other = prepare(listing(original_title: "Elden Ring Malenia 1/4 Scale Statue", character: "Malenia", scale: "1:4")).prepared
+      decisions(other).link_shop_product(shop_id)
+
+      expect { decisions(prepared).link_shop_product(shop_id) }.to raise_error(Imports::Error, "Prepared product #{other.id} is linked to this product of the shop.")
+      expect(prepared.reload.shop_product).to be_nil
+    end
+
+    it "takes only a product of the shop and a basis it knows" do
+      expect { decisions(prepared).link_shop_product("gid://shopify/ProductVariant/1") }.to raise_error(Imports::Error, /not a product of the shop/)
+      expect { decisions(prepared).link_shop_product("seven") }.to raise_error(Imports::Error, /not a product of the shop/)
+      expect { decisions(prepared).link_shop_product(shop_id, basis: "guess") }.to raise_error(Imports::Error, "Unknown basis.")
+      expect(ShopProduct.count).to eq(0)
+    end
+
+    it "can be taken back" do
+      decisions(prepared).link_shop_product(shop_id)
+
+      expect(decisions(prepared).unlink_shop_product).to be(true)
+      expect(prepared.reload.shop_product).to be_nil
+      expect(logged(prepared).last).to eq([ "unlink_shop_product", admin, { "shop_product" => shop_id } ])
+      expect(decisions(prepared).unlink_shop_product).to be(false)
+    end
+
+    it "stays when the import created the product: without it the product would be created a second time" do
+      prepared.create_shop_product!(shopify_product_id: shop_id, origin: "created", linked_by: "import")
+
+      expect { decisions(prepared).unlink_shop_product }.to raise_error(Imports::Error, /the link stays/)
+      expect(prepared.reload.shop_product).to be_present
+    end
+  end
+
   it "changes nothing while another process is preparing the product" do
     prepared = prepare(listing).prepared
     config = ActiveRecord::Base.connection_db_config.configuration_hash

@@ -14,8 +14,34 @@ module Shopify
       }
     GRAPHQL
 
+    # A product of the shop that could be the one a plan describes, and why:
+    # "sku" (a variant has one of the SKUs), "title" (the same title) or
+    # "similar" (the same studio names the same character).
+    Match = Data.define(:product_id, :title, :status, :basis, :sku) do
+      # A SKU or a whole title does not coincide by chance; a name can.
+      def exact? = basis != "similar"
+    end
+
+    BY_ID = <<~GRAPHQL.freeze
+      query ExistingProduct($id: ID!) { product(id: $id) { id title status } }
+    GRAPHQL
+
     def initialize(client: Client.new)
       @client = client
+    end
+
+    # { "product_id", "title", "status" } of one product, or nil when the shop has none with this ID.
+    def find(id)
+      node = @client.query(BY_ID, { "id" => ShopProduct.gid(id) }).data["product"] or return nil
+
+      { "product_id" => node["id"], "title" => node["title"], "status" => node["status"] }
+    end
+
+    # One row per product, with the strongest reason it was found for.
+    def matches(skus:, title:, studio:, character:)
+      found = with_skus(skus).map { |row| match(row, "sku") } + with_title(title).map { |row| match(row, "title") } +
+              of_studio_with(studio: studio, character: character).map { |row| match(row, "similar") }
+      found.uniq(&:product_id)
     end
 
     # [ { "sku", "product_id", "title", "status" } ] for the SKUs the shop has.
@@ -53,6 +79,8 @@ module Shopify
     end
 
     private
+
+    def match(row, basis) = Match.new(product_id: row["product_id"], title: row["title"], status: row["status"], basis: basis, sku: row["sku"])
 
     def quote(text) = "\"#{text.to_s.gsub(/["\\]/) { |character| "\\#{character}" }}\""
   end

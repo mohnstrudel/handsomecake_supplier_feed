@@ -1,0 +1,134 @@
+require "rails_helper"
+
+# How a product the shop already has comes to the import: found by a query,
+# linked by a decision.
+RSpec.describe Shopify::ProductLinks do
+  include ShopifyHelpers
+
+  let(:supplier) { create(:fnc_supplier) }
+  let(:title) { "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio" }
+  let(:by) { "owner@example.com" }
+
+  before do
+    seed_ai_prices
+    store_rate
+    create(:franchise, name: "Elden Ring")
+    stub_openai_pipeline
+  end
+
+  def prepared_product(**changes)
+    listing = supplier_listing(
+      supplier: supplier, original_title: "Elden Ring Messmer the Impaler 1/6 Scale Statue", franchise: "Elden Ring",
+      character: "Messmer the Impaler", studio: "Dragon Studio", scale: "1:6", **changes
+    )
+    prepared = prepare(listing).prepared
+    read_shop_references
+    prepared.reload
+  end
+
+  def product(id, name = title, status: "ACTIVE") = { "id" => "gid://shopify/Product/#{id}", "title" => name, "status" => status }
+
+  # A shop with these products under the title, and these of the studio.
+  def links(same: [], of_studio: same, skus: [], one: nil)
+    stub_shop_references(
+      "ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => skus } }),
+      "ExistingProducts" => ->(variables) { shopify_ok({ "products" => { "nodes" => variables["query"].start_with?("title:") ? same : of_studio } }) },
+      "ExistingProduct" => shopify_ok({ "product" => one })
+    )
+    shopify_requests.clear
+    described_class.new(existing: Shopify::ExistingProducts.new(client: shopify_client))
+  end
+
+  describe "a proposal" do
+    # Prepared before the stand-in shop of an example is set up.
+    let!(:prepared) { prepared_product }
+
+    it "is empty when the shop has nothing like the product" do
+      expect(links.proposal(prepared)).to have_attributes(matches: [], taken: [], certain: nil)
+      expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])
+    end
+
+    it "is certain when exactly one product of the shop has the whole title" do
+      similar = product(8, "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio")
+      proposal = links(same: [ product(7) ], of_studio: [ product(7), similar ]).proposal(prepared)
+
+      expect(proposal.matches.map { |match| [ match.product_id, match.basis ] }).to eq([ [ "gid://shopify/Product/7", "title" ], [ "gid://shopify/Product/8", "similar" ] ])
+      expect(proposal.certain).to have_attributes(product_id: "gid://shopify/Product/7", basis: "title", title: title, status: "ACTIVE")
+    end
+
+    it "is certain when one product of the shop has the SKU, whatever its title" do
+      variant = { "id" => "gid://shopify/ProductVariant/1", "sku" => "DRAGON-STUDIO-MESSMER-REGULAR-1-TO-6", "product" => product(5, "Messmer, the big one", status: "DRAFT") }
+      proposal = links(skus: [ variant ]).proposal(prepared)
+
+      expect(proposal.certain).to have_attributes(product_id: "gid://shopify/Product/5", basis: "sku", sku: "DRAGON-STUDIO-MESSMER-REGULAR-1-TO-6")
+    end
+
+    it "is not certain when the shop has the title twice, or the SKU on one product and the title on another" do
+      expect(links(same: [ product(7), product(8) ]).proposal(prepared).certain).to be_nil
+
+      variant = { "id" => "gid://shopify/ProductVariant/1", "sku" => "dragon-studio-messmer-regular-1-to-6", "product" => product(5, "Another") }
+      proposal = links(same: [ product(7) ], skus: [ variant ]).proposal(prepared)
+      expect(proposal.matches.map(&:basis)).to eq(%w[sku title])
+      expect(proposal.certain).to be_nil
+    end
+
+    it "is never certain for a product that only names the same character: a person decides" do
+      proposal = links(of_studio: [ product(8, "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio") ]).proposal(prepared)
+
+      expect(proposal.matches.sole).to have_attributes(basis: "similar", exact?: false)
+      expect(proposal.certain).to be_nil
+    end
+
+    it "does not offer a product another prepared product is linked to" do
+      other = prepare(supplier_listing(supplier: supplier, original_title: "Elden Ring Malenia 1/4 Scale Statue", franchise: "Elden Ring", character: "Malenia", studio: "Dragon Studio", scale: "1:4")).prepared
+      Imports::Decisions.new(other, by: by).link_shop_product("7")
+      proposal = links(same: [ product(7) ]).proposal(prepared)
+
+      expect(proposal).to have_attributes(taken: [ "gid://shopify/Product/7" ], certain: nil)
+    end
+  end
+
+  describe "a link" do
+    # Prepared before the stand-in shop of an example is set up.
+    let!(:prepared) { prepared_product }
+
+    it "is made for what is certain, as a logged decision, and changes nothing in the shop" do
+      service = links(same: [ product(7) ])
+
+      expect(service.link_certain(service.proposal(prepared), by: by)).to be(true)
+
+      expect(prepared.reload.shop_product).to have_attributes(shopify_product_id: "gid://shopify/Product/7", origin: "existing", basis: "title", title: title, linked_by: by)
+      expect(prepared.decisions.sole).to have_attributes(action: "link_shop_product", decided_by: by)
+      expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])
+    end
+
+    it "is not made for what is not certain" do
+      service = links(of_studio: [ product(8, "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio") ])
+
+      expect(service.link_certain(service.proposal(prepared), by: by)).to be(false)
+      expect(ShopProduct.count).to eq(0)
+    end
+
+    it "is made by a person's word for a product the shop has, with the reason it was found for" do
+      similar = product(8, "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio")
+      service = links(of_studio: [ similar ], one: similar)
+
+      expect(service.link(prepared, "8", by: by)).to be(true)
+      expect(prepared.reload.shop_product).to have_attributes(shopify_product_id: "gid://shopify/Product/8", basis: "similar", title: similar["title"])
+      expect(shopify_requests.first["variables"]).to eq("id" => "gid://shopify/Product/8")
+    end
+
+    it "is made by a person's word also for a product nothing pointed at" do
+      service = links(one: product(9, "Something else entirely"))
+
+      service.link(prepared, "gid://shopify/Product/9", by: by)
+
+      expect(prepared.reload.shop_product).to have_attributes(basis: "manual", title: "Something else entirely")
+    end
+
+    it "is not made to a product the shop does not have" do
+      expect { links.link(prepared, "9", by: by) }.to raise_error(Imports::Error, "The shop has no product gid://shopify/Product/9.")
+      expect(ShopProduct.count).to eq(0)
+    end
+  end
+end

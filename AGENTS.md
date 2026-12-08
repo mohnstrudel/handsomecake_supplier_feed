@@ -94,7 +94,7 @@ it works.
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `ScaleEstimate`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
-| `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`). |
+| `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`). |
 | `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
 | `app/services/imports/decisions.rb`, `correction_form.rb`, `app/controllers/admin/preparations_controller.rb`, `imports_controller.rb`, `franchises_controller.rb`, `app/jobs/product_preparation_job.rb` | A person's work on prepared products: `Imports::Decisions` (the only way a decision is made, logged), the form values, the admin tabs, and the job a run is queued as. |
@@ -341,6 +341,21 @@ Read `docs/SHOPIFY.md` first.
   later write: do not add a path that writes a product whose plan is blocked,
   and do not create a product the shop already has (`sku_in_shop`,
   `title_in_shop`, `similar_in_shop`).
+* **A product the shop has is completed, never replaced.**
+  `Shopify::Completion` adds what is missing and leaves every value the shop
+  has, also where the plan says something else. Title, status, tags,
+  template, price and stock of an existing product are not touched. Do not
+  turn a difference into an overwrite, and do not add an estimated value to a
+  product the shop already has.
+* **The link is the guard against a second product.** A `shop_products` row
+  is made by a person's decision (`Imports::Decisions#link_shop_product`) or
+  by the write that created the product, and it stays: do not cascade it, do
+  not remove the link of a product the import created, and do not create a
+  product again that was linked and is gone from the shop
+  (`shop_product_missing`). Only an exact match (SKU or whole title, the only
+  one) is linked without a person; a similar product never is.
+* **A state is complete or it is an error.** What `Shopify::ProductState` did
+  not read would look missing, and what looks missing is what gets added.
 * **Credentials come from the environment and stay in memory** (rule 10). A
   requested token is not written to the database, a cache store or a log, and
   a message from Shopify is cleaned of the client secret before it is raised.

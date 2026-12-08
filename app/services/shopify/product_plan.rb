@@ -34,6 +34,8 @@ module Shopify
       Imports::WarehouseLocation::WAREHOUSE_CHINA => "warehouse-china"
     }.freeze
     PREORDER_GROUP = "Partial Payments".freeze
+    # The name of the app a selling plan group belongs to, as the shop gives it.
+    SEAL = /\ASeal\b/i
     # The product type says what the object is, not where its character
     # comes from: a statue of a game character is a figurine, not a video
     # game. The category the shop files the franchise under decides which.
@@ -47,9 +49,12 @@ module Shopify
     Problem = Data.define(:code, :detail, :blocks)
 
     Plan = Data.define(
-      :prepared_id, :built_at, :references_read_at, :product, :variants, :metafields, :media, :translations,
+      :prepared_id, :built_at, :references_read_at, :target, :product, :variants, :metafields, :media, :translations,
       :publications, :stock_location, :selling_plan, :problems
     ) do
+      # "complete": the shop has the product (target says which), and only
+      # what it lacks is added (Shopify::Completion). "create": a new draft.
+      def action = target ? "complete" : "create"
       def blocked? = problems.any?(&:blocks)
       def blockers = problems.select(&:blocks)
       def notes = problems.reject(&:blocks)
@@ -81,15 +86,15 @@ module Shopify
       check_references
       unless PLANNED_STATES.include?(@prepared.state)
         return Plan.new(
-          prepared_id: @prepared.id, built_at: @now, references_read_at: @references.read_at, product: nil, variants: [], metafields: [],
-          media: [], translations: [], publications: [], stock_location: nil, selling_plan: nil, problems: @problems
+          prepared_id: @prepared.id, built_at: @now, references_read_at: @references.read_at, target: target, product: nil, variants: [],
+          metafields: [], media: [], translations: [], publications: [], stock_location: nil, selling_plan: nil, problems: @problems
         )
       end
 
       variants = build_variants
       check_shop(variants)
       Plan.new(
-        prepared_id: @prepared.id, built_at: @now, references_read_at: @references.read_at,
+        prepared_id: @prepared.id, built_at: @now, references_read_at: @references.read_at, target: target,
         product: product, variants: variants, metafields: metafields, media: media, translations: translations,
         publications: publications, stock_location: stock_location, selling_plan: selling_plan, problems: @problems
       )
@@ -116,6 +121,13 @@ module Shopify
       end
     end
 
+    # The product of the shop this one is, when that is known.
+    def target
+      link = @prepared.shop_product or return nil
+
+      { "id" => link.shopify_product_id, "origin" => link.origin, "basis" => link.basis, "title" => link.title }
+    end
+
     def active = (@active ||= @prepared.active_variants.sort_by { |variant| [ variant.position, variant.id ] })
 
     # An attribute is an option of the product only where the variants differ in it.
@@ -134,6 +146,9 @@ module Shopify
           "key" => variant.variant_key, "name" => label, "sku" => variant.sku.presence,
           "price" => (amount(variant.price_eur) if variant.priced?), "cost" => amount(variant.cost_per_item_eur),
           "options" => option_attributes.to_h { |attribute| [ OPTIONS.fetch(attribute), variant[attribute] ] },
+          # What the variant is, also where it is no option: a variant of a
+          # product the shop already has is recognised by it.
+          "attributes" => OPTIONS.keys.to_h { |attribute| [ attribute, variant[attribute].presence ] }.compact,
           "tracked" => true, "inventoryPolicy" => "DENY", "weight" => 0, "quantity" => STARTING_STOCK
         }
       end
@@ -144,21 +159,24 @@ module Shopify
       rows
     end
 
+    # A product the shop has and that is not the linked one stands in the
+    # way: of a new product because it would be a second one, and of a
+    # completion because the link may point at the wrong one of the two.
     def check_shop(variants)
       return unless @existing
 
-      skus = variants.filter_map { |variant| variant["sku"] }
-      @existing.with_skus(skus).each do |found|
-        blocker("sku_in_shop", "The shop already has the SKU #{found['sku']}: \"#{found['title']}\" (#{found['status'].to_s.downcase}, #{found['product_id']}).")
-      end
-      same = @existing.with_title(@prepared.title)
-      same.each do |found|
-        blocker("title_in_shop", "The shop already has a product with this title (#{found['status'].to_s.downcase}, #{found['product_id']}).")
-      end
-      # The studio as the shop writes it, when it has it.
-      similar = @existing.of_studio_with(studio: studio_entry&.name || @prepared.studio, character: @prepared.character)
-      similar.reject { |found| same.any? { |known| known["product_id"] == found["product_id"] } }.each do |found|
-        blocker("similar_in_shop", "The shop has a product of this studio that names the character: \"#{found['title']}\" (#{found['status'].to_s.downcase}, #{found['product_id']}).")
+      found = @existing.matches(
+        skus: variants.filter_map { |variant| variant["sku"] }, title: @prepared.title,
+        # The studio as the shop writes it, when it has it.
+        studio: studio_entry&.name || @prepared.studio, character: @prepared.character
+      )
+      found.reject { |match| match.product_id == @prepared.shop_product&.shopify_product_id }.each do |match|
+        place = "(#{match.status.to_s.downcase}, #{match.product_id})"
+        case match.basis
+        when "sku" then blocker("sku_in_shop", "The shop already has the SKU #{match.sku}: \"#{match.title}\" #{place}.")
+        when "title" then blocker("title_in_shop", "The shop already has a product with this title #{place}.")
+        else blocker("similar_in_shop", "The shop has a product of this studio that names the character: \"#{match.title}\" #{place}.")
+        end
       end
     end
 
@@ -242,7 +260,12 @@ module Shopify
       entries = values.filter_map do |value|
         @references.entry(type, value) || (blocker(code, "The shop has no #{word} \"#{value}\" (#{type}). Entries are not created automatically.") && nil)
       end
-      field(key, "list.metaobject_reference", entries.map(&:shop_id), entries.map(&:name).join(", ")) if entries.any?
+      return nil if entries.empty?
+
+      # A scale that was worked out from the height says so: it is good
+      # enough for a new product and not a fact to add to an existing one.
+      estimated = key == "scale" && active.any?(&:scale_estimated?)
+      field(key, "list.metaobject_reference", entries.map(&:shop_id), entries.map(&:name).join(", ")).merge(estimated ? { "estimated" => true } : {})
     end
 
     def plain(key, type, value)
@@ -296,7 +319,8 @@ module Shopify
       entry
     end
 
-    # "H33 × W11 × D11 cm", and per variant where the variants differ.
+    # "H33 W11 D11 cm", as the shop's products have it, and per variant
+    # where the variants differ.
     def dimensions_text
       own = measure(@prepared.dimensions)
       return own if own
@@ -311,7 +335,7 @@ module Shopify
     def measure(dimensions)
       dimensions = dimensions.to_h
       parts = { "height" => "H", "width" => "W", "depth" => "D" }.filter_map { |key, letter| "#{letter}#{number(dimensions[key])}" if dimensions[key] }
-      "#{parts.join(' × ')} #{dimensions['unit'].presence || 'cm'}" if parts.any?
+      "#{parts.join(' ')} #{dimensions['unit'].presence || 'cm'}" if parts.any?
     end
 
     def number(value) = value.to_f == value.to_i ? value.to_i.to_s : value.to_s
@@ -352,17 +376,23 @@ module Shopify
     end
 
     # A pre-order is paid in instalments. Shopify lets only the app that
-    # created a selling plan group add products to it.
+    # created a selling plan group add products to it; a group of Seal
+    # Subscriptions takes a product through Seal's own API (Seal::Client).
     def selling_plan
       return nil unless @prepared.warehouse_location == Imports::WarehouseLocation::IN_PRODUCTION
 
       group = @references.selling_plan_group(PREORDER_GROUP)
       return note("selling_plan_group_missing", "The shop has no selling plan group \"#{PREORDER_GROUP}\".") && nil if group.nil?
 
-      unless group.data["own"]
-        note("selling_plan_by_hand", "\"#{group.name}\" belongs to #{group.data['app'].presence || 'another app'}: this app cannot add the product to it.")
+      owner = group.data["app"].presence
+      via = if group.data["own"] then "shopify"
+      elsif owner.to_s.match?(SEAL) then "seal"
       end
-      { "id" => group.shop_id, "name" => group.name, "app" => group.data["app"], "assignable" => group.data["own"] == true }
+      case via
+      when "seal" then note("selling_plan_through_seal", "\"#{group.name}\" belongs to #{owner}: the product is added to it through Seal's API, not Shopify's.")
+      when nil then note("selling_plan_by_hand", "\"#{group.name}\" belongs to #{owner || 'another app'}: this app cannot add the product to it.")
+      end
+      { "id" => group.shop_id, "name" => group.name, "app" => owner, "assignable" => group.data["own"] == true, "via" => via }
     end
 
     # A decimal as the API takes it: "630.00". No Float is involved.

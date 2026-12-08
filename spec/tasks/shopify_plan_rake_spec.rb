@@ -1,9 +1,9 @@
 require "rails_helper"
 require "rake"
 
-# The tasks that read the shop's references and print what a prepared
-# product would be in the shop.
-RSpec.describe "rake shopify:references and shopify:plan" do
+# The tasks that read the shop's references, print what a prepared product
+# would be in the shop and link products the shop already has.
+RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
   include ShopifyHelpers
 
   before(:all) do
@@ -84,12 +84,15 @@ RSpec.describe "rake shopify:references and shopify:plan" do
           "Prepared product #{prepared.id} (supplier product #{prepared.supplier_product.id}): ready for the shop as a draft",
           "Title:        Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio", "dragon-studio-messmer-regular-1-to-6", "stock 2 at Main Warehouse",
           "hsmc_meta.franchise            Elden Ring", "Translation de: Elden Ring - Messmer | 1:6 Resin-Statue | von Dragon Studio",
-          "Sales channels (2): Online Store, Shop", "Selling plan: Partial Payments (of Seal Subscriptions, not assignable by this app)",
-          "1 of 1 could be created as drafts. Nothing was written", "The shop was asked for existing SKUs and titles."
+          "Sales channels (2): Online Store, Shop", "Selling plan: Partial Payments (of Seal Subscriptions, assigned through Seal's API)",
+          "1 of 1 could be created as drafts. In the shop already: 0, of these lacking something: 0. Nothing was written", "The shop was asked for existing products."
         )
+        expect(output).not_to include("shopify:link")
         file = JSON.parse(File.read(File.join(directory, Dir.children(directory).sole)))
         expect(file).to include("read_only" => true)
-        expect(file["plans"].sole).to include("prepared_id" => prepared.id, "stock_location" => { "id" => "gid://shopify/Location/11", "name" => "Main Warehouse" })
+        expect(file["plans"].sole).to include(
+          "prepared_id" => prepared.id, "action" => "create", "completion" => nil, "stock_location" => { "id" => "gid://shopify/Location/11", "name" => "Main Warehouse" }
+        )
       end
       expect(shopify_operations.uniq).to eq(%w[ExistingVariants ExistingProducts])
       expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])
@@ -104,7 +107,49 @@ RSpec.describe "rake shopify:references and shopify:plan" do
       in_directory do
         output = invoke("shopify:plan", configured)
 
-        expect(output).to include("NOT ready for the shop", "Stands in the way:", "sku_in_shop: The shop already has the SKU dragon-studio-messmer-regular-1-to-6: \"Old Messmer\" (draft, gid://shopify/Product/7).", "0 of 1 could be created")
+        expect(output).to include(
+          "NOT ready for the shop", "Stands in the way:", "sku_in_shop: The shop already has the SKU dragon-studio-messmer-regular-1-to-6: \"Old Messmer\" (draft, gid://shopify/Product/7).",
+          "0 of 1 could be created", "A product the shop already has is completed once it is linked: bin/rails shopify:link."
+        )
+      end
+    end
+
+    it "reads a linked product's state and says what it lacks and what is left as it is" do
+      prepared = ready_product
+      read_shop_references
+      Imports::Decisions.new(prepared, by: "owner@example.com").link_shop_product(ShopifyHelpers::SHOP_PRODUCT_ID, title: "Messmer", basis: "title")
+      product = shop_product(variants: [ shop_variant("price" => "500.00") ], title: "Elden Ring - Messmer | Resin Statue | by Dragon Studio")
+      stub_shop_references(shop_product_answers(product, { "de" => { "title" => "Titel", "body_html" => "<p>Text</p>" }, "fr" => { "title" => "Titre", "body_html" => "<p>Texte</p>" } }))
+      shopify_requests.clear
+
+      in_directory do |directory|
+        output = invoke("shopify:plan", configured)
+
+        expect(output).to include(
+          "Prepared product #{prepared.id} (supplier product #{prepared.supplier_product.id}): the shop has it; ",
+          "In the shop:  #{ShopifyHelpers::SHOP_PRODUCT_ID} \"Elden Ring - Messmer | Resin Statue | by Dragon Studio\" (active), the shop had it (recognised by: title)",
+          "variant.sku                    dragon-studio-messmer-regular-1-to-6", "metafield.franchise            Elden Ring", "publication                    Shop",
+          "selling_plan                   Partial Payments (through Seal's API)", "Left as the shop has it (3):",
+          "variant.price                  shop: 500.00", "0 of 1 could be created as drafts. In the shop already: 1, of these lacking something: 1."
+        )
+        expect(output).not_to include("Title:        Elden Ring")
+        completion = JSON.parse(File.read(File.join(directory, Dir.children(directory).sole)))["plans"].sole
+        expect(completion).to include("action" => "complete")
+        expect(completion["completion"]).to include("shop_product_id" => ShopifyHelpers::SHOP_PRODUCT_ID, "variants" => { prepared.variants.first.variant_key => "gid://shopify/ProductVariant/7201" })
+      end
+      expect(shopify_operations.uniq).to eq(%w[ExistingVariants ExistingProducts ProductState ProductStateTranslations])
+      expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])
+    end
+
+    it "does not create a linked product again that the shop no longer has" do
+      prepared = ready_product
+      read_shop_references
+      Imports::Decisions.new(prepared, by: "owner@example.com").link_shop_product(ShopifyHelpers::SHOP_PRODUCT_ID, title: "Messmer", basis: "title")
+
+      in_directory do
+        output = invoke("shopify:plan", configured)
+
+        expect(output).to include("NOT ready for the shop", "shop_product_missing: The shop no longer has #{ShopifyHelpers::SHOP_PRODUCT_ID}. It is not created again", "0 of 1 could be created as drafts. In the shop already: 0,")
       end
     end
 
@@ -114,10 +159,96 @@ RSpec.describe "rake shopify:references and shopify:plan" do
       shopify_requests.clear
 
       in_directory do
-        expect(invoke("shopify:plan", configured.merge("CHECK" => "no", "PRODUCTS" => prepared.supplier_product.id.to_s))).to include("The shop was not asked for existing SKUs and titles.")
+        expect(invoke("shopify:plan", configured.merge("CHECK" => "no", "PRODUCTS" => prepared.supplier_product.id.to_s))).to include("The shop was not asked for existing products.")
         expect(invoke("shopify:plan")).to include("The shop was not asked")
+
+        Imports::Decisions.new(prepared, by: "owner@example.com").link_shop_product(ShopifyHelpers::SHOP_PRODUCT_ID, title: "Messmer")
+        expect(invoke("shopify:plan")).to include("the shop has it; what it lacks was not looked at", "In the shop:  #{ShopifyHelpers::SHOP_PRODUCT_ID} \"Messmer\", the shop had it (recognised by: manual)")
       end
       expect(shopify_requests).to be_empty
+    end
+  end
+
+  describe "shopify:link" do
+    let(:title) { "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio" }
+    let(:same) { { "id" => "gid://shopify/Product/7", "title" => title, "status" => "ACTIVE" } }
+    let(:similar) { { "id" => "gid://shopify/Product/8", "title" => "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio", "status" => "DRAFT" } }
+
+    # A shop that has the product under its title and a second one that names the character.
+    def shop_with_both(one: nil)
+      stub_shop_references(
+        "ExistingProducts" => ->(variables) { shopify_ok({ "products" => { "nodes" => variables["query"].start_with?("title:") ? [ same ] : [ same, similar ] } }) },
+        "ExistingProduct" => shopify_ok({ "product" => one })
+      )
+      shopify_requests.clear
+    end
+
+    def linked_product
+      prepared = ready_product
+      read_shop_references
+      prepared
+    end
+
+    it "sends nothing when the shop is not configured" do
+      expect { invoke("shopify:link") }.to raise_error(SystemExit).and output(/Shopify is not configured\. Nothing was sent\./).to_stderr
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
+    it "shows what the shop has and links nothing unasked" do
+      prepared = linked_product
+      shop_with_both
+
+      output = invoke("shopify:link", configured)
+
+      expect(output).to include(
+        "Prepared product #{prepared.id} (supplier product #{prepared.supplier_product.id}): #{title}",
+        "title    gid://shopify/Product/7 (active) \"#{title}\": certain",
+        "similar  gid://shopify/Product/8 (draft) \"Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio\": for a person to decide",
+        "1 of 1 have exactly one product in the shop with the SKU or the whole title.", "Nothing was linked. Link them with CONFIRM=yes BY=<your name>."
+      )
+      expect(ShopProduct.count).to eq(0)
+      expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])
+    end
+
+    it "links what is certain when asked to, under a name, and leaves the shop as it is" do
+      prepared = linked_product
+      shop_with_both
+
+      expect { invoke("shopify:link", configured.merge("CONFIRM" => "yes")) }.to raise_error(SystemExit).and output(/needs a name: BY=<your name>/).to_stderr
+      expect(ShopProduct.count).to eq(0)
+
+      expect(invoke("shopify:link", configured.merge("CONFIRM" => "yes", "BY" => "Anton"))).to include("1 were linked. The shop was not changed.")
+      expect(prepared.reload.shop_product).to have_attributes(shopify_product_id: "gid://shopify/Product/7", basis: "title", linked_by: "Anton")
+      expect(prepared.decisions.sole.action).to eq("link_shop_product")
+      expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])
+
+      expect { invoke("shopify:link", configured) }.to raise_error(SystemExit).and output(/No prepared product without a link was found/).to_stderr
+    end
+
+    it "links one product by a person's word, and takes the link back" do
+      prepared = linked_product
+      shop_with_both(one: similar)
+      product = { "PRODUCT" => prepared.supplier_product.id.to_s }
+
+      expect { invoke("shopify:link", configured.merge(product, "SHOP_PRODUCT" => "8")) }.to raise_error(SystemExit).and output(/needs a name/).to_stderr
+      expect { invoke("shopify:link", configured.merge("SHOP_PRODUCT" => "8", "BY" => "Anton")) }.to raise_error(SystemExit).and output(/Name exactly one product/).to_stderr
+
+      output = invoke("shopify:link", configured.merge(product, "SHOP_PRODUCT" => "8", "BY" => "Anton"))
+      expect(output).to include("Prepared product #{prepared.id} is now linked to gid://shopify/Product/8 \"Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio\".")
+      expect(prepared.reload.shop_product).to have_attributes(basis: "similar", linked_by: "Anton")
+
+      expect(invoke("shopify:link", configured.merge(product, "UNLINK" => "yes", "BY" => "Anton"))).to include("is no longer linked")
+      expect(prepared.reload.shop_product).to be_nil
+      expect(prepared.decisions.order(:id).map(&:action)).to eq(%w[link_shop_product unlink_shop_product])
+    end
+
+    it "does not link to a product the shop does not have" do
+      prepared = linked_product
+      shop_with_both(one: nil)
+
+      expect { invoke("shopify:link", configured.merge("PRODUCT" => prepared.supplier_product.id.to_s, "SHOP_PRODUCT" => "9", "BY" => "Anton")) }
+        .to raise_error(SystemExit).and output(/Not linked: The shop has no product gid:\/\/shopify\/Product\/9\./).to_stderr
+      expect(ShopProduct.count).to eq(0)
     end
   end
 end

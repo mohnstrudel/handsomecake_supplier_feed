@@ -72,9 +72,10 @@ First supplier: **Fanatic Anime Store (FNC)**,
   the shop is set up, `bin/rails shopify:references` reads what a product
   refers to (location, sales channels, languages, the entries of the shop's
   metafields) and takes the shop's franchises into the directory, and
-  `bin/rails shopify:plan` shows what a prepared product would be in the shop
-  and whether the shop has it already. Nothing is written to the shop
-  (`docs/SHOPIFY.md`).
+  `bin/rails shopify:plan` shows what a prepared product would be in the shop.
+  A product the shop already has is linked (`bin/rails shopify:link`) and
+  then completed instead of created: the plan lists what it lacks and leaves
+  what it has. Nothing is written to the shop (`docs/SHOPIFY.md`).
 * **Operations**: per-supplier PostgreSQL advisory lock, time-boxed resumable
   runs, retries with backoff, `Retry-After`, per-host rate limit, SSRF
   protection, robots.txt policy, JSON logs, background jobs that survive a

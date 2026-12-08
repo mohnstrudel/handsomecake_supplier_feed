@@ -217,17 +217,23 @@ The task prints each plan and writes all of them to
 `tmp/shopify/plan-<time>.json`. **Nothing is written to the shop**: there is
 no code that could.
 
+A plan has an `action`. `create`: the product would be a new draft.
+`complete`: the prepared product is linked to a product the shop has
+(`target`), and only what that product lacks would be added (see
+[Products the shop already has](#products-the-shop-already-has)); the task
+then reads that product and prints the additions instead of the plan.
+
 | Part | Rule |
 | --- | --- |
 | Product | Title and description as prepared (`Imports::DescriptionHtml` builds the HTML and escapes every text), vendor in the shop's spelling of the studio, tag `SMM`, template `free-shipping-product`, status `DRAFT`. |
 | Product type, category | The category is the one the shop's other products of the franchise carry. The product type follows from it and says what the object is: "Anime and Manga" gives `Collectibles > Comics > Figurines`, "Computer Games" gives `Collectibles > Video Games > Figurines` (`PRODUCT_TYPES`). Without a clear category, or for a category without a rule, the field stays empty with a note. |
 | Variants | The active variants in order. SKU, price and cost per item as decimals in text. Stock is tracked, cannot be oversold, weight 0. Edition, scale and colour are options only where the variants differ in them; one variant has no option. |
 | Starting stock | 2 per variant (`STARTING_STOCK`) at the shop's one active location of its own. With several such locations nothing is chosen. |
-| Metafields | `hsmc_meta.franchise`, `manufacturer`, `scale`, `edition`, `color`, `warehouse_location` as references to the shop's entries; `release_date`, `dimensions`, `edition_size` as values. A field the shop does not define, or defines with another type, is left out with a note. |
+| Metafields | `hsmc_meta.franchise`, `manufacturer`, `scale`, `edition`, `color`, `warehouse_location` as references to the shop's entries; `release_date`, `dimensions` (written as the shop's products have it: "H30 W19 D16 cm"), `edition_size` and `category` as values. A field the shop does not define, or defines with another type, is left out with a note. A scale that was estimated from the height is marked `estimated`. |
 | Images | The approved images in gallery order, at the supplier's URL (`original_url`, else `source_url`). Nothing else is ever handed on. |
 | Translations | For every published language other than the primary one: the title by rule (`Imports::Title.localize`: "1:6 Resin-Statue \| von Studio", "Statue en résine 1:6 \| par Studio"; names are not translated), the description as prepared, the option names. |
 | Sales channels | All the shop has. |
-| Selling plan | For a pre-order: the group "Partial Payments", and whether this app could assign it. |
+| Selling plan | For a pre-order: the group "Partial Payments", and the way into it (`via`): `shopify` for a group this app created, `seal` for a group of Seal Subscriptions, nothing for a group of an app the import knows no way into. |
 
 A problem either blocks or is a note:
 
@@ -239,10 +245,84 @@ A problem either blocks or is a note:
 | `option_value_missing`, `variants_indistinct` | yes | A variant has no value for an option another variant has, or two variants have the same values. |
 | `franchise_not_in_shop`, `studio_missing`, `studio_not_in_shop`, `scale_not_in_shop`, `edition_not_in_shop`, `color_not_in_shop`, `warehouse_location_not_in_shop` | yes | The shop has no entry for the value. **No entry is created automatically**, an edition least of all. |
 | `stock_location_unclear`, `no_sales_channel` | yes | The shop does not give one clear answer. |
-| `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a product of the same studio whose title has every word of the character's name (`Shopify::ExistingProducts`). |
+| `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a product of the same studio whose title has every word of the character's name (`Shopify::ExistingProducts`). The product the prepared one is linked to does not count; any other one does, also for a linked product. |
 | `metafield_undefined`, `metafield_type`, `metafield_choice`, `translation_missing`, `warehouse_location_open` | no | Something is left out. |
 | `product_type_open` | no | Product type, or product type and category, could not be decided; the note says why. |
+| `selling_plan_through_seal` | no | The group belongs to Seal: the product gets into it through Seal's API. |
 | `selling_plan_by_hand`, `selling_plan_group_missing` | no | The instalment plan cannot be assigned by this app. |
+
+## Products the shop already has
+
+The earlier import created products that the supplier still lists, so the
+import meets products the shop has. Such a product is never created a second
+time. It is **linked**, and then **completed**: what it lacks is added, and
+nothing it has is replaced (owner, 2026-12-08).
+
+### The link
+
+`shop_products` holds one row per prepared product that is a product of the
+shop: the shop's ID, the origin (`existing`: the shop had it; `created`: the
+import created it), how it was recognised and who said so. The row is the
+guard against a second product, so it outlives everything: a prepared product
+that has one cannot be deleted, and the link of a product the import created
+cannot be removed.
+
+```bash
+bin/rails shopify:link                                   # what the shop has for products without a link; links nothing
+bin/rails shopify:link CONFIRM=yes BY="<your name>"      # links what is certain
+bin/rails shopify:link PRODUCT=13 SHOP_PRODUCT=10575761310025 BY="<your name>"   # links one by your word
+bin/rails shopify:link PRODUCT=13 UNLINK=yes BY="<your name>"
+```
+
+`PRODUCT` is the supplier product ID, `SHOP_PRODUCT` the number or the ID of
+the shop's product. The task asks the shop with queries and writes rows of
+this application only.
+
+| Found by | Meaning | Linked |
+| --- | --- | --- |
+| `sku` | A variant of the shop has one of the product's SKUs. | By `CONFIRM=yes`, when it is the only exact match. |
+| `title` | A product of the shop has exactly the title. | The same. |
+| `similar` | A product of the same studio names the same character. | Only by a person's word. |
+
+Two exact matches (the title twice, or the SKU on one product and the title
+on another) are not certain, and a product another prepared product is linked
+to is not offered. A link is a person's decision
+(`Imports::Decisions#link_shop_product`, `#unlink_shop_product`) and is
+logged like every other one. `Shopify::ProductLinks` is what the task and,
+later, the admin interface call.
+
+### The completion
+
+`Shopify::ProductState` reads the shop's product as it is (queries only; a
+reading is complete or an error, because what was not read would look
+missing). `Shopify::Completion` compares it with the plan:
+
+| Part | Added when | Otherwise |
+| --- | --- | --- |
+| Description, vendor, product type | the shop's field is empty | left; a different vendor or type is listed |
+| SKU, cost per item | the variant has none | left; a different value is listed |
+| Metafields | the product has no value for the key | left; a different value is listed. A text that differs only in spacing or capitals counts as the same. An **estimated** scale is not added (`estimate_not_added`). |
+| Images | the product has no image at all | left |
+| Translations | the language has no title or no description | left. The title is the shop's title in the other language, not the prepared one. The description is the prepared text of that language: it describes the same product and is not a translation of the shop's own description. |
+| Option names | an option the import knows ("Scale", "Edition", "Color") has no translation | left |
+| Sales channels | the product is not published on a channel | |
+| Selling plan | a pre-order is not in the group, and there is a way into it | |
+
+**Never touched**: title, status, tags, template, price, stock, stock
+tracking. A price that differs is listed and left; what a changed supplier
+price does to a product in the shop is a later phase.
+
+**Variants** are paired before anything is added: by the same SKU; one
+planned variant with a product without options; otherwise a variant of the
+shop whose option values are all true of exactly one planned variant
+("1/6" in an option called "Size" is the 1:6 variant). A pair is made only
+where it is the one possibility. A planned variant without a counterpart is
+reported (`variant_not_in_shop`) and not created.
+
+**A linked product the shop no longer has** was deleted by a person. It is
+not created again (`shop_product_missing` blocks); a person decides.
+
+What stands in the way of a plan stands in the way of a completion as well.
 
 ## What the shop showed
 
@@ -268,6 +348,12 @@ Read on 2026-12-08, with queries only.
   already: three under exactly the title the import builds, two under a
   slightly different one. The earlier import created them. **The import must
   link what exists before it creates anything.**
+* Those five are active, on all six sales channels, with German and French
+  texts, tag and template. What they lack: a SKU (three of five), the scale
+  or edition metafield, and in one case the instalment plan. Their SKUs,
+  where they have one, are shorter than the import's
+  (`qy-studio-mikasa-ackerman`), and their prices are a little higher than
+  the import's rules give (600.00 against 595.00); both are left as they are.
 
 ### Decisions that are open
 
@@ -276,13 +362,15 @@ Read on 2026-12-08, with queries only.
 | The product type for the categories "Books & Films" (23 franchises) and "Other" (15). | The type stays empty, the category is set. |
 | The 14 franchises whose products do not agree on a category or that have no product with one, and a franchise that is new to the shop. | Both stay empty. |
 
-Decided by the owner on 2026-12-08 and not built yet:
+| For a product the shop already has: should the tag `SMM` and the template be added where they are missing, and an estimated scale? | They are left as they are. |
 
-| Decision | Until it is built |
+Decided by the owner on 2026-12-08:
+
+| Decision | State |
 | --- | --- |
-| A product the shop already has is completed: what is missing (SKU, translations, sales channels, …) is added. | The product is blocked. |
-| A studio the shop does not have is created by the app (`write_metaobjects`). An edition is still never created. | The product is blocked. |
-| The instalment plan is assigned automatically, through Seal (see [The selling plan group](#the-selling-plan-group)). | Assigned by hand, as before. |
+| A product the shop already has is completed: what is missing (SKU, translations, sales channels, …) is added. | Linked and planned (see [Products the shop already has](#products-the-shop-already-has)); nothing writes it yet. |
+| A studio the shop does not have is created by the app (`write_metaobjects`). An edition is still never created. | Not built: the product is blocked. |
+| The instalment plan is assigned automatically, through Seal (see [The selling plan group](#the-selling-plan-group)). | The plan names the way; the call exists and is refused until writing is released. |
 
 ## Reading only
 
@@ -402,7 +490,8 @@ owner's word first.
 
 ## Not built yet
 
-Linking the shop's existing products to prepared ones, creating drafts,
-media, metafields, translations, the starting stock, the selling plan, sales
-channels, reading back and comparing, publishing. The plan says what would be
-written; nothing writes it.
+Creating drafts, media, metafields, translations, the starting stock, the
+selling plan, sales channels, completing a product the shop has, creating a
+studio entry, reading back and comparing, publishing. The plan and the
+completion say what would be written; nothing writes it. The link of a
+product has no place in the admin interface yet; the task makes it.

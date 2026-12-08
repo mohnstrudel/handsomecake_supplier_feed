@@ -31,6 +31,9 @@ class PreparedProduct < ApplicationRecord
   # reasons are listed in that order.
   has_many :steps, -> { order(:id) }, class_name: "ImportStep", dependent: :destroy, inverse_of: :prepared_product
   has_many :decisions, class_name: "ImportDecision", dependent: :destroy, inverse_of: :prepared_product
+  # The shop's product this one is. It outlives everything: without it the
+  # import would create the product a second time.
+  has_one :shop_product, dependent: :restrict_with_exception, inverse_of: :prepared_product
 
   validates :import_key, presence: true, uniqueness: true
   validates :state, inclusion: { in: STATES }

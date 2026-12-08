@@ -56,7 +56,7 @@ namespace :shopify do
   task plan: :environment do
     ids = ENV["PRODUCTS"].to_s.split(",").filter_map { |id| id.strip[/\A\d+\z/]&.to_i }
     limit = ENV["LIMIT"].to_s.match?(/\A\d+\z/) ? ENV["LIMIT"].to_i : 20
-    scope = PreparedProduct.includes(:franchise, :variants, :supplier_product, images: :product_image).order(:id)
+    scope = PreparedProduct.includes(:franchise, :variants, :supplier_product, :shop_product, images: :product_image).order(:id)
     scope = ids.any? ? scope.joins(:sources).where(prepared_product_sources: { product_id: ids }).distinct : scope.in_state("ready")
     products = scope.limit(limit).to_a
     abort "No prepared product was found#{ids.any? ? ' for these IDs' : ' that is ready'}. See bin/rails imports:status." if products.empty?
@@ -65,15 +65,96 @@ namespace :shopify do
     client = Shopify::Client.new
     existing = Shopify::ExistingProducts.new(client: client) if client.configured? && ENV["CHECK"].to_s.strip.downcase != "no"
 
+    completions = {}
     begin
       plans = products.map { |prepared| Shopify::ProductPlan.call(prepared, references: references, existing: existing) }
+      plans.select(&:target).each do |plan|
+        next unless existing
+
+        state = Shopify::ProductState.read(plan.target["id"], locales: references.translation_locales, client: client)
+        completions[plan.prepared_id] = Shopify::Completion.call(plan, state, references: references)
+      end
     rescue Shopify::Error => e
-      abort "The shop could not be asked for existing products: #{e.message}"
+      abort "The shop could not be asked: #{e.message}"
     end
 
-    products.zip(plans).each { |prepared, plan| puts Shopify::PlanReport.text(plan, prepared), "" }
-    puts "#{plans.count { |plan| !plan.blocked? }} of #{plans.size} could be created as drafts. Nothing was written: this application cannot change the shop yet."
-    puts "The shop was #{existing ? 'asked' : 'not asked'} for existing SKUs and titles."
-    puts "Full plans: #{Shopify::PlanReport.write(plans)}"
+    products.zip(plans).each { |prepared, plan| puts Shopify::PlanReport.text(plan, prepared, completion: completions[plan.prepared_id]), "" }
+    open = plans.reject { |plan| plan.blocked? || completions[plan.prepared_id]&.blocked? }
+    fresh, known = open.partition { |plan| plan.target.nil? }
+    puts "#{fresh.size} of #{plans.size} could be created as drafts. In the shop already: #{known.size}, " \
+         "of these lacking something: #{known.count { |plan| completions[plan.prepared_id]&.additions&.any? }}. " \
+         "Nothing was written: this application cannot change the shop yet."
+    puts "The shop was #{existing ? 'asked' : 'not asked'} for existing products."
+    if plans.any? { |plan| plan.target.nil? && plan.blockers.any? { |problem| %w[sku_in_shop title_in_shop similar_in_shop].include?(problem.code) } }
+      puts "A product the shop already has is completed once it is linked: bin/rails shopify:link."
+    end
+    puts "Full plans: #{Shopify::PlanReport.write(plans, completions: completions)}"
+  end
+
+  desc "Find the shop's product for prepared products that have none yet (asks the shop; a link is a row of this application, " \
+       "the shop is not changed). Options: CONFIRM=yes BY=<your name> (link what is certain: one product with the SKU or the whole title) " \
+       "PRODUCT=<supplier product ID> SHOP_PRODUCT=<the shop's product ID> BY=<your name> (link one by your word) " \
+       "PRODUCT=<supplier product ID> UNLINK=yes BY=<your name>"
+  task link: :environment do
+    client = Shopify::Client.new
+    abort "Shopify is not configured. Nothing was sent. See docs/SHOPIFY.md." unless client.configured?
+
+    by = ENV["BY"].to_s.strip.presence
+    ids = ENV["PRODUCT"].to_s.split(",").filter_map { |id| id.strip[/\A\d+\z/]&.to_i }
+    scope = PreparedProduct.includes(:franchise, :variants, :supplier_product, :shop_product, images: :product_image).order(:id)
+    scope = ids.any? ? scope.joins(:sources).where(prepared_product_sources: { product_id: ids }).distinct : scope.where(state: %w[ready review])
+    links = Shopify::ProductLinks.new(existing: Shopify::ExistingProducts.new(client: client))
+    by_hand = ENV["SHOP_PRODUCT"].to_s.strip.presence
+    unlink = ENV["UNLINK"].to_s.strip.downcase == "yes"
+
+    begin
+      if by_hand || unlink
+        abort "A link is a decision and needs a name: BY=<your name>." unless by
+        products = scope.to_a
+        abort "Name exactly one product: PRODUCT=<supplier product ID>." unless ids.one? && products.one?
+
+        prepared = products.first
+        if unlink
+          changed = Imports::Decisions.new(prepared, by: by).unlink_shop_product
+          puts changed ? "Prepared product #{prepared.id} is no longer linked to a product of the shop." : "Prepared product #{prepared.id} had no link."
+        else
+          changed = links.link(prepared, by_hand, by: by)
+          link = prepared.reload.shop_product
+          puts "Prepared product #{prepared.id} #{changed ? 'is now' : 'was already'} linked to #{link.shopify_product_id} \"#{link.title}\"."
+        end
+        next
+      end
+
+      confirm = ENV["CONFIRM"].to_s.strip.downcase == "yes"
+      abort "A link is a decision and needs a name: BY=<your name>." if confirm && by.nil?
+      products = scope.where.missing(:shop_product).to_a
+      abort "No prepared product without a link was found#{' for these IDs' if ids.any?}." if products.empty?
+
+      linked = 0
+      certain = 0
+      products.each do |prepared|
+        proposal = links.proposal(prepared)
+        puts "Prepared product #{prepared.id}#{" (supplier product #{prepared.supplier_product.id})" if prepared.supplier_product}: #{prepared.title || '(no title)'}"
+        puts "  The shop has nothing like it." if proposal.matches.empty?
+        proposal.matches.each do |match|
+          mark = if proposal.taken.include?(match.product_id) then "linked to another prepared product"
+          elsif match == proposal.certain then "certain"
+          else "for a person to decide"
+          end
+          puts "  #{match.basis.ljust(8)} #{match.product_id} (#{match.status.to_s.downcase}) \"#{match.title}\": #{mark}"
+        end
+        next unless proposal.certain
+
+        certain += 1
+        linked += 1 if confirm && links.link_certain(proposal, by: by)
+      end
+      puts "", "#{certain} of #{products.size} have exactly one product in the shop with the SKU or the whole title."
+      puts confirm ? "#{linked} were linked. The shop was not changed." : "Nothing was linked. Link them with CONFIRM=yes BY=<your name>."
+      puts "Link another one by your word: PRODUCT=<supplier product ID> SHOP_PRODUCT=<the shop's product ID> BY=<your name>."
+    rescue Shopify::Error => e
+      abort "The shop could not be asked: #{e.message}"
+    rescue Imports::Error => e
+      abort "Not linked: #{e.message}"
+    end
   end
 end

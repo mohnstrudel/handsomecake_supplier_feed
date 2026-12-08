@@ -238,8 +238,53 @@ module ShopifyHelpers
     } }) } },
     "ReferenceSellingPlanGroups" => ->(variables) { { "sellingPlanGroups" => { "nodes" => variables["query"] == "app_id:ALL" ? [ SEAL_GROUP ] : [] } } },
     "ExistingVariants" => ->(_) { { "productVariants" => { "nodes" => [] } } },
-    "ExistingProducts" => ->(_) { { "products" => { "nodes" => [] } } }
+    "ExistingProducts" => ->(_) { { "products" => { "nodes" => [] } } },
+    "ExistingProduct" => ->(_) { { "product" => nil } },
+    "ProductState" => ->(_) { { "product" => nil } },
+    "ProductStateTranslations" => ->(_) { { "product" => nil } }
   }.freeze
+
+  # --- a product the shop already has (Shopify::ProductState) ----------------
+
+  SHOP_PRODUCT_ID = "gid://shopify/Product/7001".freeze
+
+  def shop_variant(changes = {})
+    {
+      "id" => "gid://shopify/ProductVariant/7201", "sku" => nil, "price" => "600.00", "inventoryPolicy" => "DENY",
+      "selectedOptions" => [ { "name" => "Title", "value" => "Default Title" } ],
+      "inventoryItem" => { "id" => "gid://shopify/InventoryItem/7301", "tracked" => true, "unitCost" => { "amount" => "322.52" } }
+    }.merge(changes)
+  end
+
+  # The Messmer of the specs as an earlier import left it in the shop.
+  # variants, metafields, groups and channels are given as plain lists.
+  def shop_product(variants: [ shop_variant ], metafields: [], groups: [], channels: [ "gid://shopify/Publication/21" ], **changes)
+    {
+      "id" => SHOP_PRODUCT_ID, "title" => "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio", "handle" => "elden-ring-messmer",
+      "descriptionHtml" => "<p>The shop's own text.</p>", "status" => "ACTIVE", "vendor" => "Dragon Studio",
+      "productType" => "Collectibles > Video Games > Figurines", "tags" => [ "SMM" ], "templateSuffix" => "free-shipping-product",
+      "mediaCount" => { "count" => 4 }, "options" => [ { "id" => "gid://shopify/ProductOption/7101", "name" => "Title" } ],
+      "variants" => page(variants), "metafields" => page(metafields), "sellingPlanGroups" => page(groups),
+      "resourcePublicationsV2" => page(channels.map { |id| { "isPublished" => true, "publication" => { "id" => id } } })
+    }.merge(changes.stringify_keys)
+  end
+
+  # The answers for a product's state: the product, and per language
+  # { "title" => …, "body_html" => …, "options" => { name => translation } }.
+  def shop_product_answers(product, translations = {})
+    {
+      "ExistingProduct" => shopify_ok({ "product" => product&.slice("id", "title", "status") }),
+      "ProductState" => shopify_ok({ "product" => product }),
+      "ProductStateTranslations" => lambda { |variables|
+        texts = translations.fetch(variables["locale"], {})
+        options = Array(product&.dig("options")).map do |option|
+          name = texts.dig("options", option["name"])
+          { "name" => option["name"], "translations" => name ? [ { "key" => "name", "value" => name } ] : [] }
+        end
+        shopify_ok({ "product" => product && { "translations" => texts.except("options").map { |key, value| { "key" => key, "value" => value } }, "options" => options } })
+      }
+    }
+  end
 
   # A shop for Shopify::References and Shopify::ExistingProducts, answered
   # by operation name like stub_shop.
