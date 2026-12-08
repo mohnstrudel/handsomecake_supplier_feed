@@ -74,6 +74,11 @@ cannot change the shop whatever is sent to it, which makes it the safest start
 in the live shop. The write scopes are needed from the step that creates
 drafts; granting them later is a new version of the app.
 
+Releasing a version does not grant its scopes: the shop has to approve them,
+and until then a new token carries the old ones (seen on 2026-12-08). What
+counts is `currentAppInstallation.accessScopes`; the push reads it before
+every run and names what is missing (`scopes_missing`).
+
 ### Configuration
 
 | Variable | Value |
@@ -228,7 +233,7 @@ then reads that product and prints the additions instead of the plan.
 | Product | Title and description as prepared (`Imports::DescriptionHtml` builds the HTML and escapes every text), vendor in the shop's spelling of the studio, tag `SMM`, template `free-shipping-product`, status `DRAFT`. |
 | Product type, category | The category is the one the shop's other products of the franchise carry. The product type follows from it and says what the object is: "Anime and Manga" gives `Collectibles > Comics > Figurines`, "Computer Games" gives `Collectibles > Video Games > Figurines` (`PRODUCT_TYPES`). Without a clear category, or for a category without a rule, the field stays empty with a note. |
 | Variants | The active variants in order. SKU, price and cost per item as decimals in text. Stock is tracked, cannot be oversold, weight 0. Edition, scale and colour are options only where the variants differ in them; one variant has no option. |
-| Starting stock | 2 per variant (`STARTING_STOCK`) at the shop's one active location of its own. With several such locations nothing is chosen. |
+| Starting stock | 2 per variant (`STARTING_STOCK`) at the shop's one active location of its own, whatever the supplier states: also for goods in stock there without a stated quantity (owner, 2026-12-08: always 2 for now, to be refined later). With several such locations nothing is chosen. |
 | Metafields | `hsmc_meta.franchise`, `manufacturer`, `scale`, `edition`, `color`, `warehouse_location` as references to the shop's entries; `release_date`, `dimensions` (written as the shop's products have it: "H30 W19 D16 cm"), `edition_size` and `category` as values. A field the shop does not define, or defines with another type, is left out with a note. A scale that was estimated from the height is marked `estimated`. |
 | Images | The approved images in gallery order, at the supplier's URL (`original_url`, else `source_url`). Nothing else is ever handed on. |
 | Translations | For every published language other than the primary one: the title by rule (`Imports::Title.localize`: "1:6 Resin-Statue \| von Studio", "Statue en résine 1:6 \| par Studio"; names are not translated), the description as prepared, the option names. |
@@ -371,7 +376,8 @@ Decided by the owner on 2026-12-08:
 | --- | --- |
 | A product the shop already has is completed: what is missing (SKU, translations, sales channels, …) is added. | Linked and planned (see [Products the shop already has](#products-the-shop-already-has)); written by the push, which was never run as a write. |
 | A studio the shop does not have is created by the app (`write_metaobjects`). An edition is still never created. | Planned and built into the push; never exercised against a shop. |
-| The instalment plan is assigned automatically, through Seal (see [The selling plan group](#the-selling-plan-group)). | Built into the push; never exercised, and Seal's answers are still unverified. |
+| The instalment plan is assigned automatically, through Seal (see [The selling plan group](#the-selling-plan-group)). | Built into the push. Reading Seal's rules is verified (2026-12-08); the appending call was never sent. |
+| The starting stock is always 2, also where the supplier has goods in stock and states no quantity. To be refined later. | `ProductPlan::STARTING_STOCK`. |
 
 ## The push
 
@@ -387,8 +393,10 @@ needs three things said: who (`BY`), which products (`PRODUCTS`) and which
 shop (`CONFIRM`, the configured domain, typed out). Only then the task builds
 a client that may write, for that run.
 
-**No write has been run yet.** The app has read scopes only, and the first
-write to the live shop needs the owner's word for that run.
+**No write has been run yet.** The shop has granted the app read scopes only
+(a version with the write scopes is released and waits for the shop's
+approval, 2026-12-08), and the first write to the live shop needs the owner's
+word for that run.
 
 What a push does, in this order:
 
@@ -545,13 +553,44 @@ whether a product is in it), the step `selling_plan` of the push, and
 bin/rails seal:rules     # the rules and how many products each lists; reads only
 ```
 
-Not known yet, because the documentation does not show it and no token was
-there: the exact form of Seal's answers, whether a rule names its Shopify
-selling plan group, and whether a product ID is Shopify's number (the
-examples suggest it). `seal:rules` writes the first page as Seal answered it
-to `tmp/seal/`; read it before the appending call is used. Appending is a
-write to the shop's configuration like any other: dry run by default, the
-owner's word first.
+`seal:rules` writes the first page as Seal answered it to `tmp/seal/`.
+
+What the first reading with a token showed (2026-12-08):
+
+* An answer is `{"success": true, "payload": {"subscription_rules": [...],
+  "page": 1, "total_pages": 1}}`. A rule has `id`, `name`, `option`,
+  `intervals`, `interval_unit`, `payment_type`, `product_variants` and
+  `selling_plans` (each with Shopify's `selling_plan_id`). It does not name
+  its selling plan group; rule and group are matched by their name.
+* `product_variants` is a list of `{"product_id", "variant_id"}`: Shopify's
+  numbers as text, `variant_id` null for a whole product.
+* The shop has one rule, "Partial Payments" (`122349`), with 926 whole
+  products and 821 single variants.
+* **Seal's list is not the shop's.** Shopify's group has 948 products and
+  1225 variants. 22 products (all but one created 2026-12-02 to 12-04) and
+  468 variants are in Shopify's group and not in Seal's rule; nothing the
+  rule lists as a whole product is missing in the group. The newest product
+  the rule lists is of 2026-05-07. Products get into the group on a way that
+  does not reach the rule as its API shows it.
+
+What follows:
+
+* Whether a product has the plan is asked of Shopify
+  (`Shopify::ProductState`), never of Seal. Seal's list is only used to not
+  append a product twice.
+* **Not known: what Seal does to the group when a rule is appended to.** If
+  it wrote the group again from its rule, the products the rule does not
+  list would lose the plan. The first append is therefore one product, with
+  the members of Shopify's group read before and after
+  (`sellingPlanGroup.products`, `.productVariants`: queries) and compared.
+  Until that was done, do not append for several products in one run.
+* Also not known: the answer to the appending call, and how long Seal takes
+  to bring a product into Shopify's group. A push whose read-back does not
+  show the group yet ends `incomplete`; the next run asks Seal first and
+  appends nothing twice.
+
+Appending is a write to the shop's configuration like any other: dry run by
+default, the owner's word first.
 
 ## Not built yet
 

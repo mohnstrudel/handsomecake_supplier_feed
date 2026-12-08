@@ -1,8 +1,13 @@
 module Seal
   # The subscription rules of the shop as Seal reports them, read without
-  # assuming more about the answer than Seal's documentation shows: a rule
-  # is an object with an "id" and a "name", and its products are a list
-  # "product_variants" of { "product_id", "variant_id" }.
+  # assuming more about the answer than is needed: a rule is an object with
+  # an "id" and a "name", and its products are a list "product_variants" of
+  # { "product_id", "variant_id" }, Shopify's numbers as text, the variant
+  # null for a whole product (seen on 2026-12-08).
+  #
+  # Seal's list is not the shop's: the group in Shopify has products the
+  # rule does not list (docs/SHOPIFY.md). Whether a product has the plan is
+  # asked of Shopify; this list only says whether Seal was told already.
   class Rules
     Rule = Data.define(:id, :name, :product_ids, :raw) do
       def includes?(product_id) = product_ids.include?(product_id.to_s[/\d+\z/])

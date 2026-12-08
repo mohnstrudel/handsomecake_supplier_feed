@@ -105,7 +105,8 @@ module Shopify
       missing = Scopes.missing(Scopes::WRITING + (plan.creates.any? ? Scopes::OPTIONAL : []), granted)
       return if missing.empty?
 
-      detail = "The app lacks #{missing.join(', ')}: release a version of it with these scopes."
+      # What counts is what the shop granted, not what the app's version asks for.
+      detail = "The shop has not granted the app #{missing.join(', ')}: release a version of the app with these scopes and approve them in the shop."
       @write ? blocker("scopes_missing", detail) : note("scopes_missing", "#{detail} A write would be refused.")
     end
 
