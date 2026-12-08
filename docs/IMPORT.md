@@ -622,4 +622,5 @@ no confirmation), `bin/rails shopify:link` finds and links the products the
 shop already has, and `bin/rails shopify:plan` shows what a prepared product
 would be in the shop, or what the shop's product lacks, and what stands in
 the way. `bin/rails shopify:push` is a dry run of the write unless it is told
-who, which products and which shop; it was never run as a write.
+who, which products and which shop; the first writes ran on 2026-12-08 (one
+draft, one instalment plan).

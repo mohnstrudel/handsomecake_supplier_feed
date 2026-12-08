@@ -9,6 +9,17 @@ RSpec.describe Shopify::ProductState do
     described_class.read(ShopifyHelpers::SHOP_PRODUCT_ID, locales: locales, client: shopify_client)
   end
 
+  # What the first draft the import created looked like (2026-12-08): six
+  # channels, none of them published, because a draft is published nowhere.
+  it "counts a channel a draft is staged for: the product is selected for it" do
+    product = shop_product(channels: [], status: "DRAFT")
+    product["resourcePublicationsV2"]["nodes"] = %w[gid://shopify/Publication/21 gid://shopify/Publication/22].map do |id|
+      { "isPublished" => false, "publication" => { "id" => id } }
+    end
+
+    expect(read(product).publications).to eq(%w[gid://shopify/Publication/21 gid://shopify/Publication/22])
+  end
+
   it "reads what a completion compares: fields, variants, metafields, channels, selling plan groups and translations" do
     product = shop_product(
       variants: [ shop_variant("sku" => "old-sku", "selectedOptions" => [ { "name" => "Scale", "value" => "1:6" } ]) ],
@@ -16,7 +27,6 @@ RSpec.describe Shopify::ProductState do
       groups: [ { "id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments" } ],
       channels: [ "gid://shopify/Publication/21" ], options: [ { "id" => "gid://shopify/ProductOption/7101", "name" => "Scale" } ]
     )
-    product["resourcePublicationsV2"]["nodes"] << { "isPublished" => false, "publication" => { "id" => "gid://shopify/Publication/22" } }
 
     state = read(product, { "de" => { "title" => "Titel", "body_html" => "<p>Text</p>", "options" => { "Scale" => "Maßstab" } } })
 

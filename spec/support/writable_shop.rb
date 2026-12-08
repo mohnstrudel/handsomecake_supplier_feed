@@ -150,8 +150,10 @@ class WritableShop
   end
 
   def publish(variables)
-    nodes = products.fetch(variables["id"])["resourcePublicationsV2"]["nodes"]
-    variables["input"].each { |entry| nodes << { "isPublished" => true, "publication" => { "id" => entry["publicationId"] } } }
+    product = products.fetch(variables["id"])
+    nodes = product["resourcePublicationsV2"]["nodes"]
+    # As the shop does it: a draft is staged for a channel, not published there.
+    variables["input"].each { |entry| nodes << { "isPublished" => product["status"] == "ACTIVE", "publication" => { "id" => entry["publicationId"] } } }
     { "publishablePublish" => accepted("Publish", variables) }
   end
 

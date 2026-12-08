@@ -8,6 +8,12 @@ module Shopify
   # A reading is complete or it is an error. A list that did not fit into one
   # answer would make something the product has look missing, and what looks
   # missing is what a completion adds.
+  #
+  # publications are the sales channels the product is selected for, whether
+  # it is published there now or not. A draft is published nowhere: Shopify
+  # lists its channels as staged (isPublished false) until it is activated.
+  # Asking for isPublished made every channel of a new draft look missing
+  # (first write, 2026-12-08).
   class ProductState
     State = Data.define(
       :id, :title, :handle, :status, :vendor, :product_type, :tags, :template, :description_html, :media_count,
@@ -33,7 +39,7 @@ module Shopify
           }
           metafields(first: 50, namespace: $namespace) { nodes { key type value } pageInfo { hasNextPage } }
           sellingPlanGroups(first: 20) { nodes { id name } pageInfo { hasNextPage } }
-          resourcePublicationsV2(first: 50, onlyPublished: false) { nodes { isPublished publication { id } } pageInfo { hasNextPage } }
+          resourcePublicationsV2(first: 50, onlyPublished: false) { nodes { publication { id } } pageInfo { hasNextPage } }
         }
       }
     GRAPHQL
@@ -66,7 +72,7 @@ module Shopify
         options: product["options"].map { |option| option.slice("id", "name") },
         variants: product.dig("variants", "nodes").map { |node| variant(node) },
         metafields: product.dig("metafields", "nodes").to_h { |field| [ field["key"], field.slice("type", "value") ] },
-        publications: product.dig("resourcePublicationsV2", "nodes").select { |node| node["isPublished"] }.map { |node| node.dig("publication", "id") },
+        publications: product.dig("resourcePublicationsV2", "nodes").map { |node| node.dig("publication", "id") },
         selling_plan_groups: product.dig("sellingPlanGroups", "nodes").map { |node| node.slice("id", "name") },
         translations: locales.to_h { |locale| [ locale, translations(id, locale) ] }
       )

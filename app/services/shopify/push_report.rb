@@ -10,13 +10,16 @@ module Shopify
       "incomplete" => "written, and the shop's product still lacks something",
       "failed" => "a step failed; what was written before it stays"
     }.freeze
+    NOTHING_MISSING = "DRY RUN, nothing was sent: the shop's product lacks nothing".freeze
 
     module_function
 
     def text(push, prepared)
       target = push.shopify_product_id ? " #{push.shopify_product_id}" : ""
+      # A dry run without a step found nothing to add.
+      verdict = push.status == "planned" && push.steps.empty? ? NOTHING_MISSING : VERDICTS.fetch(push.status)
       lines = [ "Prepared product #{prepared.id}#{" (supplier product #{prepared.supplier_product.id})" if prepared.supplier_product}: " \
-                "#{VERDICTS.fetch(push.status)}#{" (#{push.action}#{target})" if push.action}" ]
+                "#{verdict}#{" (#{push.action}#{target})" if push.action}" ]
       push.steps.each do |entry|
         lines << "  #{entry['status'].ljust(8)} #{entry['name'].ljust(15)} #{[ entry['operation'], summary(entry) ].compact.join(': ')}".rstrip
         Array(entry["errors"]).each { |error| lines << "           #{[ Array(error['field']).join('.').presence, error['message'] ].compact.join(': ')}" }

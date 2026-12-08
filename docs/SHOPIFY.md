@@ -311,7 +311,7 @@ missing). `Shopify::Completion` compares it with the plan:
 | Images | the product has no image at all | left |
 | Translations | the language has no title or no description | left. The title is the shop's title in the other language, not the prepared one. The description is the prepared text of that language: it describes the same product and is not a translation of the shop's own description. |
 | Option names | an option the import knows ("Scale", "Edition", "Color") has no translation | left |
-| Sales channels | the product is not published on a channel | |
+| Sales channels | the product is not selected for a channel. A draft is published nowhere: a channel it is staged for counts as there. | |
 | Selling plan | a pre-order is not in the group, and there is a way into it | |
 
 **Never touched**: title, status, tags, template, price, stock, stock
@@ -374,8 +374,8 @@ Decided by the owner on 2026-12-08:
 
 | Decision | State |
 | --- | --- |
-| A product the shop already has is completed: what is missing (SKU, translations, sales channels, …) is added. | Linked and planned (see [Products the shop already has](#products-the-shop-already-has)); written by the push, which was never run as a write. |
-| A studio the shop does not have is created by the app (`write_metaobjects`). An edition is still never created. | Planned and built into the push; never exercised against a shop. |
+| A product the shop already has is completed: what is missing (SKU, translations, sales channels, …) is added. | Linked and planned (see [Products the shop already has](#products-the-shop-already-has)); written by the push. The completing calls for variants and metafields (`UpdateVariants`, `SetMetafields`) were not sent to the shop yet. |
+| A studio the shop does not have is created by the app (`write_metaobjects`). An edition is still never created. | Planned and built into the push; `CreateEntry` was not sent to the shop yet. |
 | The instalment plan is assigned automatically, through Seal (see [The selling plan group](#the-selling-plan-group)). | Built into the push and exercised once (2026-12-08, one product): the product joined Shopify's group within seconds and nothing else in the group changed. |
 | The starting stock is always 2, also where the supplier has goods in stock and states no quantity. To be refined later. | `ProductPlan::STARTING_STOCK`. |
 
@@ -393,10 +393,23 @@ needs three things said: who (`BY`), which products (`PRODUCTS`) and which
 shop (`CONFIRM`, the configured domain, typed out). Only then the task builds
 a client that may write, for that run.
 
-**No mutation has been sent to Shopify yet.** The shop granted the app the
-write scopes on 2026-12-08. The one write so far went to Seal: one product
-was appended to its rule (see [The selling plan group](#the-selling-plan-group)).
-Every write to the live shop needs the owner's word for that run.
+**The first writes** (2026-12-08, each with the owner's word for that run,
+from a development machine):
+
+| Run | What was sent | What the shop showed afterwards |
+| --- | --- | --- |
+| One product the shop had, lacking only the instalment plan | Seal's `append-product-variants` | The product in the group "Partial Payments"; nothing else in the group changed (see [The selling plan group](#the-selling-plan-group)). |
+| One new product | `CreateProduct`, `UpdateProduct` (5 images), `RegisterTranslations` (German, French), `Publish` (6 channels), Seal's `append-product-variants` | A draft with SKU, price, cost, a stock of 2 at the shop's location, 9 metafields, 5 images (all `READY`), both translations, all six channels and the instalment plan. |
+
+Every request was accepted as it was built from the schema. One thing was
+learned: **a draft is published nowhere.** Shopify lists the channels of a
+draft as staged (`isPublished: false`) until the product is activated, so the
+read-back, which asked for `isPublished`, reported all six channels as still
+missing. `Shopify::ProductState` now counts a channel the product is selected
+for, published or staged. Not sent to the shop yet: `CreateEntry`,
+`UpdateVariants`, `SetMetafields`.
+
+Every further write to the live shop needs the owner's word for that run.
 
 What a push does, in this order:
 
@@ -612,6 +625,6 @@ default, the owner's word first.
 
 Activating a draft after it was verified, the status of each image, pushes
 from the admin interface or a job, and everything about a product that
-changes after it was written (stock, availability, prices). The push exists
-and was never run as a write. The link of a product and the push have no
-place in the admin interface yet; the tasks do both.
+changes after it was written (stock, availability, prices). The link of a
+product and the push have no place in the admin interface yet; the tasks do
+both.
