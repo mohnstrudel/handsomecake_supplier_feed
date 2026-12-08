@@ -391,6 +391,16 @@ several listings (a pre-order that returns as goods in stock).
   What the import has to fit into (metafield definitions, metaobjects,
   locations, sales channels, the selling plan group) is taken from the shop,
   not written into the code.
+* `Shopify::References` stores what a product refers to in `shop_references`,
+  one complete reading with its time (`bin/rails shopify:references`). It is
+  a table and not a cache because the plan, the admin interface and the later
+  write all have to see the same reading, and because 1,400 entries cost a
+  dozen requests to read. `Franchises::ShopSync` takes the shop's franchises
+  into the directory.
+* `Shopify::ProductPlan` builds from a prepared product and the references
+  everything that would be written, and what stands in the way
+  (`bin/rails shopify:plan`). `Shopify::ExistingProducts` asks the shop
+  whether it has the product already. Both only read.
 
 Why no Shopify gem: `shopify_api` opens its own connections, which would be a
 second path to the network beside `Http::Client` (rule 6), and what is needed

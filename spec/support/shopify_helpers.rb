@@ -180,4 +180,75 @@ module ShopifyHelpers
       { "location" => { "id" => "gid://shopify/Location/76340855113", "name" => "In Production" }, "quantities" => [ { "name" => "available", "quantity" => 2 }, { "name" => "on_hand", "quantity" => 2 }, { "name" => "committed", "quantity" => 0 } ] }
     ] } } } ] } } } }
   }.freeze
+
+  # --- the shop's references (Shopify::References) --------------------------
+
+  def entry(id, handle, name) = { "id" => "gid://shopify/Metaobject/#{id}", "handle" => handle, "displayName" => name }
+  module_function :entry
+
+  def definition(id, key, type, name: key.humanize, points_to: nil, namespace: "hsmc_meta")
+    validations = points_to ? [ { "name" => "metaobject_definition_id", "value" => "gid://shopify/MetaobjectDefinition/#{points_to}" } ] : []
+    { "id" => "gid://shopify/MetafieldDefinition/#{id}", "name" => name, "namespace" => namespace, "key" => key, "type" => { "name" => type }, "validations" => validations }
+  end
+  module_function :definition
+
+  REFERENCE_ENTRIES = {
+    "franchise" => [ entry(101, "elden-ring", "Elden Ring"), entry(102, "re-zero", "Re:Zero"), entry(103, "death-note", "Deathnote") ],
+    "vendor_manufacturer" => [ entry(201, "dragon-studio", "Dragon Studio"), entry(202, "prime-1-studio", "Prime 1 Studio") ],
+    "scale" => [ entry(301, "sixth-scale", "1:6"), entry(302, "quarter-scale", "1:4") ],
+    "edition" => [ entry(401, "regular", "Regular"), entry(402, "naughty", "Naughty") ],
+    "shopify--color-pattern" => [ entry(501, "pink", "Pink"), entry(502, "purple-4", "Purple"), entry(503, "purple", "Purple") ],
+    "warehouse_location" => [ entry(601, "in-production", "In Production"), entry(602, "warehouse-china", "Released in China"), entry(603, "warehouse-germany", "Warehouse Germany") ]
+  }.freeze
+
+  REFERENCE_TYPES = { 1 => "franchise", 2 => "vendor_manufacturer", 3 => "scale", 4 => "edition", 5 => "shopify--color-pattern", 6 => "warehouse_location", 7 => "background_images" }.freeze
+
+  REFERENCE_DEFINITIONS = [
+    definition(1, "franchise", "metaobject_reference", points_to: 1), definition(2, "manufacturer", "metaobject_reference", points_to: 2),
+    definition(3, "scale", "list.metaobject_reference", points_to: 3), definition(4, "edition", "list.metaobject_reference", points_to: 4),
+    definition(5, "color", "list.metaobject_reference", points_to: 5), definition(6, "warehouse_location", "metaobject_reference", points_to: 6),
+    definition(7, "release_date", "date"), definition(8, "dimensions", "single_line_text_field"), definition(9, "edition_size", "single_line_text_field"),
+    definition(10, "category", "single_line_text_field").merge("validations" => [ { "name" => "choices", "value" => "[\"Anime and Manga\",\"Computer Games\"]" } ]),
+    definition(11, "custom_product", "boolean", namespace: "mm-google-shopping")
+  ].freeze
+
+  SEAL_GROUP = { "id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments", "merchantCode" => "Partial Payments", "appId" => "Seal Subscriptions" }.freeze
+
+  FAKE_REFERENCES = {
+    "ReferenceLocations" => ->(_) { { "locations" => { "nodes" => [
+      { "id" => "gid://shopify/Location/11", "name" => "Main Warehouse", "isActive" => true, "fulfillsOnlineOrders" => true, "isFulfillmentService" => false }
+    ] } } },
+    "ReferencePublications" => ->(_) { { "publications" => { "nodes" => [
+      { "id" => "gid://shopify/Publication/21", "catalog" => { "title" => "Channel Catalog 21 for Online Store" } },
+      { "id" => "gid://shopify/Publication/22", "catalog" => { "title" => "Channel Catalog 22 for Shop" } }
+    ] } } },
+    "ReferenceLocales" => ->(_) { { "shopLocales" => [
+      { "locale" => "en", "name" => "English", "primary" => true, "published" => true }, { "locale" => "de", "name" => "German", "primary" => false, "published" => true },
+      { "locale" => "fr", "name" => "French", "primary" => false, "published" => true }, { "locale" => "ja", "name" => "Japanese", "primary" => false, "published" => false }
+    ] } },
+    "ReferenceMetafieldDefinitions" => ->(_) { { "metafieldDefinitions" => page(REFERENCE_DEFINITIONS) } },
+    "ReferenceMetaobjectDefinitions" => ->(_) { { "metaobjectDefinitions" => page(REFERENCE_TYPES.map { |id, type| { "id" => "gid://shopify/MetaobjectDefinition/#{id}", "type" => type, "name" => type.humanize } }) } },
+    "ReferenceMetaobjects" => ->(variables) { { "metaobjects" => page(REFERENCE_ENTRIES.fetch(variables["type"], [])) } },
+    "ReferenceSellingPlanGroups" => ->(variables) { { "sellingPlanGroups" => { "nodes" => variables["query"] == "app_id:ALL" ? [ SEAL_GROUP ] : [] } } },
+    "ExistingVariants" => ->(_) { { "productVariants" => { "nodes" => [] } } },
+    "ExistingProducts" => ->(_) { { "products" => { "nodes" => [] } } }
+  }.freeze
+
+  # A shop for Shopify::References and Shopify::ExistingProducts, answered
+  # by operation name like stub_shop.
+  def stub_shop_references(overrides = {})
+    stub_shopify_with do |body|
+      name = Shopify::Document.name(body["query"])
+      override = overrides[name]
+      next override.respond_to?(:call) ? override.call(body["variables"].to_h) : override if override
+
+      shopify_ok(FAKE_REFERENCES.fetch(name).call(body["variables"].to_h))
+    end
+  end
+
+  # Reads the stand-in shop into the database as the application would.
+  def read_shop_references(overrides = {})
+    stub_shop_references(overrides)
+    Shopify::ReferenceSync.call(client: shopify_client)
+  end
 end

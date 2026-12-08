@@ -44,7 +44,8 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 | `prepared_images` | Per gallery image: what the content review found (`reviewed_status`), what counts (`status`: `approved`, `manual_review` or `excluded`), the reasons, and a person's decision if there is one. |
 | `import_decisions` | The log of what a person decided about a prepared product: who, when, what. Entries are never changed. |
 | `import_steps` | One row per prepared product and step: status, input fingerprint, attempts, why it waits, the error, and what it reported. |
-| `franchises`, `franchise_aliases`, `franchise_characters` | The shop's franchises under all their spellings, and the characters known to belong to them. |
+| `franchises`, `franchise_aliases`, `franchise_characters` | The shop's franchises under all their spellings, and the characters known to belong to them. A franchise the shop has carries the shop's entry (`shopify_metaobject_id`). |
+| `shop_references` | What a product in the shop refers to, as last read from the shop: location, sales channels, languages, metafield definitions and their entries ([`SHOPIFY.md`](SHOPIFY.md)). |
 | `exchange_rates` | ECB reference rates with their day and source. |
 
 Enumerations are check constraints in the database, not only validations.
@@ -611,6 +612,8 @@ a product), matching products that already exist in the shop, stock and
 availability, splitting and joining listings, the daily report, and anything
 that runs the preparation on a schedule.
 
-The connection to the shop exists and reads only: `bin/rails shopify:inspect`
-reports the shop's metafield definitions, metaobjects, locations and sales
-channels, which the writing steps will be built on ([`SHOPIFY.md`](SHOPIFY.md)).
+The connection to the shop exists and reads only ([`SHOPIFY.md`](SHOPIFY.md)):
+`bin/rails shopify:references` reads what a product refers to (and takes the
+shop's franchises into the directory, so that a franchise the shop has needs
+no confirmation), and `bin/rails shopify:plan` shows what a prepared product
+would be in the shop and what stands in the way. Nothing writes it yet.

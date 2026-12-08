@@ -1,0 +1,59 @@
+module Shopify
+  # Whether the shop already has what a plan would create: a variant with
+  # one of the SKUs, drafts included, a product with the same title, or a
+  # product of the same studio that names the same character. Queries only.
+  class ExistingProducts
+    BY_SKU = <<~GRAPHQL.freeze
+      query ExistingVariants($query: String!) {
+        productVariants(first: 50, query: $query) { nodes { id sku product { id title status } } }
+      }
+    GRAPHQL
+    BY_TITLE = <<~GRAPHQL.freeze
+      query ExistingProducts($query: String!) {
+        products(first: 10, query: $query) { nodes { id title status } }
+      }
+    GRAPHQL
+
+    def initialize(client: Client.new)
+      @client = client
+    end
+
+    # [ { "sku", "product_id", "title", "status" } ] for the SKUs the shop has.
+    def with_skus(skus)
+      skus = skus.filter_map { |sku| sku.to_s.strip.presence }.uniq
+      return [] if skus.empty?
+
+      nodes = @client.query(BY_SKU, { "query" => skus.map { |sku| "sku:#{quote(sku)}" }.join(" OR ") }).data.dig("productVariants", "nodes")
+      # The search matches loosely; only the same SKU counts.
+      Array(nodes).select { |node| skus.any? { |sku| sku.casecmp?(node["sku"].to_s) } }.map do |node|
+        { "sku" => node["sku"], "product_id" => node.dig("product", "id"), "title" => node.dig("product", "title"), "status" => node.dig("product", "status") }
+      end
+    end
+
+    def with_title(title)
+      title = title.to_s.squish
+      return [] if title.empty?
+
+      nodes = @client.query(BY_TITLE, { "query" => "title:#{quote(title)}" }).data.dig("products", "nodes")
+      Array(nodes).select { |node| node["title"].to_s.squish.casecmp?(title) }.map do |node|
+        { "product_id" => node["id"], "title" => node["title"], "status" => node["status"] }
+      end
+    end
+
+    # Products of the same studio that name the same character: what a
+    # person would call "we have that one already", whatever its title is.
+    def of_studio_with(studio:, character:)
+      words = Imports::Names.slug(character).split("-").reject { |word| word.size < 2 }
+      return [] if studio.blank? || words.empty?
+
+      nodes = @client.query(BY_TITLE.sub("first: 10", "first: 50"), { "query" => "vendor:#{quote(studio.to_s.squish)} AND #{quote(words.max_by(&:size))}" }).data.dig("products", "nodes")
+      Array(nodes).select { |node| (words - Imports::Names.slug(node["title"]).split("-")).empty? }.map do |node|
+        { "product_id" => node["id"], "title" => node["title"], "status" => node["status"] }
+      end
+    end
+
+    private
+
+    def quote(text) = "\"#{text.to_s.gsub(/["\\]/) { |character| "\\#{character}" }}\""
+  end
+end

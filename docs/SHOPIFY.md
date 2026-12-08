@@ -6,17 +6,20 @@ how the access is set up and what has to be found out before products are
 written.
 
 **What exists**: the client (`Shopify::Client`), the access token
-(`Shopify::AccessToken`) and a read-only inspection of the shop
-(`bin/rails shopify:inspect`).
+(`Shopify::AccessToken`), a read-only inspection of the shop
+(`bin/rails shopify:inspect`), the shop's references read into the database
+(`bin/rails shopify:references`) and the plan of what a prepared product
+would be in the shop (`bin/rails shopify:plan`).
 
 **What does not exist yet**: anything that changes the shop. No product is
 created, no stock is set, nothing is published. The client refuses a mutation
 (see [Reading only](#reading-only)).
 
 Statements about Shopify's API in this document were read in Shopify's
-documentation on 2026-12-07. Nothing here has been run against a shop yet: the
-code is tested against stand-ins (`spec/support/shopify_helpers.rb`), and the
-first inspection of the real shop is the first real request.
+documentation on 2026-12-07. The inspection, the references and the plan ran
+against the live shop on 2026-12-08 with an app that has read scopes only;
+[What the shop showed](#what-the-shop-showed) records the result. Specs run
+against stand-ins (`spec/support/shopify_helpers.rb`).
 
 ## Setting up the access
 
@@ -154,6 +157,127 @@ kind of object each one is. The warehouse location is a value of a metafield
 and not necessarily a stock location of the shop; the two are separate
 concepts, and the inspection shows both.
 
+## The shop's references
+
+A product in the shop refers to things the shop already has: the location
+its stock lies in, the sales channels, the languages, and the entries of its
+own metafields (franchise, manufacturer, scale, edition, colour, warehouse
+location). None of their IDs is written into the code.
+
+```bash
+bin/rails shopify:references
+```
+
+reads them with queries and stores them in `shop_references`, each row with
+the time of the reading (`Shopify::References.refresh!`):
+
+| Kind | What is read |
+| --- | --- |
+| `location` | Every location, with whether it is active and whether it belongs to a fulfilment service |
+| `publication` | Every sales channel |
+| `locale` | The shop's languages, which is the primary one, which are published |
+| `metafield_definition` | The product metafields of the shop's own namespace (`hsmc_meta`): type, choices, and the kind of entry a reference takes |
+| `entry` | Every entry of every kind a metafield of that namespace points to, all pages |
+| `selling_plan_group` | The groups of all apps, and which of them this app created |
+
+Rules of a reading:
+
+* **Which entries are read follows from the definitions.** `hsmc_meta.color`
+  points to the shop's colour entries because its definition says so, not
+  because the code names them.
+* **A reading is complete or it replaces nothing.** A failure in any part, or
+  a list that does not end, leaves the stored rows as they were. Half a list
+  of studios would make the import propose duplicates.
+* **A reading has an age.** A plan refuses references older than 24 hours
+  (`Shopify::ProductPlan::MAX_AGE`).
+* **Names are found however they are written** (`Imports::Names.title_key`),
+  and by handle where the name is not what the import calls the thing: goods
+  in stock at the supplier are "Warehouse China" in the import layer and the
+  entry with the handle `warehouse-china` in the shop, which the shop shows as
+  "Released in China" (`Shopify::ProductPlan::WAREHOUSE_HANDLES`).
+
+The same task takes the shop's franchises into the directory
+(`Franchises::ShopSync`): a franchise of the shop is confirmed by being
+there, a model's proposal that names it becomes that entry
+(`franchises.shopify_metaobject_id`), and prepared products that waited for a
+franchise to be confirmed are looked at again. The directory keeps its own
+spelling of a name; the shop's spelling is added as another one.
+
+## The plan
+
+```bash
+bin/rails shopify:plan                  # every prepared product that is ready
+bin/rails shopify:plan PRODUCTS=12,15   # by supplier product ID, whatever the state
+bin/rails shopify:plan CHECK=no         # without asking the shop for existing products
+```
+
+`Shopify::ProductPlan` turns a prepared product into everything that would be
+written, and a list of what stands in the way. It reads the database only.
+The task prints each plan and writes all of them to
+`tmp/shopify/plan-<time>.json`. **Nothing is written to the shop**: there is
+no code that could.
+
+| Part | Rule |
+| --- | --- |
+| Product | Title and description as prepared (`Imports::DescriptionHtml` builds the HTML and escapes every text), vendor in the shop's spelling of the studio, tag `SMM`, template `free-shipping-product`, status `DRAFT`. |
+| Product type, category | **Open**: no rule yet, both stay empty (see [Decisions that are open](#decisions-that-are-open)). |
+| Variants | The active variants in order. SKU, price and cost per item as decimals in text. Stock is tracked, cannot be oversold, weight 0. Edition, scale and colour are options only where the variants differ in them; one variant has no option. |
+| Starting stock | 2 per variant (`STARTING_STOCK`) at the shop's one active location of its own. With several such locations nothing is chosen. |
+| Metafields | `hsmc_meta.franchise`, `manufacturer`, `scale`, `edition`, `color`, `warehouse_location` as references to the shop's entries; `release_date`, `dimensions`, `edition_size` as values. A field the shop does not define, or defines with another type, is left out with a note. |
+| Images | The approved images in gallery order, at the supplier's URL (`original_url`, else `source_url`). Nothing else is ever handed on. |
+| Translations | For every published language other than the primary one: the title by rule (`Imports::Title.localize`: "1:6 Resin-Statue \| von Studio", "Statue en résine 1:6 \| par Studio"; names are not translated), the description as prepared, the option names. |
+| Sales channels | All the shop has. |
+| Selling plan | For a pre-order: the group "Partial Payments", and whether this app could assign it. |
+
+A problem either blocks or is a note:
+
+| Code | Blocks | Meaning |
+| --- | --- | --- |
+| `on_hold`, `not_ready` | yes | A person paused or excluded the product, or it is not in state `ready`. An excluded or unprepared product has no plan at all. |
+| `references_missing`, `references_outdated` | yes | The shop was never read, or more than 24 hours ago. |
+| `title_missing`, `description_missing`, `no_variant`, `sku_missing`, `price_missing`, `cost_missing`, `no_image` | yes | The prepared product lacks something. |
+| `option_value_missing`, `variants_indistinct` | yes | A variant has no value for an option another variant has, or two variants have the same values. |
+| `franchise_not_in_shop`, `studio_missing`, `studio_not_in_shop`, `scale_not_in_shop`, `edition_not_in_shop`, `color_not_in_shop`, `warehouse_location_not_in_shop` | yes | The shop has no entry for the value. **No entry is created automatically**, an edition least of all. |
+| `stock_location_unclear`, `no_sales_channel` | yes | The shop does not give one clear answer. |
+| `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a product of the same studio whose title has every word of the character's name (`Shopify::ExistingProducts`). |
+| `metafield_undefined`, `metafield_type`, `translation_missing`, `warehouse_location_open` | no | Something is left out. |
+| `product_type_open` | no | Product type and category are not decided. |
+| `selling_plan_by_hand`, `selling_plan_group_missing` | no | The instalment plan cannot be assigned by this app. |
+
+## What the shop showed
+
+Read on 2026-12-08, with queries only.
+
+* One location ("Nürnberg Warehouse"), six sales channels, English as the
+  primary language, German and French published.
+* The shop's product metafields are in the namespace `hsmc_meta`: franchise,
+  manufacturer, scale, edition, colour, warehouse location (all references to
+  entries), release date, dimensions, edition size, category (text with four
+  choices). There is no metafield for the packed size.
+* 285 franchises, 1063 manufacturers, 16 scales, 73 editions, 20 colours and
+  4 warehouse locations.
+* The known reference `76340855113` is the warehouse location entry "In
+  Production", not a location.
+* The selling plan group "Partial Payments" is visible to the app and belongs
+  to Seal Subscriptions (948 products).
+* The newest products follow two patterns (with and without SKU, one or all
+  sales channels, a starting stock of 2 or 3). The owner decided on
+  2026-12-08: SKU by the import's rule, all sales channels, title and
+  description in every published language, starting stock 2, "Resin Statue".
+* Of the first seven products that were ready, five exist in the shop
+  already: three under exactly the title the import builds, two under a
+  slightly different one. The earlier import created them. **The import must
+  link what exists before it creates anything.**
+
+### Decisions that are open
+
+| Question | Until it is decided |
+| --- | --- |
+| Product type ("Collectibles > Comics > Figurines", "Collectibles > Video Games > Figurines", …) and `hsmc_meta.category` ("Anime and Manga", "Computer Games", …). Both follow the kind of franchise, which the import does not know. A rule could take them from the shop's other products of the same franchise. | Both stay empty. |
+| A studio the shop does not have. The app could create the entry with `write_metaobjects`, or a person creates it. | The product is blocked. |
+| The instalment plan (see [The selling plan group](#the-selling-plan-group)). | Assigned by hand, as before. |
+| How an existing shop product is linked to a prepared one, and what the import may change on it afterwards. | The product is blocked. |
+
 ## Reading only
 
 * `Shopify::Client#query` looks at the document before it sends anything
@@ -235,13 +359,25 @@ What follows for the import, whatever the result:
 * a product that is otherwise complete may still be published, as the
   business rule says.
 
-If the app cannot do it, the assignment has to come from Seal's side. Whether
-Seal can apply a plan automatically (for example to a collection or by a tag
-the import sets) is a question for Seal's settings and has not been checked.
+The reading of 2026-12-08 confirmed the first part: the group is visible
+and belongs to Seal Subscriptions, not to this app. The owner assigns it by
+hand today and would like it to happen by itself.
+
+If the app cannot do it, the assignment has to come from Seal's side. Seal
+has a Merchant API of its own (token in the `X-Seal-Token` header, base URL
+`https://app.sealsubscriptions.com/shopify/merchant/api/`). Its documentation
+lists "Edit subscription rule" and, as far as it could be read on 2026-12-08,
+a call that appends products to a rule (`PUT
+/subscription-rule/append-product-variants`). **That call was read from a
+summary of the page, not from its text, and has not been tried**: before it
+is built, read Seal's documentation again, and it needs a Seal token from the
+owner. It would be a second service behind `Http::Client.for_service`, and a
+write to the shop's configuration like any other (dry run by default, the
+owner's word first).
 
 ## Not built yet
 
-Matching the shop's existing products, creating drafts, media, metafields,
-translations, the starting stock, the selling plan attempt, sales channels,
-reading back and comparing, publishing, and the dry run that shows all of it
-without writing. Each needs the inspection's result first.
+Linking the shop's existing products to prepared ones, creating drafts,
+media, metafields, translations, the starting stock, the selling plan, sales
+channels, reading back and comparing, publishing. The plan says what would be
+written; nothing writes it.

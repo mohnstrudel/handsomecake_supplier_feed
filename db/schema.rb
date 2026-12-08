@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_07_130000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_08_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -540,6 +540,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_130000) do
     t.index ["supplier_id", "last_scraped_at"], name: "index_products_on_supplier_id_and_last_scraped_at"
     t.index ["supplier_id", "source_url"], name: "index_products_on_supplier_and_source_url", unique: true
     t.check_constraint "stock_quantity >= 0", name: "products_stock_quantity_not_negative"
+  end
+
+  create_table "shop_references", force: :cascade do |t|
+    t.string "kind", null: false
+    t.string "reference_type"
+    t.string "shop_id", null: false
+    t.string "handle"
+    t.string "name", null: false
+    t.string "name_key", null: false
+    t.jsonb "data", default: {}, null: false
+    t.datetime "read_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["kind", "reference_type", "name_key"], name: "index_shop_references_on_kind_and_reference_type_and_name_key"
+    t.index ["shop_id"], name: "index_shop_references_on_shop_id", unique: true
+    t.check_constraint "kind::text = ANY (ARRAY['location'::character varying, 'publication'::character varying, 'locale'::character varying, 'metafield_definition'::character varying, 'entry'::character varying, 'selling_plan_group'::character varying]::text[])", name: "shop_references_kind_known"
   end
 
   create_table "solid_queue_batch_executions", force: :cascade do |t|

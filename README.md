@@ -68,10 +68,13 @@ First supplier: **Fanatic Anime Store (FNC)**,
   franchise; every decision is logged. An overview shows the states and what
   the model work cost against its budgets.
 * **Shop connection** (import engine, in progress): a client for Shopify's
-  GraphQL Admin API that only reads, and `bin/rails shopify:inspect`, which
-  reports how the shop is set up (metafields, metaobjects, locations, sales
-  channels, languages, selling plan groups, comparable products). Nothing is
-  written to the shop (`docs/SHOPIFY.md`).
+  GraphQL Admin API that only reads. `bin/rails shopify:inspect` reports how
+  the shop is set up, `bin/rails shopify:references` reads what a product
+  refers to (location, sales channels, languages, the entries of the shop's
+  metafields) and takes the shop's franchises into the directory, and
+  `bin/rails shopify:plan` shows what a prepared product would be in the shop
+  and whether the shop has it already. Nothing is written to the shop
+  (`docs/SHOPIFY.md`).
 * **Operations**: per-supplier PostgreSQL advisory lock, time-boxed resumable
   runs, retries with backoff, `Retry-After`, per-host rate limit, SSRF
   protection, robots.txt policy, JSON logs, background jobs that survive a

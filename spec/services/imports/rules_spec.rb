@@ -2,6 +2,33 @@ require "rails_helper"
 
 RSpec.describe "the import layer's naming rules" do
   describe Imports::Title do
+    describe ".localize" do
+      it "writes the title as the shop's German and French products have it, and translates no name" do
+        title = "Attack on Titan - Mikasa Ackerman | 1:6 Resin Statue | by QY Studio"
+
+        expect(described_class.localize(title, "de")).to eq("Attack on Titan - Mikasa Ackerman | 1:6 Resin-Statue | von QY Studio")
+        expect(described_class.localize(title, "fr")).to eq("Attack on Titan - Mikasa Ackerman | Statue en résine 1:6 | par QY Studio")
+      end
+
+      it "knows several scales, another material and a title without scale or studio" do
+        expect(described_class.localize("Death Note - Light Yagami | 1:4/1:6 Resin Statues | by Studio", "de")).to eq("Death Note - Light Yagami | 1:4/1:6 Resin-Statuen | von Studio")
+        expect(described_class.localize("Death Note - Light Yagami | 1:4/1:6 Resin Statues | by Studio", "fr")).to eq("Death Note - Light Yagami | Statues en résine 1:4/1:6 | par Studio")
+        expect(described_class.localize("Rem | PVC Statue", "de")).to eq("Rem | PVC-Statue")
+        expect(described_class.localize("Rem | PVC Statue", "fr")).to eq("Rem | Statue en PVC")
+      end
+
+      it "translates every title that build makes" do
+        built = described_class.build(franchise: "Re:Zero", character: "Rem", theme: "Bunny", scales: [ "1:6", "1:4" ], material: "Resin", studio: "By Chance Studio")
+
+        expect(described_class.localize(built, "de")).to eq("Re:Zero - Rem (Bunny) | 1:4/1:6 Resin-Statuen | von By Chance Studio")
+      end
+
+      it "leaves a title alone that a person wrote, and one for a language without a rule" do
+        expect(described_class.localize("Messmer, the big one", "de")).to eq("Messmer, the big one")
+        expect(described_class.localize("Rem | 1:6 Resin Statue | by Studio", "ja")).to eq("Rem | 1:6 Resin Statue | by Studio")
+      end
+    end
+
     it "builds the standard title" do
       title = described_class.build(franchise: "Attack on Titan", character: "Mikasa Ackerman", scales: [ "1:6" ], material: "Resin", studio: "QY Studio")
 

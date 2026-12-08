@@ -23,6 +23,33 @@ module Imports
       ].compact.join(" | ")
     end
 
+    # The title in another language of the shop, as its existing products
+    # have it: "1:6 Resin-Statue | von Studio", "Statue en résine 1:6 | par
+    # Studio". Names are not translated. A title that is not built like the
+    # ones of build (a person wrote it) is returned as it is.
+    WORDS = {
+      "de" => { by: "von", materials: {} },
+      "fr" => { by: "par", materials: { "Resin" => "résine" } }
+    }.freeze
+    DESCRIPTION = /\A(?:(?<scales>\d+:\d+(?:\/\d+:\d+)*) )?(?<material>.+) (?<noun>Statues?)\z/
+
+    def localize(title, language)
+      words = WORDS[language.to_s] or return title
+      parts = title.to_s.split(" | ")
+      index = parts.index { |part| part.match?(DESCRIPTION) && !part.start_with?("by ") }
+      return title unless index
+
+      match = parts[index].match(DESCRIPTION)
+      plural = match[:noun] == "Statues"
+      parts[index] =
+        if language.to_s == "fr"
+          [ plural ? "Statues" : "Statue", "en", words[:materials].fetch(match[:material], match[:material]), match[:scales] ].compact.join(" ")
+        else
+          [ match[:scales], "#{match[:material]}-#{plural ? 'Statuen' : 'Statue'}" ].compact.join(" ")
+        end
+      parts.map { |part| part.sub(/\Aby /, "#{words[:by]} ") }.join(" | ")
+    end
+
     # Largest statue first: 1:4 before 1:6.
     def sorted(scales)
       Array(scales).filter_map { |scale| scale.to_s[/\A1:(\d+)\z/, 1]&.to_i }.uniq.sort.map { |denominator| "1:#{denominator}" }

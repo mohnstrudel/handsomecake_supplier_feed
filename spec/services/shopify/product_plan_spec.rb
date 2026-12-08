@@ -1,0 +1,321 @@
+require "rails_helper"
+
+# What a prepared product would be in the shop, and what stands in the way.
+RSpec.describe Shopify::ProductPlan do
+  include ShopifyHelpers
+
+  let(:supplier) { create(:fnc_supplier) }
+  let(:attributes) do
+    {
+      supplier: supplier, original_title: "Elden Ring Messmer the Impaler 1/6 Scale Statue", franchise: "Elden Ring",
+      character: "Messmer the Impaler", studio: "Dragon Studio", scale: "1:6", edition_size: 199,
+      release_date: Date.new(2027, 6, 30), release_date_precision: "day", variants: [ { full_price: BigDecimal("609.00") } ]
+    }
+  end
+
+  before do
+    seed_ai_prices
+    store_rate
+    create(:franchise, name: "Elden Ring")
+    stub_openai_pipeline
+  end
+
+  # A prepared product, and the stand-in shop read into the database.
+  def prepared_product(shop: {}, **changes)
+    prepared = prepare(supplier_listing(**attributes, **changes)).prepared
+    read_shop_references(shop)
+    shopify_requests.clear
+    prepared.reload
+  end
+
+  def plan_for(prepared, **options) = described_class.call(prepared, **options)
+  def codes_of(problems) = problems.map(&:code)
+  def metafield(plan, key) = plan.metafields.detect { |field| field["key"] == key }
+
+  describe "a product that is ready" do
+    let(:prepared) { prepared_product }
+    let(:plan) { plan_for(prepared) }
+
+    it "is a draft with the shop's tag and template, and nothing blocks it" do
+      expect(prepared.state).to eq("ready")
+      expect(plan).not_to be_blocked
+      expect(plan.product).to include(
+        "title" => "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio", "vendor" => "Dragon Studio",
+        "tags" => [ "SMM" ], "templateSuffix" => "free-shipping-product", "status" => "DRAFT", "productType" => nil
+      )
+      expect(plan.product["descriptionHtml"]).to start_with("<h3>").and include("<p>")
+    end
+
+    it "has one variant without options: SKU, price and cost as decimals in text, tracked stock of two that cannot be oversold" do
+      variant = prepared.variants.first
+
+      expect(plan.variants).to eq([ {
+        "key" => variant.variant_key, "name" => "Regular / 1:6", "sku" => "dragon-studio-messmer-regular-1-to-6",
+        "price" => "#{variant.price_eur.to_i}.00", "cost" => variant.cost_per_item_eur.round(2).to_s("F").then { |text| text.sub(/\.(\d)\z/, '.\10') },
+        "options" => {}, "tracked" => true, "inventoryPolicy" => "DENY", "weight" => 0, "quantity" => 2
+      } ])
+      expect(plan.variants.first.values_at("price", "cost")).to all(match(/\A\d+\.\d{2}\z/))
+      expect(plan.stock_location).to eq("id" => "gid://shopify/Location/11", "name" => "Main Warehouse")
+    end
+
+    it "points every reference at the shop's own entry, read from the shop" do
+      expect(plan.metafields.to_h { |field| [ field["key"], field.values_at("type", "value") ] }).to eq(
+        "franchise" => [ "metaobject_reference", "gid://shopify/Metaobject/101" ],
+        "manufacturer" => [ "metaobject_reference", "gid://shopify/Metaobject/201" ],
+        "scale" => [ "list.metaobject_reference", [ "gid://shopify/Metaobject/301" ] ],
+        "edition" => [ "list.metaobject_reference", [ "gid://shopify/Metaobject/401" ] ],
+        "warehouse_location" => [ "metaobject_reference", "gid://shopify/Metaobject/601" ],
+        "release_date" => [ "date", prepared.release_date.iso8601 ],
+        "edition_size" => [ "single_line_text_field", "199" ]
+      )
+      expect(plan.metafields.map { |field| field["namespace"] }.uniq).to eq([ "hsmc_meta" ])
+    end
+
+    it "hands on the approved images, in order, at the supplier's URL" do
+      expect(plan.media.map { |image| image["url"] }).to eq(prepared.approved_images.map { |image| image.product_image.original_url })
+      expect(plan.media.size).to eq(2)
+    end
+
+    it "is translated into the shop's published languages: the title by rule, the text as prepared" do
+      expect(plan.translations.map { |translation| translation.values_at("locale", "title") }).to eq([
+        [ "de", "Elden Ring - Messmer | 1:6 Resin-Statue | von Dragon Studio" ],
+        [ "fr", "Elden Ring - Messmer | Statue en résine 1:6 | par Dragon Studio" ]
+      ])
+      expect(plan.translations.map { |translation| translation["descriptionHtml"] }).to all(start_with("<h3>"))
+    end
+
+    it "goes to every sales channel the shop has" do
+      expect(plan.publications).to eq([ { "id" => "gid://shopify/Publication/21", "name" => "Online Store" }, { "id" => "gid://shopify/Publication/22", "name" => "Shop" } ])
+    end
+
+    it "names the instalment plan of a pre-order and says that another app owns it" do
+      expect(plan.selling_plan).to eq("id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments", "app" => "Seal Subscriptions", "assignable" => false)
+      expect(codes_of(plan.notes)).to eq(%w[product_type_open selling_plan_by_hand])
+    end
+
+    it "sends nothing and writes nothing" do
+      prepared
+      before = [ ShopReference.count, PreparedProduct.maximum(:updated_at), PreparedVariant.maximum(:updated_at) ]
+
+      plan
+
+      expect(shopify_requests).to be_empty
+      expect([ ShopReference.count, PreparedProduct.maximum(:updated_at), PreparedVariant.maximum(:updated_at) ]).to eq(before)
+    end
+
+    it "can be written as JSON" do
+      json = JSON.parse(JSON.generate(plan.as_json))
+
+      expect(json).to include("prepared_id" => prepared.id, "problems" => [ a_hash_including("code" => "product_type_open", "blocks" => false), a_hash_including("code" => "selling_plan_by_hand") ])
+      expect(json["variants"].first["price"]).to be_a(String)
+    end
+  end
+
+  describe "variants" do
+    it "get the options they differ in, and one entry of the shop per value" do
+      prepared = prepared_product(scale: "1:4, 1:6", variants: [
+        { variant_key: "regular", options: { "Edition" => "Regular", "Scale" => "1/6" }, full_price: BigDecimal("300"), dimensions: { "height" => 33, "width" => 11, "depth" => 11, "unit" => "cm" } },
+        { variant_key: "naughty", options: { "Edition" => "Naughty", "Scale" => "1/4 Scale" }, full_price: BigDecimal("520"), dimensions: { "height" => 50.5, "unit" => "cm" } }
+      ])
+      plan = plan_for(prepared)
+
+      expect(plan).not_to be_blocked
+      expect(plan.variants.map { |variant| variant["options"] }).to eq([ { "Edition" => "Regular", "Scale" => "1:6" }, { "Edition" => "Naughty", "Scale" => "1:4" } ])
+      expect(metafield(plan, "scale")).to include("value" => %w[gid://shopify/Metaobject/301 gid://shopify/Metaobject/302], "shows" => "1:6, 1:4")
+      expect(metafield(plan, "edition")["value"]).to eq(%w[gid://shopify/Metaobject/401 gid://shopify/Metaobject/402])
+      expect(metafield(plan, "dimensions")["value"]).to eq("Regular 1:6: H33 × W11 × D11 cm | Naughty 1:4: H50.5 cm")
+      expect(plan.translations.first["options"]).to eq("Edition" => "Edition", "Scale" => "Maßstab")
+      expect(plan.translations.last["options"]).to eq("Edition" => "Édition", "Scale" => "Échelle")
+    end
+
+    it "are stopped by an edition the shop does not have: none is created" do
+      prepared = prepared_product(variants: [
+        { variant_key: "regular", options: { "Edition" => "Regular" } }, { variant_key: "deluxe", options: { "Edition" => "Deluxe Version" } }
+      ])
+      plan = plan_for(prepared)
+
+      expect(plan.blockers.map { |problem| [ problem.code, problem.detail ] }).to eq([
+        [ "edition_not_in_shop", "The shop has no edition \"Deluxe\" (edition). Entries are not created automatically." ]
+      ])
+      expect(metafield(plan, "edition")["value"]).to eq(%w[gid://shopify/Metaobject/401])
+    end
+
+    it "need a value for an option another variant has" do
+      prepared = prepared_product(variants: [ { variant_key: "plain", options: {} }, { variant_key: "pink", options: { "Color" => "Pink" } } ])
+      plan = plan_for(prepared)
+
+      expect(prepared.variants.map(&:color)).to eq([ nil, "Pink" ])
+      expect(codes_of(plan.blockers)).to eq(%w[option_value_missing])
+      expect(metafield(plan, "color")).to include("value" => %w[gid://shopify/Metaobject/501], "shows" => "Pink")
+    end
+  end
+
+  describe "what stands in the way" do
+    it "is the state of the product, and then there is no plan" do
+      prepared = prepared_product
+      Imports::Decisions.new(prepared, by: "owner@example.com").exclude("Not for us.")
+      plan = plan_for(prepared.reload)
+
+      expect(codes_of(plan.blockers)).to eq(%w[on_hold not_ready])
+      expect(plan.blockers.last.detail).to eq("The prepared product is in state \"excluded\": manual_exclusion.")
+      expect(plan).to have_attributes(product: nil, variants: [], metafields: [], media: [], publications: [])
+    end
+
+    it "is a pause, although the plan is shown" do
+      prepared = prepared_product
+      Imports::Decisions.new(prepared, by: "owner@example.com").pause("Wait for the supplier.")
+      plan = plan_for(prepared.reload)
+
+      expect(codes_of(plan.blockers)).to eq(%w[on_hold])
+      expect(plan.product).to include("title" => "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
+    end
+
+    it "is a product a person still has to look at, although the plan is shown" do
+      prepared = prepared_product
+      Imports::Decisions.new(prepared, by: "owner@example.com").flag("Check the pose.")
+      plan = plan_for(prepared.reload)
+
+      expect(plan.blockers.map { |problem| [ problem.code, problem.detail ] }).to eq([ [ "not_ready", "The prepared product is in state \"review\": manual_review." ] ])
+      expect(plan.variants.size).to eq(1)
+    end
+
+    it "is a franchise the shop does not have" do
+      without = { "ReferenceMetaobjects" => lambda { |variables|
+        entries = ShopifyHelpers::REFERENCE_ENTRIES.fetch(variables["type"]).reject { |entry| entry["displayName"] == "Elden Ring" }
+        shopify_ok({ "metaobjects" => ShopifyHelpers.page(entries) })
+      } }
+      plan = plan_for(prepared_product(shop: without))
+
+      expect(plan.blockers.map { |problem| [ problem.code, problem.detail ] }).to eq([ [ "franchise_not_in_shop", "\"Elden Ring\" is not a franchise entry of the shop." ] ])
+      expect(metafield(plan, "franchise")).to be_nil
+    end
+
+    it "is a studio the shop does not have" do
+      plan = plan_for(prepared_product(studio: "Cloudlslet Studio"))
+
+      expect(plan.blockers.map { |problem| [ problem.code, problem.detail ] }).to eq([
+        [ "studio_not_in_shop", "\"Cloudlslet Studio\" is not among the shop's 2 manufacturer entries (vendor_manufacturer)." ]
+      ])
+      expect(plan.product["vendor"]).to eq("Cloudlslet Studio")
+      expect(metafield(plan, "manufacturer")).to be_nil
+    end
+
+    it "is a shop that was never read" do
+      prepared = prepare(supplier_listing(**attributes)).prepared
+      plan = plan_for(prepared)
+
+      expect(codes_of(plan.blockers)).to include("references_missing")
+      expect(plan.metafields).to eq([])
+    end
+
+    it "is a reading that is older than a day" do
+      prepared = prepared_product
+
+      expect(codes_of(plan_for(prepared, now: 23.hours.from_now).blockers)).to eq([])
+      expect(codes_of(plan_for(prepared, now: 25.hours.from_now).blockers)).to eq(%w[references_outdated])
+    end
+
+    it "is a shop with several locations: the stock is not put somewhere" do
+      two = { "ReferenceLocations" => shopify_ok({ "locations" => { "nodes" => [
+        { "id" => "gid://shopify/Location/11", "name" => "A", "isActive" => true, "fulfillsOnlineOrders" => true, "isFulfillmentService" => false },
+        { "id" => "gid://shopify/Location/12", "name" => "B", "isActive" => true, "fulfillsOnlineOrders" => true, "isFulfillmentService" => false }
+      ] } }) }
+      plan = plan_for(prepared_product(shop: two))
+
+      expect(codes_of(plan.blockers)).to eq(%w[stock_location_unclear])
+      expect(plan.stock_location).to be_nil
+    end
+
+    it "is not a missing image the review excluded: only approved images are handed on" do
+      prepared = prepared_product
+      Imports::Decisions.new(prepared, by: "owner@example.com").decide_image(prepared.images.first, "excluded")
+      plan = plan_for(prepared.reload)
+
+      expect(plan.media.size).to eq(1)
+      expect(plan.media.map { |image| image["url"] }).not_to include(prepared.images.first.product_image.original_url)
+    end
+  end
+
+  describe "what the shop leaves out" do
+    it "is a metafield it does not define, with a note" do
+      without = { "ReferenceMetafieldDefinitions" => shopify_ok({ "metafieldDefinitions" => ShopifyHelpers.page(ShopifyHelpers::REFERENCE_DEFINITIONS.reject { |definition| definition["key"] == "edition_size" }) }) }
+      plan = plan_for(prepared_product(shop: without))
+
+      expect(plan).not_to be_blocked
+      expect(metafield(plan, "edition_size")).to be_nil
+      expect(plan.notes.map(&:detail)).to include("The shop defines no metafield hsmc_meta.edition_size: it is left out.")
+    end
+
+    it "is a metafield of another type than the import writes" do
+      changed = ShopifyHelpers::REFERENCE_DEFINITIONS.map { |definition| definition["key"] == "release_date" ? definition.merge("type" => { "name" => "single_line_text_field" }) : definition }
+      plan = plan_for(prepared_product(shop: { "ReferenceMetafieldDefinitions" => shopify_ok({ "metafieldDefinitions" => ShopifyHelpers.page(changed) }) }))
+
+      expect(metafield(plan, "release_date")).to be_nil
+      expect(codes_of(plan.notes)).to include("metafield_type")
+    end
+
+    it "is a language the product has no text in" do
+      prepared = prepared_product
+      prepared.update_columns(translations: prepared.translations.except("fr"))
+      plan = plan_for(prepared)
+
+      expect(plan.translations.map { |translation| translation["locale"] }).to eq(%w[de])
+      expect(plan.notes.map(&:detail)).to include("The shop publishes \"fr\", and the product has no text in it.")
+    end
+
+    it "is the instalment plan for goods that are in stock" do
+      plan = plan_for(prepared_product(availability: "in_stock"))
+
+      expect(plan.selling_plan).to be_nil
+      expect(metafield(plan, "warehouse_location")).to include("value" => "gid://shopify/Metaobject/602", "shows" => "Released in China")
+      expect(codes_of(plan.notes)).to eq(%w[product_type_open])
+    end
+  end
+
+  describe "what the shop already has" do
+    let(:prepared) { prepared_product }
+
+    def existing(overrides) = Shopify::ExistingProducts.new(client: (stub_shop_references(overrides) && shopify_client))
+
+    it "is asked only when a reader is given, with queries" do
+      plan = plan_for(prepared, existing: existing({}))
+
+      expect(plan).not_to be_blocked
+      expect(shopify_operations).to eq(%w[ExistingVariants ExistingProducts ExistingProducts])
+      expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])
+    end
+
+    it "stops a product whose SKU is taken, also by a draft" do
+      taken = { "ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => [
+        { "id" => "gid://shopify/ProductVariant/1", "sku" => "Dragon-Studio-Messmer-Regular-1-to-6", "product" => { "id" => "gid://shopify/Product/7", "title" => "Old Messmer", "status" => "DRAFT" } },
+        { "id" => "gid://shopify/ProductVariant/2", "sku" => "dragon-studio-messmer-regular-1-to-60", "product" => { "id" => "gid://shopify/Product/8", "title" => "Another", "status" => "ACTIVE" } }
+      ] } }) }
+      plan = plan_for(prepared, existing: existing(taken))
+
+      expect(plan.blockers.map { |problem| [ problem.code, problem.detail ] }).to eq([
+        [ "sku_in_shop", "The shop already has the SKU Dragon-Studio-Messmer-Regular-1-to-6: \"Old Messmer\" (draft, gid://shopify/Product/7)." ]
+      ])
+    end
+
+    it "stops a product the shop has under the same title or from the same studio with the same character" do
+      found = { "ExistingProducts" => lambda { |variables|
+        nodes = [
+          { "id" => "gid://shopify/Product/7", "title" => "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio", "status" => "ACTIVE" },
+          { "id" => "gid://shopify/Product/9", "title" => "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio", "status" => "ACTIVE" },
+          { "id" => "gid://shopify/Product/10", "title" => "Elden Ring - Malenia | 1:6 Resin Statue | by Dragon Studio", "status" => "ACTIVE" }
+        ]
+        shopify_ok({ "products" => { "nodes" => variables["query"].start_with?("title:") ? nodes.first(1) : nodes } })
+      } }
+      plan = plan_for(prepared, existing: existing(found))
+
+      expect(plan.blockers.map { |problem| [ problem.code, problem.detail[/gid\S+\d/] ] }).to eq([
+        [ "title_in_shop", "gid://shopify/Product/7" ], [ "similar_in_shop", "gid://shopify/Product/9" ]
+      ])
+      expect(shopify_requests.map { |body| body.dig("variables", "query") }).to eq([
+        "sku:\"dragon-studio-messmer-regular-1-to-6\"",
+        "title:\"Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio\"",
+        "vendor:\"Dragon Studio\" AND \"messmer\""
+      ])
+    end
+  end
+end

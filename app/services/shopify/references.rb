@@ -1,0 +1,243 @@
+module Shopify
+  # What a product in the shop refers to: the location its stock lies in,
+  # the sales channels, the languages, the shop's own metafield definitions
+  # and the entries they point to (franchise, studio, scale, edition, colour,
+  # warehouse location), and the selling plan groups.
+  #
+  #   Shopify::References.refresh!          # reads the shop, replaces the rows
+  #   references = Shopify::References.new  # what was read last
+  #   references.entry("scale", "1:6")
+  #
+  # Nothing of this is a constant in the code. Which entries a metafield
+  # takes is read from its definition; an ID is used only as it was read,
+  # and a reading has an age (read_at) the caller can refuse.
+  #
+  # Reading needs queries only. A reading that fails in any part replaces
+  # nothing: the rows are always one complete reading.
+  class References
+    # The shop's own product metafields live in this namespace.
+    NAMESPACE = "hsmc_meta".freeze
+    PAGE = 250
+    PAGE_LIMIT = 40
+    ALL_APPS = "app_id:ALL".freeze
+
+    Reading = Data.define(:read_at, :counts)
+
+    QUERIES = {
+      locations: <<~GRAPHQL,
+        query ReferenceLocations {
+          locations(first: 50, includeInactive: true) { nodes { id name isActive fulfillsOnlineOrders isFulfillmentService } }
+        }
+      GRAPHQL
+      publications: <<~GRAPHQL,
+        query ReferencePublications { publications(first: 50) { nodes { id catalog { title } } } }
+      GRAPHQL
+      locales: <<~GRAPHQL,
+        query ReferenceLocales { shopLocales { locale name primary published } }
+      GRAPHQL
+      metafield_definitions: <<~GRAPHQL,
+        query ReferenceMetafieldDefinitions($first: Int!, $after: String) {
+          metafieldDefinitions(ownerType: PRODUCT, first: $first, after: $after) {
+            nodes { id name namespace key type { name } validations { name value } }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      GRAPHQL
+      metaobject_definitions: <<~GRAPHQL,
+        query ReferenceMetaobjectDefinitions($first: Int!, $after: String) {
+          metaobjectDefinitions(first: $first, after: $after) {
+            nodes { id type name }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      GRAPHQL
+      metaobjects: <<~GRAPHQL,
+        query ReferenceMetaobjects($type: String!, $first: Int!, $after: String) {
+          metaobjects(type: $type, first: $first, after: $after) {
+            nodes { id handle displayName }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      GRAPHQL
+      selling_plan_groups: <<~GRAPHQL
+        query ReferenceSellingPlanGroups($query: String) {
+          sellingPlanGroups(first: 50, query: $query) { nodes { id name merchantCode appId } }
+        }
+      GRAPHQL
+    }.freeze
+
+    class << self
+      # Reads the shop and replaces what was stored. Returns a Reading.
+      def refresh!(client: Client.new, now: Time.current)
+        rows = Reader.new(client).rows
+        ShopReference.transaction do
+          ShopReference.where.not(shop_id: rows.map { |row| row[:shop_id] }).delete_all
+          rows.each do |row|
+            record = ShopReference.find_or_initialize_by(shop_id: row[:shop_id])
+            record.update!(row.merge(read_at: now))
+          end
+        end
+        EventLog.info("shopify.references", rows: rows.size)
+        Reading.new(read_at: now, counts: rows.map { |row| row[:reference_type] ? "#{row[:kind]}: #{row[:reference_type]}" : row[:kind] }.tally)
+      end
+
+      def key(name) = Imports::Names.title_key(name)
+    end
+
+    def initialize(rows = ShopReference.order(:id).to_a)
+      @rows = rows
+    end
+
+    def empty? = @rows.empty?
+    def read_at = @rows.map(&:read_at).min
+
+    def locations = of("location")
+    def publications = of("publication")
+    def selling_plan_groups = of("selling_plan_group")
+
+    # Where new stock is entered. Only an unambiguous answer is one: with
+    # several active locations of the shop's own, a person has to say which.
+    def stock_location
+      own = locations.select { |row| row.data["active"] && !row.data["fulfillment_service"] }
+      own.first if own.one?
+    end
+
+    def primary_locale = of("locale").detect { |row| row.data["primary"] }&.handle
+
+    # The published languages a product is translated into: [ "de", "fr" ].
+    def translation_locales
+      of("locale").select { |row| row.data["published"] && !row.data["primary"] }.map(&:handle)
+    end
+
+    # The definition of one of the shop's own product metafields: "scale".
+    def definition(key) = of("metafield_definition").detect { |row| row.handle == "#{NAMESPACE}.#{key}" }
+
+    def entries(type) = @rows.select { |row| row.entry? && row.reference_type == type }
+
+    # The entry of a type with this name, however it is spaced or
+    # punctuated. Of two entries with one name, the one whose handle is the
+    # plain name is meant: the shop has "Purple" twice.
+    def entry(type, name)
+      key = self.class.key(name)
+      return nil if key.blank?
+
+      found = entries(type).select { |row| row.name_key == key }
+      found.detect { |row| row.handle == Imports::Names.slug(name) } || found.first
+    end
+
+    def entry_by_handle(type, handle) = entries(type).detect { |row| row.handle == handle.to_s }
+    def entry_by_id(shop_id) = @rows.detect { |row| row.entry? && row.shop_id == shop_id.to_s }
+    def selling_plan_group(name) = selling_plan_groups.detect { |row| row.name_key == self.class.key(name) }
+
+    private
+
+    def of(kind) = @rows.select { |row| row.kind == kind }
+
+    # Turns the shop's answers into rows.
+    class Reader
+      def initialize(client)
+        @client = client
+      end
+
+      def rows
+        definitions = metafield_definitions
+        types = metaobject_types
+        wanted = definitions.filter_map { |definition| types[definition[:data]["points_to_id"]] }.uniq
+        definitions.each do |definition|
+          type = types[definition[:data].delete("points_to_id")]
+          definition[:data]["points_to"] = type if type
+        end
+
+        locations + publications + locales + definitions + wanted.flat_map { |type| entries(type) } + selling_plan_groups
+      end
+
+      private
+
+      def locations
+        nodes(:locations, "locations").map do |node|
+          row("location", node["id"], node["name"], data: {
+            "active" => node["isActive"] == true, "fulfills_online_orders" => node["fulfillsOnlineOrders"] == true,
+            "fulfillment_service" => node["isFulfillmentService"] == true
+          })
+        end
+      end
+
+      # The catalog of a channel is called "Channel Catalog 123 for Online
+      # Store"; the channel's own name is what a person knows.
+      def publications
+        nodes(:publications, "publications").map do |node|
+          title = node.dig("catalog", "title").to_s
+          row("publication", node["id"], title.sub(/\AChannel Catalog \d+ for /, "").presence || node["id"], data: { "catalog_title" => title })
+        end
+      end
+
+      def locales
+        Array(@client.query(QUERIES.fetch(:locales)).data["shopLocales"]).map do |locale|
+          row("locale", "locale/#{locale['locale']}", locale["name"].presence || locale["locale"], handle: locale["locale"],
+              data: { "primary" => locale["primary"] == true, "published" => locale["published"] == true })
+        end
+      end
+
+      def metafield_definitions
+        pages(:metafield_definitions, "metafieldDefinitions").filter_map do |node|
+          next unless node["namespace"] == NAMESPACE
+
+          validations = Array(node["validations"]).to_h { |validation| [ validation["name"], validation["value"] ] }
+          row("metafield_definition", node["id"], node["name"], handle: "#{node['namespace']}.#{node['key']}", data: {
+            "type" => node.dig("type", "name"), "points_to_id" => validations["metaobject_definition_id"], "choices" => choices(validations["choices"])
+          }.compact)
+        end
+      end
+
+      # Definition ID => type: "gid://shopify/MetaobjectDefinition/1" => "franchise".
+      def metaobject_types
+        pages(:metaobject_definitions, "metaobjectDefinitions").to_h { |node| [ node["id"], node["type"] ] }
+      end
+
+      def entries(type)
+        pages(:metaobjects, "metaobjects", "type" => type).map do |node|
+          row("entry", node["id"], node["displayName"].presence || node["handle"], handle: node["handle"], reference_type: type)
+        end
+      end
+
+      # Shopify lets an app change only the groups it created itself: which
+      # ones those are is part of the reading.
+      def selling_plan_groups
+        own = nodes(:selling_plan_groups, "sellingPlanGroups", "query" => nil).map { |node| node["id"] }
+        nodes(:selling_plan_groups, "sellingPlanGroups", "query" => ALL_APPS).map do |node|
+          row("selling_plan_group", node["id"], node["name"], data: { "app" => node["appId"], "merchant_code" => node["merchantCode"], "own" => own.include?(node["id"]) })
+        end
+      end
+
+      def row(kind, shop_id, name, handle: nil, reference_type: nil, data: {})
+        { kind: kind, reference_type: reference_type, shop_id: shop_id, handle: handle, name: name.to_s.squish, name_key: References.key(name).presence || shop_id, data: data }
+      end
+
+      def choices(value)
+        list = JSON.parse(value.to_s)
+        list if list.is_a?(Array)
+      rescue JSON::ParserError
+        nil
+      end
+
+      def nodes(query, field, variables = {})
+        Array(@client.query(QUERIES.fetch(query), variables).data.dig(field, "nodes"))
+      end
+
+      # Every page of a list. A list that does not end is an error, not a
+      # truncated reading: half a list of studios would create duplicates.
+      def pages(query, field, variables = {})
+        found = []
+        cursor = nil
+        PAGE_LIMIT.times do
+          connection = @client.query(QUERIES.fetch(query), variables.merge("first" => PAGE, "after" => cursor)).data.fetch(field)
+          found.concat(Array(connection["nodes"]))
+          return found unless connection.dig("pageInfo", "hasNextPage")
+
+          cursor = connection.dig("pageInfo", "endCursor")
+        end
+        raise Error, "The shop's list #{field} did not end after #{PAGE_LIMIT} pages."
+      end
+    end
+  end
+end

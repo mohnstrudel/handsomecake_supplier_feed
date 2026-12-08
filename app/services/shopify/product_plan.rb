@@ -1,0 +1,345 @@
+module Shopify
+  # What a prepared product would be in the shop: every value that would be
+  # written, the entry of the shop each reference points to, and what stands
+  # in the way.
+  #
+  #   plan = Shopify::ProductPlan.call(prepared)
+  #   plan.blocked?   # nothing may be written while a problem blocks
+  #
+  # Building a plan reads the database and nothing else: the prepared
+  # product and the shop's references as they were last read. It sends
+  # nothing and writes nothing. Whether the shop already has a product with
+  # one of the SKUs is the one question that needs the shop; it is asked
+  # only when an `existing` reader is given (Shopify::ExistingProducts).
+  #
+  # A value the shop has no entry for is a problem, never a new entry and
+  # never a guess: an edition, a scale, a studio or a franchise the shop
+  # does not know stops the product until a person has dealt with it.
+  class ProductPlan
+    TAG = "SMM".freeze
+    TEMPLATE = "free-shipping-product".freeze
+    STATUS = "DRAFT".freeze
+    # Entered once per new variant (owner, 2026-12-08).
+    STARTING_STOCK = 2
+    # The prepared attribute of a variant and the name of its option in the shop.
+    OPTIONS = { "edition" => "Edition", "scale" => "Scale", "color" => "Color" }.freeze
+    OPTION_NAMES = {
+      "de" => { "Edition" => "Edition", "Scale" => "Maßstab", "Color" => "Farbe" },
+      "fr" => { "Edition" => "Édition", "Scale" => "Échelle", "Color" => "Couleur" }
+    }.freeze
+    # The import layer's name of a place and the handle of the shop's entry
+    # for it. The entry itself is read from the shop.
+    WAREHOUSE_HANDLES = {
+      Imports::WarehouseLocation::IN_PRODUCTION => "in-production",
+      Imports::WarehouseLocation::WAREHOUSE_CHINA => "warehouse-china"
+    }.freeze
+    PREORDER_GROUP = "Partial Payments".freeze
+    # References older than this are read again before a plan counts.
+    MAX_AGE = 24.hours
+
+    Problem = Data.define(:code, :detail, :blocks)
+
+    Plan = Data.define(
+      :prepared_id, :built_at, :references_read_at, :product, :variants, :metafields, :media, :translations,
+      :publications, :stock_location, :selling_plan, :problems
+    ) do
+      def blocked? = problems.any?(&:blocks)
+      def blockers = problems.select(&:blocks)
+      def notes = problems.reject(&:blocks)
+      def skus = variants.filter_map { |variant| variant["sku"] }
+
+      def as_json(*)
+        to_h.merge(problems: problems.map(&:to_h), built_at: built_at.utc.iso8601, references_read_at: references_read_at&.utc&.iso8601).as_json
+      end
+    end
+
+    def self.call(prepared, references: References.new, existing: nil, now: Time.current)
+      new(prepared, references, existing, now).call
+    end
+
+    def initialize(prepared, references, existing, now)
+      @prepared = prepared
+      @references = references
+      @existing = existing
+      @now = now
+      @problems = []
+    end
+
+    # A product that is excluded or not prepared yet has no plan: what it
+    # lacks is the preparation's business, not the shop's.
+    PLANNED_STATES = %w[ready review].freeze
+
+    def call
+      check_state
+      check_references
+      unless PLANNED_STATES.include?(@prepared.state)
+        return Plan.new(
+          prepared_id: @prepared.id, built_at: @now, references_read_at: @references.read_at, product: nil, variants: [], metafields: [],
+          media: [], translations: [], publications: [], stock_location: nil, selling_plan: nil, problems: @problems
+        )
+      end
+
+      variants = build_variants
+      check_shop(variants)
+      Plan.new(
+        prepared_id: @prepared.id, built_at: @now, references_read_at: @references.read_at,
+        product: product, variants: variants, metafields: metafields, media: media, translations: translations,
+        publications: publications, stock_location: stock_location, selling_plan: selling_plan, problems: @problems
+      )
+    end
+
+    private
+
+    def blocker(code, detail) = @problems << Problem.new(code: code, detail: detail, blocks: true)
+    def note(code, detail) = @problems << Problem.new(code: code, detail: detail, blocks: false)
+
+    def check_state
+      blocker("on_hold", @prepared.paused? ? "A person paused the product." : "A person excluded the product.") if @prepared.held?
+      return if @prepared.ready? && @prepared.eligibility == "eligible"
+
+      reasons = (@prepared.exclusion_reasons + @prepared.open_review_reasons).map { |reason| reason["code"] }.uniq
+      blocker("not_ready", "The prepared product is in state \"#{@prepared.state}\"#{": #{reasons.join(', ')}" if reasons.any?}.")
+    end
+
+    def check_references
+      if @references.empty?
+        blocker("references_missing", "The shop's references were never read: run bin/rails shopify:references.")
+      elsif @references.read_at < @now - MAX_AGE
+        blocker("references_outdated", "The shop's references were read at #{@references.read_at.utc.iso8601}: read them again (bin/rails shopify:references).")
+      end
+    end
+
+    def active = (@active ||= @prepared.active_variants.sort_by { |variant| [ variant.position, variant.id ] })
+
+    # An attribute is an option of the product only where the variants differ in it.
+    def option_attributes
+      @option_attributes ||= active.size > 1 ? OPTIONS.keys.select { |attribute| active.map { |variant| variant[attribute] }.uniq.size > 1 } : []
+    end
+
+    def build_variants
+      blocker("no_variant", "The prepared product has no active variant.") if active.empty?
+      rows = active.map do |variant|
+        label = variant.name.presence || variant.variant_key
+        blocker("sku_missing", "Variant \"#{label}\" has no SKU.") if variant.sku.blank?
+        blocker("price_missing", "Variant \"#{label}\" has no price (#{variant.price_status}).") unless variant.priced?
+        blocker("cost_missing", "Variant \"#{label}\" has no cost per item.") if variant.priced? && variant.cost_per_item_eur.nil?
+        {
+          "key" => variant.variant_key, "name" => label, "sku" => variant.sku.presence,
+          "price" => (amount(variant.price_eur) if variant.priced?), "cost" => amount(variant.cost_per_item_eur),
+          "options" => option_attributes.to_h { |attribute| [ OPTIONS.fetch(attribute), variant[attribute] ] },
+          "tracked" => true, "inventoryPolicy" => "DENY", "weight" => 0, "quantity" => STARTING_STOCK
+        }
+      end
+      rows.each do |row|
+        row["options"].each { |name, value| blocker("option_value_missing", "Variant \"#{row['name']}\" has no value for the option #{name}, which other variants have.") if value.blank? }
+      end
+      blocker("variants_indistinct", "The variants cannot be told apart by edition, scale and colour.") if rows.size > 1 && rows.map { |row| row["options"] }.uniq.size < rows.size
+      rows
+    end
+
+    def check_shop(variants)
+      return unless @existing
+
+      skus = variants.filter_map { |variant| variant["sku"] }
+      @existing.with_skus(skus).each do |found|
+        blocker("sku_in_shop", "The shop already has the SKU #{found['sku']}: \"#{found['title']}\" (#{found['status'].to_s.downcase}, #{found['product_id']}).")
+      end
+      same = @existing.with_title(@prepared.title)
+      same.each do |found|
+        blocker("title_in_shop", "The shop already has a product with this title (#{found['status'].to_s.downcase}, #{found['product_id']}).")
+      end
+      # The studio as the shop writes it, when it has it.
+      similar = @existing.of_studio_with(studio: studio_entry&.name || @prepared.studio, character: @prepared.character)
+      similar.reject { |found| same.any? { |known| known["product_id"] == found["product_id"] } }.each do |found|
+        blocker("similar_in_shop", "The shop has a product of this studio that names the character: \"#{found['title']}\" (#{found['status'].to_s.downcase}, #{found['product_id']}).")
+      end
+    end
+
+    def product
+      blocker("title_missing", "The prepared product has no title.") if @prepared.title.blank?
+      html = Imports::DescriptionHtml.render(@prepared.copy)
+      blocker("description_missing", "The prepared product has no description.") if html.nil?
+      note("product_type_open", "Product type and the shop's category are not decided by a rule yet: both stay empty.")
+
+      {
+        "title" => @prepared.title.presence, "descriptionHtml" => html, "vendor" => studio_entry&.name || @prepared.studio.presence,
+        "productType" => nil, "tags" => [ TAG ], "templateSuffix" => TEMPLATE, "status" => STATUS
+      }
+    end
+
+    # --- metafields -------------------------------------------------------
+
+    def metafields
+      [
+        single("franchise", franchise_entry),
+        single("manufacturer", studio_entry),
+        list("scale", "scale_not_in_shop", "scale"),
+        list("edition", "edition_not_in_shop", "edition"),
+        list("color", "color_not_in_shop", "colour"),
+        single("warehouse_location", warehouse_entry),
+        plain("release_date", "date", @prepared.release_date&.iso8601),
+        plain("dimensions", "single_line_text_field", dimensions_text),
+        plain("edition_size", "single_line_text_field", @prepared.edition_size&.to_s)
+      ].compact
+    end
+
+    # The definition of a field with the type the import writes, or nil
+    # with a note: a field the shop does not define is left out.
+    def definition(key, type)
+      found = @references.definition(key)
+      if found.nil?
+        note("metafield_undefined", "The shop defines no metafield #{References::NAMESPACE}.#{key}: it is left out.") unless @references.empty?
+      elsif found.data["type"] != type
+        note("metafield_type", "#{References::NAMESPACE}.#{key} is a #{found.data['type']} in the shop, not a #{type}: it is left out.")
+      else
+        return found
+      end
+      nil
+    end
+
+    def field(key, type, value, shows) = { "namespace" => References::NAMESPACE, "key" => key, "type" => type, "value" => value, "shows" => shows }
+
+    def single(key, entry)
+      return nil unless entry && definition(key, "metaobject_reference")
+
+      field(key, "metaobject_reference", entry.shop_id, entry.name)
+    end
+
+    # One entry of the shop per distinct value of the active variants.
+    def list(key, code, word)
+      values = active.filter_map { |variant| variant[key].presence }.uniq
+      return nil if values.empty?
+
+      found = definition(key, "list.metaobject_reference") or return nil
+      type = found.data["points_to"]
+      entries = values.filter_map do |value|
+        @references.entry(type, value) || (blocker(code, "The shop has no #{word} \"#{value}\" (#{type}). Entries are not created automatically.") && nil)
+      end
+      field(key, "list.metaobject_reference", entries.map(&:shop_id), entries.map(&:name).join(", ")) if entries.any?
+    end
+
+    def plain(key, type, value)
+      return nil if value.blank? || !definition(key, type)
+
+      field(key, type, value, value)
+    end
+
+    def entry_type(key) = @references.definition(key)&.data&.dig("points_to")
+
+    def franchise_entry
+      @franchise_entry ||= begin
+        franchise = @prepared.franchise
+        type = entry_type("franchise")
+        entry = franchise && type && (linked(franchise, type) || @references.entry(type, franchise.name))
+        blocker("franchise_not_in_shop", "\"#{franchise.name}\" is not a franchise entry of the shop.") if franchise && type && entry.nil?
+        entry
+      end
+    end
+
+    def linked(franchise, type)
+      entry = @references.entry_by_id(franchise.shopify_metaobject_id) if franchise.shopify_metaobject_id.present?
+      entry if entry&.reference_type == type
+    end
+
+    def studio_entry
+      return @studio_entry if defined?(@studio_entry)
+
+      type = entry_type("manufacturer")
+      @studio_entry = type && @prepared.studio.present? ? @references.entry(type, @prepared.studio) : nil
+      if @prepared.studio.blank?
+        blocker("studio_missing", "The prepared product names no studio.")
+      elsif type && @studio_entry.nil?
+        blocker("studio_not_in_shop", "\"#{@prepared.studio}\" is not among the shop's #{@references.entries(type).size} manufacturer entries (#{type}).")
+      end
+      @studio_entry
+    end
+
+    def warehouse_entry
+      place = @prepared.warehouse_location.presence
+      return note("warehouse_location_open", "The prepared product says nothing about where the goods are: the warehouse location stays empty.") && nil unless place
+
+      type = entry_type("warehouse_location") or return nil
+      handle = WAREHOUSE_HANDLES[place]
+      entry = handle && @references.entry_by_handle(type, handle)
+      blocker("warehouse_location_not_in_shop", "The shop has no warehouse location entry for \"#{place}\"#{" (handle #{handle})" if handle}.") if entry.nil?
+      entry
+    end
+
+    # "H33 × W11 × D11 cm", and per variant where the variants differ.
+    def dimensions_text
+      own = measure(@prepared.dimensions)
+      return own if own
+
+      texts = active.map { |variant| [ variant, measure(variant.dimensions) ] }.select(&:last)
+      return nil if texts.empty?
+      return texts.first.last if texts.map(&:last).uniq.one?
+
+      texts.map { |variant, text| "#{option_attributes.filter_map { |attribute| variant[attribute] }.join(' ').presence || variant.name}: #{text}" }.join(" | ")
+    end
+
+    def measure(dimensions)
+      dimensions = dimensions.to_h
+      parts = { "height" => "H", "width" => "W", "depth" => "D" }.filter_map { |key, letter| "#{letter}#{number(dimensions[key])}" if dimensions[key] }
+      "#{parts.join(' × ')} #{dimensions['unit'].presence || 'cm'}" if parts.any?
+    end
+
+    def number(value) = value.to_f == value.to_i ? value.to_i.to_s : value.to_s
+
+    # --- everything else ----------------------------------------------------
+
+    def media
+      images = @prepared.approved_images.sort_by { |image| [ image.position, image.id ] }
+      blocker("no_image", "No image of the product is approved.") if images.empty?
+      images.map do |image|
+        source = image.product_image
+        { "position" => image.position, "url" => source.original_url.presence || source.source_url, "alt" => @prepared.title }
+      end
+    end
+
+    def translations
+      @references.translation_locales.filter_map do |locale|
+        html = Imports::DescriptionHtml.render(@prepared.translations.to_h[locale], language: locale)
+        next note("translation_missing", "The shop publishes \"#{locale}\", and the product has no text in it.") && nil if html.nil?
+
+        {
+          "locale" => locale, "title" => Imports::Title.localize(@prepared.title, locale), "descriptionHtml" => html,
+          "options" => option_attributes.to_h { |attribute| [ OPTIONS.fetch(attribute), OPTION_NAMES.dig(locale, OPTIONS.fetch(attribute)) || OPTIONS.fetch(attribute) ] }
+        }
+      end
+    end
+
+    def publications
+      channels = @references.publications.map { |row| { "id" => row.shop_id, "name" => row.name } }
+      blocker("no_sales_channel", "No sales channel of the shop is known.") if channels.empty? && !@references.empty?
+      channels
+    end
+
+    def stock_location
+      location = @references.stock_location
+      blocker("stock_location_unclear", "The shop has #{@references.locations.size} locations and not exactly one active one of its own: where the starting stock goes has to be said.") if location.nil? && !@references.empty?
+      { "id" => location.shop_id, "name" => location.name } if location
+    end
+
+    # A pre-order is paid in instalments. Shopify lets only the app that
+    # created a selling plan group add products to it.
+    def selling_plan
+      return nil unless @prepared.warehouse_location == Imports::WarehouseLocation::IN_PRODUCTION
+
+      group = @references.selling_plan_group(PREORDER_GROUP)
+      return note("selling_plan_group_missing", "The shop has no selling plan group \"#{PREORDER_GROUP}\".") && nil if group.nil?
+
+      unless group.data["own"]
+        note("selling_plan_by_hand", "\"#{group.name}\" belongs to #{group.data['app'].presence || 'another app'}: this app cannot add the product to it.")
+      end
+      { "id" => group.shop_id, "name" => group.name, "app" => group.data["app"], "assignable" => group.data["own"] == true }
+    end
+
+    # A decimal as the API takes it: "630.00". No Float is involved.
+    def amount(value)
+      return nil if value.nil?
+
+      whole, fraction = value.round(2).to_s("F").split(".")
+      "#{whole}.#{fraction.to_s.ljust(2, '0')}"
+    end
+  end
+end
