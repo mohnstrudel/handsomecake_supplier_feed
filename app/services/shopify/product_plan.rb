@@ -204,25 +204,23 @@ module Shopify
     end
 
     # A product of the shop a person said is another statue is a note. What
-    # two products of the shop must not share still stands in the way.
+    # two products of the shop must not share still stands in the way: a
+    # SKU. A title they may share (owner, 2026-12-09): a second statue of a
+    # character without a theme is created under the title of the first,
+    # told apart by its numbered SKU.
     def other_statue(match, other, place)
       said = "#{other.decided_by} said it is another statue"
-      note("other_statue_in_shop", "The shop has \"#{match.title}\" #{place}, found by #{match.bases.join(', ')}: #{said}.")
-      if match.sku?
-        # Two products of the shop never share a SKU. The SKU is numbered on
-        # the product's next preparation (Imports::SkuAssignment).
-        blocker(
-          "sku_of_other_statue",
-          "\"#{match.title}\" #{place} has the SKU #{match.skus.join(', ')}, and #{said}: this product needs a SKU of its own. " \
-          "It gets one when it is prepared again; a SKU a person set is changed by a person."
-        )
-      end
-      # Whether two statues may share a title in the shop is the owner's
-      # question. Until it is answered, a new product does not take the
-      # title of another one. A product the shop has keeps its title anyway.
-      return unless match.titled? && @prepared.shop_product.nil?
+      same_title = " It has this product's title: the two are told apart by their SKUs." if match.titled? && @prepared.shop_product.nil?
+      note("other_statue_in_shop", "The shop has \"#{match.title}\" #{place}, found by #{match.bases.join(', ')}: #{said}.#{same_title}")
+      return unless match.sku?
 
-      blocker("title_of_other_statue", "\"#{match.title}\" #{place} has this title, and #{said}: a new product does not take the title of another one. Give this product a title of its own.")
+      # Two products of the shop never share a SKU. The SKU is numbered on
+      # the product's next preparation (Imports::SkuAssignment).
+      blocker(
+        "sku_of_other_statue",
+        "\"#{match.title}\" #{place} has the SKU #{match.skus.join(', ')}, and #{said}: this product needs a SKU of its own. " \
+        "It gets one when it is prepared again; a SKU a person set is changed by a person."
+      )
     end
 
     def product

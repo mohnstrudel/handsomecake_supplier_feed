@@ -516,16 +516,38 @@ RSpec.describe Shopify::ProductPlan do
       expect(plan).not_to be_blocked
     end
 
-    # Whether two statues may carry the same title in the shop is the
-    # owner's question; until it is answered, none is created with it.
-    it "keeps a new product from taking its title" do
+    # The owner, 2026-12-09: a second statue of a character is created with
+    # its numbered SKU, also under the title of the first.
+    it "does not keep a new product from having its title: the SKU tells the two apart" do
       titled = { "id" => "gid://shopify/Product/7", "title" => title, "status" => "ACTIVE" }
       declare("7", title: title, basis: "title")
 
       plan = plan_for(prepared.reload, existing: shop(titled: [ titled ]))
 
-      expect(codes_of(plan.blockers)).to eq(%w[title_of_other_statue])
-      expect(codes_of(plan.notes)).to include("other_statue_in_shop")
+      expect(plan).not_to be_blocked
+      expect(plan.action).to eq("create")
+      expect(plan.notes.select { |problem| problem.code == "other_statue_in_shop" }.map(&:detail)).to eq([
+        "The shop has \"#{title}\" (active, gid://shopify/Product/7), found by title: owner@example.com said it is another statue. " \
+        "It has this product's title: the two are told apart by their SKUs."
+      ])
+    end
+
+    it "is created beside a product with its title and its SKU, once it was prepared again: the second statue is the 2.0" do
+      prepared
+      first = { "id" => "gid://shopify/Product/7", "title" => title, "status" => "ACTIVE" }
+      variant = { "id" => "gid://shopify/ProductVariant/1", "sku" => "dragon-studio-messmer", "product" => first }
+      in_shop = -> { shop(variants: [ variant ], titled: [ first ]) }
+      expect(codes_of(plan_for(prepared, existing: in_shop.call).blockers)).to eq(%w[sku_in_shop])
+
+      declare("7", title: title, basis: "sku", skus: %w[dragon-studio-messmer])
+      expect(codes_of(plan_for(prepared.reload, existing: in_shop.call).blockers)).to eq(%w[sku_of_other_statue])
+
+      prepare(prepared)
+      plan = plan_for(prepared.reload, existing: in_shop.call)
+
+      expect(plan).not_to be_blocked
+      expect(plan).to have_attributes(action: "create", skus: %w[dragon-studio-messmer-2.0])
+      expect(plan.product["title"]).to eq(title)
     end
   end
 end

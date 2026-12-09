@@ -260,7 +260,6 @@ A problem either blocks or is a note:
 | `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a product of the same studio whose title has every word of the character's name (`Shopify::ExistingProducts`). The product the prepared one is linked to does not count; any other one does, also for a linked product, unless a person said it is another statue (see [Another statue](#another-statue)). |
 | `other_statue_in_shop` | no | The shop has a product a person said is another statue. |
 | `sku_of_other_statue` | yes | That product has one of the planned SKUs: the prepared product is numbered on its next preparation, or a person changes the SKU they set. |
-| `title_of_other_statue` | yes | That product has the whole title, and the product would be created: a new product does not take another statue's title. |
 | `metafield_undefined`, `metafield_type`, `metafield_choice`, `translation_missing`, `warehouse_location_open` | no | Something is left out. |
 | `product_type_open` | no | Product type, or product type and category, could not be decided; the note says why. |
 | `selling_plan_through_seal` | no | The group belongs to Seal: the product gets into it through Seal's API. |
@@ -336,7 +335,7 @@ the SKU.
 | --- | --- |
 | The plan | The product no longer stands in the way; it is a note (`other_statue_in_shop`), also when another prepared product is linked to it. Every other product the shop finds stops the plan as before. |
 | The SKU | Where the shop's product has one of the SKUs, those count as taken (docs/IMPORT.md, "Names, title and SKU"): the next preparation gives the product its theme or a number (`ane-studio-reze-2.0`, note `number_in_sku`). Until then `sku_of_other_statue` stops the plan: two products of the shop never share a SKU. A SKU a person set stays; the person changes it. |
-| The title | A new product does not take the whole title of another statue (`title_of_other_statue`). Whether two statues may share a title in the shop is open (see "Decisions that are open"); a person gives the product a title of its own. |
+| The title | Two statues may share a title in the shop (owner, 2026-12-09): a second statue of a character without a theme is created under the title of the first, told apart by its numbered SKU. The note says so. A person can still give it a title of its own before the push. |
 | A link | Not to a product said to be another statue: that is taken back first, nothing is undone silently. Another product of the shop can be linked as before. |
 | Taking it back | Only while the prepared product has no link: once it is a product of the shop, its SKU may carry the number the decision gave it. The next preparation gives the SKU back. |
 
@@ -426,7 +425,6 @@ Read on 2026-12-08, with queries only.
 | The product type for the categories "Books & Films" (23 franchises) and "Other" (15). | The type stays empty, the category is set. |
 | The 14 franchises whose products do not agree on a category or that have no product with one, and a franchise that is new to the shop. | Both stay empty. |
 | For a product the shop already has: should the tag `SMM` and the template be added where they are missing? | They are left as they are. |
-| A second statue of a character without a theme gets the same title as the first (the title names franchise, character, scale, material and studio). May two products of the shop carry the same title? | A new product is not created with the whole title of a product a person said is another statue (`title_of_other_statue`); a person gives it a title of its own. |
 | How old may the dry run be that a push from the admin interface rests on? | 30 minutes (`Shopify::Preview::MAX_AGE`); then the shop is read again. |
 | May every administrator push, or only named ones? | Every signed-in administrator, once `SHOPIFY_ADMIN_PUSH_ENABLED` is on; the push records who. |
 
@@ -449,6 +447,7 @@ Decided by the owner on 2026-12-09:
 | A SKU alone does not link a product of the shop to a prepared one. | `Shopify::ProductLinks`: only the whole title is certain. |
 | Another statue of a character by the same studio gets a numbered SKU (`…-2.0`, `…-3.0`), as a proposal. | `Imports::SkuAssignment`, between prepared products, and against a product of the shop a person said is another statue. |
 | A person says that a product of the shop is another statue; then it no longer stops the prepared one. | `Imports::Decisions#declare_other_statue`, `shopify:link ANOTHER_STATUE=yes` and the admin interface (see [Another statue](#another-statue)). |
+| A second statue of a character is created with its numbered SKU, also when it has the title of the first (the title names franchise, character, scale, material and studio, not the number). | `Shopify::ProductPlan#other_statue`: only a shared SKU still stops the plan. |
 | A push from the admin interface is confirmed with the button of the page that names the product and the shop; the domain is not typed. | `Admin::ShopController#confirm`: the form carries the domain the page showed, and the write is refused when another one is configured by then. |
 | The admin interface may push one product a person confirmed: the second and last place that writes, beside the task. | `ShopPushJob`, off until the owner sets `SHOPIFY_ADMIN_PUSH_ENABLED` (see [Pushing from the admin interface](#pushing-from-the-admin-interface)); not run against the live shop yet. |
 
