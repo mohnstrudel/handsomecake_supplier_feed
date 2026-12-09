@@ -1,8 +1,10 @@
 module Shopify
   # The three things a person has to say before anything is written to the
-  # shop: who, which products, and which shop, the configured domain typed
-  # out (AGENTS.md). The two places that build a client that may write ask
-  # this and nothing else for it: the task shopify:push and ShopPushJob.
+  # shop: who, which products, and which shop (AGENTS.md). The shop is the
+  # configured domain as the person named it: typed for the task (CONFIRM),
+  # read on the page whose button they pressed in the admin interface. The
+  # two places that build a client that may write ask this and nothing else
+  # for it: the task shopify:push and ShopPushJob.
   #
   #   confirmation = Shopify::WriteConfirmation.new(by: "Anna", products: [ 12 ], shop: "example.myshopify.com")
   #   confirmation.confirmed?   # all three said, and the shop is the configured one

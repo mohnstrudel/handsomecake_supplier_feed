@@ -6,9 +6,9 @@
 # Everything a write rests on is checked again when the job runs, not only
 # when it was asked for: the switch (SHOPIFY_ADMIN_PUSH_ENABLED), who asked
 # (an administrator who still is one), which product (the one the confirmed
-# dry run was of) and which shop (the domain the person typed is the one
-# configured now). What fails is recorded as a blocked write, and nothing is
-# sent, not even a query. Whether the dry run still holds is checked by
+# dry run was of) and which shop (the domain the confirmation page named is
+# the one configured now). What fails is recorded as a blocked write, and
+# nothing is sent, not even a query. Whether the dry run still holds is checked by
 # Shopify::Push under the product's lock (Shopify::Preview).
 #
 # A request is taken up once (ShopPushRequest#claim!): a job that runs again,

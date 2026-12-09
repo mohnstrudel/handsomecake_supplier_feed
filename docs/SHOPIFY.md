@@ -428,7 +428,6 @@ Read on 2026-12-08, with queries only.
 | For a product the shop already has: should the tag `SMM` and the template be added where they are missing? | They are left as they are. |
 | A second statue of a character without a theme gets the same title as the first (the title names franchise, character, scale, material and studio). May two products of the shop carry the same title? | A new product is not created with the whole title of a product a person said is another statue (`title_of_other_statue`); a person gives it a title of its own. |
 | How old may the dry run be that a push from the admin interface rests on? | 30 minutes (`Shopify::Preview::MAX_AGE`); then the shop is read again. |
-| Is typing the shop's domain the confirmation wanted for a push from the admin interface? | It is asked for every push, as `CONFIRM` is for the task. |
 | May every administrator push, or only named ones? | Every signed-in administrator, once `SHOPIFY_ADMIN_PUSH_ENABLED` is on; the push records who. |
 
 Decided by the owner on 2026-12-08:
@@ -450,6 +449,7 @@ Decided by the owner on 2026-12-09:
 | A SKU alone does not link a product of the shop to a prepared one. | `Shopify::ProductLinks`: only the whole title is certain. |
 | Another statue of a character by the same studio gets a numbered SKU (`…-2.0`, `…-3.0`), as a proposal. | `Imports::SkuAssignment`, between prepared products, and against a product of the shop a person said is another statue. |
 | A person says that a product of the shop is another statue; then it no longer stops the prepared one. | `Imports::Decisions#declare_other_statue`, `shopify:link ANOTHER_STATUE=yes` and the admin interface (see [Another statue](#another-statue)). |
+| A push from the admin interface is confirmed with the button of the page that names the product and the shop; the domain is not typed. | `Admin::ShopController#confirm`: the form carries the domain the page showed, and the write is refused when another one is configured by then. |
 | The admin interface may push one product a person confirmed: the second and last place that writes, beside the task. | `ShopPushJob`, off until the owner sets `SHOPIFY_ADMIN_PUSH_ENABLED` (see [Pushing from the admin interface](#pushing-from-the-admin-interface)); not run against the live shop yet. |
 
 ## The push
@@ -575,7 +575,8 @@ an in-memory shop (`spec/support/writable_shop.rb`) that keeps what they set.
   each only when `Shopify::WriteConfirmation` says that who, which products
   and which shop were said: the task `shopify:push` with `WRITE=yes`, a name,
   the products and the shop's domain typed out; and `ShopPushJob`, which a
-  push confirmed in the admin interface queues, with
+  push confirmed in the admin interface queues (the button of a page that
+  names the product and the shop), with
   `SHOPIFY_ADMIN_PUSH_ENABLED` on. `spec/services/shopify/push_spec.rb` checks
   that there is no third place.
 * `spec/services/shopify/document_spec.rb` checks that every document of the
@@ -789,10 +790,11 @@ looked at:
    not.
 2. **Confirmed** on a page of its own, not in a dialog
    (`GET /admin/products/:id/shop/push?preview=<the dry run>`): it names the
-   product, the shop's domain and what the dry run would send, and asks for
-   the shop's domain to be typed. The page changes nothing.
+   product, the shop's domain and what the dry run would send. Its button
+   is the confirmation: nothing is typed (owner, 2026-12-09). The page
+   changes nothing.
 3. **Checked** when the confirmation arrives (`POST …/shop/push` with the dry
-   run and the typed domain): the switch, the configuration, nothing else
+   run and the domain the page named): the switch, the configuration, nothing else
    under way for the product, the dry run as in 1., and the domain equal to
    the configured one. Then a row of `shop_push_requests` names the dry run
    (`confirms`, unique: one dry run, one write), the domain and the person

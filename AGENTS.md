@@ -337,14 +337,16 @@ Read `docs/SHOPIFY.md` first.
   build a client with `allow_mutations: true` and a Seal client with
   `allow_writes: true` (owner, 2026-12-09), and each builds them only when
   `Shopify::WriteConfirmation` says that who, which products and which shop
-  (the configured domain, typed out) were said:
+  (the configured domain) were said:
   1. the task `shopify:push`, for one run, when the operator said who
      (`BY`), which products (`PRODUCTS`) and which shop (`CONFIRM`);
   2. `ShopPushJob`, which the confirmed admin action queues and nothing else
      does, for one prepared product. It requires that
      `SHOPIFY_ADMIN_PUSH_ENABLED` is on; that a signed-in administrator
-     confirmed a dry run of that product with a POST from the confirmation
-     page, typing the shop's domain (not a GET, not a dialog); that the dry
+     confirmed a dry run of that product with the button of the confirmation
+     page, which names the product and the shop's domain and carries that
+     domain in its POST (not a GET, not a dialog; owner, 2026-12-09: nothing
+     is typed); that the dry
      run still holds (`Shopify::Preview`: the product's latest push, nothing
      in the way, something to send, younger than 30 minutes, no decision or
      waiting run after it, the same plan digest); and, checked again when the

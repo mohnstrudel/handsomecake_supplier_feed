@@ -29,7 +29,7 @@ RSpec.describe Shopify::WriteConfirmation do
     expect(confirmation(shop: " test-shop.myshopify.com ").missing).to be_nil
   end
 
-  it "is never confirmed when no shop is configured, whatever was typed" do
+  it "is never confirmed when no shop is configured, whatever was named" do
     expect(confirmation(shop: "", domain: nil).missing).to eq(:shop)
     expect(confirmation(shop: nil, domain: nil).confirmed?).to be(false)
   end

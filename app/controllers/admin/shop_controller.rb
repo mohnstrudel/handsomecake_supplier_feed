@@ -11,9 +11,10 @@ module Admin
   #
   # A write rests on the dry run a person looked at: it is confirmed on a
   # page of its own (GET push), which names the product, the shop and what
-  # the dry run would send, by typing the shop's domain. The confirming POST
-  # carries the dry run and the domain; both are checked, and the write is a
-  # job (ShopPushJob) that checks everything again before it sends anything.
+  # the dry run would send, with the button of that page (owner, 2026-12-09:
+  # nothing is typed). The confirming POST carries the dry run and the domain
+  # the page named; both are checked, and the write is a job (ShopPushJob)
+  # that checks everything again before it sends anything.
   class ShopController < BaseController
     NOT_FOUND = "That product of the shop is not among those the latest reading found. Read the shop again.".freeze
     NOT_CONFIGURED = "Shopify is not configured: the shop cannot be read. See docs/SHOPIFY.md.".freeze
@@ -51,7 +52,7 @@ module Admin
       refusal = push_refusal(preview) and return back(alert: "Not pushed. #{refusal}")
       domain = FeedSettings.shopify_shop_domain
       unless text_param(:shop) == domain
-        return redirect_to push_admin_product_shop_path(@product, preview: preview.id), alert: "Not pushed. Type the shop's domain as it is shown: #{domain}."
+        return redirect_to push_admin_product_shop_path(@product, preview: preview.id), alert: "Not pushed. The confirmation named another shop than the one configured now (#{domain}). Look at it again."
       end
 
       request = @prepared.shop_push_requests.create!(dry_run: false, confirms: preview, shop_domain: domain, requested_by: current_admin.email, created_at: Time.current)

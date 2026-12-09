@@ -3,7 +3,6 @@
   card = "rounded-lg border border-zinc-200 bg-white shadow-sm"
   heading = "border-b border-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-900"
   primary = "cursor-pointer rounded-md bg-rose-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-rose-600"
-  field = Admin::ImportsHelper::FIELD_CLASS
   preview = @preview
   link = @prepared.shop_product
 %>
@@ -63,11 +62,9 @@
     <h2 class="<%= heading %>">Confirm the write</h2>
     <%= form_with url: push_admin_product_shop_path(@product), method: :post, class: "space-y-3 px-4 py-3 text-sm" do |form| %>
       <%= form.hidden_field :preview_id, value: preview.id %>
-      <p>This writes to the live shop. The shop is read again first, and the write stops at whatever stands in the way by then; the product is read back afterwards. It runs in the background and is not repeated when it fails.</p>
-      <div>
-        <%= form.label :shop, "Type the shop's domain to confirm: #{@domain}", class: "block text-xs font-medium uppercase tracking-wide text-zinc-500" %>
-        <%= form.text_field :shop, autocomplete: "off", spellcheck: false, required: true, class: "#{field} mt-1 max-w-md font-mono" %>
-      </div>
+      <%# The shop this page named: the write is refused when another one is configured by then. %>
+      <%= form.hidden_field :shop, value: @domain %>
+      <p>This writes to the live shop <span class="font-mono font-medium"><%= @domain %></span>. The shop is read again first, and the write stops at whatever stands in the way by then; the product is read back afterwards. It runs in the background and is not repeated when it fails.</p>
       <%= form.submit "Write to #{@domain}", class: primary %>
     <% end %>
   </section>

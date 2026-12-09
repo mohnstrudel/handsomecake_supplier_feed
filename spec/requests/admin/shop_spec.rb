@@ -225,7 +225,9 @@ RSpec.describe "Admin shop section", type: :request do
       expect(writes).to be_empty
     end
 
-    it "is confirmed on a page of its own, by typing the shop's domain, and written in a job" do
+    # The owner, 2026-12-09: the button of the page that names product and
+    # shop is the confirmation; nothing is typed.
+    it "is confirmed on a page of its own, with the button of the page that names the shop, and written in a job" do
       released do
         prepared = prepared_in
         preview(prepared)
@@ -237,13 +239,17 @@ RSpec.describe "Admin shop section", type: :request do
         expect(page_text).to include("Push into the shop", title, ShopifyHelpers::SHOP, "Creates the product once, as a draft", "create product CreateProduct: \"#{title}\" as DRAFT")
         form = html.at_css("form[action='#{shop_path(prepared, 'push')}'][method='post']")
         expect(form.at_css("input[name='preview_id']")["value"]).to eq(dry_run.id.to_s)
-        expect(form.at_css("input[name='shop']")["value"]).to be_nil
+        expect(form.css("input:not([type=hidden]):not([type=submit])")).to be_empty
+        expect(form.at_css("input[type=hidden][name='shop']")["value"]).to eq(ShopifyHelpers::SHOP)
+        expect(form.at_css("input[type=submit]")["value"]).to eq("Write to #{ShopifyHelpers::SHOP}")
         expect(enqueued_jobs).to be_empty
 
+        # The page named one shop and another is configured by the time it is confirmed.
         expect { confirm(prepared, dry_run, shop: "another-shop.myshopify.com") }.not_to have_enqueued_job(ShopPushJob)
         expect(response).to redirect_to(confirmation_path(prepared, dry_run))
         follow_redirect!
-        expect(flash_text).to eq("Not pushed. Type the shop's domain as it is shown: #{ShopifyHelpers::SHOP}.")
+        expect(flash_text).to eq("Not pushed. The confirmation named another shop than the one configured now (#{ShopifyHelpers::SHOP}). Look at it again.")
+        expect { post shop_path(prepared, "push"), params: { preview_id: dry_run.id } }.not_to have_enqueued_job(ShopPushJob)
 
         expect { confirm(prepared, dry_run) }.to have_enqueued_job(ShopPushJob)
         expect(response).to redirect_to("#{tab(prepared)}#shop")

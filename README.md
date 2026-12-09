@@ -81,7 +81,8 @@ First supplier: **Fanatic Anime Store (FNC)**,
   that would create the draft or complete the product; it writes only when
   the operator names themselves, the products and the shop. The admin
   interface pushes one product as well, resting on a dry run a person
-  confirmed by typing the shop's domain, once the owner switched that on
+  confirmed on a page that names the product and the shop, once the owner
+  switched that on
   (`SHOPIFY_ADMIN_PUSH_ENABLED`; `docs/SHOPIFY.md`).
 * **Operations**: per-supplier PostgreSQL advisory lock, time-boxed resumable
   runs, retries with backoff, `Retry-After`, per-host rate limit, SSRF
