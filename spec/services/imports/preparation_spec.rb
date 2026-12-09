@@ -810,6 +810,100 @@ RSpec.describe "Preparing a product for the shop" do
     end
   end
 
+  # The owner, 2026-12-09: a person says that a product of the shop is
+  # another statue, and where it has this product's SKU, this one is numbered.
+  describe "a statue the shop has, which a person said is another one" do
+    let(:shop_id) { "gid://shopify/Product/7001" }
+    let!(:prepared) { prepare(listing).prepared }
+
+    def declare(prepared, skus) = Imports::Decisions.new(prepared, by: "owner@example.com").declare_other_statue(shop_id, title: "Messmer", basis: "sku", skus: skus)
+
+    it "takes its SKU: the product is numbered on its next preparation, as a note, not as a possible duplicate" do
+      declare(prepared, %w[DRAGON-STUDIO-MESSMER])
+
+      prepare(prepared)
+
+      expect(prepared.variants.reload.sole.sku).to eq("dragon-studio-messmer-2.0")
+      expect(prepared.reload).to have_attributes(state: "ready", review_reasons: [], title: "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
+      expect(prepared.notes.map { |note| note.slice("code", "detail") }).to include(
+        "code" => "number_in_sku",
+        "detail" => "dragon-studio-messmer is a SKU of the shop's product 7001, which a person said is another statue: this product's SKU is numbered (dragon-studio-messmer-2.0)."
+      )
+    end
+
+    it "is told apart by the theme first, as another prepared product would be" do
+      stub_openai_pipeline("product_analysis" => analysis(theme: "Train Conductor"))
+      themed = prepare(listing(external_id: "themed", studio: "Other Studio")).prepared
+      expect(themed.variants.sole.sku).to eq("other-studio-messmer")
+
+      declare(themed, %w[other-studio-messmer])
+      prepare(themed)
+
+      expect(themed.variants.reload.sole.sku).to eq("other-studio-messmer-train-conductor")
+      expect(note_codes(themed)).to eq(%w[theme_in_sku])
+      expect(themed.title).to eq("Elden Ring - Messmer (Train Conductor) | 1:6 Resin Statue | by Other Studio")
+    end
+
+    it "counts on past a number another prepared product has, and that stays a possible duplicate" do
+      second = prepare(listing(external_id: "second")).prepared
+      expect(second.variants.sole.sku).to eq("dragon-studio-messmer-2.0")
+
+      declare(prepared, %w[dragon-studio-messmer])
+      prepare(prepared)
+
+      expect(prepared.variants.reload.sole.sku).to eq("dragon-studio-messmer-3.0")
+      expect(review_codes(prepared)).to eq(%w[possible_duplicate])
+      expect(prepared.review_reasons.sole["detail"]).to eq(
+        "The SKU is already in use: dragon-studio-messmer (the shop's product 7001, another statue), dragon-studio-messmer-2.0 (prepared product #{second.id}). " \
+        "If this is another statue of the character, finish the review: its SKU is proposed as dragon-studio-messmer-3.0. If it is the same statue, exclude this product."
+      )
+    end
+
+    it "leaves the possible duplicate with another prepared product as it was, and counts past the shop's number" do
+      second = prepare(listing(external_id: "second")).prepared
+
+      declare(second, %w[dragon-studio-messmer-2.0])
+      prepare(second)
+
+      expect(second.variants.reload.sole.sku).to eq("dragon-studio-messmer-3.0")
+      expect(second.reload.review_reasons.sole["detail"]).to eq(
+        "The SKU is already in use: dragon-studio-messmer (prepared product #{prepared.id}). If this is another statue of the character, " \
+        "finish the review: its SKU is proposed as dragon-studio-messmer-3.0. If it is the same statue, exclude this product."
+      )
+    end
+
+    it "changes nothing where the shop's product has none of the SKUs: the SKUs are not prepared again" do
+      Imports::Decisions.new(prepared, by: "owner@example.com").declare_other_statue(shop_id, title: "Messmer", basis: "similar")
+
+      expect { prepare(prepared) }.not_to(change { prepared.steps.find_by!(name: "identity").finished_at })
+      expect(prepared.variants.reload.sole.sku).to eq("dragon-studio-messmer")
+    end
+
+    it "gives the SKU back once the word is taken back" do
+      declare(prepared, %w[dragon-studio-messmer])
+      prepare(prepared)
+      expect(prepared.variants.reload.sole.sku).to eq("dragon-studio-messmer-2.0")
+
+      Imports::Decisions.new(prepared, by: "owner@example.com").withdraw_other_statue(shop_id)
+      prepare(prepared)
+
+      expect(prepared.variants.reload.sole.sku).to eq("dragon-studio-messmer")
+      expect(prepared.reload.notes).to be_empty
+    end
+
+    it "leaves a SKU a person gave alone" do
+      variant = prepared.variants.sole
+      variant.correct(sku: "dragon-studio-messmer")
+      variant.save!
+
+      declare(prepared, %w[dragon-studio-messmer])
+      prepare(prepared)
+
+      expect(prepared.variants.reload.sole.sku).to eq("dragon-studio-messmer")
+      expect(prepared.reload.notes).to be_empty
+    end
+  end
+
   describe "a person's corrections" do
     let!(:prepared) { prepare(listing).prepared }
 

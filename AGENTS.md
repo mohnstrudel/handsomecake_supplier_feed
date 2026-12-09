@@ -95,7 +95,7 @@ it works.
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
 | `app/services/shopify/push.rb`, `mutations.rb`, `push_report.rb`, `app/models/shop_push.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Mutations` (every document that changes the shop), table `shop_pushes` (every push with its steps). |
-| `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`). |
+| `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
 | `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
 | `app/services/imports/decisions.rb`, `correction_form.rb`, `app/controllers/admin/preparations_controller.rb`, `imports_controller.rb`, `franchises_controller.rb`, `app/jobs/product_preparation_job.rb` | A person's work on prepared products: `Imports::Decisions` (the only way a decision is made, logged), the form values, the admin tabs, and the job a run is queued as. |
@@ -287,7 +287,9 @@ Read `docs/IMPORT.md` first.
   never share a SKU. A SKU another prepared product has is reported
   (`possible_duplicate`): the numbered SKU for another statue of the
   character (`…-2.0`) is a proposal that holds only once a person accepted
-  it, never a silent way around a collision.
+  it, never a silent way around a collision. A SKU of a product of the shop
+  counts as taken only where a person said that product is another statue
+  (`other_statues`); that word is the acceptance (`number_in_sku`).
 * **A scale is stated or missing, never estimated**, and a SKU names
   edition, colour and scale only where the variants of the product differ
   in them (owner, 2026-12-09). Raise `Imports::Sku::VERSION` with every
@@ -369,7 +371,11 @@ Read `docs/SHOPIFY.md` first.
   `Shopify::ExistingProducts` sends queries. What blocks a plan blocks every
   later write: do not add a path that writes a product whose plan is blocked,
   and do not create a product the shop already has (`sku_in_shop`,
-  `title_in_shop`, `similar_in_shop`).
+  `title_in_shop`, `similar_in_shop`). The one thing that lifts these three
+  is a person's word that the shop's product is another statue
+  (`Imports::Decisions#declare_other_statue`, owner, 2026-12-09), for that
+  pair only; do not add another, and do not let a theme, a numbered SKU or a
+  model answer stand in for it.
 * **A product the shop has is completed, never replaced.**
   `Shopify::Completion` adds what is missing and leaves every value the shop
   has, also where the plan says something else. Title, status, tags,

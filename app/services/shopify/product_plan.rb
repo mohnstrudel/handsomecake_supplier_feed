@@ -164,6 +164,8 @@ module Shopify
     # A product the shop has and that is not the linked one stands in the
     # way: of a new product because it would be a second one, and of a
     # completion because the link may point at the wrong one of the two.
+    # Only a person's word that it is another statue lifts that (owner,
+    # 2026-12-09): no theme, no numbered SKU and no model answer does.
     def check_shop(variants)
       return unless @existing
 
@@ -172,14 +174,39 @@ module Shopify
         # The studio as the shop writes it, when it has it.
         studio: studio_entry&.name || @prepared.studio, character: @prepared.character
       )
+      others = @prepared.other_statues.index_by(&:shopify_product_id)
       found.reject { |match| match.product_id == @prepared.shop_product&.shopify_product_id }.each do |match|
         place = "(#{match.status.to_s.downcase}, #{match.product_id})"
+        next other_statue(match, others[match.product_id], place) if others.key?(match.product_id)
+
         case match.basis
         when "sku" then blocker("sku_in_shop", "The shop already has the SKU #{match.sku}: \"#{match.title}\" #{place}.")
         when "title" then blocker("title_in_shop", "The shop already has a product with this title #{place}.")
         else blocker("similar_in_shop", "The shop has a product of this studio that names the character: \"#{match.title}\" #{place}.")
         end
       end
+    end
+
+    # A product of the shop a person said is another statue is a note. What
+    # two products of the shop must not share still stands in the way.
+    def other_statue(match, other, place)
+      said = "#{other.decided_by} said it is another statue"
+      note("other_statue_in_shop", "The shop has \"#{match.title}\" #{place}, found by #{match.bases.join(', ')}: #{said}.")
+      if match.sku?
+        # Two products of the shop never share a SKU. The SKU is numbered on
+        # the product's next preparation (Imports::SkuAssignment).
+        blocker(
+          "sku_of_other_statue",
+          "\"#{match.title}\" #{place} has the SKU #{match.skus.join(', ')}, and #{said}: this product needs a SKU of its own. " \
+          "It gets one when it is prepared again; a SKU a person set is changed by a person."
+        )
+      end
+      # Whether two statues may share a title in the shop is the owner's
+      # question. Until it is answered, a new product does not take the
+      # title of another one. A product the shop has keeps its title anyway.
+      return unless match.titled? && @prepared.shop_product.nil?
+
+      blocker("title_of_other_statue", "\"#{match.title}\" #{place} has this title, and #{said}: a new product does not take the title of another one. Give this product a title of its own.")
     end
 
     def product

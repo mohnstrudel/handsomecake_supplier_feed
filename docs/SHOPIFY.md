@@ -251,7 +251,10 @@ A problem either blocks or is a note:
 | `franchise_not_in_shop`, `studio_missing`, `scale_not_in_shop`, `edition_not_in_shop`, `color_not_in_shop`, `warehouse_location_not_in_shop` | yes | The shop has no entry for the value. **No entry is created automatically**, an edition least of all. |
 | `studio_to_create` | no | The shop has no entry for the studio. This one kind of entry the import may create (owner, 2026-12-08): the plan lists it under `creates`, and the `manufacturer` metafield waits for it (`pending`). |
 | `stock_location_unclear`, `no_sales_channel` | yes | The shop does not give one clear answer. |
-| `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a product of the same studio whose title has every word of the character's name (`Shopify::ExistingProducts`). The product the prepared one is linked to does not count; any other one does, also for a linked product. |
+| `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a product of the same studio whose title has every word of the character's name (`Shopify::ExistingProducts`). The product the prepared one is linked to does not count; any other one does, also for a linked product, unless a person said it is another statue (see [Another statue](#another-statue)). |
+| `other_statue_in_shop` | no | The shop has a product a person said is another statue. |
+| `sku_of_other_statue` | yes | That product has one of the planned SKUs: the prepared product is numbered on its next preparation, or a person changes the SKU they set. |
+| `title_of_other_statue` | yes | That product has the whole title, and the product would be created: a new product does not take another statue's title. |
 | `metafield_undefined`, `metafield_type`, `metafield_choice`, `translation_missing`, `warehouse_location_open` | no | Something is left out. |
 | `product_type_open` | no | Product type, or product type and category, could not be decided; the note says why. |
 | `selling_plan_through_seal` | no | The group belongs to Seal: the product gets into it through Seal's API. |
@@ -278,6 +281,8 @@ bin/rails shopify:link                                   # what the shop has for
 bin/rails shopify:link CONFIRM=yes BY="<your name>"      # links what is certain
 bin/rails shopify:link PRODUCT=13 SHOP_PRODUCT=10575761310025 BY="<your name>"   # links one by your word
 bin/rails shopify:link PRODUCT=13 UNLINK=yes BY="<your name>"
+bin/rails shopify:link PRODUCT=13 SHOP_PRODUCT=10575761310025 ANOTHER_STATUE=yes BY="<your name>"    # see "Another statue"
+bin/rails shopify:link PRODUCT=13 SHOP_PRODUCT=10575761310025 ANOTHER_STATUE=undo BY="<your name>"
 ```
 
 `PRODUCT` is the supplier product ID, `SHOP_PRODUCT` the number or the ID of
@@ -294,10 +299,35 @@ A SKU alone is not certain (owner, 2026-12-09): it names studio and
 character, as many SKUs of the shop's older products do, and a studio makes
 more than one statue of a character. The title twice, or the title on one
 product and the SKU on another, is not certain either, and a product another
-prepared product is linked to is not offered. A link is a person's decision
+prepared product is linked to is not offered, nor one a person said is
+another statue. A link is a person's decision
 (`Imports::Decisions#link_shop_product`, `#unlink_shop_product`) and is
 logged like every other one. `Shopify::ProductLinks` is what the task and,
 later, the admin interface call.
+
+### Another statue
+
+A studio makes more than one statue of a character, so the shop may have a
+product that is found for a prepared one (by a SKU, the title, or as similar)
+and is not the same statue. Such a product stops the prepared one
+(`sku_in_shop`, `title_in_shop`, `similar_in_shop`) until a person says what
+it is: the same product (a link), or another statue (owner, 2026-12-09).
+Nothing else lifts that: no theme, no numbered SKU, no model.
+
+The second is a decision of its own (`Imports::Decisions#declare_other_statue`,
+`#withdraw_other_statue`, table `other_statues`). It concerns one pair, a
+prepared product and a product of the shop, and records who said it, what the
+shop's product was called, what it was found by and which of the prepared
+product's SKUs it has. Only a product the shop finds for the prepared product
+can be named: the task asks the shop (`Shopify::ProductLinks#declare_other_statue`).
+
+| | What follows |
+| --- | --- |
+| The plan | The product no longer stands in the way; it is a note (`other_statue_in_shop`), also when another prepared product is linked to it. Every other product the shop finds stops the plan as before. |
+| The SKU | Where the shop's product has one of the SKUs, those count as taken (docs/IMPORT.md, "Names, title and SKU"): the next preparation gives the product its theme or a number (`ane-studio-reze-2.0`, note `number_in_sku`). Until then `sku_of_other_statue` stops the plan: two products of the shop never share a SKU. A SKU a person set stays; the person changes it. |
+| The title | A new product does not take the whole title of another statue (`title_of_other_statue`). Whether two statues may share a title in the shop is open (see "Decisions that are open"); a person gives the product a title of its own. |
+| A link | Not to a product said to be another statue: that is taken back first, nothing is undone silently. Another product of the shop can be linked as before. |
+| Taking it back | Only while the prepared product has no link: once it is a product of the shop, its SKU may carry the number the decision gave it. The next preparation gives the SKU back. |
 
 ### The completion
 
@@ -386,7 +416,7 @@ Read on 2026-12-08, with queries only.
 | The 14 franchises whose products do not agree on a category or that have no product with one, and a franchise that is new to the shop. | Both stay empty. |
 
 | For a product the shop already has: should the tag `SMM` and the template be added where they are missing? | They are left as they are. |
-| A second statue of a character, where the shop has the first: how does a person say "this is another statue, create it"? | The product is blocked (`sku_in_shop`, `title_in_shop` or `similar_in_shop`): it can be linked or left, not created. A numbered SKU alone does not lift that; a decision of its own is needed, so that nothing but a person's word creates a second product of a character. |
+| A second statue of a character without a theme gets the same title as the first (the title names franchise, character, scale, material and studio). May two products of the shop carry the same title? | A new product is not created with the whole title of a product a person said is another statue (`title_of_other_statue`); a person gives it a title of its own. |
 
 Decided by the owner on 2026-12-08:
 
@@ -405,7 +435,8 @@ Decided by the owner on 2026-12-09:
 | A SKU names edition, colour and scale only where the variants of the product differ in them; a product with one variant is `studio-character`. | `Imports::SkuAssignment`, `Imports::Sku`. |
 | The SKUs the import wrote under the older rule are corrected by the app. | `REPLACE_OWN_SKUS=yes`, limited to SKUs the import wrote and the shop still has as written; done for four SKUs on 2026-12-09. |
 | A SKU alone does not link a product of the shop to a prepared one. | `Shopify::ProductLinks`: only the whole title is certain. |
-| Another statue of a character by the same studio gets a numbered SKU (`…-2.0`, `…-3.0`), as a proposal. | `Imports::SkuAssignment`, between prepared products. Not built: saying that a product of the shop is another statue (see "Decisions that are open"). |
+| Another statue of a character by the same studio gets a numbered SKU (`…-2.0`, `…-3.0`), as a proposal. | `Imports::SkuAssignment`, between prepared products, and against a product of the shop a person said is another statue. |
+| A person says that a product of the shop is another statue; then it no longer stops the prepared one. | `Imports::Decisions#declare_other_statue`, `shopify:link ANOTHER_STATUE=yes` (see [Another statue](#another-statue)). |
 
 ## The push
 

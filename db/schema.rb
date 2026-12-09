@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_09_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_09_110000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -248,6 +248,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_09_100000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["uid"], name: "index_oauth_applications_on_uid", unique: true
+  end
+
+  create_table "other_statues", force: :cascade do |t|
+    t.bigint "prepared_product_id", null: false
+    t.string "shopify_product_id", null: false
+    t.string "title"
+    t.string "basis", null: false
+    t.string "skus", default: [], null: false, array: true
+    t.string "decided_by", null: false
+    t.datetime "created_at", null: false
+    t.index ["prepared_product_id", "shopify_product_id"], name: "index_other_statues_on_pair", unique: true
+    t.check_constraint "basis::text = ANY (ARRAY['sku'::character varying, 'title'::character varying, 'similar'::character varying]::text[])", name: "other_statues_basis_known"
+    t.check_constraint "shopify_product_id::text ~ '^gid://shopify/Product/[0-9]+$'::text", name: "other_statues_id_is_a_product"
   end
 
   create_table "prepared_images", force: :cascade do |t|
@@ -798,6 +811,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_09_100000) do
   add_foreign_key "oauth_access_grants", "oauth_applications", column: "application_id", on_delete: :cascade
   add_foreign_key "oauth_access_tokens", "admin_users", column: "resource_owner_id", on_delete: :cascade
   add_foreign_key "oauth_access_tokens", "oauth_applications", column: "application_id", on_delete: :cascade
+  add_foreign_key "other_statues", "prepared_products", on_delete: :cascade
   add_foreign_key "prepared_images", "image_reviews", on_delete: :nullify
   add_foreign_key "prepared_images", "prepared_products", on_delete: :cascade
   add_foreign_key "prepared_images", "product_images", on_delete: :cascade

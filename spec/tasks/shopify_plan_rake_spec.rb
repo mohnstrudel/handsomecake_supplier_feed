@@ -250,6 +250,54 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
         .to raise_error(SystemExit).and output(/Not linked: The shop has no product gid:\/\/shopify\/Product\/9\./).to_stderr
       expect(ShopProduct.count).to eq(0)
     end
+
+    it "says by a person's word that a product of the shop is another statue, and takes that back" do
+      prepared = linked_product
+      shop_with_both
+      named = { "PRODUCT" => prepared.supplier_product.id.to_s, "SHOP_PRODUCT" => "8" }
+
+      expect { invoke("shopify:link", configured.merge(named, "ANOTHER_STATUE" => "maybe", "BY" => "Anton")) }.to raise_error(SystemExit).and output(/ANOTHER_STATUE is yes or undo/).to_stderr
+      expect { invoke("shopify:link", configured.merge("ANOTHER_STATUE" => "yes", "BY" => "Anton")) }.to raise_error(SystemExit).and output(/Name the shop's product: SHOP_PRODUCT=/).to_stderr
+      expect { invoke("shopify:link", configured.merge(named, "ANOTHER_STATUE" => "yes")) }.to raise_error(SystemExit).and output(/Another statue is a decision and needs a name/).to_stderr
+      expect(OtherStatue.count).to eq(0)
+
+      output = invoke("shopify:link", configured.merge(named, "ANOTHER_STATUE" => "yes", "BY" => "Anton"))
+      expect(output).to include("Prepared product #{prepared.id}: gid://shopify/Product/8 \"#{similar['title']}\" is now said to be another statue. That the shop has it no longer stands in the way.")
+      expect(output).not_to include("numbered")
+      expect(prepared.reload.other_statues.sole).to have_attributes(basis: "similar", decided_by: "Anton", skus: [])
+      expect(prepared.shop_product).to be_nil
+
+      expect(invoke("shopify:link", configured)).to include(
+        "similar  gid://shopify/Product/8 (draft) \"#{similar['title']}\": said to be another statue", "title    gid://shopify/Product/7 (active) \"#{title}\": certain"
+      )
+
+      expect(invoke("shopify:link", configured.merge(named, "ANOTHER_STATUE" => "undo", "BY" => "Anton"))).to include("gid://shopify/Product/8 is no longer said to be another statue.")
+      expect(prepared.reload.other_statues).to be_empty
+      expect(prepared.decisions.order(:id).map(&:action)).to eq(%w[declare_other_statue withdraw_other_statue])
+      expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])
+    end
+
+    it "says when the shop's product has the SKU, and how the product gets a numbered one" do
+      prepared = linked_product
+      stub_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => [
+        { "id" => "gid://shopify/ProductVariant/1", "sku" => "dragon-studio-messmer", "product" => { "id" => "gid://shopify/Product/5", "title" => "Old Messmer", "status" => "DRAFT" } }
+      ] } }))
+      id = prepared.supplier_product.id
+
+      output = invoke("shopify:link", configured.merge("PRODUCT" => id.to_s, "SHOP_PRODUCT" => "5", "ANOTHER_STATUE" => "yes", "BY" => "Anton"))
+
+      expect(output).to include("It has the SKU dragon-studio-messmer: the product gets a numbered one when it is prepared again (bin/rails imports:prepare PRODUCTS=#{id}).")
+      expect(prepared.reload.other_statues.sole).to have_attributes(basis: "sku", skus: %w[dragon-studio-messmer])
+    end
+
+    it "does not say it of a product the shop does not find for this one" do
+      prepared = linked_product
+      shop_with_both
+
+      expect { invoke("shopify:link", configured.merge("PRODUCT" => prepared.supplier_product.id.to_s, "SHOP_PRODUCT" => "9", "ANOTHER_STATUE" => "yes", "BY" => "Anton")) }
+        .to raise_error(SystemExit).and output(/Nothing was decided: The shop finds no product gid:\/\/shopify\/Product\/9 for this one/).to_stderr
+      expect(OtherStatue.count).to eq(0)
+    end
   end
 
   describe "shopify:push" do

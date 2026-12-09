@@ -420,5 +420,86 @@ RSpec.describe Shopify::ProductPlan do
 
       expect(plan.blockers.map { |problem| [ problem.code, problem.detail[/gid\S+\d/] ] }).to eq([ [ "similar_in_shop", "gid://shopify/Product/9" ] ])
     end
+
+    it "is not stopped by another product of the shop a person said is another statue" do
+      decisions = Imports::Decisions.new(prepared, by: "owner@example.com")
+      decisions.link_shop_product(ShopifyHelpers::SHOP_PRODUCT_ID)
+      decisions.declare_other_statue("gid://shopify/Product/9", basis: "similar")
+      plan = plan_for(prepared.reload, existing: existing(found))
+
+      expect(plan).not_to be_blocked
+      expect(codes_of(plan.notes)).to include("other_statue_in_shop")
+    end
+  end
+
+  # The owner, 2026-12-09: only a person's word that a product of the shop is
+  # another statue lifts what that product's being found stands in the way of.
+  describe "a product of the shop a person said is another statue" do
+    let(:prepared) { prepared_product }
+    let(:title) { "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio" }
+    let(:similar) { { "id" => "gid://shopify/Product/9", "title" => "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio", "status" => "ACTIVE" } }
+
+    def existing(overrides) = Shopify::ExistingProducts.new(client: (stub_shop_references(overrides) && shopify_client))
+    def declare(id, **options) = Imports::Decisions.new(prepared, by: "owner@example.com").declare_other_statue(id, **options)
+
+    def shop(titled: [], of_studio: [], variants: [])
+      existing(
+        "ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => variants } }),
+        "ExistingProducts" => ->(variables) { shopify_ok({ "products" => { "nodes" => variables["query"].start_with?("title:") ? titled : of_studio } }) }
+      )
+    end
+
+    it "no longer stands in the way and is a note, while every other product of the shop still does" do
+      titled = { "id" => "gid://shopify/Product/7", "title" => title, "status" => "DRAFT" }
+      declare("9", title: similar["title"], basis: "similar")
+
+      plan = plan_for(prepared.reload, existing: shop(titled: [ titled ], of_studio: [ titled, similar ]))
+
+      expect(plan.blockers.map { |problem| [ problem.code, problem.detail[/gid\S+\d/] ] }).to eq([ [ "title_in_shop", "gid://shopify/Product/7" ] ])
+      expect(plan.notes.select { |problem| problem.code == "other_statue_in_shop" }.map(&:detail)).to eq([
+        "The shop has \"#{similar['title']}\" (active, gid://shopify/Product/9), found by similar: owner@example.com said it is another statue."
+      ])
+    end
+
+    it "no longer stands in the way when another prepared product is linked to it" do
+      prepared
+      other = prepare(supplier_listing(**attributes, external_id: "malenia", original_title: "Elden Ring Malenia Statue", character: "Malenia")).prepared
+      Imports::Decisions.new(other, by: "owner@example.com").link_shop_product("9")
+      declare("9", basis: "similar")
+
+      plan = plan_for(prepared.reload, existing: shop(of_studio: [ similar ]))
+
+      expect(plan).not_to be_blocked
+      expect(codes_of(plan.notes)).to include("other_statue_in_shop")
+    end
+
+    it "stands in the way while the product has its SKU: it is prepared again first" do
+      variant = { "id" => "gid://shopify/ProductVariant/1", "sku" => "Dragon-Studio-Messmer", "product" => { "id" => "gid://shopify/Product/7", "title" => "Old Messmer", "status" => "DRAFT" } }
+      declare("7", title: "Old Messmer", basis: "sku", skus: %w[Dragon-Studio-Messmer])
+
+      plan = plan_for(prepared.reload, existing: shop(variants: [ variant ]))
+      expect(plan.blockers.map { |problem| [ problem.code, problem.detail ] }).to eq([ [
+        "sku_of_other_statue",
+        "\"Old Messmer\" (draft, gid://shopify/Product/7) has the SKU Dragon-Studio-Messmer, and owner@example.com said it is another statue: " \
+        "this product needs a SKU of its own. It gets one when it is prepared again; a SKU a person set is changed by a person."
+      ] ])
+
+      prepare(prepared)
+      plan = plan_for(prepared.reload, existing: shop(variants: [ variant ]))
+      expect(plan.skus).to eq(%w[dragon-studio-messmer-2.0])
+      expect(plan).not_to be_blocked
+    end
+
+    # Whether two statues may carry the same title in the shop is the
+    # owner's question; until it is answered, none is created with it.
+    it "keeps a new product from taking its title" do
+      titled = { "id" => "gid://shopify/Product/7", "title" => title, "status" => "ACTIVE" }
+      declare("7", title: title, basis: "title")
+
+      plan = plan_for(prepared.reload, existing: shop(titled: [ titled ]))
+
+      expect(codes_of(plan.blockers)).to eq(%w[title_of_other_statue])
+      expect(codes_of(plan.notes)).to include("other_statue_in_shop")
+    end
   end
 end

@@ -447,6 +447,85 @@ RSpec.describe Imports::Decisions do
       expect { decisions(prepared).unlink_shop_product }.to raise_error(Imports::Error, /the link stays/)
       expect(prepared.reload.shop_product).to be_present
     end
+
+    it "is not made to a product a person said is another statue: that is taken back first, not silently" do
+      decisions(prepared).declare_other_statue(shop_id, basis: "similar")
+
+      expect { decisions(prepared).link_shop_product(shop_id) }.to raise_error(Imports::Error, "#{shop_id} was said to be another statue than this product. Take that back first.")
+      expect(prepared.reload.shop_product).to be_nil
+      expect(prepared.other_statues.sole.shopify_product_id).to eq(shop_id)
+    end
+  end
+
+  describe "another statue" do
+    let(:prepared) { prepare(listing).prepared }
+    let(:shop_id) { "gid://shopify/Product/7001" }
+
+    it "says that a product of the shop is another statue, with who said so, what it was called and its SKUs" do
+      expect(decisions(prepared).declare_other_statue("7001", title: " Messmer,  the first ", basis: "sku", skus: [ "dragon-studio-messmer", " ", "dragon-studio-messmer" ])).to be(true)
+
+      expect(prepared.reload.other_statues.sole).to have_attributes(
+        shopify_product_id: shop_id, title: "Messmer, the first", basis: "sku", skus: %w[dragon-studio-messmer], decided_by: admin, number: "7001"
+      )
+      expect(logged(prepared)).to eq([ [ "declare_other_statue", admin, { "shop_product" => shop_id, "basis" => "sku", "skus" => %w[dragon-studio-messmer] } ] ])
+      expect(prepared.state).to eq("ready")
+    end
+
+    it "concerns one pair: the same word again changes nothing, another product of the shop is a decision of its own" do
+      decisions(prepared).declare_other_statue(shop_id, basis: "title")
+
+      expect(decisions(prepared).declare_other_statue(shop_id, basis: "similar")).to be(false)
+      expect(decisions(prepared).declare_other_statue("7002", basis: "similar")).to be(true)
+      expect(prepared.reload.other_statues.map { |other| [ other.shopify_product_id, other.basis ] }).to eq([ [ shop_id, "title" ], [ "gid://shopify/Product/7002", "similar" ] ])
+      expect(prepared.decisions.count).to eq(2)
+    end
+
+    it "is not said of the product this one is linked to" do
+      decisions(prepared).link_shop_product(shop_id)
+
+      expect { decisions(prepared).declare_other_statue(shop_id, basis: "title") }.to raise_error(Imports::Error, /linked to #{shop_id}: that is this product/)
+      expect(prepared.reload.other_statues).to be_empty
+    end
+
+    it "may be said while the product is linked to another one, and is said for each prepared product on its own" do
+      other = prepare(listing(original_title: "Elden Ring Malenia 1/4 Scale Statue", character: "Malenia", scale: "1:4")).prepared
+      decisions(other).link_shop_product(shop_id)
+      decisions(prepared).link_shop_product("7002")
+
+      expect(decisions(prepared).declare_other_statue(shop_id, basis: "similar")).to be(true)
+      expect(other.reload.other_statues).to be_empty
+    end
+
+    it "takes only a product of the shop and a basis a search gives" do
+      expect { decisions(prepared).declare_other_statue("gid://shopify/ProductVariant/1", basis: "sku") }.to raise_error(Imports::Error, /not a product of the shop/)
+      expect { decisions(prepared).declare_other_statue(shop_id, basis: "manual") }.to raise_error(Imports::Error, "Unknown basis.")
+      expect(OtherStatue.count).to eq(0)
+    end
+
+    it "can be taken back while the product has no link" do
+      decisions(prepared).declare_other_statue(shop_id, basis: "similar")
+
+      expect(decisions(prepared).withdraw_other_statue("7001")).to be(true)
+      expect(prepared.reload.other_statues).to be_empty
+      expect(logged(prepared).last).to eq([ "withdraw_other_statue", admin, { "shop_product" => shop_id } ])
+      expect(decisions(prepared).withdraw_other_statue(shop_id)).to be(false)
+    end
+
+    it "stays once the product is linked: its SKU may carry the number the word gave it" do
+      decisions(prepared).declare_other_statue(shop_id, basis: "sku", skus: %w[dragon-studio-messmer])
+      prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7002", origin: "created", linked_by: "import")
+
+      expect { decisions(prepared).withdraw_other_statue(shop_id) }.to raise_error(Imports::Error, /what was said about #{shop_id} stays/)
+      expect(prepared.reload.other_statues.size).to eq(1)
+    end
+
+    it "goes with the prepared product" do
+      decisions(prepared).declare_other_statue(shop_id, basis: "similar")
+
+      PreparedProduct.where(id: prepared.id).delete_all
+
+      expect(OtherStatue.count).to eq(0)
+    end
   end
 
   it "changes nothing while another process is preparing the product" do

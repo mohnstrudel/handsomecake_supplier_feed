@@ -87,6 +87,7 @@ namespace :shopify do
     puts "The shop was #{existing ? 'asked' : 'not asked'} for existing products."
     if plans.any? { |plan| plan.target.nil? && plan.blockers.any? { |problem| %w[sku_in_shop title_in_shop similar_in_shop].include?(problem.code) } }
       puts "A product the shop already has is completed once it is linked: bin/rails shopify:link."
+      puts "Where it is another statue, say so there: ANOTHER_STATUE=yes."
     end
     puts "Full plans: #{Shopify::PlanReport.write(plans, completions: completions)}"
   end
@@ -94,7 +95,9 @@ namespace :shopify do
   desc "Find the shop's product for prepared products that have none yet (asks the shop; a link is a row of this application, " \
        "the shop is not changed). Options: CONFIRM=yes BY=<your name> (link what is certain: the one product with the whole title) " \
        "PRODUCT=<supplier product ID> SHOP_PRODUCT=<the shop's product ID> BY=<your name> (link one by your word) " \
-       "PRODUCT=<supplier product ID> UNLINK=yes BY=<your name>"
+       "PRODUCT=<supplier product ID> UNLINK=yes BY=<your name> " \
+       "PRODUCT=<supplier product ID> SHOP_PRODUCT=<the shop's product ID> ANOTHER_STATUE=yes|undo BY=<your name> " \
+       "(the shop's product is another statue: that the shop has it no longer stands in the way)"
   task link: :environment do
     client = Shopify::Client.new
     abort "Shopify is not configured. Nothing was sent. See docs/SHOPIFY.md." unless client.configured?
@@ -106,10 +109,13 @@ namespace :shopify do
     links = Shopify::ProductLinks.new(existing: Shopify::ExistingProducts.new(client: client))
     by_hand = ENV["SHOP_PRODUCT"].to_s.strip.presence
     unlink = ENV["UNLINK"].to_s.strip.downcase == "yes"
+    another = ENV["ANOTHER_STATUE"].to_s.strip.downcase.presence
+    abort "ANOTHER_STATUE is yes or undo. Nothing was decided." if another && %w[yes undo].exclude?(another)
+    abort "Name the shop's product: SHOP_PRODUCT=<the shop's product ID>. Nothing was decided." if another && by_hand.nil?
 
     begin
       if by_hand || unlink
-        abort "A link is a decision and needs a name: BY=<your name>." unless by
+        abort "#{another ? 'Another statue' : 'A link'} is a decision and needs a name: BY=<your name>." unless by
         products = scope.to_a
         abort "Name exactly one product: PRODUCT=<supplier product ID>." unless ids.one? && products.one?
 
@@ -117,6 +123,18 @@ namespace :shopify do
         if unlink
           changed = Imports::Decisions.new(prepared, by: by).unlink_shop_product
           puts changed ? "Prepared product #{prepared.id} is no longer linked to a product of the shop." : "Prepared product #{prepared.id} had no link."
+        elsif another == "yes"
+          changed = links.declare_other_statue(prepared, by_hand, by: by)
+          other = prepared.reload.other_statues.find_by!(shopify_product_id: ShopProduct.gid(by_hand))
+          puts "Prepared product #{prepared.id}: #{other.shopify_product_id} \"#{other.title}\" #{changed ? 'is now' : 'was already'} said to be another statue. " \
+               "That the shop has it no longer stands in the way."
+          if other.skus.any?
+            puts "It has the SKU #{other.skus.join(', ')}: the product gets a numbered one when it is prepared again " \
+                 "(bin/rails imports:prepare PRODUCTS=#{ids.sole})."
+          end
+        elsif another == "undo"
+          changed = Imports::Decisions.new(prepared, by: by).withdraw_other_statue(by_hand)
+          puts changed ? "Prepared product #{prepared.id}: #{ShopProduct.gid(by_hand)} is no longer said to be another statue." : "Prepared product #{prepared.id}: nothing was said about #{ShopProduct.gid(by_hand)}."
         else
           changed = links.link(prepared, by_hand, by: by)
           link = prepared.reload.shop_product
@@ -137,7 +155,8 @@ namespace :shopify do
         puts "Prepared product #{prepared.id}#{" (supplier product #{prepared.supplier_product.id})" if prepared.supplier_product}: #{prepared.title || '(no title)'}"
         puts "  The shop has nothing like it." if proposal.matches.empty?
         proposal.matches.each do |match|
-          mark = if proposal.taken.include?(match.product_id) then "linked to another prepared product"
+          mark = if proposal.others.include?(match.product_id) then "said to be another statue"
+          elsif proposal.taken.include?(match.product_id) then "linked to another prepared product"
           elsif match == proposal.certain then "certain"
           else "for a person to decide"
           end
@@ -151,10 +170,11 @@ namespace :shopify do
       puts "", "#{certain} of #{products.size} have exactly one product in the shop with the whole title."
       puts confirm ? "#{linked} were linked. The shop was not changed." : "Nothing was linked. Link them with CONFIRM=yes BY=<your name>."
       puts "Link another one by your word: PRODUCT=<supplier product ID> SHOP_PRODUCT=<the shop's product ID> BY=<your name>."
+      puts "Say that a product of the shop is another statue: PRODUCT=<supplier product ID> SHOP_PRODUCT=<the shop's product ID> ANOTHER_STATUE=yes BY=<your name>."
     rescue Shopify::Error => e
       abort "The shop could not be asked: #{e.message}"
     rescue Imports::Error => e
-      abort "Not linked: #{e.message}"
+      abort "#{another ? 'Nothing was decided' : 'Not linked'}: #{e.message}"
     end
   end
 

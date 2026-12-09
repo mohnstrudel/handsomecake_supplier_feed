@@ -30,7 +30,7 @@ module Imports
           # Not a value the step reads, but what it makes of them: a product
           # prepared under an older SKU rule gets its SKUs again.
           "sku_rule" => Sku::VERSION
-        }
+        }.merge(other_statues)
       end
 
       def call
@@ -66,6 +66,14 @@ module Imports
       end
 
       private
+
+      # The SKUs of products of the shop a person said are other statues
+      # (Imports::SkuAssignment takes them). Named only where there are
+      # any, so that the input of every other product stays what it was.
+      def other_statues
+        others = prepared.other_statues.select { |other| other.skus.any? }.map { |other| [ other.shopify_product_id, other.skus.sort ] }.sort
+        others.empty? ? {} : { "other_statues" => others }
+      end
 
       def analysis = prepared.analysis.to_h
 

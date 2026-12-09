@@ -97,6 +97,47 @@ RSpec.describe Shopify::ProductLinks do
 
       expect(proposal).to have_attributes(taken: [ "gid://shopify/Product/7" ], certain: nil)
     end
+
+    it "does not offer a product a person said is another statue" do
+      Imports::Decisions.new(prepared, by: by).declare_other_statue("7", basis: "title")
+      proposal = links(same: [ product(7) ]).proposal(prepared)
+
+      expect(proposal).to have_attributes(others: [ "gid://shopify/Product/7" ], taken: [], certain: nil)
+    end
+  end
+
+  describe "another statue" do
+    let!(:prepared) { prepared_product }
+
+    it "is said of a product the shop finds for this one, with what it was found by and its SKUs, and changes nothing in the shop" do
+      variant = { "id" => "gid://shopify/ProductVariant/1", "sku" => "DRAGON-STUDIO-MESSMER", "product" => product(5, "Messmer, the big one", status: "DRAFT") }
+
+      expect(links(skus: [ variant ]).declare_other_statue(prepared, "5", by: by)).to be(true)
+
+      expect(prepared.reload.other_statues.sole).to have_attributes(
+        shopify_product_id: "gid://shopify/Product/5", title: "Messmer, the big one", basis: "sku", skus: %w[DRAGON-STUDIO-MESSMER], decided_by: by
+      )
+      expect(prepared.decisions.sole.action).to eq("declare_other_statue")
+      expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])
+    end
+
+    it "is not said of a product the shop does not find for this one: it stands in nobody's way" do
+      expect { links(one: product(9, "Something else")).declare_other_statue(prepared, "9", by: by) }.to raise_error(
+        Imports::Error, "The shop finds no product gid://shopify/Product/9 for this one: there is nothing to tell apart."
+      )
+      expect(OtherStatue.count).to eq(0)
+    end
+
+    it "is said of a match that was read before without asking the shop again" do
+      match = Shopify::ExistingProducts::Match.recorded(
+        "product_id" => "gid://shopify/Product/8", "title" => "Messmer", "status" => "ACTIVE", "basis" => "similar", "sku" => nil, "bases" => %w[similar], "skus" => []
+      )
+      shopify_requests.clear
+
+      expect(described_class.declare_other_statue(prepared, match, by: by)).to be(true)
+      expect(prepared.reload.other_statues.sole).to have_attributes(shopify_product_id: "gid://shopify/Product/8", basis: "similar", skus: [])
+      expect(shopify_requests).to be_empty
+    end
   end
 
   describe "a link" do

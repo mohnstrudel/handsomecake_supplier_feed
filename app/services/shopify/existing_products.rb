@@ -17,8 +17,17 @@ module Shopify
     # A product of the shop that could be the one a plan describes, and why:
     # "sku" (a variant has one of the SKUs), "title" (the same title) or
     # "similar" (the same studio names the same character). `basis` is the
-    # strongest of the reasons it was found for, `bases` all of them.
-    Match = Data.define(:product_id, :title, :status, :basis, :sku, :bases) do
+    # strongest of the reasons it was found for, `bases` all of them. `skus`
+    # are the plan's SKUs the product has (`sku` is the first of them).
+    Match = Data.define(:product_id, :title, :status, :basis, :sku, :bases, :skus) do
+      # A match as a push recorded it (shop_pushes.matches).
+      def self.recorded(row)
+        new(
+          product_id: row["product_id"], title: row["title"], status: row["status"], basis: row["basis"], sku: row["sku"],
+          bases: Array(row["bases"]), skus: Array(row["skus"])
+        )
+      end
+
       # A whole title does not coincide by chance. A SKU can: it names
       # studio and character, and a studio makes more than one statue of a
       # character (owner, 2026-12-09). A name can as well.
@@ -47,7 +56,8 @@ module Shopify
               of_studio_with(studio: studio, character: character).map { |row| [ row, "similar" ] }
       found.group_by { |row, _basis| row["product_id"] }.values.map do |rows|
         row, basis = rows.first
-        Match.new(product_id: row["product_id"], title: row["title"], status: row["status"], basis: basis, sku: row["sku"], bases: rows.map(&:last).uniq)
+        skus = rows.filter_map { |found_row, _| found_row["sku"] }.uniq
+        Match.new(product_id: row["product_id"], title: row["title"], status: row["status"], basis: basis, sku: row["sku"], bases: rows.map(&:last).uniq, skus: skus)
       end
     end
 

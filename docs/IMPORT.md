@@ -221,7 +221,7 @@ Three kinds of findings are kept apart, each as a list of
 | `character_unconfirmed` | identity | The model was not sure; the supplier's wording is used. |
 | `many_characters` | identity | More than three characters were recognised. |
 | `studio_missing` | identity | The listing names no studio. |
-| `possible_duplicate` | identity | Another prepared product already has the SKU, and no theme tells the two apart: the same statue listed twice, or another statue of the character. A numbered SKU is proposed; accepting the reason says it is another statue. |
+| `possible_duplicate` | identity | Another prepared product already has the SKU, and no theme tells the two apart: the same statue listed twice, or another statue of the character. A numbered SKU is proposed; accepting the reason says it is another statue. Also when the number that follows from a product of the shop a person said is another statue is passed over because another prepared product has it. |
 | `sku_not_unique` | identity | Two variants of the product would share a SKU. |
 | `sku_incomplete` | identity | A SKU cannot be built without studio and character, or for a variant whose edition is not known while other variants have one. |
 | `copy_refused`, `copy_length` | copy | The model refused, or the paragraph is not 55 to 85 words long. |
@@ -238,7 +238,9 @@ again.
 ### Notes
 
 `variants_below_minimum`, `price_kept`, `images_excluded`,
-`release_date_assumed`, `theme_in_sku`.
+`release_date_assumed`, `theme_in_sku`, `number_in_sku` (the SKU is numbered
+because a product of the shop a person said is another statue has it; see
+"Names, title and SKU").
 
 ## What a person decides
 
@@ -259,7 +261,8 @@ runs inside a decision and no model is asked.
 | `exclude` | Rules the product out (`manual_exclusion`) until it is released. |
 | `release` | Ends a pause or a person's exclusion. It does not touch what a step excluded. |
 | `decide_image` | Approves or leaves out an image, or takes that back. See "Images". |
-| `link_shop_product`, `unlink_shop_product` | Says which product of the shop this one is, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Products the shop already has"). One product of the shop belongs to one prepared product. The link of a product the import created cannot be removed. |
+| `link_shop_product`, `unlink_shop_product` | Says which product of the shop this one is, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Products the shop already has"). One product of the shop belongs to one prepared product. The link of a product the import created cannot be removed. A product said to be another statue is not linked until that is taken back. |
+| `declare_other_statue`, `withdraw_other_statue` | Says that a product the shop has is another statue than this one, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Another statue"). One row of `other_statues` per pair, with who said it, what the shop's product was called, what it was found by and the SKUs of this product it has. Not for the product this one is linked to. It can be taken back only while this product has no link. |
 
 **Accepting a reason.** Some reasons are doubts: the model named a concern,
 was unsure about the product type or the character, a paragraph is too long,
@@ -487,8 +490,20 @@ had the SKU first keeps it. Two variants never share a SKU; a SKU a person set
 is left alone.
 
 Whether the shop has an older statue of the character that never came through
-the import is not known here: that is found when the product is planned
-(docs/SHOPIFY.md, "Decisions that are open").
+the import is not known here: that is found when the product is planned, and
+it stops the product until a person says what it is (docs/SHOPIFY.md,
+"Another statue"). When the person says that it is another statue
+(`declare_other_statue`) and the shop's product has one of this product's
+SKUs, those SKUs count as taken, exactly as if another prepared product had
+them: the theme first, then the first number that neither another prepared
+product nor such a product of the shop has. The decision names the SKUs, and
+they are part of the input of the identity step, so the next run numbers the
+product (the admin interface queues that run). A number that follows only
+from the person's word is a note (`number_in_sku`), not a
+`possible_duplicate`: the person has said already what that reason asks. A
+collision with another prepared product stays a `possible_duplicate`, also
+where it is a number on the way. Taking the decision back gives the SKU back
+on the next run.
 
 **Release date** (`Imports::ReleaseDate`): the supplier's date plus three
 months.
