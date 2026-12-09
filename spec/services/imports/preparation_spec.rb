@@ -771,6 +771,23 @@ RSpec.describe "Preparing a product for the shop" do
       expect(second.variants.map(&:sku)).to eq(%w[other-studio-messmer-2.0-1-to-6 other-studio-messmer-2.0-1-to-4])
     end
 
+    # The owner's example, 2026-12-09: the plain statue, then the one with a
+    # theme, then another plain one. A theme comes before a number, and only
+    # the statues no theme tells apart are counted.
+    it "number the third statue 2.0 when the second was told apart by its theme" do
+      stub_openai_pipeline("product_analysis" => analysis(theme: "Train Conductor"))
+      themed = prepare(listing(external_id: "second", original_title: "Elden Ring Messmer Train Conductor Ver. Statue")).prepared
+      stub_openai_pipeline
+      third = prepare(listing(external_id: "third")).prepared
+
+      expect([ first, themed, third ].map { |prepared| prepared.variants.reload.sole.sku }).to eq(
+        %w[dragon-studio-messmer dragon-studio-messmer-train-conductor dragon-studio-messmer-2.0]
+      )
+      expect(themed.reload).to have_attributes(state: "ready", review_reasons: [])
+      expect(note_codes(themed)).to eq(%w[theme_in_sku])
+      expect(review_codes(third)).to eq(%w[possible_duplicate])
+    end
+
     it "ignore a theme that only repeats a name" do
       stub_openai_pipeline("product_analysis" => analysis(theme: "Messmer"))
 
