@@ -160,7 +160,9 @@ Both must be clean.
 * To run several suites side by side, give each its own database:
   `TEST_ENV_NUMBER=_a bundle exec rspec …` uses
   `handsomecake_supplier_feed_test_a` (create it once with
-  `TEST_ENV_NUMBER=_a RAILS_ENV=test bin/rails db:prepare`).
+  `TEST_ENV_NUMBER=_a RAILS_ENV=test bin/rails db:create db:schema:load`;
+  not with `db:prepare`, which seeds a database it creates, and the seeded
+  supplier makes every spec fail that creates its own).
 
 ## Adding or changing a supplier
 
