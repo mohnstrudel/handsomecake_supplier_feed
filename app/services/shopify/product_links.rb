@@ -11,7 +11,8 @@ module Shopify
   # the shop.
   class ProductLinks
     # matches: what the shop has. taken: the IDs among them another prepared
-    # product is linked to. certain: the one match that needs no second look.
+    # product is linked to. certain: the one match that needs no second look,
+    # which is the one product with the whole title.
     Proposal = Data.define(:prepared, :matches, :taken, :certain)
 
     def initialize(existing: ExistingProducts.new, references: References.new)
@@ -28,9 +29,9 @@ module Shopify
       Proposal.new(prepared: prepared, matches: matches, taken: taken, certain: certain(matches, taken))
     end
 
-    # Links the product when exactly one product of the shop has one of its
-    # SKUs or its whole title. Anything less is a person's call. True when a
-    # link was made.
+    # Links the product when exactly one product of the shop has its whole
+    # title. Anything less is a person's call, a SKU alone included. True
+    # when a link was made.
     def link_certain(proposal, by:)
       match = proposal.certain or return false
 
@@ -46,9 +47,13 @@ module Shopify
 
     private
 
+    # The one product with the whole title, unless another product of the
+    # shop has one of the SKUs: then two things point two ways.
     def certain(matches, taken)
-      exact = matches.select(&:exact?)
-      exact.first if exact.one? && taken.exclude?(exact.first.product_id)
+      titled = matches.select(&:titled?)
+      return nil unless titled.one? && taken.exclude?(titled.first.product_id)
+
+      titled.first unless matches.any? { |match| match.sku? && !match.titled? }
     end
   end
 end

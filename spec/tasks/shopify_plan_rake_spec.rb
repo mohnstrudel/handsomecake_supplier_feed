@@ -204,7 +204,7 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
         "Prepared product #{prepared.id} (supplier product #{prepared.supplier_product.id}): #{title}",
         "title    gid://shopify/Product/7 (active) \"#{title}\": certain",
         "similar  gid://shopify/Product/8 (draft) \"Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio\": for a person to decide",
-        "1 of 1 have exactly one product in the shop with the SKU or the whole title.", "Nothing was linked. Link them with CONFIRM=yes BY=<your name>."
+        "1 of 1 have exactly one product in the shop with the whole title.", "Nothing was linked. Link them with CONFIRM=yes BY=<your name>."
       )
       expect(ShopProduct.count).to eq(0)
       expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])

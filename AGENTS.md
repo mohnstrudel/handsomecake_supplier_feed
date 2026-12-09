@@ -383,8 +383,8 @@ Read `docs/SHOPIFY.md` first.
   by the write that created the product, and it stays: do not cascade it, do
   not remove the link of a product the import created, and do not create a
   product again that was linked and is gone from the shop
-  (`shop_product_missing`). Only an exact match (SKU or whole title, the only
-  one) is linked without a person; a similar product never is.
+  (`shop_product_missing`). Only the one product with the whole title is
+  linked without a person; a SKU alone or a similar product never is.
 * **A state is complete or it is an error.** What `Shopify::ProductState` did
   not read would look missing, and what looks missing is what gets added.
 * **Credentials come from the environment and stay in memory** (rule 10). A

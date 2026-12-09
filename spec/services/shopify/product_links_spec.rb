@@ -56,11 +56,22 @@ RSpec.describe Shopify::ProductLinks do
       expect(proposal.certain).to have_attributes(product_id: "gid://shopify/Product/7", basis: "title", title: title, status: "ACTIVE")
     end
 
-    it "is certain when one product of the shop has the SKU, whatever its title" do
+    # The owner, 2026-12-09: a SKU names studio and character, and a studio
+    # makes more than one statue of a character.
+    it "is not certain when a product of the shop has the SKU and another title: a person decides" do
       variant = { "id" => "gid://shopify/ProductVariant/1", "sku" => "DRAGON-STUDIO-MESSMER", "product" => product(5, "Messmer, the big one", status: "DRAFT") }
       proposal = links(skus: [ variant ]).proposal(prepared)
 
-      expect(proposal.certain).to have_attributes(product_id: "gid://shopify/Product/5", basis: "sku", sku: "DRAGON-STUDIO-MESSMER")
+      expect(proposal.matches.sole).to have_attributes(product_id: "gid://shopify/Product/5", basis: "sku", sku: "DRAGON-STUDIO-MESSMER", bases: %w[sku])
+      expect(proposal.certain).to be_nil
+    end
+
+    it "is certain when the product with the SKU has the whole title as well" do
+      variant = { "id" => "gid://shopify/ProductVariant/1", "sku" => "dragon-studio-messmer", "product" => product(7) }
+      proposal = links(same: [ product(7) ], skus: [ variant ]).proposal(prepared)
+
+      expect(proposal.matches.sole).to have_attributes(basis: "sku", bases: %w[sku title similar])
+      expect(proposal.certain).to have_attributes(product_id: "gid://shopify/Product/7", basis: "sku")
     end
 
     it "is not certain when the shop has the title twice, or the SKU on one product and the title on another" do
@@ -75,7 +86,7 @@ RSpec.describe Shopify::ProductLinks do
     it "is never certain for a product that only names the same character: a person decides" do
       proposal = links(of_studio: [ product(8, "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio") ]).proposal(prepared)
 
-      expect(proposal.matches.sole).to have_attributes(basis: "similar", exact?: false)
+      expect(proposal.matches.sole).to have_attributes(basis: "similar", titled?: false)
       expect(proposal.certain).to be_nil
     end
 

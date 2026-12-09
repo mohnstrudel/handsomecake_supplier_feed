@@ -286,13 +286,15 @@ this application only.
 
 | Found by | Meaning | Linked |
 | --- | --- | --- |
-| `sku` | A variant of the shop has one of the product's SKUs. | By `CONFIRM=yes`, when it is the only exact match. |
-| `title` | A product of the shop has exactly the title. | The same. |
+| `title` | A product of the shop has exactly the title. | By `CONFIRM=yes`, when it is the only one. |
+| `sku` | A variant of the shop has one of the product's SKUs. | Only by a person's word, unless the product has the whole title as well. |
 | `similar` | A product of the same studio names the same character. | Only by a person's word. |
 
-Two exact matches (the title twice, or the SKU on one product and the title
-on another) are not certain, and a product another prepared product is linked
-to is not offered. A link is a person's decision
+A SKU alone is not certain (owner, 2026-12-09): it names studio and
+character, as many SKUs of the shop's older products do, and a studio makes
+more than one statue of a character. The title twice, or the title on one
+product and the SKU on another, is not certain either, and a product another
+prepared product is linked to is not offered. A link is a person's decision
 (`Imports::Decisions#link_shop_product`, `#unlink_shop_product`) and is
 logged like every other one. `Shopify::ProductLinks` is what the task and,
 later, the admin interface call.

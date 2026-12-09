@@ -92,7 +92,7 @@ namespace :shopify do
   end
 
   desc "Find the shop's product for prepared products that have none yet (asks the shop; a link is a row of this application, " \
-       "the shop is not changed). Options: CONFIRM=yes BY=<your name> (link what is certain: one product with the SKU or the whole title) " \
+       "the shop is not changed). Options: CONFIRM=yes BY=<your name> (link what is certain: the one product with the whole title) " \
        "PRODUCT=<supplier product ID> SHOP_PRODUCT=<the shop's product ID> BY=<your name> (link one by your word) " \
        "PRODUCT=<supplier product ID> UNLINK=yes BY=<your name>"
   task link: :environment do
@@ -148,7 +148,7 @@ namespace :shopify do
         certain += 1
         linked += 1 if confirm && links.link_certain(proposal, by: by)
       end
-      puts "", "#{certain} of #{products.size} have exactly one product in the shop with the SKU or the whole title."
+      puts "", "#{certain} of #{products.size} have exactly one product in the shop with the whole title."
       puts confirm ? "#{linked} were linked. The shop was not changed." : "Nothing was linked. Link them with CONFIRM=yes BY=<your name>."
       puts "Link another one by your word: PRODUCT=<supplier product ID> SHOP_PRODUCT=<the shop's product ID> BY=<your name>."
     rescue Shopify::Error => e

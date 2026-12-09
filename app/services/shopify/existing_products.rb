@@ -16,10 +16,14 @@ module Shopify
 
     # A product of the shop that could be the one a plan describes, and why:
     # "sku" (a variant has one of the SKUs), "title" (the same title) or
-    # "similar" (the same studio names the same character).
-    Match = Data.define(:product_id, :title, :status, :basis, :sku) do
-      # A SKU or a whole title does not coincide by chance; a name can.
-      def exact? = basis != "similar"
+    # "similar" (the same studio names the same character). `basis` is the
+    # strongest of the reasons it was found for, `bases` all of them.
+    Match = Data.define(:product_id, :title, :status, :basis, :sku, :bases) do
+      # A whole title does not coincide by chance. A SKU can: it names
+      # studio and character, and a studio makes more than one statue of a
+      # character (owner, 2026-12-09). A name can as well.
+      def titled? = bases.include?("title")
+      def sku? = bases.include?("sku")
     end
 
     BY_ID = <<~GRAPHQL.freeze
@@ -39,9 +43,12 @@ module Shopify
 
     # One row per product, with the strongest reason it was found for.
     def matches(skus:, title:, studio:, character:)
-      found = with_skus(skus).map { |row| match(row, "sku") } + with_title(title).map { |row| match(row, "title") } +
-              of_studio_with(studio: studio, character: character).map { |row| match(row, "similar") }
-      found.uniq(&:product_id)
+      found = with_skus(skus).map { |row| [ row, "sku" ] } + with_title(title).map { |row| [ row, "title" ] } +
+              of_studio_with(studio: studio, character: character).map { |row| [ row, "similar" ] }
+      found.group_by { |row, _basis| row["product_id"] }.values.map do |rows|
+        row, basis = rows.first
+        Match.new(product_id: row["product_id"], title: row["title"], status: row["status"], basis: basis, sku: row["sku"], bases: rows.map(&:last).uniq)
+      end
     end
 
     # [ { "sku", "product_id", "title", "status" } ] for the SKUs the shop has.
@@ -79,8 +86,6 @@ module Shopify
     end
 
     private
-
-    def match(row, basis) = Match.new(product_id: row["product_id"], title: row["title"], status: row["status"], basis: basis, sku: row["sku"])
 
     def quote(text) = "\"#{text.to_s.gsub(/["\\]/) { |character| "\\#{character}" }}\""
   end
