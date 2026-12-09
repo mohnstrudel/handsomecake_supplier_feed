@@ -60,11 +60,13 @@ RSpec.describe Shopify::References do
         entries = variables["type"] == "edition" ? [ ShopifyHelpers.entry(401, "regular", "Standard") ] : ShopifyHelpers::REFERENCE_ENTRIES.fetch(variables["type"])
         shopify_ok({ "metaobjects" => ShopifyHelpers.page(entries) })
       }
-      travel_to(1.hour.from_now) { refresh("ReferenceMetaobjects" => renamed) }
+      later = 1.hour.from_now
+      travel_to(later) { refresh("ReferenceMetaobjects" => renamed) }
 
       references = described_class.new
       expect(references.entries("edition").map { |row| [ row.shop_id, row.name ] }).to eq([ [ "gid://shopify/Metaobject/401", "Standard" ] ])
-      expect(references.read_at).to be_within(1.second).of(1.hour.from_now)
+      # Against the moment the reading was made at, not against a clock that kept running.
+      expect(references.read_at).to be_within(1.second).of(later)
     end
 
     it "keeps what was stored when the shop cannot be read" do
