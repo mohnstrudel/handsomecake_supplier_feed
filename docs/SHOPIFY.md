@@ -425,9 +425,11 @@ Read on 2026-12-08, with queries only.
 | --- | --- |
 | The product type for the categories "Books & Films" (23 franchises) and "Other" (15). | The type stays empty, the category is set. |
 | The 14 franchises whose products do not agree on a category or that have no product with one, and a franchise that is new to the shop. | Both stay empty. |
-
 | For a product the shop already has: should the tag `SMM` and the template be added where they are missing? | They are left as they are. |
 | A second statue of a character without a theme gets the same title as the first (the title names franchise, character, scale, material and studio). May two products of the shop carry the same title? | A new product is not created with the whole title of a product a person said is another statue (`title_of_other_statue`); a person gives it a title of its own. |
+| How old may the dry run be that a push from the admin interface rests on? | 30 minutes (`Shopify::Preview::MAX_AGE`); then the shop is read again. |
+| Is typing the shop's domain the confirmation wanted for a push from the admin interface? | It is asked for every push, as `CONFIRM` is for the task. |
+| May every administrator push, or only named ones? | Every signed-in administrator, once `SHOPIFY_ADMIN_PUSH_ENABLED` is on; the push records who. |
 
 Decided by the owner on 2026-12-08:
 
@@ -447,7 +449,8 @@ Decided by the owner on 2026-12-09:
 | The SKUs the import wrote under the older rule are corrected by the app. | `REPLACE_OWN_SKUS=yes`, limited to SKUs the import wrote and the shop still has as written; done for four SKUs on 2026-12-09. |
 | A SKU alone does not link a product of the shop to a prepared one. | `Shopify::ProductLinks`: only the whole title is certain. |
 | Another statue of a character by the same studio gets a numbered SKU (`…-2.0`, `…-3.0`), as a proposal. | `Imports::SkuAssignment`, between prepared products, and against a product of the shop a person said is another statue. |
-| A person says that a product of the shop is another statue; then it no longer stops the prepared one. | `Imports::Decisions#declare_other_statue`, `shopify:link ANOTHER_STATUE=yes` (see [Another statue](#another-statue)). |
+| A person says that a product of the shop is another statue; then it no longer stops the prepared one. | `Imports::Decisions#declare_other_statue`, `shopify:link ANOTHER_STATUE=yes` and the admin interface (see [Another statue](#another-statue)). |
+| The admin interface may push one product a person confirmed: the second and last place that writes, beside the task. | `ShopPushJob`, off until the owner sets `SHOPIFY_ADMIN_PUSH_ENABLED` (see [Pushing from the admin interface](#pushing-from-the-admin-interface)); not run against the live shop yet. |
 
 ## The push
 

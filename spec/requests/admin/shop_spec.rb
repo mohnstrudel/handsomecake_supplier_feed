@@ -260,6 +260,29 @@ RSpec.describe "Admin shop section", type: :request do
       end
     end
 
+    it "is taken only with the authenticity token of the confirmation page's form" do
+      released do
+        prepared = prepared_in
+        preview(prepared)
+        dry_run = ShopPush.sole
+        protection = ActionController::Base.allow_forgery_protection
+        ActionController::Base.allow_forgery_protection = true
+
+        confirm(prepared, dry_run)
+        expect(response).to have_http_status(:unprocessable_content)
+        post shop_path(prepared, "push"), params: { preview_id: dry_run.id, shop: ShopifyHelpers::SHOP, authenticity_token: "forged-token" }
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(writes).to be_empty
+        expect(enqueued_jobs).to be_empty
+
+        get confirmation_path(prepared, dry_run)
+        token = html.at_css("form[action='#{shop_path(prepared, 'push')}'] input[name='authenticity_token']")["value"]
+        expect { post shop_path(prepared, "push"), params: { preview_id: dry_run.id, shop: ShopifyHelpers::SHOP, authenticity_token: token } }.to have_enqueued_job(ShopPushJob)
+      ensure
+        ActionController::Base.allow_forgery_protection = protection
+      end
+    end
+
     it "cannot create a product twice from a double click" do
       released do
         prepared = prepared_in
