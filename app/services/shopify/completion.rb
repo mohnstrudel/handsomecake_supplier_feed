@@ -153,7 +153,11 @@ module Shopify
         shop = @state.metafields[field["key"]]
         name = "metafield.#{field['key']}"
         if shop.nil? || shop["value"].blank?
-          add(name, @state.id, field.slice("namespace", "key", "type", "value", "pending"), field["shows"])
+          if field["assumed"]
+            note("assumption_not_added", "The #{field['key'].tr('_', ' ')} #{field['shows']} is an assumption: it is not added to a product the shop already has.")
+          else
+            add(name, @state.id, field.slice("namespace", "key", "type", "value", "pending"), field["shows"])
+          end
         elsif !same?(field, shop)
           keep(name, shown(shop), field["shows"])
         end

@@ -371,7 +371,9 @@ Read `docs/SHOPIFY.md` first.
   `Shopify::Completion` adds what is missing and leaves every value the shop
   has, also where the plan says something else. Title, status, tags,
   template, price and stock of an existing product are not touched. Do not
-  turn a difference into an overwrite.
+  turn a difference into an overwrite, and do not add an assumed value (a
+  release date that stands in for a missing one) to a product the shop
+  already has.
 * **The link is the guard against a second product.** A `shop_products` row
   is made by a person's decision (`Imports::Decisions#link_shop_product`) or
   by the write that created the product, and it stays: do not cascade it, do

@@ -135,6 +135,28 @@ RSpec.describe Shopify::Completion do
     expect(completion.problems).to be_empty
   end
 
+  it "does not add a release date that only stands in for one the supplier did not name" do
+    plan = linked_plan(release_date: nil, release_date_precision: nil)
+    date = plan.metafields.find { |field| field["key"] == "release_date" }
+    expect(date).to include("value" => (Date.current >> 12).iso8601, "assumed" => true)
+
+    completion = described_class.call(plan, state_of(complete_product(plan, metafields: stored(plan, except: %w[release_date]))))
+
+    expect(completion.additions).to be_empty
+    expect(completion.problems.map { |problem| [ problem.code, problem.blocks, problem.detail ] }).to eq([
+      [ "assumption_not_added", false, "The release date #{date['value']} is an assumption: it is not added to a product the shop already has." ]
+    ])
+  end
+
+  it "adds a release date the supplier named" do
+    plan = linked_plan
+    expect(plan.metafields.find { |field| field["key"] == "release_date" }).not_to have_key("assumed")
+
+    completion = described_class.call(plan, state_of(complete_product(plan, metafields: stored(plan, except: %w[release_date]))))
+
+    expect(completion.additions.map { |addition| [ addition.field, addition.shows ] }).to eq([ [ "metafield.release_date", "2027-09-30" ] ])
+  end
+
   it "never touches title, status, tags, template, price or stock, whatever they are" do
     plan = linked_plan
     product = complete_product(plan, status: "ARCHIVED", tags: [], templateSuffix: nil, variants: [ shop_variant("sku" => sku, "price" => "0.00", "inventoryPolicy" => "CONTINUE") ])

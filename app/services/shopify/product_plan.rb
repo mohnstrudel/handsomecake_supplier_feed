@@ -223,7 +223,7 @@ module Shopify
         list("edition", "edition_not_in_shop", "edition"),
         list("color", "color_not_in_shop", "colour"),
         single("warehouse_location", warehouse_entry),
-        plain("release_date", "date", @prepared.release_date&.iso8601),
+        release_date,
         plain("dimensions", "single_line_text_field", dimensions_text),
         plain("edition_size", "single_line_text_field", @prepared.edition_size&.to_s),
         plain("category", "single_line_text_field", category)
@@ -278,6 +278,15 @@ module Shopify
       return note("metafield_choice", "\"#{value}\" is not among the choices of #{References::NAMESPACE}.#{key}: it is left out.") && nil if choices && choices.exclude?(value)
 
       field(key, type, value, value)
+    end
+
+    # A date that stands in for one the supplier did not name says so: it
+    # is good enough for a new draft and no fact to add to a product the
+    # shop already has.
+    def release_date
+      field = plain("release_date", "date", @prepared.release_date&.iso8601) or return nil
+
+      @prepared.release_date_basis == "fallback" ? field.merge("assumed" => true) : field
     end
 
     def entry_type(key) = @references.definition(key)&.data&.dig("points_to")
