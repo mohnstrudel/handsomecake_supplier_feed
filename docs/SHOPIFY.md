@@ -386,6 +386,7 @@ Read on 2026-12-08, with queries only.
 | The 14 franchises whose products do not agree on a category or that have no product with one, and a franchise that is new to the shop. | Both stay empty. |
 
 | For a product the shop already has: should the tag `SMM` and the template be added where they are missing? | They are left as they are. |
+| A second statue of a character, where the shop has the first: how does a person say "this is another statue, create it"? | The product is blocked (`sku_in_shop`, `title_in_shop` or `similar_in_shop`): it can be linked or left, not created. A numbered SKU alone does not lift that; a decision of its own is needed, so that nothing but a person's word creates a second product of a character. |
 
 Decided by the owner on 2026-12-08:
 
@@ -402,6 +403,9 @@ Decided by the owner on 2026-12-09:
 | --- | --- |
 | A scale nobody states is left out: of the title, the SKU and the scale field. It is not estimated from the height. | `Imports::VariantReading`; the estimate is removed. |
 | A SKU names edition, colour and scale only where the variants of the product differ in them; a product with one variant is `studio-character`. | `Imports::SkuAssignment`, `Imports::Sku`. |
+| The SKUs the import wrote under the older rule are corrected by the app. | `REPLACE_OWN_SKUS=yes`, limited to SKUs the import wrote and the shop still has as written; done for four SKUs on 2026-12-09. |
+| A SKU alone does not link a product of the shop to a prepared one. | `Shopify::ProductLinks`: only the whole title is certain. |
+| Another statue of a character by the same studio gets a numbered SKU (`…-2.0`, `…-3.0`), as a proposal. | `Imports::SkuAssignment`, between prepared products. Not built: saying that a product of the shop is another statue (see "Decisions that are open"). |
 
 ## The push
 

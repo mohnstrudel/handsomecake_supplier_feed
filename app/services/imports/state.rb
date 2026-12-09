@@ -9,7 +9,7 @@ module Imports
     # decision about an image).
     ACKNOWLEDGEABLE = %w[
       variant_option_unresolved analysis_refused product_type_unclear model_concerns franchise_conflict franchise_uncertain
-      character_unconfirmed many_characters copy_length translation_refused translation_incomplete
+      character_unconfirmed many_characters copy_length translation_refused translation_incomplete possible_duplicate
     ].freeze
 
     module_function

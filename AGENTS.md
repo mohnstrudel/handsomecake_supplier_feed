@@ -284,7 +284,10 @@ Read `docs/IMPORT.md` first.
 * **Titles, SKUs, dates and scales are rules, not model output.** A model may
   name a character or a theme; what is built from the names is code
   (`Imports::Title`, `Imports::Sku`, …) with a spec per boundary. Two variants
-  never share a SKU; a collision is reported, never resolved by a counter.
+  never share a SKU. A SKU another prepared product has is reported
+  (`possible_duplicate`): the numbered SKU for another statue of the
+  character (`…-2.0`) is a proposal that holds only once a person accepted
+  it, never a silent way around a collision.
 * **A scale is stated or missing, never estimated**, and a SKU names
   edition, colour and scale only where the variants of the product differ
   in them (owner, 2026-12-09). Raise `Imports::Sku::VERSION` with every

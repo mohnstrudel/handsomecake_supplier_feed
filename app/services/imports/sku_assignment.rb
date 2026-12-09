@@ -12,13 +12,17 @@ module Imports
   # A SKU that another prepared product already has means one of two things:
   # another statue of the same character by the same studio, or the same
   # statue listed twice. If this product has a theme, the theme tells them
-  # apart and goes into the SKU. If not, a person has to look: the variant
-  # gets no SKU, and the product is reported as a possible duplicate.
+  # apart and goes into the SKU. If not, a person has to look: the product is
+  # reported as a possible duplicate, and its SKU is proposed with a number
+  # ("studio-character-2.0"; owner, 2026-12-09), which holds once the person
+  # has said that it is another statue.
   #
   # A SKU a person set is left alone.
   class SkuAssignment
     Result = Data.define(:review, :notes, :theme_used)
     DISTINCTIONS = %w[color edition scale].freeze
+    # "2.0" for the second statue of a character by a studio, "3.0" for the third.
+    SEQUELS = (2..99)
 
     def self.call(prepared) = new(prepared).call
 
@@ -32,36 +36,46 @@ module Imports
       @differing = DISTINCTIONS.select { |name| offered.map { |variant| variant[name].presence }.uniq.size > 1 }
       free = active.reject { |variant| variant.locked?("sku") }
       wanted = build(free, theme: nil)
-      theme_used = @prepared.theme.present? && taken_elsewhere(wanted.values).any?
-      wanted = build(free, theme: @prepared.theme) if theme_used
+      theme = @prepared.theme.presence if taken_elsewhere(wanted.values).any?
+      wanted = build(free, theme: theme) if theme
 
-      conflicts = taken_elsewhere(wanted.values)
-      counts = (wanted.values.compact + (active - free).filter_map(&:sku)).map(&:downcase).tally
       review = []
+      conflicts = taken_elsewhere(wanted.values)
       duplicates = wanted.select { |_variant, sku| sku && conflicts.key?(sku.downcase) }
-      shared = wanted.select { |_variant, sku| sku && !conflicts.key?(sku.downcase) && counts[sku.downcase] > 1 }
-      missing = wanted.select { |_variant, sku| sku.nil? }
-
       if duplicates.any?
         others = duplicates.values.map { |sku| "#{sku} (prepared product #{conflicts.fetch(sku.downcase).prepared_product_id})" }.uniq
-        review << Reason.new(code: "possible_duplicate", detail: "The SKU is already in use: #{others.join(', ')}.")
+        numbered = SEQUELS.lazy.map { |number| build(free, theme: theme, sequel: number) }.find { |skus| taken_elsewhere(skus.values).empty? }
+        if numbered
+          # The same statue listed twice, or another statue of the
+          # character: a person says which. For the second case the SKU
+          # is there already.
+          wanted = numbered
+          duplicates = {}
+          review << Reason.new(code: "possible_duplicate", detail: "The SKU is already in use: #{others.join(', ')}. If this is another statue of the character, finish the review: its SKU is proposed as #{wanted.values.compact.uniq.join(', ')}. If it is the same statue, exclude this product.")
+        else
+          review << Reason.new(code: "sku_incomplete", detail: "The SKU is already in use: #{others.join(', ')}, and so is every numbered one up to #{SEQUELS.last}.0.")
+        end
       end
+
+      counts = (wanted.values.compact + (active - free).filter_map(&:sku)).map(&:downcase).tally
+      shared = wanted.select { |_variant, sku| sku && counts[sku.downcase] > 1 }
+      missing = wanted.select { |_variant, sku| sku.nil? }
       review << Reason.new(code: "sku_not_unique", detail: "Several variants would share #{shared.values.uniq.join(', ')}.") if shared.any?
       review << Reason.new(code: "sku_incomplete", detail: incomplete(missing.keys)) if missing.any?
 
       assign(free, wanted.reject { |variant, _sku| duplicates.key?(variant) || shared.key?(variant) }, inactive)
-      notes = theme_used ? [ Reason.new(code: "theme_in_sku", detail: "\"#{@prepared.theme}\" tells this statue apart from another of the same character.") ] : []
-      Result.new(review: review, notes: notes, theme_used: theme_used)
+      notes = theme ? [ Reason.new(code: "theme_in_sku", detail: "\"#{@prepared.theme}\" tells this statue apart from another of the same character.") ] : []
+      Result.new(review: review, notes: notes, theme_used: theme.present?)
     end
 
     private
 
-    def build(variants, theme:)
+    def build(variants, theme:, sequel: nil)
       variants.index_with do |variant|
         # Among editions, a variant without one is not known, not plain.
         next nil if edition_missing?(variant)
 
-        Sku.build(studio: @prepared.studio, character: @prepared.character, theme: theme, **@differing.to_h { |name| [ name.to_sym, variant[name] ] })
+        Sku.build(studio: @prepared.studio, character: @prepared.character, theme: theme, sequel: sequel, **@differing.to_h { |name| [ name.to_sym, variant[name] ] })
       end
     end
 

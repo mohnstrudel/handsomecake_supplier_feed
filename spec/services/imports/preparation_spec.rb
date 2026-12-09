@@ -731,14 +731,44 @@ RSpec.describe "Preparing a product for the shop" do
       expect(other.notes).to be_empty
     end
 
-    it "are a possible duplicate when nothing tells them apart: no SKU, a person looks" do
+    # The owner, 2026-12-09: another statue of the same character is "…-2.0", then "…-3.0".
+    it "are a possible duplicate when nothing tells them apart: a numbered SKU is proposed, and a person says which it is" do
       second = prepare(listing(external_id: "second")).prepared
 
-      expect(second.variants.sole.sku).to be_nil
+      expect(second.variants.sole.sku).to eq("dragon-studio-messmer-2.0")
       expect(review_codes(second)).to eq(%w[possible_duplicate])
-      expect(second.review_reasons.sole["detail"]).to eq("The SKU is already in use: dragon-studio-messmer (prepared product #{first.id}).")
+      expect(second.review_reasons.sole["detail"]).to eq(
+        "The SKU is already in use: dragon-studio-messmer (prepared product #{first.id}). If this is another statue of the character, " \
+        "finish the review: its SKU is proposed as dragon-studio-messmer-2.0. If it is the same statue, exclude this product."
+      )
       expect(second.state).to eq("review")
       expect(first.variants.reload.sole.sku).to eq("dragon-studio-messmer")
+    end
+
+    it "are two statues once a person finished the review, and stay so when the product is prepared again" do
+      second = prepare(listing(external_id: "second")).prepared
+
+      Imports::Decisions.new(second, by: "owner@example.com").finish_review
+      expect(second.reload.state).to eq("ready")
+
+      prepare(second, force: %w[identity])
+      expect(second.reload).to have_attributes(state: "ready")
+      expect(second.variants.sole.sku).to eq("dragon-studio-messmer-2.0")
+    end
+
+    it "count on: the third is 3.0" do
+      prepare(listing(external_id: "second"))
+      third = prepare(listing(external_id: "third")).prepared
+
+      expect(third.variants.sole.sku).to eq("dragon-studio-messmer-3.0")
+    end
+
+    it "put the number after the character, before what tells the variants apart" do
+      scales = { studio: "Other Studio", scale: "1:4, 1:6", variants: [ { variant_key: "small", options: { "Scale" => "1/6" } }, { variant_key: "large", options: { "Scale" => "1/4" }, full_price: BigDecimal("520") } ] }
+      prepare(listing(external_id: "two-scales", **scales))
+      second = prepare(listing(external_id: "two-scales-again", **scales)).prepared
+
+      expect(second.variants.map(&:sku)).to eq(%w[other-studio-messmer-2.0-1-to-6 other-studio-messmer-2.0-1-to-4])
     end
 
     it "ignore a theme that only repeats a name" do

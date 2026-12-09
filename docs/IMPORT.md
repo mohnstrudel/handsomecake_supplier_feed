@@ -221,7 +221,7 @@ Three kinds of findings are kept apart, each as a list of
 | `character_unconfirmed` | identity | The model was not sure; the supplier's wording is used. |
 | `many_characters` | identity | More than three characters were recognised. |
 | `studio_missing` | identity | The listing names no studio. |
-| `possible_duplicate` | identity | Another prepared product already has the SKU. |
+| `possible_duplicate` | identity | Another prepared product already has the SKU, and no theme tells the two apart: the same statue listed twice, or another statue of the character. A numbered SKU is proposed; accepting the reason says it is another statue. |
 | `sku_not_unique` | identity | Two variants of the product would share a SKU. |
 | `sku_incomplete` | identity | A SKU cannot be built without studio and character, or for a variant whose edition is not known while other variants have one. |
 | `copy_refused`, `copy_length` | copy | The model refused, or the paragraph is not 55 to 85 words long. |
@@ -263,7 +263,7 @@ runs inside a decision and no model is asked.
 
 **Accepting a reason.** Some reasons are doubts: the model named a concern,
 was unsure about the product type or the character, a paragraph is too long,
-a translation is missing. A person can accept those
+a translation is missing, a statue may be listed twice. A person can accept those
 (`Imports::State::ACKNOWLEDGEABLE`); the reason stays in the list, marked
 with who accepted it, and no longer keeps the product in `review`. An
 acceptance is of the reason as it was worded: when a later run words it
@@ -439,7 +439,7 @@ no title.
 **SKU** (`Imports::Sku`, `Imports::SkuAssignment`):
 
 ```
-studio-character[-theme][-colour][-edition][-x-to-y]
+studio-character[-theme][-n.0][-colour][-edition][-x-to-y]
 
 ane-studio-reze                    one variant
 ane-studio-reze-1-to-8             two scales, one edition
@@ -474,11 +474,21 @@ again on the next run. A SKU the shop already has is not changed by that
 recognised by the model and stored, but it is **not** part of the title or the
 SKU, with one exception: when another prepared product already has the SKU
 (`Imports::SkuAssignment`). Then the theme tells the two statues apart and
-goes into the SKU and the title of the new product (note `theme_in_sku`). If
-the new product has no theme, it gets no SKU and is reported as a
-`possible_duplicate`: it may be the same statue listed twice. The product that
+goes into the SKU and the title of the new product (note `theme_in_sku`).
+
+**Another statue of the same character** by the same studio, with no theme to
+tell the two apart (owner, 2026-12-09): the new product's SKU gets a number
+after the character, `ane-studio-reze-2.0`, the third `…-3.0`; with variants
+`ane-studio-reze-2.0-regular-1-to-8`. That is a proposal. The product is
+reported as a `possible_duplicate`, because it may as well be the same statue
+listed twice, and a person says which: finishing the review accepts it as
+another statue, excluding the product treats it as the same. The product that
 had the SKU first keeps it. Two variants never share a SKU; a SKU a person set
 is left alone.
+
+Whether the shop has an older statue of the character that never came through
+the import is not known here: that is found when the product is planned
+(docs/SHOPIFY.md, "Decisions that are open").
 
 **Release date** (`Imports::ReleaseDate`): the supplier's date plus three
 months.
@@ -612,9 +622,10 @@ in the code and has tests; a different decision is a small change.
   variant, the link goes with it and the basis is the variant's own price
   again.
 * A listing that reappears under a new supplier ID is reported as a
-  `possible_duplicate`; linking it to the existing prepared product as an
-  alias is a person's decision and has no screen yet. Until then one of the
-  two is excluded by hand.
+  `possible_duplicate`, with a numbered SKU proposed in case it is another
+  statue; linking it to the existing prepared product as an alias is a
+  person's decision and has no screen yet. Until then one of the two is
+  excluded by hand.
 * Running the analysis again asks the model only when the question changed
   (other images, other listing data, a new prompt version). There is no
   switch yet that sets a cached answer aside.

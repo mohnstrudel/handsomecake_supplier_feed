@@ -89,6 +89,12 @@ RSpec.describe "the import layer's naming rules" do
       expect(sku).to end_with("-a-1-to-6")
     end
 
+    # The owner, 2026-12-09: another statue of the same character by the same studio.
+    it "numbers another statue of the character after its name" do
+      expect(described_class.build(studio: "ANE Studio", character: "Reze", sequel: 2)).to eq("ane-studio-reze-2.0")
+      expect(described_class.build(studio: "ANE Studio", character: "Reze", sequel: 3, edition: "Deluxe", scale: "1:4")).to eq("ane-studio-reze-3.0-deluxe-1-to-4")
+    end
+
     it "is not built from a guess, and not without a part it was given" do
       expect(described_class.build(studio: nil, character: "Reze")).to be_nil
       expect(described_class.build(studio: "ANE Studio", character: "")).to be_nil
