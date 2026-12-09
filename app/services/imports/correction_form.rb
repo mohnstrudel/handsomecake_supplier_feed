@@ -50,8 +50,7 @@ module Imports
         if scale && !scale.match?(SCALE)
           @errors << "Scale: write it as 1:4."
         elsif scale != @record.scale
-          # A scale a person names is stated, not estimated.
-          @attributes.merge!("scale" => scale, "scale_basis" => (scale ? "stated" : nil))
+          @attributes["scale"] = scale
         end
       end
       take("price_eur", price(@input["price_eur"])) if @input.key?("price_eur")

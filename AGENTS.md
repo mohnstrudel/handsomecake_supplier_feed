@@ -91,7 +91,7 @@ it works.
 | `app/services/normalization/` | Pure functions: `Dimensions`, `Scale`, `ReleaseDate`, `Availability`, `Currency`, `Quantity`. |
 | `app/services/images/` | `Download`: fetches a gallery image to a temporary file and records its SHA-256. `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory. |
 | `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `Prompts::*`, `Tasks::*`, `Benchmark`. |
-| `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `ScaleEstimate`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
+| `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
 | `app/services/shopify/push.rb`, `mutations.rb`, `push_report.rb`, `app/models/shop_push.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Mutations` (every document that changes the shop), table `shop_pushes` (every push with its steps). |
@@ -285,6 +285,11 @@ Read `docs/IMPORT.md` first.
   name a character or a theme; what is built from the names is code
   (`Imports::Title`, `Imports::Sku`, …) with a spec per boundary. Two variants
   never share a SKU; a collision is reported, never resolved by a counter.
+* **A scale is stated or missing, never estimated**, and a SKU names
+  edition, colour and scale only where the variants of the product differ
+  in them (owner, 2026-12-09). Raise `Imports::Sku::VERSION` with every
+  change of the SKU rule: it is part of the identity step's input, so that
+  prepared products get their SKUs again.
 * **An exclusion for content is final for the run.** Do not add a path that
   prepares, shows or hands on an image that is not `approved`, or a product
   that was excluded for its content.
@@ -366,8 +371,7 @@ Read `docs/SHOPIFY.md` first.
   `Shopify::Completion` adds what is missing and leaves every value the shop
   has, also where the plan says something else. Title, status, tags,
   template, price and stock of an existing product are not touched. Do not
-  turn a difference into an overwrite, and do not add an estimated value to a
-  product the shop already has.
+  turn a difference into an overwrite.
 * **The link is the guard against a second product.** A `shop_products` row
   is made by a person's decision (`Imports::Decisions#link_shop_product`) or
   by the write that created the product, and it stays: do not cascade it, do

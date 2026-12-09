@@ -128,7 +128,6 @@ runs `bin/rails imports:prepare`.
 | --- | --- | --- |
 | `IMPORT_AI_ENABLED` | `false` | Whether the preparation may ask a model (content review, analysis, description, translation). Needs `OPENAI_API_KEY` as well. While it is off, the model steps wait and everything else is prepared. |
 | `IMPORT_STEP_MAX_ATTEMPTS` | `3` | How often a failed step is tried for the same input (1 to 10). After that it waits for a person or for changed data. |
-| `IMPORT_SCALES` | `1:1,1:2,1:3,1:4,1:6,1:7,1:8,1:10,1:12` | The scales an estimated scale is rounded to. |
 | `IMPORT_EDITIONS` | `Regular,Deluxe,Exclusive,Naughty,A,B,C,Combo` | The editions a supplier's option value may be read as. |
 | `EXCHANGE_RATE_MAX_AGE_DAYS` | `7` | How old the stored ECB reference rate may be for a price calculation (1 to 31). Without a rate that recent, prices wait. |
 

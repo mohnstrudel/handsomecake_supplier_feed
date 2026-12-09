@@ -44,7 +44,7 @@ RSpec.describe "The import layer and the supplier data" do
       title: "Elden Ring - Messmer | 1:6 Resin Statue | by Singularity Studio", state: "ready", review_reasons: [], notes: [],
       release_date: (product.release_date >> 3).end_of_month, release_date_basis: "supplier_period", warehouse_location: "In Production"
     )
-    expect(prepared.variants.sole).to have_attributes(sku: "singularity-studio-messmer-regular-1-to-6", scale: "1:6", scale_basis: "stated", edition: "Regular")
+    expect(prepared.variants.sole).to have_attributes(sku: "singularity-studio-messmer", scale: "1:6", edition: "Regular")
     expect(prepared.images.count).to eq(product.images.count)
   end
 

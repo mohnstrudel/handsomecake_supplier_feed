@@ -113,14 +113,14 @@ RSpec.describe Imports::Decisions do
       sku, price = variant.sku, variant.price_eur
 
       decisions(prepared).correct(character: "Someone Else", copy: { "heading" => "Mine", "paragraph" => "Text.", "features" => [] })
-      decisions(prepared).correct_variant(variant, sku: "CUSTOM-1", price_eur: BigDecimal("999"), scale: "1:3", scale_basis: "stated")
+      decisions(prepared).correct_variant(variant, sku: "CUSTOM-1", price_eur: BigDecimal("999"), scale: "1:3")
       %w[character copy].each { |field| decisions(prepared).unlock(field) }
       %w[sku price_eur scale].each { |field| decisions(prepared).unlock(field, variant: variant) }
       expect(variant.reload.locked_fields).to eq([])
       prepare(prepared)
 
       expect(prepared.reload).to have_attributes(character: "Messmer", copy: AiHelpers::SAMPLE_COPY)
-      expect(variant.reload).to have_attributes(sku: sku, scale: "1:6", scale_basis: "stated")
+      expect(variant.reload).to have_attributes(sku: sku, scale: "1:6")
       # A calculated price only ever goes up: the higher price stays.
       expect(variant.price_eur).to eq(BigDecimal("999"))
       expect(price).to be < BigDecimal("999")

@@ -26,7 +26,10 @@ module Imports
           "variants" => prepared.variants.map { |variant|
             [ variant.variant_key, variant.status, variant.scale, variant.edition, variant.color, (variant.sku if variant.locked?("sku")) ]
           },
-          "locked" => (prepared.locked_fields & %w[character theme studio material title]).sort.index_with { |field| prepared.public_send(field) }
+          "locked" => (prepared.locked_fields & %w[character theme studio material title]).sort.index_with { |field| prepared.public_send(field) },
+          # Not a value the step reads, but what it makes of them: a product
+          # prepared under an older SKU rule gets its SKUs again.
+          "sku_rule" => Sku::VERSION
         }
       end
 

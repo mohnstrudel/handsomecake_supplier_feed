@@ -234,7 +234,7 @@ then reads that product and prints the additions instead of the plan.
 | Product type, category | The category is the one the shop's other products of the franchise carry. The product type follows from it and says what the object is: "Anime and Manga" gives `Collectibles > Comics > Figurines`, "Computer Games" gives `Collectibles > Video Games > Figurines` (`PRODUCT_TYPES`). Without a clear category, or for a category without a rule, the field stays empty with a note. |
 | Variants | The active variants in order. SKU, price and cost per item as decimals in text. Stock is tracked, cannot be oversold, weight 0. Edition, scale and colour are options only where the variants differ in them; one variant has no option. |
 | Starting stock | 2 per variant (`STARTING_STOCK`) at the shop's one active location of its own, whatever the supplier states: also for goods in stock there without a stated quantity (owner, 2026-12-08: always 2 for now, to be refined later). With several such locations nothing is chosen. |
-| Metafields | `hsmc_meta.franchise`, `manufacturer`, `scale`, `edition`, `color`, `warehouse_location` as references to the shop's entries; `release_date`, `dimensions` (written as the shop's products have it: "H30 W19 D16 cm"), `edition_size` and `category` as values. A field the shop does not define, or defines with another type, is left out with a note. A scale that was estimated from the height is marked `estimated`. |
+| Metafields | `hsmc_meta.franchise`, `manufacturer`, `scale`, `edition`, `color`, `warehouse_location` as references to the shop's entries; `release_date`, `dimensions` (written as the shop's products have it: "H30 W19 D16 cm"), `edition_size` and `category` as values. A field the shop does not define, or defines with another type, is left out with a note. A product without a scale has no scale field. |
 | Images | The approved images in gallery order, at the supplier's URL (`original_url`, else `source_url`). Nothing else is ever handed on. |
 | Translations | For every published language other than the primary one: the title by rule (`Imports::Title.localize`: "1:6 Resin-Statue \| von Studio", "Statue en résine 1:6 \| par Studio"; names are not translated), the description as prepared, the option names. |
 | Sales channels | All the shop has. |
@@ -306,8 +306,8 @@ missing). `Shopify::Completion` compares it with the plan:
 | Part | Added when | Otherwise |
 | --- | --- | --- |
 | Description, vendor, product type | the shop's field is empty | left; a different vendor or type is listed |
-| SKU, cost per item | the variant has none | left; a different value is listed. A SKU built on an **estimated** scale is not added (`estimate_not_added`): it would stay, and it follows once a person has set the scale. |
-| Metafields | the product has no value for the key | left; a different value is listed. A text that differs only in spacing or capitals counts as the same. An **estimated** scale is not added (`estimate_not_added`). |
+| SKU, cost per item | the variant has none | left; a different value is listed, also a SKU an earlier rule of the import built |
+| Metafields | the product has no value for the key | left; a different value is listed. A text that differs only in spacing or capitals counts as the same. |
 | Images | the product has no image at all | left |
 | Translations | the language has no title or no description | left. The title is the shop's title in the other language, not the prepared one. The description is the prepared text of that language: it describes the same product and is not a translation of the shop's own description. |
 | Option names | an option the import knows ("Scale", "Edition", "Color") has no translation | left |
@@ -368,7 +368,7 @@ Read on 2026-12-08, with queries only.
 | The product type for the categories "Books & Films" (23 franchises) and "Other" (15). | The type stays empty, the category is set. |
 | The 14 franchises whose products do not agree on a category or that have no product with one, and a franchise that is new to the shop. | Both stay empty. |
 
-| For a product the shop already has: should the tag `SMM` and the template be added where they are missing, and an estimated scale? | They are left as they are. |
+| For a product the shop already has: should the tag `SMM` and the template be added where they are missing? | They are left as they are. |
 
 Decided by the owner on 2026-12-08:
 
@@ -378,6 +378,13 @@ Decided by the owner on 2026-12-08:
 | A studio the shop does not have is created by the app (`write_metaobjects`). An edition is still never created. | Planned and built into the push; first done on 2026-12-08 (one studio). |
 | The instalment plan is assigned automatically, through Seal (see [The selling plan group](#the-selling-plan-group)). | Built into the push and exercised once (2026-12-08, one product): the product joined Shopify's group within seconds and nothing else in the group changed. |
 | The starting stock is always 2, also where the supplier has goods in stock and states no quantity. To be refined later. | `ProductPlan::STARTING_STOCK`. |
+
+Decided by the owner on 2026-12-09:
+
+| Decision | State |
+| --- | --- |
+| A scale nobody states is left out: of the title, the SKU and the scale field. It is not estimated from the height. | `Imports::VariantReading`; the estimate is removed. |
+| A SKU names edition, colour and scale only where the variants of the product differ in them; a product with one variant is `studio-character`. | `Imports::SkuAssignment`, `Imports::Sku`. |
 
 ## The push
 
@@ -400,7 +407,7 @@ from a development machine):
 | --- | --- | --- |
 | One product the shop had, lacking only the instalment plan | Seal's `append-product-variants` | The product in the group "Partial Payments"; nothing else in the group changed (see [The selling plan group](#the-selling-plan-group)). |
 | One new product | `CreateProduct`, `UpdateProduct` (5 images), `RegisterTranslations` (German, French), `Publish` (6 channels), Seal's `append-product-variants` | A draft with SKU, price, cost, a stock of 2 at the shop's location, 9 metafields, 5 images (all `READY`), both translations, all six channels and the instalment plan. |
-| Four products the shop had | `SetMetafields` (the edition) for each, `UpdateVariants` (the SKU) for one | The edition and the SKU where they were missing; title, status, tags, price, cost and stock as before. Two SKUs were held back: they are built on an estimated scale. |
+| Four products the shop had | `SetMetafields` (the edition) for each, `UpdateVariants` (the SKU) for one | The edition and the SKU where they were missing; title, status, tags, price, cost and stock as before. Two SKUs were held back: they named a scale that was only estimated. |
 | One new product with two variants, of a studio the shop lacked | `CreateEntry`, then as above, with the option's name in both languages | The studio's entry, published, and a draft with both variants (SKU, price, cost, a stock of 2 each), 7 images, the instalment plan. |
 
 Every request was accepted as it was built from the schema. One thing was
@@ -410,6 +417,14 @@ read-back, which asked for `isPublished`, reported all six channels as still
 missing. `Shopify::ProductState` now counts a channel the product is selected
 for, published or staged. With these runs every document of
 `Shopify::Mutations` was sent to the shop at least once.
+
+The four SKUs of these runs were built by the rule of that day, which named
+edition and scale for every variant (`…-regular-1-to-6`). The rule changed
+the day after (docs/IMPORT.md, "Names, title and SKU"): a SKU names them only
+where the variants of the product differ in them, and a scale nobody states
+is no longer estimated. The shop keeps the four SKUs as they were written,
+and the completion lists them as different, as it does with every value the
+shop has. Whether they are corrected is the owner's decision.
 
 Every further write to the live shop needs the owner's word for that run.
 

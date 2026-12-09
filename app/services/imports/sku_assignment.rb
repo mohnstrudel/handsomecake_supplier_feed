@@ -2,6 +2,13 @@ module Imports
   # Gives the variants of a prepared product their SKUs (Imports::Sku) and
   # keeps them unique.
   #
+  # Edition, colour and scale are part of a SKU only where the variants of
+  # the product differ in them (owner, 2026-12-09): a product with one
+  # variant is "studio-character", one offered in two scales adds the scale
+  # and nothing else. A variant the supplier withdrew still counts, so that a
+  # SKU does not change because another variant is gone; a variant that was
+  # never offered (excluded) does not.
+  #
   # A SKU that another prepared product already has means one of two things:
   # another statue of the same character by the same studio, or the same
   # statue listed twice. If this product has a theme, the theme tells them
@@ -11,6 +18,7 @@ module Imports
   # A SKU a person set is left alone.
   class SkuAssignment
     Result = Data.define(:review, :notes, :theme_used)
+    DISTINCTIONS = %w[color edition scale].freeze
 
     def self.call(prepared) = new(prepared).call
 
@@ -20,6 +28,8 @@ module Imports
 
     def call
       active, inactive = @prepared.variants.partition(&:active?)
+      offered = @prepared.variants.reject(&:excluded?)
+      @differing = DISTINCTIONS.select { |name| offered.map { |variant| variant[name].presence }.uniq.size > 1 }
       free = active.reject { |variant| variant.locked?("sku") }
       wanted = build(free, theme: nil)
       theme_used = @prepared.theme.present? && taken_elsewhere(wanted.values).any?
@@ -48,9 +58,14 @@ module Imports
 
     def build(variants, theme:)
       variants.index_with do |variant|
-        Sku.build(studio: @prepared.studio, character: @prepared.character, theme: theme, color: variant.color, edition: variant.edition, scale: variant.scale)
+        # Among editions, a variant without one is not known, not plain.
+        next nil if edition_missing?(variant)
+
+        Sku.build(studio: @prepared.studio, character: @prepared.character, theme: theme, **@differing.to_h { |name| [ name.to_sym, variant[name] ] })
       end
     end
+
+    def edition_missing?(variant) = @differing.include?("edition") && variant.edition.blank?
 
     # { sku in lower case => the other product's variant }
     def taken_elsewhere(skus)
@@ -64,7 +79,10 @@ module Imports
       missing = []
       missing << "the studio" if Names.slug(@prepared.studio).empty?
       missing << "the character" if Names.slug(@prepared.character).empty?
-      missing << "the edition of #{variants.select { |variant| variant.edition.blank? }.map(&:name).join(', ')}" if variants.any? { |variant| variant.edition.blank? }
+      unknown = variants.select { |variant| edition_missing?(variant) }
+      missing << "the edition of #{unknown.map(&:name).join(', ')}" if unknown.any?
+      # What is left: a value no SKU can name, such as a scale of 1:4.5.
+      missing << "an edition and a scale that a SKU can name" if missing.empty?
       "No SKU without #{missing.to_sentence}."
     end
 

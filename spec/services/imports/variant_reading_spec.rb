@@ -87,44 +87,32 @@ RSpec.describe Imports::VariantReading do
 
   describe "the scale" do
     it "is the variant's own" do
-      expect(read({ "figure scale" => "1:4" }, scale: "1:4")).to have_attributes(scale: "1:4", scale_basis: "stated", edition: "Regular", unresolved: [])
+      expect(read({ "figure scale" => "1:4" }, scale: "1:4")).to have_attributes(scale: "1:4", edition: "Regular", unresolved: [])
     end
 
     it "is read from an option that is nothing but a scale" do
-      expect(read("figure scale" => "1/6 Scale")).to have_attributes(scale: "1:6", scale_basis: "stated", unresolved: [])
+      expect(read("figure scale" => "1/6 Scale")).to have_attributes(scale: "1:6", unresolved: [])
     end
 
     it "is the listing's when the listing states exactly one" do
       product.scale = "1:6"
 
-      expect(read).to have_attributes(scale: "1:6", scale_basis: "stated")
+      expect(read.scale).to eq("1:6")
     end
 
-    it "is estimated from the height when the listing states none" do
+    # The owner, 2026-12-09: a scale nobody states is left out, not worked out.
+    it "is not worked out from the height when nobody states one" do
       product.dimensions = { "height" => 24.2, "width" => 15.8, "unit" => "cm" }
 
-      expect(read).to have_attributes(scale: "1:7", scale_basis: "estimated")
+      expect(read.scale).to be_nil
+      expect(read({}, dimensions: { "height" => 30, "unit" => "cm" }).scale).to be_nil
     end
 
-    it "prefers the variant's own height for the estimate" do
-      product.dimensions = { "height" => 60, "unit" => "cm" }
-
-      expect(read({}, dimensions: { "height" => 30, "unit" => "cm" })).to have_attributes(scale: "1:6", scale_basis: "estimated")
-    end
-
-    it "is not estimated from the listing's height when the listing has several scales" do
+    it "is none of the listing's when the listing states several" do
       product.scale = "1:6/1:4"
       product.dimensions = { "height" => 30, "unit" => "cm" }
 
-      expect(read).to have_attributes(scale: nil, scale_basis: nil)
-    end
-
-    it "stays empty without a height in centimetres" do
-      product.dimensions = { "unlabeled" => [ 30, 20, 20 ], "unit" => "cm" }
-      expect(read).to have_attributes(scale: nil, scale_basis: nil)
-
-      product.dimensions = nil
-      expect(read).to have_attributes(scale: nil, scale_basis: nil)
+      expect(read.scale).to be_nil
     end
 
     it "does not take a value with more than a scale in it for a scale" do

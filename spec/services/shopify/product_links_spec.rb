@@ -57,16 +57,16 @@ RSpec.describe Shopify::ProductLinks do
     end
 
     it "is certain when one product of the shop has the SKU, whatever its title" do
-      variant = { "id" => "gid://shopify/ProductVariant/1", "sku" => "DRAGON-STUDIO-MESSMER-REGULAR-1-TO-6", "product" => product(5, "Messmer, the big one", status: "DRAFT") }
+      variant = { "id" => "gid://shopify/ProductVariant/1", "sku" => "DRAGON-STUDIO-MESSMER", "product" => product(5, "Messmer, the big one", status: "DRAFT") }
       proposal = links(skus: [ variant ]).proposal(prepared)
 
-      expect(proposal.certain).to have_attributes(product_id: "gid://shopify/Product/5", basis: "sku", sku: "DRAGON-STUDIO-MESSMER-REGULAR-1-TO-6")
+      expect(proposal.certain).to have_attributes(product_id: "gid://shopify/Product/5", basis: "sku", sku: "DRAGON-STUDIO-MESSMER")
     end
 
     it "is not certain when the shop has the title twice, or the SKU on one product and the title on another" do
       expect(links(same: [ product(7), product(8) ]).proposal(prepared).certain).to be_nil
 
-      variant = { "id" => "gid://shopify/ProductVariant/1", "sku" => "dragon-studio-messmer-regular-1-to-6", "product" => product(5, "Another") }
+      variant = { "id" => "gid://shopify/ProductVariant/1", "sku" => "dragon-studio-messmer", "product" => product(5, "Another") }
       proposal = links(same: [ product(7) ], skus: [ variant ]).proposal(prepared)
       expect(proposal.matches.map(&:basis)).to eq(%w[sku title])
       expect(proposal.certain).to be_nil

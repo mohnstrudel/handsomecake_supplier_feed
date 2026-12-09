@@ -41,16 +41,44 @@ RSpec.describe "Preparing a product for the shop" do
       expect(prepared.variants.flat_map { |variant| variant.sources.map(&:role) }).to eq(%w[base base])
     end
 
+    # The owner, 2026-12-09: what the variants do not differ in is no part of a SKU.
+    it "have a SKU of studio and character when the product has one variant" do
+      prepared = prepare(listing).prepared
+
+      expect(prepared.variants.sole).to have_attributes(edition: "Regular", scale: "1:6", sku: "dragon-studio-messmer")
+      expect(prepared.title).to eq("Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
+    end
+
+    it "name in their SKUs only what they differ in" do
+      scales = prepare(listing(scale: "1:4, 1:6", variants: [
+        { variant_key: "small", options: { "Scale" => "1/6" } }, { variant_key: "large", options: { "Scale" => "1/4" }, full_price: BigDecimal("520") }
+      ])).prepared
+      editions = prepare(listing(external_id: "editions", studio: "Other Studio", variants: [
+        { variant_key: "regular", options: { "Edition" => "Regular" } }, { variant_key: "deluxe", options: { "Edition" => "Deluxe" }, full_price: BigDecimal("520") }
+      ])).prepared
+
+      expect(scales.variants.map(&:sku)).to eq(%w[dragon-studio-messmer-1-to-6 dragon-studio-messmer-1-to-4])
+      expect(editions.variants.map(&:sku)).to eq(%w[other-studio-messmer-regular other-studio-messmer-deluxe])
+      expect(editions.variants.map(&:scale)).to eq(%w[1:6 1:6])
+    end
+
     it "tell a colour apart: as an option of its own and as a part of the SKU" do
       prepared = prepare(listing(variants: [
         { variant_key: "pink", options: { "Color" => "Pink" } }, { variant_key: "black", options: { "Color" => "Black" } }
       ])).prepared
 
       expect(prepared.variants.map { |variant| [ variant.edition, variant.color, variant.sku ] }).to eq([
-        [ "Regular", "Pink", "dragon-studio-messmer-pink-regular-1-to-6" ],
-        [ "Regular", "Black", "dragon-studio-messmer-black-regular-1-to-6" ]
+        [ "Regular", "Pink", "dragon-studio-messmer-pink" ],
+        [ "Regular", "Black", "dragon-studio-messmer-black" ]
       ])
       expect(prepared.title).to eq("Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
+      expect(prepared.state).to eq("ready")
+    end
+
+    it "leave a variant without a colour plain next to one that has a colour" do
+      prepared = prepare(listing(variants: [ { variant_key: "plain" }, { variant_key: "pink", options: { "Color" => "Pink" } } ])).prepared
+
+      expect(prepared.variants.map(&:sku)).to eq(%w[dragon-studio-messmer dragon-studio-messmer-pink])
       expect(prepared.state).to eq("ready")
     end
 
@@ -67,26 +95,30 @@ RSpec.describe "Preparing a product for the shop" do
     it "are not interpreted when an option fits no rule" do
       prepared = prepare(listing(variants: [ { variant_key: "odd", options: { "Style" => "Battle Damaged" } } ])).prepared
 
-      expect(prepared.variants.sole).to have_attributes(edition: nil, sku: nil, unresolved_options: [ { "name" => "Style", "value" => "Battle Damaged" } ])
-      expect(review_codes(prepared)).to eq(%w[variant_option_unresolved sku_incomplete])
+      expect(prepared.variants.sole).to have_attributes(edition: nil, sku: "dragon-studio-messmer", unresolved_options: [ { "name" => "Style", "value" => "Battle Damaged" } ])
+      expect(review_codes(prepared)).to eq(%w[variant_option_unresolved])
       expect(prepared.review_reasons.first).to include("step" => "variants", "detail" => include("Style = Battle Damaged"))
     end
 
-    it "get an estimated scale from the height when the supplier states none, and say so" do
-      prepared = prepare(listing(scale: nil, dimensions: { "height" => 30, "unit" => "cm" })).prepared
+    it "have no SKU where the edition is not known and other variants have one" do
+      prepared = prepare(listing(variants: [
+        { variant_key: "deluxe", options: { "Edition" => "Deluxe" } }, { variant_key: "odd", options: { "Style" => "Battle Damaged" } }
+      ])).prepared
 
-      expect(prepared.variants.sole).to have_attributes(scale: "1:6", scale_basis: "estimated", sku: "dragon-studio-messmer-regular-1-to-6")
-      expect(prepared.variants.sole.origin_of(:scale)).to eq("derived")
-      expect(prepared.title).to eq("Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
-      expect(note_codes(prepared)).to eq(%w[scale_estimated])
-      expect(prepared.state).to eq("ready")
+      expect(prepared.variants.map(&:sku)).to eq([ "dragon-studio-messmer-deluxe", nil ])
+      expect(review_codes(prepared)).to eq(%w[variant_option_unresolved sku_incomplete])
+      # The variant is called by what is known of it.
+      expect(prepared.review_reasons.last["detail"]).to eq("No SKU without the edition of 1:6.")
     end
 
-    it "have no scale when there is nothing to estimate it from" do
-      prepared = prepare(listing(scale: nil)).prepared
+    # The owner, 2026-12-09: a scale nobody states is left out everywhere.
+    it "have no scale when the supplier states none: none is worked out from the height" do
+      prepared = prepare(listing(scale: nil, dimensions: { "height" => 30, "unit" => "cm" })).prepared
 
-      expect(prepared.variants.sole).to have_attributes(scale: nil, scale_basis: nil, sku: "dragon-studio-messmer-regular")
+      expect(prepared.variants.sole).to have_attributes(scale: nil, name: "Regular", sku: "dragon-studio-messmer")
       expect(prepared.title).to eq("Elden Ring - Messmer | Resin Statue | by Dragon Studio")
+      expect(prepared.notes).to be_empty
+      expect(prepared.state).to eq("ready")
     end
 
     it "are left out below the minimum price, with a note" do
@@ -96,7 +128,8 @@ RSpec.describe "Preparing a product for the shop" do
       ])).prepared
 
       expect(variant_of(prepared, "small")).to have_attributes(status: "excluded", status_reasons: [ "below_minimum_price" ], price_status: "pending", price_eur: nil, sku: nil)
-      expect(variant_of(prepared, "large")).to have_attributes(status: "active", price_status: "calculated", sku: "dragon-studio-messmer-regular-1-to-4")
+      # A variant that is not offered tells nothing apart.
+      expect(variant_of(prepared, "large")).to have_attributes(status: "active", price_status: "calculated", sku: "dragon-studio-messmer")
       expect(prepared.title).to eq("Elden Ring - Messmer | 1:4 Resin Statue | by Dragon Studio")
       expect(note_codes(prepared)).to eq(%w[variants_below_minimum])
       expect(prepared.state).to eq("ready")
@@ -116,12 +149,14 @@ RSpec.describe "Preparing a product for the shop" do
         { variant_key: "small", options: { "Scale" => "1/6" } }, { variant_key: "large", options: { "Scale" => "1/4" }, full_price: BigDecimal("520") }
       ])
       prepared = prepare(product).prepared
+      expect(variant_of(prepared, "small").sku).to eq("dragon-studio-messmer-1-to-6")
       product.variants.find_by(variant_key: "large").destroy!
 
       prepare(prepared)
 
       expect(variant_of(prepared, "large")).to have_attributes(status: "withdrawn", status_reasons: [ "not_listed" ], sku: nil, price_eur: be_present)
-      expect(variant_of(prepared, "small")).to have_attributes(status: "active", sku: "dragon-studio-messmer-regular-1-to-6")
+      # The SKU of the one that is left stays: the other was offered.
+      expect(variant_of(prepared, "small")).to have_attributes(status: "active", sku: "dragon-studio-messmer-1-to-6")
       expect(prepared.reload.title).to eq("Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
     end
 
@@ -135,7 +170,7 @@ RSpec.describe "Preparing a product for the shop" do
 
       prepare(prepared)
 
-      expect(prepared.variants.reload.sole).to have_attributes(status: "active", sku: "dragon-studio-messmer-regular-1-to-6", price_eur: price)
+      expect(prepared.variants.reload.sole).to have_attributes(status: "active", sku: "dragon-studio-messmer", price_eur: price)
       expect(prepared.variants.sole.sources.count).to eq(1)
     end
 
@@ -146,7 +181,7 @@ RSpec.describe "Preparing a product for the shop" do
       expect(prepare(prepared, force: %w[variants pricing identity], random: fixed_random(3)).ran).to eq(%w[variants pricing identity])
 
       expect(prepared.variants.reload.sole.attributes.slice("sku", "price_eur", "price_surcharge_eur")).to eq(before)
-      expect(before["sku"]).to eq("dragon-studio-messmer-regular-1-to-6")
+      expect(before["sku"]).to eq("dragon-studio-messmer")
       expect(prepared.reload.state).to eq("ready")
     end
 
@@ -597,7 +632,7 @@ RSpec.describe "Preparing a product for the shop" do
       prepared = prepare(listing).prepared
 
       expect(prepared.character).to eq("Messmer & Malenia")
-      expect(prepared.variants.sole.sku).to eq("dragon-studio-messmer-malenia-regular-1-to-6")
+      expect(prepared.variants.sole.sku).to eq("dragon-studio-messmer-malenia")
     end
 
     it "is left to a person for a larger group" do
@@ -679,10 +714,10 @@ RSpec.describe "Preparing a product for the shop" do
 
       second = prepare(listing(external_id: "second", original_title: "Elden Ring Messmer Train Conductor Ver. Statue")).prepared
 
-      expect(second.variants.sole.sku).to eq("dragon-studio-messmer-train-conductor-regular-1-to-6")
+      expect(second.variants.sole.sku).to eq("dragon-studio-messmer-train-conductor")
       expect(second).to have_attributes(theme: "Train Conductor", title: "Elden Ring - Messmer (Train Conductor) | 1:6 Resin Statue | by Dragon Studio", state: "ready")
       expect(note_codes(second)).to eq(%w[theme_in_sku])
-      expect(first.variants.reload.sole.sku).to eq("dragon-studio-messmer-regular-1-to-6")
+      expect(first.variants.reload.sole.sku).to eq("dragon-studio-messmer")
       expect(first.reload.title).to eq("Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
     end
 
@@ -691,7 +726,7 @@ RSpec.describe "Preparing a product for the shop" do
 
       other = prepare(listing(external_id: "other", studio: "Other Studio")).prepared
 
-      expect(other.variants.sole.sku).to eq("other-studio-messmer-regular-1-to-6")
+      expect(other.variants.sole.sku).to eq("other-studio-messmer")
       expect(other).to have_attributes(theme: "Train Conductor", title: "Elden Ring - Messmer | 1:6 Resin Statue | by Other Studio")
       expect(other.notes).to be_empty
     end
@@ -701,9 +736,9 @@ RSpec.describe "Preparing a product for the shop" do
 
       expect(second.variants.sole.sku).to be_nil
       expect(review_codes(second)).to eq(%w[possible_duplicate])
-      expect(second.review_reasons.sole["detail"]).to eq("The SKU is already in use: dragon-studio-messmer-regular-1-to-6 (prepared product #{first.id}).")
+      expect(second.review_reasons.sole["detail"]).to eq("The SKU is already in use: dragon-studio-messmer (prepared product #{first.id}).")
       expect(second.state).to eq("review")
-      expect(first.variants.reload.sole.sku).to eq("dragon-studio-messmer-regular-1-to-6")
+      expect(first.variants.reload.sole.sku).to eq("dragon-studio-messmer")
     end
 
     it "ignore a theme that only repeats a name" do
@@ -718,12 +753,12 @@ RSpec.describe "Preparing a product for the shop" do
     it "keep a SKU a person gave" do
       second = prepare(listing(external_id: "second")).prepared
       variant = second.variants.sole
-      variant.correct(sku: "dragon-studio-messmer-second-sculpt-regular-1-to-6")
+      variant.correct(sku: "dragon-studio-messmer-second-sculpt")
       variant.save!
 
       prepare(second)
 
-      expect(second.variants.reload.sole.sku).to eq("dragon-studio-messmer-second-sculpt-regular-1-to-6")
+      expect(second.variants.reload.sole.sku).to eq("dragon-studio-messmer-second-sculpt")
       expect(second.reload).to have_attributes(state: "ready", review_reasons: [])
     end
   end
@@ -741,7 +776,7 @@ RSpec.describe "Preparing a product for the shop" do
 
       expect(result.ran).to include("analysis", "identity", "copy")
       expect(prepared.reload).to have_attributes(character: "Messmer the Impaler", title: "Elden Ring - Messmer the Impaler | 1:6 Resin Statue | by Dragon Studio")
-      expect(prepared.variants.sole.sku).to eq("dragon-studio-messmer-the-impaler-regular-1-to-6")
+      expect(prepared.variants.sole.sku).to eq("dragon-studio-messmer-the-impaler")
       expect(prepared.origin_of(:character)).to eq("manual")
       copy_request = openai_requests.reverse.find { |body| openai_schema(body) == "product_copy" }
       expect(openai_text(copy_request)).to include("Messmer the Impaler")
@@ -756,7 +791,7 @@ RSpec.describe "Preparing a product for the shop" do
       prepare(prepared)
 
       expect(prepared.reload).to have_attributes(title: "Elden Ring - Messmer | 1:6 Resin Statue | Limited", studio: "Renamed Studio")
-      expect(prepared.variants.sole.sku).to eq("renamed-studio-messmer-regular-1-to-6")
+      expect(prepared.variants.sole.sku).to eq("renamed-studio-messmer")
     end
 
     it "keep a description as it was written, and translate that one" do
@@ -773,14 +808,15 @@ RSpec.describe "Preparing a product for the shop" do
       expect(openai_text(openai_requests.last)).to include("My own words.")
     end
 
-    it "keep a variant's scale and edition, and use them in the SKU" do
+    it "keep a variant's scale and edition, and use them in what is built" do
       variant = prepared.variants.sole
       variant.correct(scale: "1:4", edition: "Deluxe")
       variant.save!
 
       prepare(prepared)
 
-      expect(prepared.variants.reload.sole).to have_attributes(scale: "1:4", edition: "Deluxe", name: "Deluxe / 1:4", sku: "dragon-studio-messmer-deluxe-1-to-4")
+      # One variant: its SKU names neither.
+      expect(prepared.variants.reload.sole).to have_attributes(scale: "1:4", edition: "Deluxe", name: "Deluxe / 1:4", sku: "dragon-studio-messmer")
       expect(prepared.reload.title).to eq("Elden Ring - Messmer | 1:4 Resin Statue | by Dragon Studio")
     end
 

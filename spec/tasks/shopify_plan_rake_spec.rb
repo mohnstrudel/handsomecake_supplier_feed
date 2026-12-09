@@ -82,7 +82,7 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
 
         expect(output).to include(
           "Prepared product #{prepared.id} (supplier product #{prepared.supplier_product.id}): ready for the shop as a draft",
-          "Title:        Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio", "dragon-studio-messmer-regular-1-to-6", "stock 2 at Main Warehouse",
+          "Title:        Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio", "dragon-studio-messmer", "stock 2 at Main Warehouse",
           "hsmc_meta.franchise            Elden Ring", "Translation de: Elden Ring - Messmer | 1:6 Resin-Statue | von Dragon Studio",
           "Sales channels (2): Online Store, Shop", "Selling plan: Partial Payments (of Seal Subscriptions, assigned through Seal's API)",
           "1 of 1 could be created as drafts. In the shop already: 0, of these lacking something: 0. Nothing was written", "The shop was asked for existing products."
@@ -101,14 +101,14 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
     it "says what stands in the way" do
       ready_product
       read_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => [
-        { "id" => "gid://shopify/ProductVariant/1", "sku" => "dragon-studio-messmer-regular-1-to-6", "product" => { "id" => "gid://shopify/Product/7", "title" => "Old Messmer", "status" => "DRAFT" } }
+        { "id" => "gid://shopify/ProductVariant/1", "sku" => "dragon-studio-messmer", "product" => { "id" => "gid://shopify/Product/7", "title" => "Old Messmer", "status" => "DRAFT" } }
       ] } }))
 
       in_directory do
         output = invoke("shopify:plan", configured)
 
         expect(output).to include(
-          "NOT ready for the shop", "Stands in the way:", "sku_in_shop: The shop already has the SKU dragon-studio-messmer-regular-1-to-6: \"Old Messmer\" (draft, gid://shopify/Product/7).",
+          "NOT ready for the shop", "Stands in the way:", "sku_in_shop: The shop already has the SKU dragon-studio-messmer: \"Old Messmer\" (draft, gid://shopify/Product/7).",
           "0 of 1 could be created", "A product the shop already has is completed once it is linked: bin/rails shopify:link."
         )
       end
@@ -128,7 +128,7 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
         expect(output).to include(
           "Prepared product #{prepared.id} (supplier product #{prepared.supplier_product.id}): the shop has it; ",
           "In the shop:  #{ShopifyHelpers::SHOP_PRODUCT_ID} \"Elden Ring - Messmer | Resin Statue | by Dragon Studio\" (active), the shop had it (recognised by: title)",
-          "variant.sku                    dragon-studio-messmer-regular-1-to-6", "metafield.franchise            Elden Ring", "publication                    Shop",
+          "variant.sku                    dragon-studio-messmer", "metafield.franchise            Elden Ring", "publication                    Shop",
           "selling_plan                   Partial Payments (through Seal's API)", "Left as the shop has it (3):",
           "variant.price                  shop: 500.00", "0 of 1 could be created as drafts. In the shop already: 1, of these lacking something: 1."
         )
@@ -282,7 +282,7 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
 
         expect(output).to include(
           "Prepared product #{prepared.id} (supplier product #{prepared.supplier_product.id}): DRY RUN, nothing was sent (create)",
-          "planned  create_product  CreateProduct: \"Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio\" as DRAFT; dragon-studio-messmer-regular-1-to-6",
+          "planned  create_product  CreateProduct: \"Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio\" as DRAFT; dragon-studio-messmer",
           "stock 2", "planned  translations    RegisterTranslations: de.title, de.body_html, fr.title, fr.body_html", "planned  sales_channels  Publish: 2 channels",
           "skipped  selling_plan", "Seal is not configured (SEAL_API_TOKEN)", "1 planned",
           "This was a dry run: nothing was changed in the shop. A write needs WRITE=yes CONFIRM=#{ShopifyHelpers::SHOP} BY=<your name> PRODUCTS=<IDs>."

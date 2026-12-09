@@ -144,19 +144,12 @@ module FeedSettings
   # The import layer's preparation of products (docs/IMPORT.md). The
   # deterministic steps need no setting. A model is asked during the
   # preparation only when this switch is on, and a key is set.
-  IMPORT_SCALES = %w[1:1 1:2 1:3 1:4 1:6 1:7 1:8 1:10 1:12].freeze
   IMPORT_EDITIONS = %w[Regular Deluxe Exclusive Naughty A B C Combo].freeze
 
   def import_ai_enabled? = boolean("IMPORT_AI_ENABLED", false)
   def import_step_max_attempts = integer("IMPORT_STEP_MAX_ATTEMPTS", 3).clamp(1, 10)
 
-  # The scales an estimated scale is rounded to, and the editions a
-  # supplier's option may be read as: the values the shop uses.
-  def import_scales
-    scales = list("IMPORT_SCALES", IMPORT_SCALES).select { |scale| scale.match?(/\A1:[1-9]\d{0,2}\z/) }
-    scales.empty? ? IMPORT_SCALES : scales
-  end
-
+  # The editions a supplier's option may be read as: the values the shop uses.
   def import_editions = list("IMPORT_EDITIONS", IMPORT_EDITIONS)
 
   # How old the latest ECB reference rate may be for a price calculation.

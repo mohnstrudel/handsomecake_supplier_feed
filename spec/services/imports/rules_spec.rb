@@ -59,17 +59,21 @@ RSpec.describe "the import layer's naming rules" do
   end
 
   describe Imports::Sku do
-    it "builds the owner's examples" do
-      expect(described_class.build(studio: "WQ Studio", character: "Mikasa Ackermann", edition: "Regular", scale: "1:4")).to eq("wq-studio-mikasa-ackermann-regular-1-to-4")
-      expect(described_class.build(studio: "BIHS Studio", character: "King Wesley", edition: "Naughty", scale: "1:6")).to eq("bihs-studio-king-wesley-naughty-1-to-6")
+    # The owner's examples (2026-12-09).
+    it "is studio and character, and nothing else unless it is given" do
+      expect(described_class.build(studio: "ANE Studio", character: "Reze")).to eq("ane-studio-reze")
     end
 
-    it "puts a colour before the edition, so that two variants never share a SKU" do
-      regular = described_class.build(studio: "WeArtDoing Studio", character: "Ruri & Hiyoko", edition: "Regular")
-      pink = described_class.build(studio: "WeArtDoing Studio", character: "Ruri & Hiyoko", edition: "Regular", color: "Pink")
+    it "names edition and scale where they are given, the edition directly before the scale" do
+      expect(described_class.build(studio: "ANE Studio", character: "Reze", edition: "Regular", scale: "1:8")).to eq("ane-studio-reze-regular-1-to-8")
+      expect(described_class.build(studio: "ANE Studio", character: "Reze", edition: "Deluxe", scale: "1:4")).to eq("ane-studio-reze-deluxe-1-to-4")
+      expect(described_class.build(studio: "ANE Studio", character: "Reze", edition: "Deluxe")).to eq("ane-studio-reze-deluxe")
+      expect(described_class.build(studio: "ANE Studio", character: "Reze", scale: "1:4")).to eq("ane-studio-reze-1-to-4")
+    end
 
-      expect(regular).to eq("weartdoing-studio-ruri-hiyoko-regular")
-      expect(pink).to eq("weartdoing-studio-ruri-hiyoko-pink-regular")
+    it "puts a colour before the edition" do
+      expect(described_class.build(studio: "WeArtDoing Studio", character: "Ruri & Hiyoko", color: "Pink")).to eq("weartdoing-studio-ruri-hiyoko-pink")
+      expect(described_class.build(studio: "WeArtDoing Studio", character: "Ruri & Hiyoko", edition: "Regular", color: "Pink")).to eq("weartdoing-studio-ruri-hiyoko-pink-regular")
     end
 
     it "puts a theme after the character" do
@@ -85,16 +89,12 @@ RSpec.describe "the import layer's naming rules" do
       expect(sku).to end_with("-a-1-to-6")
     end
 
-    it "has no scale part without a scale" do
-      expect(described_class.build(studio: "ANE Studio", character: "Reze", edition: "Regular", scale: nil)).to eq("ane-studio-reze-regular")
-    end
-
-    it "is not built from a guess" do
-      expect(described_class.build(studio: nil, character: "Reze", edition: "Regular")).to be_nil
-      expect(described_class.build(studio: "ANE Studio", character: "", edition: "Regular")).to be_nil
-      expect(described_class.build(studio: "ANE Studio", character: "Reze", edition: nil)).to be_nil
-      expect(described_class.build(studio: "ANE Studio", character: "呪術", edition: "Regular")).to be_nil
-      expect(described_class.build(studio: "ANE Studio", character: "Reze", edition: "Regular", scale: "large")).to be_nil
+    it "is not built from a guess, and not without a part it was given" do
+      expect(described_class.build(studio: nil, character: "Reze")).to be_nil
+      expect(described_class.build(studio: "ANE Studio", character: "")).to be_nil
+      expect(described_class.build(studio: "ANE Studio", character: "呪術")).to be_nil
+      expect(described_class.build(studio: "ANE Studio", character: "Reze", edition: "呪術")).to be_nil
+      expect(described_class.build(studio: "ANE Studio", character: "Reze", scale: "large")).to be_nil
     end
   end
 

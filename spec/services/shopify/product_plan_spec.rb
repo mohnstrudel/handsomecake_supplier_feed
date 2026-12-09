@@ -50,7 +50,7 @@ RSpec.describe Shopify::ProductPlan do
       variant = prepared.variants.first
 
       expect(plan.variants).to eq([ {
-        "key" => variant.variant_key, "name" => "Regular / 1:6", "sku" => "dragon-studio-messmer-regular-1-to-6",
+        "key" => variant.variant_key, "name" => "Regular / 1:6", "sku" => "dragon-studio-messmer",
         "price" => "#{variant.price_eur.to_i}.00", "cost" => variant.cost_per_item_eur.round(2).to_s("F").then { |text| text.sub(/\.(\d)\z/, '.\10') },
         "options" => {}, "attributes" => { "edition" => "Regular", "scale" => "1:6" },
         "tracked" => true, "inventoryPolicy" => "DENY", "weight" => 0, "quantity" => 2
@@ -353,13 +353,13 @@ RSpec.describe Shopify::ProductPlan do
 
     it "stops a product whose SKU is taken, also by a draft" do
       taken = { "ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => [
-        { "id" => "gid://shopify/ProductVariant/1", "sku" => "Dragon-Studio-Messmer-Regular-1-to-6", "product" => { "id" => "gid://shopify/Product/7", "title" => "Old Messmer", "status" => "DRAFT" } },
-        { "id" => "gid://shopify/ProductVariant/2", "sku" => "dragon-studio-messmer-regular-1-to-60", "product" => { "id" => "gid://shopify/Product/8", "title" => "Another", "status" => "ACTIVE" } }
+        { "id" => "gid://shopify/ProductVariant/1", "sku" => "Dragon-Studio-Messmer", "product" => { "id" => "gid://shopify/Product/7", "title" => "Old Messmer", "status" => "DRAFT" } },
+        { "id" => "gid://shopify/ProductVariant/2", "sku" => "dragon-studio-messmer-2", "product" => { "id" => "gid://shopify/Product/8", "title" => "Another", "status" => "ACTIVE" } }
       ] } }) }
       plan = plan_for(prepared, existing: existing(taken))
 
       expect(plan.blockers.map { |problem| [ problem.code, problem.detail ] }).to eq([
-        [ "sku_in_shop", "The shop already has the SKU Dragon-Studio-Messmer-Regular-1-to-6: \"Old Messmer\" (draft, gid://shopify/Product/7)." ]
+        [ "sku_in_shop", "The shop already has the SKU Dragon-Studio-Messmer: \"Old Messmer\" (draft, gid://shopify/Product/7)." ]
       ])
     end
 
@@ -378,7 +378,7 @@ RSpec.describe Shopify::ProductPlan do
         [ "title_in_shop", "gid://shopify/Product/7" ], [ "similar_in_shop", "gid://shopify/Product/9" ]
       ])
       expect(shopify_requests.map { |body| body.dig("variables", "query") }).to eq([
-        "sku:\"dragon-studio-messmer-regular-1-to-6\"",
+        "sku:\"dragon-studio-messmer\"",
         "title:\"Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio\"",
         "vendor:\"Dragon Studio\" AND \"messmer\""
       ])

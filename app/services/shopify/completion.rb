@@ -101,7 +101,7 @@ module Shopify
           next
         end
 
-        if shop["sku"].blank? then add_sku(shop, row) if row["sku"]
+        if shop["sku"].blank? then add("variant.sku", shop["id"], row["sku"], row["sku"]) if row["sku"]
         elsif row["sku"] && !shop["sku"].casecmp?(row["sku"]) then keep("variant.sku", shop["sku"], row["sku"])
         end
         if shop["cost"].nil? then add("variant.cost", shop["id"], row["cost"], "#{row['cost']} EUR") if row["cost"]
@@ -109,14 +109,6 @@ module Shopify
         end
         keep("variant.price", shop["price"], row["price"]) if row["price"] && decimal(shop["price"]) != decimal(row["price"])
       end
-    end
-
-    # A SKU names the scale. Built on an estimated one it is an estimate
-    # too, and it would stay: a SKU the shop has is never replaced.
-    def add_sku(shop, row)
-      return add("variant.sku", shop["id"], row["sku"], row["sku"]) unless row["estimated"]
-
-      note("estimate_not_added", "The SKU #{row['sku']} is built on the estimated scale #{row.dig('attributes', 'scale')}: it is not added to a product the shop already has. It follows once a person has set the scale.")
     end
 
     # Which variant of the shop a planned one is: { plan key => variant }.
@@ -161,11 +153,7 @@ module Shopify
         shop = @state.metafields[field["key"]]
         name = "metafield.#{field['key']}"
         if shop.nil? || shop["value"].blank?
-          if field["estimated"]
-            note("estimate_not_added", "The #{field['key']} #{field['shows']} is an estimate: it is not added to a product the shop already has.")
-          else
-            add(name, @state.id, field.slice("namespace", "key", "type", "value", "pending"), field["shows"])
-          end
+          add(name, @state.id, field.slice("namespace", "key", "type", "value", "pending"), field["shows"])
         elsif !same?(field, shop)
           keep(name, shown(shop), field["shows"])
         end

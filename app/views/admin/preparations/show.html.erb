@@ -188,7 +188,6 @@
                 </td>
                 <td class="w-24 px-2 py-2">
                   <%= text_field_tag "variant[scale]", variant.scale, form: form_id, placeholder: "1:4", class: field, aria: { label: "Scale" } %>
-                  <% if variant.scale_estimated? %><span class="text-xs text-amber-700">estimated</span><% end %>
                 </td>
                 <td class="w-28 px-2 py-2"><%= text_field_tag "variant[edition]", variant.edition, form: form_id, class: field, aria: { label: "Edition" } %></td>
                 <td class="w-28 px-2 py-2"><%= text_field_tag "variant[color]", variant.color, form: form_id, class: field, aria: { label: "Colour" } %></td>

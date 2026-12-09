@@ -13,7 +13,7 @@ RSpec.describe Shopify::Completion do
       release_date: Date.new(2027, 6, 30), release_date_precision: "day", variants: [ { full_price: BigDecimal("609.00") } ]
     }
   end
-  let(:sku) { "dragon-studio-messmer-regular-1-to-6" }
+  let(:sku) { "dragon-studio-messmer" }
   let(:group) { { "id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments" } }
   let(:german) { { "title" => "Elden Ring - Messmer | 1:6 Resin-Statue | von Dragon Studio", "body_html" => "<p>Der Text des Shops.</p>" } }
   let(:french) { { "title" => "Elden Ring - Messmer | Statue en résine 1:6 | par Dragon Studio", "body_html" => "<p>Le texte de la boutique.</p>" } }
@@ -123,41 +123,16 @@ RSpec.describe Shopify::Completion do
     expect(described_class.call(plan, state_of(product))).to have_attributes(additions: [], kept: [])
   end
 
-  it "does not add a scale that was estimated from the height: it is no fact about a product the shop already has" do
+  # The owner, 2026-12-09: a scale nobody states is left out, and a SKU names no scale that tells nothing apart.
+  it "adds the SKU of a product without a scale, and no scale" do
     plan = linked_plan(scale: nil, original_title: "Elden Ring Messmer the Impaler Statue", variants: [ { full_price: BigDecimal("609.00"), dimensions: { "height" => 30, "unit" => "cm" } } ])
-    scale = plan.metafields.find { |field| field["key"] == "scale" }
-    expect(scale).to include("shows" => "1:6", "estimated" => true)
-
-    completion = described_class.call(plan, state_of(complete_product(plan, metafields: stored(plan, except: %w[scale]))))
-
-    expect(completion.additions).to be_empty
-    expect(completion.problems.map { |problem| [ problem.code, problem.blocks, problem.detail ] }).to eq([
-      [ "estimate_not_added", false, "The scale 1:6 is an estimate: it is not added to a product the shop already has." ]
-    ])
-  end
-
-  # Two products of the first run that completed existing products (2026-12-08): no SKU in the shop, the scale estimated.
-  it "does not add a SKU that was built on an estimated scale, and adds what is no estimate" do
-    plan = linked_plan(scale: nil, original_title: "Elden Ring Messmer the Impaler Statue", variants: [ { full_price: BigDecimal("609.00"), dimensions: { "height" => 30, "unit" => "cm" } } ])
-    expect(plan.variants.sole).to include("sku" => "dragon-studio-messmer-regular-1-to-6", "estimated" => true)
-    product = complete_product(plan, variants: [ shop_variant("sku" => nil) ], metafields: stored(plan, except: %w[scale edition]))
+    expect(plan.metafields.map { |field| field["key"] }).not_to include("scale")
+    product = complete_product(plan, variants: [ shop_variant("sku" => nil) ], metafields: stored(plan, except: %w[edition]))
 
     completion = described_class.call(plan, state_of(product))
 
-    expect(completion.additions.map(&:field)).to eq(%w[metafield.edition])
-    expect(completion.problems.map { |problem| [ problem.code, problem.blocks, problem.detail ] }).to eq([
-      [ "estimate_not_added", false, "The SKU dragon-studio-messmer-regular-1-to-6 is built on the estimated scale 1:6: it is not added to a product the shop already has. It follows once a person has set the scale." ],
-      [ "estimate_not_added", false, "The scale 1:6 is an estimate: it is not added to a product the shop already has." ]
-    ])
-  end
-
-  it "adds the SKU of a variant whose scale the supplier states" do
-    plan = linked_plan
-    expect(plan.variants.sole).not_to have_key("estimated")
-
-    completion = described_class.call(plan, state_of(complete_product(plan, variants: [ shop_variant("sku" => nil) ])))
-
-    expect(completion.additions.map { |addition| [ addition.field, addition.value ] }).to eq([ [ "variant.sku", sku ] ])
+    expect(completion.additions.map { |addition| [ addition.field, addition.shows ] }).to eq([ [ "variant.sku", "dragon-studio-messmer" ], [ "metafield.edition", "Regular" ] ])
+    expect(completion.problems).to be_empty
   end
 
   it "never touches title, status, tags, template, price or stock, whatever they are" do

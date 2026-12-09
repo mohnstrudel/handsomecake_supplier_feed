@@ -25,9 +25,10 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
   every exclusion are fixed rules in code. A model reviews images, says what a
   product shows, writes and translates the description, and maps a franchise
   name. Its answers are checked by code before anything follows from them.
-* **Nothing is guessed silently.** A value that is estimated (a scale from a
-  height), assumed (a release date nobody named) or uncertain (a character the
-  model was not sure of) is marked as such and reported.
+* **Nothing is guessed silently.** A value that is assumed (a release date
+  nobody named) or uncertain (a character the model was not sure of) is
+  marked as such and reported. A scale nobody states is not worked out: the
+  product has none.
 * **A person's correction is final** until that person takes it back
   (field locks, below).
 * **Cheap to repeat.** A run over a product that did not change does nothing:
@@ -74,7 +75,7 @@ Every prepared field records where its value comes from (`field_origins`):
 | Origin | Meaning |
 | --- | --- |
 | `supplier` | Taken over from the listing as stated. |
-| `derived` | Calculated by a rule from supplier values (title, SKU, price, estimated scale). |
+| `derived` | Calculated by a rule from supplier values (title, SKU, price). |
 | `model` | From a model's answer. |
 | `manual` | Set by a person. |
 
@@ -222,7 +223,7 @@ Three kinds of findings are kept apart, each as a list of
 | `studio_missing` | identity | The listing names no studio. |
 | `possible_duplicate` | identity | Another prepared product already has the SKU. |
 | `sku_not_unique` | identity | Two variants of the product would share a SKU. |
-| `sku_incomplete` | identity | A SKU cannot be built without studio, character and edition. |
+| `sku_incomplete` | identity | A SKU cannot be built without studio and character, or for a variant whose edition is not known while other variants have one. |
 | `copy_refused`, `copy_length` | copy | The model refused, or the paragraph is not 55 to 85 words long. |
 | `translation_refused`, `translation_incomplete` | translation | The model refused, or a language is missing a part. Only complete languages are stored. |
 | `supplier_listing_gone` | – | The supplier row the product was made from no longer exists. |
@@ -236,7 +237,7 @@ again.
 
 ### Notes
 
-`scale_estimated`, `variants_below_minimum`, `price_kept`, `images_excluded`,
+`variants_below_minimum`, `price_kept`, `images_excluded`,
 `release_date_assumed`, `theme_in_sku`.
 
 ## What a person decides
@@ -251,7 +252,7 @@ runs inside a decision and no model is asked.
 | Decision | Effect |
 | --- | --- |
 | `correct`, `correct_variant` | Sets prepared fields and locks them. Only fields whose value differs are touched. Nothing but a prepared field can be set this way. |
-| `unlock` | Hands a field back. The step that writes it runs again on the next run, also when its input is what it was before the correction. `scale` and `release_date` take their basis with them. |
+| `unlock` | Hands a field back. The step that writes it runs again on the next run, also when its input is what it was before the correction. `release_date` takes its basis with it. |
 | `finish_review` | Accepts every open reason that can be accepted, and ends a request for a review. |
 | `flag` | Asks for a review (`manual_review`), with a note. |
 | `pause` | No run works on the product, whoever starts it, until it is released. |
@@ -326,20 +327,15 @@ An option value is, in this order:
 4. otherwise **unresolved**: reported, not interpreted.
 
 A variant without options is the `Regular` edition. A variant with an option
-nobody could read has no edition, and therefore no SKU, until a person says
-what it is.
+nobody could read has no edition until a person says what it is; where other
+variants of the product have one, it has no SKU until then.
 
-Colour is an option of its own and a part of the SKU, never a part of the
-edition.
+Colour is an option of its own, never a part of the edition.
 
 **Scale.** The variant's own scale, else the listing's if it states exactly
-one. If the supplier states none, it is estimated from the height
-(`Imports::ScaleEstimate`): 180 cm divided by the height in centimetres,
-rounded to the nearest of `IMPORT_SCALES` (default `1:1 1:2 1:3 1:4 1:6 1:7
-1:8 1:10 1:12`); between two scales the larger statue wins. An estimate is
-stored with `scale_basis: "estimated"` and reported as a note. Without a
-height, or far outside the usual scales, there is no scale: the title and the
-SKU then have none.
+one. **A scale nobody states is not estimated** (owner, 2026-12-09): the
+variant has none, and so have the title, the SKU and the shop's scale field.
+A person can set one on the product's page.
 
 **Status.** `active`; `excluded` when the variant alone costs less than 50 USD
 (the product stays, with a note); `withdrawn` when the supplier no longer
@@ -440,16 +436,39 @@ Scales are those of the active variants, largest statue first. A part that is
 not known is left out; nothing stands in for it. Without a character there is
 no title.
 
-**SKU** (`Imports::Sku`):
+**SKU** (`Imports::Sku`, `Imports::SkuAssignment`):
 
 ```
-studio-character[-theme][-colour]-edition[-x-to-y]
-wq-studio-mikasa-ackermann-regular-1-to-4
+studio-character[-theme][-colour][-edition][-x-to-y]
+
+ane-studio-reze                    one variant
+ane-studio-reze-1-to-8             two scales, one edition
+ane-studio-reze-1-to-4
+ane-studio-reze-regular-1-to-8     two editions in two scales
+ane-studio-reze-deluxe-1-to-8
+ane-studio-reze-regular-1-to-4
+ane-studio-reze-deluxe-1-to-4
 ```
 
 Lower case, single hyphens, the edition directly before the scale, the scale
-last. Studio, character and edition must be known. A colour is part of the SKU
-when the variant has one.
+last. Studio and character must be known. **Edition, colour and scale are part
+of a SKU only where the variants of the product differ in them** (owner,
+2026-12-09): a product with one variant is `studio-character`, whatever its
+edition and scale are. Which variants count:
+
+* the active ones, and those the supplier withdrew: a SKU does not change
+  because another variant is gone;
+* not a variant that was never offered (below the minimum price).
+
+Where the variants differ in a colour and one has none, that one stays plain
+(`studio-character` next to `studio-character-pink`). Where they differ in
+the edition and one has none, that one gets no SKU (`sku_incomplete`): its
+edition is not known.
+
+`Imports::Sku::VERSION` is part of the input of the step that assigns SKUs.
+Raising it with a change of the rule gives every prepared product its SKUs
+again on the next run. A SKU the shop already has is not changed by that
+(docs/SHOPIFY.md, "The completion").
 
 **The theme** (what the statue shows the character as, "Train Conductor") is
 recognised by the model and stored, but it is **not** part of the title or the
@@ -560,7 +579,6 @@ Nothing runs it automatically: there is no scheduled job for the import yet.
 | --- | --- | --- |
 | `IMPORT_AI_ENABLED` | `false` | Whether the preparation may ask a model. |
 | `IMPORT_STEP_MAX_ATTEMPTS` | `3` | Attempts for a failed step with the same input. |
-| `IMPORT_SCALES` | see above | Scales an estimate is rounded to. |
 | `IMPORT_EDITIONS` | see above | Editions an option value may be read as. |
 | `EXCHANGE_RATE_MAX_AGE_DAYS` | `7` | How old the ECB rate may be for a calculation. |
 
@@ -582,7 +600,7 @@ in the code and has tests; a different decision is a small change.
 | A bust is a case for a person, not an exclusion. | `Steps::Analyze` |
 | One image with an explicit act, a tentacle act or a possibly sexualised minor excludes the product; uncovered genitals only drop the image. | `Steps::ReviewImages` |
 | A variant without options is the "Regular" edition. Synonyms: Standard/Normal, DX, EX. | `Imports::VariantReading` |
-| An estimated scale is used in the title and the SKU, and noted. Between two scales the larger statue wins. | `Imports::ScaleEstimate` |
+| A withdrawn variant still counts when the SKUs say what the variants differ in; an excluded one does not. | `Imports::SkuAssignment` |
 | When listing and model name different franchises of the shop, the supplier's is used and a person is asked. | `Steps::FindFranchise` |
 | A franchise the shop does not have is a proposal a person confirms. | `Steps::FindFranchise`, `Imports::State` |
 | Up to three characters are named in the title; more is a case for a person. | `Steps::BuildIdentity` |

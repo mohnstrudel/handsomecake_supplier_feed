@@ -10,7 +10,7 @@ module Imports
   # product at that moment, Imports::Busy is raised and nothing is changed.
   class Decisions
     # Fields that are set together are handed back together.
-    COMPANIONS = { "scale" => "scale_basis", "release_date" => "release_date_basis" }.freeze
+    COMPANIONS = { "release_date" => "release_date_basis" }.freeze
     # The step that writes a field, for the fields another step than
     # "identity" (a product's) or "variants" (a variant's) writes.
     STEP_OF = { "franchise_id" => "franchise", "copy" => "copy", "translations" => "translation", "sku" => "identity", "price_eur" => "pricing" }.freeze

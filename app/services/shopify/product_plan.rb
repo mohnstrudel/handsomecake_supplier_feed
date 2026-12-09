@@ -152,8 +152,7 @@ module Shopify
           # product the shop already has is recognised by it.
           "attributes" => OPTIONS.keys.to_h { |attribute| [ attribute, variant[attribute].presence ] }.compact,
           "tracked" => true, "inventoryPolicy" => "DENY", "weight" => 0, "quantity" => STARTING_STOCK
-          # The SKU carries the scale: where that was estimated, so was the SKU.
-        }.merge(variant.scale_estimated? ? { "estimated" => true } : {})
+        }
       end
       rows.each do |row|
         row["options"].each { |name, value| blocker("option_value_missing", "Variant \"#{row['name']}\" has no value for the option #{name}, which other variants have.") if value.blank? }
@@ -268,10 +267,7 @@ module Shopify
       end
       return nil if entries.empty?
 
-      # A scale that was worked out from the height says so: it is good
-      # enough for a new product and not a fact to add to an existing one.
-      estimated = key == "scale" && active.any?(&:scale_estimated?)
-      field(key, "list.metaobject_reference", entries.map(&:shop_id), entries.map(&:name).join(", ")).merge(estimated ? { "estimated" => true } : {})
+      field(key, "list.metaobject_reference", entries.map(&:shop_id), entries.map(&:name).join(", "))
     end
 
     def plain(key, type, value)

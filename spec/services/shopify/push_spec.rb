@@ -15,7 +15,7 @@ RSpec.describe Shopify::Push do
   end
   let(:by) { "owner@example.com" }
   let(:title) { "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio" }
-  let(:sku) { "dragon-studio-messmer-regular-1-to-6" }
+  let(:sku) { "dragon-studio-messmer" }
   let(:group) { { "id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments" } }
   let(:seal_base) { "https://app.sealsubscriptions.com/shopify/merchant/api" }
   let(:no_seal) { Seal::Client.new(token: nil) }
