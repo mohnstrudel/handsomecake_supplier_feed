@@ -51,6 +51,18 @@ RSpec.describe "the import layer's naming rules" do
       expect(described_class.build(character: "Rem", franchise: "Re:Zero", scales: [ "1:7" ], material: "PVC", studio: "F Studio")).to eq("Re:Zero - Rem | 1:7 PVC Statue | by F Studio")
     end
 
+    # The owner, 2026-12-09: the number of another statue of the character
+    # stands in the title as it does in the SKU.
+    it "numbers another statue of the character after its name, and after a theme" do
+      expect(described_class.build(franchise: "Jujutsu Kaisen", character: "Satoru Gojo", sequel: 2, scales: [ "1:6" ], studio: "Mind Studio")).to eq(
+        "Jujutsu Kaisen - Satoru Gojo 2.0 | 1:6 Resin Statue | by Mind Studio"
+      )
+      expect(described_class.build(character: "Satoru Gojo", theme: "Train Conductor", sequel: 3)).to eq("Satoru Gojo (Train Conductor) 3.0 | Resin Statue")
+      expect(described_class.localize("Jujutsu Kaisen - Satoru Gojo 2.0 | 1:6 Resin Statue | by Mind Studio", "de")).to eq(
+        "Jujutsu Kaisen - Satoru Gojo 2.0 | 1:6 Resin-Statue | von Mind Studio"
+      )
+    end
+
     it "adds the theme only when it is given" do
       title = described_class.build(franchise: "Jujutsu Kaisen", character: "Gojo Satoru", theme: "Train Conductor", scales: [ "1:6" ], studio: "X Studio")
 

@@ -85,6 +85,9 @@ module Admin
       if match.skus.any?
         queue_run
         back notice: "\"#{match.title}\" is another statue. It has the SKU #{match.skus.join(', ')}: the product is prepared again and gets a SKU of its own."
+      elsif match.titled?
+        queue_run
+        back notice: "\"#{match.title}\" is another statue. It has this product's title: the product is prepared again and gets a number."
       else
         back notice: "\"#{match.title}\" is another statue: it no longer stands in the way. Read the shop again."
       end

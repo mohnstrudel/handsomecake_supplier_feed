@@ -17,23 +17,33 @@ module Imports
   # ("studio-character-2.0"; owner, 2026-12-09), which holds once the person
   # has said that it is another statue.
   #
+  # The title carries the number the SKU got ("Character 2.0"; owner,
+  # 2026-12-09), as it carries the theme.
+  #
   # A product of the shop a person said is another statue
-  # (Imports::Decisions#declare_other_statue) takes its SKUs in the same way.
+  # (Imports::Decisions#declare_other_statue) takes its SKUs in the same way,
+  # and its title: a product that would have that whole title is numbered too.
   # There the person has said already what a possible duplicate asks, so a
   # number that only follows from it is a note. A collision with another
   # prepared product stays a possible duplicate.
   #
   # A SKU a person set is left alone.
   class SkuAssignment
-    Result = Data.define(:review, :notes, :theme_used)
+    # sequel: the number the SKUs got (2 for "2.0"), which the title
+    # carries as well; nil where there is none.
+    Result = Data.define(:review, :notes, :theme_used, :sequel)
     DISTINCTIONS = %w[color edition scale].freeze
     # "2.0" for the second statue of a character by a studio, "3.0" for the third.
     SEQUELS = (2..99)
 
-    def self.call(prepared) = new(prepared).call
+    def self.call(prepared, title: nil) = new(prepared, title: title).call
 
-    def initialize(prepared)
+    # title: ->(theme:, sequel:) the title the product would have with that
+    # theme and number. Given, a product of the shop a person said is
+    # another statue takes its title as it takes its SKUs.
+    def initialize(prepared, title: nil)
       @prepared = prepared
+      @title = title
     end
 
     def call
@@ -42,7 +52,7 @@ module Imports
       @differing = DISTINCTIONS.select { |name| offered.map { |variant| variant[name].presence }.uniq.size > 1 }
       free = active.reject { |variant| variant.locked?("sku") }
       wanted = build(free, theme: nil)
-      theme = @prepared.theme.presence if taken(wanted.values).any?
+      theme = @prepared.theme.presence if taken(wanted.values).any? || titled(theme: nil).any?
       wanted = build(free, theme: theme) if theme
 
       review = []
@@ -50,12 +60,15 @@ module Imports
       notes << Reason.new(code: "theme_in_sku", detail: "\"#{@prepared.theme}\" tells this statue apart from another of the same character.") if theme
       conflicts = taken(wanted.values)
       duplicates = wanted.select { |_variant, sku| sku && conflicts.key?(sku.downcase) }
-      if duplicates.any?
+      same_title = titled(theme: theme)
+      sequel = nil
+      if duplicates.any? || same_title.any?
         holders = duplicates.values.uniq.to_h { |sku| [ sku, conflicts.fetch(sku.downcase) ] }
-        numbered, skipped = numbered(free, theme)
+        numbered, skipped, number = numbered(free, theme)
         if numbered
           wanted = numbered
           duplicates = {}
+          sequel = number
           proposed = wanted.values.compact.uniq
           # What makes it a possible duplicate: another prepared product
           # with the SKU, or failing that with a number on the way.
@@ -66,10 +79,11 @@ module Imports
             # is there already.
             review << Reason.new(code: "possible_duplicate", detail: "The SKU is already in use: #{in_use(doubtful).join(', ')}. If this is another statue of the character, finish the review: its SKU is proposed as #{proposed.join(', ')}. If it is the same statue, exclude this product.")
           else
-            notes << numbered_note(doubtful, proposed)
+            notes << numbered_note(doubtful, same_title, proposed, number)
           end
         else
-          review << Reason.new(code: "sku_incomplete", detail: "The SKU is already in use: #{in_use(holders).join(', ')}, and so is every numbered one up to #{SEQUELS.last}.0.")
+          used = holders.any? ? "The SKU is already in use: #{in_use(holders).join(', ')}" : "The title is that of another statue"
+          review << Reason.new(code: "sku_incomplete", detail: "#{used}, and so is every numbered one up to #{SEQUELS.last}.0.")
         end
       end
 
@@ -80,7 +94,7 @@ module Imports
       review << Reason.new(code: "sku_incomplete", detail: incomplete(missing.keys)) if missing.any?
 
       assign(free, wanted.reject { |variant, _sku| duplicates.key?(variant) || shared.key?(variant) }, inactive)
-      Result.new(review: review, notes: notes, theme_used: theme.present?)
+      Result.new(review: review, notes: notes, theme_used: theme.present?, sequel: sequel)
     end
 
     private
@@ -96,18 +110,29 @@ module Imports
 
     def edition_missing?(variant) = @differing.include?("edition") && variant.edition.blank?
 
-    # The first number whose SKUs nobody has, and who had the SKUs of the
-    # numbers before it: [ { variant => sku }, { sku => holder } ].
+    # The first number whose SKUs and title nobody has, and who had the SKUs
+    # of the numbers before it: [ { variant => sku }, { sku => holder }, number ].
     def numbered(free, theme)
       skipped = {}
       SEQUELS.each do |number|
         skus = build(free, theme: theme, sequel: number)
         holders = taken(skus.values)
-        return [ skus, skipped ] if holders.empty?
+        return [ skus, skipped, number ] if holders.empty? && titled(theme: theme, sequel: number).empty?
 
         skipped.merge!(holders)
       end
-      [ nil, skipped ]
+      [ nil, skipped, nil ]
+    end
+
+    # The products of the shop a person said are other statues that have
+    # the title this product would have. Two statues are not told apart by
+    # a SKU alone: the shop's older products have SKUs of another form, and
+    # the title is what a customer reads.
+    def titled(theme:, sequel: nil)
+      return [] unless @title
+
+      title = @title.call(theme: theme, sequel: sequel).to_s.squish
+      title.empty? ? [] : @prepared.other_statues.select { |other| other.title.to_s.squish.casecmp?(title) }
     end
 
     # { sku in lower case => the other prepared product's variant, or the
@@ -134,7 +159,16 @@ module Imports
       end
     end
 
-    def numbered_note(holders, proposed)
+    def numbered_note(holders, same_title, proposed, number)
+      if holders.empty?
+        products = same_title.map(&:number).uniq
+        return Reason.new(
+          code: "number_in_sku",
+          detail: "The shop's #{'product'.pluralize(products.size)} #{products.join(', ')}, which a person said #{products.one? ? 'is another statue' : 'are other statues'}, " \
+                  "#{products.one? ? 'has' : 'have'} this product's title: this product is numbered #{number}.0#{" (#{proposed.join(', ')})" if proposed.any?}."
+        )
+      end
+
       products = holders.values.map(&:number).uniq
       skus = holders.keys
       Reason.new(

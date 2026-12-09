@@ -55,10 +55,12 @@ module Imports
         notes << reason("release_date_assumed", "The supplier names no date; #{prepared.release_date&.iso8601} stands in for it.") if prepared.release_date_basis == "fallback"
 
         PreparedProduct.transaction do
-          skus = SkuAssignment.call(prepared)
+          # A title a person set is theirs: it is not what another statue's
+          # title is compared with.
+          skus = SkuAssignment.call(prepared, title: (method(:title) unless prepared.locked?("title")))
           review.concat(skus.review)
           notes.concat(skus.notes)
-          prepared.prepare("derived", title: title(skus.theme_used))
+          prepared.prepare("derived", title: title(theme: (prepared.theme if skus.theme_used), sequel: skus.sequel))
           prepared.save!
         end
 
@@ -67,11 +69,11 @@ module Imports
 
       private
 
-      # The SKUs of products of the shop a person said are other statues
-      # (Imports::SkuAssignment takes them). Named only where there are
-      # any, so that the input of every other product stays what it was.
+      # The SKUs and titles of products of the shop a person said are other
+      # statues (Imports::SkuAssignment takes them). Named only where there
+      # are any, so that the input of every other product stays what it was.
       def other_statues
-        others = prepared.other_statues.select { |other| other.skus.any? }.map { |other| [ other.shopify_product_id, other.skus.sort ] }.sort
+        others = prepared.other_statues.map { |other| [ other.shopify_product_id, other.skus.sort, other.title.to_s ] }.sort
         others.empty? ? {} : { "other_statues" => others }
       end
 
@@ -101,9 +103,11 @@ module Imports
         slug.empty? || names.any? { |name| name.include?(slug) } ? nil : theme
       end
 
-      def title(with_theme)
+      # What tells this statue apart from another of the character is part
+      # of its title as it is of its SKUs: the theme, or failing that a number.
+      def title(theme: nil, sequel: nil)
         Title.build(
-          franchise: prepared.franchise&.name, character: prepared.character, theme: (prepared.theme if with_theme),
+          franchise: prepared.franchise&.name, character: prepared.character, theme: theme, sequel: sequel,
           scales: prepared.variants.select(&:active?).filter_map(&:scale), material: prepared.material.presence || Material::DEFAULT, studio: prepared.studio
         )
       end

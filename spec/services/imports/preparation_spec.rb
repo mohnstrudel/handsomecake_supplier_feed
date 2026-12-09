@@ -736,6 +736,9 @@ RSpec.describe "Preparing a product for the shop" do
       second = prepare(listing(external_id: "second")).prepared
 
       expect(second.variants.sole.sku).to eq("dragon-studio-messmer-2.0")
+      # The title carries the number the SKU got (the owner, 2026-12-09).
+      expect(second.title).to eq("Elden Ring - Messmer 2.0 | 1:6 Resin Statue | by Dragon Studio")
+      expect(first.reload.title).to eq("Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
       expect(review_codes(second)).to eq(%w[possible_duplicate])
       expect(second.review_reasons.sole["detail"]).to eq(
         "The SKU is already in use: dragon-studio-messmer (prepared product #{first.id}). If this is another statue of the character, " \
@@ -752,7 +755,7 @@ RSpec.describe "Preparing a product for the shop" do
       expect(second.reload.state).to eq("ready")
 
       prepare(second, force: %w[identity])
-      expect(second.reload).to have_attributes(state: "ready")
+      expect(second.reload).to have_attributes(state: "ready", title: "Elden Ring - Messmer 2.0 | 1:6 Resin Statue | by Dragon Studio")
       expect(second.variants.sole.sku).to eq("dragon-studio-messmer-2.0")
     end
 
@@ -761,6 +764,7 @@ RSpec.describe "Preparing a product for the shop" do
       third = prepare(listing(external_id: "third")).prepared
 
       expect(third.variants.sole.sku).to eq("dragon-studio-messmer-3.0")
+      expect(third.title).to eq("Elden Ring - Messmer 3.0 | 1:6 Resin Statue | by Dragon Studio")
     end
 
     it "put the number after the character, before what tells the variants apart" do
@@ -783,6 +787,11 @@ RSpec.describe "Preparing a product for the shop" do
       expect([ first, themed, third ].map { |prepared| prepared.variants.reload.sole.sku }).to eq(
         %w[dragon-studio-messmer dragon-studio-messmer-train-conductor dragon-studio-messmer-2.0]
       )
+      expect([ first, themed, third ].map { |prepared| prepared.reload.title }).to eq([
+        "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio",
+        "Elden Ring - Messmer (Train Conductor) | 1:6 Resin Statue | by Dragon Studio",
+        "Elden Ring - Messmer 2.0 | 1:6 Resin Statue | by Dragon Studio"
+      ])
       expect(themed.reload).to have_attributes(state: "ready", review_reasons: [])
       expect(note_codes(themed)).to eq(%w[theme_in_sku])
       expect(review_codes(third)).to eq(%w[possible_duplicate])
@@ -811,12 +820,14 @@ RSpec.describe "Preparing a product for the shop" do
   end
 
   # The owner, 2026-12-09: a person says that a product of the shop is
-  # another statue, and where it has this product's SKU, this one is numbered.
+  # another statue, and where it has this product's SKU or its whole title,
+  # this one is numbered, in the SKU and in the title.
   describe "a statue the shop has, which a person said is another one" do
     let(:shop_id) { "gid://shopify/Product/7001" }
     let!(:prepared) { prepare(listing).prepared }
 
     def declare(prepared, skus) = Imports::Decisions.new(prepared, by: "owner@example.com").declare_other_statue(shop_id, title: "Messmer", basis: "sku", skus: skus)
+    def titled(title) = Imports::Decisions.new(prepared, by: "owner@example.com").declare_other_statue(shop_id, title: title, basis: "title")
 
     it "takes its SKU: the product is numbered on its next preparation, as a note, not as a possible duplicate" do
       declare(prepared, %w[DRAGON-STUDIO-MESSMER])
@@ -824,11 +835,59 @@ RSpec.describe "Preparing a product for the shop" do
       prepare(prepared)
 
       expect(prepared.variants.reload.sole.sku).to eq("dragon-studio-messmer-2.0")
-      expect(prepared.reload).to have_attributes(state: "ready", review_reasons: [], title: "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
+      expect(prepared.reload).to have_attributes(state: "ready", review_reasons: [], title: "Elden Ring - Messmer 2.0 | 1:6 Resin Statue | by Dragon Studio")
       expect(prepared.notes.map { |note| note.slice("code", "detail") }).to include(
         "code" => "number_in_sku",
         "detail" => "dragon-studio-messmer is a SKU of the shop's product 7001, which a person said is another statue: this product's SKU is numbered (dragon-studio-messmer-2.0)."
       )
+    end
+
+    # The shop's older products have SKUs of another form: the title is
+    # what shows that the statue is there already.
+    it "takes its title: a product that would have the whole title is numbered, in the SKU and in the title" do
+      titled("elden ring - messmer  | 1:6 Resin Statue | by Dragon Studio")
+
+      prepare(prepared)
+
+      expect(prepared.reload).to have_attributes(state: "ready", review_reasons: [], title: "Elden Ring - Messmer 2.0 | 1:6 Resin Statue | by Dragon Studio")
+      expect(prepared.variants.sole.sku).to eq("dragon-studio-messmer-2.0")
+      expect(prepared.notes.map { |note| note.slice("code", "detail") }).to include(
+        "code" => "number_in_sku",
+        "detail" => "The shop's product 7001, which a person said is another statue, has this product's title: this product is numbered 2.0 (dragon-studio-messmer-2.0)."
+      )
+    end
+
+    it "takes the numbered title as well: the next statue is the 3.0" do
+      titled("Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
+      Imports::Decisions.new(prepared, by: "owner@example.com").declare_other_statue("7002", title: "Elden Ring - Messmer 2.0 | 1:6 Resin Statue | by Dragon Studio", basis: "similar")
+
+      prepare(prepared)
+
+      expect(prepared.reload.title).to eq("Elden Ring - Messmer 3.0 | 1:6 Resin Statue | by Dragon Studio")
+      expect(prepared.variants.sole.sku).to eq("dragon-studio-messmer-3.0")
+    end
+
+    it "is told apart from a statue with its title by the theme first" do
+      stub_openai_pipeline("product_analysis" => analysis(theme: "Train Conductor"))
+      themed = prepare(listing(external_id: "themed", studio: "Other Studio")).prepared
+      Imports::Decisions.new(themed, by: "owner@example.com").declare_other_statue(shop_id, title: "Elden Ring - Messmer | 1:6 Resin Statue | by Other Studio", basis: "title")
+
+      prepare(themed)
+
+      expect(themed.reload.title).to eq("Elden Ring - Messmer (Train Conductor) | 1:6 Resin Statue | by Other Studio")
+      expect(themed.variants.sole.sku).to eq("other-studio-messmer-train-conductor")
+      expect(note_codes(themed)).to include("theme_in_sku")
+      expect(note_codes(themed)).not_to include("number_in_sku")
+    end
+
+    it "leaves a title a person set, and numbers nothing for it" do
+      Imports::Decisions.new(prepared, by: "owner@example.com").correct("title" => "Messmer, the second one")
+      titled("Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
+
+      prepare(prepared)
+
+      expect(prepared.reload.title).to eq("Messmer, the second one")
+      expect(prepared.variants.sole.sku).to eq("dragon-studio-messmer")
     end
 
     it "is told apart by the theme first, as another prepared product would be" do
@@ -872,11 +931,14 @@ RSpec.describe "Preparing a product for the shop" do
       )
     end
 
-    it "changes nothing where the shop's product has none of the SKUs: the SKUs are not prepared again" do
-      Imports::Decisions.new(prepared, by: "owner@example.com").declare_other_statue(shop_id, title: "Messmer", basis: "similar")
+    it "changes nothing where the shop's product has neither one of the SKUs nor the title" do
+      Imports::Decisions.new(prepared, by: "owner@example.com").declare_other_statue(shop_id, title: "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio", basis: "similar")
 
-      expect { prepare(prepared) }.not_to(change { prepared.steps.find_by!(name: "identity").finished_at })
+      prepare(prepared)
+
       expect(prepared.variants.reload.sole.sku).to eq("dragon-studio-messmer")
+      expect(prepared.reload.title).to eq("Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
+      expect(note_codes(prepared)).not_to include("number_in_sku")
     end
 
     it "gives the SKU back once the word is taken back" do

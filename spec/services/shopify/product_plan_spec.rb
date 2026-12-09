@@ -516,19 +516,30 @@ RSpec.describe Shopify::ProductPlan do
       expect(plan).not_to be_blocked
     end
 
-    # The owner, 2026-12-09: a second statue of a character is created with
-    # its numbered SKU, also under the title of the first.
-    it "does not keep a new product from having its title: the SKU tells the two apart" do
+    # The owner, 2026-12-09: the second statue is the "2.0", in the SKU and
+    # in the title. Until the product was prepared again, the title of the
+    # other statue stands in the way as its SKU does.
+    it "stands in the way while the product has its title: it is prepared again first, and is the 2.0" do
+      prepared
       titled = { "id" => "gid://shopify/Product/7", "title" => title, "status" => "ACTIVE" }
+      in_shop = -> { shop(titled: [ titled ], of_studio: [ titled ]) }
       declare("7", title: title, basis: "title")
 
-      plan = plan_for(prepared.reload, existing: shop(titled: [ titled ]))
+      plan = plan_for(prepared.reload, existing: in_shop.call)
+      expect(plan.blockers.map { |problem| [ problem.code, problem.detail ] }).to eq([ [
+        "title_of_other_statue",
+        "\"#{title}\" (active, gid://shopify/Product/7) has this title, and owner@example.com said it is another statue: " \
+        "this product needs a title of its own. It gets a number when it is prepared again; a title a person set is changed by a person."
+      ] ])
+
+      prepare(prepared)
+      plan = plan_for(prepared.reload, existing: in_shop.call)
 
       expect(plan).not_to be_blocked
-      expect(plan.action).to eq("create")
+      expect(plan).to have_attributes(action: "create", skus: %w[dragon-studio-messmer-2.0])
+      expect(plan.product["title"]).to eq("Elden Ring - Messmer 2.0 | 1:6 Resin Statue | by Dragon Studio")
       expect(plan.notes.select { |problem| problem.code == "other_statue_in_shop" }.map(&:detail)).to eq([
-        "The shop has \"#{title}\" (active, gid://shopify/Product/7), found by title: owner@example.com said it is another statue. " \
-        "It has this product's title: the two are told apart by their SKUs."
+        "The shop has \"#{title}\" (active, gid://shopify/Product/7), found by similar: owner@example.com said it is another statue."
       ])
     end
 
@@ -540,14 +551,14 @@ RSpec.describe Shopify::ProductPlan do
       expect(codes_of(plan_for(prepared, existing: in_shop.call).blockers)).to eq(%w[sku_in_shop])
 
       declare("7", title: title, basis: "sku", skus: %w[dragon-studio-messmer])
-      expect(codes_of(plan_for(prepared.reload, existing: in_shop.call).blockers)).to eq(%w[sku_of_other_statue])
+      expect(codes_of(plan_for(prepared.reload, existing: in_shop.call).blockers)).to eq(%w[sku_of_other_statue title_of_other_statue])
 
       prepare(prepared)
       plan = plan_for(prepared.reload, existing: in_shop.call)
 
       expect(plan).not_to be_blocked
       expect(plan).to have_attributes(action: "create", skus: %w[dragon-studio-messmer-2.0])
-      expect(plan.product["title"]).to eq(title)
+      expect(plan.product["title"]).to eq("Elden Ring - Messmer 2.0 | 1:6 Resin Statue | by Dragon Studio")
     end
   end
 end

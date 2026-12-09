@@ -204,22 +204,27 @@ module Shopify
     end
 
     # A product of the shop a person said is another statue is a note. What
-    # two products of the shop must not share still stands in the way: a
-    # SKU. A title they may share (owner, 2026-12-09): a second statue of a
-    # character without a theme is created under the title of the first,
-    # told apart by its numbered SKU.
+    # the two must not share still stands in the way, until the product was
+    # prepared again and is numbered (Imports::SkuAssignment; owner,
+    # 2026-12-09: the second statue is the "2.0", in the SKU and the title).
     def other_statue(match, other, place)
       said = "#{other.decided_by} said it is another statue"
-      same_title = " It has this product's title: the two are told apart by their SKUs." if match.titled? && @prepared.shop_product.nil?
-      note("other_statue_in_shop", "The shop has \"#{match.title}\" #{place}, found by #{match.bases.join(', ')}: #{said}.#{same_title}")
-      return unless match.sku?
+      note("other_statue_in_shop", "The shop has \"#{match.title}\" #{place}, found by #{match.bases.join(', ')}: #{said}.")
+      if match.sku?
+        # Two products of the shop never share a SKU.
+        blocker(
+          "sku_of_other_statue",
+          "\"#{match.title}\" #{place} has the SKU #{match.skus.join(', ')}, and #{said}: this product needs a SKU of its own. " \
+          "It gets one when it is prepared again; a SKU a person set is changed by a person."
+        )
+      end
+      # A product the shop has keeps its title anyway.
+      return unless match.titled? && @prepared.shop_product.nil?
 
-      # Two products of the shop never share a SKU. The SKU is numbered on
-      # the product's next preparation (Imports::SkuAssignment).
       blocker(
-        "sku_of_other_statue",
-        "\"#{match.title}\" #{place} has the SKU #{match.skus.join(', ')}, and #{said}: this product needs a SKU of its own. " \
-        "It gets one when it is prepared again; a SKU a person set is changed by a person."
+        "title_of_other_statue",
+        "\"#{match.title}\" #{place} has this title, and #{said}: this product needs a title of its own. " \
+        "It gets a number when it is prepared again; a title a person set is changed by a person."
       )
     end
 

@@ -241,9 +241,10 @@ again.
 ### Notes
 
 `variants_below_minimum`, `price_kept`, `images_excluded`,
-`release_date_assumed`, `theme_in_sku`, `number_in_sku` (the SKU is numbered
-because a product of the shop a person said is another statue has it; see
-"Names, title and SKU").
+`release_date_assumed`, `theme_in_sku`, `number_in_sku` (the product is
+numbered, in the SKU and the title, because a product of the shop a person
+said is another statue has its SKU or its title; see "Names, title and
+SKU").
 
 ## What a person decides
 
@@ -439,11 +440,14 @@ names another material for the statue (PVC, vinyl, ABS).
 ```
 Franchise - Character | 1:6 Resin Statue | by Studio
 Franchise - Character | 1:4/1:6 Resin Statues | by Studio
+Franchise - Character (Theme) | 1:6 Resin Statue | by Studio     only where the theme tells two statues apart
+Franchise - Character 2.0 | 1:6 Resin Statue | by Studio         another statue that no theme tells apart
 ```
 
 Scales are those of the active variants, largest statue first. A part that is
 not known is left out; nothing stands in for it. Without a character there is
-no title.
+no title. Theme and number stand in the title exactly where they stand in the
+SKU (see below).
 
 **SKU** (`Imports::Sku`, `Imports::SkuAssignment`):
 
@@ -488,7 +492,9 @@ goes into the SKU and the title of the new product (note `theme_in_sku`).
 **Another statue of the same character** by the same studio, with no theme to
 tell the two apart (owner, 2026-12-09): the new product's SKU gets a number
 after the character, `ane-studio-reze-2.0`, the third `…-3.0`; with variants
-`ane-studio-reze-2.0-regular-1-to-8`. That is a proposal. The product is
+`ane-studio-reze-2.0-regular-1-to-8`. The title carries the same number after
+the character, as it carries a theme: `Chainsaw Man - Reze 2.0 | 1:8 Resin
+Statue | by ANE Studio`. That is a proposal. The product is
 reported as a `possible_duplicate`, because it may as well be the same statue
 listed twice, and a person says which: finishing the review accepts it as
 another statue, excluding the product treats it as the same. The product that
@@ -502,9 +508,13 @@ it stops the product until a person says what it is (docs/SHOPIFY.md,
 (`declare_other_statue`) and the shop's product has one of this product's
 SKUs, those SKUs count as taken, exactly as if another prepared product had
 them: the theme first, then the first number that neither another prepared
-product nor such a product of the shop has. The decision names the SKUs, and
-they are part of the input of the identity step, so the next run numbers the
-product (the admin interface queues that run). A number that follows only
+product nor such a product of the shop has. The same holds where the shop's
+product has the whole title this product would have: the shop's older
+products have SKUs of another form, and then the title is what shows that
+the statue is there already. A title a person set is theirs and is not
+compared. The decision names the SKUs and the title, and they are part of
+the input of the identity step, so the next run numbers the product, in the
+SKU and in the title (the admin interface queues that run). A number that follows only
 from the person's word is a note (`number_in_sku`), not a
 `possible_duplicate`: the person has said already what that reason asks. A
 collision with another prepared product stays a `possible_duplicate`, also

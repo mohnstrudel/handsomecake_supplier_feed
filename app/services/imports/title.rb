@@ -3,19 +3,23 @@ module Imports
   #
   #   Franchise - Character | 1:6 Resin Statue | by Studio
   #   Franchise - Character | 1:4/1:6 Resin Statues | by Studio
+  #   Franchise - Character 2.0 | 1:6 Resin Statue | by Studio
   #
   # A part that is not known is left out; nothing is put in its place. The
   # theme ("Train Conductor") is not part of a title unless it is needed to
-  # tell two statues apart.
+  # tell two statues apart, and the number ("2.0") stands where the SKU
+  # carries one (owner, 2026-12-09): for another statue of the character
+  # that no theme tells apart.
   module Title
     module_function
 
-    def build(character:, franchise: nil, theme: nil, scales: [], material: Material::DEFAULT, studio: nil)
+    def build(character:, franchise: nil, theme: nil, sequel: nil, scales: [], material: Material::DEFAULT, studio: nil)
       character = character.to_s.squish
       return nil if character.empty?
 
       scales = sorted(scales)
       subject = theme.present? ? "#{character} (#{theme.to_s.squish})" : character
+      subject = "#{subject} #{sequel.to_i}.0" if sequel
       [
         [ franchise.to_s.squish.presence, subject ].compact.join(" - "),
         [ scales.join("/").presence, "#{material} #{scales.size > 1 ? 'Statues' : 'Statue'}" ].compact.join(" "),

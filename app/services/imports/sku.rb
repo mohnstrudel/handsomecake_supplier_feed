@@ -16,7 +16,7 @@ module Imports
   module Sku
     # Part of the input of the step that assigns SKUs: raise it with every
     # change of the rule, so that prepared products get their SKUs again.
-    VERSION = "2026-12-09.2".freeze
+    VERSION = "2026-12-09.3".freeze
 
     module_function
 

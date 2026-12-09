@@ -288,9 +288,11 @@ Read `docs/IMPORT.md` first.
   never share a SKU. A SKU another prepared product has is reported
   (`possible_duplicate`): the numbered SKU for another statue of the
   character (`…-2.0`) is a proposal that holds only once a person accepted
-  it, never a silent way around a collision. A SKU of a product of the shop
-  counts as taken only where a person said that product is another statue
-  (`other_statues`); that word is the acceptance (`number_in_sku`).
+  it, never a silent way around a collision. The title carries the number
+  the SKU got (`… - Reze 2.0 | …`; owner, 2026-12-09), as it carries a
+  theme, and nothing else numbers a title. A SKU or a title of a product of
+  the shop counts as taken only where a person said that product is another
+  statue (`other_statues`); that word is the acceptance (`number_in_sku`).
 * **A scale is stated or missing, never estimated**, and a SKU names
   edition, colour and scale only where the variants of the product differ
   in them (owner, 2026-12-09). Raise `Imports::Sku::VERSION` with every

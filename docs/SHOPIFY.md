@@ -260,6 +260,7 @@ A problem either blocks or is a note:
 | `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a product of the same studio whose title has every word of the character's name (`Shopify::ExistingProducts`). The product the prepared one is linked to does not count; any other one does, also for a linked product, unless a person said it is another statue (see [Another statue](#another-statue)). |
 | `other_statue_in_shop` | no | The shop has a product a person said is another statue. |
 | `sku_of_other_statue` | yes | That product has one of the planned SKUs: the prepared product is numbered on its next preparation, or a person changes the SKU they set. |
+| `title_of_other_statue` | yes | That product has the whole title, and the product would be created: the prepared product is numbered on its next preparation, or a person changes the title they set. |
 | `metafield_undefined`, `metafield_type`, `metafield_choice`, `translation_missing`, `warehouse_location_open` | no | Something is left out. |
 | `product_type_open` | no | Product type, or product type and category, could not be decided; the note says why. |
 | `selling_plan_through_seal` | no | The group belongs to Seal: the product gets into it through Seal's API. |
@@ -335,7 +336,7 @@ the SKU.
 | --- | --- |
 | The plan | The product no longer stands in the way; it is a note (`other_statue_in_shop`), also when another prepared product is linked to it. Every other product the shop finds stops the plan as before. |
 | The SKU | Where the shop's product has one of the SKUs, those count as taken (docs/IMPORT.md, "Names, title and SKU"): the next preparation gives the product its theme or a number (`ane-studio-reze-2.0`, note `number_in_sku`). Until then `sku_of_other_statue` stops the plan: two products of the shop never share a SKU. A SKU a person set stays; the person changes it. |
-| The title | Two statues may share a title in the shop (owner, 2026-12-09): a second statue of a character without a theme is created under the title of the first, told apart by its numbered SKU. The note says so. A person can still give it a title of its own before the push. |
+| The title | The number stands in the title as in the SKU (owner, 2026-12-09): `Chainsaw Man - Reze 2.0 \| 1:8 Resin Statue \| by ANE Studio`. Where the shop's product has the whole title the prepared one would have, the next preparation numbers the product as well, also when the SKUs differ (the shop's older products have SKUs of another form). Until then `title_of_other_statue` stops the plan. A title a person set stays; the person changes it. |
 | A link | Not to a product said to be another statue: that is taken back first, nothing is undone silently. Another product of the shop can be linked as before. |
 | Taking it back | Only while the prepared product has no link: once it is a product of the shop, its SKU may carry the number the decision gave it. The next preparation gives the SKU back. |
 
@@ -447,7 +448,7 @@ Decided by the owner on 2026-12-09:
 | A SKU alone does not link a product of the shop to a prepared one. | `Shopify::ProductLinks`: only the whole title is certain. |
 | Another statue of a character by the same studio gets a numbered SKU (`…-2.0`, `…-3.0`), as a proposal. | `Imports::SkuAssignment`, between prepared products, and against a product of the shop a person said is another statue. |
 | A person says that a product of the shop is another statue; then it no longer stops the prepared one. | `Imports::Decisions#declare_other_statue`, `shopify:link ANOTHER_STATUE=yes` and the admin interface (see [Another statue](#another-statue)). |
-| A second statue of a character is created with its numbered SKU, also when it has the title of the first (the title names franchise, character, scale, material and studio, not the number). | `Shopify::ProductPlan#other_statue`: only a shared SKU still stops the plan. |
+| A second statue of a character is created as the "2.0": the number stands in the SKU and in the title (`… - Reze 2.0 \| …`). | `Imports::SkuAssignment`, `Imports::Title`. A product that would have the SKU or the whole title of a statue a person said is another one is numbered on its next preparation; until then the plan is stopped (`sku_of_other_statue`, `title_of_other_statue`). |
 | A push from the admin interface is confirmed with the button of the page that names the product and the shop; the domain is not typed. | `Admin::ShopController#confirm`: the form carries the domain the page showed, and the write is refused when another one is configured by then. |
 | The admin interface may push one product a person confirmed: the second and last place that writes, beside the task. | `ShopPushJob`, off until the owner sets `SHOPIFY_ADMIN_PUSH_ENABLED` (see [Pushing from the admin interface](#pushing-from-the-admin-interface)); not run against the live shop yet. |
 

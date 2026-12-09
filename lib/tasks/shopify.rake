@@ -131,6 +131,9 @@ namespace :shopify do
           if other.skus.any?
             puts "It has the SKU #{other.skus.join(', ')}: the product gets a numbered one when it is prepared again " \
                  "(bin/rails imports:prepare PRODUCTS=#{ids.sole})."
+          elsif other.basis == "title"
+            puts "It has this product's title: the product gets a number when it is prepared again " \
+                 "(bin/rails imports:prepare PRODUCTS=#{ids.sole})."
           end
         elsif another == "undo"
           changed = Imports::Decisions.new(prepared, by: by).withdraw_other_statue(by_hand)

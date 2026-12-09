@@ -266,6 +266,38 @@ RSpec.describe "Admin shop section", type: :request do
       end
     end
 
+    # The owner, 2026-12-09: a second statue of a character is created as
+    # the "2.0", in the SKU and in the title. The shop's older products have
+    # SKUs of another form, so the title is what the two share.
+    it "creates a second statue beside the first as the 2.0, once a person said it is another statue" do
+      released do
+        first = shop_product(variants: [ shop_variant("sku" => "dragon-studio-messmer-regular-1-to-6") ])
+        prepared = prepared_in(products: [ first ])
+        preview(prepared)
+        expect(page_text).to include("title_in_shop")
+        expect(html.at_css("a[href^='#{shop_path(prepared, 'push')}']")).to be_nil
+
+        expect { post shop_path(prepared, "other_statue"), params: { shop_product: ShopifyHelpers::SHOP_PRODUCT_ID } }.to have_enqueued_job(ProductPreparationJob)
+        follow_redirect!
+        expect(flash_text).to eq("\"#{title}\" is another statue. It has this product's title: the product is prepared again and gets a number.")
+
+        perform_enqueued_jobs(only: ProductPreparationJob)
+        expect(prepared.reload.title).to eq("Elden Ring - Messmer 2.0 | 1:6 Resin Statue | by Dragon Studio")
+        expect(prepared.variants.sole.sku).to eq("dragon-studio-messmer-2.0")
+
+        preview(prepared)
+        dry_run = ShopPush.where(dry_run: true).order(:id).last
+        expect(dry_run).to have_attributes(status: "planned", action: "create")
+        expect { confirm(prepared, dry_run) }.to have_enqueued_job(ShopPushJob)
+        perform_enqueued_jobs(only: ShopPushJob)
+
+        created = shop.sent("CreateProduct").sole["input"]
+        expect(created).to include("title" => "Elden Ring - Messmer 2.0 | 1:6 Resin Statue | by Dragon Studio", "status" => "DRAFT")
+        expect(created["variants"].map { |variant| variant["sku"] }).to eq(%w[dragon-studio-messmer-2.0])
+        expect(prepared.reload.shop_product.shopify_product_id).not_to eq(ShopifyHelpers::SHOP_PRODUCT_ID)
+      end
+    end
+
     it "is taken only with the authenticity token of the confirmation page's form" do
       released do
         prepared = prepared_in
