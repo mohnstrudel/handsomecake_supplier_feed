@@ -85,7 +85,7 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
           "Title:        Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio", "dragon-studio-messmer", "stock 2 at Main Warehouse",
           "hsmc_meta.franchise            Elden Ring", "Translation de: Elden Ring - Messmer | 1:6 Resin-Statue | von Dragon Studio",
           "Sales channels (2): Online Store, Shop", "Selling plan: Partial Payments (of Seal Subscriptions, assigned through Seal's API)",
-          "1 of 1 could be created as drafts. In the shop already: 0, of these lacking something: 0. Nothing was written", "The shop was asked for existing products."
+          "1 of 1 could be created as drafts. In the shop already: 0, of these lacking something: 0. Nothing was written: a plan only reads (bin/rails shopify:push brings a product into the shop).", "The shop was asked for existing products."
         )
         expect(output).not_to include("shopify:link")
         file = JSON.parse(File.read(File.join(directory, Dir.children(directory).sole)))

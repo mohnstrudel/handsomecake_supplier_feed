@@ -83,7 +83,7 @@ namespace :shopify do
     fresh, known = open.partition { |plan| plan.target.nil? }
     puts "#{fresh.size} of #{plans.size} could be created as drafts. In the shop already: #{known.size}, " \
          "of these lacking something: #{known.count { |plan| completions[plan.prepared_id]&.additions&.any? }}. " \
-         "Nothing was written: this application cannot change the shop yet."
+         "Nothing was written: a plan only reads (bin/rails shopify:push brings a product into the shop)."
     puts "The shop was #{existing ? 'asked' : 'not asked'} for existing products."
     if plans.any? { |plan| plan.target.nil? && plan.blockers.any? { |problem| %w[sku_in_shop title_in_shop similar_in_shop].include?(problem.code) } }
       puts "A product the shop already has is completed once it is linked: bin/rails shopify:link."
