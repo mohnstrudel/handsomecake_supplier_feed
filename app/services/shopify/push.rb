@@ -23,6 +23,10 @@ module Shopify
   # push can never add it again: by then the product is linked, and a linked
   # product is only completed.
   #
+  # `replace_own_skus: true` lets a run replace a SKU the import wrote itself
+  # (shop_pushes says which) where the plan now gives another. Without it,
+  # and for every SKU a person set, the shop's SKU stays.
+  #
   # Every push, dry runs included, is a row of shop_pushes with its steps.
   class Push
     # The ID a product has in a dry run, before it exists.
@@ -32,13 +36,14 @@ module Shopify
     # leaves the product incomplete and stops nothing else.
     FAILED = %w[refused failed].freeze
 
-    def initialize(by:, client: Client.new, seal: Seal::Client.new, write: false, now: -> { Time.current })
+    def initialize(by:, client: Client.new, seal: Seal::Client.new, write: false, replace_own_skus: false, now: -> { Time.current })
       @by = by.to_s.strip.presence or raise ArgumentError, "A push needs a name."
       raise ReadOnlyError, "A write needs a client that was built to write. Nothing was sent." if write && client.read_only?
 
       @client = client
       @seal = seal
       @write = write
+      @replace_own_skus = replace_own_skus
       @now = now
     end
 
@@ -71,7 +76,7 @@ module Shopify
       # In a dry run of a new product there is no product yet: what follows
       # is worked out against the product the creating call would leave.
       target = plan.target ? plan : plan.with(target: { "id" => NEW_PRODUCT, "origin" => "created", "basis" => nil, "title" => plan.product["title"] })
-      completion = Completion.call(target, state_of(plan), references: references)
+      completion = Completion.call(target, state_of(plan), references: references, own_skus: own_skus(plan))
       @problems.concat(completion.problems)
       return finish("blocked", plan) if completion.blocked?
 
@@ -89,6 +94,9 @@ module Shopify
     end
 
     def references = Shopify::References.new
+
+    # The SKUs this run may replace: none, unless the operator asked for it.
+    def own_skus(plan) = @replace_own_skus && plan.target ? ShopPush.skus_sent_to(plan.target["id"]) : []
     def blocked? = @problems.any?(&:blocks)
     def failed? = @steps.any? { |entry| FAILED.include?(entry["status"]) }
     def blocker(code, detail) = @problems << ProductPlan::Problem.new(code: code, detail: detail, blocks: true)
@@ -287,7 +295,7 @@ module Shopify
     def verified
       plan = build_plan
       state = ProductState.read(plan.target["id"], locales: references.translation_locales, client: @client)
-      left = Completion.call(plan, state, references: references)
+      left = Completion.call(plan, state, references: references, own_skus: own_skus(plan))
       left.additions.each { |addition| note("still_missing", "#{addition.field}: #{addition.shows.squish.truncate(80)} is still missing after the write.") }
       if @action == "create"
         left.kept.each { |kept| note("differs_after_write", "#{kept.field}: the shop has \"#{kept.shop.truncate(80)}\", the plan says \"#{kept.plan.truncate(80)}\".") }

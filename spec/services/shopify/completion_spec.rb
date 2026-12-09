@@ -115,6 +115,24 @@ RSpec.describe Shopify::Completion do
     ])
   end
 
+  # The owner, 2026-12-09: the one value of the shop that may give way.
+  it "replaces a SKU that is named as the import's own, and no other" do
+    plan = linked_plan
+    product = complete_product(plan, variants: [ shop_variant("sku" => "Dragon-Studio-Messmer-Regular-1-to-6", "price" => plan.variants.first["price"]) ])
+
+    kept = described_class.call(plan, state_of(product))
+    replaced = described_class.call(plan, state_of(product), own_skus: [ "dragon-studio-messmer-regular-1-to-6" ])
+    foreign = described_class.call(plan, state_of(product), own_skus: [ "something-else" ])
+
+    expect(kept.kept.map(&:field)).to include("variant.sku")
+    expect(kept.additions).to be_empty
+    expect(replaced.additions.map { |addition| [ addition.field, addition.target, addition.value ] }).to eq([ [ "variant.sku", "gid://shopify/ProductVariant/7201", sku ] ])
+    expect(replaced.kept.map(&:field)).not_to include("variant.sku")
+    expect(replaced.problems.map { |problem| [ problem.code, problem.blocks ] }).to eq([ [ "own_sku_replaced", false ] ])
+    expect(foreign.additions).to be_empty
+    expect(foreign.kept.map(&:field)).to include("variant.sku")
+  end
+
   it "does not count another spelling as another value" do
     plan = linked_plan(variants: [ { full_price: BigDecimal("609.00"), dimensions: { "height" => 30, "width" => 19, "unit" => "cm" } } ])
     product = complete_product(plan, vendor: "DRAGON Studio", metafields: stored(plan, dimensions: "H30 W19 CM;"))

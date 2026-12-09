@@ -424,6 +424,97 @@ RSpec.describe Shopify::Push do
     end
   end
 
+  # The owner, 2026-12-09: SKUs written under an older rule may be corrected,
+  # and only those the import wrote itself.
+  describe "a SKU the import wrote itself" do
+    def replacing(prepared) = described_class.new(by: by, client: writer, seal: no_seal, write: true, replace_own_skus: true).call(prepared)
+
+    # A product the import created, whose prepared SKU has changed since.
+    def created_then_renamed
+      prepared = prepared_for
+      write(prepared, seal: seal_with)
+      variant = prepared.variants.sole
+      variant.correct(sku: "dragon-studio-messmer-2.0")
+      variant.save!
+      shop.mutations.clear
+      prepared
+    end
+
+    it "stays in the shop unless the run was told to replace it" do
+      prepared = created_then_renamed
+
+      push = write(prepared)
+
+      expect(push).to have_attributes(status: "done", steps: [])
+      expect(shop.mutations).to be_empty
+      expect(shop.product["variants"]["nodes"].sole["sku"]).to eq(sku)
+    end
+
+    it "gives way to the planned one when the run was told to, and nothing else of the variant is sent" do
+      prepared = created_then_renamed
+
+      push = replacing(prepared)
+
+      expect(push).to have_attributes(status: "done", action: "complete")
+      expect(steps(push)).to eq([ %w[variants ok] ])
+      variant = shop.product["variants"]["nodes"].sole
+      expect(shop.sent("UpdateVariants").sole).to eq("productId" => shop.product["id"], "variants" => [ { "id" => variant["id"], "inventoryItem" => { "sku" => "dragon-studio-messmer-2.0" } } ])
+      expect(variant).to include("sku" => "dragon-studio-messmer-2.0", "stock" => [ { "locationId" => "gid://shopify/Location/11", "name" => "available", "quantity" => 2 } ])
+      expect(ShopPush.skus_sent_to(shop.product["id"])).to eq([ sku, "dragon-studio-messmer-2.0" ])
+      expect(push.problems).to include(a_hash_including(
+        "code" => "own_sku_replaced", "blocks" => false,
+        "detail" => "The SKU dragon-studio-messmer was written by the import and is as it was written: dragon-studio-messmer-2.0 takes its place."
+      ))
+    end
+
+    it "is shown by a dry run and not sent" do
+      prepared = created_then_renamed
+
+      push = described_class.new(by: by, client: reader, seal: no_seal, replace_own_skus: true).call(prepared)
+
+      expect(push).to have_attributes(status: "planned", dry_run: true)
+      expect(step(push, "variants")).to include("status" => "planned", "operation" => "UpdateVariants")
+      expect(shop.mutations).to be_empty
+    end
+
+    it "is not replaced once a person changed it in the shop" do
+      prepared = created_then_renamed
+      shop.product["variants"]["nodes"].sole["sku"] = "set-by-hand"
+
+      push = replacing(prepared)
+
+      expect(push).to have_attributes(status: "done", steps: [])
+      expect(shop.mutations).to be_empty
+      expect(shop.product["variants"]["nodes"].sole["sku"]).to eq("set-by-hand")
+    end
+
+    it "is not a SKU the shop's product had before the import came: that one stays, whatever the run was told" do
+      prepared = prepared_for
+      product = shop_product(
+        variants: [ shop_variant("sku" => "dragon-messmer") ], groups: [ group ],
+        metafields: [ { "key" => "franchise", "type" => "metaobject_reference", "value" => "gid://shopify/Metaobject/101" } ]
+      )
+      shop.products[product["id"]] = product
+      Imports::Decisions.new(prepared, by: by).link_shop_product(product["id"], basis: "title")
+
+      push = replacing(prepared)
+
+      expect(push.steps.map { |entry| entry["name"] }).not_to include("variants")
+      expect(shop.sent("UpdateVariants")).to be_empty
+      expect(shop.product["variants"]["nodes"].sole["sku"]).to eq("dragon-messmer")
+    end
+
+    it "is known from the pushes that were written and accepted, not from dry runs or refused steps" do
+      prepared = prepared_for
+      dry_run(prepared)
+      shop.refuse("CreateProduct", "Title is too long")
+      write(prepared)
+
+      expect(ShopPush.pluck(:dry_run, :status)).to eq([ [ true, "planned" ], [ false, "failed" ] ])
+      expect(ShopPush.all.flat_map(&:skus_sent)).to be_empty
+    end
+  end
+
   describe "the instalment plan" do
     it "is Seal's: the product's number is appended to the rule with the group's name, once" do
       prepared = prepared_for

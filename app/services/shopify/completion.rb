@@ -11,6 +11,11 @@ module Shopify
   # earlier import chose it. Title, status, tags, template, prices and stock
   # are not touched at all. It compares two things it is given and sends
   # nothing.
+  #
+  # One exception (owner, 2026-12-09): a SKU the import wrote itself and the
+  # shop still has as written gives way to the planned one, when the
+  # operator asked for that in this run. `own_skus` names those SKUs; a SKU
+  # that is not among them was set or changed by a person and stays.
   class Completion
     # field:  what is added ("variant.sku", "metafield.scale", "translation.de.title", …)
     # target: the ID in the shop the value belongs to
@@ -28,14 +33,15 @@ module Shopify
       end
     end
 
-    def self.call(plan, state, references: References.new)
-      new(plan, state, references).call
+    def self.call(plan, state, references: References.new, own_skus: [])
+      new(plan, state, references, own_skus).call
     end
 
-    def initialize(plan, state, references)
+    def initialize(plan, state, references, own_skus)
       @plan = plan
       @state = state
       @references = references
+      @own_skus = own_skus.map { |sku| sku.to_s.downcase }
       @additions = []
       @kept = []
       @problems = []
@@ -102,13 +108,20 @@ module Shopify
         end
 
         if shop["sku"].blank? then add("variant.sku", shop["id"], row["sku"], row["sku"]) if row["sku"]
-        elsif row["sku"] && !shop["sku"].casecmp?(row["sku"]) then keep("variant.sku", shop["sku"], row["sku"])
+        elsif row["sku"] && !shop["sku"].casecmp?(row["sku"]) then other_sku(shop, row)
         end
         if shop["cost"].nil? then add("variant.cost", shop["id"], row["cost"], "#{row['cost']} EUR") if row["cost"]
         elsif row["cost"] && decimal(shop["cost"]) != decimal(row["cost"]) then keep("variant.cost", shop["cost"], row["cost"])
         end
         keep("variant.price", shop["price"], row["price"]) if row["price"] && decimal(shop["price"]) != decimal(row["price"])
       end
+    end
+
+    def other_sku(shop, row)
+      return keep("variant.sku", shop["sku"], row["sku"]) unless @own_skus.include?(shop["sku"].downcase)
+
+      add("variant.sku", shop["id"], row["sku"], row["sku"])
+      note("own_sku_replaced", "The SKU #{shop['sku']} was written by the import and is as it was written: #{row['sku']} takes its place.")
     end
 
     # Which variant of the shop a planned one is: { plan key => variant }.

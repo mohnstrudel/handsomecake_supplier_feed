@@ -373,7 +373,11 @@ Read `docs/SHOPIFY.md` first.
   template, price and stock of an existing product are not touched. Do not
   turn a difference into an overwrite, and do not add an assumed value (a
   release date that stands in for a missing one) to a product the shop
-  already has.
+  already has. The one exception is the owner's (2026-12-09): a SKU the
+  import wrote itself (`ShopPush.skus_sent_to`) and the shop still has as
+  written gives way to the planned one, in a run the operator told so
+  (`REPLACE_OWN_SKUS=yes`). Do not make it a default, and do not widen it to
+  a value a person set or to another field.
 * **The link is the guard against a second product.** A `shop_products` row
   is made by a person's decision (`Imports::Decisions#link_shop_product`) or
   by the write that created the product, and it stays: do not cascade it, do

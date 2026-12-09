@@ -321,5 +321,24 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
       expect(shop.product).to include("status" => "DRAFT", "title" => "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
       expect(prepared.reload.shop_product).to have_attributes(origin: "created", linked_by: "Anton")
     end
+
+    it "replaces a SKU the import wrote itself only with REPLACE_OWN_SKUS=yes" do
+      prepared, shop = pushable
+      write = configured.merge("WRITE" => "yes", "PRODUCTS" => prepared.supplier_product.id.to_s, "BY" => "Anton", "CONFIRM" => ShopifyHelpers::SHOP)
+
+      in_push_directory do
+        invoke("shopify:push", write)
+        variant = prepared.variants.sole
+        variant.correct(sku: "dragon-studio-messmer-2.0")
+        variant.save!
+
+        invoke("shopify:push", write)
+        expect(shop.product["variants"]["nodes"].sole["sku"]).to eq("dragon-studio-messmer")
+
+        output = invoke("shopify:push", write.merge("REPLACE_OWN_SKUS" => "yes"))
+        expect(output).to include("ok       variants        UpdateVariants: sku dragon-studio-messmer-2.0", "own_sku_replaced: The SKU dragon-studio-messmer was written by the import")
+        expect(shop.product["variants"]["nodes"].sole["sku"]).to eq("dragon-studio-messmer-2.0")
+      end
+    end
   end
 end

@@ -160,7 +160,8 @@ namespace :shopify do
 
   desc "Bring prepared products into the shop: create a draft, or add what a linked product lacks. A DRY RUN unless WRITE=yes: " \
        "it says what would be sent and sends queries only. Options: PRODUCTS=12,15 (supplier product IDs; default for a dry run: " \
-       "every product that is ready) LIMIT=20 BY=<your name> WRITE=yes CONFIRM=<the shop's domain> (really writes to that shop)"
+       "every product that is ready) LIMIT=20 BY=<your name> WRITE=yes CONFIRM=<the shop's domain> (really writes to that shop) " \
+       "REPLACE_OWN_SKUS=yes (a SKU the import wrote itself gives way to the planned one)"
   task push: :environment do
     write = ENV["WRITE"].to_s.strip.downcase == "yes"
     by = ENV["BY"].to_s.strip.presence
@@ -182,7 +183,10 @@ namespace :shopify do
     abort "No prepared product was found#{ids.any? ? ' for these IDs' : ' that is ready'}. Nothing was sent." if products.empty?
 
     # The one place a client that may write is built, and only for this run.
-    push = Shopify::Push.new(by: by || "dry run", client: Shopify::Client.new(allow_mutations: write), seal: Seal::Client.new(allow_writes: write), write: write)
+    replace = ENV["REPLACE_OWN_SKUS"].to_s.strip.downcase == "yes"
+    push = Shopify::Push.new(
+      by: by || "dry run", client: Shopify::Client.new(allow_mutations: write), seal: Seal::Client.new(allow_writes: write), write: write, replace_own_skus: replace
+    )
     pushes = products.map do |prepared|
       result = push.call(prepared)
       puts Shopify::PushReport.text(result, prepared), ""

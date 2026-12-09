@@ -306,7 +306,7 @@ missing). `Shopify::Completion` compares it with the plan:
 | Part | Added when | Otherwise |
 | --- | --- | --- |
 | Description, vendor, product type | the shop's field is empty | left; a different vendor or type is listed |
-| SKU, cost per item | the variant has none | left; a different value is listed, also a SKU an earlier rule of the import built |
+| SKU, cost per item | the variant has none | left; a different value is listed. One exception, below: a SKU the import wrote itself. |
 | Metafields | the product has no value for the key | left; a different value is listed. A text that differs only in spacing or capitals counts as the same. An **assumed** release date is not added (`assumption_not_added`): it is good enough for a draft a person looks at, and no fact about a product that is on sale. |
 | Images | the product has no image at all | left |
 | Translations | the language has no title or no description | left. The title is the shop's title in the other language, not the prepared one. The description is the prepared text of that language: it describes the same product and is not a translation of the shop's own description. |
@@ -327,6 +327,21 @@ reported (`variant_not_in_shop`) and not created.
 
 **A linked product the shop no longer has** was deleted by a person. It is
 not created again (`shop_product_missing` blocks); a person decides.
+
+**A SKU the import wrote itself** is the one value that can give way (owner,
+2026-12-09), and only when a run is told so: `REPLACE_OWN_SKUS=yes`. Then a
+variant's SKU is replaced by the planned one if
+
+* a push of this application wrote exactly that SKU to the product
+  (`ShopPush.skus_sent_to`: an accepted `CreateProduct` or `UpdateVariants`
+  step of a write, never a dry run or a refused step), and
+* the shop still has it as it was written.
+
+A SKU the product had before the import came, or that a person changed
+since, stays whatever the run was told. The replacement is one
+`UpdateVariants` call that names the SKU and nothing else, and is noted
+(`own_sku_replaced`). It is there for a change of the SKU rule; without the
+option a push replaces nothing.
 
 What stands in the way of a plan stands in the way of a completion as well.
 
@@ -392,6 +407,7 @@ Decided by the owner on 2026-12-09:
 bin/rails shopify:push                    # DRY RUN for every product that is ready
 bin/rails shopify:push PRODUCTS=1,8       # DRY RUN for these supplier products
 bin/rails shopify:push PRODUCTS=1 WRITE=yes CONFIRM=<the shop's domain> BY="<your name>"   # writes
+bin/rails shopify:push PRODUCTS=1 REPLACE_OWN_SKUS=yes   # DRY RUN that would also replace a SKU the import wrote itself
 ```
 
 `Shopify::Push` brings a prepared product into the shop, or says what that
@@ -422,9 +438,12 @@ The four SKUs of these runs were built by the rule of that day, which named
 edition and scale for every variant (`…-regular-1-to-6`). The rule changed
 the day after (docs/IMPORT.md, "Names, title and SKU"): a SKU names them only
 where the variants of the product differ in them, and a scale nobody states
-is no longer estimated. The shop keeps the four SKUs as they were written,
-and the completion lists them as different, as it does with every value the
-shop has. Whether they are corrected is the owner's decision.
+is no longer estimated. On 2026-12-09, with the owner's word for each run:
+
+| Run | What was sent | What the shop showed afterwards |
+| --- | --- | --- |
+| Two products the shop had, without a SKU | `UpdateVariants` for each | `deep-studio-sasaki-tayama` and `ane-studio-reze`; everything else as before. |
+| Three products with the four SKUs of the older rule, `REPLACE_OWN_SKUS=yes` | `UpdateVariants` for each, the SKU and nothing else | `sculpting-soul-studio-rebecca`, `singularity-studio-messmer`, `cloudlslet-studio-light-yagami-1-to-6` and `…-1-to-4`; price, cost, stock, status and tags as before. |
 
 Every further write to the live shop needs the owner's word for that run.
 
