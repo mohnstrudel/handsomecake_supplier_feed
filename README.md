@@ -65,8 +65,10 @@ First supplier: **Fanatic Anime Store (FNC)**,
   the tabs "Supplier data", "Prepared data" and "History & AI". A person
   corrects fields, sets a price, decides about an image the content review
   left open, finishes a review, pauses or excludes a product, confirms a
-  franchise; every decision is logged. An overview shows the states and what
-  the model work cost against its budgets.
+  franchise, has the shop read for a product in a dry run (a job) and says
+  which product of the shop it is or that one is another statue; every
+  decision is logged. An overview shows the states and what the model work
+  cost against its budgets.
 * **Shop connection** (import engine, in progress): a client for Shopify's
   GraphQL Admin API that only reads. `bin/rails shopify:inspect` reports how
   the shop is set up, `bin/rails shopify:references` reads what a product

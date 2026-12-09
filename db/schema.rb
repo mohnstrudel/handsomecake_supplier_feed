@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_09_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_09_130000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -569,6 +569,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_09_120000) do
     t.check_constraint "shopify_product_id::text ~ '^gid://shopify/Product/[0-9]+$'::text", name: "shop_products_id_is_a_product"
   end
 
+  create_table "shop_push_requests", force: :cascade do |t|
+    t.bigint "prepared_product_id", null: false
+    t.boolean "dry_run", null: false
+    t.string "requested_by", null: false
+    t.bigint "confirms_id"
+    t.string "shop_domain"
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.bigint "shop_push_id"
+    t.datetime "created_at", null: false
+    t.index ["confirms_id"], name: "index_shop_push_requests_on_confirms_id", unique: true
+    t.index ["prepared_product_id"], name: "index_shop_push_requests_on_prepared_product_id"
+    t.check_constraint "dry_run = (confirms_id IS NULL)", name: "shop_push_requests_a_write_confirms_a_preview"
+    t.check_constraint "dry_run OR shop_domain IS NOT NULL", name: "shop_push_requests_a_write_names_the_shop"
+    t.check_constraint "finished_at IS NULL OR started_at IS NOT NULL", name: "shop_push_requests_finished_after_started"
+  end
+
   create_table "shop_pushes", force: :cascade do |t|
     t.bigint "prepared_product_id", null: false
     t.string "action"
@@ -832,6 +849,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_09_120000) do
   add_foreign_key "product_variants", "products", on_delete: :cascade
   add_foreign_key "products", "suppliers"
   add_foreign_key "shop_products", "prepared_products", on_delete: :restrict
+  add_foreign_key "shop_push_requests", "prepared_products", on_delete: :cascade
+  add_foreign_key "shop_push_requests", "shop_pushes", column: "confirms_id", on_delete: :cascade
+  add_foreign_key "shop_push_requests", "shop_pushes", on_delete: :nullify
   add_foreign_key "shop_pushes", "prepared_products", on_delete: :cascade
   add_foreign_key "solid_queue_batch_executions", "solid_queue_batches", column: "batch_id", on_delete: :cascade
   add_foreign_key "solid_queue_batch_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade

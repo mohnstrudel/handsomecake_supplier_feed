@@ -55,6 +55,11 @@ RSpec.describe "Admin authentication", type: :request do
     [ :patch, "/admin/products/:listing_id/preparation/unlock" ],
     [ :patch, "/admin/products/:listing_id/preparation/variants/:variant_id" ],
     [ :patch, "/admin/products/:listing_id/preparation/images/:image_id" ],
+    [ :post, "/admin/products/:listing_id/shop/preview" ],
+    [ :post, "/admin/products/:listing_id/shop/link" ],
+    [ :delete, "/admin/products/:listing_id/shop/link" ],
+    [ :post, "/admin/products/:listing_id/shop/other_statue" ],
+    [ :delete, "/admin/products/:listing_id/shop/other_statue" ],
     [ :patch, "/admin/franchises/:franchise_id" ],
     [ :put, "/admin/franchises/:franchise_id" ],
     [ :patch, "/admin/franchises/:franchise_id/confirm" ],
@@ -84,6 +89,7 @@ RSpec.describe "Admin authentication", type: :request do
     when %r{/preparation/variants/} then { variant: { sku: "CHANGED", price_eur: "1" } }
     when %r{/preparation/images/} then { decision: "approve" }
     when %r{/preparation/run\z} then { steps: %w[pricing] }
+    when %r{/shop/(link|other_statue)\z} then { shop_product: "gid://shopify/Product/7001" }
     when %r{/preparation\z} then { prepared: { title: "Changed", character: "Changed" } }
     when %r{/admin/franchises/:franchise_id/merge\z} then { target_id: other_franchise.id }
     when %r{\A/admin/franchises} then { franchise: { name: "Changed" } }
@@ -100,6 +106,7 @@ RSpec.describe "Admin authentication", type: :request do
       sessions: AdminSession.count,
       prepared: [ PreparedProduct, PreparedVariant, PreparedImage, Franchise, FranchiseAlias ].map { |model| model.order(:id).map(&:attributes) },
       decisions: ImportDecision.count,
+      shop: [ ShopProduct, OtherStatue, ShopPush, ShopPushRequest ].map { |model| model.order(:id).map(&:attributes) },
       oauth_clients: Doorkeeper::Application.order(:id).map(&:attributes),
       oauth_access: Doorkeeper::AccessToken.order(:id).map(&:attributes)
     }

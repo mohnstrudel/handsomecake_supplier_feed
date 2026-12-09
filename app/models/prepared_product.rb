@@ -39,6 +39,8 @@ class PreparedProduct < ApplicationRecord
   has_many :other_statues, -> { order(:id) }, dependent: :delete_all, inverse_of: :prepared_product
   # What was written to the shop for it, and every dry run.
   has_many :shop_pushes, dependent: :delete_all
+  # What a person asked for in the admin interface (ShopPreviewJob, ShopPushJob).
+  has_many :shop_push_requests, dependent: :delete_all
 
   validates :import_key, presence: true, uniqueness: true
   validates :state, inclusion: { in: STATES }

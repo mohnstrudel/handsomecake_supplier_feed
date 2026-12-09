@@ -63,6 +63,15 @@ Rails.application.routes.draw do
         patch "variants/:variant_id", action: :variant, as: :variant
         patch "images/:image_id", action: :image, as: :image
       end
+      # The prepared product and the shop: a dry run read in a job, and the
+      # decisions about what it found (docs/SHOPIFY.md).
+      resource :shop, only: [], controller: "shop" do
+        post :preview
+        post :link
+        delete :link, action: :unlink
+        post :other_statue
+        delete :other_statue, action: :withdraw_other_statue
+      end
     end
     resources :imports, only: :index
     resources :franchises, only: %i[index update] do

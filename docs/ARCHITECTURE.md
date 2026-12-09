@@ -359,8 +359,10 @@ rather than repaired.
   decision about an image) go through `Imports::Decisions`: under the same
   lock, logged in `import_decisions`, followed by a new calculation of the
   state. The admin interface (`Admin::PreparationsController`,
-  `ImportsController`, `FranchisesController`) calls nothing else, and a run
-  it asks for is a job (`ProductPreparationJob`), never part of the request.
+  `ImportsController`, `FranchisesController`, `ShopController`) calls
+  nothing else, and a run it asks for is a job (`ProductPreparationJob`),
+  never part of the request. The same holds for the shop: a reading is a job
+  (`ShopPreviewJob`), and the page shows what it recorded.
 * **What the content review excluded cannot be approved by a person.** The
   rule is in `PreparedImage`, in `Imports::Decisions` and, as a check
   constraint, in the database.

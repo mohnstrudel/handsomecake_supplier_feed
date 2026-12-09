@@ -21,6 +21,22 @@ class ShopPush < ApplicationRecord
 
   STATUSES.each { |name| define_method(:"#{name}?") { status == name } }
 
+  # A push that was refused before it began (ShopPreviewJob, ShopPushJob):
+  # nothing was sent, and the reason is recorded like any other.
+  def self.refused!(prepared, by:, dry_run:, code:, detail:, now: Time.current)
+    prepared.shop_pushes.create!(
+      dry_run: dry_run, status: "blocked", started_by: by, shopify_product_id: prepared.shop_product&.shopify_product_id,
+      problems: [ { "code" => code, "detail" => detail, "blocks" => true } ], finished_at: now
+    )
+  end
+
+  # The latest push that read what the shop has for the product: the
+  # matches a person decides about.
+  def self.latest_reading(prepared) = prepared.shop_pushes.where.not(matches: nil).order(:id).last
+
+  def blockers = problems.select { |problem| problem["blocks"] }
+  def notes = problems.reject { |problem| problem["blocks"] }
+
   # The SKUs the import itself put on a product of the shop: with the call
   # that created it, or with a later one that set a variant's SKU.
   def self.skus_sent_to(shop_product_id)

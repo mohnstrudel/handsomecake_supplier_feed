@@ -294,8 +294,10 @@ A product's page (`/admin/products/:id`) has three tabs:
 * **Prepared data** (`/admin/products/:id/preparation`): state and reasons
   with a hint how each is settled, every prepared field with its origin and
   lock, variants with the whole price calculation, images with the outcome
-  of their review, the steps, and the decisions above. A listing that was
-  never prepared is taken in from here.
+  of their review, the section **Shop** (the link, what a dry run found in
+  the shop and the decisions about it, the pushes; see
+  [`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"), the steps, and the
+  decisions above. A listing that was never prepared is taken in from here.
 * **History & AI**: the supplier's changes, the steps with their reports, the
   log of decisions, every model call about the product with tokens and
   estimated cost, and the review of each image.

@@ -302,8 +302,10 @@ product and the SKU on another, is not certain either, and a product another
 prepared product is linked to is not offered, nor one a person said is
 another statue. A link is a person's decision
 (`Imports::Decisions#link_shop_product`, `#unlink_shop_product`) and is
-logged like every other one. `Shopify::ProductLinks` is what the task and,
-later, the admin interface call.
+logged like every other one. `Shopify::ProductLinks` is what the task and the
+admin interface call: the task asks the shop, the interface decides on a
+product the latest reading found (`ProductLinks.link_match`; see
+[In the admin interface](#in-the-admin-interface)).
 
 ### Another statue
 
@@ -319,7 +321,10 @@ The second is a decision of its own (`Imports::Decisions#declare_other_statue`,
 prepared product and a product of the shop, and records who said it, what the
 shop's product was called, what it was found by and which of the prepared
 product's SKUs it has. Only a product the shop finds for the prepared product
-can be named: the task asks the shop (`Shopify::ProductLinks#declare_other_statue`).
+can be named: the task asks the shop (`Shopify::ProductLinks#declare_other_statue`),
+the admin interface offers the products its latest reading found
+(`ProductLinks.declare_other_statue`) and queues the preparation that numbers
+the SKU.
 
 | | What follows |
 | --- | --- |
@@ -711,10 +716,45 @@ ends `incomplete`; the next run asks Seal first and appends nothing twice.
 Appending is a write to the shop's configuration like any other: dry run by
 default, the owner's word first.
 
+## In the admin interface
+
+The page "Prepared data" of a product has a section **Shop**. No request of
+the interface contacts the shop: what the shop has is read in a job, and the
+page shows what the job recorded, with its time.
+
+| | |
+| --- | --- |
+| The link | Which product of the shop this one is, how it was found, who said so. A link the shop had can be removed; the link of a product the import created stays. |
+| Other statues | The products of the shop a person said are other statues, with what they were found by and their SKUs. Taken back here while the product has no link. |
+| What the shop has | The products the latest reading found, what each was found by, its SKUs, and what was decided about it: this product, another statue, linked to another prepared product, or nothing yet (then it stands in the way). |
+| Pushes | The latest five rows of `shop_pushes`, dry runs and writes, with status, time, who, the steps and what stood in the way; the notes of the latest. |
+
+**Reading the shop** ("Read the shop (dry run)") is a dry run of the push in a
+job (`ShopPreviewJob`): queries only, recorded in `shop_pushes` with what it
+found (`matches`) and the digest of its plan. What was asked for is a row of
+`shop_push_requests`; the job takes it up once (`started_at`), so a job that
+runs again after a restart of the worker reads nothing again. While a request
+is waiting or running the page refreshes itself and no second one is taken;
+one that never started, or never finished, within ten minutes is shown as
+such. A product that is being prepared at that moment is not read
+(`product_busy`).
+
+**The decisions** are offered on the products of the latest reading and on
+nothing else: no ID of the shop is typed in, and the server takes only an ID
+the reading found. "This is the product" links it
+(`ProductLinks.link_match`); "Another statue" says it is another statue
+(`ProductLinks.declare_other_statue`) and, where the shop's product has one
+of the SKUs, queues the preparation that gives this product a SKU of its own
+(`ProductPreparationJob`; no decision runs a step). Each is a decision of
+`Imports::Decisions`, logged, and refused while the product is being
+prepared. The shop is not asked again for a decision: the reading may be
+older than the shop, and the page says when it was made. A link to a product
+the shop has deleted since is found by the next push (`shop_product_missing`)
+and can be removed.
+
 ## Not built yet
 
 Activating a draft after it was verified, the status of each image, pushes
 from the admin interface or a job, and everything about a product that
-changes after it was written (stock, availability, prices). The link of a
-product and the push have no place in the admin interface yet; the tasks do
-both.
+changes after it was written (stock, availability, prices). The push has no
+place in the admin interface yet; the task does it.

@@ -1,0 +1,50 @@
+module Shopify
+  # What the admin interface shows about a prepared product and the shop
+  # (docs/SHOPIFY.md, "In the admin interface"): the link, the products of
+  # the shop the latest reading found and what was decided about them, the
+  # latest pushes and what was asked for. It reads the database and nothing
+  # else; the shop is read by jobs, and this shows what they recorded.
+  class Overview
+    attr_reader :prepared, :now
+
+    def initialize(prepared, now: Time.current)
+      @prepared = prepared
+      @now = now
+    end
+
+    def configured? = FeedSettings.shopify_configured?
+    def domain = FeedSettings.shopify_shop_domain
+    def link = prepared.shop_product
+    def other_statues = @other_statues ||= prepared.other_statues.to_a
+
+    # The latest push that read what the shop has for the product.
+    def reading = @reading ||= ShopPush.latest_reading(prepared)
+    def matches = @matches ||= Array(reading&.matches).map { |row| ExistingProducts::Match.recorded(row) }
+    def pushes = @pushes ||= prepared.shop_pushes.recent.limit(5).to_a
+    def latest = pushes.first
+
+    # { shop product ID => the other prepared product linked to it }
+    def taken
+      @taken ||= ShopProduct.where(shopify_product_id: matches.map(&:product_id)).where.not(prepared_product_id: prepared.id).pluck(:shopify_product_id, :prepared_product_id).to_h
+    end
+
+    def other_statue(match) = other_statues.detect { |other| other.shopify_product_id == match.product_id }
+    def linked?(match) = link&.shopify_product_id == match.product_id
+
+    # What a person may say about a product the reading found. The decisions
+    # check the same again (Imports::Decisions).
+    def linkable?(match) = link.nil? && !taken.key?(match.product_id) && other_statue(match).nil?
+    def declarable?(match) = !linked?(match) && other_statue(match).nil?
+
+    def requests = @requests ||= prepared.shop_push_requests.recent.limit(5).to_a
+    def pending = requests.select { |request| request.pending?(now) }
+    def interrupted = requests.select { |request| request.interrupted?(now) }
+    def busy? = pending.any?
+
+    # The page of the product in the shop's admin, for a person to look at.
+    def admin_url(product_id)
+      number = product_id.to_s[/\Agid:\/\/shopify\/Product\/(\d+)\z/, 1]
+      "https://#{domain}/admin/products/#{number}" if number && domain
+    end
+  end
+end

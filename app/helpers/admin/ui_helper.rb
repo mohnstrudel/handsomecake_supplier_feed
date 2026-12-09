@@ -17,7 +17,9 @@ module Admin
       "new" => :neutral, "waiting" => :info, "ready" => :good, "excluded" => :bad, "paused" => :warn, "eligible" => :good,
       "manual_review" => :warn, "undecided" => :neutral, "approved" => :good, "active" => :good, "withdrawn" => :neutral,
       "calculated" => :good, "manual" => :info, "manual_required" => :warn, "unavailable" => :bad,
-      "cached" => :neutral, "refused" => :warn, "reserved" => :info, "confirmed" => :good, "proposed" => :warn
+      "cached" => :neutral, "refused" => :warn, "reserved" => :info, "confirmed" => :good, "proposed" => :warn,
+      # Pushes to the shop.
+      "planned" => :info, "done" => :good, "incomplete" => :warn
     }.freeze
 
     def badge(text, tone = nil)
