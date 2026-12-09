@@ -94,9 +94,9 @@ it works.
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
-| `app/services/shopify/push.rb`, `mutations.rb`, `push_report.rb`, `app/models/shop_push.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Mutations` (every document that changes the shop), table `shop_pushes` (every push with its steps). |
+| `app/services/shopify/push.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
 | `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
-| `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. |
+| `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. |
 | `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
 | `app/services/imports/decisions.rb`, `correction_form.rb`, `app/controllers/admin/preparations_controller.rb`, `imports_controller.rb`, `franchises_controller.rb`, `app/jobs/product_preparation_job.rb` | A person's work on prepared products: `Imports::Decisions` (the only way a decision is made, logged), the form values, the admin tabs, and the job a run is queued as. |
@@ -333,16 +333,41 @@ Read `docs/SHOPIFY.md` first.
   Shopify gem that opens its own connections (rule 6), no REST Admin API, no
   browser automation.
 * **The client reads only, unless it was built to write.** It refuses a
-  document that is not a query before anything is sent. One place builds a
-  client with `allow_mutations: true`, and a Seal client with
-  `allow_writes: true`: the task `shopify:push`, for one run, when the
-  operator said who (`BY`), which products (`PRODUCTS`) and which shop
-  (`CONFIRM`). Do not add a second place, a default that writes, or a way
-  around one of the three. `spec/services/shopify/push_spec.rb` checks it.
-* **A write to the live shop needs the owner's word for that run.** There is
-  no test shop. Do not run `shopify:push` with `WRITE=yes` from a development
-  machine, in CI or on a schedule unless the owner asked for that run (rule
-  12 applies in spirit). A dry run is always allowed: it sends queries only.
+  document that is not a query before anything is sent. Exactly two places
+  build a client with `allow_mutations: true` and a Seal client with
+  `allow_writes: true` (owner, 2026-12-09), and each builds them only when
+  `Shopify::WriteConfirmation` says that who, which products and which shop
+  (the configured domain, typed out) were said:
+  1. the task `shopify:push`, for one run, when the operator said who
+     (`BY`), which products (`PRODUCTS`) and which shop (`CONFIRM`);
+  2. `ShopPushJob`, which the confirmed admin action queues and nothing else
+     does, for one prepared product. It requires that
+     `SHOPIFY_ADMIN_PUSH_ENABLED` is on; that a signed-in administrator
+     confirmed a dry run of that product with a POST from the confirmation
+     page, typing the shop's domain (not a GET, not a dialog); that the dry
+     run still holds (`Shopify::Preview`: the product's latest push, nothing
+     in the way, something to send, younger than 30 minutes, no decision or
+     waiting run after it, the same plan digest); and, checked again when the
+     job runs, that the switch is still on, the person (`requested_by`, the
+     session's e-mail address) is still an administrator, the product is the
+     dry run's and the confirmed domain is the configured one. It takes its
+     request once and is never retried.
+
+  There is no third place. Do not add one, a default that writes, a way
+  around one of the conditions or a second caller of `ShopPushJob`, and do
+  not widen the job to several products, a schedule or `REPLACE_OWN_SKUS`.
+  `spec/services/shopify/push_spec.rb` checks that exactly these two places
+  build a writing client.
+* **A write to the live shop needs the owner's word.** There is no test
+  shop. For the task it is the word for that run: do not run `shopify:push`
+  with `WRITE=yes` from a development machine, in CI or on a schedule unless
+  the owner asked for that run (rule 12 applies in spirit). For the admin
+  interface it is `SHOPIFY_ADMIN_PUSH_ENABLED`, which only the owner sets on
+  the app, and with it each push is still one product a person confirmed. Do
+  not set the switch in code, a seed, a CI configuration or a development
+  environment (specs set it against the stand-in shop only), and do not
+  confirm a push against the live shop unless the owner asked for that push.
+  A dry run is always allowed: it sends queries only.
 * **Every mutation is in `Shopify::Mutations`**, read from the schema of the
   pinned API version. No mutation elsewhere, no REST Admin API.
 * **A product is created once, by `productSet` without an identifier, and

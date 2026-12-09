@@ -71,6 +71,9 @@ Rails.application.routes.draw do
         delete :link, action: :unlink
         post :other_statue
         delete :other_statue, action: :withdraw_other_statue
+        # The confirmation of a write is a page of its own; only its POST writes.
+        get :push, action: :confirm
+        post :push
       end
     end
     resources :imports, only: :index

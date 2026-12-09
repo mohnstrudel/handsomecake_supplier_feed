@@ -1,0 +1,68 @@
+# Writes one prepared product into the shop, after a person confirmed a dry
+# run of it in the admin interface (docs/SHOPIFY.md, "Pushing from the admin
+# interface"). It is one of the two places a client that may write is built;
+# the other is the task shopify:push (AGENTS.md).
+#
+# Everything a write rests on is checked again when the job runs, not only
+# when it was asked for: the switch (SHOPIFY_ADMIN_PUSH_ENABLED), who asked
+# (an administrator who still is one), which product (the one the confirmed
+# dry run was of) and which shop (the domain the person typed is the one
+# configured now). What fails is recorded as a blocked write, and nothing is
+# sent, not even a query. Whether the dry run still holds is checked by
+# Shopify::Push under the product's lock (Shopify::Preview).
+#
+# A request is taken up once (ShopPushRequest#claim!): a job that runs again,
+# because a worker stopped and Solid Queue handed it back, sends nothing. It
+# is never retried: what a broken write sent is for a person to look at.
+class ShopPushJob < ApplicationJob
+  queue_as :default
+
+  NOT_RELEASED = "Pushes from the admin interface are not released (SHOPIFY_ADMIN_PUSH_ENABLED). Nothing was sent.".freeze
+
+  def perform(request_id)
+    request = ShopPushRequest.find_by(id: request_id) or return
+    return if request.dry_run? || !request.claim!
+
+    request.finish!(write(request))
+  rescue StandardError
+    # A push that broke has recorded how far it got; the request is over.
+    request.finish!(nil) if request&.started_at && !request.finished?
+    raise
+  end
+
+  private
+
+  def write(request)
+    prepared = request.prepared_product
+    preview = request.confirms
+    by = request.requested_by
+    confirmation = Shopify::WriteConfirmation.new(by: by, products: [ prepared.id ] & [ preview&.prepared_product_id ], shop: request.shop_domain)
+    reason = refusal(request, confirmation)
+    return refuse(request, *reason) if reason
+
+    # Built here, for this request only, once all of it was said again.
+    confirmed = FeedSettings.shopify_admin_push_enabled? && admin?(by) && confirmation.confirmed?
+    push = Shopify::Push.new(by: by, client: Shopify::Client.new(allow_mutations: confirmed), seal: Seal::Client.new(allow_writes: confirmed), write: confirmed)
+    push.call(prepared, confirms: preview)
+  rescue Imports::Busy => e
+    refuse(request, "product_busy", "#{e.message} Nothing was sent: read the shop again and confirm anew.")
+  end
+
+  # [code, detail] when the write may not go ahead; nil when it may.
+  def refusal(request, confirmation)
+    return [ "push_not_released", NOT_RELEASED ] unless FeedSettings.shopify_admin_push_enabled?
+    return [ "push_not_confirmed", "#{request.requested_by} is not an administrator (any more). Nothing was sent." ] unless admin?(request.requested_by)
+
+    case confirmation.missing
+    when :name then [ "push_not_confirmed", "The write names no one who asked for it. Nothing was sent." ]
+    when :products then [ "push_not_confirmed", "The confirmed dry run is of another product. Nothing was sent." ]
+    when :shop then [ "push_not_confirmed", "The write was confirmed for #{request.shop_domain}, and the shop configured now is #{confirmation.domain || 'none'}. Nothing was sent." ]
+    end
+  end
+
+  def admin?(email) = email.present? && AdminUser.exists?(email: email)
+
+  def refuse(request, code, detail)
+    ShopPush.refused!(request.prepared_product, by: request.requested_by, dry_run: false, code: code, detail: detail)
+  end
+end

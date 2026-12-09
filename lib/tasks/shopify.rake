@@ -190,11 +190,14 @@ namespace :shopify do
     domain = FeedSettings.shopify_shop_domain
     abort "Shopify is not configured. Nothing was sent. See docs/SHOPIFY.md." unless Shopify::Client.new.configured?
 
+    # Three things a person has to say for a write: who, which products, which shop.
+    confirmation = Shopify::WriteConfirmation.new(by: by, products: ids, shop: ENV["CONFIRM"], domain: domain)
     if write
-      # Three things a person has to say for a write: who, which products, which shop.
-      abort "A write needs a name: BY=<your name>. Nothing was sent." unless by
-      abort "A write names its products: PRODUCTS=<supplier product IDs>. Nothing was sent." if ids.empty?
-      abort "A write is confirmed with the shop's domain: CONFIRM=#{domain}. Nothing was sent." unless ENV["CONFIRM"].to_s.strip == domain
+      case confirmation.missing
+      when :name then abort "A write needs a name: BY=<your name>. Nothing was sent."
+      when :products then abort "A write names its products: PRODUCTS=<supplier product IDs>. Nothing was sent."
+      when :shop then abort "A write is confirmed with the shop's domain: CONFIRM=#{domain}. Nothing was sent."
+      end
     end
 
     scope = PreparedProduct.includes(:supplier_product).order(:id)
@@ -202,10 +205,12 @@ namespace :shopify do
     products = scope.limit(limit).to_a
     abort "No prepared product was found#{ids.any? ? ' for these IDs' : ' that is ready'}. Nothing was sent." if products.empty?
 
-    # The one place a client that may write is built, and only for this run.
+    # One of the two places a client that may write is built (the other is
+    # ShopPushJob), and only for this run, once all three were said.
+    confirmed = write && confirmation.confirmed?
     replace = ENV["REPLACE_OWN_SKUS"].to_s.strip.downcase == "yes"
     push = Shopify::Push.new(
-      by: by || "dry run", client: Shopify::Client.new(allow_mutations: write), seal: Seal::Client.new(allow_writes: write), write: write, replace_own_skus: replace
+      by: by || "dry run", client: Shopify::Client.new(allow_mutations: confirmed), seal: Seal::Client.new(allow_writes: confirmed), write: confirmed, replace_own_skus: replace
     )
     pushes = products.map do |prepared|
       result = push.call(prepared)
@@ -217,7 +222,7 @@ namespace :shopify do
     end.compact
 
     puts pushes.map(&:status).tally.map { |status, count| "#{count} #{status}" }.join(", ").presence || "Nothing was done."
-    puts write ? "This was a WRITE to #{domain}." : "This was a dry run: nothing was changed in the shop. A write needs WRITE=yes CONFIRM=#{domain} BY=<your name> PRODUCTS=<IDs>."
-    puts "Everything that was#{' or would be' unless write} sent: #{Shopify::PushReport.write(pushes)}" if pushes.any?
+    puts confirmed ? "This was a WRITE to #{domain}." : "This was a dry run: nothing was changed in the shop. A write needs WRITE=yes CONFIRM=#{domain} BY=<your name> PRODUCTS=<IDs>."
+    puts "Everything that was#{' or would be' unless confirmed} sent: #{Shopify::PushReport.write(pushes)}" if pushes.any?
   end
 end

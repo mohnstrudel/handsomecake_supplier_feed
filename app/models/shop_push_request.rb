@@ -16,7 +16,6 @@ class ShopPushRequest < ApplicationRecord
   validates :shop_domain, presence: true, unless: :dry_run?
 
   scope :recent, -> { order(id: :desc) }
-  scope :open, -> { where(finished_at: nil) }
 
   # Marks the request as started, once. False when it was started before:
   # the job then leaves it alone.
@@ -38,4 +37,8 @@ class ShopPushRequest < ApplicationRecord
   # Started and never finished: what was sent, if anything, is not known
   # here. A person looks at the shop.
   def interrupted?(now = Time.current) = !finished? && started_at.present? && started_at <= now - WAIT
+
+  # Never taken up: the background jobs may not be running. Taken up later,
+  # the job checks everything again; a write then finds its dry run too old.
+  def unclaimed?(now = Time.current) = !finished? && started_at.nil? && created_at <= now - WAIT
 end

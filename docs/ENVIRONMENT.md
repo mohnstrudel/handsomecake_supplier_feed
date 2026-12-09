@@ -139,9 +139,10 @@ needed.
 
 ### Shopify
 
-Without the shop's domain and credentials nothing is sent to Shopify. What
-exists reads only (`bin/rails shopify:inspect`); see
-[`SHOPIFY.md`](SHOPIFY.md) for the app and its access scopes.
+Without the shop's domain and credentials nothing is sent to Shopify. Most
+of what exists reads only (`bin/rails shopify:inspect`); see
+[`SHOPIFY.md`](SHOPIFY.md) for the app, its access scopes and the two ways a
+write is made.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -150,14 +151,17 @@ exists reads only (`bin/rails shopify:inspect`); see
 | `SHOPIFY_CLIENT_SECRET` | – | Its client secret. With the two, an access token is requested and renewed (valid 24 hours, kept in memory only). |
 | `SHOPIFY_ADMIN_TOKEN` | – | Permanent Admin API token of an older custom app. Used instead of the client credentials when set. Sent in the `X-Shopify-Access-Token` header only. |
 | `SHOPIFY_API_VERSION` | `2026-10` | Admin API version in the form `YYYY-MM` (a quarterly version). Anything else falls back to the default. |
+| `SHOPIFY_ADMIN_PUSH_ENABLED` | `false` | Whether the admin interface may push a product into the shop. Set by the owner only. While it is off, the interface reads the shop in a dry run and takes the decisions about what it found, says that pushes are not released, and `ShopPushJob` builds no client that may write. With it on, each push is still one product, resting on a dry run and confirmed on a page of its own by typing the shop's domain, and the job checks this setting again when it runs (see [`SHOPIFY.md`](SHOPIFY.md), "Pushing from the admin interface"). |
 
 Per-invocation options of `shopify:inspect`: `PRODUCTS`, `SAMPLE_QUERY`,
 `SCAN`, `SELLING_PLAN_GROUP`, `FIND`; of `shopify:plan`: `PRODUCTS`, `LIMIT`,
 `CHECK`; of `shopify:link`: `PRODUCT`, `SHOP_PRODUCT`, `CONFIRM`, `UNLINK`,
 `BY`; of `shopify:push`: `PRODUCTS`, `LIMIT`, `BY`, and for a write `WRITE=yes`
 with `CONFIRM=<the shop's domain>` (see [`SHOPIFY.md`](SHOPIFY.md), "The
-push"). None of these is a setting: a write is never switched on by the
-environment of the app.
+push"). None of these is a setting: the task writes only for a run whose
+options say so, whatever the environment holds. The one setting about writes
+is `SHOPIFY_ADMIN_PUSH_ENABLED`, and it releases nothing by itself: it lets a
+person confirm a push of one product in the admin interface.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |

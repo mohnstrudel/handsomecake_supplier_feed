@@ -56,6 +56,12 @@
         <%= request.dry_run? ? "Nothing was written by it." : "What it sent is not known here: look at the product in the shop before anything is pushed again." %>
       </p>
     <% end %>
+    <% shop.unclaimed.each do |request| %>
+      <p class="rounded-md bg-amber-50 px-3 py-2 text-amber-900 ring-1 ring-inset ring-amber-200">
+        A <%= request.dry_run? ? "reading" : "write" %> asked for <%= timestamp(request.created_at) %> by <%= request.requested_by %> was not taken up within ten minutes: are the background jobs running?
+        <%= "If it is taken up later, it checks everything again and goes ahead only while its dry run still holds." unless request.dry_run? %>
+      </p>
+    <% end %>
 
     <div>
       <h3 class="text-xs font-medium uppercase tracking-wide text-zinc-500">
@@ -141,5 +147,18 @@
             title: "Asks the shop what it has for this product and works out what a push would send. Nothing is written." %>
       <span class="text-xs text-zinc-500">A dry run sends queries only. It runs in the background; this page shows what it found.</span>
     </div>
+
+    <% if !shop.released? %>
+      <p class="text-zinc-600"><%= Admin::ShopController::NOT_RELEASED %></p>
+    <% elsif shop.configured? && !shop.busy? %>
+      <div class="flex flex-wrap items-center gap-3">
+        <% if shop.pushable? %>
+          <%= link_to "Push into the shop…", push_admin_product_shop_path(@product, preview: shop.preview.id), class: primary %>
+          <span class="text-xs text-zinc-500">Opens a page that names what would be written. Nothing is sent before it is confirmed there.</span>
+        <% else %>
+          <p class="text-zinc-600">A push is offered from the latest dry run. <%= shop.push_refusal %></p>
+        <% end %>
+      </div>
+    <% end %>
   </div>
 </section>

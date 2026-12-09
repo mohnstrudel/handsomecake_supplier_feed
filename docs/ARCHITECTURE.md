@@ -362,7 +362,11 @@ rather than repaired.
   `ImportsController`, `FranchisesController`, `ShopController`) calls
   nothing else, and a run it asks for is a job (`ProductPreparationJob`),
   never part of the request. The same holds for the shop: a reading is a job
-  (`ShopPreviewJob`), and the page shows what it recorded.
+  (`ShopPreviewJob`), so is a confirmed write (`ShopPushJob`), and the page
+  shows what they recorded. Both take their request once
+  (`shop_push_requests`), because Solid Queue hands a claimed job back to the
+  queue when a worker stops, and a write must not be repeated behind a
+  person's back.
 * **What the content review excluded cannot be approved by a person.** The
   rule is in `PreparedImage`, in `Imports::Decisions` and, as a check
   constraint, in the database.
@@ -384,8 +388,11 @@ several listings (a pre-order that returns as goods in stock).
   and treats an answer with errors as an error.
 * **It reads only unless it was built to write.** `Shopify::Document` finds
   the operation types of a GraphQL document, and the client refuses anything
-  but queries before a request is made. A writing client is built in one
-  place, the task `shopify:push`, for a run the operator confirmed.
+  but queries before a request is made. A writing client is built in two
+  places, each for a write a person confirmed with their name, the products
+  and the shop (`Shopify::WriteConfirmation`): the task `shopify:push`, and
+  `ShopPushJob`, which a push confirmed in the admin interface queues (off
+  until the owner switches it on, `SHOPIFY_ADMIN_PUSH_ENABLED`).
 * `Shopify::AccessToken` obtains the token of a Dev Dashboard app with the
   client credentials grant and keeps it in the memory of the process; a
   permanent token of an older custom app is used as it is.

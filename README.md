@@ -79,8 +79,10 @@ First supplier: **Fanatic Anime Store (FNC)**,
   then completed instead of created: the plan lists what it lacks and leaves
   what it has. `bin/rails shopify:push` shows, as a dry run, every request
   that would create the draft or complete the product; it writes only when
-  the operator names themselves, the products and the shop, and that has not
-  been done yet (`docs/SHOPIFY.md`).
+  the operator names themselves, the products and the shop. The admin
+  interface pushes one product as well, resting on a dry run a person
+  confirmed by typing the shop's domain, once the owner switched that on
+  (`SHOPIFY_ADMIN_PUSH_ENABLED`; `docs/SHOPIFY.md`).
 * **Operations**: per-supplier PostgreSQL advisory lock, time-boxed resumable
   runs, retries with backoff, `Retry-After`, per-host rate limit, SSRF
   protection, robots.txt policy, JSON logs, background jobs that survive a
@@ -364,11 +366,12 @@ Heroku Scheduler jobs, logs, backups. The repository deploys nothing by itself.
 
 ## Not built yet
 
-The rest of the import engine: Shopify product creation, stock
-synchronisation with the shop and the daily report. The preparation of
-products exists with its admin views (`docs/IMPORT.md`) and uses the model
-work (`docs/AI.md`), but nothing runs it by itself and it writes to no shop.
-The shop can be read (`docs/SHOPIFY.md`), not changed. Until the engine is
+The rest of the import engine: stock synchronisation with the shop,
+activating drafts and the daily report. The preparation of products exists
+with its admin views (`docs/IMPORT.md`) and uses the model work
+(`docs/AI.md`), but nothing runs it by itself and it writes to no shop: a
+product reaches the shop only through a push a person confirmed
+(`docs/SHOPIFY.md`). Until the engine is
 complete, the MCP endpoint lets an AI client read the feed, and what that
 client does with the data (drafts in a shop, e-mails) happens outside this
 application.

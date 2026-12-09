@@ -7,8 +7,11 @@ understood, and writes a *prepared product* with variants, prices, names, SKUs,
 reviewed images and a description, together with everything a person has to
 look at before the product is offered.
 
-Nothing here writes to a shop. Creating products in Shopify, stock, the admin
-views and the daily report are later phases (see "Not built yet").
+The preparation writes to no shop. A prepared product reaches the shop only
+through a push a person confirmed ([`SHOPIFY.md`](SHOPIFY.md)): the task
+`bin/rails shopify:push`, or the section "Shop" of the admin interface once
+the owner released that. Stock, availability and the daily report are later
+phases (see "Not built yet").
 
 Related documents: [`ARCHITECTURE.md`](ARCHITECTURE.md) for the supplier feed
 the preparation reads, [`AI.md`](AI.md) for the model work it uses.
@@ -295,7 +298,8 @@ A product's page (`/admin/products/:id`) has three tabs:
   with a hint how each is settled, every prepared field with its origin and
   lock, variants with the whole price calculation, images with the outcome
   of their review, the section **Shop** (the link, what a dry run found in
-  the shop and the decisions about it, the pushes; see
+  the shop and the decisions about it, the pushes, and a push of the product
+  once the owner released it; see
   [`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"), the steps, and the
   decisions above. A listing that was never prepared is taken in from here.
 * **History & AI**: the supplier's changes, the steps with their reports, the
@@ -656,12 +660,11 @@ in the code and has tests; a different decision is a small change.
 
 ## Not built yet
 
-Creating and updating products in Shopify (and with it the "Shopify" tab of
-a product), matching products that already exist in the shop, stock and
-availability, splitting and joining listings, the daily report, and anything
-that runs the preparation on a schedule.
+Stock and availability of a product after it was written, activating a
+draft, splitting and joining listings, the daily report, and anything that
+runs the preparation or a push on a schedule.
 
-The connection to the shop exists and reads only ([`SHOPIFY.md`](SHOPIFY.md)):
+The connection to the shop exists ([`SHOPIFY.md`](SHOPIFY.md)):
 `bin/rails shopify:references` reads what a product refers to (and takes the
 shop's franchises into the directory, so that a franchise the shop has needs
 no confirmation), `bin/rails shopify:link` finds and links the products the
@@ -669,4 +672,8 @@ shop already has, and `bin/rails shopify:plan` shows what a prepared product
 would be in the shop, or what the shop's product lacks, and what stands in
 the way. `bin/rails shopify:push` is a dry run of the write unless it is told
 who, which products and which shop; the first writes ran on 2026-12-08 (one
-draft, one instalment plan).
+draft, one instalment plan). The section "Shop" of a prepared product does
+the same for one product in the admin interface: it reads the shop in a dry
+run (a job), takes the decisions about what it found, and pushes the product
+a person confirmed, once the owner switched that on
+(`SHOPIFY_ADMIN_PUSH_ENABLED`).

@@ -108,6 +108,22 @@ RSpec.describe "Admin shop section", type: :request do
     expect(enqueued_jobs.size).to eq(1)
   end
 
+  it "says when a request was not taken up, or never finished, and lets a person ask again" do
+    prepared = prepared_in
+    post shop_path(prepared, "preview")
+    started = prepared.shop_push_requests.create!(dry_run: true, requested_by: "ben@example.com", started_at: Time.current, created_at: Time.current)
+
+    travel(ShopPushRequest::WAIT + 1.minute) do
+      get tab(prepared)
+
+      expect(page_text).to include("A reading asked for", "by anna@example.com was not taken up within ten minutes: are the background jobs running?")
+      expect(page_text).to include("A reading started", "and never finished. Nothing was written by it.")
+      expect(html.at_css("[data-controller='refresh']")).to be_nil
+      expect { post shop_path(prepared, "preview") }.to have_enqueued_job(ShopPreviewJob)
+    end
+    expect(started.reload).not_to be_finished
+  end
+
   it "records that the product was being prepared, and reads nothing" do
     prepared = prepared_in
     post shop_path(prepared, "preview")
@@ -181,6 +197,134 @@ RSpec.describe "Admin shop section", type: :request do
 
       expect { delete shop_path(prepared, "other_statue"), params: { shop_product: ShopifyHelpers::SHOP_PRODUCT_ID } }.to have_enqueued_job(ProductPreparationJob)
       expect(prepared.reload.other_statues).to be_empty
+    end
+  end
+
+  describe "a push" do
+    def confirmation_path(prepared, preview) = "#{shop_path(prepared, 'push')}?preview=#{preview.id}"
+    def confirm(prepared, preview, shop: ShopifyHelpers::SHOP) = post(shop_path(prepared, "push"), params: { preview_id: preview.id, shop: shop })
+    def writes = ShopPushRequest.where(dry_run: false)
+    def released = with_env("SHOPIFY_ADMIN_PUSH_ENABLED" => "true") { yield }
+
+    it "is not offered while pushes from the admin interface are not released; the preview and the decisions are" do
+      prepared = prepared_in
+      preview(prepared)
+      dry_run = ShopPush.sole
+
+      expect(page_text).to include(Admin::ShopController::NOT_RELEASED, "Read the shop (dry run)")
+      expect(html.at_css("a[href^='#{shop_path(prepared, 'push')}']")).to be_nil
+
+      get confirmation_path(prepared, dry_run)
+      expect(response).to have_http_status(:ok)
+      expect(flash_text).to eq("Nothing can be pushed from this dry run. #{Admin::ShopController::NOT_RELEASED}")
+      expect(html.at_css("form[action='#{shop_path(prepared, 'push')}']")).to be_nil
+
+      expect { confirm(prepared, dry_run) }.not_to have_enqueued_job(ShopPushJob)
+      follow_redirect!
+      expect(flash_text).to eq("Not pushed. #{Admin::ShopController::NOT_RELEASED}")
+      expect(writes).to be_empty
+    end
+
+    it "is confirmed on a page of its own, by typing the shop's domain, and written in a job" do
+      released do
+        prepared = prepared_in
+        preview(prepared)
+        dry_run = ShopPush.sole
+
+        expect(html.at_css("a[href='#{confirmation_path(prepared, dry_run)}']").text).to eq("Push into the shop…")
+
+        expect { get confirmation_path(prepared, dry_run) }.not_to change(ShopPushRequest, :count)
+        expect(page_text).to include("Push into the shop", title, ShopifyHelpers::SHOP, "Creates the product once, as a draft", "create product CreateProduct: \"#{title}\" as DRAFT")
+        form = html.at_css("form[action='#{shop_path(prepared, 'push')}'][method='post']")
+        expect(form.at_css("input[name='preview_id']")["value"]).to eq(dry_run.id.to_s)
+        expect(form.at_css("input[name='shop']")["value"]).to be_nil
+        expect(enqueued_jobs).to be_empty
+
+        expect { confirm(prepared, dry_run, shop: "another-shop.myshopify.com") }.not_to have_enqueued_job(ShopPushJob)
+        expect(response).to redirect_to(confirmation_path(prepared, dry_run))
+        follow_redirect!
+        expect(flash_text).to eq("Not pushed. Type the shop's domain as it is shown: #{ShopifyHelpers::SHOP}.")
+
+        expect { confirm(prepared, dry_run) }.to have_enqueued_job(ShopPushJob)
+        expect(response).to redirect_to("#{tab(prepared)}#shop")
+        expect(writes.sole).to have_attributes(confirms: dry_run, shop_domain: ShopifyHelpers::SHOP, requested_by: "anna@example.com", started_at: nil)
+        expect(shop.mutations).to be_empty
+
+        perform_enqueued_jobs(only: ShopPushJob)
+        get tab(prepared)
+
+        expect(shop.sent("CreateProduct").sole.dig("input", "status")).to eq("DRAFT")
+        expect(ShopPush.recent.first).to have_attributes(dry_run: false, started_by: "anna@example.com", status: "incomplete", action: "create")
+        expect(page_text).to include("created by the import", "Write", "create product: ok")
+        expect(html.at_css("a[href^='#{shop_path(prepared, 'push')}']")).to be_nil
+      end
+    end
+
+    it "cannot create a product twice from a double click" do
+      released do
+        prepared = prepared_in
+        preview(prepared)
+        dry_run = ShopPush.sole
+
+        confirm(prepared, dry_run)
+        confirm(prepared, dry_run)
+        follow_redirect!
+        expect(flash_text).to eq("Not pushed. #{Admin::ShopController::BUSY}")
+
+        # Past the check of the page, the table still takes one write per dry run.
+        allow(Shopify::Overview).to receive(:new).and_wrap_original do |original, *arguments, **options|
+          original.call(*arguments, **options).tap { |overview| allow(overview).to receive(:busy?).and_return(false) }
+        end
+        confirm(prepared, dry_run)
+        follow_redirect!
+        expect(flash_text).to eq("Not pushed. This dry run was confirmed already: one dry run, one write.")
+
+        expect(writes.count).to eq(1)
+        perform_enqueued_jobs(only: ShopPushJob)
+
+        confirm(prepared, dry_run)
+        follow_redirect!
+        expect(flash_text).to eq("Not pushed. The product was read or pushed again after this preview: use the latest one.")
+
+        expect(shop.sent("CreateProduct").size).to eq(1)
+        expect(ShopPush.written.count).to eq(1)
+      end
+    end
+
+    it "is not offered from a dry run that found something in the way" do
+      released do
+        prepared = prepared_in(products: [ shop_product ])
+        preview(prepared)
+
+        expect(page_text).to include("A push is offered from the latest dry run. The preview found something in the way: settle it and read the shop again.")
+        expect { confirm(prepared, ShopPush.sole) }.not_to have_enqueued_job(ShopPushJob)
+      end
+    end
+
+    it "is not offered from a dry run that is too old, was followed by a decision, or no longer matches the product" do
+      released do
+        prepared = prepared_in
+        preview(prepared)
+        dry_run = ShopPush.sole
+
+        travel(Shopify::Preview::MAX_AGE + 1.minute) do
+          get tab(prepared)
+          expect(page_text).to include("A push is offered from the latest dry run. The preview is older than 30 minutes: read the shop again.")
+          confirm(prepared, dry_run)
+          follow_redirect!
+          expect(flash_text).to eq("Not pushed. The preview is older than 30 minutes: read the shop again.")
+        end
+
+        prepared.variants.first.update_columns(price_eur: prepared.variants.first.price_eur + 10)
+        get confirmation_path(prepared, dry_run)
+        expect(flash_text).to eq("Nothing can be pushed from this dry run. #{Shopify::Preview::CHANGED}")
+
+        Imports::Decisions.new(prepared, by: "anna@example.com").flag("Look at the box first.")
+        get tab(prepared)
+        expect(page_text).to include("A decision about the product was made after the preview: read the shop again.")
+
+        expect(writes).to be_empty
+      end
     end
   end
 end

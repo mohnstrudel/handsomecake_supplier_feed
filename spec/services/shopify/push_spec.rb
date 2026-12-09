@@ -624,12 +624,27 @@ RSpec.describe Shopify::Push do
     end
   end
 
-  it "builds a writing client nowhere but in the push task, and only for a confirmed run" do
-    sources = Dir[Rails.root.join("{app,lib,config}/**/*.{rb,rake}")].reject { |file| file.end_with?("shopify/client.rb", "seal/client.rb") }
-    writing = sources.select { |file| File.read(file).match?(/allow_mutations:|allow_writes:/) }
+  # By the owner's decision there are exactly two places (AGENTS.md): the
+  # task, and the job the confirmed admin action queues. Each builds both
+  # clients from what Shopify::WriteConfirmation says, and nothing else.
+  it "builds a writing client nowhere but in the push task and the push job, and only for a confirmed write" do
+    relative = ->(file) { Pathname(file).relative_path_from(Rails.root).to_s }
+    sources = Dir[Rails.root.join("{app,lib,config}/**/*.{rb,rake,erb,yml}")].reject { |file| file.end_with?("shopify/client.rb", "seal/client.rb") }
+    writing = sources.select { |file| File.read(file).match?(/allow_mutations|allow_writes/) }
 
-    expect(writing.map { |file| Pathname(file).relative_path_from(Rails.root).to_s }).to eq([ "lib/tasks/shopify.rake" ])
-    expect(File.read(writing.sole).scan(/allow_(?:mutations|writes): (\w+)/).flatten.uniq).to eq(%w[write])
+    expect(writing.map(&relative).sort).to eq([ "app/jobs/shop_push_job.rb", "lib/tasks/shopify.rake" ])
+    writing.each do |file|
+      source = File.read(file)
+      expect(source.scan(/allow_(?:mutations|writes)/).size).to eq(2)
+      expect(source.scan(/allow_(?:mutations|writes): (\w+)\)/).flatten).to eq(%w[confirmed confirmed])
+      expect(source.scan(/^\s*confirmed = .*$/).map(&:strip)).to contain_exactly(end_with("confirmation.confirmed?"))
+    end
+
+    # The job is queued by the confirmed admin action and by nothing else: no
+    # other caller, no schedule.
+    queuing = sources.select { |file| File.read(file).match?(/ShopPushJob\s*\.\s*(?:perform|set|new)|class:\s*ShopPushJob/) }
+    expect(queuing.map(&relative)).to eq([ "app/controllers/admin/shop_controller.rb" ])
+    expect(File.read(queuing.sole).scan(/ShopPushJob\s*\.\s*\w+/)).to eq([ "ShopPushJob.perform_later" ])
   end
 
   it "sends nothing but the documents it names, and all of them were read from the API's schema" do

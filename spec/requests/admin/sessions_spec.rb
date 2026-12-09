@@ -32,6 +32,7 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/products/:product_id
     /admin/products/:product_id/history
     /admin/products/:listing_id/preparation
+    /admin/products/:listing_id/shop/push
     /admin/imports
     /admin/franchises
     /admin/sync_runs
@@ -60,6 +61,7 @@ RSpec.describe "Admin authentication", type: :request do
     [ :delete, "/admin/products/:listing_id/shop/link" ],
     [ :post, "/admin/products/:listing_id/shop/other_statue" ],
     [ :delete, "/admin/products/:listing_id/shop/other_statue" ],
+    [ :post, "/admin/products/:listing_id/shop/push" ],
     [ :patch, "/admin/franchises/:franchise_id" ],
     [ :put, "/admin/franchises/:franchise_id" ],
     [ :patch, "/admin/franchises/:franchise_id/confirm" ],
@@ -90,6 +92,7 @@ RSpec.describe "Admin authentication", type: :request do
     when %r{/preparation/images/} then { decision: "approve" }
     when %r{/preparation/run\z} then { steps: %w[pricing] }
     when %r{/shop/(link|other_statue)\z} then { shop_product: "gid://shopify/Product/7001" }
+    when %r{/shop/push\z} then { preview_id: "1", shop: "test-shop.myshopify.com" }
     when %r{/preparation\z} then { prepared: { title: "Changed", character: "Changed" } }
     when %r{/admin/franchises/:franchise_id/merge\z} then { target_id: other_franchise.id }
     when %r{\A/admin/franchises} then { franchise: { name: "Changed" } }

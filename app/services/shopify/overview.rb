@@ -39,7 +39,24 @@ module Shopify
     def requests = @requests ||= prepared.shop_push_requests.recent.limit(5).to_a
     def pending = requests.select { |request| request.pending?(now) }
     def interrupted = requests.select { |request| request.interrupted?(now) }
+    def unclaimed = requests.select { |request| request.unclaimed?(now) }
     def busy? = pending.any?
+
+    # Whether the admin interface may push at all (SHOPIFY_ADMIN_PUSH_ENABLED).
+    def released? = FeedSettings.shopify_admin_push_enabled?
+
+    # The latest push when it is a dry run: what a write would rest on.
+    def preview = (latest if latest&.dry_run?)
+
+    # Why no write is offered from the latest dry run, as a sentence; nil when
+    # one is. The plan is built again from the database for it.
+    def push_refusal
+      return @push_refusal if defined?(@push_refusal)
+
+      @push_refusal = Preview.refusal_with_plan(preview, prepared, now: now)
+    end
+
+    def pushable? = released? && configured? && !busy? && push_refusal.nil?
 
     # The page of the product in the shop's admin, for a person to look at.
     def admin_url(product_id)

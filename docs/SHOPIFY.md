@@ -8,12 +8,18 @@ written.
 **What exists**: the client (`Shopify::Client`), the access token
 (`Shopify::AccessToken`), a read-only inspection of the shop
 (`bin/rails shopify:inspect`), the shop's references read into the database
-(`bin/rails shopify:references`) and the plan of what a prepared product
-would be in the shop (`bin/rails shopify:plan`).
+(`bin/rails shopify:references`), the plan of what a prepared product
+would be in the shop (`bin/rails shopify:plan`), the link to a product the
+shop already has (`bin/rails shopify:link`), the push that creates a draft or
+completes a product (`bin/rails shopify:push`), and the section "Shop" of a
+prepared product in the admin interface, which reads the shop in a dry run,
+takes the decisions about what it found and, once the owner switched it on,
+pushes one product a person confirmed.
 
-**What does not exist yet**: anything that changes the shop. No product is
-created, no stock is set, nothing is published. The client refuses a mutation
-(see [Reading only](#reading-only)).
+**What does not exist yet**: activating a draft, and anything that changes a
+product after it was written (stock, availability, prices); see
+[Not built yet](#not-built-yet). The client refuses a mutation unless it was
+built to write, which two places do (see [Reading only](#reading-only)).
 
 Statements about Shopify's API in this document were read in Shopify's
 documentation on 2026-12-07. The inspection, the references and the plan ran
@@ -456,7 +462,10 @@ bin/rails shopify:push PRODUCTS=1 REPLACE_OWN_SKUS=yes   # DRY RUN that would al
 would send. **A dry run is the default** and sends queries only. A write
 needs three things said: who (`BY`), which products (`PRODUCTS`) and which
 shop (`CONFIRM`, the configured domain, typed out). Only then the task builds
-a client that may write, for that run.
+a client that may write, for that run. The admin interface is the second and
+last way to write: one product at a time, resting on a dry run a person
+confirmed (see [Pushing from the admin interface](#pushing-from-the-admin-interface)).
+Both ask `Shopify::WriteConfirmation` whether the three were said.
 
 **The first writes** (2026-12-08, each with the owner's word for that run,
 from a development machine):
@@ -487,7 +496,10 @@ is no longer estimated. On 2026-12-09, with the owner's word for each run:
 | Two products the shop had, without a SKU | `UpdateVariants` for each | `deep-studio-sasaki-tayama` and `ane-studio-reze`; everything else as before. |
 | Three products with the four SKUs of the older rule, `REPLACE_OWN_SKUS=yes` | `UpdateVariants` for each, the SKU and nothing else | `sculpting-soul-studio-rebecca`, `singularity-studio-messmer`, `cloudlslet-studio-light-yagami-1-to-6` and `…-1-to-4`; price, cost, stock, status and tags as before. |
 
-Every further write to the live shop needs the owner's word for that run.
+Every further write to the live shop needs the owner's word: for a run of
+the task, the word for that run; in the admin interface, the switch
+`SHOPIFY_ADMIN_PUSH_ENABLED`, which only the owner sets, and then a person's
+confirmation of each push.
 
 What a push does, in this order:
 
@@ -546,19 +558,23 @@ is relied on), the status of each image after Shopify processed it, and
 anything about a product that changed at the supplier after it was written.
 
 The shapes of the mutations were read from the API's schema (version
-2026-10, introspection with the read-only app) and from nothing else:
-**none of them has been sent**. Specs run them against an in-memory shop
-(`spec/support/writable_shop.rb`) that keeps what they set.
+2026-10, introspection with the read-only app) and from nothing else; the
+first writes above were the first time they were sent. Specs run them against
+an in-memory shop (`spec/support/writable_shop.rb`) that keeps what they set.
 
 ## Reading only
 
 * `Shopify::Client#query` looks at the document before it sends anything
   (`Shopify::Document`). A document with a mutation or a subscription raises
   `Shopify::ReadOnlyError`; no request is made.
-* A client that may write has to be built with `allow_mutations: true`.
-  One place does that: the task `shopify:push` with `WRITE=yes`, a name, the
-  products and the shop's domain typed out. `spec/services/shopify/push_spec.rb`
-  checks that there is no second place.
+* A client that may write has to be built with `allow_mutations: true`, and
+  a Seal client that may write with `allow_writes: true`. Two places do that,
+  each only when `Shopify::WriteConfirmation` says that who, which products
+  and which shop were said: the task `shopify:push` with `WRITE=yes`, a name,
+  the products and the shop's domain typed out; and `ShopPushJob`, which a
+  push confirmed in the admin interface queues, with
+  `SHOPIFY_ADMIN_PUSH_ENABLED` on. `spec/services/shopify/push_spec.rb` checks
+  that there is no third place.
 * `spec/services/shopify/document_spec.rb` checks that every document of the
   inspection is a query, and `spec/tasks/shopify_rake_spec.rb` checks what
   the task sent.
@@ -653,8 +669,8 @@ it has to happen by itself). What Seal's documentation and its PHP client say
 of a rule with the list it is given. The application has no call for it.
 
 What exists: `Seal::Client` (reads; `append_products` is refused unless the
-client was built with `allow_writes: true`, which only a confirmed
-`shopify:push` does), `Seal::Rules` (finds the rule with a name and tells
+client was built with `allow_writes: true`, which only a confirmed write
+does: the task `shopify:push` or `ShopPushJob`), `Seal::Rules` (finds the rule with a name and tells
 whether a product is in it), the step `selling_plan` of the push, and
 
 ```bash
@@ -752,9 +768,73 @@ older than the shop, and the page says when it was made. A link to a product
 the shop has deleted since is found by the next push (`shop_product_missing`)
 and can be removed.
 
+### Pushing from the admin interface
+
+Off until the owner switches it on (`SHOPIFY_ADMIN_PUSH_ENABLED`, see
+[`ENVIRONMENT.md`](ENVIRONMENT.md)). While it is off, the section reads the
+shop and takes the decisions, says that pushes are not released, and
+`ShopPushJob` builds no client that may write; the task is the way to write.
+
+With it on, a push is one product, and it rests on the dry run a person
+looked at:
+
+1. **Offered** only from the product's latest push, when that is a dry run
+   that found nothing in the way and something to send, is younger than 30
+   minutes, has no decision about the product after it and no preparation
+   waiting, and the plan, built again from the database, has its digest
+   (`Shopify::Preview.refusal_with_plan`). Otherwise the section says why
+   not.
+2. **Confirmed** on a page of its own, not in a dialog
+   (`GET /admin/products/:id/shop/push?preview=<the dry run>`): it names the
+   product, the shop's domain and what the dry run would send, and asks for
+   the shop's domain to be typed. The page changes nothing.
+3. **Checked** when the confirmation arrives (`POST …/shop/push` with the dry
+   run and the typed domain): the switch, the configuration, nothing else
+   under way for the product, the dry run as in 1., and the domain equal to
+   the configured one. Then a row of `shop_push_requests` names the dry run
+   (`confirms`, unique: one dry run, one write), the domain and the person
+   (`requested_by`, the e-mail address of the session), and `ShopPushJob` is
+   queued.
+4. **Written** by `ShopPushJob`, which checks again before it builds
+   anything: the switch, that the person is still an administrator (who),
+   that the request's product is the dry run's (which product) and that the
+   confirmed domain is the configured one (which shop), the last three
+   through `Shopify::WriteConfirmation` like the task. What fails is recorded
+   as a blocked write and nothing is sent, not even a query. Then
+   `Shopify::Push` writes with `confirms:`, so that the dry run is checked
+   once more under the product's lock (`preview_outdated`), and everything
+   else is the push as described above: a blocked plan sends nothing, a
+   product is created once as a draft, a product the shop has is completed,
+   only approved images, read back, recorded.
+5. **Taken up once, never retried.** The job claims its request
+   (`started_at`) before anything else, so a job Solid Queue hands back after
+   a worker stopped sends nothing again; a write that broke is recorded as
+   far as it got, ends the request, and is not repeated. A write that started
+   and did not finish within ten minutes is shown as such: what it sent is not
+   known here, and a person looks at the shop before anything is pushed
+   again. (A product that was created and could not be linked is found by
+   the next dry run by its SKU and title, which then stops.)
+
+A double click writes once: the second confirmation finds a write under
+way, a confirmation past that check finds the dry run confirmed already, and
+a write resting on a dry run that another push followed is refused under the
+lock (`spec/requests/admin/shop_spec.rb`, `spec/jobs/shop_push_job_spec.rb`).
+
+What the jobs record when they do not go ahead:
+
+| Code | By | Meaning |
+| --- | --- | --- |
+| `product_busy` | both jobs | The product was being worked on (a preparation, or another push); nothing was read or sent. |
+| `push_not_released` | `ShopPushJob` | `SHOPIFY_ADMIN_PUSH_ENABLED` was off when the job ran. |
+| `push_not_confirmed` | `ShopPushJob` | The person is no administrator any more, the dry run is of another product, or the confirmed shop is not the configured one. |
+| `preview_outdated` | `Shopify::Push` | The dry run no longer holds (see [The push](#the-push)). |
+
+Not in the interface: activating a draft, stock or availability, anything on
+a schedule, several products at once, and `REPLACE_OWN_SKUS`, which stays an
+option of the task.
+
 ## Not built yet
 
 Activating a draft after it was verified, the status of each image, pushes
-from the admin interface or a job, and everything about a product that
-changes after it was written (stock, availability, prices). The push has no
-place in the admin interface yet; the task does it.
+on a schedule or of several products at once, and everything about a
+product that changes after it was written (stock, availability, prices).

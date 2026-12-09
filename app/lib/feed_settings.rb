@@ -178,6 +178,12 @@ module FeedSettings
   def shopify_client_id = ENV["SHOPIFY_CLIENT_ID"].to_s.strip.presence
   def shopify_client_secret = ENV["SHOPIFY_CLIENT_SECRET"].to_s.strip.presence
 
+  # Whether the admin interface may push a product into the shop, after a
+  # person confirmed it (docs/SHOPIFY.md, "Pushing from the admin interface").
+  # Off by default: then the interface previews and decides, and ShopPushJob
+  # builds no client that may write. Set by the owner on the app, never in code.
+  def shopify_admin_push_enabled? = boolean("SHOPIFY_ADMIN_PUSH_ENABLED", false)
+
   # Seal Subscriptions owns the shop's instalment plan ("Partial Payments").
   # Its Merchant API is the only way to add a product to it (docs/SHOPIFY.md).
   # The token is sent in the X-Seal-Token header only.

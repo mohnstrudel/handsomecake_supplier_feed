@@ -1,0 +1,74 @@
+<% content_for :title, "#{@product.title} · push into the shop" %>
+<%
+  card = "rounded-lg border border-zinc-200 bg-white shadow-sm"
+  heading = "border-b border-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-900"
+  primary = "cursor-pointer rounded-md bg-rose-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-rose-600"
+  field = Admin::ImportsHelper::FIELD_CLASS
+  preview = @preview
+  link = @prepared.shop_product
+%>
+
+<div class="mb-3 text-sm"><%= link_to "← Back to the product", admin_product_preparation_path(@product, anchor: "shop"), class: "text-zinc-500 underline" %></div>
+<h1 class="text-xl font-semibold text-zinc-900">Push into the shop</h1>
+
+<section class="mt-4 <%= card %>">
+  <h2 class="<%= heading %>">What would be written</h2>
+  <dl class="grid grid-cols-1 gap-x-6 gap-y-2 px-4 py-3 text-sm sm:grid-cols-[10rem_1fr]">
+    <dt class="text-zinc-500">Product</dt>
+    <dd><span class="font-medium"><%= @prepared.title.presence || @product.title %></span>
+      <span class="text-xs text-zinc-500">(prepared product <%= @prepared.id %>, supplier product <%= @product.id %>)</span></dd>
+    <dt class="text-zinc-500">Shop</dt>
+    <dd class="font-mono"><%= @domain || "not configured" %></dd>
+    <dt class="text-zinc-500">In the shop</dt>
+    <dd>
+      <% if link %>
+        Completes the shop's product <span class="font-mono text-xs"><%= link.shopify_product_id %></span><% if link.title %> "<%= link.title %>"<% end %>:
+        what it lacks is added, nothing it has is replaced.
+      <% else %>
+        Creates the product once, as a draft, with its starting stock, and links it; then adds what it lacks. Nothing is activated.
+      <% end %>
+    </dd>
+    <% if preview %>
+      <dt class="text-zinc-500">The dry run</dt>
+      <dd><%= badge preview.status %> of <%= timestamp(preview.created_at) %> for <%= preview.started_by %></dd>
+    <% end %>
+  </dl>
+
+  <% if preview %>
+    <div class="border-t border-zinc-200 px-4 py-3">
+      <h3 class="text-xs font-medium uppercase tracking-wide text-zinc-500">What the dry run would send</h3>
+      <% if preview.steps.empty? %>
+        <p class="mt-1 text-sm text-zinc-600">Nothing.</p>
+      <% else %>
+        <ul class="mt-1 space-y-1 text-sm">
+          <% preview.steps.each do |step| %>
+            <li><span class="font-medium"><%= step["name"].tr("_", " ") %></span>
+              <% if step["status"] != "planned" %><%= badge step["status"] %><% end %>
+              <span class="text-xs text-zinc-500"><%= [ step["operation"], Shopify::PushReport.summary(step) ].compact.join(": ") %></span>
+              <% Array(step["errors"]).each do |error| %><span class="block text-xs text-amber-700"><%= error["message"] %></span><% end %></li>
+          <% end %>
+        </ul>
+      <% end %>
+      <% preview.problems.each do |problem| %>
+        <p class="mt-1 text-xs <%= problem['blocks'] ? 'text-rose-700' : 'text-zinc-500' %>"><code class="font-mono"><%= problem["code"] %></code> <%= problem["detail"] %></p>
+      <% end %>
+    </div>
+  <% end %>
+</section>
+
+<% if @refusal %>
+  <p class="mt-4 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200" role="alert">Nothing can be pushed from this dry run. <%= @refusal %></p>
+<% else %>
+  <section class="mt-4 <%= card %>">
+    <h2 class="<%= heading %>">Confirm the write</h2>
+    <%= form_with url: push_admin_product_shop_path(@product), method: :post, class: "space-y-3 px-4 py-3 text-sm" do |form| %>
+      <%= form.hidden_field :preview_id, value: preview.id %>
+      <p>This writes to the live shop. The shop is read again first, and the write stops at whatever stands in the way by then; the product is read back afterwards. It runs in the background and is not repeated when it fails.</p>
+      <div>
+        <%= form.label :shop, "Type the shop's domain to confirm: #{@domain}", class: "block text-xs font-medium uppercase tracking-wide text-zinc-500" %>
+        <%= form.text_field :shop, autocomplete: "off", spellcheck: false, required: true, class: "#{field} mt-1 max-w-md font-mono" %>
+      </div>
+      <%= form.submit "Write to #{@domain}", class: primary %>
+    <% end %>
+  </section>
+<% end %>

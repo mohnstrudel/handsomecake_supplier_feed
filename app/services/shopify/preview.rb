@@ -17,6 +17,7 @@ module Shopify
     # Long enough to read a preview and confirm it, short enough that the
     # shop a person saw is the shop the write goes to.
     MAX_AGE = 30.minutes
+    CHANGED = "The product changed after the preview: read the shop again.".freeze
 
     module_function
 
@@ -33,6 +34,13 @@ module Shopify
       return "The product is being prepared: read the shop again once that is done." if prepared.run_pending?(now)
 
       nil
+    end
+
+    # The same, and the plan built again from the database, without a request
+    # to the shop: what the admin interface asks before it offers a write,
+    # shows the confirmation and takes it. The push asks again under the lock.
+    def refusal_with_plan(preview, prepared, now: Time.current)
+      refusal(preview, prepared, now: now) || (CHANGED if changed?(preview, ProductPlan.call(prepared, now: now)))
     end
 
     # Whether the plan would write something else than the preview's did.

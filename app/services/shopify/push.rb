@@ -4,9 +4,11 @@ module Shopify
   #   Shopify::Push.new(by: "anna@example.com").call(prepared)   # a dry run
   #
   # A dry run is the default and sends queries only. A write needs
-  # `write: true` and a client that was built to write; nothing in the
-  # application does that without the operator's explicit word
-  # (bin/rails shopify:push, docs/SHOPIFY.md).
+  # `write: true` and a client that was built to write. Exactly two places
+  # build one, each for a write a person confirmed with their name, the
+  # products and the shop (Shopify::WriteConfirmation): the task
+  # bin/rails shopify:push and ShopPushJob, which the confirmed admin action
+  # queues (docs/SHOPIFY.md, AGENTS.md).
   #
   # What happens, in this order:
   #
@@ -78,7 +80,7 @@ module Shopify
       @action = plan.action
       @matches = plan.matches
       @digest = plan.digest
-      blocker("preview_outdated", "The product changed after the preview: read the shop again.") if @confirms && Preview.changed?(@confirms, plan)
+      blocker("preview_outdated", Preview::CHANGED) if @confirms && Preview.changed?(@confirms, plan)
       return finish("blocked", plan) if blocked?
 
       check_scopes(plan)

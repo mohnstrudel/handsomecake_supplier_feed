@@ -8,8 +8,17 @@ module Admin
   # offered on a product the latest reading found and on nothing else: no ID
   # of the shop is typed in. Every decision goes through Imports::Decisions,
   # and what follows from it for the SKUs is a queued run.
+  #
+  # A write rests on the dry run a person looked at: it is confirmed on a
+  # page of its own (GET push), which names the product, the shop and what
+  # the dry run would send, by typing the shop's domain. The confirming POST
+  # carries the dry run and the domain; both are checked, and the write is a
+  # job (ShopPushJob) that checks everything again before it sends anything.
   class ShopController < BaseController
     NOT_FOUND = "That product of the shop is not among those the latest reading found. Read the shop again.".freeze
+    NOT_CONFIGURED = "Shopify is not configured: the shop cannot be read. See docs/SHOPIFY.md.".freeze
+    NOT_RELEASED = "Pushes from the admin interface are not released (SHOPIFY_ADMIN_PUSH_ENABLED): a dry run shows what a push would send, and the task bin/rails shopify:push writes.".freeze
+    BUSY = "The shop is being read or written for this product already. Wait for it to finish.".freeze
 
     before_action :set_product
     before_action :set_prepared
@@ -21,12 +30,35 @@ module Admin
 
     # Reads the shop for the product, in a job: a dry run of the push.
     def preview
-      return back(alert: "Shopify is not configured: the shop cannot be read. See docs/SHOPIFY.md.") unless FeedSettings.shopify_configured?
-      return back(alert: "The shop is being read or written for this product already. Wait for it to finish.") if Shopify::Overview.new(@prepared).busy?
+      return back(alert: NOT_CONFIGURED) unless FeedSettings.shopify_configured?
+      return back(alert: BUSY) if Shopify::Overview.new(@prepared).busy?
 
       request = @prepared.shop_push_requests.create!(dry_run: true, requested_by: current_admin.email, created_at: Time.current)
       ShopPreviewJob.perform_later(request.id)
       back notice: "Reading the shop… Nothing is written: this is a dry run."
+    end
+
+    # The page that confirms a write. It shows, and changes nothing.
+    def confirm
+      @preview = @prepared.shop_pushes.find_by(id: text_param(:preview), dry_run: true)
+      @refusal = push_refusal(@preview)
+      @domain = FeedSettings.shopify_shop_domain
+    end
+
+    # The confirmed write, queued. One dry run is confirmed once.
+    def push
+      preview = @prepared.shop_pushes.find_by(id: text_param(:preview_id), dry_run: true)
+      refusal = push_refusal(preview) and return back(alert: "Not pushed. #{refusal}")
+      domain = FeedSettings.shopify_shop_domain
+      unless text_param(:shop) == domain
+        return redirect_to push_admin_product_shop_path(@product, preview: preview.id), alert: "Not pushed. Type the shop's domain as it is shown: #{domain}."
+      end
+
+      request = @prepared.shop_push_requests.create!(dry_run: false, confirms: preview, shop_domain: domain, requested_by: current_admin.email, created_at: Time.current)
+      ShopPushJob.perform_later(request.id)
+      back notice: "Pushing the product into #{domain}… The page shows what came of it once the job is done."
+    rescue ActiveRecord::RecordNotUnique
+      back alert: "Not pushed. This dry run was confirmed already: one dry run, one write."
     end
 
     # This product is the shop's product the person chose.
@@ -78,6 +110,15 @@ module Admin
     end
 
     def decisions = Imports::Decisions.new(@prepared, by: current_admin.email)
+
+    # Why no write may rest on the dry run now, as a sentence; nil when it may.
+    def push_refusal(preview)
+      return NOT_RELEASED unless FeedSettings.shopify_admin_push_enabled?
+      return NOT_CONFIGURED unless FeedSettings.shopify_configured?
+      return BUSY if Shopify::Overview.new(@prepared).busy?
+
+      Shopify::Preview.refusal_with_plan(preview, @prepared)
+    end
 
     # The product of the shop the person chose, as the latest reading found it.
     def recorded_match
