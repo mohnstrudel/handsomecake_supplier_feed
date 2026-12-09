@@ -382,6 +382,32 @@ RSpec.describe Shopify::ProductPlan do
         "title:\"Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio\"",
         "vendor:\"Dragon Studio\" AND \"messmer\""
       ])
+      expect(plan.matches.map { |match| match.values_at("product_id", "basis", "bases") }).to eq([
+        [ "gid://shopify/Product/7", "title", %w[title similar] ], [ "gid://shopify/Product/9", "similar", %w[similar] ]
+      ])
+    end
+
+    it "is not known when the shop was not asked" do
+      expect(plan_for(prepared).matches).to be_nil
+    end
+  end
+
+  describe "the digest" do
+    let(:prepared) { prepared_product }
+
+    it "covers what would be written: not when the plan was built, and not whether the shop was asked" do
+      digest = plan_for(prepared).digest
+      existing = Shopify::ExistingProducts.new(client: (stub_shop_references && shopify_client))
+
+      expect(plan_for(prepared, now: 1.hour.from_now).digest).to eq(digest)
+      expect(plan_for(prepared, existing: existing).digest).to eq(digest)
+    end
+
+    it "changes with a value that would be written" do
+      digest = plan_for(prepared).digest
+      prepared.variants.first.update_columns(price_eur: prepared.variants.first.price_eur + 5)
+
+      expect(plan_for(prepared.reload).digest).not_to eq(digest)
     end
   end
 

@@ -48,9 +48,16 @@ module Shopify
 
     Problem = Data.define(:code, :detail, :blocks)
 
+    # What a push would write, as opposed to when the plan was built and what
+    # the shop was found to have: the parts Plan#digest covers.
+    WRITTEN = %w[prepared_id target product variants metafields media translations publications stock_location selling_plan creates].freeze
+
+    # matches: the products of the shop that were found for the prepared one
+    # (Shopify::ExistingProducts::Match as hashes), nil when the shop was not
+    # asked.
     Plan = Data.define(
       :prepared_id, :built_at, :references_read_at, :target, :product, :variants, :metafields, :media, :translations,
-      :publications, :stock_location, :selling_plan, :creates, :problems
+      :publications, :stock_location, :selling_plan, :creates, :problems, :matches
     ) do
       # "complete": the shop has the product (target says which), and only
       # what it lacks is added (Shopify::Completion). "create": a new draft.
@@ -59,6 +66,11 @@ module Shopify
       def blockers = problems.select(&:blocks)
       def notes = problems.reject(&:blocks)
       def skus = variants.filter_map { |variant| variant["sku"] }
+
+      # The same digest means the same values would be written to the same
+      # product. It is built from the database alone, so a plan built without
+      # asking the shop has the digest of one built with it.
+      def digest = Imports::Fingerprint.digest(as_json.slice(*WRITTEN))
 
       def as_json(*)
         to_h.merge(problems: problems.map(&:to_h), built_at: built_at.utc.iso8601, references_read_at: references_read_at&.utc&.iso8601).as_json
@@ -77,6 +89,7 @@ module Shopify
       @problems = []
       # Entries the shop lacks and the import may create: a studio, nothing else.
       @creates = []
+      @matches = nil
     end
 
     # A product that is excluded or not prepared yet has no plan: what it
@@ -89,7 +102,8 @@ module Shopify
       unless PLANNED_STATES.include?(@prepared.state)
         return Plan.new(
           prepared_id: @prepared.id, built_at: @now, references_read_at: @references.read_at, target: target, product: nil, variants: [],
-          metafields: [], media: [], translations: [], publications: [], stock_location: nil, selling_plan: nil, creates: [], problems: @problems
+          metafields: [], media: [], translations: [], publications: [], stock_location: nil, selling_plan: nil, creates: [], problems: @problems,
+          matches: nil
         )
       end
 
@@ -98,7 +112,8 @@ module Shopify
       Plan.new(
         prepared_id: @prepared.id, built_at: @now, references_read_at: @references.read_at, target: target,
         product: product, variants: variants, metafields: metafields, media: media, translations: translations,
-        publications: publications, stock_location: stock_location, selling_plan: selling_plan, creates: @creates, problems: @problems
+        publications: publications, stock_location: stock_location, selling_plan: selling_plan, creates: @creates, problems: @problems,
+        matches: @matches
       )
     end
 
@@ -174,6 +189,7 @@ module Shopify
         # The studio as the shop writes it, when it has it.
         studio: studio_entry&.name || @prepared.studio, character: @prepared.character
       )
+      @matches = found.map { |match| match.to_h.stringify_keys }
       others = @prepared.other_statues.index_by(&:shopify_product_id)
       found.reject { |match| match.product_id == @prepared.shop_product&.shopify_product_id }.each do |match|
         place = "(#{match.status.to_s.downcase}, #{match.product_id})"

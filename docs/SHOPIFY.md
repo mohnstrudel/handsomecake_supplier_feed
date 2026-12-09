@@ -514,6 +514,23 @@ The task writes the same to `tmp/shopify/push-<time>.json`. A step the shop
 refuses is recorded and the others are still tried; the next push adds what
 is still missing.
 
+The row also keeps what the push found in the shop and what it started from:
+`matches`, every product of the shop that was found for the prepared one,
+with what it was found by and the SKUs it has (null when the shop was not
+asked), and `plan_digest`, the digest of the plan (`Plan#digest`: what would
+be written, to which product; not the time and not what the shop was found
+to have). They are what a person can decide about later without asking the
+shop again, and what a write can be checked against.
+
+A write can be told which dry run it rests on (`Push#call(prepared,
+confirms: preview)`). It then checks, under the product's lock and before it
+sends anything, that the preview still holds (`Shopify::Preview`): it is the
+product's latest push, a dry run that found nothing in the way and something
+to send, younger than 30 minutes, with no decision about the product after it
+and no preparation waiting; and the plan, built again, has the preview's
+digest. Otherwise the push ends `blocked` with `preview_outdated`, and
+nothing is sent. The task does not use this: it confirms by its options.
+
 If the shop created the product and the row that links it could not be
 written, the next plan finds the product by its SKU and title and stops
 (`sku_in_shop`, `title_in_shop`): a person links it. Nothing is created

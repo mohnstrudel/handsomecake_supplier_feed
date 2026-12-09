@@ -48,10 +48,16 @@ module Shopify
     end
 
     # Returns the ShopPush that records what happened.
-    def call(prepared)
+    #
+    # confirms: the dry run a person confirmed in the admin interface. The
+    # push then goes ahead only while that preview still holds
+    # (Shopify::Preview), checked under the product's lock, so that no
+    # decision or run can come between the check and the write.
+    def call(prepared, confirms: nil)
       Imports::Lock.with_prepared_product(prepared) do |acquired|
         raise Imports::Busy, "The product is being worked on right now. Try again in a moment." unless acquired
 
+        @confirms = confirms
         run(PreparedProduct.includes(:franchise, :variants, :shop_product, images: :product_image).find(prepared.id))
       end
     end
@@ -62,8 +68,19 @@ module Shopify
       @prepared = prepared
       @steps = []
       @problems = []
+      @matches = @digest = nil
+      if @confirms && (refusal = Preview.refusal(@confirms, @prepared, now: @now.call))
+        blocker("preview_outdated", refusal)
+        return finish("blocked", nil)
+      end
+
       plan = build_plan
       @action = plan.action
+      @matches = plan.matches
+      @digest = plan.digest
+      blocker("preview_outdated", "The product changed after the preview: read the shop again.") if @confirms && Preview.changed?(@confirms, plan)
+      return finish("blocked", plan) if blocked?
+
       check_scopes(plan)
       return finish("blocked", plan) if plan.blocked? || blocked?
 
@@ -309,9 +326,11 @@ module Shopify
       # A dry run cannot fail to write: what would stop a write stops it.
       status = "blocked" if !@write && status == "failed"
       problems = (plan&.problems.to_a + @problems).uniq
+      # What the shop was found to have and the digest of the plan the push
+      # started from: what a person decides about, and confirms, later.
       push = @prepared.shop_pushes.create!(
         action: @action, dry_run: !@write, status: status, started_by: @by, shopify_product_id: @prepared.reload.shop_product&.shopify_product_id,
-        steps: @steps, problems: problems.map(&:to_h), finished_at: @now.call
+        steps: @steps, problems: problems.map(&:to_h), matches: @matches, plan_digest: @digest, finished_at: @now.call
       )
       EventLog.info("shopify.push", prepared_product: @prepared.id, action: @action, status: status, dry_run: !@write, steps: @steps.size)
       push

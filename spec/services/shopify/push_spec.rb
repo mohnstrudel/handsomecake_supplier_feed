@@ -134,6 +134,75 @@ RSpec.describe Shopify::Push do
       expect { push.update!(status: "done") }.to raise_error(ActiveRecord::ReadOnlyRecord)
       expect { ShopPush.where(id: push.id).update_all(status: "done") }.to raise_error(ActiveRecord::StatementInvalid, /shop_pushes_dry_run_writes_nothing/)
     end
+
+    it "records what the shop was found to have and the digest of what it would write" do
+      prepared = prepared_for
+      shop.products["gid://shopify/Product/7001"] = shop_product
+
+      push = dry_run(prepared)
+
+      expect(push.status).to eq("blocked")
+      expect(push.matches).to eq([ {
+        "product_id" => "gid://shopify/Product/7001", "title" => title, "status" => "ACTIVE", "basis" => "title", "sku" => nil, "bases" => %w[title similar], "skus" => []
+      } ])
+      expect(push.plan_digest).to eq(Shopify::ProductPlan.call(prepared.reload).digest)
+    end
+  end
+
+  # The admin interface writes only on a dry run a person looked at and
+  # confirmed (docs/SHOPIFY.md, "In the admin interface").
+  describe "a write that confirms a preview" do
+    def confirmed(prepared, preview, seal: no_seal) = described_class.new(by: by, client: writer, seal: seal, write: true).call(prepared, confirms: preview)
+
+    it "goes ahead while the preview holds" do
+      prepared = prepared_for
+      preview = dry_run(prepared)
+
+      push = confirmed(prepared, preview, seal: seal_with)
+
+      expect(push).to have_attributes(status: "done", dry_run: false, action: "create", plan_digest: preview.plan_digest)
+      expect(shop.mutations.map(&:first)).to start_with("CreateProduct")
+    end
+
+    it "sends nothing, not even a query, once a decision was made after the preview" do
+      prepared = prepared_for
+      preview = dry_run(prepared)
+      Imports::Decisions.new(prepared, by: by).flag("Look again.")
+      Imports::Decisions.new(prepared, by: by).finish_review
+      shopify_requests.clear
+
+      push = confirmed(prepared, preview)
+
+      expect(push).to have_attributes(status: "blocked", dry_run: false, steps: [], action: nil)
+      expect(push.problems).to eq([ { "code" => "preview_outdated", "detail" => "A decision about the product was made after the preview: read the shop again.", "blocks" => true } ])
+      expect(shopify_requests).to be_empty
+    end
+
+    it "sends nothing when the product would be written otherwise than the preview showed" do
+      prepared = prepared_for
+      preview = dry_run(prepared)
+      prepared.variants.first.update_columns(price_eur: prepared.variants.first.price_eur + 10)
+
+      push = confirmed(prepared, preview)
+
+      expect(push.status).to eq("blocked")
+      expect(push.problems).to include({ "code" => "preview_outdated", "detail" => "The product changed after the preview: read the shop again.", "blocks" => true })
+      expect(shop.mutations).to be_empty
+    end
+
+    it "cannot rest twice on one preview: the second finds the product pushed since" do
+      prepared = prepared_for
+      preview = dry_run(prepared)
+      confirmed(prepared, preview, seal: seal_with)
+      shop.mutations.clear
+
+      again = confirmed(prepared, preview)
+
+      expect(again.status).to eq("blocked")
+      expect(again.problems.sole["detail"]).to eq("The product was read or pushed again after this preview: use the latest one.")
+      expect(shop.mutations).to be_empty
+      expect(shop.products.size).to eq(1)
+    end
   end
 
   describe "a new product" do
