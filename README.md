@@ -75,7 +75,10 @@ First supplier: **Fanatic Anime Store (FNC)**,
   franchise, has the shop read for a product in a dry run (a job) and says
   which product of the shop it is or that one is another statue; every
   decision is logged. An overview shows the states and what the model work
-  cost against its budgets.
+  cost against its budgets. The instructions the model gets for the English
+  description are worded by an administrator on a page of their own, with
+  the history of every text; saving one asks no model and writes no
+  description again (`docs/AI.md`, "The description prompt").
 * **Shop connection** (import engine, in progress): a client for Shopify's
   GraphQL Admin API that only reads. `bin/rails shopify:inspect` reports how
   the shop is set up, `bin/rails shopify:references` reads what a product

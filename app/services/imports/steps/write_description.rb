@@ -23,7 +23,9 @@ module Imports
 
         context.require_model!
         result = Ai::Tasks::WriteCopy.new(client: context.client).call(product, analysis: facts)
-        return store(nil, details: { "written" => false }, review: [ reason("copy_refused", result.refusal.to_s.truncate(200)) ]) if result.refused?
+        # Which instructions were refused matters as much as which were answered.
+        refused = { "written" => false, "instructions" => result.wording.version }
+        return store(nil, details: refused, review: [ reason("copy_refused", result.refusal.to_s.truncate(200)) ]) if result.refused?
 
         # The length the instructions asked for, not one the model claims.
         words = result.wording.words

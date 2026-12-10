@@ -1054,6 +1054,7 @@ RSpec.describe "Preparing a product for the shop" do
       expect(review_codes(prepared)).to eq(%w[copy_refused])
       expect(prepared).to have_attributes(copy: nil, translations: nil, state: "review")
       expect(asked).not_to include("translation")
+      expect(prepared.steps.find_by!(name: "copy").details).to include("written" => false, "instructions" => "1")
     end
 
     it "keeps only the languages that were translated completely" do
