@@ -29,7 +29,7 @@ namespace :stock do
     abort "Shopify is not configured. Nothing was read. See docs/SHOPIFY.md." unless FeedSettings.shopify_configured?
 
     result = Stock::Reconciliation.new.call
-    puts "Read #{result.read} variants of the shop, #{result.recorded} with a newer number."
+    puts "Read #{result.read} variants of the shop and recorded #{result.recorded} (a number older than the one known is not recorded)."
     result.unknown.each { |variant| puts "  ! #{variant.sku || variant.shopify_variant_id}: the shop does not know its inventory item #{variant.inventory_item_id}." }
     result.not_stocked.each { |variant| puts "  ! #{variant.sku || variant.shopify_variant_id}: the shop keeps no stock of it at the location." }
     Rake::Task["stock:status"].invoke

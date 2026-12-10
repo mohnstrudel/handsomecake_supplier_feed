@@ -106,7 +106,7 @@ RSpec.describe "rake stock:*" do
 
       output = invoke("stock:reconcile", env: { "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN })
 
-      expect(output).to include("Read 1 variants of the shop, 1 with a newer number.", "messmer-regular", "shop 1", "as the rule wants (on_offer)", "0 not at the rule's number")
+      expect(output).to include("Read 1 variants of the shop and recorded 1 (a number older than the one known is not recorded).", "messmer-regular", "shop 1", "as the rule wants (on_offer)", "0 not at the rule's number")
       expect(variant.reload.shop_available).to eq(1)
       expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq([ "query" ])
     end
