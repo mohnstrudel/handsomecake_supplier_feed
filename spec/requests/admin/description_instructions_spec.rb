@@ -157,6 +157,35 @@ RSpec.describe "Admin description instructions", type: :request do
       expect(field_value(:rules)).to eq(rules)
     end
 
+    it "adds the material to the data where a person ticks it, which the preview and the history say" do
+      get admin_description_instructions_path
+      checkbox = -> { page.at_css("input[type=checkbox]#description_instruction_material_in_data") }
+      expect(checkbox.call["checked"]).to be_nil
+      expect(page.at_css("#in-use-data").text.squish).to include(
+        "Franchise, Characters, Studio, What the photos show, Features, Supplier's title, Supplier's description; a value that is not known is left out."
+      )
+
+      save(typed.merge(material_in_data: "1"))
+
+      row = DescriptionInstruction.sole
+      expect(row).to have_attributes(material_in_data: true)
+      follow_redirect!
+      expect(checkbox.call["checked"]).to be_present
+      expect(page.at_css("#in-use-data").text.squish).to include(
+        "Franchise, Characters, Studio, Material, What the photos show, Features", "The material is added because the text in use says so."
+      )
+      expect(page.at_css("#in-use-text").text).to eq(row.wording.instructions)
+      expect(history.first).to include("The material is added to the data.")
+
+      # Off again: a change of its own, with the instructions as they were.
+      save(typed.merge(material_in_data: "0"))
+      expect(DescriptionInstruction.count).to eq(2)
+      expect(DescriptionInstruction.latest).to have_attributes(material_in_data: false)
+      expect(DescriptionInstruction.latest.wording.instructions).to eq(row.wording.instructions)
+      expect(enqueued_jobs).to be_empty
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
     it "saves nothing when the text is the one in use" do
       save(built_in.to_h.transform_values(&:to_s))
       follow_redirect!

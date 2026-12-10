@@ -20,7 +20,7 @@ module Admin
         saved(record, "Saved. The next description is written with this text. No model was asked and no description was written again.")
       else
         # The form again, as it was typed.
-        @form = Ai::Prompts::ProductCopy::Wording.new(**typed.symbolize_keys)
+        @form = Ai::Prompts::ProductCopy::Wording.new(**typed.symbolize_keys, material_in_data: ActiveModel::Type::Boolean.new.cast(typed["material_in_data"]))
         @errors = record.errors.full_messages
         load_page
         render :show, status: :unprocessable_content

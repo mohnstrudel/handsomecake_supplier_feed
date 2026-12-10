@@ -144,6 +144,18 @@ RSpec.describe Ai::Benchmark do
       expect(result["summary"]["second_pass"]).to include("paid_calls" => 0)
     end
 
+    it "adds the material to the data where the text in use says so, named as the preparation names it" do
+      stub_openai_pipeline
+      products.first.update!(material: "PVC")
+      DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(material_in_data: true, action: "saved", saved_by: "owner@example.com"))
+
+      benchmark(products).run
+
+      copies = openai_requests.select { |body| openai_schema(body) == "product_copy" }.map { |body| openai_text(body) }
+      expect(copies.map { |text| text[/^Supplier's title: .*$/] + " / " + text[/^Material: .*$/].to_s }).to eq([ "Supplier's title: Messmer / Material: PVC", "Supplier's title: Luffy / Material: Resin" ])
+      expect(copies.first).to include("Studio: #{products.first.studio}\nMaterial: PVC\n")
+    end
+
     it "books every call under the run's key" do
       stub_openai_pipeline
 

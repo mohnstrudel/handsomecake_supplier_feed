@@ -50,7 +50,10 @@
   <details class="border-t border-zinc-200 text-sm">
     <summary class="cursor-pointer px-4 py-2.5 text-xs font-medium text-zinc-600">The text in use, exactly as it is sent</summary>
     <pre class="whitespace-pre-wrap px-4 pb-3 font-mono text-xs leading-5 text-zinc-700" id="in-use-text"><%= @wording_in_use.instructions %></pre>
-    <p class="px-4 pb-3 text-xs text-zinc-500">What is known about the product follows in a message of its own, between &lt;product&gt; tags, as data.</p>
+    <p class="px-4 pb-3 text-xs text-zinc-500" id="in-use-data">
+      What is known about the product follows in a message of its own, between &lt;product&gt; tags, as data:
+      <%= prompt.data_labels(@wording_in_use).join(", ") %>; a value that is not known is left out.<% if @wording_in_use.material_in_data %> The material is added because the text in use says so.<% end %>
+    </p>
   </details>
   <% unless @wording_in_use.built_in? %>
     <details class="border-t border-zinc-200 text-sm">
@@ -133,6 +136,20 @@
       <% end %>
     <% end %>
   </div>
+  <div class="border-t border-zinc-200 px-4 py-3 text-sm" id="data">
+    <h3 class="text-xs font-medium uppercase tracking-wide text-zinc-500">The data</h3>
+    <p class="mt-1 text-xs text-zinc-500">
+      What the model is told about the product, between &lt;product&gt; tags: <%= prompt.data_labels(prompt::BUILT_IN).join(", ") %>. A value that is not known is left out.
+    </p>
+    <label class="mt-2 flex items-start gap-2 text-zinc-700">
+      <%= hidden_field_tag "description_instruction[material_in_data]", "0", id: nil %>
+      <%= check_box_tag "description_instruction[material_in_data]", "1", @form.material_in_data == true, id: "description_instruction_material_in_data", class: "mt-1" %>
+      <span>
+        <span class="font-medium text-zinc-900">Add the material</span>, after the studio: the material the product's title names, "Resin" unless the supplier's listing
+        names another or a person set one. Off in the built-in text.
+      </span>
+    </label>
+  </div>
   <div class="flex flex-wrap items-center gap-3 border-t border-zinc-200 px-4 py-3">
     <%= submit_tag "Save as the text in use", class: primary %>
     <span class="text-xs text-zinc-500">
@@ -164,6 +181,7 @@
                 <details class="mt-1">
                   <summary class="cursor-pointer text-xs text-sky-700 underline">Show the text</summary>
                   <pre class="mt-1 max-w-3xl whitespace-pre-wrap rounded bg-zinc-50 p-2 font-mono text-xs leading-5 text-zinc-700"><%= row.wording.instructions %></pre>
+                  <% if row.wording.material_in_data %><p class="mt-1 text-xs text-zinc-500">The material is added to the data.</p><% end %>
                 </details>
               <% end %>
             </td>

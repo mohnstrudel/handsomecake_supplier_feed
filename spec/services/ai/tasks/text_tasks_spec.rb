@@ -61,6 +61,38 @@ RSpec.describe Ai::Tasks do
       expect(openai_text(openai_requests.sole)).not_to include("Franchise:")
     end
 
+    # The built-in text asks exactly what it asked before the rules, the material and the model could be chosen (#42),
+    # so that every answer in the cache stays valid. Both values were computed with the code on main (97be05b).
+    it "sends the built-in request as before: the product block byte for byte, and the same cache key" do
+      allow(FeedSettings).to receive(:ai_reasoning_effort).and_return("low")
+      stub_openai(openai_http(openai_answer(copy)))
+
+      described_class.new(client: client, model: "gpt-6-luna", wording: Ai::Prompts::ProductCopy::BUILT_IN).call(product, analysis: analysis, material: "Resin")
+
+      expect(openai_text(openai_requests.sole)).to eq(
+        "<product>\nFranchise: Elden Ring\nCharacters: Messmer\nStudio: Singularity Studio\n" \
+        "What the photos show: A tall figure with a spear stands on a rocky base.\nFeatures: LED flame\n" \
+        "Supplier's title: 【PRE-ORDER】Singularity Studio Messmer with LED\nSupplier's description: Messmer with LED flame. Price 609 USD.\n</product>"
+      )
+      expect(AiRequest.sole).to have_attributes(fingerprint: "38ea5d3e0ae684f9f802ac40d91be1f88bfb8bdb6bd36eb71b52fd52a4a67ced", prompt_version: "1", model: "gpt-6-luna")
+    end
+
+    it "sends the material after the studio where the wording says so, and only there" do
+      stub_openai(openai_http(openai_answer(copy)))
+      with_material = Ai::Prompts::ProductCopy::BUILT_IN.with(material_in_data: true)
+
+      described_class.new(client: client, model: "gpt-6-luna", wording: with_material).call(product, analysis: analysis, material: "Resin")
+      described_class.new(client: client, model: "gpt-6-luna", wording: Ai::Prompts::ProductCopy::BUILT_IN).call(product, analysis: analysis, material: "PVC")
+
+      sent, unsent = openai_requests.map { |body| openai_text(body) }
+      expect(sent).to include("Studio: Singularity Studio\nMaterial: Resin\nWhat the photos show:")
+      expect(unsent).not_to include("Material")
+      labels = ->(text) { text.lines.drop(1).filter_map { |line| line[/\A([^:]+):/, 1] } }
+      expect(labels.call(sent)).to eq(Ai::Prompts::ProductCopy.data_labels(with_material))
+      expect(labels.call(unsent)).to eq(Ai::Prompts::ProductCopy.data_labels(Ai::Prompts::ProductCopy::BUILT_IN))
+      expect(openai_requests.map { |body| body["instructions"] }.uniq.size).to eq(1)
+    end
+
     it "tells the model to keep prices, dates and stock out of the text" do
       stub_openai(openai_http(openai_answer(copy)))
 

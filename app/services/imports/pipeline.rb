@@ -135,7 +135,7 @@ module Imports
         next yield(:wait, record, nil, nil, "waiting_for_#{missing}") if missing
 
         step = step_class.new(context)
-        fingerprint = step.fingerprint
+        fingerprint = held(record, step) || step.fingerprint
         verdict =
           if record&.succeeded? && record.input_fingerprint == fingerprint && !force.include?(record.name) then :current
           elsif record && given_up?(record, fingerprint, force) then :given_up
@@ -148,6 +148,14 @@ module Imports
         done[record.name] = true
         ended = record.reasons("exclusion").any?
       end
+    end
+
+    # The digest a step's record was taken with, where it is that of the
+    # present input in another of the shapes the input can take
+    # (Steps::Base#alternate_fingerprints): such a record holds as it is.
+    def held(record, step)
+      recorded = record&.input_fingerprint
+      recorded if recorded && step.alternate_fingerprints.include?(recorded)
     end
 
     # A step that waits for model work waits on while none may be asked, and
@@ -173,10 +181,12 @@ module Imports
       record.failed? && record.input_fingerprint == fingerprint && record.attempts >= FeedSettings.import_step_max_attempts && !force.include?(record.name)
     end
 
+    # The record takes the input in the shape the step reads it in now, also
+    # where one in another shape held (a forced run, a retry).
     def execute(step, record, fingerprint)
       attempts = record.failed? && record.input_fingerprint == fingerprint ? record.attempts + 1 : 1
       record.update!(
-        status: "running", input_fingerprint: fingerprint, attempts: attempts, started_at: Time.current, finished_at: nil,
+        status: "running", input_fingerprint: step.fingerprint, attempts: attempts, started_at: Time.current, finished_at: nil,
         error: nil, blocked_reason: nil, result: {}
       )
       outcome = step.call

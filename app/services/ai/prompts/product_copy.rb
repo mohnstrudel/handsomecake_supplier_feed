@@ -210,6 +210,13 @@ module Ai
         )
       end
 
+      # What the product block carries, in its order (Ai::Tasks::WriteCopy):
+      # the material only where the wording adds it. A value that is not
+      # known is left out of the block.
+      def data_labels(wording)
+        [ "Franchise", "Characters", "Studio", *("Material" if wording.material_in_data), "What the photos show", "Features", "Supplier's title", "Supplier's description" ]
+      end
+
       # The further rules of a text as a person typed them: a rule to a line,
       # without the space around it, a list mark typed before it ("- ", "* ",
       # "• ") and the lines that are empty.

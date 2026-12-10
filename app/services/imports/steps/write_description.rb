@@ -1,9 +1,10 @@
 module Imports
   module Steps
     # The English description (Ai::Tasks::WriteCopy), written from the names
-    # as they were prepared and from what the analysis saw. The franchise is
-    # given with its full title, so that the text keeps it where the title
-    # of the product uses a short form.
+    # as they were prepared and from what the analysis saw, with the text in
+    # use (DescriptionInstruction). The franchise is given with its full
+    # title, so that the text keeps it where the title of the product uses a
+    # short form. The material is given where the text in use says so.
     class WriteDescription < Base
       step "copy"
       requires "identity"
@@ -11,13 +12,18 @@ module Imports
       # How many of the money amounts found a person is shown.
       MONEY_SHOWN = 3
 
-      def input
-        {
-          "facts" => facts, "title" => product.original_title,
-          "description" => product.description.to_s.squish.truncate(Ai::Prompts::ProductAnalysis::DESCRIPTION_LIMIT),
-          "studio" => product.studio, "locked" => prepared.locked?("copy")
-        }
-      end
+      # What the step reads: the material only while the text in use sends
+      # it. The text itself is not part of the input, so that saving one
+      # writes no description again (docs/AI.md, "The description prompt").
+      def input = in_use.wording.material_in_data ? data.merge("material" => material) : data
+
+      # Whether the material is sent is part of the text, so the input with
+      # the material and the input without it are the same input: a record
+      # taken in either holds while the values are the same. Switching the
+      # material on or off makes no step due, and neither did the deploy
+      # that added it; a change of the material makes the step due where
+      # the description was written with it.
+      def alternate_fingerprints = [ data, data.merge("material" => material) ].map { |shape| Fingerprint.digest(shape) }
 
       def call
         return outcome(details: { "locked" => true }) if prepared.locked?("copy")
@@ -25,7 +31,7 @@ module Imports
         return store(nil, details: { "written" => false }) if prepared.analysis.blank?
 
         context.require_model!
-        result = Ai::Tasks::WriteCopy.new(client: context.client).call(product, analysis: facts)
+        result = Ai::Tasks::WriteCopy.new(client: context.client, wording: in_use.wording).call(product, analysis: facts, material: material)
         # Which instructions were refused matters as much as which were answered.
         refused = { "written" => false, "instructions" => result.wording.version }
         return store(nil, details: refused, review: [ reason("copy_refused", result.refusal.to_s.truncate(200)) ]) if result.refused?
@@ -41,6 +47,22 @@ module Imports
       end
 
       private
+
+      # The text in use, read once for the input and for the call.
+      def in_use = @in_use ||= DescriptionInstruction.in_use
+
+      # What the step reads whatever the text in use: its whole input before
+      # the material could be sent.
+      def data
+        @data ||= {
+          "facts" => facts, "title" => product.original_title,
+          "description" => product.description.to_s.squish.truncate(Ai::Prompts::ProductAnalysis::DESCRIPTION_LIMIT),
+          "studio" => product.studio, "locked" => prepared.locked?("copy")
+        }
+      end
+
+      # The material the title names (Imports::Title).
+      def material = prepared.material.presence || Material::DEFAULT
 
       # What a person is shown, in the order of the description. The same
       # text gives the same sentence, so that an acceptance holds for it.

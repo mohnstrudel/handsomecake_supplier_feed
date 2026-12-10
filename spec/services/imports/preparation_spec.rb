@@ -1090,6 +1090,75 @@ RSpec.describe "Preparing a product for the shop" do
       expect(review_codes(prepared)).to eq(%w[translation_incomplete])
     end
 
+    # Owner, 2026-12-10 (#42): the material can be part of the data the description is written from.
+    describe "and the material" do
+      def save_wording(material:) = DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(material_in_data: material, action: "saved", saved_by: "owner@example.com"))
+      def copy_texts = openai_requests.select { |body| openai_schema(body) == "product_copy" }.map { |body| openai_text(body) }
+      def due(prepared) = Imports::Pipeline.new(prepared.reload, ai_blocker: nil).due_step
+
+      it "is sent where the text in use says so: the material the title names" do
+        save_wording(material: true)
+
+        resin = prepare(listing).prepared
+        pvc = prepare(listing(external_id: "pvc", studio: "Other Studio", material: "PVC")).prepared
+
+        expect(copy_texts).to match([ a_string_including("Studio: Dragon Studio\nMaterial: Resin\n"), a_string_including("Studio: Other Studio\nMaterial: PVC\n") ])
+        expect(resin.reload.title).to include("Resin Statue")
+        expect(pvc.reload.title).to include("PVC Statue")
+      end
+
+      it "writes no description again by being switched on or off; a change of it writes again only a description written with it" do
+        prepared = prepare(listing).prepared
+        expect(copy_texts.sole).not_to include("Material")
+        openai_requests.clear
+
+        save_wording(material: true)
+        expect(due(prepared)).to be_nil
+        expect(prepare(prepared).ran).to eq([])
+
+        # Written without the material: a new material does not concern it.
+        Imports::Decisions.new(prepared, by: "owner@example.com").correct(material: "Polystone")
+        expect(prepare(prepared).ran).to eq(%w[identity])
+        expect(openai_requests).to be_empty
+
+        # Written again by a person's word, now with it.
+        expect(prepare(prepared, force: %w[copy]).ran).to eq(%w[copy])
+        expect(copy_texts.sole).to include("Studio: Dragon Studio\nMaterial: Polystone\n")
+        expect(due(prepared)).to be_nil
+
+        # Written with the material: a change of it is a change of what the description was written from.
+        Imports::Decisions.new(prepared, by: "owner@example.com").correct(material: "Cold-cast porcelain")
+        expect(prepare(prepared).ran).to eq(%w[identity copy])
+        expect(copy_texts.last).to include("Material: Cold-cast porcelain\n")
+
+        DescriptionInstruction.create!(action: "built_in", saved_by: "owner@example.com")
+        expect(due(prepared)).to be_nil
+        expect(prepare(prepared).ran).to eq([])
+        expect(copy_texts.size).to eq(2)
+      end
+
+      # The deploy that let the material be sent changed no copy step's input: the fingerprint below was computed with
+      # the code on main (97be05b) for this product, and the scheduled run takes up a product only where one changed.
+      it "left the input of every description written before it as it was" do
+        product = create(:product, :published, supplier: supplier, external_id: "pin-1", original_title: "Elden Ring Messmer the Impaler 1/6 Scale Statue",
+                                               studio: "Dragon Studio", description: "Messmer stands on a rocky base.", material: "Polystone")
+        prepared = create(:prepared_product, supplier_product: product, franchise: Franchise.find_by!(name: "Elden Ring"), character: "Messmer", material: "Resin",
+                                             analysis: AiHelpers::SAMPLE_ANALYSIS.merge("visual_summary" => "A tall figure.", "features" => [ "LED flame", "Rocky base" ]))
+        step = lambda do
+          context = Imports::Context.new(prepared: prepared.reload, product: product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
+          Imports::Steps::WriteDescription.new(context)
+        end
+        before = "d7092e5acb333d3ff336bc13152747f2cbbf6fa21877f26d8803015232e13550"
+
+        expect(step.call.fingerprint).to eq(before)
+        save_wording(material: false)
+        expect(step.call.fingerprint).to eq(before)
+        save_wording(material: true)
+        expect(step.call.fingerprint).not_to eq(before)
+        expect(step.call.alternate_fingerprints).to include(before)
+      end
+    end
+
     # docs/AI.md, "The description prompt": a person may save another wording (owner, 2026-12-10).
     describe "with a wording a person saved" do
       let(:wording) { Ai::Prompts::ProductCopy::BUILT_IN.with(paragraph_guidance: "in 5 to 7 sentences. Tell what the scene shows.", paragraph_min_words: 100, paragraph_max_words: 140) }

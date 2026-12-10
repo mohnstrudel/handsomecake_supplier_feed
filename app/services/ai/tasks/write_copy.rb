@@ -20,9 +20,11 @@ module Ai
         @wording = wording
       end
 
-      # analysis: the output of Ai::Tasks::AnalyzeProduct.
-      def call(product, analysis:)
-        request = Prompts::ProductCopy.request(product, facts: facts(product, analysis), model: @model, wording: @wording)
+      # analysis: the output of Ai::Tasks::AnalyzeProduct. material: the
+      # product's material, the one its title names; it is sent only where
+      # the wording says so.
+      def call(product, analysis:, material: nil)
+        request = Prompts::ProductCopy.request(product, facts: facts(product, analysis, material), model: @model, wording: @wording)
         result = @client.call(request, product: product)
         if result.refused?
           return Result.new(copy: nil, word_count: nil, refusal: result.refusal, cached: result.cached?, wording: @wording, money_amounts: [])
@@ -41,13 +43,15 @@ module Ai
 
       private
 
-      # Names the model was not sure of are not written about.
-      def facts(product, analysis)
+      # Names the model was not sure of are not written about. The labels and
+      # their order are Prompts::ProductCopy.data_labels.
+      def facts(product, analysis, material)
         sure = ->(confidence) { confidence != "low" }
         {
           "Franchise" => (analysis["franchise"] if sure.call(analysis["franchise_confidence"])),
           "Characters" => Array(analysis["characters"]).select { |character| sure.call(character["confidence"]) }.map { |character| character["name"] },
           "Studio" => product.studio,
+          **(@wording.material_in_data ? { "Material" => material } : {}),
           "What the photos show" => analysis["visual_summary"],
           "Features" => Array(analysis["features"])
         }
