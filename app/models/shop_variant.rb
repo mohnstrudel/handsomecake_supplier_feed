@@ -62,15 +62,22 @@ class ShopVariant < ApplicationRecord
   # it knows a newer one, or when the quantity is another location's than
   # the one the import manages the variant at. location: where it was read;
   # for a variant that is only observed it becomes the variant's.
+  #
+  # Under the row's lock: a webhook and a reading of the same variant may
+  # arrive at once.
   def record_shop_quantity!(available, at:, via:, location: nil, read_at: Time.current)
     raise ArgumentError, "unknown source #{via}" unless READ_VIA.include?(via)
-    return false if at.nil? || (shop_available_at && at < shop_available_at)
-    return false if managed? && location && location != location_id
 
-    attributes = { shop_available: available, shop_available_at: at, shop_read_at: read_at, shop_read_via: via }
-    attributes[:location_id] = location if location && !managed?
-    update!(attributes)
-    true
+    with_lock do
+      if at.nil? || (shop_available_at && at < shop_available_at) || (managed? && location && location != location_id)
+        false
+      else
+        attributes = { shop_available: available, shop_available_at: at, shop_read_at: read_at, shop_read_via: via }
+        attributes[:location_id] = location if location && !managed?
+        update!(attributes)
+        true
+      end
+    end
   end
 
   # The variant's number, as the shop shows it in its admin.

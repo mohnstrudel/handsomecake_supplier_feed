@@ -3,9 +3,12 @@
 #   bin/rails stock:check_suppliers     # read the listings behind the stock again, a batch at a time
 #   bin/rails stock:purchases FILE=purchases.csv               # what the file would record
 #   bin/rails stock:purchases FILE=purchases.csv WRITE=yes BY=anna@example.com
+#   bin/rails stock:reconcile           # read the shop's stock (queries only) and record it
+#   bin/rails stock:status              # what the database knows, and what a maintenance run would write
 #
-# Nothing schedules any of these. A scheduler may call stock:check_suppliers
-# once the owner set one up (docs/HEROKU_DEPLOYMENT.md).
+# Nothing schedules any of these. A scheduler may call stock:check_suppliers,
+# stock:reconcile and stock:status once the owner set one up
+# (docs/HEROKU_DEPLOYMENT.md): none of them writes to the shop.
 namespace :stock do
   desc "Read the supplier listings behind the shop's stock again (STOCK_CHECK_BATCH_SIZE, STOCK_CHECK_AFTER_HOURS)"
   task check_suppliers: :environment do
@@ -19,6 +22,33 @@ namespace :stock do
       run.error_summary.first(5).each { |error| puts "  ! [#{error['scope']}] #{error['message']}" }
     end
     exit 1 if runs.any? { |run| %w[failed blocked].include?(run.status) }
+  end
+
+  desc "Read the shop's stock of every variant the import knows and record it: queries only, nothing is written to the shop"
+  task reconcile: :environment do
+    abort "Shopify is not configured. Nothing was read. See docs/SHOPIFY.md." unless FeedSettings.shopify_configured?
+
+    result = Stock::Reconciliation.new.call
+    puts "Read #{result.read} variants of the shop, #{result.recorded} with a newer number."
+    result.unknown.each { |variant| puts "  ! #{variant.sku || variant.shopify_variant_id}: the shop does not know its inventory item #{variant.inventory_item_id}." }
+    result.not_stocked.each { |variant| puts "  ! #{variant.sku || variant.shopify_variant_id}: the shop keeps no stock of it at the location." }
+    Rake::Task["stock:status"].invoke
+  rescue Shopify::Error => e
+    abort "The shop's stock was not read: #{e.message}"
+  end
+
+  desc "What the database knows about the shop's stock, and what a maintenance run would write (no request)"
+  task status: :environment do
+    rows = Stock::Status.rows
+    puts "No variant of the shop is known yet." if rows.empty?
+    rows.group_by { |row| row.variant.shop_product }.each do |link, group|
+      puts "#{link.shopify_product_id} (prepared product #{link.prepared_product_id}, #{link.origin}):"
+      group.each { |row| puts "  #{Stock::Status.line(row)}" }
+    end
+    counts = Stock::Status.counts(rows)
+    puts "#{counts['variants']} variants, #{counts['managed']} managed by the import: #{counts['not_at_target']} not at the rule's number, " \
+         "#{counts['not_read']} not read, #{counts['listings_closed']} products with a closed or gone listing."
+    puts "A maintenance run writes them: bin/rails shopify:push MAINTAIN=yes (a dry run unless WRITE=yes)." if counts["not_at_target"].positive?
   end
 
   desc "Record purchases from a file (FILE=…; WRITE=yes BY=<name> to record, a dry run otherwise)"

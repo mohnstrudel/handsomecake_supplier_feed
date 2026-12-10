@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_10_150000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_10_160000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -848,6 +848,25 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_150000) do
     t.check_constraint "change = (quantity_after - COALESCE(quantity_before, 0))", name: "stock_entries_change_adds_up"
     t.check_constraint "location_id::text ~ '^gid://shopify/Location/[0-9]+$'::text", name: "stock_entries_location_is_a_location"
     t.check_constraint "reason::text = ANY (ARRAY['starting_stock'::character varying, 'refill'::character varying, 'cut_back'::character varying, 'sold_out'::character varying, 'own_goods'::character varying, 'take_over'::character varying]::text[])", name: "stock_entries_reason_known"
+  end
+
+  create_table "stock_webhook_events", force: :cascade do |t|
+    t.string "webhook_id", null: false
+    t.string "inventory_item_id", null: false
+    t.string "location_id", null: false
+    t.integer "available", null: false
+    t.datetime "shop_updated_at", null: false
+    t.datetime "triggered_at"
+    t.datetime "received_at", null: false
+    t.datetime "applied_at"
+    t.string "outcome"
+    t.index ["inventory_item_id"], name: "index_stock_webhook_events_on_inventory_item_id"
+    t.index ["webhook_id"], name: "index_stock_webhook_events_on_webhook_id", unique: true
+    t.check_constraint "(applied_at IS NULL) = (outcome IS NULL)", name: "stock_webhook_events_applied_with_an_outcome"
+    t.check_constraint "char_length(webhook_id::text) >= 1 AND char_length(webhook_id::text) <= 100", name: "stock_webhook_events_webhook_id_length"
+    t.check_constraint "inventory_item_id::text ~ '^gid://shopify/InventoryItem/[0-9]+$'::text", name: "stock_webhook_events_item_is_an_inventory_item"
+    t.check_constraint "location_id::text ~ '^gid://shopify/Location/[0-9]+$'::text", name: "stock_webhook_events_location_is_a_location"
+    t.check_constraint "outcome IS NULL OR (outcome::text = ANY (ARRAY['recorded'::character varying, 'older'::character varying, 'unknown_item'::character varying, 'other_location'::character varying]::text[]))", name: "stock_webhook_events_outcome_known"
   end
 
   create_table "suppliers", force: :cascade do |t|

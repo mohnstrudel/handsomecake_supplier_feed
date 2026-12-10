@@ -75,4 +75,45 @@ RSpec.describe "rake stock:*" do
       expect(Purchase.count).to eq(0)
     end
   end
+
+  describe "stock:status and stock:reconcile" do
+    include ShopifyHelpers
+
+    let!(:prepared) { stocked_product(skus: %w[messmer-regular], origin: "created", managed: true) }
+    let(:variant) { prepared.shop_variants.sole }
+
+    before { started_with(variant) }
+
+    it "says from the database alone what a maintenance run would write" do
+      shop_stated(variant, 0)
+
+      output = invoke("stock:status")
+
+      expect(output).to include(
+        "#{prepared.shop_product.shopify_product_id} (prepared product #{prepared.id}, created):",
+        "messmer-regular", "WRITE 0 -> 2 (refill)",
+        "1 variants, 1 managed by the import: 1 not at the rule's number, 0 not read, 0 products with a closed or gone listing.",
+        "bin/rails shopify:push MAINTAIN=yes"
+      )
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
+    it "reads the shop's stock with queries only, records it, and says what follows" do
+      read_shop_references
+      stub_shopify_with do |body|
+        shopify_ok({ "nodes" => body.dig("variables", "ids").map { |item| { "id" => item, "inventoryLevel" => { "updatedAt" => Time.current.utc.iso8601, "quantities" => [ { "name" => "available", "quantity" => 1, "updatedAt" => Time.current.utc.iso8601 } ] } } } })
+      end
+
+      output = invoke("stock:reconcile", env: { "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN })
+
+      expect(output).to include("Read 1 variants of the shop, 1 with a newer number.", "messmer-regular", "shop 1", "as the rule wants (on_offer)", "0 not at the rule's number")
+      expect(variant.reload.shop_available).to eq(1)
+      expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq([ "query" ])
+    end
+
+    it "reads nothing while the shop is not configured" do
+      expect { invoke("stock:reconcile") }.to raise_error(SystemExit).and output(/Shopify is not configured\. Nothing was read\./).to_stderr
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+  end
 end

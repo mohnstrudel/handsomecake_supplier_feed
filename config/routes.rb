@@ -30,6 +30,11 @@ Rails.application.routes.draw do
   match "mcp", to: "mcp#handle", via: %i[get post delete], format: false
   get ".well-known/oauth-protected-resource(/mcp)", to: "oauth/metadata#protected_resource", format: false
   get ".well-known/oauth-authorization-server", to: "oauth/metadata#authorization_server", format: false
+  # The receiver of the shop's webhooks (docs/SHOPIFY.md, "Webhooks"): no
+  # session and no token, the signature of every request instead (AGENTS.md,
+  # rule 11). It answers without data.
+  post "webhooks/shopify", to: "shopify_webhooks#create", as: :shopify_webhooks, format: false
+
   use_doorkeeper do
     controllers authorizations: "oauth/authorizations", tokens: "oauth/tokens"
     # Clients are managed by administrators under /admin/connected_apps.

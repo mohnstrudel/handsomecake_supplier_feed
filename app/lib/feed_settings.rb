@@ -178,6 +178,12 @@ module FeedSettings
   def shopify_client_id = ENV["SHOPIFY_CLIENT_ID"].to_s.strip.presence
   def shopify_client_secret = ENV["SHOPIFY_CLIENT_SECRET"].to_s.strip.presence
 
+  # The secret the shop signs its webhooks with (Stock::Webhook): the app's
+  # client secret for a subscription of the app, or the key the shop's
+  # notification settings show for one entered there. Without it no webhook
+  # is taken.
+  def shopify_webhook_secret = ENV["SHOPIFY_WEBHOOK_SECRET"].to_s.strip.presence || shopify_client_secret
+
   # Whether the admin interface may push a product into the shop, after a
   # person confirmed it (docs/SHOPIFY.md, "Pushing from the admin interface").
   # Off by default: then the interface previews and decides, and ShopPushJob
