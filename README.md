@@ -20,16 +20,19 @@ So far these parts exist. The foundation: background jobs stored in PostgreSQL,
 outgoing mail, an HTTP client for the APIs the application uses, the supplier's
 stock quantity and image hashing. The model work ([`docs/AI.md`](docs/AI.md)):
 content review of gallery images, product analysis, descriptions and
-translations, each with a cost record, budgets and a result cache. Nothing
-calls a model by itself yet; an operator can run a cost benchmark
-(`bin/rails ai:benchmark`). The preparation of products
+translations, each with a cost record, budgets and a result cache. An
+operator can run a cost benchmark (`bin/rails ai:benchmark`). The preparation of products
 ([`docs/IMPORT.md`](docs/IMPORT.md)) and the connection to the shop
 ([`docs/SHOPIFY.md`](docs/SHOPIFY.md)): a prepared product reaches the shop
 through a push a person confirmed, a draft becomes visible through an
 activation a person confirmed, and the stock of the shop's products is kept by
 the owner's rule in a maintenance run a person confirmed, with the purchases a
 person records and the numbers the shop reports through its webhooks (once the
-owner has entered the subscription).
+owner has entered the subscription). A scheduled run (`bin/rails
+imports:automate`, hourly) prepares new listings and what is due again, asking
+a model only where model work is switched on and within the budgets, and reads
+in dry runs what a push would do; it does nothing until the owner sets its
+stage on the app (`IMPORT_AUTOMATION`), and it writes to no shop.
 
 First supplier: **Fanatic Anime Store (FNC)**,
 `https://www.fanaticanimestore.com/shop-all/?sort=newest`.
@@ -65,17 +68,20 @@ First supplier: **Fanatic Anime Store (FNC)**,
   prepared product with variants, retail prices calculated from the full price
   and the ECB reference rate, title, SKUs, release date, reviewed images,
   description and translations, and a list of what a person has to decide.
-  Corrections by a person are locked against later runs. It writes to no shop
-  yet and runs only when an operator starts it; a model is asked only when
-  that is switched on (`docs/IMPORT.md`).
+  Corrections by a person are locked against later runs. It writes to no
+  shop; it runs when an operator starts it, or every hour once the owner set
+  the stage of the scheduled run, which also reads in dry runs what a push
+  would do; a model is asked only when that is switched on
+  (`docs/IMPORT.md`, "The scheduled run").
 * **Working on prepared products** in the admin interface: every product has
   the tabs "Supplier data", "Prepared data" and "History & AI". A person
   corrects fields, sets a price, decides about an image the content review
   left open, finishes a review, pauses or excludes a product, confirms a
   franchise, has the shop read for a product in a dry run (a job) and says
   which product of the shop it is or that one is another statue; every
-  decision is logged. An overview shows the states and what the model work
-  cost against its budgets. The instructions the model gets for the English
+  decision is logged. An overview shows the states, what the model work
+  cost against its budgets, and the scheduled run with what its dry runs
+  say. The instructions the model gets for the English
   description are worded by an administrator on a page of their own, with
   the history of every text; saving one asks no model and writes no
   description again (`docs/AI.md`, "The description prompt").
@@ -379,9 +385,10 @@ Heroku Scheduler jobs, logs, backups. The repository deploys nothing by itself.
 
 The rest of the import engine: the daily report, availability beyond the
 stock, a connection to StoreMate (purchases are a person's entries until
-then) and everything that runs by itself. The preparation of products
-exists with its admin views (`docs/IMPORT.md`) and uses the model work
-(`docs/AI.md`), but nothing runs it by itself and it writes to no shop: a
+then) and everything that writes to the shop by itself. The preparation of
+products exists with its admin views (`docs/IMPORT.md`) and uses the model
+work (`docs/AI.md`); the scheduled run prepares and makes dry runs once the
+owner set its stage, and writes to no shop: a
 product reaches the shop only through a push a person confirmed, as a draft,
 becomes visible there only through an activation a person confirmed, and its
 stock changes only through a maintenance run a person confirmed

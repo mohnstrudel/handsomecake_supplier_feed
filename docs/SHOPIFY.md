@@ -21,9 +21,12 @@ which reads the shop in a dry run, takes the decisions about what it found
 and, once the owner switched it on, pushes, activates or keeps the stock of
 one product a person confirmed.
 
-**What does not exist yet**: anything that runs by itself, and the rest
-listed under [Not built yet](#not-built-yet). The client refuses a mutation
-unless it was built to write, which two places do (see
+**What runs by itself** is the scheduled run of the import, once the owner
+set its stage (`IMPORT_AUTOMATION=dry_run`; [`IMPORT.md`](IMPORT.md), "The
+scheduled run"): it makes dry runs of the push, queries only, and writes
+nothing. **What does not exist yet**: anything that writes by itself, and the
+rest listed under [Not built yet](#not-built-yet). The client refuses a
+mutation unless it was built to write, which two places do (see
 [Reading only](#reading-only)).
 
 Statements about Shopify's API in this document were read in Shopify's
@@ -575,10 +578,10 @@ shop again, and what a write can be checked against.
 A write can be told which dry run it rests on (`Push#call(prepared,
 confirms: preview)`). It then checks, under the product's lock and before it
 sends anything, that the preview still holds (`Shopify::Preview`): it is the
-product's latest push, a dry run that found nothing in the way and something
-to send, younger than 30 minutes, with no decision about the product after it
-and no preparation waiting; and the plan, built again, has the preview's
-digest. Otherwise the push ends `blocked` with `preview_outdated`, and
+product's latest push, a dry run a person asked for (not one of the scheduled
+run) that found nothing in the way and something to send, younger than 30
+minutes, with no decision about the product after it and no preparation
+waiting; and the plan, built again, has the preview's digest. Otherwise the push ends `blocked` with `preview_outdated`, and
 nothing is sent. The task does not use this: it confirms by its options.
 
 If the shop created the product and the row that links it could not be
@@ -1041,7 +1044,8 @@ database (nothing was written to the shop, to Seal or anywhere else):
   names the product and the shop), with
   `SHOPIFY_ADMIN_PUSH_ENABLED` on. Both write pushes, activations and
   maintenance runs. `spec/services/shopify/push_spec.rb` checks that there is
-  no third place.
+  no third place. The scheduled run of the import builds clients that read
+  (`Shopify::Client.new`, `Seal::Client.new`) and makes dry runs only.
 * `spec/services/shopify/document_spec.rb` checks that every document of the
   inspection is a query, and `spec/tasks/shopify_rake_spec.rb` checks what
   the task sent.
@@ -1211,7 +1215,7 @@ page shows what the job recorded, with its time.
 | Other statues | The products of the shop a person said are other statues, with what they were found by and their SKUs. Taken back here while the product has no link. |
 | What the shop has | The products the latest reading found, what each was found by, its SKUs, and what was decided about it: this product, another statue, linked to another prepared product, or nothing yet (then it stands in the way). |
 | Stock | For a linked product, per variant: what the supplier says and when it was read, bought, offered, sold, what the shop has (and when, and how it was learned), the rule's number and why, and who keeps the stock since when (`Stock::Status`). The purchases, with "Record the purchase" and "Void"; for a product the shop had, "Take the stock over"; for a closed or gone listing, "It is sold out" and its taking back (see [Stock](#stock)). |
-| Pushes | The latest five rows of `shop_pushes`, dry runs and writes, with status, time, who, the steps and what stood in the way; the notes of the latest. |
+| Pushes | The latest five rows of `shop_pushes`, dry runs and writes, with status, time, who (a person's address, or `scheduled run`), the steps and what stood in the way; the notes of the latest. |
 
 **Reading the shop** ("Read the shop (dry run)") is a dry run of the push in a
 job (`ShopPreviewJob`): queries only, recorded in `shop_pushes` with what it
@@ -1267,6 +1271,16 @@ and the status last read are those of this section: the push with the highest
 ID, dry runs included (`ShopPush.latest_of`), and the latest push that read
 the linked product (`ShopPush.latest_states`, `ShopPush#status_of`).
 
+**The page "Shop import"** (`/admin/imports`) counts the ready products by
+what their latest push says when it is a dry run of a push, a person's or the
+scheduled run's: would create the product, would complete it, blocked (with
+the dry runs that could not read the product), nothing to send. Each number
+leads to the list with that filter (`Admin::ShopLinks::DRY_RUNS`:
+`?state=ready&shop=would_create`, `would_complete`, `dry_run_blocked`,
+`nothing_to_send`), and the scheduled run counts its dry runs by the same
+rules. A write after the dry run, or a dry run of an activation or a
+maintenance run, leaves a product out of these numbers.
+
 ### Pushing from the admin interface
 
 Off until the owner switches it on (`SHOPIFY_ADMIN_PUSH_ENABLED`, see
@@ -1278,7 +1292,9 @@ With it on, a push is one product, and it rests on the dry run a person
 looked at:
 
 1. **Offered** only from the product's latest push, when that is a dry run
-   that found nothing in the way and something to send, is younger than 30
+   a person asked for (one of the scheduled run is a report: "The scheduled
+   run made this dry run: read the shop yourself before a write.") that
+   found nothing in the way and something to send, is younger than 30
    minutes, has no decision about the product after it and no preparation
    waiting, and the plan, built again from the database, has its digest
    (`Shopify::Preview.refusal_with_plan`). Otherwise the section says why
@@ -1361,14 +1377,24 @@ import" counts the variants not at the rule's number and the products with a
 closed or gone listing, and "Read the shop's stock" queues the
 reconciliation (`StockReconciliationJob`, queries only).
 
-Not in the interface: anything on a schedule, several products at once, and
+Not in the interface: a write on a schedule, several products at once, and
 `REPLACE_OWN_SKUS`, which stays an option of the task.
+
+**The scheduled run** of the import ([`IMPORT.md`](IMPORT.md), "The scheduled
+run") makes dry runs of the push by itself, in the stage `dry_run`: the same
+`Shopify::Push` without a write, recorded in `shop_pushes` with `scheduled
+run` as who, for the ready products whose dry run is due. A person's work
+comes first: a product with a request that is waiting, with a push of a
+person younger than 30 minutes, or with a preparation a person queued is
+left alone, under the product's lock. No write rests on such a dry run: a
+person reads the shop and confirms their own. What a scheduled dry run costs
+the shop is listed in [`IMPORT.md`](IMPORT.md), "The dry runs".
 
 ## Not built yet
 
 Pushes, activations or maintenance runs on a schedule or of several products
 at once from the admin interface: releasing those is the owner's (the staged
-rollout). An image the shop could not process is reported and not replaced:
+rollout; the scheduled run's stage `dry_run` reads only). An image the shop could not process is reported and not replaced:
 sending it again, or removing one that was left out later, is a person's
 work in the shop.
 

@@ -11,9 +11,11 @@ in phases. It is a layer of its own: it reads the supplier data described here
 and never writes into it, so the feed, the API and the MCP endpoint stay
 deterministic although that layer uses a model API (`AGENTS.md`, rule 1). Two
 parts of it exist: the model work ([`AI.md`](AI.md)) and the preparation of
-products, with prices, titles and SKUs ([`IMPORT.md`](IMPORT.md)). Nothing
-starts either automatically yet; what reaches the shop, and how its stock is
-kept, is under [Shop connection](#shop-connection). This document describes
+products, with prices, titles and SKUs ([`IMPORT.md`](IMPORT.md)). A
+scheduled run prepares products and reads what a push would do, once the
+owner set its stage (`IMPORT_AUTOMATION`); nothing writes to the shop by
+itself. What reaches the shop, and how its stock is kept, is under
+[Shop connection](#shop-connection). This document describes
 what exists. (The diagram leaves out the shop: its receiver of webhooks,
 `POST /webhooks/shopify`, is described under
 [Security of the delivery side](#security-of-the-delivery-side).)
@@ -379,6 +381,17 @@ rather than repaired.
 * **What the content review excluded cannot be approved by a person.** The
   rule is in `PreparedImage`, in `Imports::Decisions` and, as a check
   constraint, in the database.
+* **The scheduled run** (`bin/rails imports:automate`, Heroku Scheduler,
+  hourly) does in the stage `dry_run` what a person could do by hand: it
+  prepares what is new since a start date and what is due again
+  (`Imports::Automation::Selection`, from the database; `Imports::Runner` as
+  before), then makes the dry runs of the push that are due
+  (`Imports::Automation::DryRuns`, `Shopify::Push` with clients that read).
+  One run at a time (`Imports::Automation::Lock`, an advisory lock of its
+  own), time-boxed below the hour, recorded in `import_runs`. A person comes
+  first: a product a person is at is left alone, under the product's lock, and
+  no write rests on a dry run of the schedule. It needs nothing beyond what
+  the synchronisation uses: a rake task in a one-off dyno and PostgreSQL.
 
 Why tables of its own instead of columns on `products`: rule 1 of `AGENTS.md`.
 What the API, the feeds and the MCP endpoint deliver must stay what the
@@ -486,7 +499,8 @@ application database.
   and the reconciliation (`StockReconciliationJob`). None is recurring.
 * **What does not.** The scheduled synchronisation is a rake task started by
   Heroku Scheduler in a one-off dyno. A job and the task share the per-supplier
-  advisory lock.
+  advisory lock. The scheduled run of the import is one too
+  (`imports:automate`), with a lock of its own; it queues no job.
 * **Recurring tasks** (`config/recurring.yml`): finished jobs are cleared
   hourly in production.
 

@@ -93,10 +93,12 @@ Links in mails use the first host name in `APP_HOST`.
 ### Model API
 
 Used by the import layer only; see [`AI.md`](AI.md). `OPENAI_API_KEY` is a
-secret. Without it no model is called. Nothing calls a model by itself: an
-operator starts the benchmark (`bin/rails ai:benchmark`, with a confirmation)
-or the preparation of products (`bin/rails imports:prepare`, only with
-`IMPORT_AI_ENABLED=true`, see below).
+secret. Without it no model is called. A model is called when an operator
+starts the benchmark (`bin/rails ai:benchmark`, with a confirmation) or the
+preparation of products (`bin/rails imports:prepare`, only with
+`IMPORT_AI_ENABLED=true`, see below), and by the scheduled run only where the
+owner set both `IMPORT_AUTOMATION=dry_run` and `IMPORT_AI_ENABLED=true` on the
+app, within the budgets below.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -121,8 +123,9 @@ it. Per-invocation options of `ai:benchmark`: `LIMIT`, `PRODUCTS`, `MODELS`,
 ### Preparation of products
 
 Used by the import layer only; see [`IMPORT.md`](IMPORT.md). Prices, titles
-and SKUs need no setting. Nothing prepares products by itself yet: an operator
-runs `bin/rails imports:prepare`.
+and SKUs need no setting. An operator runs `bin/rails imports:prepare`; the
+scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly)
+prepares by itself only in the stage the owner set (`IMPORT_AUTOMATION`).
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -130,9 +133,14 @@ runs `bin/rails imports:prepare`.
 | `IMPORT_STEP_MAX_ATTEMPTS` | `3` | How often a failed step is tried for the same input (1 to 10). After that it waits for a person or for changed data. |
 | `IMPORT_EDITIONS` | `Regular,Deluxe,Exclusive,Naughty,A,B,C,Combo` | The editions a supplier's option value may be read as. |
 | `EXCHANGE_RATE_MAX_AGE_DAYS` | `7` | How old the stored ECB reference rate may be for a price calculation (1 to 31). Without a rate that recent, prices wait. |
+| `IMPORT_AUTOMATION` | `off` | The stage of the scheduled run (`bin/rails imports:automate`): `off` does nothing; `dry_run` prepares what is new or due again and makes dry runs of the push, queries only. Any other value, the stages of later versions included, counts as `off`. **Set by the owner on the app only**, never in code, a seed, CI or a development environment. |
+| `IMPORT_AUTOMATION_SINCE` | – | A day, `YYYY-MM-DD` in `BUSINESS_TIME_ZONE`: a listing the feed first saw on or after it is new to the scheduled run. Without it, or with anything that is not such a day, no new listing is taken in (what is due again still is). |
+| `IMPORT_AUTOMATION_LIMIT` | `10` | Products one scheduled run prepares, and dry runs it makes, at most (1 to 100). The rest waits for the next run. |
+| `IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS` | `2400` | Time box of a scheduled run (60 to 3300). Keep it below the scheduler's interval. |
+| `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` | `24` | A ready product's dry run is made again when it is older than this (1 to 336), or older than the product's last preparation or decision. |
 
 Per-invocation options of `imports:prepare`: `LIMIT`, `PRODUCTS`; of
-`pricing:quote`: `USD`, `RATE`.
+`pricing:quote`: `USD`, `RATE`. `imports:automate` takes none.
 
 The application requests `www.ecb.europa.eu` for the reference rate. No key is
 needed.
