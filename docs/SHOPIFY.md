@@ -1236,6 +1236,19 @@ older than the shop, and the page says when it was made. A link to a product
 the shop has deleted since is found by the next push (`shop_product_missing`)
 and can be removed.
 
+**The list of products** (`/admin/products`) says in its column "Shop"
+whether each listing is in the shop: a green bag when the prepared product
+it belongs to has a link, whatever its latest push left open, and a grey one
+when it has none or the listing was never prepared. A draft is green too.
+The mark's tooltip, which is also its text for screen readers, gives the
+status the shop's product had when a push last read it, with the time, and
+whether the import created the product or the shop had it; the mark of a
+prepared listing leads to this section. The filter "In the shop" leaves the
+listings that are in it, or those that are not. The list reads this for its
+page from the database in two queries (`Admin::ShopLinks`), by the rules of
+this section (`ShopPush.latest_state`, `ShopPush#status_of`), and asks the
+shop nothing.
+
 ### Pushing from the admin interface
 
 Off until the owner switches it on (`SHOPIFY_ADMIN_PUSH_ENABLED`, see

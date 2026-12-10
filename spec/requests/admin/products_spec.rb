@@ -133,7 +133,8 @@ RSpec.describe "Admin products", type: :request do
       rows = page.css("table tbody tr").to_h { |row| [ row.at_css("td:nth-child(2) > a").text.strip, row.css("td").map { |cell| cell.text.squish } ] }
 
       expect(rows["Alpha Messmer Statue"]).to eq(
-        [ "", "Alpha Messmer Statue #21577 needs review", "fnc", "Singularity Studio", "Elden Ring", "609.00 – 689.50 USD", "3", "preorder", "2", "2026-11-17 12:00 UTC", "complete" ]
+        [ "", "Alpha Messmer Statue #21577 needs review", "Not in the shop: not prepared yet", "fnc", "Singularity Studio", "Elden Ring", "609.00 – 689.50 USD", "3", "preorder", "2",
+          "2026-11-17 12:00 UTC", "complete" ]
       )
       expect(rows["Bravo Naruto Figure"]).to include("129.00 USD", "in stock", "0")
       expect(rows["Charlie Delisted Bust"]).to include("Charlie Delisted Bust #20001 delisted", "unknown", "discontinued")
@@ -421,6 +422,122 @@ RSpec.describe "Admin products", type: :request do
         expect(listed_titles).to eq([ "Echo Failed Fetch" ])
         expect(page_text).to include("1 result")
         expect(page_text).not_to include("page 1 of")
+      end
+    end
+
+    describe "whether a product is in the shop" do
+      # Alpha: the import created it in the shop, and a push read it as
+      # active (a later dry run read nothing). Charlie: the shop had it, read
+      # as a draft. Bravo: prepared, not in the shop. Delta, Echo: not prepared.
+      let(:read_at) { Time.utc(2026, 11, 19, 11, 10) }
+
+      def linked(product, number, origin:)
+        prepared = create(:prepared_product, supplier_product: product)
+        prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{number}", origin: origin, linked_by: "owner@example.com")
+        prepared
+      end
+
+      def pushed(prepared, at:, status: nil, dry_run: true)
+        prepared.shop_pushes.create!(dry_run: dry_run, status: dry_run ? "planned" : "done", action: ("activate" unless dry_run), started_by: "owner@example.com",
+                                     shopify_product_id: prepared.shop_product.shopify_product_id, product_status: status, finished_at: at)
+      end
+
+      def shop_cells = page.css("table tbody tr").to_h { |row| [ row.at_css("td:nth-child(2) > a").text.strip, row.at_css("td:nth-child(3)") ] }
+
+      before do
+        created = linked(alpha, 7001, origin: "created")
+        pushed(created, at: read_at - 1.day, status: "DRAFT")
+        pushed(created, at: read_at, status: "ACTIVE", dry_run: false)
+        pushed(created, at: read_at + 1.hour)
+        pushed(linked(charlie, 7002, origin: "existing"), at: read_at - 2.hours, status: "DRAFT")
+        create(:prepared_product, supplier_product: bravo)
+      end
+
+      it "shows a green or a grey mark with what it means as tooltip and for screen readers, linked to the section Shop" do
+        get "/admin/products"
+
+        expect(page.at_css("table thead th:nth-child(3)").text.strip).to eq("Shop")
+        {
+          "Alpha Messmer Statue" => [ "text-emerald-600", "In the shop: active, read 19 Nov 2026 11:10 UTC, created by the import", alpha ],
+          "Charlie Delisted Bust" => [ "text-emerald-600", "In the shop: draft, read 19 Nov 2026 09:10 UTC, the shop had it", charlie ],
+          "Bravo Naruto Figure" => [ "text-zinc-300", "Not in the shop", bravo ],
+          "Delta Pending Import" => [ "text-zinc-300", "Not in the shop: not prepared yet", nil ],
+          "Echo Failed Fetch" => [ "text-zinc-300", "Not in the shop: not prepared yet", nil ]
+        }.each do |title, (colour, text, product)|
+          cell = shop_cells.fetch(title)
+          expect(cell.css("svg").size).to eq(1)
+          expect(css_classes(cell.at_css("svg"))).to include(colour)
+          expect(cell.at_css("svg")["aria-hidden"]).to eq("true")
+          expect(cell.at_css(".sr-only").text).to eq(text)
+          expect(cell.at_css("[title]")["title"]).to eq(text)
+          if product
+            expect(cell.css("a").map { |link| [ link["href"], link["data-turbo-frame"] ] }).to eq([ [ "/admin/products/#{product.id}/preparation#shop", "_top" ] ])
+          else
+            expect(cell.at_css("a")).to be_nil
+          end
+        end
+        expect(page.css("table svg image, table svg use")).to be_empty
+        expect(a_request(:any, /.*/)).not_to have_been_made
+      end
+
+      it "says when no push has read the shop's product yet" do
+        linked(create(:product, :published, supplier: fnc, original_title: "Golf Unread Statue", first_seen_at: t0, last_seen_at: t0), 7003, origin: "existing")
+
+        get "/admin/products"
+
+        expect(shop_cells.fetch("Golf Unread Statue").at_css(".sr-only").text).to eq("In the shop: status not read yet, the shop had it")
+        expect(css_classes(shop_cells.fetch("Golf Unread Statue").at_css("svg"))).to include("text-emerald-600")
+      end
+
+      it "filters by it, together with the other filters" do
+        get "/admin/products", params: { shop: "yes" }
+        expect(listed_titles).to eq([ "Alpha Messmer Statue", "Charlie Delisted Bust" ])
+        expect(page.at_css("select[name='shop'] option[selected]")["value"]).to eq("yes")
+
+        get "/admin/products", params: { shop: "no" }
+        expect(listed_titles).to eq([ "Delta Pending Import", "Bravo Naruto Figure", "Echo Failed Fetch" ])
+
+        get "/admin/products", params: { shop: "no", status: "complete" }
+        expect(listed_titles).to eq([ "Bravo Naruto Figure" ])
+
+        get "/admin/products", params: { shop: "yes", flag: "delisted", sort: "title", direction: "asc" }
+        expect(listed_titles).to eq([ "Charlie Delisted Bust" ])
+      end
+
+      it "counts and pages what the filter leaves" do
+        create_list(:product, 30, :published, supplier: fnc, first_seen_at: t0 - 20.days, last_seen_at: t0, published_at: t0 - 20.days)
+
+        get "/admin/products", params: { shop: "no" }
+        expect(listed_titles.size).to eq(30)
+        expect(page_text).to include("33 results · page 1 of 2")
+        expect(page.at_css("nav[aria-label='Pagination'] a")["href"]).to include("shop=no")
+
+        get "/admin/products", params: { shop: "no", page: 2 }
+        expect(listed_titles.size).to eq(3)
+        expect(page_text).to include("33 results · page 2 of 2")
+
+        get "/admin/products", params: { shop: "yes" }
+        expect(page_text).to include("2 results")
+      end
+
+      it "ignores a filter value it does not know" do
+        [ "shop=maybe", "shop[]=yes", "shop[x]=no" ].each do |parameter|
+          get "/admin/products?#{parameter}"
+
+          expect(response).to have_http_status(:ok), "?#{parameter} answered #{response.status}"
+          expect(listed_titles.size).to eq(5), "?#{parameter} listed #{listed_titles}"
+        end
+      end
+
+      it "reads it with the same number of queries, whatever the length of the page" do
+        queries = count_queries { get "/admin/products" }
+        3.times do |n|
+          product = create(:product, :published, supplier: fnc, first_seen_at: t0 - 1.hour, last_seen_at: t0)
+          pushed(linked(product, 7100 + n, origin: "created"), at: read_at, status: "ACTIVE")
+        end
+
+        expect(count_queries { get "/admin/products" }).to eq(queries)
+        expect(shop_cells.values.count { |cell| css_classes(cell.at_css("svg")).include?("text-emerald-600") }).to eq(5)
       end
     end
 

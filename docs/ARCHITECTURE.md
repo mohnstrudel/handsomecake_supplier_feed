@@ -56,7 +56,7 @@ what exists. (The diagram leaves out the shop: its receiver of webhooks,
 | Preparation | `app/services/imports/`, `app/services/pricing/`, `app/services/franchises/` | The import layer's deterministic part: prepared products and variants, the steps of a preparation and their state, prices with the ECB rate, titles, SKUs, the franchise directory. Writes only its own tables (`prepared_*`, `import_steps`, `franchise*`, `exchange_rates`). See [`IMPORT.md`](IMPORT.md). |
 | Shop | `app/services/shopify/` | The connection to the shop's GraphQL Admin API: client, access token, read-only inspection of the shop's setup. Reads only; has no tables. See [`SHOPIFY.md`](SHOPIFY.md). |
 | Synchronisation | `app/services/synchronization/` | Supplier-independent orchestration: scanning, checkpoints, identity, persistence, change detection, locking. |
-| Delivery | `app/controllers/api/v1`, `app/serializers`, `app/services/api`, `app/services/feeds`, `app/controllers/admin` | Read-only JSON API, feeds and the admin interface. |
+| Delivery | `app/controllers/api/v1`, `app/serializers`, `app/services/api`, `app/services/feeds`, `app/controllers/admin`, `app/services/admin` | Read-only JSON API, feeds and the admin interface. |
 | MCP | `app/controllers/mcp_controller.rb`, `app/services/feed_mcp`, `app/controllers/oauth`, `app/services/oauth` | Read-only MCP endpoint for AI clients and the OAuth authorization server that protects it. |
 | Jobs and mail | `app/jobs`, `config/queue.yml`, `app/mailers`, `config/initializers/mail.rb` | Background jobs (Solid Queue) and outgoing mail (SMTP). |
 

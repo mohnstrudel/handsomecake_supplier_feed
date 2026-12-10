@@ -34,6 +34,9 @@
   <label class="text-xs font-medium text-zinc-600">Attention
     <%= form.select :flag, options_for_select([ [ "Needs review", "needs_review" ], [ "Missing images", "missing_images" ], [ "Unknown full price", "unknown_price" ], [ "Delisted", "delisted" ] ], params[:flag]), { include_blank: "—" }, class: "#{field} mt-1 block", data: { action: "change->autosubmit#now" } %>
   </label>
+  <label class="text-xs font-medium text-zinc-600">In the shop
+    <%= form.select :shop, options_for_select([ [ "Yes", "yes" ], [ "No", "no" ] ], params[:shop]), { include_blank: "All" }, class: "#{field} mt-1 block", data: { action: "change->autosubmit#now" } %>
+  </label>
   <%= form.submit "Filter", name: nil, class: "cursor-pointer rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50" %>
   <%= link_to "Reset", admin_products_path, class: "px-2 py-1.5 text-sm text-zinc-500 underline" %>
 <% end %>
@@ -45,6 +48,7 @@
         <tr>
           <th class="w-18 px-3 py-2 font-medium"></th>
           <th class="px-2 py-2 font-medium"><%= sort_link "Title", "title" %></th>
+          <th class="px-2 py-2 font-medium">Shop</th>
           <th class="px-2 py-2 font-medium">Supplier</th>
           <th class="px-2 py-2 font-medium"><%= sort_link "Studio", "studio" %></th>
           <th class="px-2 py-2 font-medium"><%= sort_link "Franchise", "franchise" %></th>
@@ -72,6 +76,7 @@
                 <% if product.delisted? %><%= badge "delisted", :bad %><% end %>
               </div>
             </td>
+            <td class="px-2 py-2"><%= render "shop_link", product: product, entry: @shop_links.fetch(product.id) %></td>
             <td class="px-2 py-2 text-zinc-600"><%= product.supplier.slug %></td>
             <td class="px-2 py-2"><%= product.studio.presence || tag.span("—", class: "text-zinc-400") %></td>
             <td class="px-2 py-2"><%= product.franchise.presence || tag.span("—", class: "text-zinc-400") %></td>
@@ -84,7 +89,7 @@
           </tr>
         <% end %>
         <% if @products.empty? %>
-          <tr><td colspan="11" class="px-4 py-10 text-center text-zinc-500">No products match these filters.</td></tr>
+          <tr><td colspan="12" class="px-4 py-10 text-center text-zinc-500">No products match these filters.</td></tr>
         <% end %>
       </tbody>
     </table>

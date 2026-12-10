@@ -1,0 +1,103 @@
+require "rails_helper"
+
+# Whether a supplier's listing is in the shop, as the lists of the admin
+# interface read it: from the database, a page at a time.
+RSpec.describe Admin::ShopLinks do
+  let(:now) { Time.utc(2026, 12, 10, 12, 0) }
+
+  around { |example| travel_to(now) { example.run } }
+
+  def listing = create(:product, :published)
+
+  def prepare(product) = create(:prepared_product, supplier_product: product)
+
+  def link(prepared, number, origin: "created")
+    prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{number}", origin: origin, linked_by: "owner@example.com")
+    prepared
+  end
+
+  def pushed(prepared, at:, status: nil, shop_id: prepared.shop_product.shopify_product_id)
+    prepared.shop_pushes.create!(dry_run: true, status: "planned", started_by: "owner@example.com", shopify_product_id: shop_id, product_status: status, finished_at: at)
+  end
+
+  it "says for each listing whether the prepared product it belongs to is in the shop, with the status the section Shop shows" do
+    not_prepared = listing
+    not_linked = listing.tap { |product| prepare(product) }
+    active = listing.tap do |product|
+      record = link(prepare(product), 7001)
+      pushed(record, at: now - 3.hours, status: "DRAFT")
+      pushed(record, at: now - 2.hours, status: "ACTIVE")
+      pushed(record, at: now - 1.hour)
+    end
+    unread = listing.tap { |product| link(prepare(product), 7002, origin: "existing") }
+    # The latest reading was of the product the link named before.
+    relinked = listing.tap { |product| pushed(link(prepare(product), 7003), at: now - 1.hour, status: "ACTIVE", shop_id: "gid://shopify/Product/7999") }
+
+    entries = described_class.for([ not_prepared, not_linked, active, unread, relinked ])
+
+    expect(entries.transform_values { |entry| [ entry.prepared?, entry.in_shop?, entry.created?, entry.status, entry.read_at ] }).to eq(
+      not_prepared.id => [ false, false, false, nil, nil ],
+      not_linked.id => [ true, false, false, nil, nil ],
+      active.id => [ true, true, true, "ACTIVE", now - 2.hours ],
+      unread.id => [ true, true, false, nil, nil ],
+      relinked.id => [ true, true, true, nil, nil ]
+    )
+    [ not_linked, active, unread, relinked ].each do |product|
+      shop = Shopify::Overview.new(Imports::Intake.linked(product))
+      expect(entries[product.id]).to have_attributes(prepared_product_id: shop.prepared.id, shopify_product_id: shop.link&.shopify_product_id,
+                                                     origin: shop.link&.origin, status: shop.product_status)
+      expect(entries[product.id].read_at).to eq(shop.state.read_at) if shop.product_status
+    end
+  end
+
+  it "counts every listing of a prepared product, also one it was listed under before" do
+    record = prepare(listing)
+    former = listing
+    record.sources.create!(product: former, role: "alias", source_url: former.source_url)
+    link(record, 7001)
+
+    expect(described_class.for([ record.supplier_product, former ]).values.map(&:in_shop?)).to eq([ true, true ])
+    expect(described_class.products(Product.all, in_shop: true)).to contain_exactly(record.supplier_product, former)
+  end
+
+  it "takes the prepared product a listing belongs to as Imports::Intake.linked does: the first" do
+    product = listing
+    first = prepare(product)
+    second = link(create(:prepared_product), 7001)
+    second.sources.create!(product: product, role: "primary", source_url: product.source_url)
+
+    expect(Imports::Intake.linked(product)).to eq(first)
+    expect(described_class.for([ product ])[product.id]).to have_attributes(prepared_product_id: first.id, in_shop?: false)
+    expect(described_class.products(Product.all, in_shop: true)).to be_empty
+
+    link(first, 7002)
+
+    expect(described_class.for([ product ])[product.id]).to have_attributes(prepared_product_id: first.id, shopify_product_id: "gid://shopify/Product/7002")
+    expect(described_class.products(Product.all, in_shop: true)).to eq([ product ])
+  end
+
+  it "filters a scope as the page reads it: in the shop, or not" do
+    not_prepared = listing
+    not_linked = listing.tap { |product| prepare(product) }
+    created = listing.tap { |product| link(prepare(product), 7001) }
+    existing = listing.tap { |product| link(prepare(product), 7002, origin: "existing") }
+    entries = described_class.for(Product.order(:id).to_a)
+
+    expect(entries.select { |_, entry| entry.in_shop? }.keys).to contain_exactly(created.id, existing.id)
+    expect(described_class.products(Product.all, in_shop: true)).to contain_exactly(created, existing)
+    expect(described_class.products(Product.all, in_shop: false)).to contain_exactly(not_prepared, not_linked)
+    expect(described_class.products(Product.where.not(id: not_prepared.id), in_shop: false)).to eq([ not_linked ])
+  end
+
+  it "reads a page in two queries, whatever its length, and none for an empty one" do
+    short = [ listing.tap { |product| pushed(link(prepare(product), 7001), at: now, status: "ACTIVE") } ]
+    long = short + Array.new(4) { |n| listing.tap { |product| pushed(link(prepare(product), 7100 + n), at: now, status: "DRAFT") } }
+    long += [ listing, listing.tap { |product| prepare(product) } ]
+    alone = [ listing ]
+
+    expect(count_queries { described_class.for(short) }).to eq(2)
+    expect(count_queries { described_class.for(long) }).to eq(2)
+    expect(count_queries { described_class.for(alone) }).to eq(1)
+    expect(count_queries { expect(described_class.for([])).to eq({}) }).to eq(0)
+  end
+end

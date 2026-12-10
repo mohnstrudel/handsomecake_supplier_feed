@@ -26,7 +26,7 @@ module Shopify
     # The status the shop's product had when a push last read it, and when
     # that was. A person may have changed it since: the next reading says.
     def state = @state ||= ShopPush.latest_state(prepared)
-    def product_status = (state.product_status if state && state.shopify_product_id == link&.shopify_product_id)
+    def product_status = state&.status_of(link&.shopify_product_id)
 
     # Whether activating is asked about at all: only a product the import
     # created is activated by it, and one that was active when last read

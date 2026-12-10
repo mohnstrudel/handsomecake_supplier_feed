@@ -23,6 +23,8 @@ class ShopPush < ApplicationRecord
 
   scope :recent, -> { order(id: :desc) }
   scope :written, -> { where(dry_run: false) }
+  # The pushes that read the shop's product: they know its status then.
+  scope :with_product_status, -> { where.not(product_status: nil) }
 
   STATUSES.each { |name| define_method(:"#{name}?") { status == name } }
 
@@ -41,10 +43,31 @@ class ShopPush < ApplicationRecord
 
   # The latest push that read the shop's product: what its status was then
   # (product_status), without asking the shop.
-  def self.latest_state(prepared) = prepared.shop_pushes.where.not(product_status: nil).order(:id).last
+  def self.latest_state(prepared) = prepared.shop_pushes.with_product_status.order(:id).last
+
+  # The same for the prepared products of a list, in one query:
+  # { prepared product ID => push }.
+  def self.latest_states(prepared_ids)
+    return {} if prepared_ids.empty?
+
+    latest_per_product(with_product_status.where(prepared_product_id: prepared_ids))
+  end
+
+  # The push with the highest ID of each prepared product in a scope.
+  def self.latest_per_product(scope)
+    scope.select("DISTINCT ON (shop_pushes.prepared_product_id) shop_pushes.*").reorder(:prepared_product_id, id: :desc).index_by(&:prepared_product_id)
+  end
 
   def activation? = action == "activate"
   def maintenance? = action == "maintain"
+
+  # The status this push read of the shop's product with that ID. A push
+  # from before the link changed read another product and says nothing
+  # about this one.
+  def status_of(shopify_product_id) = (product_status if self.shopify_product_id == shopify_product_id)
+
+  # When it read the shop.
+  def read_at = finished_at || created_at
 
   def blockers = problems.select { |problem| problem["blocks"] }
   def notes = problems.reject { |problem| problem["blocks"] }

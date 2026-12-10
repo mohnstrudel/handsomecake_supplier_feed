@@ -1,0 +1,9 @@
+<%# locals: (product:, entry:) -%>
+<%# Whether the listing is in the shop (Admin::ShopLinks): the mark, one sentence as its tooltip and for screen readers, and for a prepared listing a link to the section "Shop" of its "Prepared data" tab. -%>
+<% text = shop_link_text(entry) %>
+<% mark = safe_join([ render("admin/shared/shop_mark", in_shop: entry.in_shop?), tag.span(text, class: "sr-only") ]) %>
+<% if entry.prepared? %>
+  <%= link_to mark, admin_product_preparation_path(product, anchor: "shop"), title: text, data: { turbo_frame: "_top" }, class: "inline-block rounded p-0.5 hover:bg-zinc-100" %>
+<% else %>
+  <%= tag.span mark, title: text, class: "inline-block p-0.5" %>
+<% end %>
