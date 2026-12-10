@@ -46,7 +46,9 @@ module Ai
 
     attr_reader :run_key
 
-    def initialize(products:, run_key:, max_cost:, models: Models.from_settings, known_franchises: nil, client: nil, workspaces: Images::Workspace)
+    # wording: the instructions for the description; the text in use, taken
+    # once, so that both passes ask the same question.
+    def initialize(products:, run_key:, max_cost:, models: Models.from_settings, known_franchises: nil, client: nil, workspaces: Images::Workspace, wording: nil)
       @products = products
       @run_key = run_key
       @max_cost = max_cost
@@ -54,6 +56,7 @@ module Ai
       @known_franchises = known_franchises || Product.where.not(franchise: [ nil, "" ]).distinct.order(:franchise).pluck(:franchise)
       @client = client || Client.new(run_key: run_key, run_limit: max_cost)
       @workspaces = workspaces
+      @wording = wording || DescriptionInstruction.wording_in_use
     end
 
     # --- Plan ---------------------------------------------------------------
@@ -133,7 +136,7 @@ module Ai
         franchise = Prompts::FranchiseResolution.request(candidate: "x" * 20, known: @known_franchises, title: product.original_title, characters: [ "x" * 30 ], model: @models.classification)
         requests << [ franchise, ASSUMED_OUTPUT_TOKENS["franchise_resolution"] ]
       end
-      requests << [ Prompts::ProductCopy.request(product, facts: facts, model: @models.content), ASSUMED_OUTPUT_TOKENS["product_copy"] ]
+      requests << [ Prompts::ProductCopy.request(product, facts: facts, model: @models.content, wording: @wording), ASSUMED_OUTPUT_TOKENS["product_copy"] ]
       requests << [ Prompts::Translation.request(sample, model: @models.content), ASSUMED_OUTPUT_TOKENS["translation"] ]
     end
 
@@ -223,7 +226,8 @@ module Ai
                                          .call(product, candidate: analysis.franchise, known: @known_franchises, characters: analysis.characters)
       result["franchise"] = { "name" => franchise.name, "source" => franchise.source.to_s, "confidence" => franchise.confidence }
 
-      copy = Tasks::WriteCopy.new(client: @client, model: @models.content).call(product, analysis: analysis.output.merge("franchise" => franchise.name || analysis.franchise))
+      copy = Tasks::WriteCopy.new(client: @client, model: @models.content, wording: @wording)
+                             .call(product, analysis: analysis.output.merge("franchise" => franchise.name || analysis.franchise))
       return result.merge("copy_refused" => copy.refusal) if copy.refused?
 
       result["copy"] = copy.copy.merge("word_count" => copy.word_count, "within_length" => copy.within_length?)
@@ -273,7 +277,7 @@ module Ai
     def prompt_versions
       {
         "content_review" => Prompts::ContentReview::VERSION, "product_analysis" => Prompts::ProductAnalysis::VERSION,
-        "franchise_resolution" => Prompts::FranchiseResolution::VERSION, "product_copy" => Prompts::ProductCopy::VERSION,
+        "franchise_resolution" => Prompts::FranchiseResolution::VERSION, "product_copy" => @wording.version,
         "translation" => Prompts::Translation::VERSION
       }
     end

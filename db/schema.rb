@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_10_160000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_10_170000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -99,6 +99,28 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_160000) do
     t.datetime "updated_at", null: false
     t.index ["ai_request_id"], name: "index_ai_results_on_ai_request_id"
     t.index ["fingerprint"], name: "index_ai_results_on_fingerprint", unique: true
+  end
+
+  create_table "description_instructions", force: :cascade do |t|
+    t.string "action", null: false
+    t.text "audience"
+    t.text "heading_guidance"
+    t.text "paragraph_guidance"
+    t.text "features_guidance"
+    t.integer "heading_max_characters"
+    t.integer "paragraph_min_words"
+    t.integer "paragraph_max_words"
+    t.integer "max_features"
+    t.bigint "reused_from_id"
+    t.string "saved_by", null: false
+    t.datetime "created_at", null: false
+    t.check_constraint "(action::text = 'reused'::text) = (reused_from_id IS NOT NULL)", name: "description_instructions_reused_says_from"
+    t.check_constraint "\nCASE\n    WHEN action::text = 'built_in'::text THEN num_nonnulls(audience, heading_guidance, paragraph_guidance, features_guidance, heading_max_characters, paragraph_min_words, paragraph_max_words, max_features) = 0\n    ELSE num_nulls(audience, heading_guidance, paragraph_guidance, features_guidance, heading_max_characters, paragraph_min_words, paragraph_max_words, max_features) = 0\nEND", name: "description_instructions_wording_whole"
+    t.check_constraint "action::text = ANY (ARRAY['saved'::character varying, 'reused'::character varying, 'built_in'::character varying]::text[])", name: "description_instructions_action_known"
+    t.check_constraint "audience ~ '\\S'::text AND char_length(audience) <= 1000 AND heading_guidance ~ '\\S'::text AND char_length(heading_guidance) <= 1000 AND paragraph_guidance ~ '\\S'::text AND char_length(paragraph_guidance) <= 1000 AND features_guidance ~ '\\S'::text AND char_length(features_guidance) <= 1000", name: "description_instructions_texts_fit"
+    t.check_constraint "heading_max_characters >= 20 AND heading_max_characters <= 120", name: "description_instructions_heading_fits"
+    t.check_constraint "max_features >= 1 AND max_features <= 10", name: "description_instructions_features_fit"
+    t.check_constraint "paragraph_min_words >= 20 AND paragraph_min_words <= 200 AND paragraph_max_words >= 20 AND paragraph_max_words <= 200 AND (paragraph_max_words - paragraph_min_words) >= 10", name: "description_instructions_words_fit"
   end
 
   create_table "exchange_rates", force: :cascade do |t|
@@ -919,6 +941,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_160000) do
   add_foreign_key "ai_requests", "ai_model_prices", on_delete: :nullify
   add_foreign_key "ai_requests", "products", on_delete: :nullify
   add_foreign_key "ai_results", "ai_requests", on_delete: :nullify
+  add_foreign_key "description_instructions", "description_instructions", column: "reused_from_id"
   add_foreign_key "franchise_aliases", "franchises", on_delete: :cascade
   add_foreign_key "franchise_characters", "franchises", on_delete: :cascade
   add_foreign_key "image_reviews", "ai_requests", on_delete: :nullify

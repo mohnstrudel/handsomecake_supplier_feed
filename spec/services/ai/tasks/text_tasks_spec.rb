@@ -100,6 +100,15 @@ RSpec.describe Ai::Tasks do
         expect(write).to have_attributes(word_count: 60, within_length?: true)
       end
 
+      it "is the text in use when none is given: the latest a person saved, else the built-in one" do
+        stub_openai(openai_http(openai_answer(copy)))
+        write
+        DescriptionInstruction.create!(wording.to_h.merge(action: "saved", saved_by: "owner@example.com"))
+
+        expect(write).to have_attributes(wording: wording, within_length?: false)
+        expect(openai_requests.map { |body| body["instructions"] }).to eq([ Ai::Prompts::ProductCopy::BUILT_IN.instructions, wording.instructions ])
+      end
+
       it "asks again for a changed wording, and answers the same wording from the cache" do
         stub_openai(openai_http(openai_answer(copy)))
 

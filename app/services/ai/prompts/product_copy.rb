@@ -9,8 +9,9 @@ module Ai
     # sent with every text: that the product block is data, the three fields
     # of the schema with their limits, and the rules that keep a description
     # to the facts. The wording says who the text is for, how it sounds and
-    # what it is about. The limits are numbers of their own, so that the
-    # check after the answer uses the numbers of the text that was sent.
+    # what it is about; a person may save another one (DescriptionInstruction).
+    # The limits are numbers of their own, so that the check after the answer
+    # uses the numbers of the text that was sent.
     #
     # The length rule is checked by code afterwards (Ai::Tasks::WriteCopy);
     # a model's count is not trusted.
@@ -45,6 +46,24 @@ module Ai
       TEXTS = %i[audience heading_guidance paragraph_guidance features_guidance].freeze
       NUMBERS = %i[heading_max_characters paragraph_min_words paragraph_max_words max_features].freeze
 
+      # What a wording may be (the table description_instructions checks the
+      # same). A part of the text is at most TEXT_LIMIT characters: room for
+      # several sentences of direction, while the frame's rules keep their
+      # weight beside it. MAX_OUTPUT_TOKENS leaves room for the longest
+      # answer these numbers allow, and so does the translation's limit.
+      TEXT_LIMIT = 1_000
+      HEADING_CHARACTERS = (20..120)
+      PARAGRAPH_WORDS = (20..200)
+      # A model does not hit an exact count, and the count is checked.
+      MIN_WORD_SPAN = 10
+      FEATURES = (1..10)
+
+      LABELS = {
+        audience: "Who the text is for, and how it sounds", heading_guidance: "The heading", paragraph_guidance: "The paragraph",
+        features_guidance: "The features", heading_max_characters: "Length of the heading", paragraph_words: "Words of the paragraph",
+        max_features: "Number of features"
+      }.freeze
+
       # The wording of one text of the instructions. Its version is part of
       # the cache key (Ai::Request#fingerprint): VERSION for the built-in
       # text, so that its answers stay valid, and VERSION with a digest of
@@ -56,6 +75,36 @@ module Ai
         def instructions = SEGMENTS.map { |part| part.is_a?(Symbol) ? public_send(part).to_s : part }.join
         def version = built_in? ? VERSION : "#{VERSION}+#{digest.first(12)}"
         def digest = Digest::SHA256.hexdigest(JSON.generate(to_h.transform_keys(&:to_s).sort.to_h))
+
+        # What keeps the wording from being used, in words a person can act on.
+        def problems
+          texts = TEXTS.filter_map do |name|
+            text = public_send(name).to_s
+            next "#{LABELS.fetch(name)}: write something." if text.strip.empty?
+            next if text.length <= TEXT_LIMIT
+
+            "#{LABELS.fetch(name)}: at most #{TEXT_LIMIT.to_fs(:delimited)} characters (it has #{text.length.to_fs(:delimited)})."
+          end
+          texts + number_problems
+        end
+
+        private
+
+        def number_problems
+          problems = []
+          unless within?(heading_max_characters, HEADING_CHARACTERS)
+            problems << "#{LABELS[:heading_max_characters]}: a whole number of characters from #{HEADING_CHARACTERS.min} to #{HEADING_CHARACTERS.max}."
+          end
+          if !within?(paragraph_min_words, PARAGRAPH_WORDS) || !within?(paragraph_max_words, PARAGRAPH_WORDS)
+            problems << "#{LABELS[:paragraph_words]}: whole numbers from #{PARAGRAPH_WORDS.min} to #{PARAGRAPH_WORDS.max}."
+          elsif paragraph_max_words - paragraph_min_words < MIN_WORD_SPAN
+            problems << "#{LABELS[:paragraph_words]}: the second number is at least #{MIN_WORD_SPAN} above the first. A model does not hit an exact count, and the count is checked."
+          end
+          problems << "#{LABELS[:max_features]}: a whole number from #{FEATURES.min} to #{FEATURES.max}." unless within?(max_features, FEATURES)
+          problems
+        end
+
+        def within?(number, range) = number.is_a?(Integer) && range.cover?(number)
       end
 
       # The text in the code. It assembles to the instructions as they were
@@ -79,7 +128,7 @@ module Ai
 
       # facts: what the product analysis and the deterministic preparation
       # established (label => value). Only these and the supplier's text are
-      # written about. wording: the text the instructions are made of.
+      # written about. wording: the text in use (DescriptionInstruction).
       def request(product, facts:, model:, wording: BUILT_IN)
         Request.new(
           model: model, purpose: PURPOSE, prompt_version: wording.version, instructions: wording.instructions,

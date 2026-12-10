@@ -9,7 +9,9 @@ module Ai
         def within_length? = !word_count.nil? && wording.words.cover?(word_count)
       end
 
-      def initialize(client:, model: FeedSettings.ai_content_model, wording: Prompts::ProductCopy::BUILT_IN)
+      # wording: the text in use unless another is given; a person may have
+      # saved one (DescriptionInstruction).
+      def initialize(client:, model: FeedSettings.ai_content_model, wording: DescriptionInstruction.wording_in_use)
         @client = client
         @model = model
         @wording = wording
