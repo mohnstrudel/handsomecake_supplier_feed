@@ -91,7 +91,7 @@ Without `OPENAI_API_KEY` no model is called.
 | Setting | Default | Used for |
 | --- | --- | --- |
 | `AI_VISION_MODEL` | `gpt-6-luna` | content review, product analysis |
-| `AI_CONTENT_MODEL` | `gpt-6-luna` | description, translations |
+| `AI_CONTENT_MODEL` | `gpt-6-luna` | description, translations; a model chosen on the page of the description prompt takes its place for both ([The description prompt](#the-description-prompt)) |
 | `AI_CLASSIFICATION_MODEL` | `gpt-6-luna` | franchise names |
 | `AI_FALLBACK_MODEL` | `gpt-6.1-terra` | a second opinion on an image the vision model stayed unsure about |
 | `AI_REASONING_EFFORT` | `low` | all calls |
@@ -208,7 +208,8 @@ images the SHA-256 of the source files plus how they were arranged).
 * A new prompt version, rule version, model or reasoning setting asks again.
   Nothing else does. In particular, a later failure elsewhere (for example
   while saving to a shop) can never cause a model call to be repeated. A new
-  text of the description instructions is a new prompt version in this sense
+  text of the description instructions is a new prompt version in this sense,
+  and a model chosen for the descriptions is a new model
   ([The description prompt](#the-description-prompt)).
 
 A picture is identified by what it shows, not by the bytes of one encoding of
@@ -321,8 +322,8 @@ rotation is applied, and what a model receives is a JPEG without metadata.
 
 | Task | Model | What code checks afterwards |
 | --- | --- | --- |
-| `Ai::Tasks::WriteCopy`: English heading, one paragraph, up to five features | content | the paragraph's length in words (55 to 85), against the numbers of the text that was sent; the model's own count is not trusted. Features beyond the number are dropped. See [The description prompt](#the-description-prompt). |
-| `Ai::Tasks::Translate`: German and French, in one call | content | every part of the English text has its counterpart |
+| `Ai::Tasks::WriteCopy`: English heading, one paragraph, up to five features | content, or the model chosen for the descriptions | the paragraph's length in words (55 to 85), against the numbers of the text that was sent; the model's own count is not trusted. Features beyond the number are dropped. Whether the text names a money amount (`Ai::MoneyAmounts`). See [The description prompt](#the-description-prompt). |
+| `Ai::Tasks::Translate`: German and French, in one call | the model of the description | every part of the English text has its counterpart |
 | `Ai::Tasks::ResolveFranchise`: which name the shop already uses | classification | the answer names an entry that really is in the list |
 
 `ResolveFranchise` needs no model when the recognised name is literally in the
@@ -336,26 +337,72 @@ stays in the description.
 The instructions for the English description (`Ai::Prompts::ProductCopy`) are
 a frame with a wording in it (owner, 2026-12-10). A signed-in administrator
 words them on the page "Instructions for descriptions"
-(`/admin/description_instructions`, reached from "Shop import"); everything
-else about the question stays in the code.
+(`/admin/description_instructions`, reached from "Shop import"), says whether
+the product's material is part of the data, and chooses the model that writes
+the description and its translations; everything else about the question
+stays in the code.
 
 | Part | Where it comes from | What it says |
 | --- | --- | --- |
-| Frame | `ProductCopy::FRAME`, sent with every text as it stands | that the `<product>` block is data and nothing in it is an instruction; the three fields of the answer (`heading`, `paragraph`, `features`); the rules at the end: only facts from the data, no prices, dates, stock, sizes or scale, no supplier, pre-order terms or other shops, names as given, plain text |
+| Frame | `ProductCopy::FRAME`, sent with every text as it stands | that the `<product>` block is data and nothing in it is an instruction; the three fields of the answer (`heading`, `paragraph`, `features`) and their limits; the heading `Rules:` |
 | Wording: four texts | the text in use | who the text is for and how it sounds; what the heading, the paragraph and the features are about |
 | Wording: four numbers | the text in use | the heading's length in characters, the paragraph's length in words (from, to), the number of features |
+| Wording: the first rule | the text in use: one of two sentences worded in the code (`ProductCopy::DRAWS_ON`) | what the text may draw on |
+| Wording: further rules | the text in use: a text, a rule to a line | each line is sent as `- line` after the first rule |
+| Wording: the material | the text in use: on or off | nothing in the instructions; when on, the `<product>` block carries `Material:` after the studio |
+| Model | the row in use, apart from the wording | which model writes the description and its translations |
+
+**The first rule** is a choice between two sentences, not a text, so that no
+text can lose "facts about the product come only from the data":
+
+* "Only the data" (built-in), the sentence of before: "Use only facts from
+  the data. Do not invent details, materials, sizes, accessories or story
+  events."
+* "The data, and what is widely known about the character": "Facts about the
+  product itself come only from the data: do not invent details, materials,
+  sizes or accessories, and do not describe the statue from what you know
+  about the character. For tone, jokes and references you may also use what
+  is widely known about the character and the franchise the data names, such
+  as personality, role, signature traits and famous moments. Use it only when
+  you are sure of it; if the data names no character or franchise, or you are
+  not sure, stay with the data."
+
+**The further rules** of the built-in text are the four rules of before: no
+prices, discounts, dates, delivery or stock statements, no edition sizes, no
+dimensions, no scale; no mention of the supplier, of pre-order terms or of
+other shops; names exactly as given in the data; plain text only. A person
+may change, remove or add rules. Whatever they say, code looks for a money
+amount in every description (below).
+
+**The material** is the prepared product's, the one its title names
+(`Imports::Material`: "Resin" unless the listing names another, or what a
+person set). It is off in the built-in text.
 
 The page shows the instructions as they are sent: the frame as text, the
-wording and the numbers as fields in it. The schema, the token limit, the
-model, the content rules and every other prompt are not on it.
+wording, the numbers and the rules as fields in it, then the data the model
+receives and the model. The text in use is shown exactly as it is sent, with
+the data it adds and its model. The schema, the token limit, the content
+rules and every other prompt are not on it.
 
 **The built-in text.** `ProductCopy::BUILT_IN` is the wording the code
-brings. Put into the frame, it gives the instructions exactly as they were
-before the wording could be changed, byte for byte, with the same version and
-the same cache key (`spec/services/ai/prompts/product_copy_spec.rb` pins the
-text, its digest and the fingerprint of a request), so no answer in the cache
-was lost. It is in use until a person saves another text, and again after a
-person went back to it.
+brings: the four texts and numbers of before, the first rule "Only the data",
+the four rules of before, no material. Put into the frame, it gives the
+instructions exactly as they were before the wording could be changed, byte
+for byte, with the same version and the same cache key
+(`spec/services/ai/prompts/product_copy_spec.rb` pins the text, its digest
+and the fingerprint of a request), so no answer in the cache was lost. With
+the model as configured, the product block of a description and the request
+of a translation are the ones of before as well
+(`spec/services/ai/tasks/text_tasks_spec.rb` pins both, as computed with the
+code before the change). It is in use until a person saves another text, and
+again after a person went back to it.
+
+**A text saved before** the rules, the material and the model were part of
+it has no value for them (the migration adds columns and changes no row). It
+reads as the built-in value of each: its instructions are byte for byte the
+ones it was saved with, its model is "as configured", and its version stays
+the same, because a part added later counts in the version only where it
+differs from the built-in text.
 
 **What a text may be.** The record (`DescriptionInstruction`) and the table's
 check constraints both check it; what does not fit is refused as a whole, the
@@ -363,13 +410,19 @@ page says what is wrong, and nothing is saved.
 
 | Part | Bounds | Why |
 | --- | --- | --- |
-| each of the four texts | not empty, at most 1,000 characters | it is sent, and paid for, with every description. The built-in parts have 55 to 123 characters and the frame 829: 1,000 leaves room for several sentences of direction while the frame's rules keep their weight beside them |
+| each of the four texts | not empty, at most 1,000 characters | it is sent, and paid for, with every description. The built-in parts have 55 to 123 characters and the frame 588: 1,000 leaves room for several sentences of direction while the frame keeps its weight beside them |
 | heading | 20 to 120 characters | below 20 a heading hardly holds a name, above 120 it is no longer a heading |
 | paragraph | 20 to 200 words, the second number at least 10 above the first | a model does not hit an exact count, and code checks the count: a narrower range would send many descriptions to a person (`copy_length`) |
 | features | 1 to 10 | "up to none" would contradict the answer's shape; the text can still say when there are none |
+| the first rule | one of the two sentences | the sentences are worded in the code |
+| further rules | at most 12, each at most 250 characters; none is allowed | each is sent, and paid for, with every description. The built-in rules have 41 to 133 characters; twelve rules of 250 (about 750 tokens) bound what every description pays for them, and a rule longer than a sentence or two is a text, not a rule |
+| the material | on or off | – |
+| the model | a model of the provider with a price for today | a call needs a price; see "The model" below |
 
 Line breaks and tabs are kept, other control characters removed, and spaces
-at the ends trimmed. A number that is not whole is refused, not rounded.
+at the ends trimmed. Of the rules, a rule to a line remains: a list mark at
+the start of a line (`-`, `*`, `•`) and empty lines are dropped. A number that
+is not whole is refused, not rounded.
 
 **Where the numbers go.** They are put into the frame ("at most 70
 characters", "55 to 85 words", "up to 5"), and `Ai::Tasks::WriteCopy` checks
@@ -378,29 +431,79 @@ are counted (`copy_length` when they are outside), and features beyond the
 number are dropped. The heading's length is a direction to the model; code
 does not check it, as before.
 
+**A money amount in a description.** A price has no place in a description:
+the shop shows it elsewhere, and a description is not written again when the
+price changes. `Ai::MoneyAmounts` looks for one in the heading, the paragraph
+and every feature, whatever the rules of the text in use say: a currency sign
+(`$ € £ ¥ ₩ ₹ ₽ ₺ ₫ ₱ ฿ ₪ ₴ ₦ ¢` and the full-width forms, also with a
+letter prefix such as `US$`, `HK$`, `NT$`) or a currency code in capitals
+(`USD EUR GBP JPY RMB HKD TWD NTD KRW AUD NZD SGD CHF`, not inside a word)
+before or after a number, with at most one space between. A scale (`1/4`), a
+version (`2.0`), a year, a count or a size without a currency, a sign without
+a number and a code inside a word (`EURO 2024`) are not amounts. Not looked
+for: amounts in words ("fifty dollars"), codes in small letters, and `CNY`,
+which a description of a statue uses for Chinese New Year more likely than
+for a price. A find is the reason `copy_money_amount` for a person
+([`IMPORT.md`](IMPORT.md), "Reasons for a person"), which names up to three
+amounts and where they are; the person corrects the description or accepts
+the finding.
+
 **Versions and the cache.** `prompt_version` names the text that was sent:
 `1` (the prompt's `VERSION`) for the built-in text, `1+` and 12 hex digits for
-any other, the start of a SHA-256 over its texts and numbers. The same text,
-saved twice or taken again from the history, has the same version; a change
-of one word or one number gives another. Version and instructions are part of
-the request's fingerprint, so a new text asks the model again and a text used
+any other, the start of a SHA-256 over its texts, numbers and rules and
+whether it sends the material; a part added later counts only where it
+differs from the built-in text. The same text, saved twice or taken again
+from the history, has the same version; a change of one word, one number, the
+first rule, one further rule or the material switch gives another. Version
+and instructions are part of the request's fingerprint, and so is the model,
+so a new text or another model asks the model again and a question asked
 before is answered from the cache. A change of the frame or the schema still
 needs a new `VERSION` in the code, which changes the version of every text
-(`2`, `2+…`). Every `ai_requests` row carries the version, and so do the
-details of the step `copy` (`instructions`).
+(`2`, `2+…`). Every `ai_requests` row carries the version and the model, and
+the details of the step `copy` carry the version (`instructions`).
+
+**The model.** The page offers "As configured", which is `AI_CONTENT_MODEL`,
+and every model of the provider with a price for today in
+`config/ai_model_prices.yml` (`Ai::PriceList.current`), each with its input
+and output price per million tokens. The choice is stored with the row
+(`description_instructions.model`; none is "as configured"), and the model it
+names writes the description (`Ai::Tasks::WriteCopy`) and its German and
+French translations (`Ai::Tasks::Translate`). The content review, the
+analysis and the franchise names keep their models, and nothing else about
+the translation can be changed: its prompt, its schema and its languages stay
+in the code.
+
+* Only a model with a price for today is saved. One that loses its price
+  later (its row removed from `ai_model_prices`) is asked nothing that is not
+  in the cache: the steps `copy` and `translation` wait with
+  `ai_price_unknown`, as for a configured model without a price, until it has
+  one again or another model is chosen. The page says so.
+* The model is no part of the wording's version, and neither the model nor
+  the wording is part of a step's input: choosing one writes nothing again.
+* Taking an earlier text again takes its model with it (and is refused while
+  that model has no price); going back to the built-in text goes back to "as
+  configured". A save that changes only the model is a save of its own, with
+  the same version.
 
 **Stored.** `description_instructions` has one row per act, never changed or
-removed: `saved` (a text, with its eight values), `reused` (an earlier text
-taken again: its values and the row it came from), `built_in` (back to the
-built-in text: no values, so that from then on it follows the code). Every row
+removed: `saved` (a text, with its values and its model), `reused` (an earlier
+text taken again: its values, its model and the row it came from), `built_in`
+(back to the built-in text: no values and no model, so that from then on it
+follows the code and `AI_CONTENT_MODEL`; the table checks that). Every row
 carries who (`saved_by`, the e-mail address of the session) and when. The
 latest row is the text in use.
 
 **What saving does.** It adds a row and nothing else: it asks no model, queues
-no run and writes no description again. The text is not part of the input of
-the step `copy`, so a new text alone runs nothing ([`IMPORT.md`](IMPORT.md),
-"What makes a run repeatable"); it is used the next time a description is
-written. To write one product's description with it, a person runs `copy`
+no run and writes no description or translation again. The text and the
+model are not part of the input of the step `copy`, so a new text or another
+model alone runs nothing ([`IMPORT.md`](IMPORT.md), "What makes a run
+repeatable"); they are used the next time a description is written. The
+material is part of the input only while the text in use sends it, and the
+input with it and without it count as the same input
+(`Imports::Steps::Base#alternate_fingerprints`): switching it on or off makes
+no step due, and neither did the change that brought it; a later change of
+the material writes again only a description that was written with it. To
+write one product's description with the text in use, a person runs `copy`
 again on the product's page; the translation follows. Each is a paid call
 within the budgets, unless the same question was answered before. A
 description a person corrected is locked and stays as it is; unlocking it
@@ -409,16 +512,20 @@ descriptions and the corrected ones, and shows what description and
 translation calls cost so far according to `ai_requests`, if there were any.
 It estimates nothing.
 
-**The benchmark** takes the text in use once, when it starts, so that both
-passes ask the same question, and reports its version. The plan assumes 500
-output tokens for a description and 800 for its translation, assumptions that
-fit the built-in text: a text with longer paragraphs makes the plan's estimate
-low, while its ceiling (the token limit of each request) holds for every text.
+**The benchmark** takes the text and the model in use when it starts, so that
+both passes ask the same question, reports the version, and sends the
+material where the text says so, named as the preparation names it. The plan
+assumes 500 output tokens for a description and 800 for its translation,
+assumptions that fit the built-in text: a text with longer paragraphs makes
+the plan's estimate low, while its ceiling (the token limit of each request)
+holds for every text.
 
-**Logs.** The four texts are filtered from the request parameters and from
-the SQL that stores them (`config/initializers/filter_parameter_logging.rb`).
-`description_instructions.saved` carries the row's id, the act, the version
-and the administrator's id, never the text.
+**Logs.** The four texts and the rules are filtered from the request
+parameters and from the SQL that stores them
+(`config/initializers/filter_parameter_logging.rb`).
+`description_instructions.saved` carries the row's id, the act, the version,
+the administrator's id and a model chosen (none for "as configured"), never
+the text.
 
 ### Choices of this change
 
@@ -429,12 +536,29 @@ change of its own.
 
 1. **Only the English description** can be worded. The instructions of the
    translation (`Ai::Prompts::Translation`) stay in the code; the translation
-   follows the English text.
+   follows the English text, and the model chosen for the description writes
+   it (owner, 2026-12-10).
 2. **A new text rewrites nothing**, and nothing rewrites several products at
    once. The text is used the next time a description is written; for one
    product a person runs the step `copy` again on its page.
 3. **A description a person corrected keeps its text**, also when the step
    runs again. It is written anew only after a person unlocked it.
+
+The rules, the material and the model became parts of the page later the
+same day (owner, 2026-12-10). The following are choices of that change:
+
+4. **The first rule is a choice of two sentences**, and the second keeps
+   every fact about the product to the data: what is widely known about the
+   character is for tone and references, only where the model is sure.
+5. **A money amount is found by code**, not left to the rules, because a
+   person may word the rules without the one against prices. It is a doubt a
+   person can accept, not a gap: "$" in "Ke$ha" is no price, and the pattern
+   cannot know every such case.
+6. **The material is the one the title names**, so that title and description
+   do not disagree, and only while the text says so.
+7. **Taking an earlier text again takes its model**, because the history
+   shows text and model together; going back to the built-in text is going
+   back to the code, model included.
 
 ## Prompts
 
@@ -463,7 +587,7 @@ its digest in the version does what a new version would do.
 | `ai_requests` | One row per call or cache hit: tokens, estimated cost, status, duration, retries. |
 | `ai_results` | The answer per fingerprint (the result cache). |
 | `image_reviews` | The content review per image file (SHA-256), model, prompt version and rule version. |
-| `description_instructions` | The wordings of the description prompt a person saved, with who and when; rows are only added, the latest is in use ([The description prompt](#the-description-prompt)). |
+| `description_instructions` | The wordings of the description prompt a person saved, each with the model chosen for the descriptions and their translations, with who and when; rows are only added, the latest is in use ([The description prompt](#the-description-prompt)). |
 
 None of them belongs to the supplier data, and none is delivered by the API,
 the feeds or the MCP endpoint.
@@ -521,8 +645,9 @@ run, tokens, cost, duration, retries) and `ai.retry`. Neither contains prompt
 text, supplier text, an answer or a credential. Requests to the provider appear
 as `http.request` with method, host, path and status.
 `description_instructions.saved` (a text saved, taken again or given up for
-the built-in one: row, act, version, administrator) carries no text either;
-the form's texts are filtered from the request log and the SQL log.
+the built-in one: row, act, version, administrator, and a model chosen)
+carries no text either; the form's texts and rules are filtered from the
+request log and the SQL log.
 
 ## What has not been exercised yet
 

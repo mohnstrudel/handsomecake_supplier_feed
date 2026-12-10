@@ -104,7 +104,7 @@ app, within the budgets below.
 | --- | --- | --- |
 | `OPENAI_API_KEY` | – | API key for `api.openai.com`. Sent in the `Authorization` header only. |
 | `AI_VISION_MODEL` | `gpt-6-luna` | Model for the content review of images and the product analysis. |
-| `AI_CONTENT_MODEL` | `gpt-6-luna` | Model for descriptions and translations. |
+| `AI_CONTENT_MODEL` | `gpt-6-luna` | Model for descriptions and translations. A model an administrator chooses on the page of the description prompt takes its place for both, until someone chooses "As configured" or goes back to the built-in text (`AI.md`, "The description prompt"). |
 | `AI_CLASSIFICATION_MODEL` | `gpt-6-luna` | Model for small text decisions (franchise names). |
 | `AI_FALLBACK_MODEL` | `gpt-6.1-terra` | Stronger model, asked only about an image the vision model stayed unsure about. `none` switches it off: such images then go to a person. |
 | `AI_REASONING_EFFORT` | `low` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Not every model accepts every value. |

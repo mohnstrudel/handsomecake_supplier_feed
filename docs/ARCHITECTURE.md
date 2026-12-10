@@ -324,7 +324,8 @@ path and status: no headers, no bodies.
   (`app/services/ai/tasks/`).
 * Its tables (`ai_model_prices`, `ai_requests`, `ai_results`, `image_reviews`,
   and `description_instructions`, the wording of the description prompt an
-  administrator saves) are apart from the supplier data. An image review is
+  administrator saves and the model of the descriptions and their
+  translations) are apart from the supplier data. An image review is
   keyed by the SHA-256 of the file, not by the supplier's image row.
 * Images are prepared for a model by `Images::Processor` and
   `Images::ContactSheet` in a temporary directory (`Images::Workspace`) that is
