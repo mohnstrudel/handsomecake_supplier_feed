@@ -47,6 +47,7 @@ module Synchronization
         release_date: @data.release_date, release_date_raw: @data.release_date_raw,
         release_date_precision: @data.release_date_precision, dimensions: @data.dimensions,
         packaging_dimensions: @data.packaging_dimensions, currency: @data.currency,
+        stock_quantity: @data.stock_quantity,
         min_full_price: prices.min, max_full_price: prices.max,
         raw_data: @product.raw_data.slice("catalog", "previous_source_urls", "manual_import").merge("source_values" => @data.source_values, "page" => @data.raw),
         extraction_warnings: warnings,
@@ -76,7 +77,8 @@ module Synchronization
           full_price: variant.full_price, deposit_price: variant.deposit_price, remaining_balance: variant.remaining_balance,
           installment_plan: variant.installment_plan, currency: variant.currency, price_source: variant.price_source,
           dimensions: variant.dimensions, packaging_dimensions: variant.packaging_dimensions,
-          availability: variant.availability, position: variant.position, raw_data: variant.raw
+          availability: variant.availability, stock_quantity: variant.stock_quantity,
+          position: variant.position, raw_data: variant.raw
         )
       end
       existing.each_value(&:destroy!)

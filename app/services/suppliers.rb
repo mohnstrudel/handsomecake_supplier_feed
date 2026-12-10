@@ -36,7 +36,7 @@ module Suppliers
   VariantData = Struct.new(
     :key, :external_id, :name, :options, :scale, :full_price, :deposit_price, :remaining_balance,
     :installment_plan, :currency, :price_source, :dimensions, :packaging_dimensions, :availability,
-    :position, :image_keys, :raw,
+    :stock_quantity, :position, :image_keys, :raw,
     keyword_init: true
   ) do
     def initialize(**attributes)
@@ -68,7 +68,7 @@ module Suppliers
     :external_id, :canonical_url, :title, :studio, :character, :franchise, :product_type, :scale,
     :material, :description, :features, :edition_size, :availability, :release_date,
     :release_date_raw, :release_date_precision, :dimensions, :packaging_dimensions, :currency,
-    :variants, :images, :source_values, :raw, :warnings,
+    :stock_quantity, :variants, :images, :source_values, :raw, :warnings,
     keyword_init: true
   ) do
     def initialize(**attributes)

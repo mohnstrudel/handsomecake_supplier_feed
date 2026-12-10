@@ -59,6 +59,37 @@ Secrets must never be committed.
 Per-invocation overrides for the rake tasks: `PAGES`, `UNTIL`, `MAX_PAGES`,
 `DETAIL_LIMIT`, `MAX_RUNTIME`, `FORCE`.
 
+### Background jobs
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SOLID_QUEUE_IN_PUMA` | `true` | Run the background jobs inside the web process. Set `false` when a separate job process runs them (`heroku ps:scale worker=1`). |
+| `JOB_THREADS` | `3` | Jobs a process works on at the same time. |
+| `DB_POOL` | `RAILS_MAX_THREADS` + `JOB_THREADS` + 5 | Database connections per process. Set it only to override the calculation. |
+
+### Mail
+
+Without `SMTP_ADDRESS` no mail is sent. `SMTP_PASSWORD` is a secret.
+`bin/rails mail:test TO=<address>` checks the settings.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SMTP_ADDRESS` | – | Host name of the SMTP server. |
+| `SMTP_PORT` | `587` | Port. |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` | – | Credentials. The password is used only together with a user name. |
+| `SMTP_AUTHENTICATION` | `plain` | Authentication method (`plain`, `login`, `cram_md5`). |
+| `SMTP_ENCRYPTION` | `starttls` (`tls` on port 465) | `starttls`, `tls` (implicit TLS) or `none`. `none` is for a local mail catcher only. |
+| `SMTP_DOMAIN` | – | HELO domain, if the provider asks for one. |
+| `MAIL_FROM` | `HandsomeCake Supplier Feed <no-reply@localhost>` | Sender. Use an address the SMTP provider lets you send from. |
+
+Links in mails use the first host name in `APP_HOST`.
+
+### Images
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `IMAGE_MAX_BYTES` | `25000000` | Largest gallery image that is downloaded for hashing and analysis. Larger files are refused. |
+
 ### API, feeds, admin
 
 | Variable | Default | Purpose |

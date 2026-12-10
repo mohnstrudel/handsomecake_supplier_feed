@@ -33,6 +33,9 @@ gem "mcp", "~> 1.12"
 # OAuth 2.1 authorization server that protects the MCP endpoint
 gem "doorkeeper", "~> 5.9", ">= 5.9.10"
 
+# Background jobs stored in PostgreSQL: no Redis
+gem "solid_queue", "~> 1.7"
+
 # Windows does not include zoneinfo files, so bundle the tzinfo-data gem
 gem "tzinfo-data", platforms: %i[ windows jruby ]
 

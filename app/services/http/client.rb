@@ -2,7 +2,8 @@ require "faraday"
 require "time"
 
 module Http
-  # The only way supplier adapters talk to the network.
+  # The only way the application talks to the network: supplier sites through
+  # .for_supplier, the APIs it is a customer of through .for_service.
   #
   # Per request: validate the URL (SSRF guard, allow-list), apply the robots.txt
   # policy, wait for the host's rate-limit slot, perform the request with a hard
@@ -42,6 +43,18 @@ module Http
         client.interval_for = ->(host) { host == supplier.host ? robots.request_interval : asset_interval }
         client
       end
+
+      # A client for an API the application is a customer of (not a supplier
+      # site). The allow-list and the SSRF guard apply as for suppliers. There
+      # is no robots.txt for an API, a redirect is refused so that a credential
+      # header can never follow one, and the bot-challenge heuristics are off:
+      # an API error body is JSON for the caller, not a page to be judged.
+      def for_service(hosts:, interval: 0, on_request: nil, **overrides)
+        new(
+          guard: UrlGuard.new(allowed_hosts: hosts), interval_for: ->(_host) { interval }, on_request: on_request,
+          max_redirects: 0, detect_challenges: false, **overrides
+        )
+      end
     end
 
     attr_accessor :robots, :interval_for
@@ -57,6 +70,7 @@ module Http
                    max_retry_after: FeedSettings.http_max_retry_after,
                    max_response_bytes: FeedSettings.http_max_response_bytes,
                    max_redirects: FeedSettings.http_max_redirects,
+                   detect_challenges: true,
                    random: Random.new)
       @guard = guard
       @robots = robots
@@ -73,6 +87,7 @@ module Http
       @max_retry_after = max_retry_after
       @max_response_bytes = max_response_bytes
       @max_redirects = max_redirects
+      @detect_challenges = detect_challenges
       @random = random
     end
 
@@ -89,6 +104,17 @@ module Http
       perform(:post, url, body: body, headers: { "Content-Type" => "application/x-www-form-urlencoded" }.merge(headers))
     end
 
+    def post_json(url, payload, headers: {})
+      perform(:post, url, body: JSON.generate(payload), headers: { "Content-Type" => "application/json", "Accept" => "application/json" }.merge(headers))
+    end
+
+    # Fetches a file. The body comes back as the bytes the server sent
+    # (ASCII-8BIT), where #get returns text. max_bytes replaces the client's
+    # response-size limit for this one request.
+    def get_binary(url, headers: {}, max_bytes: nil)
+      perform(:get, url, headers: { "Accept" => "*/*" }.merge(headers), binary: true, max_bytes: max_bytes)
+    end
+
     # Returns [status, body] and never raises for HTTP-level problems, because the
     # robots policy has to interpret "missing" and "unreachable" itself.
     def fetch_robots(url, interval: nil)
@@ -102,7 +128,7 @@ module Http
 
     private
 
-    def perform(method, url, headers: {}, body: nil, check_robots: true, interval: nil)
+    def perform(method, url, headers: {}, body: nil, check_robots: true, interval: nil, binary: false, max_bytes: nil)
       current = url.to_s
       redirects = 0
 
@@ -110,7 +136,7 @@ module Http
         target = @guard.validate!(current)
         @robots&.check!(target.uri) if check_robots
 
-        response = with_retries(method, target, headers: headers, body: body, interval: interval)
+        response = with_retries(method, target, headers: headers, body: body, interval: interval, binary: binary, max_bytes: max_bytes)
         return response.with(redirects: redirects) unless REDIRECT_STATUSES.include?(response.status)
 
         unless %i[get head].include?(method)
@@ -133,7 +159,7 @@ module Http
       raise StatusError.new("#{from} redirects (HTTP #{status}) to a Location that is not a valid URL", url: from.to_s, status: status)
     end
 
-    def with_retries(method, target, headers:, body:, interval:)
+    def with_retries(method, target, headers:, body:, interval:, binary:, max_bytes:)
       url = target.uri.to_s
       attempt = 0
 
@@ -142,7 +168,7 @@ module Http
         @throttle.wait!(target.uri.host, interval || @interval_for.call(target.uri.host.to_s.downcase))
 
         begin
-          response = timed_request(method, target, headers: headers, body: body, attempt: attempt)
+          response = timed_request(method, target, headers: headers, body: body, attempt: attempt, binary: binary, max_bytes: max_bytes)
         rescue Faraday::TimeoutError, Faraday::ConnectionFailed => e
           if attempt > @max_retries
             raise RequestFailedError.new("#{method.to_s.upcase} #{url} failed after #{attempt} attempts: #{e.class.name.demodulize}: #{e.message}", url: url)
@@ -158,29 +184,29 @@ module Http
         when :ok, :redirect
           return response
         when :not_found
-          raise NotFoundError.new("#{url} returned HTTP #{response.status}", url: url, status: response.status)
+          raise NotFoundError.new("#{url} returned HTTP #{response.status}", url: url, status: response.status, body: response.body)
         when :blocked
-          raise BlockedError.new(blocked_message(target, response), url: url, status: response.status)
+          raise BlockedError.new(blocked_message(target, response), url: url, status: response.status, body: response.body)
         when :rate_limited, :retryable
           delay = retry_delay(response, attempt)
           exhausted = attempt > @max_retries || delay.nil?
           if exhausted && response.status == 429
-            raise RateLimitedError.new("#{url} is rate limiting requests (HTTP 429)", url: url, status: 429, retry_after: retry_after(response))
+            raise RateLimitedError.new("#{url} is rate limiting requests (HTTP 429)", url: url, status: 429, body: response.body, retry_after: retry_after(response))
           elsif exhausted
-            raise StatusError.new("#{url} returned HTTP #{response.status} after #{attempt} attempts", url: url, status: response.status)
+            raise StatusError.new("#{url} returned HTTP #{response.status} after #{attempt} attempts", url: url, status: response.status, body: response.body)
           end
 
           pause(delay, url: url, attempt: attempt, reason: "HTTP #{response.status}")
         else
-          raise StatusError.new("#{url} returned unexpected HTTP #{response.status}", url: url, status: response.status)
+          raise StatusError.new("#{url} returned unexpected HTTP #{response.status}", url: url, status: response.status, body: response.body)
         end
       end
     end
 
-    def timed_request(method, target, headers:, body:, attempt:)
+    def timed_request(method, target, headers:, body:, attempt:, binary:, max_bytes:)
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       @on_request&.call(method: method, url: target.uri.to_s)
-      response = raw_request(method, target, headers: headers, body: body)
+      response = raw_request(method, target, headers: headers, body: body, binary: binary, max_bytes: max_bytes)
       log_request(method, target, response.status, started, attempt, response.body.bytesize)
       response
     rescue Faraday::Error, ResponseTooLargeError => e
@@ -188,9 +214,9 @@ module Http
       raise
     end
 
-    def raw_request(method, target, headers:, body:)
+    def raw_request(method, target, headers:, body:, binary:, max_bytes:)
       buffer = +"".b
-      limit = @max_response_bytes
+      limit = max_bytes || @max_response_bytes
       url = target.uri.to_s
 
       response = connection.run_request(method, url, body, default_headers.merge(headers)) do |request|
@@ -207,7 +233,8 @@ module Http
       end
 
       response_headers = response.headers.to_h.transform_keys { |key| key.to_s.downcase }
-      Response.new(status: response.status, headers: response_headers, body: decode(buffer, response_headers["content-type"]), url: url, redirects: 0)
+      content = binary ? buffer : decode(buffer, response_headers["content-type"])
+      Response.new(status: response.status, headers: response_headers, body: content, url: url, redirects: 0)
     end
 
     def connection
@@ -234,6 +261,7 @@ module Http
     end
 
     def challenge?(response)
+      return false unless @detect_challenges
       return true if response.header("cf-mitigated").to_s.downcase.include?("challenge")
       return false unless CHALLENGE_STATUSES.include?(response.status)
 

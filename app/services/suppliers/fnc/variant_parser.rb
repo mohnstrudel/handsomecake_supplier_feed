@@ -20,7 +20,7 @@ module Suppliers
     #   their own fields and never promoted to the full price.
     class VariantParser
       Result = Data.define(:variants, :warnings)
-      Lookup = Data.define(:price, :currency, :variant_id, :instock, :image_template)
+      Lookup = Data.define(:price, :currency, :variant_id, :instock, :stock, :image_template)
 
       DEFAULT_MAX_VARIANTS = 24
       PRICE_LABELS = [ "price", "full price", "total price", "retail price" ].freeze
@@ -118,6 +118,7 @@ module Suppliers
           price_source: prices[:source],
           dimensions: variant_dimensions(combination),
           availability: variant_availability(combination, lookups),
+          stock_quantity: variant_stock(combination, lookups),
           position: index,
           raw: {
             "option_value_ids" => combination.to_h { |option, value| [ option.id, value.id ] },
@@ -213,7 +214,8 @@ module Suppliers
 
         Lookup.new(
           price: amount, currency: Normalization::Currency.code(price["currency"]), variant_id: data["v3_variant_id"],
-          instock: data["instock"], image_template: data["image"].is_a?(Hash) ? data.dig("image", "data") : nil
+          instock: data["instock"], stock: Normalization::Quantity.parse(data["stock"]),
+          image_template: data["image"].is_a?(Hash) ? data.dig("image", "data") : nil
         )
       rescue JSON::ParserError, TypeError
         nil
@@ -305,6 +307,17 @@ module Suppliers
         return nil if in_stock_ids.empty? || combination.empty?
 
         combination.all? { |_, value| in_stock_ids.include?(value.id) } ? nil : "out_of_stock"
+      end
+
+      # The quantity the storefront states for this variant: the figure of its
+      # own price lookup, or the product's figure when there are no options.
+      # nil when none is stated. "Sold out" without a number is an availability,
+      # not a quantity, and is not turned into zero here.
+      def variant_stock(combination, lookups)
+        stated = lookups.values.compact.filter_map(&:stock)
+        return stated.min if stated.any?
+
+        combination.empty? ? @page.stock_quantity : nil
       end
 
       def money(amount)

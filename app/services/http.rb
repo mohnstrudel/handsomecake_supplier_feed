@@ -1,13 +1,17 @@
-# Outbound HTTP for supplier adapters: SSRF protection, robots.txt policy,
-# per-host rate limiting, bounded retries and response-size limits.
+# Outbound HTTP for supplier adapters and for the APIs the application uses:
+# SSRF protection, robots.txt policy, per-host rate limiting, bounded retries
+# and response-size limits.
 module Http
   class Error < StandardError
-    attr_reader :url, :status
+    # body: what the server answered with the failing status. An API explains
+    # its refusal there; it is kept for the caller and never logged.
+    attr_reader :url, :status, :body
 
-    def initialize(message = nil, url: nil, status: nil)
+    def initialize(message = nil, url: nil, status: nil, body: nil)
       super(message)
       @url = url
       @status = status
+      @body = body
     end
   end
 

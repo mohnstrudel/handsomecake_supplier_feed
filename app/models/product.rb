@@ -14,6 +14,8 @@ class Product < ApplicationRecord
   validates :extraction_status, inclusion: { in: EXTRACTION_STATUSES }
   validates :availability, inclusion: { in: AVAILABILITIES }
   validates :first_seen_at, :last_seen_at, presence: true
+  # nil: the supplier states no quantity. 0 only when the supplier says zero.
+  validates :stock_quantity, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
 
   before_validation :normalize_blank_external_id
   before_validation :default_seen_timestamps, on: :create

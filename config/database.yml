@@ -1,11 +1,12 @@
 # PostgreSQL is used in development, test and production.
 #
-# Connections: web threads plus the small in-process job pool used for
-# admin-triggered single-product fetches (see config/application.rb).
+# Connections per process: web threads, job threads (config/queue.yml) and a
+# few for Solid Queue's own polling and heartbeats. The pool fills on demand,
+# so a process that runs no jobs does not use the job share.
 default: &default
   adapter: postgresql
   encoding: unicode
-  max_connections: <%= ENV.fetch("DB_POOL") { ENV.fetch("RAILS_MAX_THREADS", 3).to_i + 4 } %>
+  max_connections: <%= ENV.fetch("DB_POOL") { ENV.fetch("RAILS_MAX_THREADS", 3).to_i + ENV.fetch("JOB_THREADS", 3).to_i + 5 } %>
 
 development:
   <<: *default

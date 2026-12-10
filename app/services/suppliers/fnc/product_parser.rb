@@ -69,6 +69,7 @@ module Suppliers
         assign_variants(data)
         assign_images(data)
         data.availability = availability(data)
+        data.stock_quantity = @page.stock_quantity
         data.source_values = source_values
         data.raw = raw_data
         data

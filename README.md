@@ -6,11 +6,20 @@ exposes it through an authenticated JSON API, RSS/JSON feeds, a read-only MCP
 endpoint for AI clients and an admin interface. It is the foundation of a small
 PIM whose main consumers are automations (for example a scheduled ChatGPT task).
 
-Everything is **deterministic**. The application calls no AI or LLM API: every
-stored value comes from parsing code that can be re-run and is covered by
+The feed is **deterministic**. Every value the API, the feeds and the MCP
+endpoint deliver comes from parsing code that can be re-run and is covered by
 tests. (An AI client may *read* the data through the MCP endpoint; the model
 runs at the client, not here.) Data that cannot be read reliably is stored as
 `null` together with an extraction warning; nothing is guessed.
+
+The application is being extended, in phases, by an **import engine** that
+prepares these products for the HandsomeCake Shopify shop. That engine will use
+a model API for visual and linguistic work only, in a layer of its own that
+never writes into the supplier data (the rules are in [`AGENTS.md`](AGENTS.md)).
+So far its foundation exists: background jobs stored in PostgreSQL, outgoing
+mail, an HTTP client for the APIs the application will use, the supplier's
+stock quantity and image hashing. The application does not call a model or
+Shopify yet.
 
 First supplier: **Fanatic Anime Store (FNC)**,
 `https://www.fanaticanimestore.com/shop-all/?sort=newest`.
@@ -25,6 +34,8 @@ First supplier: **Fanatic Anime Store (FNC)**,
   starts by itself.
 * **Product extraction**: title, studio, character, franchise, scale,
   dimensions, release estimate, availability, variants, prices and the gallery.
+  The stock quantity is stored where the supplier states one (it is not part of
+  the API yet).
 * **Prices** as exact decimals, with the full purchase price kept apart from
   the deposit, the remaining balance and instalment plans.
 * **Images** as URLs of the original resolution, in gallery order, deduplicated,
@@ -42,14 +53,17 @@ First supplier: **Fanatic Anime Store (FNC)**,
   synchronisation overview, connected apps (register, see last use, revoke).
 * **Operations**: per-supplier PostgreSQL advisory lock, time-boxed resumable
   runs, retries with backoff, `Retry-After`, per-host rate limit, SSRF
-  protection, robots.txt policy, JSON logs.
+  protection, robots.txt policy, JSON logs, background jobs that survive a
+  restart.
 
 ## Stack
 
 Ruby 4.0.10 · Rails 8.1 · PostgreSQL (development, test, production) · Puma ·
-Faraday · Nokogiri · Turbo/Stimulus · Tailwind CSS · `mcp` (official MCP SDK) ·
-Doorkeeper (OAuth) · RSpec + WebMock · RuboCop.
-One web dyno plus Heroku Scheduler: no Redis, no worker dyno, no Node.js.
+Faraday · Nokogiri · Turbo/Stimulus · Tailwind CSS · Solid Queue · Action Mailer ·
+`mcp` (official MCP SDK) · Doorkeeper (OAuth) · RSpec + WebMock · RuboCop.
+One web dyno plus Heroku Scheduler. Background jobs are stored in PostgreSQL
+and run inside the web process, or in a worker dyno when one is started: no
+Redis, no Node.js.
 
 ## Run it locally
 
@@ -63,7 +77,7 @@ bin/rails tailwindcss:build   # admin stylesheet (bin/dev keeps it up to date af
 bin/rails admin:create EMAIL=you@example.com PASSWORD='a-long-passphrase'   # 12+ characters
 
 export API_TOKEN="$(openssl rand -hex 32)"
-bin/dev                       # web server and Tailwind watcher on http://localhost:3000
+bin/dev                       # web server (runs background jobs too) and Tailwind watcher on http://localhost:3000
 ```
 
 * Admin interface: <http://localhost:3000/admin>
@@ -310,26 +324,31 @@ Heroku Scheduler jobs, logs, backups. The repository deploys nothing by itself.
 | [`docs/HEROKU_DEPLOYMENT.md`](docs/HEROKU_DEPLOYMENT.md) | Deployment and operations on Heroku |
 | [`AGENTS.md`](AGENTS.md) | Rules for people and coding agents changing this code |
 
+## Not built yet
+
+The import engine: Shopify product creation, image review and product analysis
+by a model, generated descriptions, translations, retail price calculation,
+stock synchronisation with the shop and the daily report. Until it exists, the
+MCP endpoint lets an AI client read the feed, and what that client does with
+the data (drafts in a shop, e-mails) happens outside this application, which
+holds no Shopify or model API credentials.
+
 ## Out of scope
 
-Shopify product creation, LLM calls made by the application, AI image
-classification, generated descriptions, translations, retail price calculation,
-payments, customers and orders. The MCP endpoint lets an AI client read the
-feed; what that client does with the data (drafts in a shop, e-mails) happens
-outside this application, which holds no Shopify or mail credentials. Also out
-of scope: write access over MCP, an image proxy, public or dynamic OAuth client
-registration, OpenID Connect.
+Payments, customers and orders, write access over MCP, an image proxy, public
+or dynamic OAuth client registration, OpenID Connect.
 
 ## Known limitations
 
 * Products older than the first synchronised catalog pages are imported only
   when asked for (`suppliers:initial_sync` with `PAGES` or `UNTIL`, or a manual
   import).
-* Image width and height are unknown (`null`): images are verified with a
-  `HEAD` request and never downloaded.
-* Admin-triggered work (re-fetch, "Sync now") runs in a thread of the web
-  process. A dyno restart interrupts it; the request is persisted and the next
-  scheduled run completes it.
+* Image width and height are unknown (`null`): the synchronisation verifies
+  images with a `HEAD` request and does not download them.
+* Admin-triggered work (re-fetch, "Sync now") runs as a background job, by
+  default inside the web process. A dyno restart interrupts a job that is
+  running; a job still waiting is kept, and an interrupted re-fetch is
+  completed by the next scheduled run.
 * The request rate limits of the API, the MCP endpoint and the OAuth endpoints
   use an in-process counter, so they apply per web process.
 * The MCP endpoint was tested against the protocol with the official SDK, not

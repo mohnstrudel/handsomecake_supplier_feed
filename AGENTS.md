@@ -6,29 +6,44 @@ it works.
 
 ## Rules that are never broken
 
-1. **No AI or LLM calls in the application.** Scraping, parsing, normalisation,
-   change detection and storage are deterministic code. Do not add an LLM SDK,
-   an embedding service or an "AI fallback" for hard pages. The MCP endpoint
-   does not change this: it lets an AI client *read* the stored data, the
-   application itself calls no model. The `mcp` gem is a protocol library, not
-   an LLM SDK.
+1. **The supplier feed is deterministic; a model works only in the import
+   layer.** Scraping, parsing, normalisation, change detection and storage of
+   supplier data are deterministic code and call no model. Do not add an "AI
+   fallback" for hard pages. The import engine, which prepares products for the
+   shop, may call a model API for visual, linguistic and semantic work only
+   (reviewing images, analysing a product, recognising franchise and character,
+   descriptions, translations). Never use a model for prices, dates, SKUs,
+   stock, retries, verification or to decide what the application does next.
+   What a model returns is never written into the supplier data (`products`,
+   `product_variants`, `product_images`, `product_changes`): the API, the feeds
+   and the MCP endpoint keep delivering what the supplier stated. The MCP
+   endpoint lets an AI client *read* the stored data; the `mcp` gem is a
+   protocol library, not a model SDK.
 2. **Never invent data.** When a value cannot be read reliably, store `null` and
    add an extraction warning (`ProductData#warnings`). A wrong value is worse
-   than a missing one.
+   than a missing one. A value that is estimated or comes from a model belongs
+   to the prepared data of the import layer and carries its origin there; it
+   never replaces a supplier value.
 3. **Prices are decimals.** `BigDecimal` in Ruby, `decimal` columns in
    PostgreSQL, strings in JSON. No `Float`, no `to_f`, anywhere near money.
 4. **The full price is not the listed price.** At FNC the price shown on catalog
    cards and product pages is the deposit. Keep full price, deposit, remaining
    balance and instalment plan apart, and never fall back from one to another.
 5. **Never invent image URLs.** A derived URL (for example the `original`
-   rendition) is stored only after a request confirmed it exists. Store URLs,
-   not binaries. Do not add an image proxy, for MCP clients either: they
-   receive the supplier's URLs, and no token of this application is ever sent
-   to an image host.
-6. **All outbound HTTP goes through `Http::Client.for_supplier`.** No
-   `Net::HTTP`, `open-uri` or bare Faraday in adapters, jobs or controllers.
-   The client is what provides the allow-list, SSRF protection, robots.txt
-   policy, rate limit, retries and size limit.
+   rendition) is stored only after a request confirmed it exists. Store URLs
+   and hashes, not binaries: an image may be downloaded to a temporary file to
+   hash or analyse it (`Images::Download`), and the file is gone when that is
+   done. Do not add an image proxy, for MCP clients either: they receive the
+   supplier's URLs, and no token of this application is ever sent to an image
+   host.
+6. **All outbound HTTP goes through `Http::Client`**: `for_supplier` for
+   supplier sites (allow-list, SSRF protection, robots.txt policy, rate limit,
+   retries, size limit) and `for_service` for the APIs the application is a
+   customer of (allow-list of exactly that API's hosts, SSRF protection, no
+   redirects, size limit). No `Net::HTTP`, `open-uri` or bare Faraday in
+   adapters, jobs or controllers, and no vendor SDK that opens its own
+   connections. Mail leaves through Action Mailer with the SMTP settings from
+   the environment.
 7. **Access controls are respected.** 401/403/451, CAPTCHAs and bot challenges
    stop the run and are reported (`blocked`). Do not add retries, header
    spoofing, proxy rotation, headless browsers or anything else to get past a
@@ -56,6 +71,10 @@ it works.
     needs a signed-in administrator, `/oauth/token` and `/oauth/revoke` need a
     registered client plus a code or token. Do not add dynamic or public client
     registration: a client that registers itself must never obtain feed access.
+    One further endpoint without a session or token is permitted: a receiver
+    for Shopify webhooks. It must verify the HMAC signature of every request
+    before it does anything else, answer without data and process each event
+    idempotently.
 12. **Do not deploy or provision.** Nothing in this repository may create Heroku
     resources or push to a live app without the owner's explicit instruction.
 13. **MCP access is read-only.** A tool call must not write feed data, enqueue
@@ -67,9 +86,10 @@ it works.
 
 | Path | What lives there |
 | --- | --- |
-| `app/services/http/` | `Client`, `UrlGuard` (SSRF), `RobotsTxt`, `RobotsPolicy`, `Throttle`. The only code that opens connections. |
+| `app/services/http/` | `Client` (`for_supplier`, `for_service`), `UrlGuard` (SSRF), `RobotsTxt`, `RobotsPolicy`, `Throttle`. The only code that opens connections. |
 | `app/services/suppliers/` | `BaseAdapter`, `Registry` and one directory per supplier (`fnc/`: `Adapter`, `CatalogParser`, `ProductParser`, `VariantParser`, `ImageParser`, `PageDocument`). No database access here. |
-| `app/services/normalization/` | Pure functions: `Dimensions`, `Scale`, `ReleaseDate`, `Availability`, `Currency`. |
+| `app/services/normalization/` | Pure functions: `Dimensions`, `Scale`, `ReleaseDate`, `Availability`, `Currency`, `Quantity`. |
+| `app/services/images/` | `Download`: fetches a gallery image to a temporary file and records its SHA-256. |
 | `app/services/synchronization/` | `Runner`, `CatalogSync`, `ProductSync`, `ProductPersister`, `ChangeDetector`, `ContentState`, `Checkpoint`, `ProductIdentity`, `Lock`, `ManualImport`. Supplier-independent. |
 | `app/controllers/api/v1/`, `app/serializers/` | Read-only JSON API. |
 | `app/services/api/` | `ProductQuery` (filters, product lookup), `CursorPaginator`, `Timestamp`: shared by the REST API and the MCP tools. |
@@ -78,6 +98,8 @@ it works.
 | `app/controllers/admin/connected_apps_controller.rb` | Registering OAuth clients, last use, revoking access. |
 | `app/controllers/admin/`, `app/views/admin/` | Admin interface (Turbo, Stimulus, Tailwind). |
 | `app/controllers/feeds_controller.rb`, `app/services/feeds/` | RSS and JSON Feed. |
+| `app/jobs/`, `config/queue.yml`, `config/recurring.yml`, `bin/jobs` | Background jobs, stored in PostgreSQL by Solid Queue. |
+| `app/mailers/`, `config/initializers/mail.rb` | Outgoing mail (SMTP settings from the environment). |
 | `lib/tasks/suppliers.rake` | Entry points for Heroku Scheduler and the command line. |
 | `docs/` | Architecture, FNC integration, API, OpenAPI, MCP, environment, Heroku guide. |
 | `spec/fixtures/fnc/` | Recorded, sanitised supplier pages and their auxiliary responses. |
@@ -86,7 +108,7 @@ it works.
 
 ```bash
 bin/rails db:prepare && bin/rails db:seed    # databases and the FNC supplier row
-bin/dev                                       # server + Tailwind watcher
+bin/dev                                       # server (runs the background jobs too) + Tailwind watcher
 bundle exec rspec                             # whole suite
 bundle exec rspec spec/services/suppliers     # one area
 bin/rubocop                                   # style (rubocop-rails-omakase)
@@ -117,6 +139,8 @@ Both must be clean.
   Fix the application. Do not weaken the assertion to make it pass.
 * Jobs use the `:test` queue adapter: specs assert that a job was enqueued and
   call `perform_now` when they need it to run.
+* Mail uses the `:test` delivery method: specs read
+  `ActionMailer::Base.deliveries`, nothing is sent.
 * To run several suites side by side, give each its own database:
   `TEST_ENV_NUMBER=_a bundle exec rspec …` uses
   `handsomecake_supplier_feed_test_a` (create it once with
@@ -134,13 +158,16 @@ Both must be clean.
    `ProductData` without any request.
 4. Follow the pagination links the catalog page itself contains. Do not build
    page URLs by counting.
-5. Use `Normalization::*` for dimensions, scale, dates, availability and money.
-   Extend those modules, with tests, instead of parsing such values inside an
-   adapter.
+5. Use `Normalization::*` for dimensions, scale, dates, availability, money and
+   quantities. Extend those modules, with tests, instead of parsing such values
+   inside an adapter.
 6. Record real pages as fixtures, sanitise them and write the parser against
    them. Cover: catalog page with pagination, product identity, full price
    versus deposit, variants, gallery, incomplete data.
-7. Nothing outside the adapter directory, the registry and the seed should need
+7. State a stock quantity only when the supplier states a number. `nil` means
+   "not stated"; "sold out" without a number is an availability, not a quantity
+   of zero.
+8. Nothing outside the adapter directory, the registry and the seed should need
    to change. If it does, the adapter interface is missing something: extend the
    interface rather than adding a supplier-specific branch to the
    synchronisation code.
@@ -155,7 +182,9 @@ Both must be clean.
 * Every run goes through `Synchronization::Lock` (PostgreSQL advisory lock per
   supplier).
 * A change that is not a change must not be recorded: `ContentState` defines
-  what counts. `content_changed_at` moves only for meaningful changes.
+  what counts. `content_changed_at` moves only for meaningful changes. The
+  stock quantity is deliberately not part of it: a unit sold at the supplier
+  must not deliver the product to every feed consumer again.
 
 ## Changing the API
 
@@ -205,5 +234,7 @@ Read `docs/MCP.md` first.
   no secrets, no page bodies).
 * New settings go into `FeedSettings` with a safe default and a row in
   `docs/ENVIRONMENT.md`.
-* No new infrastructure (Redis, worker dynos, Node.js build) without the owner's
-  decision.
+* Infrastructure is PostgreSQL, Solid Queue (jobs in PostgreSQL) and SMTP for
+  mail. Before adding more, check what PostgreSQL and Rails already provide,
+  and write the reason for an addition into `docs/ARCHITECTURE.md`. Still no
+  Redis and no Node.js build.

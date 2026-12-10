@@ -25,6 +25,10 @@ Rails.application.configure do
   # Jobs are recorded, not run: no spec starts work in a background thread.
   config.active_job.queue_adapter = :test
 
+  # Mail is collected in ActionMailer::Base.deliveries, never sent.
+  config.action_mailer.delivery_method = :test
+  config.action_mailer.default_url_options = { host: "www.example.com" }
+
   # Render exception templates for rescuable exceptions and raise for other exceptions.
   config.action_dispatch.show_exceptions = :rescuable
 
