@@ -91,6 +91,7 @@ it works.
 | `app/services/normalization/` | Pure functions: `Dimensions`, `Scale`, `ReleaseDate`, `Availability`, `Currency`, `Quantity`. |
 | `app/services/images/` | `Download`: fetches a gallery image to a temporary file and records its SHA-256. `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory. |
 | `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `Prompts::*`, `Tasks::*`, `Benchmark`. |
+| `app/models/description_instruction.rb`, `app/controllers/admin/description_instructions_controller.rb`, `app/views/admin/description_instructions/` | The wording of the description prompt an administrator saves (table `description_instructions`: rows only added, the latest in use) and its page under "Shop import". |
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
@@ -230,6 +231,19 @@ Read `docs/AI.md` first.
   `Ai::ContentRules::VERSION` with every change of the content rules. The
   versions are part of the cache keys: without a bump, old answers are served
   for the new question.
+* **The description prompt has a wording a person saves** (owner,
+  2026-12-10). The instructions of `Ai::Prompts::ProductCopy` are a frame in
+  the code (that the product block is data, the three fields, the rules at
+  the end) and a wording: four texts and four numbers within the bounds the
+  prompt states, which a signed-in administrator saves on the admin page
+  (table `description_instructions`, rows only added, the latest in use). The
+  built-in wording gives the instructions as before, byte for byte, and keeps
+  `VERSION`; another wording gets `VERSION+<digest>`, which does for it what
+  a bump does. A change of the frame or the schema still bumps `VERSION`. Do
+  not add a way to edit the frame, the schema, the content rules, the model or
+  another prompt; a save that asks a model, queues a run or writes a
+  description again; or prompt text in a log (the form's texts are filtered,
+  `description_instructions.saved` names the row and its version).
 * **Code decides, the model describes.** What follows from an answer (a status,
   an exclusion, a retry, a stronger model) is decided in `app/services/ai/tasks/`
   and checked there: a count, a list membership, a consistency rule. Do not ask

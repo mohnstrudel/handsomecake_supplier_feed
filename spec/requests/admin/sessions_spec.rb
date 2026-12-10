@@ -32,6 +32,13 @@ RSpec.describe "Admin authentication", type: :request do
     )
   end
   let!(:purchase) { shop_variant.purchases.create!(quantity: 1, purchased_on: Date.current, reference: "CONFIDENTIAL-PO", source: "manual", entered_by: "owner@example.com") }
+  # Two wordings of the description instructions: one to use again, and the one in use to go back from.
+  let!(:description_text) do
+    DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(audience: "for confidential collectors.", action: "saved", saved_by: "owner@example.com"))
+  end
+  let!(:description_text_in_use) do
+    DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(audience: "for anyone.", action: "saved", saved_by: "owner@example.com"))
+  end
 
   # Every page and every action of the admin area except the login form itself.
   admin_pages = %w[
@@ -44,6 +51,7 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/products/:listing_id/shop/push
     /admin/imports
     /admin/franchises
+    /admin/description_instructions
     /admin/sync_runs
     /admin/sync_runs/:sync_run_id
     /admin/connected_apps
@@ -81,6 +89,9 @@ RSpec.describe "Admin authentication", type: :request do
     [ :put, "/admin/franchises/:franchise_id" ],
     [ :patch, "/admin/franchises/:franchise_id/confirm" ],
     [ :post, "/admin/franchises/:franchise_id/merge" ],
+    [ :post, "/admin/description_instructions" ],
+    [ :post, "/admin/description_instructions/reuse/:text_id" ],
+    [ :post, "/admin/description_instructions/built_in" ],
     [ :post, "/admin/sync_runs" ],
     [ :post, "/admin/connected_apps" ],
     [ :patch, "/admin/connected_apps/:app_id" ],
@@ -92,7 +103,8 @@ RSpec.describe "Admin authentication", type: :request do
   def path_for(template)
     {
       ":product_id" => product, ":listing_id" => product, ":sync_run_id" => sync_run, ":app_id" => connected_app,
-      ":franchise_id" => franchise, ":variant_id" => prepared_variant, ":image_id" => prepared_image, ":purchase_id" => purchase
+      ":franchise_id" => franchise, ":variant_id" => prepared_variant, ":image_id" => prepared_image, ":purchase_id" => purchase,
+      ":text_id" => description_text
     }.reduce(template) { |path, (placeholder, record)| path.sub(placeholder, record.id.to_s) }
   end
 
@@ -113,6 +125,7 @@ RSpec.describe "Admin authentication", type: :request do
     when %r{/preparation\z} then { prepared: { title: "Changed", character: "Changed" } }
     when %r{/admin/franchises/:franchise_id/merge\z} then { target_id: other_franchise.id }
     when %r{\A/admin/franchises} then { franchise: { name: "Changed" } }
+    when "/admin/description_instructions" then { description_instruction: Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(audience: "for someone else.") }
     else {}
     end
   end
@@ -128,6 +141,7 @@ RSpec.describe "Admin authentication", type: :request do
       decisions: ImportDecision.count,
       shop: [ ShopProduct, OtherStatue, ShopPush, ShopPushRequest ].map { |model| model.order(:id).map(&:attributes) },
       stock: [ ShopVariant, StockEntry, Purchase, StockWebhookEvent ].map { |model| model.order(:id).map(&:attributes) },
+      description_instructions: DescriptionInstruction.order(:id).map(&:attributes),
       oauth_clients: Doorkeeper::Application.order(:id).map(&:attributes),
       oauth_access: Doorkeeper::AccessToken.order(:id).map(&:attributes)
     }

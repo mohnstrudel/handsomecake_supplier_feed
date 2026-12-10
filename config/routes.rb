@@ -98,6 +98,13 @@ Rails.application.routes.draw do
         post :merge
       end
     end
+    # The instructions the model gets for product descriptions (docs/AI.md,
+    # "The description prompt"): a person words them. Saving asks no model
+    # and writes no description again.
+    resource :description_instructions, only: %i[show create] do
+      post "reuse/:text_id", action: :reuse, as: :reuse
+      post :built_in
+    end
     resources :sync_runs, only: %i[index show create]
     resources :connected_apps, only: %i[index new create edit update destroy] do
       member { post :revoke }

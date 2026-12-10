@@ -7,5 +7,10 @@ Rails.application.config.filter_parameters += [
   # OAuth: authorization codes, PKCE values and the client's state. Rails applies
   # these filters to the query string of logged redirect targets as well, which
   # is where an authorization code travels.
-  /\Acode\z/i, :code_verifier, :code_challenge, /\Astate\z/i
+  /\Acode\z/i, :code_verifier, :code_challenge, /\Astate\z/i,
+  # The wording of the description instructions a person saves (docs/AI.md,
+  # "The description prompt"): no prompt text in the log, neither in the
+  # form's parameters nor in the SQL that stores it (Active Record filters its
+  # bind values with this list as well).
+  /\A(audience|heading_guidance|paragraph_guidance|features_guidance)\z/
 ]

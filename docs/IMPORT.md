@@ -111,7 +111,7 @@ empty a field and it stays empty.
 | `analysis` | `Analyze` | yes | What the approved images and the listing show: product type, franchise, characters, theme, features. |
 | `franchise` | `FindFranchise` | sometimes | Which franchise of the shop it is. A model is asked only about a name the directory does not know. |
 | `identity` | `BuildIdentity` | no | Character, theme, studio, material, title, SKUs, release date, where the goods are, measurements. |
-| `copy` | `WriteDescription` | yes | The English description. |
+| `copy` | `WriteDescription` | yes | The English description, with the instructions in use (`AI.md`, "The description prompt"); its details name their version (`instructions`). |
 | `translation` | `TranslateDescription` | yes | German and French. |
 
 Each step declares the steps it requires. `pricing` requires only `variants`,
@@ -128,7 +128,9 @@ so prices are calculated whether or not a model may be asked.
   correction by a person. A new exchange rate does not: nothing is repriced
   because a day passed. A new prompt version does not either: such a change
   takes effect when a step runs again for another reason, or when a person
-  asks for it (`run(force: %w[analysis])`).
+  asks for it (`run(force: %w[analysis])`). The same holds for a new text of
+  the description instructions a person saves: saving it writes no
+  description again.
 * **The result cache** of the model work (`AI.md`) lies underneath: even a
   forced step costs nothing when the question is the same.
 * **Interruption.** Every step commits by itself. A run that is killed leaves
@@ -229,7 +231,7 @@ Three kinds of findings are kept apart, each as a list of
 | `possible_duplicate` | identity | Another prepared product already has the SKU, and no theme tells the two apart: the same statue listed twice, or another statue of the character. A numbered SKU is proposed; accepting the reason says it is another statue. Also when the number that follows from a product of the shop a person said is another statue is passed over because another prepared product has it. |
 | `sku_not_unique` | identity | Two variants of the product would share a SKU. |
 | `sku_incomplete` | identity | A SKU cannot be built without studio and character, or for a variant whose edition is not known while other variants have one. |
-| `copy_refused`, `copy_length` | copy | The model refused, or the paragraph is not 55 to 85 words long. |
+| `copy_refused`, `copy_length` | copy | The model refused, or the paragraph is not as long as the instructions it was written with ask (55 to 85 words in the built-in text). |
 | `translation_refused`, `translation_incomplete` | translation | The model refused, or a language is missing a part. Only complete languages are stored. |
 | `supplier_listing_gone` | – | The supplier row the product was made from no longer exists. |
 | `manual_review` | – | A person asked for a review. It ends when a review is finished. |
@@ -321,6 +323,13 @@ one, or merge a proposal into the franchise it really is. Confirming or
 merging changes the state of the franchise's products at once; a changed
 name reaches their titles with their next preparation, because nothing is
 run from there.
+`/admin/description_instructions` holds the instructions the model gets for
+the English description: a person words them inside a frame that stays in the
+code, takes an earlier text again or goes back to the built-in one, and sees
+who did what and when (`AI.md`, "The description prompt"). Saving asks no
+model and writes no description again; a description is written with the new
+text the next time one is written, or when a person runs `copy` again for a
+product. A description a person corrected stays as it is.
 
 A run is never executed inside a request. It is queued
 (`ProductPreparationJob`, Solid Queue) and obeys the same switches and

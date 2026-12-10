@@ -1054,6 +1054,7 @@ RSpec.describe "Preparing a product for the shop" do
       expect(review_codes(prepared)).to eq(%w[copy_refused])
       expect(prepared).to have_attributes(copy: nil, translations: nil, state: "review")
       expect(asked).not_to include("translation")
+      expect(prepared.steps.find_by!(name: "copy").details).to include("written" => false, "instructions" => "1")
     end
 
     it "keeps only the languages that were translated completely" do
@@ -1064,6 +1065,61 @@ RSpec.describe "Preparing a product for the shop" do
 
       expect(prepared.translations.keys).to eq(%w[de])
       expect(review_codes(prepared)).to eq(%w[translation_incomplete])
+    end
+
+    # docs/AI.md, "The description prompt": a person may save another wording (owner, 2026-12-10).
+    describe "with a wording a person saved" do
+      let(:wording) { Ai::Prompts::ProductCopy::BUILT_IN.with(paragraph_guidance: "in 5 to 7 sentences. Tell what the scene shows.", paragraph_min_words: 100, paragraph_max_words: 140) }
+
+      def save_wording = DescriptionInstruction.create!(wording.to_h.merge(action: "saved", saved_by: "owner@example.com"))
+      def copy_requests = openai_requests.select { |body| openai_schema(body) == "product_copy" }
+
+      it "is written with that wording, and measured by its numbers" do
+        save_wording
+
+        prepared = prepare(listing).prepared
+
+        expect(copy_requests.sole["instructions"]).to eq(wording.instructions)
+        expect(AiRequest.find_by!(purpose: "product_copy").prompt_version).to eq(wording.version)
+        expect(prepared.reload.review_reasons).to eq([ { "code" => "copy_length", "detail" => "The paragraph has 60 words; 100 to 140 are wanted.", "step" => "copy" } ])
+        expect(prepared.steps.find_by!(name: "copy").details).to include("written" => true, "words" => 60, "instructions" => wording.version)
+      end
+
+      it "writes no description again by being saved; running the step again writes it with the new wording, and the translation follows" do
+        prepared = prepare(listing).prepared
+        before = prepared.copy
+        save_wording
+        openai_requests.clear
+
+        expect(prepare(prepared).ran).to eq([])
+        expect(openai_requests).to be_empty
+        expect(prepared.reload.copy).to eq(before)
+
+        stub_openai_pipeline("product_copy" => openai_http(openai_answer(AiHelpers::SAMPLE_COPY.merge("paragraph" => Array.new(120, "new").join(" ")))))
+        result = prepare(prepared, force: %w[copy])
+
+        expect(result.ran).to eq(%w[copy translation])
+        expect(asked).to eq(%w[product_copy translation])
+        expect(copy_requests.sole["instructions"]).to include("one paragraph of 100 to 140 words in 5 to 7 sentences.")
+        expect(prepared.reload.copy["paragraph"]).to start_with("new new")
+        expect(prepared.review_reasons).to eq([])
+      end
+
+      it "leaves a description a person corrected as it is, also when the step runs again" do
+        prepared = prepare(listing).prepared
+        corrected = { "heading" => "My heading", "paragraph" => "My own words.", "features" => [ "One" ] }
+        Imports::Decisions.new(prepared, by: "owner@example.com").correct(copy: corrected)
+        prepare(prepared)
+        save_wording
+        openai_requests.clear
+
+        result = prepare(prepared, force: %w[copy])
+
+        expect(result.ran).to eq(%w[copy])
+        expect(openai_requests).to be_empty
+        expect(prepared.reload.copy).to eq(corrected)
+        expect(prepared.steps.find_by!(name: "copy").details).to eq("locked" => true)
+      end
     end
   end
 end

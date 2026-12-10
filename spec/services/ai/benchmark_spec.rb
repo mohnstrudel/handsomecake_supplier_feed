@@ -129,6 +129,21 @@ RSpec.describe Ai::Benchmark do
       expect(AiRequest.paid.sum(:estimated_cost)).to eq(BigDecimal("0.00243"))
     end
 
+    it "writes the descriptions with the text in use, taken once for both passes, and reports its version" do
+      stub_openai_pipeline
+      wording = Ai::Prompts::ProductCopy::BUILT_IN.with(audience: "for collectors who know every edition.")
+      DescriptionInstruction.create!(wording.to_h.merge(action: "saved", saved_by: "owner@example.com"))
+      run = benchmark(products)
+      DescriptionInstruction.create!(action: "built_in", saved_by: "owner@example.com")
+
+      result = run.run
+
+      copies = openai_requests.select { |body| openai_schema(body) == "product_copy" }
+      expect(copies.map { |body| body["instructions"] }.uniq).to eq([ wording.instructions ])
+      expect(result["prompt_versions"]["product_copy"]).to eq(wording.version)
+      expect(result["summary"]["second_pass"]).to include("paid_calls" => 0)
+    end
+
     it "books every call under the run's key" do
       stub_openai_pipeline
 
