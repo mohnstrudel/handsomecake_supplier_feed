@@ -86,6 +86,24 @@ RSpec.describe Ai::Benchmark do
       expect(row).to include("images_to_review" => 0, "calls" => 4)
     end
 
+    # Owner, 2026-12-11 (#44): the model that writes the description may see the product's photos.
+    it "counts the photos of a description where the text in use shows them: those the analysis is shown, fetched with its own" do
+      products = [ product_with_images(3), product_with_images(12) ]
+      without = benchmark(products).plan["products"]
+      showing = Ai::Prompts::ProductCopy::BUILT_IN.with(photos_in_data: true)
+      DescriptionInstruction.create!(showing.to_h.merge(action: "saved", saved_by: "owner@example.com"))
+
+      with = benchmark(products).plan["products"]
+
+      paragraph = Ai::Estimate.text_tokens(showing.instructions) - Ai::Estimate.text_tokens(Ai::Prompts::ProductCopy::BUILT_IN.instructions)
+      photo = Ai::Estimate.image_tokens(width: 768, height: 768)
+      expect(photo).to eq(692)
+      expect(with.zip(without).map { |row, before| row["input_tokens"] - before["input_tokens"] }).to eq([ (3 * photo) + paragraph, (5 * photo) + paragraph ])
+      expect(with.map { |row| row.slice("calls", "images_to_download", "output_tokens") }).to eq(without.map { |row| row.slice("calls", "images_to_download", "output_tokens") })
+      with.zip(without).each { |row, before| expect(BigDecimal(row["expected_cost_usd"])).to be > BigDecimal(before["expected_cost_usd"]) }
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
     it "says so when a model has no price, instead of guessing a cost" do
       AiModelPrice.where(model: "gpt-6-luna").delete_all
 
@@ -167,6 +185,21 @@ RSpec.describe Ai::Benchmark do
       copies = openai_requests.select { |body| openai_schema(body) == "product_copy" }.map { |body| openai_text(body) }
       expect(copies.map { |text| text[/^Supplier's title: .*$/] + " / " + text[/^Material: .*$/].to_s }).to eq([ "Supplier's title: Messmer / Material: PVC", "Supplier's title: Luffy / Material: Resin" ])
       expect(copies.first).to include("Studio: #{products.first.studio}\nMaterial: PVC\n")
+    end
+
+    # Owner, 2026-12-11 (#44).
+    it "shows the description the approved photos where the text in use says so: the analysis' photos, fetched once" do
+      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "excluded", "exposed_genitals" ], 3 => "approved"))
+      DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(photos_in_data: true, action: "saved", saved_by: "owner@example.com"))
+
+      result = benchmark([ products.first ]).run
+
+      copy, analysis = %w[product_copy product_analysis].map { |schema| openai_requests.select { |body| openai_schema(body) == schema }.sole }
+      expect(openai_images(copy).size).to eq(2)
+      expect(openai_images(copy)).to eq(openai_images(analysis))
+      expect(copy["instructions"]).to include(Ai::Prompts::ProductCopy::PHOTOS)
+      expect(result["first_pass"]["products"].sole).to include("downloads" => 3)
+      expect(result["summary"]["second_pass"]).to include("paid_calls" => 0, "downloads" => 0)
     end
 
     it "books every call under the run's key" do

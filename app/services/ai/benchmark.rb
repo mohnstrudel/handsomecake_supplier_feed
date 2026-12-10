@@ -141,7 +141,9 @@ module Ai
         franchise = Prompts::FranchiseResolution.request(candidate: "x" * 20, known: @known_franchises, title: product.original_title, characters: [ "x" * 30 ], model: @models.classification)
         requests << [ franchise, ASSUMED_OUTPUT_TOKENS["franchise_resolution"] ]
       end
-      requests << [ Prompts::ProductCopy.request(product, facts: facts, model: @models.content, wording: @wording), ASSUMED_OUTPUT_TOKENS["product_copy"] ]
+      # A text that sends photos shows the description the photos the analysis is shown.
+      copy = Prompts::ProductCopy.request(product, facts: facts, model: @models.content, wording: @wording, photos: @wording.photos_in_data ? shown : [])
+      requests << [ copy, ASSUMED_OUTPUT_TOKENS["product_copy"] ]
       requests << [ Prompts::Translation.request(sample, model: @models.content), ASSUMED_OUTPUT_TOKENS["translation"] ]
     end
 
@@ -231,8 +233,9 @@ module Ai
                                          .call(product, candidate: analysis.franchise, known: @known_franchises, characters: analysis.characters)
       result["franchise"] = { "name" => franchise.name, "source" => franchise.source.to_s, "confidence" => franchise.confidence }
 
-      copy = Tasks::WriteCopy.new(client: @client, model: @models.content, wording: @wording)
-                             .call(product, analysis: analysis.output.merge("franchise" => franchise.name || analysis.franchise), material: material(product))
+      copy = Tasks::WriteCopy.new(client: @client, model: @models.content, wording: @wording, workspace: workspace)
+                             .call(product, analysis: analysis.output.merge("franchise" => franchise.name || analysis.franchise), material: material(product),
+                                            verdicts: review.verdicts)
       return result.merge("copy_refused" => copy.refusal) if copy.refused?
 
       result["copy"] = copy.copy.merge("word_count" => copy.word_count, "within_length" => copy.within_length?)
