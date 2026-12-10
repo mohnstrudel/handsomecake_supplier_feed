@@ -12,9 +12,22 @@ module Admin
                "WHERE prepared_product_sources.product_id = products.id)".freeze
     IN_SHOP = "EXISTS (SELECT 1 FROM shop_products WHERE shop_products.prepared_product_id = #{PREPARED})".freeze
 
+    # What the latest dry run of a prepared product says a push would do, as
+    # the scheduled run counts its dry runs (Imports::Automation::DryRuns):
+    # create the product, complete it, nothing because something stands in
+    # the way, or nothing because the shop has everything. It is the latest
+    # push of the product, a person's or the schedule's, when that is a dry
+    # run of a push: a write after it, or a dry run of an activation or a
+    # maintenance run, leaves the product out.
+    DRY_RUNS = %w[would_create would_complete dry_run_blocked nothing_to_send].freeze
+    PUSHES = %w[create complete].freeze
+    # A dry run with a step that would send something (Shopify::Preview.sends?).
+    SENDS = "shop_pushes.steps @> '[{\"status\": \"planned\"}]'".freeze
+
     # What a list of prepared products can be narrowed to: in the shop, by
-    # how it got there, in the shop with something open, or not in the shop.
-    FILTERS = %w[yes created existing open no].freeze
+    # how it got there, in the shop with something open, or not in the shop;
+    # or by what its latest dry run says (DRY_RUNS).
+    FILTERS = (%w[yes created existing open no] + DRY_RUNS).freeze
     # A latest push with one of these left something open: it wrote and the
     # product still lacks something, something stood in the way, or a step
     # was refused or broke.
@@ -44,6 +57,23 @@ module Admin
       when "created", "existing" then scope.where(id: linked.where(origin: filter))
       when "open" then scope.where(id: ShopPush.latest_of(ShopPush.where(prepared_product_id: linked)).where(status: OPEN).select(:prepared_product_id))
       when "no" then scope.where.not(id: linked)
+      when *DRY_RUNS then scope.where(id: dry_runs(filter).select(:prepared_product_id))
+      else raise ArgumentError, "unknown filter #{filter.inspect}"
+      end
+    end
+
+    # { filter => count } of DRY_RUNS for the prepared products of a scope.
+    def dry_run_counts(scope) = DRY_RUNS.index_with { |filter| prepared(scope, filter).count }
+
+    # The latest pushes of the products that are dry runs saying this.
+    def dry_runs(filter)
+      latest = ShopPush.latest_of(ShopPush.all).where(dry_run: true)
+      case filter
+      when "would_create" then latest.where(status: "planned", action: "create").where(SENDS)
+      when "would_complete" then latest.where(status: "planned", action: "complete").where(SENDS)
+      when "nothing_to_send" then latest.where(status: "planned", action: PUSHES).where.not(SENDS)
+      # Blocked before the plan was built (the shop could not be read, the product was busy) counts too.
+      when "dry_run_blocked" then latest.where(status: "blocked", action: [ nil, *PUSHES ])
       else raise ArgumentError, "unknown filter #{filter.inspect}"
       end
     end

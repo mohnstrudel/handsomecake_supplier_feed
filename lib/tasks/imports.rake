@@ -33,6 +33,32 @@ namespace :imports do
     end
   end
 
+  desc "The scheduled run (Heroku Scheduler, every hour). IMPORT_AUTOMATION says what it does: off by default; " \
+       "dry_run prepares what is new or due again and reads what a push would do, and writes nothing to the shop."
+  task automate: :environment do
+    trigger = ENV["DYNO"].to_s.start_with?("scheduler") ? "scheduler" : "cli"
+    result = Imports::Automation::Run.new(trigger: trigger).call
+    run = result.run
+    if run.nil?
+      stages = FeedSettings::IMPORT_AUTOMATION_STAGES.join(", ")
+      puts(result.unknown ? "IMPORT_AUTOMATION=#{result.unknown} is not a stage of this version (#{stages}): it counts as off. Nothing was done." : "IMPORT_AUTOMATION is off: nothing was done.")
+      next
+    end
+
+    numbers = ->(*names) { names.map { |name| run.number(name) } }
+    puts format("Run %d (%s, %s): %s after %.1f s.", run.id, run.stage, run.trigger, run.status.tr("_", " "), run.duration.to_f)
+    unless run.skipped?
+      puts format("Prepared: new listings %d (%d wait), taken up again %d (%d wait), left to a person %d, failed %d; steps run %d.",
+                  *numbers.call(:listings_new, :listings_waiting, :products_again, :products_waiting, :products_left, :products_failed, :steps_run))
+      puts "Model: #{run.number(:ai_requests)} calls, #{Ai::Cost.format(run.ai_cost_usd)} USD."
+      puts format("Dry runs: would create %d, would complete %d, blocked %d, nothing to send %d; left to a person %d, waiting %d.",
+                  *numbers.call(:dry_runs_create, :dry_runs_complete, :dry_runs_blocked, :dry_runs_nothing, :dry_runs_left, :dry_runs_waiting))
+    end
+    run.notes.each { |note| puts "  - #{note['detail']}" }
+    # A non-zero exit makes such a run visible in `heroku logs --process-type scheduler`.
+    exit 1 if run.failed? || run.blocked?
+  end
+
   desc "Where the prepared products stand"
   task status: :environment do
     puts "Prepared products: #{PreparedProduct.count}"

@@ -1,0 +1,67 @@
+# One scheduled run of the import (Imports::Automation::Run): when it ran, in
+# which stage, how it ended and what it did. Added when the run starts and
+# finished when it ends; a finished run is never changed. It holds counts,
+# codes and the sentences the run said, never a prompt, a supplier's text or
+# a credential.
+class ImportRun < ApplicationRecord
+  STAGES = %w[dry_run].freeze
+  # running:     not finished yet, or its process died (the next run says so)
+  # done:        it did what was due, as far as its limit reached
+  # time_box:    it stopped at its time box; the rest waits for the next run
+  # blocked:     a host refused: the supplier's (AGENTS.md, rule 7), which
+  #              ends the run, or the shop's, which ends its dry runs
+  # failed:      an error it did not expect
+  # skipped:     another run was working; this one did nothing
+  # interrupted: its process stopped before it finished
+  STATUSES = %w[running done time_box blocked failed skipped interrupted].freeze
+  TRIGGERS = %w[scheduler cli].freeze
+  # listings_new:      new listings it took in and prepared
+  # listings_waiting:  new listings left for the next run (limit, time box)
+  # products_again:    prepared products it took up again because a step was due
+  # products_waiting:  such products left for the next run
+  # products_left:     products left to a person or to another process
+  # products_failed:   products it could not prepare (an error)
+  # steps_run:         steps it executed
+  # ai_requests:       calls it sent to a model
+  # dry_runs_create, dry_runs_complete, dry_runs_blocked, dry_runs_nothing:
+  #                    its dry runs by what a push would do: create the
+  #                    product, complete it, nothing (something stands in the
+  #                    way), or nothing because the shop has everything
+  # dry_runs_left:     ready products whose dry run it left to a person
+  # dry_runs_waiting:  dry runs that were due and not made (no credentials,
+  #                    the time box, the shop stopped answering)
+  COUNTS = %w[
+    listings_new listings_waiting products_again products_waiting products_left products_failed steps_run ai_requests
+    dry_runs_create dry_runs_complete dry_runs_blocked dry_runs_nothing dry_runs_left dry_runs_waiting
+  ].freeze
+  DRY_RUNS = %w[dry_runs_create dry_runs_complete dry_runs_blocked dry_runs_nothing].freeze
+
+  validates :stage, inclusion: { in: STAGES }
+  validates :status, inclusion: { in: STATUSES }
+  validates :trigger, inclusion: { in: TRIGGERS }
+  validates :started_at, presence: true
+  validates :batch_limit, numericality: { only_integer: true, greater_than: 0 }
+
+  scope :recent, -> { order(started_at: :desc, id: :desc) }
+
+  STATUSES.each { |name| define_method(:"#{name}?") { status == name } }
+
+  def number(name) = counts.fetch(name.to_s, 0)
+
+  def bump(name, by = 1)
+    name = name.to_s
+    raise ArgumentError, "unknown count #{name}" unless COUNTS.include?(name)
+
+    self.counts = counts.merge(name => number(name) + by)
+  end
+
+  def note(code, detail)
+    self.notes = notes + [ { "code" => code.to_s, "detail" => detail.to_s.truncate(500) } ]
+  end
+
+  def noted?(code) = notes.any? { |entry| entry["code"] == code.to_s }
+
+  def dry_runs = DRY_RUNS.sum { |name| number(name) }
+  def duration = finished_at && (finished_at - started_at)
+  def readonly? = persisted? && finished_at_in_database.present?
+end

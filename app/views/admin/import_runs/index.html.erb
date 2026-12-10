@@ -1,0 +1,62 @@
+<% content_for :title, "Scheduled runs" %>
+<% field = "rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900" %>
+
+<div class="flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <h1 class="text-xl font-semibold text-zinc-900">Scheduled runs of the import</h1>
+    <p class="mt-1 text-sm text-zinc-500">
+      Each run as it recorded itself. Heroku Scheduler starts one every hour (bin/rails imports:automate); what it does is the stage the owner set on the app
+      (IMPORT_AUTOMATION, now <span class="font-mono"><%= FeedSettings.import_automation_stage %></span>). Nothing here starts a run.
+    </p>
+  </div>
+  <%= link_to "Shop import", admin_imports_path, class: "rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50" %>
+</div>
+
+<%= form_with url: admin_import_runs_path, method: :get, class: "mt-4 flex flex-wrap items-end gap-2", data: { controller: "autosubmit" } do |form| %>
+  <label class="text-xs font-medium text-zinc-600">Status
+    <%= form.select :status, options_for_select(ImportRun::STATUSES.map { |status| [ status.tr("_", " "), status ] }, @status), { include_blank: "All" }, class: "#{field} mt-1 block", data: { action: "change->autosubmit#now" } %>
+  </label>
+  <%= link_to "Reset", admin_import_runs_path, class: "px-2 py-1.5 text-sm text-zinc-500 underline" %>
+<% end %>
+
+<div class="mt-4 overflow-x-auto rounded-lg border border-zinc-200 bg-white shadow-sm">
+  <table class="min-w-full text-sm">
+    <thead class="border-b border-zinc-200 bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500">
+      <tr>
+        <th class="px-4 py-2 font-medium">Started</th><th class="px-2 py-2 text-right font-medium">Duration</th><th class="px-2 py-2 font-medium">Status</th>
+        <th class="px-2 py-2 font-medium" title="New listings taken in (waiting), products taken up again (waiting), left to a person, failed, steps run">Prepared</th>
+        <th class="px-2 py-2 font-medium">Model</th>
+        <th class="px-2 py-2 font-medium" title="Would create, would complete, blocked, nothing to send; left to a person, waiting">Dry runs</th>
+        <th class="px-4 py-2 font-medium">What it said</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-zinc-100">
+      <% @runs.each do |run| %>
+        <tr class="align-top">
+          <td class="px-4 py-2"><%= timestamp(run.started_at) %>
+            <div class="text-xs text-zinc-400"><%= run.trigger %> · <%= run.stage.tr("_", " ") %> · limit <%= run.batch_limit %><% if run.since %> · since <%= run.since.iso8601 %><% end %></div></td>
+          <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums"><%= duration(run.duration && (run.duration * 1000).round) %></td>
+          <td class="px-2 py-2"><%= badge run.status %></td>
+          <% if run.skipped? %>
+            <td colspan="3" class="px-2 py-2 text-xs text-zinc-500">—</td>
+          <% else %>
+            <td class="whitespace-nowrap px-2 py-2 text-xs text-zinc-600 tabular-nums">
+              <%= run.number(:listings_new) %> new (<%= run.number(:listings_waiting) %> wait) · <%= run.number(:products_again) %> again (<%= run.number(:products_waiting) %> wait)
+              <div><%= run.number(:products_left) %> left to a person · <span class="<%= 'font-semibold text-rose-600' if run.number(:products_failed).positive? %>"><%= run.number(:products_failed) %> failed</span> · <%= run.number(:steps_run) %> steps</div>
+            </td>
+            <td class="whitespace-nowrap px-2 py-2 text-xs text-zinc-600 tabular-nums"><%= run.number(:ai_requests) %> calls · <%= usd(run.ai_cost_usd) %>
+              <% if run.ai_stop %><div><%= badge run.ai_stop, :warn %></div><% end %></td>
+            <td class="whitespace-nowrap px-2 py-2 text-xs text-zinc-600 tabular-nums">
+              <%= run.number(:dry_runs_create) %> create · <%= run.number(:dry_runs_complete) %> complete · <%= run.number(:dry_runs_blocked) %> blocked · <%= run.number(:dry_runs_nothing) %> nothing
+              <div><%= run.number(:dry_runs_left) %> left to a person · <%= run.number(:dry_runs_waiting) %> wait</div>
+              <% if run.shop_stop %><div><%= badge run.shop_stop, Imports::Automation::DryRuns::STOPS_THAT_BLOCK.include?(run.shop_stop) ? :bad : :warn %></div><% end %>
+            </td>
+          <% end %>
+          <td class="px-4 py-2 text-xs text-zinc-600"><%= safe_join(run.notes.map { |note| tag.div(note["detail"]) }) %></td>
+        </tr>
+      <% end %>
+      <% if @runs.empty? %><tr><td colspan="7" class="px-4 py-10 text-center text-zinc-500">No scheduled run recorded<%= " with this status" if @status %>.</td></tr><% end %>
+    </tbody>
+  </table>
+</div>
+<%= render "admin/shared/pagination" %>

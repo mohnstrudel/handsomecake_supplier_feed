@@ -53,6 +53,8 @@
   </div>
 </div>
 
+<%= render "automation", tile: tile, last_run: @last_run, dry_runs: @dry_runs %>
+
 <%# The stock of the shop's products (docs/SHOPIFY.md, "Stock"): what the database knows; reading it again is a job that sends queries only. %>
 <div class="mt-3 flex flex-wrap items-center justify-between gap-3 <%= tile %>" id="stock">
   <div>
@@ -77,7 +79,9 @@
   <%= select_tag :hold, options_for_select([ [ "With or without hold", "" ], [ "Paused", "paused" ], [ "Excluded by a person", "excluded" ] ], @hold), class: field, aria: { label: "Hold" } %>
   <%= select_tag :shop, options_for_select([
         [ "In the shop or not", "" ], [ "In the shop", "yes" ], [ "Created by the import", "created" ], [ "The shop had it", "existing" ],
-        [ "In the shop, something open", "open" ], [ "Not in the shop", "no" ]
+        [ "In the shop, something open", "open" ], [ "Not in the shop", "no" ],
+        [ "Dry run: would create", "would_create" ], [ "Dry run: would complete", "would_complete" ], [ "Dry run: blocked", "dry_run_blocked" ],
+        [ "Dry run: nothing to send", "nothing_to_send" ]
       ], @shop), class: field, aria: { label: "Shop" } %>
   <%= submit_tag "Filter", name: nil, class: "cursor-pointer rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700" %>
   <% if @state || @hold || @shop || text_param(:q) %><%= link_to "Reset", admin_imports_path, class: "text-sm text-zinc-500 underline" %><% end %>

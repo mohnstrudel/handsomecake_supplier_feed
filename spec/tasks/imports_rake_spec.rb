@@ -8,7 +8,7 @@ RSpec.describe "rake imports and pricing" do
   end
 
   before do
-    %w[imports:prepare imports:status pricing:rates pricing:quote].each { |task| Rake::Task[task].reenable }
+    %w[imports:prepare imports:status imports:automate pricing:rates pricing:quote].each { |task| Rake::Task[task].reenable }
     seed_ai_prices
   end
 
@@ -31,6 +31,54 @@ RSpec.describe "rake imports and pricing" do
   ensure
     $stdout = original_stdout
     env.each_key { |key| ENV.delete(key) }
+  end
+
+  describe "imports:automate" do
+    let(:released) { { "IMPORT_AUTOMATION" => "dry_run", "IMPORT_AUTOMATION_SINCE" => "2026-12-10" } }
+
+    before { store_rate }
+
+    it "does nothing while the stage is off, and says so" do
+      listing(1, first_seen_at: Time.utc(2026, 12, 10, 12))
+
+      expect(invoke("imports:automate", "IMPORT_AUTOMATION_SINCE" => "2026-12-10")).to eq("IMPORT_AUTOMATION is off: nothing was done.\n")
+      expect([ ImportRun.count, PreparedProduct.count ]).to eq([ 0, 0 ])
+    end
+
+    it "says that a value that is not a stage of this version counts as off" do
+      expect(invoke("imports:automate", "IMPORT_AUTOMATION" => "drafts")).to eq(
+        "IMPORT_AUTOMATION=drafts is not a stage of this version (off, dry_run): it counts as off. Nothing was done.\n"
+      )
+      expect(ImportRun.count).to eq(0)
+    end
+
+    it "reports the run it made, with what it says" do
+      listing(1, first_seen_at: Time.utc(2026, 12, 10, 12))
+
+      output = invoke("imports:automate", released.merge("DYNO" => "scheduler.4711"))
+
+      run = ImportRun.sole
+      expect(run).to have_attributes(trigger: "scheduler", status: "done")
+      expect(output).to include(
+        "Run #{run.id} (dry_run, scheduler): done after",
+        "Prepared: new listings 1 (0 wait), taken up again 0 (0 wait), left to a person 0, failed 0; steps run 4.",
+        "Model: 0 calls, 0.0000 USD.",
+        "  - No model was asked: model work is switched off (IMPORT_AI_ENABLED). The steps that need a model wait for a later run."
+      )
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
+    it "ends with an error status when the run failed, so that the scheduler's log shows it" do
+      allow(Imports::Automation::Selection).to receive(:new).and_raise(ActiveRecord::StatementInvalid, "boom")
+      output = StringIO.new
+      original_stdout = $stdout
+      $stdout = output
+
+      expect { with_env(released) { Rake::Task["imports:automate"].invoke } }.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
+      expect(output.string).to include("failed after", "The run broke off: ActiveRecord::StatementInvalid.")
+    ensure
+      $stdout = original_stdout
+    end
   end
 
   describe "imports:prepare" do

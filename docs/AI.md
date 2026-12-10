@@ -5,12 +5,19 @@ looking at images, recognising a franchise and its characters, writing a
 description, translating it. This document describes that part: what a model is
 asked, what it is never asked, what a call costs and how the cost is limited.
 
-**Nothing calls a model by itself**: no job, no scheduled task and no admin
-action does. A model is called in two cases only, both started by an operator:
-`bin/rails ai:benchmark` with an explicit confirmation (see
-[Benchmark](#benchmark)), and the preparation of products
-(`bin/rails imports:prepare`, [`IMPORT.md`](IMPORT.md)) when
-`IMPORT_AI_ENABLED=true` is set. That switch is off by default.
+**Nothing calls a model unless the owner or an operator said so.** A model
+is called in three cases only: `bin/rails ai:benchmark` with an explicit
+confirmation (see [Benchmark](#benchmark)); the preparation of products
+(`bin/rails imports:prepare` and a run the admin interface queues,
+[`IMPORT.md`](IMPORT.md)) when `IMPORT_AI_ENABLED=true` is set; and the
+scheduled run of the import (`bin/rails imports:automate`, hourly), which asks
+a model by itself only where the owner set both its stage
+(`IMPORT_AUTOMATION=dry_run`) and `IMPORT_AI_ENABLED=true` on the app (owner,
+2026-12-10; [`IMPORT.md`](IMPORT.md), "The scheduled run"). Both settings are
+off by default. The scheduled run has no budget of its own: the daily, the
+monthly and the per-product budget below apply to it as to every call, and
+when one is used up, or model work is off, it prepares what needs no model and
+records why (`import_runs.ai_stop`).
 
 ## Principle: a specialist, not an orchestrator
 
@@ -168,6 +175,12 @@ How it works (`Ai::Budget`):
    `reserved`). Several jobs asking at the same moment therefore cannot spend
    the same money twice.
 4. When the call returns, the reservation is replaced by the estimate.
+
+A refusal names the limit. The daily and the monthly one stop model work for
+the rest of a batch; the per-product one stops it for that product only
+(its step waits with `ai_product_budget`), and the batch goes on with the
+others. A scheduled run's calls carry the run key `automation-<run>`, which
+is how a run adds up its cost.
 
 A reservation older than 15 minutes belongs to a process that died; it is
 released. A limit of `0` allows no paid call at all. A value that is not a plain
@@ -523,3 +536,5 @@ quality of the content review on real galleries.
 
 The image code has run with libvips 8.19 on macOS only. Heroku's heroku-24
 stack lists libvips 8.15; that combination has not been run.
+
+The scheduled run has asked only the stand-in model of the test suite.

@@ -10,7 +10,9 @@ look at before the product is offered.
 The preparation writes to no shop. A prepared product reaches the shop only
 through a push a person confirmed ([`SHOPIFY.md`](SHOPIFY.md)): the task
 `bin/rails shopify:push`, or the section "Shop" of the admin interface once
-the owner released that. Its stock is kept afterwards by the owner's rule,
+the owner released that. A scheduled run prepares what is new and what is
+due again, and reads what a push would do, once the owner released its stage;
+it writes to no shop either (see "The scheduled run"). Its stock is kept afterwards by the owner's rule,
 in a maintenance run, written in the same two places as a push
 ([`SHOPIFY.md`](SHOPIFY.md), "Stock"). Availability beyond the stock and the
 daily report are later phases (see "Not built yet").
@@ -142,7 +144,7 @@ so prices are calculated whether or not a model may be asked.
 | Status | Meaning | Next run |
 | --- | --- | --- |
 | `succeeded` | Done for this input. Its report (review reasons, exclusions, notes) is stored in `import_steps.result`. | Skipped while the input stays the same. |
-| `blocked` | Cannot run now. `blocked_reason` says why: `ai_disabled`, `ai_not_configured`, `ai_budget`, `ai_account`, `ai_price_unknown`, `no_exchange_rate`, or `waiting_for_<step>`. | Tried again. Waiting is not an attempt. |
+| `blocked` | Cannot run now. `blocked_reason` says why: `ai_disabled`, `ai_not_configured`, `ai_budget`, `ai_account`, `ai_price_unknown`, `ai_product_budget`, `no_exchange_rate`, or `waiting_for_<step>`. | Tried again. Waiting is not an attempt. |
 | `failed` | Ended with an error (stored without secrets). | Tried again, `IMPORT_STEP_MAX_ATTEMPTS` times (default 3) for the same input. Then it waits for a person or for a changed input. |
 | `skipped` | An earlier step excluded the product. | Runs when the exclusion is gone. |
 
@@ -168,7 +170,11 @@ is set. Otherwise the model steps are `blocked` (`ai_disabled`,
 `ai_not_configured`) and everything else is still done: variants and prices
 exist without any model. The budgets of `AI.md` apply to every call; when a
 budget is used up during a batch, the rest of the batch is prepared without
-model work instead of running into the same limit product by product.
+model work instead of running into the same limit product by product. The
+product's own budget (`AI_MAX_COST_PER_PRODUCT_USD`, 30 days) holds for that
+product alone: its step is blocked with `ai_product_budget`, and the batch
+goes on with model work for the others. The scheduled run does not take such
+a product up again by itself; a person's run, or a changed input, does.
 
 ## States
 
@@ -287,8 +293,8 @@ SKU, an image) and goes away only when that is settled.
 
 **A hold** is kept apart from the state the steps produce: `hold` is
 `paused` or `excluded`, with a note. `Imports::Pipeline` does not work on a
-held product, so a pause holds for the command line and for every later
-scheduler as well as for the admin interface.
+held product, so a pause holds for the command line, the scheduled run and
+the admin interface alike.
 
 **A correction and what follows.** Locked fields are part of the fingerprints
 of the steps that build on them. After a correction the admin interface
@@ -317,9 +323,14 @@ A product's page (`/admin/products/:id`) has three tabs:
 
 `/admin/imports` is the overview: how many listings are not prepared, how
 many prepared products are in each state, the model cost of the day and the
-month against the budgets, and the list with search and filters: by state, by
-hold, and by whether the product is in the shop (see
-[`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"). The list
+month against the budgets, the scheduled run (its stage, its start date, its
+last run, and how many ready products have a latest dry run that would
+create the product, would complete it, is blocked or has nothing to send,
+each number a list), and the list with search and filters: by state, by
+hold, by whether the product is in the shop and by what its latest dry run
+says (see [`SHOPIFY.md`](SHOPIFY.md), "In the admin interface").
+`/admin/import_runs` lists the scheduled runs as they recorded themselves.
+Neither page starts a run or changes the stage. The list
 shows each product's first approved image, small and larger while the
 pointer is over it, and a grey placeholder for a product without one: an
 image that is not approved is not shown there either (see "Images").
@@ -619,9 +630,188 @@ its products stay in `review` (`franchise_unconfirmed`) until a person
 confirms it. The directory starts empty: the shop's existing franchises come
 with the Shopify phase.
 
+## The scheduled run
+
+`bin/rails imports:automate` is the entry point for Heroku Scheduler, every
+hour, in a one-off dyno of its own like `suppliers:sync`
+([`HEROKU_DEPLOYMENT.md`](HEROKU_DEPLOYMENT.md), section 17, "The scheduled
+run"). Nothing in the repository creates that entry. What a run does is the stage the owner set on
+the app (owner, 2026-12-10):
+
+| `IMPORT_AUTOMATION` | What a run does |
+| --- | --- |
+| `off`, the default; unset; any other value | Nothing. It says so: the event `import.automation_off` and the task's output name a value that is not a stage (a stage of a later version, `drafts` or `activate`, included). No run is recorded. |
+| `dry_run` | Prepares what is new and what is due again, then reads what a push would do for the ready products whose dry run is due. It writes nothing to the shop or to Seal. |
+
+Only the owner sets the stage, on the app; never code, a seed, CI or a
+development environment (`AGENTS.md`). The stages that write (drafts,
+activation) are later tickets and are not accepted here.
+
+### What a run takes
+
+`Imports::Automation::Selection` says which, from the database alone:
+
+* **New listings**: extracted (`published`), not delisted, not taken into
+  the import yet, and first seen by the feed on or after
+  `IMPORT_AUTOMATION_SINCE`, a day in the business time zone
+  (`BUSINESS_TIME_ZONE`, Europe/Berlin by default). "First seen" is
+  `products.first_seen_at`: the catalog scan (or the manual import) that met
+  the listing sets it once, a merge of two rows for one listing keeps the
+  earlier, and nothing moves it later. `published_at` is when the details
+  were extracted, which can be much later than the listing appeared. Without
+  the start date no new listing is taken in, and the run says so. A
+  `suppliers:initial_sync` reads older catalog pages, and the listings it
+  finds are first seen then: move the start date past such a sync, or they
+  count as new.
+* **Prepared products whose steps are due again**: what a run of the
+  pipeline would do something for now (`Imports::Pipeline#due_step`, the
+  same walk over the steps and their fingerprints as a run, without running
+  anything): a step that was interrupted, whose input changed, that failed
+  with attempts left, or that waits for something that can come (an
+  exchange rate, model work that may be asked again). Not due: a step that
+  succeeded for its input, one that failed as often as allowed, one that
+  waits for model work while none may be asked, and one its product's own
+  budget stopped. Least recently worked on first. A product a person queued
+  a preparation for is left to that run.
+* **At most `IMPORT_AUTOMATION_LIMIT`** (10) in all, newest listings first.
+  While both kinds wait, half of the limit (rounded down) is kept for the
+  products due again and the rest goes to the new listings; what one kind
+  does not use, the other takes. The rest waits for the next run.
+
+Holds, exclusions and open review cases are not looked at here: the
+pipeline obeys them, whoever starts it. A delisted listing is not taken in
+as new; a prepared product whose listing was delisted later is taken up
+again (its eligibility input changed), so that the pipeline excludes it.
+
+### What a run does
+
+1. Reads the stage. Off: nothing more.
+2. Takes the run's lock (`Imports::Automation::Lock`, a PostgreSQL advisory
+   lock). A run that finds it taken records itself as `skipped` and does
+   nothing. A run still recorded as `running` belongs to a process that died:
+   it is closed as `interrupted`.
+3. Records the run (`import_runs`, `running`).
+4. Prepares the products the selection took, one after the other, through
+   `Imports::Runner`, under each product's lock as before. Model work only
+   under `IMPORT_AI_ENABLED` and within the budgets that exist: a daily or
+   monthly budget that is used up when the run starts means no model is
+   asked at all; one used up during the run means the rest is prepared
+   without it. Either way the steps that need a model wait, and the run
+   says why (`ai_stop`). A change of quantity, availability or price asks no
+   model: none of them reaches the input of a step that asks one.
+5. Stops at its time box (`IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS`, 40
+   minutes, below the hourly interval): what was not reached waits for the
+   next run. A supplier that refuses access ends the run (`AGENTS.md`,
+   rule 7).
+6. Makes the dry runs that are due (below).
+7. Finishes the record: how it ended, the counts, the model calls and their
+   cost, what it said; and logs `import.automation_finished`.
+
+A run that is stopped (SIGTERM at a restart, Ctrl-C) records itself as
+`interrupted`; a step it left `running` runs again in the next run.
+
+### The dry runs
+
+`Imports::Automation::DryRuns` reads what a push would do for each ready
+product nobody holds whose dry run is due: the product's latest push is not a
+dry run, is older than `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` (24), is older
+than the product's last preparation, change or decision, or was blocked
+before it read the product (`product_busy`, `references_missing`,
+`references_outdated`). Products without a dry run first, then the oldest;
+at most `IMPORT_AUTOMATION_LIMIT` a run.
+
+A dry run is the path of a person's preview: `Shopify::Push` without a
+write, with clients that read, recorded in `shop_pushes` with `scheduled run`
+as who. It counts as would create, would complete, blocked (something stands
+in the way, recorded with the reason), or nothing to send.
+
+* **A person comes first.** Under the product's lock, so that neither can
+  come between the check and the dry run, a product is left alone when a
+  person asked for a dry run or a write that is still waiting, a push of a
+  person is younger than a preview may be confirmed in (30 minutes), or a
+  person queued a preparation. A person's preview that may be confirmed is
+  therefore never followed by a dry run of the schedule, which would make it
+  unconfirmable. A person who asks for a preview while the schedule's dry
+  run of the product is running (a few seconds) gets "The product is being
+  worked on right now".
+* **A write never rests on a dry run of the schedule** (`Shopify::Preview`).
+  The confirmation page and the job refuse it ("The scheduled run made this
+  dry run: read the shop yourself before a write."); a person reads the shop
+  in the section "Shop" and confirms that.
+* **Without the shop's credentials** no dry run is made and the run says so
+  (`shop_not_configured`); the preparation is done all the same. A product
+  whose instalment plan belongs to Seal (a pre-order) gets no dry run
+  without Seal's token (`seal_not_configured`).
+* **The first request** is one query that says whether the shop answers at
+  all. The shop's references are read again (queries only, as
+  `bin/rails shopify:references` does) when they are older than a plan
+  accepts minus the time box, so that no plan of the run is refused for
+  them.
+* **A refusal of access, a throttle the client could not wait out, an
+  answer it could not use, or a failure of Seal** ends the dry runs of the
+  run (`shop_stop`: `shop_refused`, `shop_throttled`, `shop_unreadable`,
+  `seal_failed`); the run then ends as `blocked`. The preparation is done by
+  then. A dry run that broke off is recorded like any other, with the
+  shop's message, and counts as the product's reading: it is made again
+  after `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` or after a change, not every
+  hour.
+
+What a dry run costs the shop, in queries (no mutation is ever sent):
+
+| What | Queries |
+| --- | --- |
+| A run with nothing due | none |
+| A run with dry runs due | 1 (the scopes the app was granted: whether the shop answers) |
+| The references, about once a day | those of `bin/rails shopify:references` |
+| A dry run of a new product | 1 (scopes) + up to 3 (its SKUs, its title, its studio and character) + 1 per entry it would create (a studio the shop lacks) |
+| A dry run of a product the shop has | the same, + its state: 2 (the product, the first page of its images), + 1 per further page of images, + 1 per language it is translated into |
+| A pre-order whose plan belongs to Seal | + Seal's rules, page by page until a page brings nothing new, and the rule: GET requests only |
+
+### The record
+
+Every run that took its lock, and every run that was skipped, is a row of
+`import_runs`, added when the run starts and finished when it ends; a
+finished row is never changed (the database checks the shapes and that a
+finished row has an end).
+
+| Status | Meaning |
+| --- | --- |
+| `running` | Not finished yet, or its process died (the next run closes it). |
+| `done` | It did what was due, as far as its limit reached. |
+| `time_box` | It stopped at its time box; the rest waits. |
+| `blocked` | The supplier refused access (the run ended), or the shop or Seal stopped its dry runs. |
+| `failed` | An error it did not expect; the record says which class. |
+| `skipped` | Another run was working; this one did nothing. |
+| `interrupted` | Its process was stopped, or died, before it finished. |
+
+The counts: new listings taken in and those waiting, products taken up again
+and those waiting, products left to a person, products that failed, steps
+run, model calls; dry runs that would create, complete, were blocked, had
+nothing to send, were left to a person or wait. `ai_stop` and `shop_stop`
+say why model work or the dry runs stopped, `ai_cost_usd` what the run's
+model calls cost (`BigDecimal`), and the notes say it in sentences. Nothing
+of a prompt, a supplier's text or a credential is in the row or the log.
+The events are `import.automation_started`, `…_finished`, `…_skipped`,
+`…_interrupted`, `…_refused`, `…_failed`, `…_dry_runs_stopped` and
+`…_off`. The task ends with status 1 when a run failed or was blocked.
+
+### What it never does
+
+Write to the shop or to Seal; build a client that may write (exactly two
+places do, `AGENTS.md`); push, activate or keep the stock; ask a model
+without `IMPORT_AI_ENABLED` or beyond a budget; work on a held product or
+one a person is at; read the supplier's catalog (the synchronisation does
+that); change its own stage.
+
+Whom a run contacts: the ECB for the exchange rate, as every preparation
+does; with model work on, the model API and the supplier's image host for
+the gallery images the content review looks at, as `imports:prepare` does;
+the shop with queries and Seal with GET requests, for the dry runs.
+
 ## Commands
 
 ```bash
+bin/rails imports:automate                 # the scheduled run, in the stage IMPORT_AUTOMATION says
 bin/rails imports:prepare                  # the 20 newest extracted listings
 bin/rails imports:prepare LIMIT=50
 bin/rails imports:prepare PRODUCTS=12,15   # by product id
@@ -632,7 +822,8 @@ bin/rails pricing:quote USD=609            # show a calculation (RATE=1.0865 to 
 
 `imports:prepare` writes no shop and contacts the supplier only for images,
 and only when model work is switched on. It can be repeated at any time.
-Nothing runs it automatically: there is no scheduled job for the import yet.
+A person runs it; the scheduled run is `imports:automate` (see "The
+scheduled run"), which does nothing until the owner set its stage.
 
 ## Settings
 
@@ -642,6 +833,11 @@ Nothing runs it automatically: there is no scheduled job for the import yet.
 | `IMPORT_STEP_MAX_ATTEMPTS` | `3` | Attempts for a failed step with the same input. |
 | `IMPORT_EDITIONS` | see above | Editions an option value may be read as. |
 | `EXCHANGE_RATE_MAX_AGE_DAYS` | `7` | How old the ECB rate may be for a calculation. |
+| `IMPORT_AUTOMATION` | `off` | The stage of the scheduled run: `off` or `dry_run`. Any other value counts as `off`. Set by the owner on the app only. |
+| `IMPORT_AUTOMATION_SINCE` | not set | The day (`YYYY-MM-DD`, business time zone) from which on a listing the feed first saw is new to the scheduled run. Without it no new listing is taken in. |
+| `IMPORT_AUTOMATION_LIMIT` | `10` | Products a scheduled run prepares, and dry runs it makes, at most (1 to 100). |
+| `IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS` | `2400` | Time box of a scheduled run (60 to 3300). Keep it below the scheduler's interval. |
+| `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` | `24` | Age after which a ready product's dry run is made again (1 to 336). |
 
 The model settings and budgets are those of `AI.md`.
 
@@ -687,12 +883,23 @@ in the code and has tests; a different decision is a small change.
   and is covered by request specs; nobody has worked a real backlog with it.
 * The preparation has run against the model stand-ins of the test suite only.
   See `AI.md`, "What has not been exercised yet".
+* The scheduled run has run against the stand-ins of the test suite only:
+  not on Heroku Scheduler, not against the live shop, Seal or a model.
+* `ProductPreparationJob` does nothing when another process works on the
+  product at that moment, a scheduled run included: the page then shows the
+  steps as they were, and the person queues the run again. The scheduled run
+  leaves a product alone once a person queued a run for it, so this needs a
+  click while the schedule works on that very product (its preparation,
+  which takes longer with model work, or its dry run).
 
 ## Not built yet
 
 Availability of a product after it was written beyond its stock, splitting
-and joining listings, the daily report, and anything that runs the
-preparation, a push, an activation or a maintenance run on a schedule.
+and joining listings, the daily report, and anything that runs a push, an
+activation or a maintenance run on a schedule: the scheduled run prepares
+and makes dry runs only (stage `dry_run`). Pushing drafts and activating
+them on a schedule are the later stages of the scheduled run, each the
+owner's to release.
 
 The connection to the shop exists ([`SHOPIFY.md`](SHOPIFY.md)):
 `bin/rails shopify:references` reads what a product refers to (and takes the

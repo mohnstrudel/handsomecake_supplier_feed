@@ -93,6 +93,7 @@ it works.
 | `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `Prompts::*`, `Tasks::*`, `Benchmark`. |
 | `app/models/description_instruction.rb`, `app/controllers/admin/description_instructions_controller.rb`, `app/views/admin/description_instructions/` | The wording of the description prompt an administrator saves (table `description_instructions`: rows only added, the latest in use) and its page under "Shop import". |
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
+| `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), and its page and panel in the admin interface. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
 | `app/services/shopify/push.rb`, `maintenance.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, and for a product the import created its price, cost and warehouse location), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
@@ -263,7 +264,13 @@ Read `docs/AI.md` first.
   on its own initiative during development or tests. `bin/rails ai:benchmark`
   sends requests only with `CONFIRM=yes`, and `bin/rails imports:prepare` asks
   a model only with `IMPORT_AI_ENABLED=true`; do not weaken either, and do not
-  run them that way unless the owner asked for that run.
+  run them that way unless the owner asked for that run. The scheduled run
+  (`bin/rails imports:automate`) asks a model by itself only where the owner
+  set both on the app, the stage (`IMPORT_AUTOMATION=dry_run`) and
+  `IMPORT_AI_ENABLED=true`, and only within the budgets that exist (owner,
+  2026-12-10): a budget that is used up, or model work that is off, lets it
+  go on with what needs no model and say why. Do not give it a budget of
+  its own or a way around one.
 * **Nothing secret or bulky in logs**: no prompt text, no supplier text, no
   answer, no key. `ai.request` carries counts and the cost.
 * Update `docs/AI.md` in the same change.
@@ -340,8 +347,24 @@ Read `docs/IMPORT.md` first.
   run later must not have to remember it.
 * A new admin route gets a line in `spec/requests/admin/sessions_spec.rb`,
   which proves that it needs a session and changes nothing without one.
-* Nothing may start a preparation on a schedule, and nothing may write to a
-  shop, until the owner has released that (rule 12 applies in spirit).
+* **The scheduled run prepares and makes dry runs, and only in the stage the
+  owner released** (owner, 2026-12-10). `bin/rails imports:automate`, which
+  Heroku Scheduler starts every hour, does nothing while `IMPORT_AUTOMATION`
+  is off, its default, or set to anything that is not a stage of this
+  version. In the stage `dry_run` it prepares what is new since
+  `IMPORT_AUTOMATION_SINCE` and what is due again, and reads what a push
+  would do: `Shopify::Push` without a write, with clients that read,
+  recorded in `shop_pushes` with `scheduled run` as who. It writes nothing
+  to the shop or to Seal, a write never rests on its dry runs
+  (`Shopify::Preview`), and it leaves a product alone that a person is at:
+  a waiting request, a push of theirs a preview may still be confirmed
+  from, a queued preparation. Only the owner sets the stage, on the app:
+  never in code, a seed, CI or a development environment (specs set it
+  against the stand-ins only). Do not add a stage, or a value that counts
+  as one, that writes to a shop; a draft or an activation on a schedule is
+  the owner's to release, ticket by ticket. Nothing else starts a
+  preparation on a schedule, and nothing but the two places below writes to
+  a shop (rule 12 applies in spirit).
 * Update `docs/IMPORT.md` in the same change.
 
 ## Changing the Shopify integration
@@ -367,9 +390,10 @@ Read `docs/SHOPIFY.md` first.
      page, which names the product and the shop's domain and carries that
      domain in its POST (not a GET, not a dialog; owner, 2026-12-09: nothing
      is typed); that the dry
-     run still holds (`Shopify::Preview`: the product's latest push, nothing
-     in the way, something to send, younger than 30 minutes, no decision or
-     waiting run after it, the same plan digest); and, checked again when the
+     run still holds (`Shopify::Preview`: a person's, not the scheduled
+     run's, the product's latest push, nothing in the way, something to
+     send, younger than 30 minutes, no decision or waiting run after it, the
+     same plan digest); and, checked again when the
      job runs, that the switch is still on, the person (`requested_by`, the
      session's e-mail address) is still an administrator, the product is the
      dry run's and the confirmed domain is the configured one. It takes its

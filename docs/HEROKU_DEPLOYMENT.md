@@ -168,7 +168,9 @@ Jobs are configured in the Scheduler dashboard (there is no CLI for it). Add:
 | `bin/rails suppliers:retry_failed` | Every day (optional) | Retry failed extractions (they are also retried automatically with back-off) |
 
 Scheduler runs each job in a one-off dyno, which is billed like any dyno for the
-time it runs.
+time it runs. The scheduled run of the import (`bin/rails imports:automate`)
+has a line of its own, added when its stage is to be switched on (section 17,
+"The scheduled run").
 
 ### Changing the frequency
 
@@ -272,7 +274,9 @@ heroku logs --num 500 --process-type release    # release phase
 Logs are JSON lines. Useful `event` values: `sync.finished` (one summary per
 run), `sync.refused` (blocked / rate limited), `catalog.incomplete`,
 `product.failed`, `sync.skipped`, `sync.interrupted`. A run that ends `failed`
-or `blocked` exits with status 1.
+or `blocked` exits with status 1. The scheduled run of the import logs
+`import.automation_started` and `import.automation_finished` (section 17), and
+exits with status 1 in the same cases.
 
 Also available: `GET /api/v1/sync_runs/latest` (for external monitoring), the
 admin dashboard and `GET /up` for uptime checks. Heroku keeps only recent log
@@ -357,10 +361,11 @@ it sets into the variables above.
 ## 16. Model API (optional)
 
 The import layer can ask a model of the OpenAI API to review images and write
-texts (`docs/AI.md`). Nothing in the application calls a model by itself: the
-callers are the benchmark and the preparation of products (section 17), both
-started by an operator by hand, and without `OPENAI_API_KEY` no call is
-possible at all. Leave the variable unset until you want that.
+texts (`docs/AI.md`). The callers are the benchmark and the preparation of
+products (section 17), started by an operator by hand, and the scheduled run
+of section 17, which asks a model only where both its stage and
+`IMPORT_AI_ENABLED=true` are set on the app. Without `OPENAI_API_KEY` no call
+is possible at all. Leave the variable unset until you want that.
 
 ```bash
 heroku config:set OPENAI_API_KEY="<your-openai-api-key>"
@@ -378,8 +383,9 @@ limit for the key in the provider's console as well.
 
 The import layer can prepare the synchronised listings for the shop: variants,
 retail prices from the ECB reference rate, titles, SKUs and what a person has
-to decide (`docs/IMPORT.md`). It writes to no shop and nothing schedules it.
-The tables come with the release-phase migration; no add-on is needed.
+to decide (`docs/IMPORT.md`). It writes to no shop, and nothing schedules it
+until the owner switches the scheduled run on (below). The tables come with
+the release-phase migration; no add-on is needed.
 
 ```bash
 heroku run bin/rails pricing:rates                # read and store today's ECB rate
@@ -404,6 +410,90 @@ The same work is available in the admin interface: every product has a
 "Prepared data" tab, and `/admin/imports` shows where the prepared products
 stand and what the model work cost (`docs/IMPORT.md`, "The admin interface").
 A run started there is a background job (section 14).
+
+### The scheduled run
+
+`bin/rails imports:automate` prepares, every hour, the listings the feed first
+saw since a start date and the prepared products whose steps are due again,
+and then reads in dry runs what a push would do for the ready products
+(`docs/IMPORT.md`, "The scheduled run"). It writes nothing to the shop or to
+Seal. What it does is the stage set on the app; the default, `off`, does
+nothing. Only the owner sets it.
+
+**The Scheduler entry.** Nothing in the repository creates it. In the
+Scheduler dashboard (section 7), add:
+
+| Job command | Frequency |
+| --- | --- |
+| `bin/rails imports:automate` | Every hour |
+
+**What the one-off dyno needs** is what the app has: its config vars and one
+database connection. The run takes a PostgreSQL advisory lock, so two runs
+never work side by side (a second one is recorded as `skipped`); it scales the
+gallery images for the content review in a temporary directory with libvips,
+part of the stack, and keeps nothing of them. It is time-boxed below the hour
+(`IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS`, 40 minutes) and safe to stop at any
+point: the next run takes up what was left. Its memory on a dyno has not been
+measured: watch the first runs for `R14` (memory quota exceeded) and give the
+job a larger dyno size in the dashboard if it appears. Where the dashboard
+lets you choose the minute, start it some time after `suppliers:sync` (for
+example the sync at :00, the import at :30), so that it finds what the sync
+has just read. What it uses, by config var:
+
+| Config var | For |
+| --- | --- |
+| `IMPORT_AUTOMATION`, `IMPORT_AUTOMATION_SINCE` | The stage and the start date (below). |
+| `IMPORT_AI_ENABLED`, `OPENAI_API_KEY` | Model work (section 16); without them the steps that need a model wait. |
+| `SHOPIFY_SHOP_DOMAIN` and the shop's credentials (section 18) | The dry runs; without them the run makes none and says so. |
+| `SEAL_API_TOKEN` | The dry run of a pre-order, whose instalment plan belongs to Seal; without it such a product gets none. |
+
+**Switching it on**, in this order:
+
+1. Add the Scheduler entry. While the stage is off, each run logs
+   `import.automation_off` and does nothing else, and
+   `heroku run bin/rails imports:automate` prints
+   "IMPORT_AUTOMATION is off: nothing was done."
+2. Set the start date: a listing the feed first saw on or after this day
+   (in `BUSINESS_TIME_ZONE`, Europe/Berlin by default) is new to the run.
+   Without it, no new listing is taken in.
+   ```bash
+   heroku config:set IMPORT_AUTOMATION_SINCE=2026-12-11
+   ```
+3. Optionally, switch model work on (section 16; every call counts against
+   its budgets, the run has none of its own):
+   ```bash
+   heroku config:set IMPORT_AI_ENABLED=true
+   ```
+4. Set the stage:
+   ```bash
+   heroku config:set IMPORT_AUTOMATION=dry_run
+   ```
+5. Run it once by hand and read what it prints; the Scheduler runs the next:
+   ```bash
+   heroku run bin/rails imports:automate
+   ```
+
+After a `suppliers:initial_sync`, move the start date past it: the older
+listings it found count as first seen on the day of that sync.
+
+**Switching it off**: `heroku config:set IMPORT_AUTOMATION=off` (or
+`heroku config:unset IMPORT_AUTOMATION`). A run reads the stage once, when it
+starts: one under way finishes as it started, or is stopped and records
+itself as `interrupted`; the next run does nothing. Removing the Scheduler
+entry stops the runs altogether. Any other value, `drafts` and `activate`
+included, counts as `off` in this version.
+
+**Watching it**: `heroku logs --tail --process-type scheduler`. Each run logs
+`import.automation_started` and `import.automation_finished` (its status,
+counts, model calls and cost, and `ai_stop` or `shop_stop` when model work or
+the dry runs stopped); also `import.automation_off`, `…_skipped`,
+`…_interrupted`, `…_refused` (the supplier refused access),
+`…_dry_runs_stopped` (the shop or Seal refused, throttled or answered
+something unusable) and `…_failed`. A run that ends `failed` or `blocked`
+exits with status 1. In the admin interface, `/admin/imports` shows the stage,
+the start date, the last run and what the latest dry runs say, and
+`/admin/import_runs` every run with its numbers. `heroku run bin/rails
+ai:costs` shows what the model work cost.
 
 ## 18. Shop connection (optional)
 
@@ -489,7 +579,9 @@ heroku run bin/rails stock:purchases FILE=<a file the dyno can read>   # purchas
 ## Costs to expect
 
 A web dyno plan, Heroku Postgres Essential-0 and the one-off dyno time of the
-scheduled jobs (an hourly run with nothing new takes well under a minute). A
-worker dyno (section 14), an SMTP provider and the model API (sections 16 and
-17, billed by the provider per request) cost extra if you use them.
+scheduled jobs (an hourly run with nothing new takes well under a minute; the
+scheduled run of the import, once switched on, is a second hourly job and
+runs up to its time box when there is much to prepare). A worker dyno
+(section 14), an SMTP provider and the model API (sections 16 and 17, billed
+by the provider per request) cost extra if you use them.
 Check current prices at heroku.com/pricing before provisioning.

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_10_170000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_10_180000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -207,6 +207,30 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_170000) do
     t.jsonb "details", default: {}, null: false
     t.datetime "created_at", null: false
     t.index ["prepared_product_id", "id"], name: "index_import_decisions_on_prepared_product_id_and_id"
+  end
+
+  create_table "import_runs", force: :cascade do |t|
+    t.string "stage", null: false
+    t.string "status", null: false
+    t.string "trigger", null: false
+    t.datetime "started_at", null: false
+    t.datetime "finished_at"
+    t.date "since"
+    t.integer "batch_limit", null: false
+    t.jsonb "counts", default: {}, null: false
+    t.decimal "ai_cost_usd", precision: 14, scale: 8, default: "0.0", null: false
+    t.string "ai_stop"
+    t.string "shop_stop"
+    t.jsonb "notes", default: [], null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["started_at"], name: "index_import_runs_on_started_at"
+    t.check_constraint "(status::text = 'running'::text) = (finished_at IS NULL)", name: "import_runs_finished_once_ended"
+    t.check_constraint "batch_limit > 0 AND ai_cost_usd >= 0::numeric", name: "import_runs_numbers_valid"
+    t.check_constraint "jsonb_typeof(counts) = 'object'::text AND jsonb_typeof(notes) = 'array'::text", name: "import_runs_record_shapes"
+    t.check_constraint "stage::text = 'dry_run'::text", name: "import_runs_stage_known"
+    t.check_constraint "status::text = ANY (ARRAY['running'::character varying, 'done'::character varying, 'time_box'::character varying, 'blocked'::character varying, 'failed'::character varying, 'skipped'::character varying, 'interrupted'::character varying]::text[])", name: "import_runs_status_known"
+    t.check_constraint "trigger::text = ANY (ARRAY['scheduler'::character varying, 'cli'::character varying]::text[])", name: "import_runs_trigger_known"
   end
 
   create_table "import_steps", force: :cascade do |t|

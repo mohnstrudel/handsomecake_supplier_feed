@@ -11,6 +11,9 @@ module Admin
       @proposed_franchises = Franchise.proposed.count
       @stock = Stock::Status.counts
       @stock_read_at = ShopVariant.maximum(:shop_read_at)
+      # The scheduled run: what the owner set on the app, and what it recorded.
+      @last_run = ImportRun.recent.first
+      @dry_runs = ShopLinks.dry_run_counts(PreparedProduct.in_state("ready"))
       @state = params[:state] if PreparedProduct::STATES.include?(params[:state])
       @hold = params[:hold] if PreparedProduct::HOLDS.include?(params[:hold])
       @shop = params[:shop] if ShopLinks::FILTERS.include?(params[:shop])

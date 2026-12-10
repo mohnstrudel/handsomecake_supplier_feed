@@ -1,0 +1,120 @@
+require "rails_helper"
+
+# The scheduled run in the admin interface: the stage the owner set, the
+# runs as they recorded themselves, and what the latest dry runs say. It
+# shows; nothing here starts a run or changes the stage.
+RSpec.describe "Admin scheduled runs of the import", type: :request do
+  def queue_adapter_for_test = ActiveJob::QueueAdapters::TestAdapter.new
+
+  let(:now) { Time.utc(2026, 12, 10, 12) }
+
+  around { |example| travel_to(now) { example.run } }
+
+  before { sign_in_admin }
+
+  def page = Nokogiri::HTML(response.body)
+  def page_text = page.text.squish
+  def rows = page.css("table tbody tr").map { |row| row.text.squish }
+  def run(status, started_at: now - 1.hour, **attributes)
+    finished = status == "running" ? nil : started_at + 3.minutes
+    ImportRun.create!({ stage: "dry_run", status: status, trigger: "scheduler", started_at: started_at, finished_at: finished, batch_limit: 10, since: Date.new(2026, 12, 10) }.merge(attributes))
+  end
+
+  # A ready product whose latest push is the given one.
+  def pushed(status:, action:, steps: [], dry_run: true, by: Imports::Automation::BY)
+    prepared = create(:prepared_product, supplier_product: create(:product, :published), state: "ready")
+    prepared.shop_pushes.create!(dry_run: dry_run, status: status, action: action, started_by: by, steps: steps, finished_at: now)
+    prepared
+  end
+
+  def planned(name = "create_product") = [ { "name" => name, "status" => "planned" } ]
+
+  describe "the list of runs" do
+    it "shows each run with its numbers, its ending and what it said, newest first, and filters by status" do
+      run("done", started_at: now - 3.hours, counts: ImportRun::COUNTS.index_with(0).merge("listings_new" => 4, "listings_waiting" => 2, "dry_runs_create" => 3, "ai_requests" => 7),
+                  ai_cost_usd: BigDecimal("0.1234"), notes: [ { "code" => "time_box", "detail" => "The run reached its time box." } ])
+      run("skipped", started_at: now - 2.hours, finished_at: now - 2.hours, notes: [ { "code" => "locked", "detail" => "Another scheduled run was working; this one did nothing." } ])
+      run("blocked", started_at: now - 1.hour, shop_stop: "shop_refused", ai_stop: "ai_budget", notes: [ { "code" => "shop_refused", "detail" => "No dry run was made: the shop refused access." } ])
+
+      get admin_import_runs_path
+
+      expect(response).to have_http_status(:ok)
+      expect(rows.size).to eq(3)
+      expect(rows[0]).to include("blocked", "shop refused", "ai budget", "No dry run was made: the shop refused access.")
+      expect(rows[1]).to include("skipped", "Another scheduled run was working; this one did nothing.")
+      expect(rows[2]).to include("done", "3 min 0 s", "4 new (2 wait)", "7 calls", "0.1234", "3 create", "The run reached its time box.", "scheduler · dry run · limit 10 · since 2026-12-10")
+      expect(page_text).to include("now off")
+
+      get admin_import_runs_path(status: "skipped")
+      expect(rows.sole).to include("skipped")
+      get admin_import_runs_path(status: "anything")
+      expect(rows.size).to eq(3)
+    end
+
+    it "offers nothing that starts a run or changes the stage" do
+      run("done")
+
+      get admin_import_runs_path
+
+      expect(page.css("main form[method='post'], main button, main input[type='submit']")).to be_empty
+      get admin_imports_path
+      expect(page.css("#automation form, #automation button")).to be_empty
+    end
+
+    it "says so when there is none" do
+      get admin_import_runs_path
+
+      expect(page_text).to include("No scheduled run recorded.")
+    end
+  end
+
+  describe "the panel of the shop import page" do
+    it "shows the stage in force and the start date, or that it is off" do
+      get admin_imports_path
+      expect(page.at_css("#automation").text.squish).to include("Off IMPORT_AUTOMATION=off", "New listings: none, the start date is not set (IMPORT_AUTOMATION_SINCE)",
+                                                               "No scheduled run recorded yet.")
+
+      with_env("IMPORT_AUTOMATION" => "dry_run", "IMPORT_AUTOMATION_SINCE" => "2026-12-01", "IMPORT_AUTOMATION_LIMIT" => "5") { get admin_imports_path }
+      expect(page.at_css("#automation").text.squish).to include("Prepares and makes dry runs IMPORT_AUTOMATION=dry_run",
+                                                               "those the feed first saw on or after 2026-12-01", "At most 5 products and 5 dry runs a run")
+
+      with_env("IMPORT_AUTOMATION" => "drafts") { get admin_imports_path }
+      expect(page.at_css("#automation").text.squish).to include("Off IMPORT_AUTOMATION=off", "The setting says \"drafts\", which is not a stage of this version: it counts as off.")
+    end
+
+    it "shows the last run" do
+      run("done", started_at: now - 3.hours)
+      run("time_box", started_at: now - 1.hour, counts: { "listings_new" => 2, "dry_runs_create" => 1, "dry_runs_blocked" => 1, "ai_requests" => 3 }, ai_stop: "ai_disabled")
+
+      get admin_imports_path
+
+      expect(page.at_css("#last-run").text.squish).to include("time box", "2 new, 0 again, 2 dry runs, 3 model calls", "model work stopped: ai disabled")
+    end
+
+    it "counts the ready products by what their latest dry run says, each number a list" do
+      created = [ pushed(status: "planned", action: "create", steps: planned), pushed(status: "planned", action: "create", steps: planned, by: "owner@example.com") ]
+      completed = pushed(status: "planned", action: "complete", steps: planned("sales_channels"))
+      blocked = [ pushed(status: "blocked", action: "create"), pushed(status: "blocked", action: nil) ]
+      nothing = pushed(status: "planned", action: "complete")
+      # Not counted: a write after the dry run, a dry run of an activation, a product that is not ready.
+      pushed(status: "done", action: "create", dry_run: false, by: "owner@example.com")
+      pushed(status: "planned", action: "activate", steps: planned("activate"), by: "owner@example.com")
+      pushed(status: "planned", action: "create", steps: planned).update!(state: "review")
+
+      get admin_imports_path
+
+      tiles = page.css("#dry-runs a").to_h { |tile| [ tile.css("div").first.text.strip, [ tile.css("div").last.text.strip.to_i, tile["href"] ] ] }
+      expect(tiles).to eq(
+        "Would create" => [ 2, admin_imports_path(state: "ready", shop: "would_create") ], "Would complete" => [ 1, admin_imports_path(state: "ready", shop: "would_complete") ],
+        "Blocked" => [ 2, admin_imports_path(state: "ready", shop: "dry_run_blocked") ], "Nothing to send" => [ 1, admin_imports_path(state: "ready", shop: "nothing_to_send") ]
+      )
+      { "would_create" => created, "would_complete" => [ completed ], "dry_run_blocked" => blocked, "nothing_to_send" => [ nothing ] }.each do |filter, expected|
+        get admin_imports_path(state: "ready", shop: filter)
+
+        expect(rows.map { |row| row[/supplier:\d+/] }).to match_array(expected.map(&:import_key)), filter
+        expect(page.at_css("select[name='shop'] option[selected]")["value"]).to eq(filter)
+      end
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+  end
+end
