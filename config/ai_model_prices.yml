@@ -1,0 +1,49 @@
+# Prices the cost estimate works with: USD per 1,000,000 tokens, standard
+# tier, "short context" (requests of up to 272,000 input tokens; the import
+# engine's requests are a few thousand).
+#
+# db:seed copies entries that are missing into the ai_model_prices table and
+# never changes a row that exists. A price change is therefore a NEW entry
+# with a later valid_from, so that earlier requests keep the price they were
+# estimated with. A model without an entry is not called.
+#
+# cache_write_per_million is the rate for the default 30-minute prompt cache.
+# The application switches prompt caching off (docs/AI.md), so the rate only
+# matters if the provider reports cache writes anyway.
+prices:
+  - provider: openai
+    model: gpt-6-luna
+    valid_from: "2026-12-07"
+    currency: USD
+    input_per_million: "0.10"
+    cached_input_per_million: "0.01"
+    cache_write_per_million: "0.125"
+    output_per_million: "0.50"
+    source: "https://developers.openai.com/api/docs/pricing (read 2026-12-07)"
+  - provider: openai
+    model: gpt-6.1-terra
+    valid_from: "2026-12-07"
+    currency: USD
+    input_per_million: "1.00"
+    cached_input_per_million: "0.05"
+    cache_write_per_million: "1.25"
+    output_per_million: "5.00"
+    source: "https://developers.openai.com/api/docs/pricing (read 2026-12-07)"
+  - provider: openai
+    model: gpt-6.2-sol
+    valid_from: "2026-12-07"
+    currency: USD
+    input_per_million: "2.00"
+    cached_input_per_million: "0.10"
+    cache_write_per_million: "2.50"
+    output_per_million: "10.00"
+    source: "https://developers.openai.com/api/docs/pricing (read 2026-12-07)"
+  - provider: openai
+    model: gpt-6.2-astra
+    valid_from: "2026-12-07"
+    currency: USD
+    input_per_million: "8.00"
+    cached_input_per_million: "0.40"
+    cache_write_per_million: "10.00"
+    output_per_million: "40.00"
+    source: "https://developers.openai.com/api/docs/pricing (read 2026-12-07)"

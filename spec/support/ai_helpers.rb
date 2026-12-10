@@ -1,0 +1,146 @@
+# Stand-ins for the model API. No spec reaches api.openai.com: WebMock answers
+# with bodies shaped like the Responses API.
+module AiHelpers
+  OPENAI_URL = "https://api.openai.com/v1/responses".freeze
+  TEST_API_KEY = "sk-test-0000000000000000".freeze
+
+  def seed_ai_prices
+    Ai::PriceList.sync!
+  end
+
+  def openai_usage(input: 1_200, output: 300, cached: 0, cache_write: 0, reasoning: 0)
+    {
+      "input_tokens" => input, "input_tokens_details" => { "cached_tokens" => cached, "cache_write_tokens" => cache_write },
+      "output_tokens" => output, "output_tokens_details" => { "reasoning_tokens" => reasoning }, "total_tokens" => input + output
+    }
+  end
+
+  def openai_answer(output, usage: openai_usage, id: "resp_test_1")
+    {
+      "id" => id, "object" => "response", "status" => "completed", "model" => "gpt-6-luna",
+      "output" => [
+        { "type" => "reasoning", "id" => "rs_1", "summary" => [] },
+        { "type" => "message", "role" => "assistant", "status" => "completed",
+          "content" => [ { "type" => "output_text", "text" => JSON.generate(output), "annotations" => [] } ] }
+      ],
+      "usage" => usage
+    }
+  end
+
+  def openai_refusal(text = "I can't help with that.", usage: openai_usage(output: 20))
+    {
+      "id" => "resp_test_refusal", "status" => "completed",
+      "output" => [ { "type" => "message", "role" => "assistant", "content" => [ { "type" => "refusal", "refusal" => text } ] } ],
+      "usage" => usage
+    }
+  end
+
+  def openai_error(message: "Something is wrong.", type: "invalid_request_error", code: nil, param: nil)
+    { "error" => { "message" => message, "type" => type, "param" => param, "code" => code } }
+  end
+
+  def openai_http(body, status: 200, headers: {})
+    { status: status, body: JSON.generate(body), headers: { "Content-Type" => "application/json", "x-request-id" => "req_test_1" }.merge(headers) }
+  end
+
+  # Answers the calls in the given order and repeats the last answer.
+  def stub_openai(*answers)
+    queue = answers.dup
+    stub_request(:post, OPENAI_URL).to_return do |request|
+      openai_requests << JSON.parse(request.body)
+      queue.size > 1 ? queue.shift : queue.first
+    end
+  end
+
+  # Answers every call with what the block returns for the request body.
+  def stub_openai_with
+    stub_request(:post, OPENAI_URL).to_return do |request|
+      body = JSON.parse(request.body)
+      openai_requests << body
+      yield body
+    end
+  end
+
+  def openai_timeout = { should_timeout: true }
+
+  def openai_text(body) = body.dig("input", 0, "content").select { |part| part["type"] == "input_text" }.map { |part| part["text"] }.join("\n")
+  def openai_images(body) = body.dig("input", 0, "content").select { |part| part["type"] == "input_image" }
+  def openai_schema(body) = body.dig("text", "format", "name")
+
+  # The image numbers a content review request asks about.
+  def review_numbers(body) = openai_text(body).split(/numbers in reading order:|number is/).last.scan(/\d+/).map(&:to_i)
+
+  # verdicts: { 1 => "approved", 2 => [ "excluded", "exposed_genitals" ], 3 => [ "uncertain", "possible_minor", "a note" ] }
+  def openai_review(verdicts)
+    images = verdicts.map do |number, (verdict, reason, note)|
+      { "number" => number, "verdict" => verdict, "reasons" => Array(reason), "note" => note }
+    end
+    openai_http(openai_answer({ "images" => images }))
+  end
+
+  SAMPLE_ANALYSIS = {
+    "product_type" => "statue", "product_type_confidence" => "high", "franchise" => "Elden Ring", "franchise_confidence" => "high",
+    "characters" => [ { "name" => "Messmer", "confidence" => "high" } ], "material_stated" => nil,
+    "visual_summary" => "A tall figure with a spear stands on a rocky base.", "features" => [ "LED flame" ], "concerns" => []
+  }.freeze
+  SAMPLE_COPY = { "heading" => "Messmer the Impaler", "paragraph" => Array.new(60, "word").join(" "), "features" => [ "LED flame" ] }.freeze
+  SAMPLE_TRANSLATION = {
+    "de" => { "heading" => "Messmer der Pfähler", "paragraph" => "Eine hohe Figur.", "features" => [ "LED-Flamme" ] },
+    "fr" => { "heading" => "Messmer l'Empaleur", "paragraph" => "Une haute figure.", "features" => [ "Flamme LED" ] }
+  }.freeze
+
+  # A model that does all the work of the import layer without complaint.
+  # overrides: schema name => response for that kind of request, or a lambda that returns one.
+  def stub_openai_pipeline(overrides = {})
+    stub_openai_with do |body|
+      schema = openai_schema(body)
+      if overrides.key?(schema)
+        override = overrides[schema]
+        next override.respond_to?(:call) ? override.call : override
+      end
+
+      case schema
+      when "content_review" then openai_approve_all(body)
+      when "product_analysis" then openai_http(openai_answer(SAMPLE_ANALYSIS))
+      when "franchise_resolution" then openai_http(openai_answer({ "match" => nil, "short_name" => "Elden Ring", "confidence" => "high" }))
+      when "product_copy" then openai_http(openai_answer(SAMPLE_COPY))
+      when "translation" then openai_http(openai_answer(SAMPLE_TRANSLATION))
+      end
+    end
+  end
+
+  # Images::Workspace for a benchmark or a rake task, without downloads.
+  def fake_workspaces
+    opened = []
+    factory = Object.new
+    factory.define_singleton_method(:open) do |_supplier, &block|
+      workspace = FakeWorkspace.new
+      opened << workspace
+      block.call(workspace)
+    end
+    factory.define_singleton_method(:opened) { opened }
+    factory
+  end
+
+  # Approves every image a content review request asks about.
+  def openai_approve_all(body) = openai_review(review_numbers(body).index_with { "approved" })
+
+  # The JSON bodies the application sent, in order.
+  def openai_requests = (@openai_requests ||= [])
+
+  def with_env(values)
+    values.each { |key, value| ENV[key] = value }
+    yield
+  ensure
+    values.each_key { |key| ENV.delete(key) }
+  end
+
+  def ai_request(text: "What is shown?", model: "gpt-6-luna", **overrides)
+    Ai::Request.new(**{
+      model: model, purpose: "test_question", prompt_version: "test-1", instructions: "Answer in JSON.",
+      parts: [ Ai::TextPart.new(text: text) ], schema_name: "answer",
+      schema: { "type" => "object", "additionalProperties" => false, "required" => [ "answer" ], "properties" => { "answer" => { "type" => "string" } } },
+      reasoning_effort: "low", max_output_tokens: 1_000
+    }.merge(overrides))
+  end
+end

@@ -16,10 +16,13 @@ The application is being extended, in phases, by an **import engine** that
 prepares these products for the HandsomeCake Shopify shop. That engine will use
 a model API for visual and linguistic work only, in a layer of its own that
 never writes into the supplier data (the rules are in [`AGENTS.md`](AGENTS.md)).
-So far its foundation exists: background jobs stored in PostgreSQL, outgoing
-mail, an HTTP client for the APIs the application will use, the supplier's
-stock quantity and image hashing. The application does not call a model or
-Shopify yet.
+So far two parts exist. The foundation: background jobs stored in PostgreSQL,
+outgoing mail, an HTTP client for the APIs the application uses, the supplier's
+stock quantity and image hashing. And the model work ([`docs/AI.md`](docs/AI.md)):
+content review of gallery images, product analysis, descriptions and
+translations, each with a cost record, budgets and a result cache. Nothing
+calls a model by itself yet; an operator can run a cost benchmark
+(`bin/rails ai:benchmark`). The application does not talk to Shopify yet.
 
 First supplier: **Fanatic Anime Store (FNC)**,
 `https://www.fanaticanimestore.com/shop-all/?sort=newest`.
@@ -60,14 +63,19 @@ First supplier: **Fanatic Anime Store (FNC)**,
 
 Ruby 4.0.10 · Rails 8.1 · PostgreSQL (development, test, production) · Puma ·
 Faraday · Nokogiri · Turbo/Stimulus · Tailwind CSS · Solid Queue · Action Mailer ·
-`mcp` (official MCP SDK) · Doorkeeper (OAuth) · RSpec + WebMock · RuboCop.
+`mcp` (official MCP SDK) · Doorkeeper (OAuth) · libvips (`ruby-vips`) ·
+RSpec + WebMock · RuboCop.
 One web dyno plus Heroku Scheduler. Background jobs are stored in PostgreSQL
 and run inside the web process, or in a worker dyno when one is started: no
 Redis, no Node.js.
 
 ## Run it locally
 
-Requirements: Ruby 4.0.10 and a local PostgreSQL server (14 or newer).
+Requirements: Ruby 4.0.10, a local PostgreSQL server (14 or newer) and libvips
+8.13 or newer (`brew install vips` on macOS, the libvips package of a Linux
+distribution). libvips is
+needed only where images are prepared for a model, and by the tests of that
+code; the feed, the API and the admin interface run without it.
 
 ```bash
 bundle install
@@ -320,18 +328,21 @@ Heroku Scheduler jobs, logs, backups. The repository deploys nothing by itself.
 | [`docs/API.md`](docs/API.md) | Endpoints, parameters, examples, errors |
 | [`docs/openapi.yaml`](docs/openapi.yaml) | OpenAPI 3.1 (also served at `/api/v1/openapi.json`) |
 | [`docs/MCP.md`](docs/MCP.md) | MCP endpoint: tools, delta cursor, OAuth, setup for Heroku and ChatGPT, smoke test |
+| [`docs/AI.md`](docs/AI.md) | Model work of the import layer: what a model is asked, prompts, cost estimate, budgets, cache, benchmark |
 | [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) | Every environment variable |
 | [`docs/HEROKU_DEPLOYMENT.md`](docs/HEROKU_DEPLOYMENT.md) | Deployment and operations on Heroku |
 | [`AGENTS.md`](AGENTS.md) | Rules for people and coding agents changing this code |
 
 ## Not built yet
 
-The import engine: Shopify product creation, image review and product analysis
-by a model, generated descriptions, translations, retail price calculation,
-stock synchronisation with the shop and the daily report. Until it exists, the
-MCP endpoint lets an AI client read the feed, and what that client does with
-the data (drafts in a shop, e-mails) happens outside this application, which
-holds no Shopify or model API credentials.
+The rest of the import engine: the pipeline that prepares a product (retail
+price calculation, titles, SKUs), Shopify product creation, stock
+synchronisation with the shop, the admin views for it and the daily report.
+The model work it will use exists (`docs/AI.md`) but is not wired to anything
+that runs by itself. Until the engine exists, the MCP endpoint lets an AI
+client read the feed, and what that client does with the data (drafts in a
+shop, e-mails) happens outside this application, which holds no Shopify
+credentials.
 
 ## Out of scope
 

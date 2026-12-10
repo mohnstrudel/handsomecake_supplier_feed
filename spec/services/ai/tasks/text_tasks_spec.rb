@@ -1,0 +1,159 @@
+require "rails_helper"
+
+# The text-only tasks: description, translations, franchise names.
+RSpec.describe Ai::Tasks do
+  let(:product) do
+    create(:product, :published, original_title: "【PRE-ORDER】Singularity Studio Messmer with LED", studio: "Singularity Studio",
+                                 description: "Messmer with LED flame. Price 609 USD.")
+  end
+  let(:client) { Ai::Client.new(provider: Ai::Providers::OpenAi.new(api_key: AiHelpers::TEST_API_KEY)) }
+  let(:analysis) do
+    {
+      "franchise" => "Elden Ring", "franchise_confidence" => "high",
+      "characters" => [ { "name" => "Messmer", "confidence" => "high" }, { "name" => "Gaius", "confidence" => "low" } ],
+      "visual_summary" => "A tall figure with a spear stands on a rocky base.", "features" => [ "LED flame" ]
+    }
+  end
+  let(:paragraph) { Array.new(60, "word").join(" ") }
+  let(:copy) { { "heading" => "Messmer the Impaler", "paragraph" => paragraph, "features" => [ "LED flame", "Rocky base" ] } }
+
+  before { seed_ai_prices }
+
+  describe Ai::Tasks::WriteCopy do
+    def write(analysis = self.analysis) = described_class.new(client: client, model: "gpt-6-luna").call(product, analysis: analysis)
+
+    it "returns heading, paragraph and features, and counts the words itself" do
+      stub_openai(openai_http(openai_answer(copy.merge("paragraph" => "  #{paragraph}  ", "features" => [ "LED flame", " ", "Rocky base" ]))))
+
+      result = write
+
+      expect(result.copy).to eq(copy)
+      expect(result).to have_attributes(word_count: 60, within_length?: true, cached: false)
+      expect(AiRequest.sole).to have_attributes(purpose: "product_copy", product: product)
+    end
+
+    it "notices a paragraph that is too short or too long, whatever the model was told" do
+      stub_openai(
+        openai_http(openai_answer(copy.merge("paragraph" => "Far too short."))),
+        openai_http(openai_answer(copy.merge("paragraph" => Array.new(86, "word").join(" "))))
+      )
+
+      expect(write).to have_attributes(word_count: 3, within_length?: false)
+      expect(write(analysis.merge("visual_summary" => "Another view."))).to have_attributes(word_count: 86, within_length?: false)
+    end
+
+    it "writes only about names the analysis was sure of" do
+      stub_openai(openai_http(openai_answer(copy)))
+
+      write
+
+      text = openai_text(openai_requests.sole)
+      expect(text).to include("Franchise: Elden Ring", "Characters: Messmer", "Studio: Singularity Studio", "What the photos show: A tall figure")
+      expect(text).not_to include("Gaius")
+      expect(openai_images(openai_requests.sole)).to be_empty
+    end
+
+    it "leaves out a franchise the analysis only guessed" do
+      stub_openai(openai_http(openai_answer(copy)))
+
+      write(analysis.merge("franchise_confidence" => "low"))
+
+      expect(openai_text(openai_requests.sole)).not_to include("Franchise:")
+    end
+
+    it "tells the model to keep prices, dates and stock out of the text" do
+      stub_openai(openai_http(openai_answer(copy)))
+
+      write
+
+      expect(openai_requests.sole["instructions"]).to include("No prices, discounts, dates, delivery or stock statements", "55 to 85 words")
+    end
+
+    it "reports a refusal without a text" do
+      stub_openai(openai_http(openai_refusal))
+
+      expect(write).to have_attributes(refused?: true, copy: nil, word_count: nil, within_length?: false)
+    end
+  end
+
+  describe Ai::Tasks::Translate do
+    let(:german) { { "heading" => "Messmer der Pfähler", "paragraph" => "Eine hohe Figur.", "features" => [ "LED-Flamme", "Felsensockel" ] } }
+    let(:french) { { "heading" => "Messmer l'Empaleur", "paragraph" => "Une haute figure.", "features" => [ "Flamme LED", "Socle rocheux" ] } }
+
+    def translate = described_class.new(client: client, model: "gpt-6-luna").call(product, copy: copy)
+
+    it "returns German and French from one call" do
+      stub_openai(openai_http(openai_answer({ "de" => german, "fr" => french })))
+
+      result = translate
+
+      expect(result.translations).to eq("de" => german, "fr" => french)
+      expect(result).to be_complete
+      expect(openai_requests.size).to eq(1)
+      expect(openai_text(openai_requests.sole)).to include("<english>", "Heading: Messmer the Impaler", "Feature 2: Rocky base")
+      expect(AiRequest.sole.purpose).to eq("translation")
+    end
+
+    it "notices a translation that lost a part" do
+      stub_openai(openai_http(openai_answer({ "de" => german.merge("features" => [ "LED-Flamme" ]), "fr" => french.merge("paragraph" => " ") })))
+
+      result = translate
+
+      expect(result).not_to be_complete
+      expect(result.incomplete).to eq(%w[de fr])
+    end
+
+    it "reports a refusal" do
+      stub_openai(openai_http(openai_refusal))
+
+      expect(translate).to have_attributes(refused?: true, translations: nil, complete?: false)
+    end
+  end
+
+  describe Ai::Tasks::ResolveFranchise do
+    let(:known) { [ "One Piece", "Jujutsu Kaisen", "Elden Ring" ] }
+
+    def resolve(candidate, known: self.known)
+      described_class.new(client: client, model: "gpt-6-luna").call(product, candidate: candidate, known: known, characters: [ "Gojo" ])
+    end
+
+    it "needs no model for a name the shop already uses" do
+      expect(resolve(" elden ring ")).to have_attributes(name: "Elden Ring", source: :exact, known?: true)
+      expect(a_request(:post, AiHelpers::OPENAI_URL)).not_to have_been_made
+    end
+
+    it "needs no model when the shop has no franchises yet, or nothing was recognised" do
+      expect(resolve("Bleach", known: [])).to have_attributes(name: "Bleach", source: :proposed, known?: false)
+      expect(resolve(nil)).to have_attributes(name: nil, source: :none)
+      expect(a_request(:post, AiHelpers::OPENAI_URL)).not_to have_been_made
+    end
+
+    it "asks which known franchise is meant" do
+      stub_openai(openai_http(openai_answer({ "match" => "Jujutsu Kaisen", "short_name" => nil, "confidence" => "high" })))
+
+      result = resolve("JJK 0")
+
+      expect(result).to have_attributes(name: "Jujutsu Kaisen", source: :matched, confidence: "high", known?: true)
+      expect(openai_text(openai_requests.sole)).to include("Recognised franchise: JJK 0", "Characters: Gojo", "<known_franchises>\nOne Piece\nJujutsu Kaisen\nElden Ring\n</known_franchises>")
+      expect(AiRequest.sole.purpose).to eq("franchise_resolution")
+    end
+
+    it "does not accept a match that is not in the list" do
+      stub_openai(openai_http(openai_answer({ "match" => "Jujutsu Kaisen 0", "short_name" => nil, "confidence" => "high" })))
+
+      expect(resolve("JJK 0")).to have_attributes(name: "JJK 0", source: :proposed, known?: false)
+    end
+
+    it "takes the proposed short name for a franchise that is new to the shop" do
+      stub_openai(openai_http(openai_answer({ "match" => nil, "short_name" => "Bleach", "confidence" => "medium" })))
+
+      expect(resolve("BLEACH: Thousand-Year Blood War")).to have_attributes(name: "Bleach", source: :proposed, confidence: "medium")
+    end
+
+    it "keeps the recognised name when the model refuses" do
+      stub_openai(openai_http(openai_refusal))
+
+      expect(resolve("Bleach")).to have_attributes(name: "Bleach", source: :proposed, confidence: "low")
+    end
+  end
+end

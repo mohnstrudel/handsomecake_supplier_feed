@@ -36,6 +36,10 @@ gem "doorkeeper", "~> 5.9", ">= 5.9.10"
 # Background jobs stored in PostgreSQL: no Redis
 gem "solid_queue", "~> 1.7"
 
+# Scaled copies and contact sheets of gallery images for the import layer
+# (libvips; loaded only when an image is processed)
+gem "ruby-vips", "~> 2.2", require: false
+
 # Windows does not include zoneinfo files, so bundle the tzinfo-data gem
 gem "tzinfo-data", platforms: %i[ windows jruby ]
 
