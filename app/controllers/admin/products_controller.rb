@@ -12,6 +12,7 @@ module Admin
       "status" => "products.extraction_status"
     }.freeze
     FLAGS = %w[needs_review missing_images unknown_price delisted].freeze
+    SHOP_FILTERS = %w[yes no].freeze
 
     before_action :set_product, only: %i[show history refetch reparse retry_images review]
 
@@ -26,6 +27,7 @@ module Admin
         "(SELECT COUNT(*) FROM product_variants pv WHERE pv.product_id = products.id) AS variants_count"
       ).order(Arel.sql("#{SORTS.fetch(@sort)} #{@direction} NULLS LAST, products.id DESC"))
       @products = paginate(scope)
+      @shop_links = ShopLinks.for(@products)
     end
 
     def show
@@ -111,7 +113,7 @@ module Admin
     end
 
     def filtered(scope)
-      query, supplier, studio, franchise, days = %i[q supplier studio franchise days].map { |name| text_param(name) }
+      query, supplier, studio, franchise, days, shop = %i[q supplier studio franchise days shop].map { |name| text_param(name) }
       scope = scope.search(query) if query
       scope = scope.for_supplier_slug(supplier) if supplier
       scope = scope.where(extraction_status: params[:status]) if Product::EXTRACTION_STATUSES.include?(params[:status])
@@ -120,6 +122,7 @@ module Admin
       scope = scope.where("products.franchise ILIKE ?", "%#{Product.sanitize_sql_like(franchise)}%") if franchise
       scope = scope.where(first_seen_at: days.to_i.days.ago..) if days.to_i.positive?
       scope = scope.where(first_seen_at: Time.current.beginning_of_day..) if days == "today"
+      scope = ShopLinks.products(scope, in_shop: shop == "yes") if SHOP_FILTERS.include?(shop)
 
       case params[:flag]
       when "needs_review" then scope.needing_review
