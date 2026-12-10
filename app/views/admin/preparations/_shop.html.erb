@@ -25,7 +25,7 @@
         <% end %>
         <% if shop.product_status %>
           <span class="flex items-center gap-1"><%= badge shop.product_status.downcase %>
-            <span class="text-xs text-zinc-500">in the shop when it was last read, <%= timestamp(shop.state.finished_at || shop.state.created_at) %></span></span>
+            <span class="text-xs text-zinc-500">in the shop when it was last read, <%= timestamp(shop.state.read_at) %></span></span>
         <% end %>
       <% else %>
         <span class="text-zinc-600">Not linked to a product of the shop: a push would create a new draft.</span>
