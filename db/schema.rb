@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_07_100200) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_110000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -34,12 +34,98 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_100200) do
     t.index "lower((email)::text)", name: "index_admin_users_on_lower_email", unique: true
   end
 
+  create_table "ai_model_prices", force: :cascade do |t|
+    t.string "provider", null: false
+    t.string "model", null: false
+    t.decimal "input_per_million", precision: 12, scale: 6, null: false
+    t.decimal "cached_input_per_million", precision: 12, scale: 6, null: false
+    t.decimal "cache_write_per_million", precision: 12, scale: 6, null: false
+    t.decimal "output_per_million", precision: 12, scale: 6, null: false
+    t.string "currency", default: "USD", null: false
+    t.date "valid_from", null: false
+    t.string "source"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["provider", "model", "valid_from"], name: "index_ai_model_prices_on_provider_and_model_and_valid_from", unique: true
+  end
+
+  create_table "ai_requests", force: :cascade do |t|
+    t.string "provider", null: false
+    t.string "model", null: false
+    t.string "purpose", null: false
+    t.string "prompt_version", null: false
+    t.string "fingerprint", limit: 64, null: false
+    t.bigint "product_id"
+    t.bigint "ai_model_price_id"
+    t.string "run_key"
+    t.string "status", default: "reserved", null: false
+    t.integer "input_tokens"
+    t.integer "cached_input_tokens"
+    t.integer "cache_write_tokens"
+    t.integer "output_tokens"
+    t.integer "reasoning_tokens"
+    t.jsonb "usage", default: {}, null: false
+    t.decimal "reserved_cost", precision: 14, scale: 8, default: "0.0", null: false
+    t.decimal "estimated_cost", precision: 14, scale: 8
+    t.string "cost_basis", default: "none", null: false
+    t.string "currency", default: "USD", null: false
+    t.integer "duration_ms"
+    t.integer "retry_count", default: 0, null: false
+    t.string "provider_request_id"
+    t.jsonb "error"
+    t.datetime "started_at", null: false
+    t.datetime "finished_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["ai_model_price_id"], name: "index_ai_requests_on_ai_model_price_id"
+    t.index ["fingerprint"], name: "index_ai_requests_on_fingerprint"
+    t.index ["product_id"], name: "index_ai_requests_on_product_id"
+    t.index ["run_key", "started_at"], name: "index_ai_requests_on_run_key_and_started_at", where: "(run_key IS NOT NULL)"
+    t.index ["started_at"], name: "index_ai_requests_on_started_at"
+    t.index ["status", "started_at"], name: "index_ai_requests_on_status_and_started_at"
+    t.check_constraint "status::text = ANY (ARRAY['reserved'::character varying, 'succeeded'::character varying, 'refused'::character varying, 'cached'::character varying, 'failed'::character varying]::text[])", name: "ai_requests_status_known"
+  end
+
+  create_table "ai_results", force: :cascade do |t|
+    t.string "fingerprint", limit: 64, null: false
+    t.string "provider", null: false
+    t.string "model", null: false
+    t.string "purpose", null: false
+    t.string "prompt_version", null: false
+    t.jsonb "output"
+    t.text "refusal"
+    t.bigint "ai_request_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["ai_request_id"], name: "index_ai_results_on_ai_request_id"
+    t.index ["fingerprint"], name: "index_ai_results_on_fingerprint", unique: true
+  end
+
   create_table "http_throttles", force: :cascade do |t|
     t.string "host", null: false
     t.datetime "next_request_at", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["host"], name: "index_http_throttles_on_host", unique: true
+  end
+
+  create_table "image_reviews", force: :cascade do |t|
+    t.string "sha256", limit: 64, null: false
+    t.string "provider", null: false
+    t.string "model", null: false
+    t.string "prompt_version", null: false
+    t.string "rules_version", null: false
+    t.string "status", null: false
+    t.jsonb "reasons", default: [], null: false
+    t.text "note"
+    t.string "basis", null: false
+    t.string "decided_by_model"
+    t.bigint "ai_request_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["ai_request_id"], name: "index_image_reviews_on_ai_request_id"
+    t.index ["sha256", "provider", "model", "prompt_version", "rules_version"], name: "index_image_reviews_on_image_and_reviewer", unique: true
+    t.check_constraint "status::text = ANY (ARRAY['approved'::character varying, 'manual_review'::character varying, 'excluded'::character varying]::text[])", name: "image_reviews_status_known"
   end
 
   create_table "oauth_access_grants", force: :cascade do |t|
@@ -441,6 +527,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_100200) do
   end
 
   add_foreign_key "admin_sessions", "admin_users", on_delete: :cascade
+  add_foreign_key "ai_requests", "ai_model_prices", on_delete: :nullify
+  add_foreign_key "ai_requests", "products", on_delete: :nullify
+  add_foreign_key "ai_results", "ai_requests", on_delete: :nullify
+  add_foreign_key "image_reviews", "ai_requests", on_delete: :nullify
   add_foreign_key "oauth_access_grants", "admin_users", column: "resource_owner_id", on_delete: :cascade
   add_foreign_key "oauth_access_grants", "oauth_applications", column: "application_id", on_delete: :cascade
   add_foreign_key "oauth_access_tokens", "admin_users", column: "resource_owner_id", on_delete: :cascade

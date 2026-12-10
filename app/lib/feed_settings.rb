@@ -104,10 +104,49 @@ module FeedSettings
   # Host for links in mails: the first name in APP_HOST.
   def app_host = ENV["APP_HOST"].to_s.split(",").filter_map { |host| host.strip.presence }.first
 
+  # The import layer's model API (docs/AI.md). Without OPENAI_API_KEY no model
+  # is called. The cheapest model is the default for every kind of work; the
+  # fallback model is asked only where the first answer stays uncertain.
+  AI_REASONING_EFFORTS = %w[none minimal low medium high xhigh max].freeze
+  AI_NO_MODEL = %w[none off false -].freeze
+
+  def openai_api_key = ENV["OPENAI_API_KEY"].to_s.strip.presence
+  def ai_configured? = openai_api_key.present?
+  def ai_vision_model = text("AI_VISION_MODEL", "gpt-6-luna")
+  def ai_content_model = text("AI_CONTENT_MODEL", "gpt-6-luna")
+  def ai_classification_model = text("AI_CLASSIFICATION_MODEL", "gpt-6-luna")
+
+  # nil when AI_FALLBACK_MODEL is "none": uncertain cases then go to a person.
+  def ai_fallback_model
+    model = text("AI_FALLBACK_MODEL", "gpt-6.1-terra")
+    AI_NO_MODEL.include?(model.downcase) ? nil : model
+  end
+
+  def ai_reasoning_effort
+    value = ENV["AI_REASONING_EFFORT"].to_s.strip.downcase
+    AI_REASONING_EFFORTS.include?(value) ? value : "low"
+  end
+
+  def ai_request_timeout = [ float("AI_REQUEST_TIMEOUT", 120), 1.0 ].max
+  def ai_max_retries = integer("AI_MAX_RETRIES", 2).clamp(0, 5)
+
+  # Spending limits in USD. A limit of 0 allows no paid call at all.
+  def ai_daily_budget_usd = decimal("AI_DAILY_BUDGET_USD", "3")
+  def ai_monthly_budget_usd = decimal("AI_MONTHLY_BUDGET_USD", "30")
+  def ai_max_cost_per_product_usd = decimal("AI_MAX_COST_PER_PRODUCT_USD", "0.50")
+  def ai_benchmark_max_cost_usd = decimal("AI_BENCHMARK_MAX_COST_USD", "5")
+
+  # The shop's time zone: where a budget day and a budget month begin.
+  def business_time_zone
+    ActiveSupport::TimeZone[ENV["BUSINESS_TIME_ZONE"].to_s.strip] || ActiveSupport::TimeZone["Europe/Berlin"]
+  end
+
   def list(key, default)
     values = ENV[key].to_s.split(",").filter_map { |value| value.strip.presence }
     values.empty? ? default : values.uniq
   end
+
+  def text(key, default) = ENV[key].to_s.strip.presence || default
 
   def integer(key, default)
     value = ENV[key].to_s.strip
@@ -117,6 +156,13 @@ module FeedSettings
   def float(key, default)
     value = ENV[key].to_s.strip
     value.match?(/\A-?\d+(\.\d+)?\z/) ? value.to_f : default.to_f
+  end
+
+  # Money: never a Float. Anything that is not a plain non-negative number
+  # falls back to the default.
+  def decimal(key, default)
+    value = ENV[key].to_s.strip
+    BigDecimal(value.match?(/\A\d+(\.\d+)?\z/) ? value : default.to_s)
   end
 
   def boolean(key, default)

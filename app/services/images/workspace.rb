@@ -1,0 +1,68 @@
+require "fileutils"
+require "tmpdir"
+
+module Images
+  # The files of one product's gallery while it is being looked at: every
+  # original is downloaded at most once, and the smaller renditions and
+  # contact sheets made from it lie next to it. The directory and everything
+  # in it are gone when the block ends.
+  #
+  #   Images::Workspace.open(supplier) do |workspace|
+  #     entry = workspace.fetch(image)                      # original + SHA-256
+  #     small = workspace.rendition(entry, max_side: 768)   # JPEG for a model
+  #   end
+  class Workspace
+    Entry = Data.define(:image, :path, :sha256, :byte_size)
+    Rendition = Data.define(:path, :width, :height, :sha256, :max_side)
+
+    def self.open(supplier, **options)
+      Dir.mktmpdir("gallery-") { |dir| yield new(supplier, dir, **options) }
+    end
+
+    # The ids of the images that were really fetched from the supplier.
+    attr_reader :downloads
+
+    def initialize(supplier, dir, download: nil, processor: Processor.new)
+      @dir = dir
+      @download = download || Download.new(supplier)
+      @processor = processor
+      @entries = {}
+      @renditions = {}
+      @readable = {}
+      @sheets = 0
+      @downloads = []
+    end
+
+    def fetch(image)
+      @entries[image.id] ||= begin
+        path = File.join(@dir, "original-#{image.id}")
+        result = @download.call(image) do |download|
+          FileUtils.cp(download.path, path)
+          download
+        end
+        @downloads << image.id
+        Entry.new(image: image, path: path, sha256: result.sha256, byte_size: result.byte_size)
+      end
+    end
+
+    # Raises Images::Error for a file that is not an image the application can read.
+    def readable!(entry)
+      @readable[entry.sha256] ||= @processor.info(entry.path)
+    end
+
+    def rendition(entry, max_side:)
+      @renditions[[ entry.sha256, max_side ]] ||= begin
+        path = File.join(@dir, "rendition-#{entry.sha256[0, 16]}-#{max_side}.jpg")
+        info = @processor.resize(entry.path, output: path, max_side: max_side)
+        Rendition.new(path: path, width: info.width, height: info.height, sha256: entry.sha256, max_side: max_side)
+      end
+    end
+
+    # entries_by_number: { 1 => entry, 2 => entry, ... } in the order of the tiles.
+    def contact_sheet(entries_by_number)
+      tiles = entries_by_number.map { |number, entry| ContactSheet::Tile.new(path: entry.path, number: number, sha256: entry.sha256) }
+      @sheets += 1
+      ContactSheet.new(processor: @processor).build(tiles, output: File.join(@dir, "sheet-#{@sheets}.jpg"))
+    end
+  end
+end

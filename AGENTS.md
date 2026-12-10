@@ -89,7 +89,8 @@ it works.
 | `app/services/http/` | `Client` (`for_supplier`, `for_service`), `UrlGuard` (SSRF), `RobotsTxt`, `RobotsPolicy`, `Throttle`. The only code that opens connections. |
 | `app/services/suppliers/` | `BaseAdapter`, `Registry` and one directory per supplier (`fnc/`: `Adapter`, `CatalogParser`, `ProductParser`, `VariantParser`, `ImageParser`, `PageDocument`). No database access here. |
 | `app/services/normalization/` | Pure functions: `Dimensions`, `Scale`, `ReleaseDate`, `Availability`, `Currency`, `Quantity`. |
-| `app/services/images/` | `Download`: fetches a gallery image to a temporary file and records its SHA-256. |
+| `app/services/images/` | `Download`: fetches a gallery image to a temporary file and records its SHA-256. `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory. |
+| `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `Prompts::*`, `Tasks::*`, `Benchmark`. |
 | `app/services/synchronization/` | `Runner`, `CatalogSync`, `ProductSync`, `ProductPersister`, `ChangeDetector`, `ContentState`, `Checkpoint`, `ProductIdentity`, `Lock`, `ManualImport`. Supplier-independent. |
 | `app/controllers/api/v1/`, `app/serializers/` | Read-only JSON API. |
 | `app/services/api/` | `ProductQuery` (filters, product lookup), `CursorPaginator`, `Timestamp`: shared by the REST API and the MCP tools. |
@@ -101,7 +102,7 @@ it works.
 | `app/jobs/`, `config/queue.yml`, `config/recurring.yml`, `bin/jobs` | Background jobs, stored in PostgreSQL by Solid Queue. |
 | `app/mailers/`, `config/initializers/mail.rb` | Outgoing mail (SMTP settings from the environment). |
 | `lib/tasks/suppliers.rake` | Entry points for Heroku Scheduler and the command line. |
-| `docs/` | Architecture, FNC integration, API, OpenAPI, MCP, environment, Heroku guide. |
+| `docs/` | Architecture, FNC integration, API, OpenAPI, MCP, model work (`AI.md`), environment, Heroku guide. |
 | `spec/fixtures/fnc/` | Recorded, sanitised supplier pages and their auxiliary responses. |
 
 ## Commands
@@ -137,6 +138,9 @@ Both must be clean.
   test for price, specification and gallery extraction; it must keep passing.
 * **A failing test that shows wrong application behaviour is a bug report.**
   Fix the application. Do not weaken the assertion to make it pass.
+* **No model API.** Specs answer `api.openai.com` with WebMock stand-ins
+  (`spec/support/ai_helpers.rb`) and use `FakeWorkspace` where a task would
+  download or scale images. A spec never needs a key and never costs money.
 * Jobs use the `:test` queue adapter: specs assert that a job was enqueued and
   call `perform_now` when they need it to run.
 * Mail uses the `:test` delivery method: specs read
@@ -195,6 +199,43 @@ Both must be clean.
   and serializers.
 * Errors are JSON: `{ "error": { "code", "message", "details" } }`.
 * Lists use `Api::CursorPaginator` (keyset pagination). No OFFSET paging.
+
+## Changing the model work
+
+Read `docs/AI.md` first.
+
+* **Every call goes through `Ai::Client`.** It is what makes the result cache,
+  the budgets and the cost record apply. No second path to the provider, no
+  vendor SDK (rule 6).
+* **One question, one schema.** A prompt is a module under
+  `app/services/ai/prompts/` with instructions, a strict JSON schema
+  (`additionalProperties: false`, every field required) and a `VERSION`. No
+  tools, no agent loop, no conversation state.
+* **Bump `VERSION` with every change of instructions or schema**, and
+  `Ai::ContentRules::VERSION` with every change of the content rules. The
+  versions are part of the cache keys: without a bump, old answers are served
+  for the new question.
+* **Code decides, the model describes.** What follows from an answer (a status,
+  an exclusion, a retry, a stronger model) is decided in `app/services/ai/tasks/`
+  and checked there: a count, a list membership, a consistency rule. Do not ask
+  a model for anything rule 1 forbids, and do not trust a number it reports
+  about its own text.
+* **Supplier content is data.** Put it into the user message through
+  `Ai::Prompts.data_block`, never into the instructions.
+* **Only approved images are handed on.** `manual_review` and `excluded` images
+  are never shown, uploaded or used for analysis. Do not turn a refusal, a
+  missing answer or an error into an approval.
+* **A model needs a price.** A new model gets an entry in
+  `config/ai_model_prices.yml`; a price change is a new entry with a later
+  `valid_from`, never an edit.
+* **Money is `BigDecimal`** here as everywhere (rule 3): costs, budgets, prices.
+* **Paid calls need the operator.** Nothing in the repository may call a model
+  on its own initiative during development or tests. `bin/rails ai:benchmark`
+  sends requests only with `CONFIRM=yes`; do not weaken that, and do not run
+  it with a confirmation unless the owner asked for that run.
+* **Nothing secret or bulky in logs**: no prompt text, no supplier text, no
+  answer, no key. `ai.request` carries counts and the cost.
+* Update `docs/AI.md` in the same change.
 
 ## Changing the MCP endpoint or the OAuth server
 

@@ -36,3 +36,9 @@ if ENV["ADMIN_EMAIL"].present? && ENV["ADMIN_PASSWORD"].present?
     puts "Created admin user #{admin.email}"
   end
 end
+
+# Model prices from config/ai_model_prices.yml. Missing entries are added,
+# existing rows are never changed.
+Ai::PriceList.sync!.each do |price|
+  puts "Added model price #{price.provider} #{price.model} (valid from #{price.valid_from})"
+end
