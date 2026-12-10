@@ -71,4 +71,22 @@ RSpec.describe Ai::PriceList do
       expect { described_class.price_for!("openai", "gpt-test", on: Date.new(2026, 12, 6)) }.to raise_error(Ai::UnknownPriceError)
     end
   end
+
+  # What a person may choose for the descriptions (#42).
+  describe ".current" do
+    it "lists every model of the provider with a price for the day, each with the price of that day, by name" do
+      create(:ai_model_price, model: "gpt-test", valid_from: Date.new(2026, 12, 7), input_per_million: "0.10")
+      create(:ai_model_price, model: "gpt-test", valid_from: Date.new(2027, 2, 1), input_per_million: "0.20")
+      create(:ai_model_price, model: "gpt-6.2-sol", valid_from: Date.new(2026, 12, 7), input_per_million: "2.00")
+      create(:ai_model_price, model: "gpt-6-luna", valid_from: Date.new(2026, 12, 7), input_per_million: "0.10")
+      create(:ai_model_price, model: "gpt-later", valid_from: Date.new(2027, 3, 1))
+      create(:ai_model_price, provider: "other", model: "elsewhere", valid_from: Date.new(2026, 12, 7))
+
+      on = ->(day) { described_class.current(on: day).map { |price| [ price.model, price.input_per_million.to_s("F") ] } }
+      expect(on.call(Date.new(2027, 1, 31))).to eq([ %w[gpt-6-luna 0.1], %w[gpt-6.2-sol 2.0], %w[gpt-test 0.1] ])
+      expect(on.call(Date.new(2027, 2, 1))).to eq([ %w[gpt-6-luna 0.1], %w[gpt-6.2-sol 2.0], %w[gpt-test 0.2] ])
+      expect(on.call(Date.new(2027, 3, 1)).map(&:first)).to eq(%w[gpt-6-luna gpt-6.2-sol gpt-later gpt-test])
+      expect(on.call(Date.new(2026, 12, 6))).to eq([])
+    end
+  end
 end

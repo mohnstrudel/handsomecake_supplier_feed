@@ -1159,6 +1159,57 @@ RSpec.describe "Preparing a product for the shop" do
       end
     end
 
+    # Owner, 2026-12-10 (#42): a person may choose the model of the descriptions and their translations.
+    describe "and the model chosen" do
+      def choose(model) = DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(model: model, action: "saved", saved_by: "owner@example.com"))
+      def models_asked = openai_requests.group_by { |body| openai_schema(body) }.transform_values { |bodies| bodies.map { |body| body["model"] }.uniq }
+
+      it "writes the description and its translations; the review, the analysis and the franchise keep their models" do
+        create(:franchise, name: "Tensura", official_name: "That Time I Got Reincarnated as a Slime")
+        stub_openai_pipeline(
+          "product_analysis" => analysis(franchise: "Tensei Shitara Slime Datta Ken", characters: [ { "name" => "Rimuru", "confidence" => "high" } ]),
+          "franchise_resolution" => openai_http(openai_answer({ "match" => "Tensura", "short_name" => nil, "confidence" => "high" }))
+        )
+        choose("gpt-6.2-astra")
+
+        prepared = prepare(listing(franchise: "Tensei Shitara Slime Datta Ken", character: "Rimuru")).prepared
+
+        expect(prepared.reload).to have_attributes(state: "ready", copy: AiHelpers::SAMPLE_COPY)
+        expect(models_asked).to eq(
+          "content_review" => [ "gpt-6-luna" ], "product_analysis" => [ "gpt-6-luna" ], "franchise_resolution" => [ "gpt-6-luna" ],
+          "product_copy" => [ "gpt-6.2-astra" ], "translation" => [ "gpt-6.2-astra" ]
+        )
+      end
+
+      it "writes nothing again by being chosen; a person's run of the step writes with it" do
+        prepared = prepare(listing).prepared
+        expect(models_asked.values_at("product_copy", "translation")).to eq([ [ "gpt-6-luna" ], [ "gpt-6-luna" ] ])
+        openai_requests.clear
+
+        choose("gpt-6.1-terra")
+        expect(Imports::Pipeline.new(prepared.reload, ai_blocker: nil).due_step).to be_nil
+        expect(prepare(prepared).ran).to eq([])
+        expect(openai_requests).to be_empty
+
+        expect(prepare(prepared, force: %w[copy translation]).ran).to eq(%w[copy translation])
+        expect(models_asked).to eq("product_copy" => [ "gpt-6.1-terra" ], "translation" => [ "gpt-6.1-terra" ])
+      end
+
+      it "blocks the description and the translation while it has no price, as a model configured without one would" do
+        prepared = prepare(listing).prepared
+        choose("gpt-6.1-terra")
+        AiModelPrice.where(model: "gpt-6.1-terra").delete_all
+        openai_requests.clear
+
+        prepare(prepared, force: %w[translation])
+        expect(prepared.steps.reload.find_by!(name: "translation")).to have_attributes(status: "blocked", blocked_reason: "ai_price_unknown")
+        prepare(prepared, force: %w[copy])
+        expect(prepared.steps.reload.find_by!(name: "copy")).to have_attributes(status: "blocked", blocked_reason: "ai_price_unknown")
+        expect(openai_requests).to be_empty
+        expect(prepared.reload.copy).to eq(AiHelpers::SAMPLE_COPY)
+      end
+    end
+
     # docs/AI.md, "The description prompt": a person may save another wording (owner, 2026-12-10).
     describe "with a wording a person saved" do
       let(:wording) { Ai::Prompts::ProductCopy::BUILT_IN.with(paragraph_guidance: "in 5 to 7 sentences. Tell what the scene shows.", paragraph_min_words: 100, paragraph_max_words: 140) }

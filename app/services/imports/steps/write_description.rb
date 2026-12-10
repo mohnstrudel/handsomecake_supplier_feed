@@ -13,8 +13,9 @@ module Imports
       MONEY_SHOWN = 3
 
       # What the step reads: the material only while the text in use sends
-      # it. The text itself is not part of the input, so that saving one
-      # writes no description again (docs/AI.md, "The description prompt").
+      # it. The text and the model are not part of the input, so that saving
+      # them writes no description again (docs/AI.md, "The description
+      # prompt").
       def input = in_use.wording.material_in_data ? data.merge("material" => material) : data
 
       # Whether the material is sent is part of the text, so the input with
@@ -31,7 +32,7 @@ module Imports
         return store(nil, details: { "written" => false }) if prepared.analysis.blank?
 
         context.require_model!
-        result = Ai::Tasks::WriteCopy.new(client: context.client, wording: in_use.wording).call(product, analysis: facts, material: material)
+        result = Ai::Tasks::WriteCopy.new(client: context.client, wording: in_use.wording, model: in_use.model).call(product, analysis: facts, material: material)
         # Which instructions were refused matters as much as which were answered.
         refused = { "written" => false, "instructions" => result.wording.version }
         return store(nil, details: refused, review: [ reason("copy_refused", result.refusal.to_s.truncate(200)) ]) if result.refused?
@@ -48,7 +49,7 @@ module Imports
 
       private
 
-      # The text in use, read once for the input and for the call.
+      # The text in use and its model, read once for the input and the call.
       def in_use = @in_use ||= DescriptionInstruction.in_use
 
       # What the step reads whatever the text in use: its whole input before

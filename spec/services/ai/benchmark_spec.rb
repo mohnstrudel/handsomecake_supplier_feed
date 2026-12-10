@@ -34,6 +34,19 @@ RSpec.describe Ai::Benchmark do
     end
   end
 
+  # Owner, 2026-12-10 (#42): the model chosen for the descriptions writes their translations too, in the benchmark as in the import.
+  describe "the models of the settings" do
+    before { seed_ai_prices }
+
+    it "take the model of the descriptions as the import does, and the other models as configured" do
+      expect(Ai::Benchmark::Models.from_settings).to have_attributes(vision: "gpt-6-luna", content: "gpt-6-luna", classification: "gpt-6-luna")
+
+      DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(model: "gpt-6.1-terra", action: "saved", saved_by: "owner@example.com"))
+
+      expect(Ai::Benchmark::Models.from_settings).to have_attributes(vision: "gpt-6-luna", content: "gpt-6.1-terra", classification: "gpt-6-luna")
+    end
+  end
+
   describe "#plan" do
     before { seed_ai_prices }
 

@@ -29,6 +29,13 @@ module Ai
       AiModelPrice.valid_on(provider: provider, model: model, date: on)
     end
 
+    # Every model of the provider with a price for the day, each with that
+    # price, by name: what a person may choose for the descriptions
+    # (DescriptionInstruction).
+    def current(provider = PROVIDER, on: today)
+      AiModelPrice.where(provider: provider, valid_from: ..on).order(valid_from: :desc).to_a.uniq(&:model).sort_by(&:model)
+    end
+
     def price_for!(provider, model, on: today)
       price_for(provider, model, on: on) or raise UnknownPriceError,
         "No price is known for #{provider} model #{model.inspect} on #{on}. Add it to config/ai_model_prices.yml and run bin/rails db:seed; " \

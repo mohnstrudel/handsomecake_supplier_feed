@@ -93,6 +93,21 @@ RSpec.describe Ai::Tasks do
       expect(openai_requests.map { |body| body["instructions"] }.uniq.size).to eq(1)
     end
 
+    # Owner, 2026-12-10 (#42).
+    it "is written by the model in use: the one chosen with the text, or AI_CONTENT_MODEL as configured" do
+      stub_openai(openai_http(openai_answer(copy)))
+      choose = ->(model) { DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(model: model, action: "saved", saved_by: "owner@example.com")) }
+
+      described_class.new(client: client).call(product, analysis: analysis)
+      choose.call("gpt-6.1-terra")
+      described_class.new(client: client).call(product, analysis: analysis)
+      choose.call(nil)
+      with_env("AI_CONTENT_MODEL" => "gpt-6.2-sol") { described_class.new(client: client).call(product, analysis: analysis) }
+
+      expect(openai_requests.map { |body| body["model"] }).to eq(%w[gpt-6-luna gpt-6.1-terra gpt-6.2-sol])
+      expect(openai_requests.map { |body| body["instructions"] }.uniq).to eq([ Ai::Prompts::ProductCopy::BUILT_IN.instructions ])
+    end
+
     it "tells the model to keep prices, dates and stock out of the text" do
       stub_openai(openai_http(openai_answer(copy)))
 
@@ -196,6 +211,40 @@ RSpec.describe Ai::Tasks do
       stub_openai(openai_http(openai_refusal))
 
       expect(translate).to have_attributes(refused?: true, translations: nil, complete?: false)
+    end
+
+    # Owner, 2026-12-10 (#42): the model chosen for the descriptions writes their translations too.
+    describe "the model" do
+      def translate_in_use(copy = self.copy) = described_class.new(client: client).call(product, copy: copy)
+      def choose(model) = DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(model: model, action: "saved", saved_by: "owner@example.com"))
+
+      before { stub_openai(openai_http(openai_answer({ "de" => german, "fr" => french }))) }
+
+      # Computed with the code on main (97be05b): as configured, the translation asks what it asked before, with the same cache key.
+      it "is AI_CONTENT_MODEL as configured, with the request of before" do
+        allow(FeedSettings).to receive(:ai_reasoning_effort).and_return("low")
+
+        translate_in_use({ "heading" => "Messmer the Impaler", "paragraph" => "A tall figure.", "features" => [ "LED flame", "Rocky base" ] })
+
+        expect(openai_requests.sole["model"]).to eq("gpt-6-luna")
+        expect(AiRequest.sole).to have_attributes(model: "gpt-6-luna", prompt_version: "1", fingerprint: "a60ccdc35c36e8d5829d3359824848ff549dca93ce3f699c3cc84a6a8c6f6722")
+      end
+
+      it "is the model chosen with the text in use, and AI_CONTENT_MODEL again as configured or after the way back" do
+        with_env("AI_CONTENT_MODEL" => "gpt-6.2-sol") do
+          translate_in_use
+          choose("gpt-6.1-terra")
+          translate_in_use(copy.merge("heading" => "Messmer"))
+          choose(nil)
+          translate_in_use(copy.merge("heading" => "The Impaler"))
+          choose("gpt-6.2-astra")
+          DescriptionInstruction.create!(action: "built_in", saved_by: "owner@example.com")
+          translate_in_use(copy.merge("heading" => "Messmer, again"))
+        end
+
+        expect(openai_requests.map { |body| body["model"] }).to eq(%w[gpt-6.2-sol gpt-6.1-terra gpt-6.2-sol gpt-6.2-sol])
+        expect(AiRequest.order(:id).pluck(:purpose, :model)).to eq([ %w[translation gpt-6.2-sol], %w[translation gpt-6.1-terra], %w[translation gpt-6.2-sol], %w[translation gpt-6.2-sol] ])
+      end
     end
   end
 

@@ -29,8 +29,11 @@ module Ai
     ASSUMED_CLOSER_LOOKS = Rational(1, 10)
 
     Models = Data.define(:vision, :content, :classification, :fallback) do
+      # content: the model of the descriptions and their translations, as
+      # the import takes it (AI_CONTENT_MODEL, or the one chosen on the page
+      # of the description prompt).
       def self.from_settings
-        new(vision: FeedSettings.ai_vision_model, content: FeedSettings.ai_content_model,
+        new(vision: FeedSettings.ai_vision_model, content: DescriptionInstruction.model_in_use,
             classification: FeedSettings.ai_classification_model, fallback: FeedSettings.ai_fallback_model)
       end
 

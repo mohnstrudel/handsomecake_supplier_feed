@@ -12,12 +12,14 @@ module Ai
         def within_length? = !word_count.nil? && wording.words.cover?(word_count)
       end
 
-      # wording: the text in use unless another is given; a person may have
-      # saved one (DescriptionInstruction).
-      def initialize(client:, model: FeedSettings.ai_content_model, wording: DescriptionInstruction.wording_in_use)
+      # wording and model: those in use unless given; a person may have saved
+      # both (DescriptionInstruction), and they are read together. The model
+      # in use is AI_CONTENT_MODEL unless one was chosen on the page.
+      def initialize(client:, model: nil, wording: nil)
+        in_use = DescriptionInstruction.in_use if model.nil? || wording.nil?
         @client = client
-        @model = model
-        @wording = wording
+        @model = model || in_use.model
+        @wording = wording || in_use.wording
       end
 
       # analysis: the output of Ai::Tasks::AnalyzeProduct. material: the

@@ -253,6 +253,116 @@ RSpec.describe "Admin description instructions", type: :request do
     end
   end
 
+  # Owner, 2026-12-10 (#42): the model of the descriptions and their translations is chosen on the page.
+  describe "the model" do
+    before { seed_ai_prices }
+
+    def options = field(:model).css("option").map { |option| [ option["value"], option.text, option["selected"].present? ] }
+    def models_in_history = page.css("#history tbody tr").map { |row| row.css("td")[4].text.strip }
+
+    it "is offered as configured, or as any model with a price for today, with its price; the one in use is named once" do
+      create(:ai_model_price, model: "gpt-later", valid_from: Date.current + 7)
+
+      get admin_description_instructions_path
+
+      expect(options).to eq([
+        [ "", "As configured (gpt-6-luna)", true ],
+        [ "gpt-6-luna", "gpt-6-luna: 0.10 USD input, 0.50 USD output", false ],
+        [ "gpt-6.1-terra", "gpt-6.1-terra: 1.00 USD input, 5.00 USD output", false ],
+        [ "gpt-6.2-astra", "gpt-6.2-astra: 8.00 USD input, 40.00 USD output", false ],
+        [ "gpt-6.2-sol", "gpt-6.2-sol: 2.00 USD input, 10.00 USD output", false ]
+      ])
+      expect(page.at_css("form#wording #model").text.squish).to include(
+        "Writes the description and its German and French translations.", "the prices are per million tokens", "The model is no part of the text's version.",
+        "The content review, the analysis of the photos and the franchise names keep their models."
+      )
+      expect(page.at_css("#in-use-model").text.squish).to eq(
+        "Model gpt-6-luna, as configured (AI_CONTENT_MODEL): it writes the description and its German and French translations."
+      )
+      expect(page.at_css("#in-use").text.scan("it writes the description").size).to eq(1)
+      expect(page.at_css("#model-unpriced")).to be_nil
+    end
+
+    it "is saved with the text, apart from its version, and named in the message and the log" do
+      allow(EventLog).to receive(:info).and_call_original
+
+      save(typed.merge(model: "gpt-6.1-terra"))
+      row = DescriptionInstruction.sole
+      follow_redirect!
+
+      expect(row).to have_attributes(model: "gpt-6.1-terra", version: saved_wording.version)
+      expect(notice_text).to eq(
+        "Saved. The next description is written with this text. The model: gpt-6.1-terra, for the descriptions and their translations. " \
+        "No model was asked and no description was written again."
+      )
+      expect(EventLog).to have_received(:info).with("description_instructions.saved", id: row.id, action: "saved", version: row.version, admin: admin.id, model: "gpt-6.1-terra")
+      expect(page.at_css("#in-use-model").text.squish).to start_with("Model gpt-6.1-terra, chosen here: it writes the description and its German and French translations.")
+      expect(options.select(&:last).map(&:first)).to eq([ "gpt-6.1-terra" ])
+      expect(models_in_history).to eq([ "gpt-6.1-terra" ])
+
+      # The same text as configured is a change of its own; the same choice again is none.
+      save(typed.merge(model: ""))
+      follow_redirect!
+      expect(DescriptionInstruction.latest).to have_attributes(model: nil, version: saved_wording.version)
+      expect(notice_text).to include("The model is as configured again: gpt-6-luna.")
+      save(typed.merge(model: ""))
+      follow_redirect!
+      expect(notice_text).to eq("This is the text in use already: nothing was saved.")
+      expect(models_in_history).to eq([ "As configured", "gpt-6.1-terra" ])
+      expect(page.css("#history form[action*='reuse']").size).to eq(1)
+      expect(enqueued_jobs).to be_empty
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
+    it "is refused without a price for today, and stays chosen in the form" do
+      save(typed.merge(model: "gpt-unknown"))
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(DescriptionInstruction.count).to eq(0)
+      expect(page.css("[role='alert'] li").map(&:text)).to eq([ "The model: gpt-unknown has no price for today in config/ai_model_prices.yml. Choose one of the list." ])
+      expect(options.last).to eq([ "gpt-unknown", "gpt-unknown: no price for today", true ])
+    end
+
+    it "comes back with an earlier text, and is as configured again on the way back to the built-in text" do
+      save(typed.merge(model: "gpt-6.1-terra"))
+      first = DescriptionInstruction.latest
+      save(typed.merge(model: "gpt-6.2-sol"))
+
+      post reuse_admin_description_instructions_path(text_id: first.id)
+      follow_redirect!
+      expect(DescriptionInstruction.latest).to have_attributes(action: "reused", model: "gpt-6.1-terra", version: first.version)
+      expect(notice_text).to include("is in use again. The model: gpt-6.1-terra, for the descriptions and their translations. No description was written again.")
+      expect(page.at_css("form[action='#{built_in_admin_description_instructions_path}']")["data-turbo-confirm"])
+        .to start_with("Use the built-in text again, with the model as configured?")
+
+      post built_in_admin_description_instructions_path
+      follow_redirect!
+      expect(DescriptionInstruction.latest).to have_attributes(action: "built_in", model: nil)
+      expect(notice_text).to eq("The built-in text is in use again. The model is as configured again: gpt-6-luna. No description was written again.")
+      expect(page.at_css("#in-use-model").text.squish).to start_with("Model gpt-6-luna, as configured (AI_CONTENT_MODEL):")
+      expect(models_in_history).to eq([ "As configured", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.1-terra" ])
+    end
+
+    it "says when the model in use has lost its price, and is not taken again with an earlier text without one" do
+      save(typed.merge(model: "gpt-6.1-terra"))
+      first = DescriptionInstruction.latest
+      save(typed.merge(model: "gpt-6.2-astra"))
+      AiModelPrice.where(model: %w[gpt-6.1-terra gpt-6.2-astra]).delete_all
+
+      get admin_description_instructions_path
+      expect(page.at_css("#model-unpriced").text.squish).to eq(
+        "gpt-6.2-astra has no price for today in config/ai_model_prices.yml. Descriptions and translations are not written (their steps wait: ai_price_unknown) " \
+        "until it has one or another model is chosen."
+      )
+      expect(options.last).to eq([ "gpt-6.2-astra", "gpt-6.2-astra: no price for today", true ])
+
+      post reuse_admin_description_instructions_path(text_id: first.id)
+      follow_redirect!
+      expect(alert_text).to eq("That text cannot be used again: The model: gpt-6.1-terra has no price for today in config/ai_model_prices.yml. Choose one of the list.")
+      expect(DescriptionInstruction.count).to eq(2)
+    end
+  end
+
   it "shows what descriptions have cost so far, from what was recorded and nothing else" do
     ai_request("product_copy", cost: "0.0003")
     ai_request("product_copy", cost: "0.0001")

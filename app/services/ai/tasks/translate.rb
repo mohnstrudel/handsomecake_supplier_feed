@@ -9,7 +9,10 @@ module Ai
         def complete? = !translations.nil? && incomplete.empty?
       end
 
-      def initialize(client:, model: FeedSettings.ai_content_model)
+      # model: the one that writes the descriptions, unless another is given:
+      # AI_CONTENT_MODEL, or the model chosen on the page of the description
+      # prompt (DescriptionInstruction). Its prompt is not edited there.
+      def initialize(client:, model: DescriptionInstruction.model_in_use)
         @client = client
         @model = model
       end
