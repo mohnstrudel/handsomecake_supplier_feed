@@ -22,7 +22,7 @@ class ShopPreviewJob < ApplicationJob
   private
 
   def preview(request)
-    Shopify::Push.new(by: request.requested_by, activate: request.activate?).call(request.prepared_product)
+    Shopify::Push.new(by: request.requested_by, activate: request.activate?, maintain: request.maintain?).call(request.prepared_product)
   rescue Imports::Busy => e
     ShopPush.refused!(request.prepared_product, by: request.requested_by, dry_run: true, code: "product_busy", detail: "#{e.message} Nothing was read.")
   end

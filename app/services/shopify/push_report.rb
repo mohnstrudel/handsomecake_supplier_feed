@@ -15,6 +15,13 @@ module Shopify
     ACTIVATED = "activated and read back: the shop's product is active".freeze
     # A write that had nothing to send, where "written" would say too much.
     WAS_ACTIVE = "nothing was sent: the shop's product is active already".freeze
+    NOTHING_TO_MAINTAIN = "DRY RUN, nothing was sent: the stock is what the stock rule wants, and nothing else is due".freeze
+    # A maintenance run sends what is due; it does not make a product complete.
+    MAINTENANCE = {
+      "done" => "written and read back: the shop has what the run wrote",
+      "incomplete" => "not everything was written, or the shop does not show it: check again",
+      "nothing" => "nothing was sent: the stock is what the stock rule wants, and nothing else is due"
+    }.freeze
 
     module_function
 
@@ -37,12 +44,21 @@ module Shopify
 
     # A run without a step found nothing to add, or nothing to activate.
     def verdict(push)
+      return maintenance_verdict(push) if push.maintenance?
       return ACTIVATED if push.activation? && push.done? && push.steps.any?
       return VERDICTS.fetch(push.status) unless push.steps.empty?
+      return NOTHING_TO_MAINTAIN if push.planned? && push.maintenance?
       return push.activation? ? NOTHING_TO_ACTIVATE : NOTHING_MISSING if push.planned?
       return WAS_ACTIVE if push.done? && push.activation?
 
       VERDICTS.fetch(push.status)
+    end
+
+    def maintenance_verdict(push)
+      return NOTHING_TO_MAINTAIN if push.planned? && push.steps.empty?
+      return MAINTENANCE.fetch("nothing") if push.done? && push.steps.empty?
+
+      MAINTENANCE.fetch(push.status) { VERDICTS.fetch(push.status) }
     end
 
     # What a step sends, in a line.
@@ -62,6 +78,10 @@ module Shopify
       when "sales_channels" then "#{Array(variables['input']).size} channels"
       when "selling_plan" then entry["result"] || ("rule #{variables['rule']}" if variables["rule"])
       when "activate" then "status #{variables.dig('product', 'status')}: the draft becomes visible to customers"
+      when "stock" then "#{entry.dig('about', 'sku')}: #{entry.dig('about', 'from')} -> #{entry.dig('about', 'to')} (#{entry.dig('about', 'rule')})"
+      when "prices"
+        Array(entry.dig("about", "variants")).map { |variant| [ variant["sku"], ("price #{variant['price']}" if variant["price"]), ("cost #{variant.dig('inventoryItem', 'cost')}" if variant["inventoryItem"]) ].compact.join(" ") }.join(" | ")
+      when "warehouse_location" then "#{entry.dig('about', 'shows')} (the shop had #{entry.dig('about', 'from') || 'none'})"
       end
     end
 

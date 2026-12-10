@@ -1011,8 +1011,8 @@ RSpec.describe Shopify::Push do
 
   it "sends nothing but the documents it names, and all of them were read from the API's schema" do
     expect(Shopify::Mutations::ALL.map { |document| Shopify::Document.operations(document) }).to all(eq(%w[mutation]))
-    expect(Shopify::Mutations::ALL.map { |document| document[/\b(metaobjectCreate|productSet|productUpdate|productVariantsBulkUpdate|metafieldsSet|translationsRegister|publishablePublish)\b/] }).to eq(
-      %w[metaobjectCreate productSet productUpdate productVariantsBulkUpdate metafieldsSet translationsRegister publishablePublish]
+    expect(Shopify::Mutations::ALL.map { |document| document[/\b(metaobjectCreate|productSet|productUpdate|productVariantsBulkUpdate|inventorySetQuantities|metafieldsSet|translationsRegister|publishablePublish)\b/] }).to eq(
+      %w[metaobjectCreate productSet productUpdate productVariantsBulkUpdate inventorySetQuantities metafieldsSet translationsRegister publishablePublish]
     )
     expect([ Shopify::Mutations::GRANTED_SCOPES, Shopify::Mutations::ENTRY_TYPE, Shopify::Mutations::TRANSLATABLE ].map { |document| Shopify::Document.read_only?(document) }).to all(be(true))
   end

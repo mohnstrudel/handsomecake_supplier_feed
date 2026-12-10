@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_10_140000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_10_150000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -601,9 +601,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_140000) do
     t.bigint "shop_push_id"
     t.datetime "created_at", null: false
     t.boolean "activate", default: false, null: false
+    t.boolean "maintain", default: false, null: false
     t.index ["confirms_id"], name: "index_shop_push_requests_on_confirms_id", unique: true
     t.index ["prepared_product_id"], name: "index_shop_push_requests_on_prepared_product_id"
+    t.check_constraint "NOT (maintain AND activate)", name: "shop_push_requests_one_kind_of_run"
     t.check_constraint "NOT activate OR dry_run", name: "shop_push_requests_a_write_takes_its_kind_from_the_preview"
+    t.check_constraint "NOT maintain OR dry_run", name: "shop_push_requests_maintenance_takes_its_kind_from_preview"
     t.check_constraint "dry_run = (confirms_id IS NULL)", name: "shop_push_requests_a_write_confirms_a_preview"
     t.check_constraint "dry_run OR shop_domain IS NOT NULL", name: "shop_push_requests_a_write_names_the_shop"
     t.check_constraint "finished_at IS NULL OR started_at IS NOT NULL", name: "shop_push_requests_finished_after_started"

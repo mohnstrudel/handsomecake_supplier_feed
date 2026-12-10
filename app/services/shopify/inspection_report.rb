@@ -94,7 +94,7 @@ module Shopify
       data = section["data"]
       lines = [ "Access scopes granted: #{data['granted'].join(', ').presence || 'none'}" ]
       { "missing_for_inspection" => "Missing for this inspection", "missing_for_import" => "Missing for creating products",
-        "missing_optional" => "Missing, optional", "missing_for_stock" => "Missing for following sales" }.each do |key, label|
+        "missing_optional" => "Missing, optional", "missing_for_stock" => "Missing for keeping the stock" }.each do |key, label|
         lines << "  #{label}: #{data[key].join(', ')}" if data[key].any?
       end
       lines << ""

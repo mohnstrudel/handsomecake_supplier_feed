@@ -11,7 +11,9 @@ class ShopPush < ApplicationRecord
   # create:   a new draft
   # complete: what a product the shop has still lacks
   # activate: the status of a draft the import created, and nothing else
-  ACTIONS = %w[create complete activate].freeze
+  # maintain: the stock the stock rule wants, and for a product the import
+  #           created its price, cost and warehouse location
+  ACTIONS = %w[create complete activate maintain].freeze
 
   belongs_to :prepared_product
 
@@ -42,6 +44,7 @@ class ShopPush < ApplicationRecord
   def self.latest_state(prepared) = prepared.shop_pushes.where.not(product_status: nil).order(:id).last
 
   def activation? = action == "activate"
+  def maintenance? = action == "maintain"
 
   def blockers = problems.select { |problem| problem["blocks"] }
   def notes = problems.reject { |problem| problem["blocks"] }

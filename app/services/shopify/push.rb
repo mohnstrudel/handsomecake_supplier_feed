@@ -34,8 +34,16 @@ module Shopify
   # product is in every compared value what the plan says. It creates and
   # completes nothing; a draft that lacks something is pushed first.
   #
+  # `maintain: true` makes the run a maintenance run (Shopify::Maintenance):
+  # the stock the stock rule wants for the variants the import manages, and
+  # for a product the import created its price, cost and warehouse location.
+  # It creates and completes nothing either. supplier_reader: what reads the
+  # supplier's listings again before a refill (the synchronisation).
+  #
   # Every push, dry runs included, is a row of shop_pushes with its steps.
   class Push
+    include Maintenance
+
     # The ID a product has in a dry run, before it exists.
     NEW_PRODUCT = "(the new product)".freeze
     # A step the shop refused, or that broke. "skipped" is neither: the step
@@ -43,21 +51,26 @@ module Shopify
     # leaves the product incomplete and stops nothing else.
     FAILED = %w[refused failed].freeze
     ACTIVATE = "activate".freeze
+    # What a confirmed dry run was, in words, by the run it was of.
+    KINDS = { ACTIVATE => "an activation", Maintenance::MAINTAIN => "a maintenance run" }.freeze
     # Seconds between the readings of images the shop is still processing
     # after a write that sent some: a minute in all, then the push says so.
     IMAGE_WAITS = [ 2, 3, 5, 10, 20, 20 ].freeze
 
-    def initialize(by:, client: Client.new, seal: Seal::Client.new, write: false, replace_own_skus: false, activate: false,
-                   now: -> { Time.current }, sleeper: Http::Client.default_sleeper)
+    def initialize(by:, client: Client.new, seal: Seal::Client.new, write: false, replace_own_skus: false, activate: false, maintain: false,
+                   now: -> { Time.current }, sleeper: Http::Client.default_sleeper, supplier_reader: Maintenance.method(:read_listings))
       @by = by.to_s.strip.presence or raise ArgumentError, "A push needs a name."
       raise ReadOnlyError, "A write needs a client that was built to write. Nothing was sent." if write && client.read_only?
       raise ArgumentError, "A run activates a draft or replaces SKUs, not both." if activate && replace_own_skus
+      raise ArgumentError, "A maintenance run neither activates a draft nor replaces SKUs." if maintain && (activate || replace_own_skus)
 
       @client = client
       @seal = seal
       @write = write
       @replace_own_skus = replace_own_skus
       @activate = activate
+      @maintain = maintain
+      @supplier_reader = supplier_reader
       @now = now
       @sleeper = sleeper
     end
@@ -94,13 +107,15 @@ module Shopify
       end
 
       plan = build_plan
-      @action = @activate ? ACTIVATE : plan.action
+      @action = (ACTIVATE if @activate) || (Maintenance::MAINTAIN if @maintain) || plan.action
       @matches = plan.matches
       @digest = plan.digest
       blocker("preview_outdated", Preview::CHANGED) if @confirms && Preview.changed?(@confirms, plan)
       return finish("blocked", plan) if blocked?
 
       check_scopes(plan)
+      # Lowering the stock and the owner's own units need no plan that is ready.
+      return maintenance(plan) if @maintain
       return finish("blocked", plan) if plan.blocked? || blocked?
       return activation(plan) if @activate
 
@@ -132,11 +147,15 @@ module Shopify
 
     def references = Shopify::References.new
 
-    # A write does what the dry run it confirms did: a push, or an activation.
+    # A write does what the dry run it confirms did: a push, an activation or
+    # a maintenance run.
     def other_kind
-      return if (@confirms.action == ACTIVATE) == @activate
+      mine = (ACTIVATE if @activate) || (Maintenance::MAINTAIN if @maintain)
+      theirs = @confirms.action if KINDS.key?(@confirms.action)
+      return if mine == theirs
 
-      "The preview was of #{@confirms.action == ACTIVATE ? 'an activation' : 'a push'}, and this is the other: read the shop again."
+      this = [ mine, theirs ].include?(Maintenance::MAINTAIN) ? KINDS.fetch(mine, "a push") : "the other"
+      "The preview was of #{KINDS.fetch(theirs, 'a push')}, and this is #{this}: read the shop again."
     end
 
     # The SKUs this run may replace: none, unless the operator asked for it.
@@ -154,7 +173,8 @@ module Shopify
     # A write the app has no scope for would be refused halfway.
     def check_scopes(plan)
       granted = @client.query(Mutations::GRANTED_SCOPES).data.dig("currentAppInstallation", "accessScopes").map { |scope| scope["handle"] }
-      missing = Scopes.missing(Scopes::WRITING + (plan.creates.any? ? Scopes::OPTIONAL : []), granted)
+      needed = @maintain ? Scopes::STOCK : Scopes::WRITING + (plan.creates.any? ? Scopes::OPTIONAL : [])
+      missing = Scopes.missing(needed, granted)
       return if missing.empty?
 
       # What counts is what the shop granted, not what the app's version asks for.
@@ -164,22 +184,23 @@ module Shopify
 
     # --- steps ----------------------------------------------------------------
 
-    def step(name, status, operation: nil, variables: nil, result: nil, errors: [])
-      @steps << { "name" => name, "status" => status, "operation" => operation, "variables" => variables, "result" => result, "errors" => errors.presence }.compact
+    # about: what a step is about, for a person (a maintenance run's SKU and numbers).
+    def step(name, status, operation: nil, variables: nil, result: nil, errors: [], about: nil)
+      @steps << { "name" => name, "status" => status, "operation" => operation, "variables" => variables, "result" => result, "errors" => errors.presence, "about" => about }.compact
     end
 
     # Sends one mutation, or records what would be sent. Returns the
     # mutation's payload when the shop accepted it.
-    def mutate(name, document, variables, payload)
+    def mutate(name, document, variables, payload, about: nil)
       operation = Document.name(document)
-      return step(name, "planned", operation: operation, variables: variables) && nil unless @write
+      return step(name, "planned", operation: operation, variables: variables, about: about) && nil unless @write
 
       data = @client.query(document, variables).data[payload].to_h
       errors = Array(data["userErrors"]).map { |error| error.slice("field", "message", "code").compact }
-      step(name, errors.empty? ? "ok" : "refused", operation: operation, variables: variables, errors: errors)
+      step(name, errors.empty? ? "ok" : "refused", operation: operation, variables: variables, errors: errors, about: about)
       data if errors.empty?
     rescue Shopify::Error => e
-      step(name, "failed", operation: operation, variables: variables, errors: [ { "message" => e.message } ])
+      step(name, "failed", operation: operation, variables: variables, errors: [ { "message" => e.message } ], about: about)
       nil
     end
 
