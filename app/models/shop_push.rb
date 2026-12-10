@@ -46,16 +46,21 @@ class ShopPush < ApplicationRecord
   def self.latest_state(prepared) = prepared.shop_pushes.with_product_status.order(:id).last
 
   # The same for the prepared products of a list, in one query:
-  # { prepared product ID => push }.
+  # { prepared product ID => push }. Of each push only what it read and
+  # when is loaded, not its steps: the list may be every product the shop
+  # has.
   def self.latest_states(prepared_ids)
     return {} if prepared_ids.empty?
 
-    latest_per_product(with_product_status.where(prepared_product_id: prepared_ids))
+    latest_of(with_product_status.where(prepared_product_id: prepared_ids))
+      .select(:id, :prepared_product_id, :shopify_product_id, :product_status, :finished_at, :created_at).index_by(&:prepared_product_id)
   end
 
-  # The push with the highest ID of each prepared product in a scope.
-  def self.latest_per_product(scope)
-    scope.select("DISTINCT ON (shop_pushes.prepared_product_id) shop_pushes.*").reorder(:prepared_product_id, id: :desc).index_by(&:prepared_product_id)
+  # Of each prepared product the latest push of a scope, as a table of its
+  # own to filter, count or read: the one with the highest ID, dry runs
+  # included, as the section "Shop" takes the latest.
+  def self.latest_of(scope)
+    from(scope.select("DISTINCT ON (shop_pushes.prepared_product_id) shop_pushes.*").reorder(:prepared_product_id, id: :desc), :shop_pushes)
   end
 
   def activation? = action == "activate"
