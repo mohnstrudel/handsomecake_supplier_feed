@@ -70,6 +70,30 @@ module Shopify
     def pushable? = released? && configured? && !busy? && push_refusal.nil?
 
     # The page of the product in the shop's admin, for a person to look at.
+    # The stock (docs/SHOPIFY.md, "Stock"), from the database: one row per
+    # variant of the shop's product.
+    def stock_rows = @stock_rows ||= (link ? Stock::Status.rows(link.shop_variants, now: now) : [])
+    def stock_purchases
+      @stock_purchases ||= Purchase.where(shop_variant_id: stock_rows.map { |row| row.variant.id }).includes(:shop_variant).order(purchased_on: :desc, id: :desc).to_a
+    end
+
+    # The variants of a product the shop had whose stock is still the shop's.
+    def take_over_rows = (link&.existing? ? stock_rows.reject(&:managed?) : [])
+
+    # Taking over rests on a reading of each of them at the location the
+    # import keeps the stock at, made within Preview::MAX_AGE.
+    def take_over_ready?
+      location = References.new.stock_location&.shop_id
+      take_over_rows.all? { |row| !row.available.nil? && row.variant.location_id == location && row.variant.shop_read_at && row.variant.shop_read_at >= now - Preview::MAX_AGE }
+    end
+
+    # The supplier's listing is closed or gone, and nobody said it is sold out.
+    def listing_closed?
+      return @listing_closed if defined?(@listing_closed)
+
+      @listing_closed = link.present? && Stock::Supply.new(now: now).for(prepared.active_variants).values.any?(&:closed?)
+    end
+
     def admin_url(product_id)
       number = product_id.to_s[/\Agid:\/\/shopify\/Product\/(\d+)\z/, 1]
       "https://#{domain}/admin/products/#{number}" if number && domain

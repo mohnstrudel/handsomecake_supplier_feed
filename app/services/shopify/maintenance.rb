@@ -102,9 +102,11 @@ module Shopify
       note("stock_not_recorded", "#{observed.size} of the variants the import created are not managed: their starting stock is not known.") if link.created? && observed.any?
       elsewhere, managed = managed.partition { |variant| variant.location_id != location }
       elsewhere.each { |variant| note("stock_location_changed", "#{label(variant)}: the import keeps its stock at #{variant.location_id}, and the shop's location is #{location} now: nothing is written.") }
+      # The numbers of the variants whose stock is the shop's are read too:
+      # a person takes their stock over on such a reading.
+      levels = read_levels(managed + observed, location)
       return [] if managed.empty?
 
-      levels = read_levels(managed, location)
       decisions = decide(managed, levels, ready)
       waiting = decisions.select { |_, (decision, _)| decision.reason == "refill_waits" }.keys
       if ready && waiting.any?

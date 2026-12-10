@@ -9,9 +9,14 @@ module Admin
   # of the shop is typed in. Every decision goes through Imports::Decisions,
   # and what follows from it for the SKUs is a queued run.
   #
-  # A dry run is one of a push, or (activate) one of activating the draft
-  # the import created: the two are never mixed, and a write is of the kind
-  # its dry run was.
+  # A dry run is one of a push, (activate) one of activating the draft the
+  # import created, or (maintain) one of keeping the stock and, for a
+  # product the import created, its price, cost and warehouse location:
+  # the kinds are never mixed, and a write is of the kind its dry run was.
+  #
+  # The stock's decisions (purchases, taking the stock of a product the shop
+  # had over, a closed listing that is sold out) go through
+  # Imports::Decisions like every other.
   #
   # A write rests on the dry run a person looked at: it is confirmed on a
   # page of its own (GET push), which names the product, the shop and what
@@ -25,6 +30,8 @@ module Admin
     NOT_RELEASED = "Pushes from the admin interface are not released (SHOPIFY_ADMIN_PUSH_ENABLED): a dry run shows what a push would send, and the task bin/rails shopify:push writes.".freeze
     BUSY = "The shop is being read or written for this product already. Wait for it to finish.".freeze
     NOT_OURS = "Only a draft the import created is activated from here. A product the shop had before keeps the status a person gave it.".freeze
+    NOT_LINKED = "The product is not linked to a product of the shop: there is no stock to keep yet.".freeze
+    ONE_KIND = "A dry run is of one kind: a push, an activation, or keeping the stock.".freeze
 
     before_action :set_product
     before_action :set_prepared
@@ -34,17 +41,25 @@ module Admin
       back alert: message
     end
 
-    # Reads the shop for the product, in a job: a dry run of the push, or
-    # with activate=1 one of activating its draft.
+    # Reads the shop for the product, in a job: a dry run of the push, with
+    # activate=1 one of activating its draft, with maintain=1 one of keeping
+    # its stock.
     def preview
       activate = text_param(:activate) == "1"
+      maintain = text_param(:maintain) == "1"
       return back(alert: NOT_CONFIGURED) unless FeedSettings.shopify_configured?
       return back(alert: BUSY) if Shopify::Overview.new(@prepared).busy?
+      return back(alert: ONE_KIND) if activate && maintain
       return back(alert: NOT_OURS) if activate && !@prepared.shop_product&.created?
+      return back(alert: NOT_LINKED) if maintain && !@prepared.shop_product
 
-      request = @prepared.shop_push_requests.create!(dry_run: true, activate: activate, requested_by: current_admin.email, created_at: Time.current)
+      request = @prepared.shop_push_requests.create!(dry_run: true, activate: activate, maintain: maintain, requested_by: current_admin.email, created_at: Time.current)
       ShopPreviewJob.perform_later(request.id)
-      back notice: activate ? "Reading the shop to see whether the draft can be activated… Nothing is written: this is a dry run." : "Reading the shop… Nothing is written: this is a dry run."
+      reading = if activate then "Reading the shop to see whether the draft can be activated…"
+      elsif maintain then "Reading the shop's stock and prices, and the supplier's listing where a refill is due…"
+      else "Reading the shop…"
+      end
+      back notice: "#{reading} Nothing is written: this is a dry run."
     end
 
     # The page that confirms a write. It shows, and changes nothing.
@@ -65,7 +80,11 @@ module Admin
 
       request = @prepared.shop_push_requests.create!(dry_run: false, confirms: preview, shop_domain: domain, requested_by: current_admin.email, created_at: Time.current)
       ShopPushJob.perform_later(request.id)
-      back notice: "#{preview.activation? ? 'Activating the draft in' : 'Pushing the product into'} #{domain}… The page shows what came of it once the job is done."
+      writing = if preview.activation? then "Activating the draft in"
+      elsif preview.maintenance? then "Writing the stock and prices to"
+      else "Pushing the product into"
+      end
+      back notice: "#{writing} #{domain}… The page shows what came of it once the job is done."
     rescue ActiveRecord::RecordNotUnique
       back alert: "Not pushed. This dry run was confirmed already: one dry run, one write."
     end
@@ -110,6 +129,42 @@ module Admin
       back notice: "#{id} is no longer said to be another statue. The product is prepared again."
     end
 
+    # Units the owner bought of a variant. Until StoreMate is connected a
+    # person records them here (owner, 2026-12-10).
+    def record_purchase
+      variant = shop_variant or return back(alert: "That is not a variant of this product's shop product.")
+      recorded = decisions.record_purchase(variant, quantity: text_param(:quantity), purchased_on: text_param(:purchased_on), reference: text_param(:reference))
+      back notice: recorded ? "The purchase was recorded. A dry run of keeping the stock shows what it changes." : "That purchase was recorded already."
+    end
+
+    def void_purchase
+      purchase = Purchase.where(shop_variant_id: @prepared.shop_variants.select(:id)).find_by(id: params[:purchase_id])
+      return back(alert: "That purchase is not one of this product's.") unless purchase
+
+      changed = decisions.void_purchase(purchase)
+      back notice: changed ? "The purchase was voided: it is kept and no longer counts." : "The purchase was voided already."
+    end
+
+    # The stock of a product the shop had becomes the import's (owner,
+    # 2026-12-10): the person states the owner's own units of each variant,
+    # on the reading of the shop the page showed.
+    def take_over
+      ids = @prepared.shop_variants.map { |variant| variant.id.to_s }
+      decisions.take_over_stock(keyed(:units, ids), seen: keyed(:seen, ids))
+      back notice: "The stock is the import's now. A dry run of keeping the stock shows what the rule wants."
+    end
+
+    # The supplier's closed or gone listing is sold out: a person's word (owner, 2026-12-08).
+    def sold_out
+      changed = decisions.declare_listing_sold_out
+      back notice: changed ? "The listing is said to be sold out: keeping the stock takes the offer to 0, except the owner's own units." : "That was said already."
+    end
+
+    def withdraw_sold_out
+      changed = decisions.withdraw_listing_sold_out
+      back notice: changed ? "Taken back: the listing counts as closed again, and the stock stays as it is." : "Nothing was said about the listing."
+    end
+
     private
 
     def set_product
@@ -122,6 +177,17 @@ module Admin
     end
 
     def decisions = Imports::Decisions.new(@prepared, by: current_admin.email)
+
+    def shop_variant
+      id = text_param(:shop_variant) or return nil
+      @prepared.shop_variants.find_by(id: id)
+    end
+
+    # { "id" => value } for the variants of this product, from a nested parameter.
+    def keyed(name, ids)
+      value = params[name]
+      value.is_a?(ActionController::Parameters) ? value.permit(*ids).to_h : {}
+    end
 
     # Why no write may rest on the dry run now, as a sentence; nil when it may.
     def push_refusal(preview)

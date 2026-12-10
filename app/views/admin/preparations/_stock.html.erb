@@ -1,0 +1,119 @@
+<%# The stock of the shop's product (docs/SHOPIFY.md, "Stock"): what the database knows. Nothing here asks the shop or the supplier. %>
+<div id="stock">
+  <h3 class="text-xs font-medium uppercase tracking-wide text-zinc-500">
+    Stock <span class="normal-case tracking-normal text-zinc-400">(the owner's rule: the owner's own units first; otherwise two on offer while the supplier delivers, refilled once both are sold)</span>
+  </h3>
+  <% if shop.stock_rows.empty? %>
+    <p class="mt-1 text-zinc-600">No variant of the shop's product is paired with one of this product yet. Check the stock (dry run) to read the shop.</p>
+  <% else %>
+    <div class="mt-1 overflow-x-auto">
+      <table class="min-w-full text-sm">
+        <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
+          <tr>
+            <th class="py-1.5 pr-2 font-medium">Variant</th><th class="px-2 py-1.5 font-medium">Supplier</th>
+            <th class="px-2 py-1.5 text-right font-medium">Bought</th><th class="px-2 py-1.5 text-right font-medium">Offered</th><th class="px-2 py-1.5 text-right font-medium">Sold</th>
+            <th class="px-2 py-1.5 font-medium">The shop has</th><th class="px-2 py-1.5 font-medium">The rule</th><th class="py-1.5 pl-2 font-medium">Managed</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-zinc-100">
+          <% shop.stock_rows.each do |row| %>
+            <% variant = row.variant %>
+            <tr class="align-top" id="<%= dom_id(variant) %>">
+              <td class="py-2 pr-2 font-mono text-xs"><%= row.sku %></td>
+              <td class="px-2 py-2 text-xs"><%= stock_supplier_text(row.supplier) %></td>
+              <td class="px-2 py-2 text-right tabular-nums"><%= variant.managed? ? variant.purchased : "—" %></td>
+              <td class="px-2 py-2 text-right tabular-nums"><%= variant.managed? ? variant.offered : "—" %></td>
+              <td class="px-2 py-2 text-right tabular-nums"><%= row.decision ? row.decision.sold : "—" %></td>
+              <td class="px-2 py-2">
+                <% if row.available.nil? %><span class="text-zinc-500">not read</span>
+                <% else %><span class="tabular-nums"><%= row.available %></span>
+                  <span class="block text-xs text-zinc-500"><%= timestamp(variant.shop_available_at) %>, <%= variant.shop_read_via %></span>
+                <% end %>
+              </td>
+              <td class="px-2 py-2 text-xs"><%= stock_rule_text(row) %></td>
+              <td class="py-2 pl-2 text-xs">
+                <% if variant.managed? %>by the import since <%= timestamp(variant.managed_since) %><span class="block text-zinc-500"><%= variant.managed_by %></span>
+                <% else %><span class="text-zinc-600">the shop's stock</span>
+                <% end %>
+              </td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+  <% end %>
+
+  <% if shop.listing_closed? %>
+    <div class="mt-2 flex flex-wrap items-center gap-3 rounded-md bg-amber-50 px-3 py-2 text-amber-900 ring-1 ring-inset ring-amber-200">
+      <span>The supplier's listing is closed or gone. That is not sold out: the stock stays as it is and is not refilled, until a person says it is sold out or the supplier shows it again.</span>
+      <%= button_to "It is sold out", sold_out_admin_product_shop_path(@product), class: small, disabled: shop.busy?,
+            form: { data: { turbo_confirm: "Say that the supplier's listing is sold out? The next run of keeping the stock takes what is on offer to 0, except the owner's own units." } } %>
+    </div>
+  <% end %>
+  <% if @prepared.listing_sold_out_at %>
+    <div class="mt-2 flex flex-wrap items-center gap-3">
+      <span class="text-zinc-600">Said to be sold out by <%= @prepared.listing_sold_out_by %>, <%= timestamp(@prepared.listing_sold_out_at) %>.</span>
+      <%= button_to "Take back", sold_out_admin_product_shop_path(@product), method: :delete, class: small, disabled: shop.busy? %>
+    </div>
+  <% end %>
+
+  <% if shop.take_over_rows.any? %>
+    <div class="mt-3 rounded-md border border-zinc-200 px-3 py-2">
+      <h4 class="text-xs font-medium uppercase tracking-wide text-zinc-500">Take the stock over</h4>
+      <p class="mt-1 text-xs text-zinc-600">The shop had this product: its stock stays the shop's until a person takes it over. Then what the shop has counts as offered, the units you state as the owner's own, and the stock rule keeps it from then on.</p>
+      <% if shop.take_over_ready? %>
+        <%= form_with url: take_over_admin_product_shop_path(@product), method: :post, class: "mt-2 space-y-2", data: { turbo_confirm: "Take the stock of these variants over? From then on the stock rule writes it." } do |form| %>
+          <% shop.take_over_rows.each do |row| %>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="w-56 font-mono text-xs"><%= row.sku %></span>
+              <span class="text-xs text-zinc-500">the shop has <%= row.available %>, read <%= timestamp(row.variant.shop_read_at) %></span>
+              <%= hidden_field_tag "seen[#{row.variant.id}]", row.variant.shop_read_at.utc.iso8601(6) %>
+              <%= label_tag "units_#{row.variant.id}", "the owner's own units", class: "text-xs text-zinc-600" %>
+              <%= number_field_tag "units[#{row.variant.id}]", nil, min: 0, step: 1, required: true, id: "units_#{row.variant.id}", class: "w-20 rounded-md border border-zinc-300 px-2 py-1 text-sm" %>
+            </div>
+          <% end %>
+          <%= form.submit "Take the stock over", class: small %>
+        <% end %>
+      <% else %>
+        <p class="mt-1 text-xs text-zinc-600">It rests on a reading of the shop of the last <%= Shopify::Preview::MAX_AGE.in_minutes.to_i %> minutes: check the stock and prices (dry run) first.</p>
+      <% end %>
+    </div>
+  <% end %>
+
+  <% if shop.stock_rows.any?(&:managed?) %>
+    <div class="mt-3">
+      <h4 class="text-xs font-medium uppercase tracking-wide text-zinc-500">Purchases <span class="normal-case tracking-normal text-zinc-400">(entered by a person until StoreMate is connected)</span></h4>
+      <% if shop.stock_purchases.any? %>
+        <ul class="mt-1 divide-y divide-zinc-100 text-sm">
+          <% shop.stock_purchases.each do |purchase| %>
+            <li class="flex flex-wrap items-center gap-2 py-1.5 <%= 'text-zinc-400 line-through' if purchase.voided? %>">
+              <span class="font-mono text-xs"><%= purchase.shop_variant.sku || purchase.shop_variant.shopify_variant_id %></span>
+              <span class="tabular-nums"><%= purchase.quantity %> units</span>
+              <span class="text-xs text-zinc-500"><%= purchase.purchased_on.iso8601 %><%= ", #{purchase.reference}" if purchase.reference %>; <%= purchase.source.tr("_", " ") %>, by <%= purchase.entered_by %></span>
+              <% if purchase.voided? %>
+                <span class="text-xs text-zinc-500 no-underline">voided by <%= purchase.voided_by %></span>
+              <% else %>
+                <% unless purchase.shop_variant.counts_from?(purchase.purchased_on) || purchase.source == "take_over" %><span class="text-xs text-zinc-500">kept, not counted: dated before the import managed the variant</span><% end %>
+                <%= button_to "Void", purchase_admin_product_shop_path(@product, purchase_id: purchase.id), method: :delete, class: small, disabled: shop.busy?,
+                      form: { class: "inline-block", data: { turbo_confirm: "Void this purchase? It is kept and no longer counts." } } %>
+              <% end %>
+            </li>
+          <% end %>
+        </ul>
+      <% else %>
+        <p class="mt-1 text-zinc-600">No purchase is recorded.</p>
+      <% end %>
+      <%= form_with url: purchases_admin_product_shop_path(@product), method: :post, class: "mt-2 flex flex-wrap items-end gap-2 text-sm" do |form| %>
+        <label class="text-xs text-zinc-600">Variant
+          <%= select_tag :shop_variant, options_for_select(shop.stock_rows.select(&:managed?).map { |row| [ row.sku, row.variant.id ] }), class: "block rounded-md border border-zinc-300 px-2 py-1 text-sm" %></label>
+        <label class="text-xs text-zinc-600">Units
+          <%= number_field_tag :quantity, nil, min: 1, step: 1, required: true, class: "block w-20 rounded-md border border-zinc-300 px-2 py-1 text-sm" %></label>
+        <label class="text-xs text-zinc-600">Bought on
+          <%= date_field_tag :purchased_on, Date.current, max: Date.current, required: true, class: "block rounded-md border border-zinc-300 px-2 py-1 text-sm" %></label>
+        <label class="text-xs text-zinc-600">Reference
+          <%= text_field_tag :reference, nil, maxlength: 100, class: "block rounded-md border border-zinc-300 px-2 py-1 text-sm" %></label>
+        <%= form.submit "Record the purchase", class: small, disabled: shop.busy? %>
+      <% end %>
+    </div>
+  <% end %>
+</div>

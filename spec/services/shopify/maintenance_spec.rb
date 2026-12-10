@@ -340,21 +340,20 @@ RSpec.describe Shopify::Push, "maintaining a product" do
       prepared.reload
     end
 
-    it "keeps its stock, price and everything else until a person takes the stock over" do
+    it "keeps its stock, price and everything else until a person takes the stock over, and reads what the shop has" do
       prepared = linked
 
       push = maintain(prepared)
 
       expect(push.steps).to eq([])
       expect(codes(push)).to include("stock_not_taken_over")
-      expect(variant).to have_attributes(basis: "paired")
+      expect(variant).to have_attributes(basis: "paired", shop_available: 5, shop_read_via: "reading", location_id: StockHelpers::STOCK_LOCATION)
       expect(variant).not_to be_managed
     end
 
     it "gets the stock the rule wants once a person took it over: above the cap without own units is cut back" do
       prepared = linked
       maintain(prepared)
-      shop_stated(variant, 5)
       Imports::Decisions.new(prepared, by: by).take_over_stock({ variant.id => 0 }, seen: { variant.id => variant.shop_read_at.utc.iso8601(6) })
 
       _, push = maintained(prepared)

@@ -49,6 +49,24 @@
   </div>
 </div>
 
+<%# The stock of the shop's products (docs/SHOPIFY.md, "Stock"): what the database knows; reading it again is a job that sends queries only. %>
+<div class="mt-3 flex flex-wrap items-center justify-between gap-3 <%= tile %>" id="stock">
+  <div>
+    <div class="text-xs uppercase tracking-wide text-zinc-500">Stock in the shop</div>
+    <div class="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm text-zinc-700">
+      <span><span class="text-lg font-semibold tabular-nums text-zinc-900"><%= @stock["not_at_target"] %></span> variants not at the rule's number</span>
+      <span><span class="text-lg font-semibold tabular-nums text-zinc-900"><%= @stock["listings_closed"] %></span> products with a closed or gone listing</span>
+      <span class="text-xs text-zinc-500"><%= @stock["managed"] %> of <%= @stock["variants"] %> variants kept by the import<%= ", #{@stock['not_read']} of them not read" if @stock["not_read"].positive? %></span>
+    </div>
+    <div class="text-xs text-zinc-500">
+      As the shop stated it last<% if @stock_read_at %> (latest reading <%= timestamp(@stock_read_at) %>)<% end %>.
+      The stock is written by keeping it: a dry run in a product's Shop section, or bin/rails shopify:push MAINTAIN=yes.
+    </div>
+  </div>
+  <%= button_to "Read the shop's stock", reconcile_stock_admin_imports_path, class: "cursor-pointer rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50",
+        title: "Reads what the shop has of every variant the import knows, in the background. Queries only: nothing is written." %>
+</div>
+
 <%= form_with url: admin_imports_path, method: :get, class: "mt-4 flex flex-wrap items-center gap-2", data: { turbo_action: "advance" } do %>
   <%= search_field_tag :q, text_param(:q), placeholder: "Title, character, SKU or key", class: "#{field} w-72", aria: { label: "Search" } %>
   <%= select_tag :state, options_for_select([ [ "Any state", "" ] ] + PreparedProduct::STATES.map { |state| [ state.humanize, state ] }, @state), class: field, aria: { label: "State" } %>
