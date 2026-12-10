@@ -135,5 +135,119 @@ RSpec.describe DescriptionInstruction do
 
       expect(described_class.sole).to be_built_in
     end
+
+    it "refuses rules, a first rule and a model the model would refuse, and a way back that carries any of them" do
+      [
+        { draws_on: "anything" }, { rules: Array.new(13) { |index| "Rule #{index}." }.join("\n") }, { rules: "Fine.\n#{'x' * 251}" },
+        { model: "gpt 6" }, { model: "gpt-#{'6' * 100}" }
+      ].each do |changes|
+        expect { insert(**changes) }.to raise_error(ActiveRecord::StatementInvalid, /check constraint/), "accepted #{changes.inspect}"
+      end
+      [ { model: "gpt-6-luna" }, { material_in_data: false }, { rules: "" } ].each do |changes|
+        expect { described_class.new(action: "built_in", saved_by: "owner@example.com", created_at: Time.current, **changes).save!(validate: false) }
+          .to raise_error(ActiveRecord::StatementInvalid, /check constraint/), "accepted a way back with #{changes.inspect}"
+      end
+      expect(described_class.count).to eq(0)
+
+      insert(rules: Array.new(12) { |index| "Rule #{index}." }.join("\n"), draws_on: "data_and_character", model: "gpt-6.1-terra")
+      insert(rules: "x" * 250, material_in_data: true)
+      insert(rules: "")
+      expect(described_class.count).to eq(3)
+    end
+  end
+
+  # Owner, 2026-12-10 (#42): the rules, the material and the model are a person's too.
+  describe "the parts that came later" do
+    # The wording of spec/services/ai/prompts/product_copy_spec.rb, whose version on main (97be05b) was this.
+    let(:earlier_wording) do
+      built_in.with(
+        audience: "for collectors who know every edition. Warm, never pushy.", paragraph_guidance: "in 4 to 6 sentences. Tell what the scene shows.",
+        heading_max_characters: 40, paragraph_min_words: 100, paragraph_max_words: 140, max_features: 3
+      )
+    end
+
+    before { seed_ai_prices }
+
+    it "are none in a row saved before them, which keeps its instructions and its version" do
+      values = earlier_wording.to_h.slice(*(Ai::Prompts::ProductCopy::TEXTS + Ai::Prompts::ProductCopy::NUMBERS))
+      described_class.new(values.merge(action: "saved", saved_by: "owner@example.com", created_at: 1.day.ago)).save!(validate: false)
+      row = described_class.sole
+
+      expect(row.attributes.slice("draws_on", "rules", "material_in_data", "model")).to eq("draws_on" => nil, "rules" => nil, "material_in_data" => nil, "model" => nil)
+      expect(row.wording).to eq(earlier_wording)
+      expect(row.wording).to have_attributes(draws_on: "data", rules: built_in.rules, material_in_data: false)
+      expect(row.version).to eq("1+e6f84c6c84fb")
+      expect(Digest::SHA256.hexdigest(row.wording.instructions)).to eq("e397160a89afb11e6baec69db9227257904637e573c0e9242ce6893495984df4")
+      expect(described_class.in_use).to have_attributes(wording: earlier_wording, model: "gpt-6-luna", row: row)
+    end
+
+    it "are stored as they were chosen, and make another version" do
+      chosen = wording.with(draws_on: "data_and_character", rules: "No prices.\nMention the sculptor.", material_in_data: true)
+      row = save_text(chosen, model: "gpt-6.1-terra")
+
+      expect(row.reload).to have_attributes(draws_on: "data_and_character", rules: "No prices.\nMention the sculptor.", material_in_data: true, model: "gpt-6.1-terra")
+      expect(row.wording).to eq(chosen)
+      expect(row.version).not_to eq(wording.version)
+      expect(described_class.in_use).to have_attributes(wording: chosen, model: "gpt-6.1-terra")
+    end
+
+    it "keep a rule to a line, without list marks, empty lines, control characters or the space around them" do
+      row = save_text(wording.with(rules: "  - No prices.\r\n\r\n* Plain text.\u0007  \n\t• Short sentences.\n"))
+
+      expect(row.reload.rules).to eq("No prices.\nPlain text.\nShort sentences.")
+      expect(save_text(wording.with(rules: " \r\n ")).reload.rules).to eq("")
+    end
+
+    it "refuse a first rule that is not one of the two, and rules beyond their bounds" do
+      expect(problems(draws_on: "anything")).to eq([ "What the text may draw on: choose one of the two." ])
+      expect(problems(rules: Array.new(13) { |index| "Rule #{index}." }.join("\n"))).to eq([ "Further rules: at most 12 (there are 13)." ])
+      expect(problems(rules: "x" * 251)).to eq([ "Further rules: at most 250 characters each (rule 1 has more)." ])
+      expect(problems(rules: "")).to be_empty
+    end
+
+    it "take the built-in value of a part a form did not send" do
+      row = described_class.create!(wording.to_h.merge(action: "saved", saved_by: "owner@example.com", draws_on: nil, rules: nil, material_in_data: nil))
+
+      expect(row.wording).to eq(wording)
+    end
+  end
+
+  describe "the model" do
+    before { seed_ai_prices }
+
+    it "is the configured one while no row names one: for none, the way back, and a text saved as configured" do
+      expect(described_class.model_in_use).to eq("gpt-6-luna")
+      save_text(model: "")
+      expect(described_class.latest.model).to be_nil
+      expect(described_class.model_in_use).to eq("gpt-6-luna")
+      with_env("AI_CONTENT_MODEL" => "gpt-6.2-sol") { expect(described_class.model_in_use).to eq("gpt-6.2-sol") }
+
+      save_text(model: "gpt-6.1-terra")
+      expect(described_class.model_in_use).to eq("gpt-6.1-terra")
+      described_class.create!(action: "built_in", saved_by: "owner@example.com")
+      expect(described_class.model_in_use).to eq("gpt-6-luna")
+    end
+
+    it "is no part of the wording or its version" do
+      first = save_text
+      second = save_text(model: "gpt-6.2-astra")
+
+      expect(second.wording).to eq(first.wording)
+      expect(second.version).to eq(first.version)
+    end
+
+    it "has a price for today, or it is not saved" do
+      expect(problems(model: "gpt-6.2-astra")).to be_empty
+      expect(problems(model: "gpt-unknown")).to eq([ "The model: gpt-unknown has no price for today in config/ai_model_prices.yml. Choose one of the list." ])
+      AiModelPrice.create!(provider: "openai", model: "gpt-later", valid_from: Date.current + 7, currency: "USD", input_per_million: 1, cached_input_per_million: 0,
+                           cache_write_per_million: 1, output_per_million: 2)
+      expect(problems(model: "gpt-later")).to eq([ "The model: gpt-later has no price for today in config/ai_model_prices.yml. Choose one of the list." ])
+    end
+
+    it "is never carried by the way back to the built-in text" do
+      expect(described_class.new(action: "built_in", saved_by: "owner@example.com", model: "gpt-6-luna").tap(&:validate).errors.full_messages)
+        .to eq([ "Going back to the built-in text carries no model: the model is then as configured." ])
+      expect(described_class.new(action: "built_in", saved_by: "owner@example.com", material_in_data: false)).not_to be_valid
+    end
   end
 end

@@ -11,6 +11,6 @@ Rails.application.config.filter_parameters += [
   # The wording of the description instructions a person saves (docs/AI.md,
   # "The description prompt"): no prompt text in the log, neither in the
   # form's parameters nor in the SQL that stores it (Active Record filters its
-  # bind values with this list as well).
-  /\A(audience|heading_guidance|paragraph_guidance|features_guidance)\z/
+  # bind values with this list as well). The rules are prompt text too.
+  /\A(audience|heading_guidance|paragraph_guidance|features_guidance|rules)\z/
 ]

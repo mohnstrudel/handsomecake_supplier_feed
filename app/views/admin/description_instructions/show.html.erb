@@ -18,9 +18,9 @@
 <h1 class="text-xl font-semibold text-zinc-900">Instructions for product descriptions</h1>
 <p class="mt-1 max-w-3xl text-sm text-zinc-500">
   What the model is told when it writes the English description of a product. The grey text is the frame: it is sent with every text as it stands,
-  so that a description keeps to the facts and to its three parts. The fields are yours: who the text is for and how it sounds, what the heading,
-  the paragraph and the features are about, and how long they are. The German and French translations follow the English text; their instructions
-  are not edited here.
+  so that the product's data is taken as data and a description keeps to its three parts. The fields are yours: who the text is for and how it sounds,
+  what the heading, the paragraph and the features are about, how long they are, and the rules: what the text may draw on, chosen from two sentences,
+  and further rules of your own. The German and French translations follow the English text; their instructions are not edited here.
 </p>
 
 <section class="mt-4 <%= card %>" id="in-use">
@@ -102,6 +102,30 @@
         <%= number_field_tag "description_instruction[#{part}]", @form.public_send(part), in: prompt::NUMBER_BOUNDS.fetch(part), step: 1, required: true,
               class: "inline-block w-20 rounded-md border border-zinc-300 px-2 py-0.5 text-sm text-zinc-900 tabular-nums focus:border-zinc-900 focus:outline-none",
               aria: { label: number_labels.fetch(part) } %>
+      <% elsif part == :rule_lines %>
+        <div class="my-1 space-y-3 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-3 leading-5" id="rules">
+          <div>
+            <label for="description_instruction_draws_on" class="block text-xs font-medium text-zinc-700">The first rule: what the text may draw on</label>
+            <%= select_tag "description_instruction[draws_on]", options_for_select(prompt::DRAWS_ON_LABELS.invert, @form.draws_on),
+                  id: "description_instruction_draws_on", class: "#{field} mt-1 max-w-md" %>
+            <ul class="mt-2 space-y-1 text-xs text-zinc-500">
+              <% prompt::DRAWS_ON.each do |key, sentence| %>
+                <li><span class="font-medium text-zinc-700"><%= prompt::DRAWS_ON_LABELS.fetch(key) %>:</span> "- <%= sentence %>"</li>
+              <% end %>
+            </ul>
+            <p class="mt-1 text-xs text-zinc-500">Both sentences are worded here and cannot be edited: facts about the product come from the data in either.</p>
+          </div>
+          <div>
+            <label for="description_instruction_rules" class="block text-xs font-medium text-zinc-700">Further rules, one to a line</label>
+            <%= text_area_tag "description_instruction[rules]", @form.rules, rows: [ prompt.rule_list(@form.rules).size + 1, 5 ].max,
+                  id: "description_instruction_rules", class: "#{field} mt-1 leading-5" %>
+            <p class="mt-1 text-xs text-zinc-500">
+              Each line is sent as "- line" after the first rule. Empty lines are left out. At most <%= prompt::MAX_RULES %> rules of at most <%= prompt::RULE_LIMIT %> characters each; none is allowed too.
+              A money amount in a description is found by code whatever the rules say, and a person looks at it.
+            </p>
+          </div>
+        </div>
+        <% after_field = true %>
       <% else %>
         <%= text_area_tag "description_instruction[#{part}]", @form.public_send(part), rows: 2, maxlength: prompt::TEXT_LIMIT, required: true,
               class: "#{field} my-1 leading-5", aria: { label: prompt::LABELS.fetch(part) } %>
