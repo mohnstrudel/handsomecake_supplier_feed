@@ -9,6 +9,10 @@ module Admin
   # of the shop is typed in. Every decision goes through Imports::Decisions,
   # and what follows from it for the SKUs is a queued run.
   #
+  # A dry run is one of a push, or (activate) one of activating the draft
+  # the import created: the two are never mixed, and a write is of the kind
+  # its dry run was.
+  #
   # A write rests on the dry run a person looked at: it is confirmed on a
   # page of its own (GET push), which names the product, the shop and what
   # the dry run would send, with the button of that page (owner, 2026-12-09:
@@ -20,6 +24,7 @@ module Admin
     NOT_CONFIGURED = "Shopify is not configured: the shop cannot be read. See docs/SHOPIFY.md.".freeze
     NOT_RELEASED = "Pushes from the admin interface are not released (SHOPIFY_ADMIN_PUSH_ENABLED): a dry run shows what a push would send, and the task bin/rails shopify:push writes.".freeze
     BUSY = "The shop is being read or written for this product already. Wait for it to finish.".freeze
+    NOT_OURS = "Only a draft the import created is activated from here. A product the shop had before keeps the status a person gave it.".freeze
 
     before_action :set_product
     before_action :set_prepared
@@ -29,14 +34,17 @@ module Admin
       back alert: message
     end
 
-    # Reads the shop for the product, in a job: a dry run of the push.
+    # Reads the shop for the product, in a job: a dry run of the push, or
+    # with activate=1 one of activating its draft.
     def preview
+      activate = text_param(:activate) == "1"
       return back(alert: NOT_CONFIGURED) unless FeedSettings.shopify_configured?
       return back(alert: BUSY) if Shopify::Overview.new(@prepared).busy?
+      return back(alert: NOT_OURS) if activate && !@prepared.shop_product&.created?
 
-      request = @prepared.shop_push_requests.create!(dry_run: true, requested_by: current_admin.email, created_at: Time.current)
+      request = @prepared.shop_push_requests.create!(dry_run: true, activate: activate, requested_by: current_admin.email, created_at: Time.current)
       ShopPreviewJob.perform_later(request.id)
-      back notice: "Reading the shop… Nothing is written: this is a dry run."
+      back notice: activate ? "Reading the shop to see whether the draft can be activated… Nothing is written: this is a dry run." : "Reading the shop… Nothing is written: this is a dry run."
     end
 
     # The page that confirms a write. It shows, and changes nothing.
@@ -57,7 +65,7 @@ module Admin
 
       request = @prepared.shop_push_requests.create!(dry_run: false, confirms: preview, shop_domain: domain, requested_by: current_admin.email, created_at: Time.current)
       ShopPushJob.perform_later(request.id)
-      back notice: "Pushing the product into #{domain}… The page shows what came of it once the job is done."
+      back notice: "#{preview.activation? ? 'Activating the draft in' : 'Pushing the product into'} #{domain}… The page shows what came of it once the job is done."
     rescue ActiveRecord::RecordNotUnique
       back alert: "Not pushed. This dry run was confirmed already: one dry run, one write."
     end

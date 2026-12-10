@@ -1,6 +1,9 @@
 # A dry run of the push, or a write resting on one, that a person asked for
 # in the admin interface. The job claims it once and records what came of it
 # (shop_push, a row of shop_pushes); it is never taken up a second time.
+#
+# activate: the dry run is one of activating the product's draft. A write
+# has no kind of its own: it does what the dry run it confirms did.
 class ShopPushRequest < ApplicationRecord
   # A request that has not started, or not finished, within this time is
   # taken to have been dropped or broken off: the page says so, and a new
@@ -16,6 +19,10 @@ class ShopPushRequest < ApplicationRecord
   validates :shop_domain, presence: true, unless: :dry_run?
 
   scope :recent, -> { order(id: :desc) }
+
+  # Whether the request is about activating the draft: said for a dry run,
+  # taken from the confirmed dry run for a write.
+  def activation? = dry_run? ? activate? : confirms&.activation? == true
 
   # Marks the request as started, once. False when it was started before:
   # the job then leaves it alone.

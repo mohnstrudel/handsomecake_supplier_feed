@@ -3,6 +3,10 @@
 # interface"). It is one of the two places a client that may write is built;
 # the other is the task shopify:push (AGENTS.md).
 #
+# What it writes is what the confirmed dry run was of: a push (a new draft,
+# or what the shop's product lacks) or the activation of a draft, never both
+# and never anything the person did not see planned.
+#
 # Everything a write rests on is checked again when the job runs, not only
 # when it was asked for: the switch (SHOPIFY_ADMIN_PUSH_ENABLED), who asked
 # (an administrator who still is one), which product (the one the confirmed
@@ -42,7 +46,10 @@ class ShopPushJob < ApplicationJob
 
     # Built here, for this request only, once all of it was said again.
     confirmed = FeedSettings.shopify_admin_push_enabled? && admin?(by) && confirmation.confirmed?
-    push = Shopify::Push.new(by: by, client: Shopify::Client.new(allow_mutations: confirmed), seal: Seal::Client.new(allow_writes: confirmed), write: confirmed)
+    push = Shopify::Push.new(
+      by: by, client: Shopify::Client.new(allow_mutations: confirmed), seal: Seal::Client.new(allow_writes: confirmed), write: confirmed,
+      activate: preview.activation?
+    )
     push.call(prepared, confirms: preview)
   rescue Imports::Busy => e
     refuse(request, "product_busy", "#{e.message} Nothing was sent: read the shop again and confirm anew.")

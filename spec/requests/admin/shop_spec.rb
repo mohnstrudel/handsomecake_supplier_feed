@@ -357,7 +357,7 @@ RSpec.describe "Admin shop section", type: :request do
         prepared = prepared_in(products: [ shop_product ])
         preview(prepared)
 
-        expect(page_text).to include("A push is offered from the latest dry run. The preview found something in the way: settle it and read the shop again.")
+        expect(page_text).to include("A push, or an activation, is offered from the latest dry run. The preview found something in the way: settle it and read the shop again.")
         expect { confirm(prepared, ShopPush.sole) }.not_to have_enqueued_job(ShopPushJob)
       end
     end
@@ -370,7 +370,7 @@ RSpec.describe "Admin shop section", type: :request do
 
         travel(Shopify::Preview::MAX_AGE + 1.minute) do
           get tab(prepared)
-          expect(page_text).to include("A push is offered from the latest dry run. The preview is older than 30 minutes: read the shop again.")
+          expect(page_text).to include("A push, or an activation, is offered from the latest dry run. The preview is older than 30 minutes: read the shop again.")
           confirm(prepared, dry_run)
           follow_redirect!
           expect(flash_text).to eq("Not pushed. The preview is older than 30 minutes: read the shop again.")
@@ -385,6 +385,145 @@ RSpec.describe "Admin shop section", type: :request do
         expect(page_text).to include("A decision about the product was made after the preview: read the shop again.")
 
         expect(writes).to be_empty
+      end
+    end
+  end
+
+  # Owner, 2026-12-10: a draft the import created is activated from here,
+  # by a dry run of its own and the confirmation every write needs.
+  describe "activating a draft" do
+    let(:group) { { "id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments" } }
+
+    def released = with_env("SHOPIFY_ADMIN_PUSH_ENABLED" => "true") { yield }
+    def confirm(prepared, preview) = post(shop_path(prepared, "push"), params: { preview_id: preview.id, shop: ShopifyHelpers::SHOP })
+    def confirmation_path(prepared, preview) = "#{shop_path(prepared, 'push')}?preview=#{preview.id}"
+    def activation_form = html.at_css("form[action$='/shop/preview?activate=1']")
+    def latest = ShopPush.recent.first
+
+    # A draft the import created through the admin interface. Seal is not
+    # configured here: the instalment plan is what a person assigned.
+    def draft_in_shop(complete: true)
+      prepared = prepared_in
+      released do
+        preview(prepared)
+        confirm(prepared, latest)
+        perform_enqueued_jobs(only: ShopPushJob)
+      end
+      shop.join_group(shop.product["id"], group) if complete
+      shop.mutations.clear
+      shopify_requests.clear
+      prepared.reload
+    end
+
+    def check_activation(prepared)
+      post shop_path(prepared, "preview"), params: { activate: "1" }
+      read_shop
+      get tab(prepared)
+    end
+
+    it "is checked by a dry run of its own, confirmed on its own page, and sends the status and nothing else" do
+      prepared = draft_in_shop
+      released do
+        get tab(prepared)
+        expect(page_text).to include("draft in the shop when it was last read")
+        expect(activation_form.at_css("button, input[type=submit]").text.presence || activation_form.at_css("input[type=submit]")["value"]).to eq("Check the draft for activation (dry run)")
+
+        expect { post shop_path(prepared, "preview"), params: { activate: "1" } }.to have_enqueued_job(ShopPreviewJob)
+        follow_redirect!
+        expect(flash_text).to eq("Reading the shop to see whether the draft can be activated… Nothing is written: this is a dry run.")
+        expect(ShopPushRequest.recent.first).to have_attributes(dry_run: true, activate: true, requested_by: "anna@example.com")
+        expect(shopify_requests).to be_empty
+
+        read_shop
+        dry_run = latest
+        expect(dry_run).to have_attributes(action: "activate", status: "planned", dry_run: true, product_status: "DRAFT")
+        expect(operations_sent).to eq(%w[query])
+
+        get tab(prepared)
+        expect(html.at_css("a[href='#{confirmation_path(prepared, dry_run)}']").text).to eq("Activate the draft…")
+
+        expect { get confirmation_path(prepared, dry_run) }.not_to change(ShopPushRequest, :count)
+        expect(page_text).to include("Activate the draft", title, ShopifyHelpers::SHOP, "customers see it in every sales channel it is selected for", "activate UpdateProduct: status ACTIVE")
+        form = html.at_css("form[action='#{shop_path(prepared, 'push')}'][method='post']")
+        expect(form.at_css("input[type=submit]")["value"]).to eq("Activate in #{ShopifyHelpers::SHOP}")
+        expect(form.css("input:not([type=hidden]):not([type=submit])")).to be_empty
+        expect(shop.mutations).to be_empty
+
+        expect { confirm(prepared, dry_run) }.to have_enqueued_job(ShopPushJob)
+        follow_redirect!
+        expect(flash_text).to eq("Activating the draft in #{ShopifyHelpers::SHOP}… The page shows what came of it once the job is done.")
+        expect(shop.product["status"]).to eq("DRAFT")
+
+        perform_enqueued_jobs(only: ShopPushJob)
+        expect(shop.mutations).to eq([ [ "UpdateProduct", { "product" => { "id" => shop.product["id"], "status" => "ACTIVE" } } ] ])
+        expect(shop.product["status"]).to eq("ACTIVE")
+        expect(latest).to have_attributes(dry_run: false, action: "activate", status: "done", started_by: "anna@example.com", product_status: "ACTIVE")
+
+        get tab(prepared)
+        expect(page_text).to include("active in the shop when it was last read", "activate the draft", "activate: ok")
+        expect(activation_form).to be_nil
+      end
+    end
+
+    it "is not confirmed from a dry run that found the draft lacking something, and that dry run adds nothing" do
+      prepared = draft_in_shop(complete: false)
+      released do
+        check_activation(prepared)
+
+        expect(latest).to have_attributes(action: "activate", status: "blocked", steps: [])
+        expect(page_text).to include("draft_incomplete The draft still lacks selling_plan: push it first.", "The preview found something in the way")
+        expect(html.at_css("a[href^='#{shop_path(prepared, 'push')}']")).to be_nil
+
+        expect { confirm(prepared, latest) }.not_to have_enqueued_job(ShopPushJob)
+        expect(shop.mutations).to be_empty
+        expect(shop.product["status"]).to eq("DRAFT")
+      end
+    end
+
+    it "needs the release like every write: without it the dry run is all there is" do
+      prepared = draft_in_shop
+      check_activation(prepared)
+      dry_run = latest
+
+      expect(dry_run).to have_attributes(action: "activate", status: "planned")
+      expect(page_text).to include(Admin::ShopController::NOT_RELEASED)
+      expect(html.at_css("a[href^='#{shop_path(prepared, 'push')}']")).to be_nil
+
+      get confirmation_path(prepared, dry_run)
+      expect(flash_text).to eq("Nothing can be activated from this dry run. #{Admin::ShopController::NOT_RELEASED}")
+      expect { confirm(prepared, dry_run) }.not_to have_enqueued_job(ShopPushJob)
+      expect(shop.product["status"]).to eq("DRAFT")
+    end
+
+    it "is not asked for a product the shop had before, or for one it does not have yet" do
+      prepared = prepared_in
+      get tab(prepared)
+      expect(activation_form).to be_nil
+      expect { post shop_path(prepared, "preview"), params: { activate: "1" } }.not_to have_enqueued_job(ShopPreviewJob)
+      follow_redirect!
+      expect(flash_text).to eq(Admin::ShopController::NOT_OURS)
+
+      shop.products[ShopifyHelpers::SHOP_PRODUCT_ID] = shop_product(status: "DRAFT")
+      Imports::Decisions.new(prepared, by: "anna@example.com").link_shop_product(ShopifyHelpers::SHOP_PRODUCT_ID, basis: "title")
+      get tab(prepared)
+      expect(page_text).to include("the shop had it")
+      expect(activation_form).to be_nil
+      expect { post shop_path(prepared, "preview"), params: { activate: "1" } }.not_to have_enqueued_job(ShopPreviewJob)
+      expect(ShopPushRequest.count).to eq(0)
+    end
+
+    it "is one thing and a push another: the dry run of a push activates nothing when it is confirmed" do
+      prepared = draft_in_shop
+      released do
+        check_activation(prepared)
+        activation = latest
+        # A later dry run of a push replaces it: the activation can no longer be confirmed.
+        preview(prepared)
+
+        expect(latest).to have_attributes(action: "complete", status: "planned", steps: [])
+        expect { confirm(prepared, activation) }.not_to have_enqueued_job(ShopPushJob)
+        expect { confirm(prepared, latest) }.not_to have_enqueued_job(ShopPushJob)
+        expect(shop.product["status"]).to eq("DRAFT")
       end
     end
   end

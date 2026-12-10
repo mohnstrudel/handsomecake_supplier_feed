@@ -23,6 +23,17 @@ module Shopify
     def pushes = @pushes ||= prepared.shop_pushes.recent.limit(5).to_a
     def latest = pushes.first
 
+    # The status the shop's product had when a push last read it, and when
+    # that was. A person may have changed it since: the next reading says.
+    def state = @state ||= ShopPush.latest_state(prepared)
+    def product_status = (state.product_status if state && state.shopify_product_id == link&.shopify_product_id)
+
+    # Whether activating is asked about at all: only a product the import
+    # created is activated by it, and one that was active when last read
+    # needs nothing. Whether the draft may be activated is what the dry run
+    # of the activation says.
+    def activation_offered? = link&.created? == true && product_status != ProductState::ACTIVE
+
     # { shop product ID => the other prepared product linked to it }
     def taken
       @taken ||= ShopProduct.where(shopify_product_id: matches.map(&:product_id)).where.not(prepared_product_id: prepared.id).pluck(:shopify_product_id, :prepared_product_id).to_h

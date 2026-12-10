@@ -171,4 +171,70 @@ RSpec.describe ShopPushJob do
     expect { described_class.perform_now(-1) }.not_to raise_error
     expect(shopify_requests).to be_empty
   end
+
+  # Owner, 2026-12-10: the job activates a draft when that is what the
+  # confirmed dry run was of, and does nothing else then.
+  describe "an activation" do
+    let(:group) { { "id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments" } }
+
+    # A complete draft the import created, and a confirmed dry run of its activation.
+    def confirmed_activation
+      request = confirmed_request
+      described_class.perform_now(request.id)
+      prepared = request.prepared_product
+      shop.join_group(shop.product["id"], group)
+      preview = Shopify::Push.new(by: admin.email, activate: true).call(prepared.reload)
+      expect(preview).to have_attributes(dry_run: true, status: "planned", action: "activate")
+      shop.mutations.clear
+      prepared.shop_push_requests.create!(dry_run: false, confirms: preview, shop_domain: ShopifyHelpers::SHOP, requested_by: admin.email, created_at: Time.current)
+    end
+
+    it "sends the status of the draft and nothing else, for the person who confirmed it" do
+      request = confirmed_activation
+
+      described_class.perform_now(request.id)
+
+      expect(shop.mutations).to eq([ [ "UpdateProduct", { "product" => { "id" => shop.product["id"], "status" => "ACTIVE" } } ] ])
+      expect(request.reload.shop_push).to have_attributes(dry_run: false, action: "activate", status: "done", started_by: "anna@example.com", product_status: "ACTIVE")
+      expect(request).to be_activation
+    end
+
+    it "takes its kind from the dry run it confirms: the dry run of a push activates nothing" do
+      request = confirmed_request
+
+      described_class.perform_now(request.id)
+
+      expect(request).not_to be_activation
+      expect(shop.product["status"]).to eq("DRAFT")
+      # The product is updated with its images, and never with a status.
+      expect(shop.sent("UpdateProduct").map { |variables| variables["product"].keys }).to eq([ %w[id] ])
+    end
+
+    it "needs the release like every write, checked when it runs" do
+      request = confirmed_activation
+
+      with_env("SHOPIFY_ADMIN_PUSH_ENABLED" => "false") { described_class.perform_now(request.id) }
+
+      expect(shop.mutations).to be_empty
+      expect(shop.product["status"]).to eq("DRAFT")
+      expect(request.reload.shop_push.problems.sole).to include("code" => "push_not_released")
+    end
+
+    it "is stopped by what changed since the dry run: a draft a person archived stays archived" do
+      request = confirmed_activation
+      shop.product["status"] = "ARCHIVED"
+
+      described_class.perform_now(request.id)
+
+      expect(shop.mutations).to be_empty
+      expect(request.reload.shop_push).to have_attributes(status: "blocked", action: "activate")
+      expect(request.shop_push.problems).to include(a_hash_including("code" => "not_a_draft"))
+    end
+
+    it "cannot be said of a write: the database takes the kind of a write from its dry run" do
+      request = confirmed_activation
+
+      expect { ShopPushRequest.where(id: request.id).update_all(activate: true) }.to raise_error(ActiveRecord::StatementInvalid, /shop_push_requests_a_write_takes_its_kind_from_the_preview/)
+    end
+  end
 end
