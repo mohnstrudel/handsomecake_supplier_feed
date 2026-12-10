@@ -106,6 +106,31 @@ RSpec.describe "Admin shop import", type: :request do
       expect(page_text).to include("No prepared product matches.")
     end
 
+    it "filters by whether a product is in the shop, together with the other filters" do
+      world = shop_in_every_state
+
+      { "yes" => 7, "created" => 2, "existing" => 5, "open" => 3, "no" => 6 }.each do |shop, count|
+        get admin_imports_path(shop: shop)
+
+        expect(rows.size).to eq(count), "shop=#{shop} listed #{rows.size} rows"
+        expect(page.at_css("select[name='shop'] option[selected]")["value"]).to eq(shop)
+        expect(page.at_css("a", text: "Reset")).to be_present
+      end
+      get admin_imports_path(shop: "open", state: "ready")
+      expect(rows.sole).to include(world[:blocked_now].import_key)
+      get admin_imports_path(shop: "no", state: "excluded")
+      expect(rows.sole).to include(world[:excluded_alone].import_key)
+      get admin_imports_path(shop: "created", q: world[:fresh].import_key)
+      expect(page_text).to include("No prepared product matches.")
+      [ "maybe", [ "yes" ] ].each do |value|
+        get admin_imports_path(shop: value)
+
+        expect(response).to have_http_status(:ok)
+        expect(rows.size).to eq(13)
+      end
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
     describe "the small image of each product" do
       # A prepared product whose gallery has one image per status, in this order.
       def prepared_with_images(title, *statuses, thumbnails: true)

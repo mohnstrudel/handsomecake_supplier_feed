@@ -20,6 +20,7 @@ module Admin
       @recent_runs = SyncRun.recent.includes(:supplier).limit(8)
       @recent_products = Product.published.includes(:supplier, :variants).order(published_at: :desc, id: :desc).limit(8)
       @running = SyncRun.where(status: "running").exists?
+      @shop = ShopNumbers.new
     end
   end
 end

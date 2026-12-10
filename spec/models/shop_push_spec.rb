@@ -12,7 +12,7 @@ RSpec.describe ShopPush do
   it "finds the latest push that read the shop's product for many prepared products at once, as for one" do
     read_twice = create(:prepared_product)
     push(read_twice, status: "DRAFT", at: now - 2.hours)
-    push(read_twice, status: "ACTIVE", at: now - 1.hour, dry_run: false)
+    written = push(read_twice, status: "ACTIVE", at: now - 1.hour, dry_run: false)
     push(read_twice, at: now)
     never_read = create(:prepared_product).tap { |prepared| push(prepared) }
     no_push = create(:prepared_product)
@@ -21,9 +21,25 @@ RSpec.describe ShopPush do
     states = described_class.latest_states([ read_twice.id, never_read.id, no_push.id ])
 
     expect(states.keys).to eq([ read_twice.id ])
-    expect(states.fetch(read_twice.id)).to have_attributes(product_status: "ACTIVE", dry_run: false)
+    expect(states.fetch(read_twice.id)).to have_attributes(id: written.id, product_status: "ACTIVE", read_at: now - 1.hour)
+    expect(states.fetch(read_twice.id).status_of("gid://shopify/Product/7001")).to eq("ACTIVE")
     [ read_twice, never_read, no_push ].each { |prepared| expect(states[prepared.id]).to eq(described_class.latest_state(prepared)) }
     expect(count_queries { expect(described_class.latest_states([])).to eq({}) }).to eq(0)
+  end
+
+  it "takes of each prepared product the latest push, dry runs included, as the section Shop does" do
+    written_then_read = create(:prepared_product)
+    push(written_then_read, dry_run: false, at: now - 1.hour)
+    blocked = written_then_read.shop_pushes.create!(dry_run: true, status: "blocked", started_by: "owner@example.com", finished_at: now)
+    only_written = create(:prepared_product)
+    written = push(only_written, dry_run: false)
+    push(create(:prepared_product))
+
+    latest = described_class.latest_of(described_class.where(prepared_product_id: [ written_then_read.id, only_written.id ]))
+
+    expect(latest.pluck(:prepared_product_id, :id)).to contain_exactly([ written_then_read.id, blocked.id ], [ only_written.id, written.id ])
+    [ written_then_read, only_written ].each { |prepared| expect(latest.find_by(prepared_product_id: prepared.id)).to eq(Shopify::Overview.new(prepared).latest) }
+    expect(latest.where(status: "blocked").pluck(:prepared_product_id)).to eq([ written_then_read.id ])
   end
 
   it "knows the status only of the product it read, and when it read it" do

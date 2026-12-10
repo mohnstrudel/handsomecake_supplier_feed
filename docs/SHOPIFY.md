@@ -1249,6 +1249,24 @@ page from the database in two queries (`Admin::ShopLinks`), by the rules of
 this section (`ShopPush.latest_state`, `ShopPush#status_of`), and asks the
 shop nothing.
 
+**The dashboard** (`/admin`) counts the shop in a section of its own
+(`Admin::ShopNumbers`), from the database and without asking the shop:
+
+| Number | What it counts | Leads to |
+| --- | --- | --- |
+| In the shop | Prepared products with a link, and how many of them the import created or the shop had | `/admin/imports?shop=yes`, `created`, `existing` |
+| … with something open | Of these, those whose latest push, a dry run or a write, was `incomplete`, `blocked` or `failed` | `/admin/imports?shop=open` |
+| Status when last read | Of these, how many the latest reading found active, a draft or otherwise, how many no push has read, and the time of the oldest of these readings | no list |
+| Ready, not in the shop yet | `ready` and without a link; an excluded product is never `ready` | `/admin/imports?state=ready&shop=no` |
+| Prepared | Every prepared product, with how many are `ready` and how many `excluded` | `/admin/imports`, `?state=ready`, `?state=excluded` |
+| Supplier listings | The listings that are not delisted, excluded ones included | no list |
+
+A number is counted with the filter of the list it leads to
+(`Admin::ShopLinks.prepared`), so that the two cannot differ. The latest push
+and the status last read are those of this section: the push with the highest
+ID, dry runs included (`ShopPush.latest_of`), and the latest push that read
+the linked product (`ShopPush.latest_states`, `ShopPush#status_of`).
+
 ### Pushing from the admin interface
 
 Off until the owner switches it on (`SHOPIFY_ADMIN_PUSH_ENABLED`, see

@@ -12,6 +12,14 @@ module Admin
                "WHERE prepared_product_sources.product_id = products.id)".freeze
     IN_SHOP = "EXISTS (SELECT 1 FROM shop_products WHERE shop_products.prepared_product_id = #{PREPARED})".freeze
 
+    # What a list of prepared products can be narrowed to: in the shop, by
+    # how it got there, in the shop with something open, or not in the shop.
+    FILTERS = %w[yes created existing open no].freeze
+    # A latest push with one of these left something open: it wrote and the
+    # product still lacks something, something stood in the way, or a step
+    # was refused or broke.
+    OPEN = %w[incomplete blocked failed].freeze
+
     # What a list shows about a listing. Without a prepared product it has
     # no link either; status (ACTIVE, DRAFT, …) and read_at are nil while no
     # push has read the shop's product it is linked to.
@@ -25,6 +33,20 @@ module Admin
 
     # The listings of a scope that are in the shop, or those that are not.
     def products(scope, in_shop:) = scope.where(in_shop ? IN_SHOP : "NOT #{IN_SHOP}")
+
+    # The prepared products of a scope a filter leaves (FILTERS). "open":
+    # in the shop, and the latest push, a dry run or a write, left
+    # something open (OPEN).
+    def prepared(scope, filter)
+      linked = ShopProduct.select(:prepared_product_id)
+      case filter
+      when "yes" then scope.where(id: linked)
+      when "created", "existing" then scope.where(id: linked.where(origin: filter))
+      when "open" then scope.where(id: ShopPush.latest_of(ShopPush.where(prepared_product_id: linked)).where(status: OPEN).select(:prepared_product_id))
+      when "no" then scope.where.not(id: linked)
+      else raise ArgumentError, "unknown filter #{filter.inspect}"
+      end
+    end
 
     # { product ID => Entry } for the listings of a page: two queries,
     # whatever its length.

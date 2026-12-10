@@ -1,0 +1,59 @@
+<%# locals: (numbers:) -%>
+<%# The shop in numbers (Admin::ShopNumbers): what the database knows, nothing asked of the shop. A number links to the list of /admin/imports it counts; the statuses and the listings have no such list. -%>
+<%
+  tile = "rounded-lg border border-zinc-200 bg-white p-4 shadow-sm"
+  label = "text-xs font-medium uppercase tracking-wide text-zinc-500"
+  number = "text-2xl font-semibold tabular-nums text-zinc-900 hover:underline"
+  note = "mt-0.5 text-xs text-zinc-500"
+  link = "underline decoration-zinc-300 hover:text-zinc-900"
+  readings = numbers.readings
+  order = %w[ACTIVE DRAFT]
+  statuses = readings.statuses.sort_by { |status, _| [ order.index(status) || order.size, status ] }
+%>
+<section class="mt-6" aria-labelledby="shop-numbers">
+  <h2 id="shop-numbers" class="text-sm font-semibold text-zinc-900">Shop</h2>
+  <dl class="mt-2 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+    <div class="<%= tile %> col-span-2" id="in-the-shop">
+      <dt class="<%= label %>">In the shop</dt>
+      <dd class="mt-1 flex flex-wrap items-baseline gap-x-3">
+        <%= link_to number_with_delimiter(numbers.in_shop), admin_imports_path(shop: "yes"), class: number %>
+        <%= link_to "#{number_with_delimiter(numbers.something_open)} with something open", admin_imports_path(shop: "open"),
+              class: "text-sm underline #{numbers.something_open.positive? ? 'font-medium text-amber-800 decoration-amber-300' : 'text-zinc-500 decoration-zinc-300'}",
+              title: "The latest push, a dry run or a write, was incomplete, blocked or failed" %>
+      </dd>
+      <dd class="<%= note %>">
+        <%= link_to "#{number_with_delimiter(numbers.created)} created by the import", admin_imports_path(shop: "created"), class: link %> ·
+        <%= link_to "#{number_with_delimiter(numbers.existing)} the shop had already", admin_imports_path(shop: "existing"), class: link %>
+      </dd>
+    </div>
+    <div class="<%= tile %>" id="status-when-read">
+      <dt class="<%= label %>">Status when last read</dt>
+      <dd class="mt-1 text-lg font-semibold tabular-nums text-zinc-900">
+        <%= statuses.any? ? statuses.map { |status, count| "#{number_with_delimiter(count)} #{status.downcase}" }.join(" · ") : "—" %>
+      </dd>
+      <dd class="<%= note %>">
+        <% if readings.unread.positive? %><%= number_with_delimiter(readings.unread) %> not read yet<%= " · " if readings.oldest %><% end %>
+        <% if readings.oldest %>oldest reading <%= timestamp(readings.oldest) %><% end %>
+      </dd>
+    </div>
+    <div class="<%= tile %>" id="ready-not-in-the-shop">
+      <dt class="<%= label %>">Ready, not in the shop yet</dt>
+      <dd class="mt-1"><%= link_to number_with_delimiter(numbers.ready_not_in_shop), admin_imports_path(state: "ready", shop: "no"), class: number %></dd>
+      <dd class="<%= note %>">ready and without a link</dd>
+    </div>
+    <div class="<%= tile %>" id="prepared">
+      <dt class="<%= label %>">Prepared</dt>
+      <dd class="mt-1"><%= link_to number_with_delimiter(numbers.prepared), admin_imports_path, class: number %></dd>
+      <dd class="<%= note %>">
+        <%= link_to "#{number_with_delimiter(numbers.ready)} ready", admin_imports_path(state: "ready"), class: link %> ·
+        <%= link_to "#{number_with_delimiter(numbers.excluded)} excluded", admin_imports_path(state: "excluded"), class: link %>
+      </dd>
+    </div>
+    <div class="<%= tile %>" id="supplier-listings">
+      <dt class="<%= label %>">Supplier listings</dt>
+      <dd class="mt-1 text-2xl font-semibold tabular-nums text-zinc-900"><%= number_with_delimiter(numbers.listings) %></dd>
+      <dd class="<%= note %>">not delisted, excluded ones included</dd>
+    </div>
+  </dl>
+  <p class="mt-2 text-xs text-zinc-500">From the database: the links to the shop's products and what the pushes read, with its time. Nothing on this page asks the shop.</p>
+</section>
