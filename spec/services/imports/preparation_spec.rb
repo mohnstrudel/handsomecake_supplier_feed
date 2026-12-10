@@ -1,0 +1,830 @@
+require "rails_helper"
+
+# What a preparation makes of a listing: variants, prices, images, names,
+# SKUs, and what it leaves to a person.
+RSpec.describe "Preparing a product for the shop" do
+  let(:supplier) { create(:fnc_supplier) }
+  let(:attributes) do
+    {
+      supplier: supplier, original_title: "Elden Ring Messmer the Impaler 1/6 Scale Statue", franchise: "Elden Ring",
+      character: "Messmer the Impaler", studio: "Dragon Studio", scale: "1:6",
+      release_date: Date.new(2027, 6, 30), release_date_precision: "day"
+    }
+  end
+
+  before do
+    seed_ai_prices
+    store_rate
+    create(:franchise, name: "Elden Ring")
+    stub_openai_pipeline
+  end
+
+  def listing(variants: [ {} ], images: 2, **changes) = supplier_listing(variants: variants, images: images, **attributes, **changes)
+  def analysis(**changes) = openai_http(openai_answer(AiHelpers::SAMPLE_ANALYSIS.merge(changes.stringify_keys)))
+  def review_codes(prepared) = codes(prepared.reload.review_reasons)
+  def note_codes(prepared) = codes(prepared.reload.notes)
+  def variant_of(prepared, key) = prepared.variants.reload.detect { |variant| variant.variant_key == key }
+
+  describe "variants" do
+    it "become the shop's variants, each with its edition, scale and SKU" do
+      prepared = prepare(listing(scale: "1:4, 1:6", variants: [
+        { variant_key: "regular", options: { "Edition" => "Regular", "Scale" => "1/6" }, full_price: BigDecimal("300") },
+        { variant_key: "deluxe", options: { "Edition" => "Deluxe Version", "Scale" => "1/4 Scale" }, full_price: BigDecimal("520") }
+      ])).prepared
+
+      expect(prepared.variants.map { |variant| [ variant.name, variant.sku, variant.price_status ] }).to eq([
+        [ "Regular / 1:6", "dragon-studio-messmer-regular-1-to-6", "calculated" ],
+        [ "Deluxe / 1:4", "dragon-studio-messmer-deluxe-1-to-4", "calculated" ]
+      ])
+      expect(prepared.title).to eq("Elden Ring - Messmer | 1:4/1:6 Resin Statues | by Dragon Studio")
+      expect(prepared.state).to eq("ready")
+      expect(prepared.variants.flat_map { |variant| variant.sources.map(&:role) }).to eq(%w[base base])
+    end
+
+    it "tell a colour apart: as an option of its own and as a part of the SKU" do
+      prepared = prepare(listing(variants: [
+        { variant_key: "pink", options: { "Color" => "Pink" } }, { variant_key: "black", options: { "Color" => "Black" } }
+      ])).prepared
+
+      expect(prepared.variants.map { |variant| [ variant.edition, variant.color, variant.sku ] }).to eq([
+        [ "Regular", "Pink", "dragon-studio-messmer-pink-regular-1-to-6" ],
+        [ "Regular", "Black", "dragon-studio-messmer-black-regular-1-to-6" ]
+      ])
+      expect(prepared.title).to eq("Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
+      expect(prepared.state).to eq("ready")
+    end
+
+    it "never share a SKU" do
+      prepared = prepare(listing(variants: [
+        { variant_key: "a", options: { "Edition" => "Regular" } }, { variant_key: "b", options: { "Edition" => "Standard" } }
+      ])).prepared
+
+      expect(prepared.variants.map(&:sku)).to eq([ nil, nil ])
+      expect(review_codes(prepared)).to eq(%w[sku_not_unique])
+      expect(prepared.state).to eq("review")
+    end
+
+    it "are not interpreted when an option fits no rule" do
+      prepared = prepare(listing(variants: [ { variant_key: "odd", options: { "Style" => "Battle Damaged" } } ])).prepared
+
+      expect(prepared.variants.sole).to have_attributes(edition: nil, sku: nil, unresolved_options: [ { "name" => "Style", "value" => "Battle Damaged" } ])
+      expect(review_codes(prepared)).to eq(%w[variant_option_unresolved sku_incomplete])
+      expect(prepared.review_reasons.first).to include("step" => "variants", "detail" => include("Style = Battle Damaged"))
+    end
+
+    it "get an estimated scale from the height when the supplier states none, and say so" do
+      prepared = prepare(listing(scale: nil, dimensions: { "height" => 30, "unit" => "cm" })).prepared
+
+      expect(prepared.variants.sole).to have_attributes(scale: "1:6", scale_basis: "estimated", sku: "dragon-studio-messmer-regular-1-to-6")
+      expect(prepared.variants.sole.origin_of(:scale)).to eq("derived")
+      expect(prepared.title).to eq("Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
+      expect(note_codes(prepared)).to eq(%w[scale_estimated])
+      expect(prepared.state).to eq("ready")
+    end
+
+    it "have no scale when there is nothing to estimate it from" do
+      prepared = prepare(listing(scale: nil)).prepared
+
+      expect(prepared.variants.sole).to have_attributes(scale: nil, scale_basis: nil, sku: "dragon-studio-messmer-regular")
+      expect(prepared.title).to eq("Elden Ring - Messmer | Resin Statue | by Dragon Studio")
+    end
+
+    it "are left out below the minimum price, with a note" do
+      prepared = prepare(listing(scale: "1:4, 1:6", variants: [
+        { variant_key: "small", options: { "Scale" => "1/6" }, full_price: BigDecimal("49.99") },
+        { variant_key: "large", options: { "Scale" => "1/4" }, full_price: BigDecimal("50.00") }
+      ])).prepared
+
+      expect(variant_of(prepared, "small")).to have_attributes(status: "excluded", status_reasons: [ "below_minimum_price" ], price_status: "pending", price_eur: nil, sku: nil)
+      expect(variant_of(prepared, "large")).to have_attributes(status: "active", price_status: "calculated", sku: "dragon-studio-messmer-regular-1-to-4")
+      expect(prepared.title).to eq("Elden Ring - Messmer | 1:4 Resin Statue | by Dragon Studio")
+      expect(note_codes(prepared)).to eq(%w[variants_below_minimum])
+      expect(prepared.state).to eq("ready")
+    end
+
+    it "exclude the product when every one of them is below the minimum price, before a model is asked" do
+      prepared = prepare(listing(variants: [ { full_price: BigDecimal("49.99") } ])).prepared
+
+      expect(prepared.state).to eq("excluded")
+      expect(codes(prepared.exclusion_reasons)).to eq(%w[below_minimum_price])
+      expect(step_states(prepared)).to include("variants" => "succeeded", "pricing" => "skipped", "image_review" => "skipped")
+      expect(openai_requests).to be_empty
+    end
+
+    it "are withdrawn, not deleted, when the supplier no longer offers them" do
+      product = listing(scale: "1:4, 1:6", variants: [
+        { variant_key: "small", options: { "Scale" => "1/6" } }, { variant_key: "large", options: { "Scale" => "1/4" }, full_price: BigDecimal("520") }
+      ])
+      prepared = prepare(product).prepared
+      product.variants.find_by(variant_key: "large").destroy!
+
+      prepare(prepared)
+
+      expect(variant_of(prepared, "large")).to have_attributes(status: "withdrawn", status_reasons: [ "not_listed" ], sku: nil, price_eur: be_present)
+      expect(variant_of(prepared, "small")).to have_attributes(status: "active", sku: "dragon-studio-messmer-regular-1-to-6")
+      expect(prepared.reload.title).to eq("Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
+    end
+
+    it "come back when the supplier offers them again" do
+      product = listing(variants: [ { variant_key: "only" } ])
+      prepared = prepare(product).prepared
+      price = prepared.variants.sole.price_eur
+      product.variants.sole.destroy!
+      prepare(prepared)
+      create(:product_variant, product: product, variant_key: "only")
+
+      prepare(prepared)
+
+      expect(prepared.variants.reload.sole).to have_attributes(status: "active", sku: "dragon-studio-messmer-regular-1-to-6", price_eur: price)
+      expect(prepared.variants.sole.sources.count).to eq(1)
+    end
+
+    it "keep their SKU and their price when the names are built again" do
+      prepared = prepare(listing, random: fixed_random(1)).prepared
+      before = prepared.variants.sole.attributes.slice("sku", "price_eur", "price_surcharge_eur")
+
+      expect(prepare(prepared, force: %w[variants pricing identity], random: fixed_random(3)).ran).to eq(%w[variants pricing identity])
+
+      expect(prepared.variants.reload.sole.attributes.slice("sku", "price_eur", "price_surcharge_eur")).to eq(before)
+      expect(before["sku"]).to eq("dragon-studio-messmer-regular-1-to-6")
+      expect(prepared.reload.state).to eq("ready")
+    end
+
+    it "need a person when the full price is not known, and are never priced from the deposit" do
+      prepared = prepare(listing(variants: [ { full_price: nil, deposit_price: BigDecimal("100") } ])).prepared
+
+      expect(prepared.variants.sole).to have_attributes(supplier_price_usd: nil, price_status: "unavailable", price_eur: nil, cost_per_item_eur: nil)
+      expect(review_codes(prepared)).to eq(%w[full_price_unknown])
+    end
+
+    it "need a person when the price is not in USD" do
+      prepared = prepare(listing(variants: [ { currency: "EUR" } ])).prepared
+
+      expect(prepared.variants.sole).to have_attributes(supplier_price_usd: nil, price_status: "unavailable")
+      expect(review_codes(prepared)).to eq(%w[currency_not_usd])
+    end
+
+    it "need a person when the listing has none" do
+      prepared = prepare(listing(variants: [])).prepared
+
+      expect(review_codes(prepared)).to include("no_variants")
+      expect(prepared.state).to eq("review")
+    end
+  end
+
+  describe "prices" do
+    def priced(usd, random: fixed_random(0), **changes)
+      prepare(listing(variants: [ { variant_key: "only", full_price: BigDecimal(usd) } ], **changes), random: random).prepared
+    end
+
+    it "are calculated from the full price, the ECB rate and the shipping tier" do
+      variant = priced("300.00").variants.sole
+      quote = Pricing::Calculator.call(full_price_usd: BigDecimal("300"), usd_per_eur: BigDecimal("1.0865"), surcharge_eur: 0)
+
+      expect(variant).to have_attributes(
+        purchase_price_eur: quote.purchase_price_eur, shipping_cost_eur: BigDecimal("150"), gross_price_eur: quote.gross_price_eur,
+        price_eur: BigDecimal("820"), cost_per_item_eur: BigDecimal("456.12"), price_surcharge_eur: 0
+      )
+    end
+
+    it "carry one of the four surcharges, drawn once and kept for every later calculation" do
+      prepared = priced("300.00", random: fixed_random(2))
+      expect(prepared.variants.sole).to have_attributes(price_surcharge_eur: 15, price_eur: BigDecimal("835"))
+
+      prepared.supplier_product.variants.sole.update!(full_price: BigDecimal("320.00"))
+      prepare(prepared, random: fixed_random(0))
+
+      expect(prepared.variants.reload.sole).to have_attributes(price_surcharge_eur: 15, supplier_price_usd: BigDecimal("320"))
+      expect(prepared.variants.sole.price_eur % 10).to eq(5)
+    end
+
+    it "draw the surcharge for each variant by itself" do
+      draws = [ 1, 3 ].each
+      random = Object.new
+      random.define_singleton_method(:random_number) { |_size| draws.next }
+      prepared = prepare(listing(variants: [
+        { variant_key: "a", options: { "Edition" => "Regular" } }, { variant_key: "b", options: { "Edition" => "Deluxe" } }
+      ]), random: random).prepared
+
+      expect(prepared.variants.map(&:price_surcharge_eur)).to eq([ 5, 20 ])
+      expect(prepared.variants.map(&:price_eur)).to eq([ BigDecimal("825"), BigDecimal("840") ])
+    end
+
+    it "go up when the supplier raises the price" do
+      prepared = priced("300.00")
+      prepared.supplier_product.variants.sole.update!(full_price: BigDecimal("340.00"))
+
+      prepare(prepared)
+
+      expect(prepared.variants.reload.sole).to have_attributes(supplier_price_usd: BigDecimal("340"), price_eur: BigDecimal("880"), price_status: "calculated")
+      expect(note_codes(prepared)).to be_empty
+    end
+
+    it "stay when the supplier lowers the price; the cost follows" do
+      prepared = priced("300.00")
+      prepared.supplier_product.variants.sole.update!(full_price: BigDecimal("250.00"))
+
+      prepare(prepared)
+
+      expect(prepared.variants.reload.sole).to have_attributes(supplier_price_usd: BigDecimal("250"), price_eur: BigDecimal("820"), cost_per_item_eur: BigDecimal("360.10"), shipping_cost_eur: BigDecimal("100"))
+      expect(note_codes(prepared)).to eq(%w[price_kept])
+      expect(prepared.notes.sole["detail"]).to include("stays at 820 EUR")
+      expect(prepared.state).to eq("ready")
+    end
+
+    it "use the latest rate at the time of the calculation and keep it with the price" do
+      ExchangeRate.delete_all
+      store_rate("1.0865", date: Date.current - 1)
+      prepared = priced("300.00")
+      expect(prepared.variants.sole).to have_attributes(usd_per_eur: BigDecimal("1.0865"), exchange_rate_date: Date.current - 1)
+
+      store_rate("1.2000", date: Date.current)
+      prepared.supplier_product.variants.sole.update!(full_price: BigDecimal("400.00"))
+      prepare(prepared)
+
+      expect(prepared.variants.reload.sole).to have_attributes(usd_per_eur: BigDecimal("1.2"), exchange_rate_date: Date.current)
+    end
+
+    it "are a person's to set from 1000 USD on" do
+      expect(priced("999.99").variants.sole).to have_attributes(price_status: "calculated", shipping_cost_eur: BigDecimal("350"))
+
+      prepared = priced("1000.00", external_id: "second", studio: "Other Studio")
+      expect(prepared.variants.sole).to have_attributes(price_status: "manual_required", price_eur: nil, purchase_price_eur: be_present, sku: be_present)
+      expect(review_codes(prepared)).to eq(%w[manual_price_required])
+      expect(prepared.state).to eq("review")
+    end
+
+    it "are kept as a person set them, whatever the supplier does" do
+      prepared = priced("1000.00")
+      variant = prepared.variants.sole
+      variant.correct(price_eur: BigDecimal("2499"))
+      variant.save!
+
+      prepare(prepared)
+      expect(prepared.variants.reload.sole).to have_attributes(price_status: "manual", price_eur: BigDecimal("2499"))
+      expect(prepared.reload).to have_attributes(state: "ready", review_reasons: [])
+
+      prepared.supplier_product.variants.sole.update!(full_price: BigDecimal("1200.00"))
+      prepare(prepared)
+      expect(prepared.variants.reload.sole).to have_attributes(price_status: "manual", price_eur: BigDecimal("2499"), supplier_price_usd: BigDecimal("1200"))
+    end
+
+    it "wait for a rate instead of being estimated" do
+      ExchangeRate.delete_all
+      create(:exchange_rate, rate_date: Date.current - 8, fetched_at: 8.days.ago)
+      feed = stub_request(:get, Pricing::EcbFeed::URL).to_return(status: 503)
+
+      prepared = priced("300.00")
+
+      expect(feed).to have_been_requested.at_least_once
+      expect(prepared.steps.find_by(name: "pricing")).to have_attributes(status: "blocked", blocked_reason: "no_exchange_rate", attempts: 0)
+      expect(prepared.variants.sole).to have_attributes(price_status: "pending", price_eur: nil, usd_per_eur: nil)
+      expect(step_states(prepared)).to include("identity" => "succeeded", "translation" => "succeeded")
+      expect(prepared.state).to eq("waiting")
+
+      store_rate
+      expect(prepare(prepared).ran).to eq(%w[pricing])
+      expect(prepared.reload.state).to eq("ready")
+    end
+
+    it "read the ECB's rate when none is stored" do
+      ExchangeRate.delete_all
+      stub_request(:get, Pricing::EcbFeed::URL).to_return(status: 200, body: Rails.root.join("spec/fixtures/ecb/eurofxref-daily.xml").read, headers: { "Content-Type" => "text/xml" })
+
+      prepared = travel_to(Time.zone.local(2026, 12, 8, 9)) { priced("300.00") }
+
+      expect(prepared.variants.sole).to have_attributes(usd_per_eur: BigDecimal("1.0865"), exchange_rate_date: Date.new(2026, 12, 7), price_status: "calculated")
+    end
+
+    describe "with an addon the supplier sells separately" do
+      it "add its full price, which can change the shipping tier" do
+        prepared = priced("180.00")
+        expect(prepared.variants.sole).to have_attributes(shipping_cost_eur: BigDecimal("50"), price_eur: BigDecimal("440"))
+        addon = listing(original_title: "Messmer DLC Head", external_id: "dlc", variants: [ { full_price: BigDecimal("40.00") } ]).variants.sole
+        prepared.variants.sole.sources.create!(product_variant: addon, role: "addon")
+
+        expect(prepare(prepared).ran).to eq(%w[variants pricing])
+
+        expect(prepared.variants.reload.sole).to have_attributes(supplier_price_usd: BigDecimal("220"), shipping_cost_eur: BigDecimal("100"))
+        expect(prepared.variants.sole.price_eur).to eq(Pricing::Calculator.call(full_price_usd: BigDecimal("220"), usd_per_eur: BigDecimal("1.0865"), surcharge_eur: 0).price_eur)
+        expect(prepared.variants.sole.price_eur).to be > BigDecimal("440")
+      end
+
+      it "need a person when the addon's price is not known" do
+        prepared = priced("180.00")
+        addon = listing(original_title: "Messmer DLC Head", external_id: "dlc", variants: [ { full_price: nil } ]).variants.sole
+        prepared.variants.sole.sources.create!(product_variant: addon, role: "addon")
+
+        prepare(prepared)
+
+        expect(prepared.variants.reload.sole).to have_attributes(supplier_price_usd: nil, price_status: "unavailable", price_eur: BigDecimal("440"))
+        expect(review_codes(prepared)).to eq(%w[full_price_unknown])
+      end
+    end
+
+    it "do not count an option twice that the supplier's variant price already contains" do
+      prepared = prepare(listing(variants: [
+        { variant_key: "regular", options: { "Edition" => "Regular" }, full_price: BigDecimal("180.00") },
+        { variant_key: "deluxe", name: "Deluxe (with DLC head)", options: { "Edition" => "Deluxe" }, full_price: BigDecimal("220.00") }
+      ]), random: fixed_random(0)).prepared
+
+      expect(prepared.variants.map(&:supplier_price_usd)).to eq([ BigDecimal("180"), BigDecimal("220") ])
+      expect(prepared.variants.map(&:shipping_cost_eur)).to eq([ BigDecimal("50"), BigDecimal("100") ])
+    end
+  end
+
+  describe "images" do
+    it "are left out one by one when one shows too much; the product goes on" do
+      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "excluded", "exposed_genitals", "Uncovered." ]))
+
+      prepared = prepare(listing).prepared
+
+      expect(prepared.images.map { |image| [ image.status, image.reasons ] }).to eq([ [ "approved", [] ], [ "excluded", [ "exposed_genitals" ] ] ])
+      expect(prepared.images.map(&:image_review)).to all(be_present)
+      expect(note_codes(prepared)).to eq(%w[images_excluded])
+      expect(prepared.state).to eq("ready")
+      analysis_request = openai_requests.find { |body| openai_schema(body) == "product_analysis" }
+      expect(openai_images(analysis_request).size).to eq(1)
+    end
+
+    it "exclude the whole product when one shows what the shop never sells, and nothing more is asked" do
+      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "excluded", "explicit_sexual_act" ]))
+
+      prepared = prepare(listing).prepared
+
+      expect(prepared).to have_attributes(state: "excluded", eligibility: "excluded")
+      expect(prepared.exclusion_reasons).to eq([ { "code" => "explicit_content", "detail" => "explicit_sexual_act", "step" => "image_review" } ])
+      expect(step_states(prepared)).to include("pricing" => "succeeded", "image_review" => "succeeded", "analysis" => "skipped", "copy" => "skipped")
+      expect(asked.uniq).to eq(%w[content_review])
+    end
+
+    it "never let a possibly sexualised minor through, not even as a draft" do
+      stub_openai_pipeline("content_review" => openai_review(1 => [ "excluded", "sexualised_minor" ], 2 => "approved"))
+
+      prepared = prepare(listing).prepared
+
+      expect(prepared.state).to eq("excluded")
+      expect(prepared.images.first.status).to eq("excluded")
+      expect(asked.uniq).to eq(%w[content_review])
+    end
+
+    it "wait for a person when a model is not sure" do
+      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "uncertain", "possible_minor", "Hard to say." ]))
+
+      prepared = prepare(listing).prepared
+
+      expect(prepared.images.map(&:status)).to eq(%w[approved manual_review])
+      expect(review_codes(prepared)).to eq(%w[images_need_review])
+      expect(prepared).to have_attributes(state: "review", eligibility: "manual_review")
+      analysis_request = openai_requests.find { |body| openai_schema(body) == "product_analysis" }
+      expect(openai_images(analysis_request).size).to eq(1)
+    end
+
+    it "are not shown to a model for analysis when none was approved" do
+      stub_openai_pipeline("content_review" => openai_review(1 => [ "excluded", "exposed_genitals" ], 2 => [ "excluded", "exposed_genitals" ]))
+
+      prepared = prepare(listing).prepared
+
+      expect(review_codes(prepared)).to include("no_approved_image", "character_unconfirmed")
+      expect(asked.uniq).to eq(%w[content_review])
+      expect(prepared).to have_attributes(analysis: nil, copy: nil, translations: nil, character: "Messmer the Impaler", state: "review")
+      expect(prepared.franchise.name).to eq("Elden Ring")
+    end
+
+    it "are a case for a person when the listing has none" do
+      prepared = prepare(listing(images: 0)).prepared
+
+      expect(review_codes(prepared)).to include("no_images")
+      expect(openai_requests).to be_empty
+      expect(prepared.state).to eq("review")
+      expect(prepared.variants.sole.price_status).to eq("calculated")
+    end
+
+    it "follow the gallery: a new image is reviewed, a removed one is forgotten" do
+      product = listing
+      prepared = prepare(product).prepared
+      product.images.first.destroy!
+      added = create(:product_image, product: product, position: 5)
+      openai_requests.clear
+
+      result = prepare(prepared)
+
+      expect(result.ran).to include("image_review", "analysis")
+      expect(prepared.images.reload.map(&:product_image)).to eq([ product.images.reload.first, added ])
+      expect(asked.count("content_review")).to eq(1)
+      expect(openai_text(openai_requests.first)).to start_with("Single image.")
+    end
+  end
+
+  describe "what the model sees" do
+    it "excludes a product that is clearly not a statue" do
+      stub_openai_pipeline("product_analysis" => analysis(product_type: "plush"))
+
+      prepared = prepare(listing).prepared
+
+      expect(prepared.state).to eq("excluded")
+      expect(prepared.exclusion_reasons.sole).to include("code" => "not_a_statue", "detail" => "The model sees: plush.")
+      expect(asked).to eq(%w[content_review product_analysis])
+    end
+
+    it "leaves the decision to a person when it is not sure, or sees a bust" do
+      stub_openai_pipeline("product_analysis" => analysis(product_type: "action_figure", product_type_confidence: "low"))
+      expect(review_codes(prepare(listing).prepared)).to eq(%w[product_type_unclear])
+
+      stub_openai_pipeline("product_analysis" => analysis(product_type: "bust"))
+      expect(review_codes(prepare(listing(external_id: "bust", studio: "Other Studio")).prepared)).to eq(%w[product_type_unclear])
+    end
+
+    it "passes on what it was unsure about" do
+      stub_openai_pipeline("product_analysis" => analysis(concerns: [ "The base may be sold separately." ]))
+
+      prepared = prepare(listing).prepared
+
+      expect(prepared.review_reasons.sole).to include("code" => "model_concerns", "detail" => "The base may be sold separately.")
+    end
+
+    it "is a case for a person when the model refuses" do
+      stub_openai_pipeline("product_analysis" => openai_http(openai_refusal))
+
+      prepared = prepare(listing).prepared
+
+      expect(review_codes(prepared)).to include("analysis_refused")
+      expect(prepared).to have_attributes(analysis: nil, copy: nil, state: "review")
+      expect(asked).not_to include("product_copy")
+    end
+
+    it "is kept as it was given, apart from the supplier data" do
+      prepared = prepare(listing).prepared
+
+      expect(prepared.analysis).to eq(AiHelpers::SAMPLE_ANALYSIS)
+      expect(prepared.supplier_product.reload.character).to eq("Messmer the Impaler")
+    end
+  end
+
+  describe "the franchise" do
+    it "is proposed when the shop does not have it yet, and waits for a person to confirm it" do
+      stub_openai_pipeline(
+        "product_analysis" => analysis(franchise: "Hollow Knight: Silksong", characters: [ { "name" => "Hornet", "confidence" => "high" } ]),
+        "franchise_resolution" => openai_http(openai_answer({ "match" => nil, "short_name" => "Hollow Knight", "confidence" => "high" }))
+      )
+
+      prepared = prepare(listing(franchise: "Hollow Knight: Silksong", character: "Hornet")).prepared
+
+      expect(prepared.franchise).to have_attributes(name: "Hollow Knight", official_name: "Hollow Knight: Silksong", status: "proposed", origin: "model")
+      expect(prepared.origin_of(:franchise_id)).to eq("model")
+      expect(review_codes(prepared)).to eq(%w[franchise_unconfirmed])
+      expect(prepared.title).to eq("Hollow Knight - Hornet | 1:6 Resin Statue | by Dragon Studio")
+
+      prepared.franchise.update!(status: "confirmed")
+      expect(prepare(prepared).ran).to be_empty
+      expect(prepared.reload).to have_attributes(state: "ready", review_reasons: [])
+    end
+
+    it "is found under another spelling without a model, once a model matched it" do
+      create(:franchise, name: "Tensura", official_name: "That Time I Got Reincarnated as a Slime")
+      slime = { franchise: "Tensei Shitara Slime Datta Ken", characters: [ { "name" => "Rimuru", "confidence" => "high" } ] }
+      stub_openai_pipeline(
+        "product_analysis" => analysis(**slime),
+        "franchise_resolution" => openai_http(openai_answer({ "match" => "Tensura", "short_name" => nil, "confidence" => "high" }))
+      )
+
+      first = prepare(listing(franchise: "Tensei Shitara Slime Datta Ken", character: "Rimuru")).prepared
+      second = prepare(listing(franchise: "Tensei Shitara Slime Datta Ken", character: "Rimuru", studio: "Other Studio", external_id: "second")).prepared
+
+      expect([ first, second ].map { |prepared| prepared.franchise.name }).to eq(%w[Tensura Tensura])
+      expect(asked.count("franchise_resolution")).to eq(1)
+      expect(Franchise.count).to eq(2)
+      expect(first.title).to eq("Tensura - Rimuru | 1:6 Resin Statue | by Dragon Studio")
+      expect(first.state).to eq("ready")
+    end
+
+    it "carries its short name in the title and its full title in the description" do
+      create(:franchise, name: "Re:Zero", official_name: "Re:Zero - Starting Life in Another World")
+      stub_openai_pipeline("product_analysis" => analysis(franchise: "Re:Zero - Starting Life in Another World", characters: [ { "name" => "Emilia", "confidence" => "high" } ]))
+
+      prepared = prepare(listing(franchise: "Re:Zero - Starting Life in Another World", character: "Emilia")).prepared
+
+      expect(prepared.title).to eq("Re:Zero - Emilia | 1:6 Resin Statue | by Dragon Studio")
+      expect(asked).not_to include("franchise_resolution")
+      copy_request = openai_requests.find { |body| openai_schema(body) == "product_copy" }
+      expect(openai_text(copy_request)).to include("Re:Zero - Starting Life in Another World (Re:Zero)")
+    end
+
+    it "is the supplier's when the model saw another one of the shop, and a person settles it" do
+      create(:franchise, name: "Dark Souls")
+      stub_openai_pipeline("product_analysis" => analysis(franchise: "Dark Souls"))
+
+      prepared = prepare(listing).prepared
+
+      expect(prepared.franchise.name).to eq("Elden Ring")
+      expect(review_codes(prepared)).to eq(%w[franchise_conflict])
+      expect(FranchiseCharacter.count).to eq(0)
+      expect(asked).not_to include("franchise_resolution")
+    end
+
+    it "is not taken from a match the model is unsure of" do
+      stub_openai_pipeline(
+        "product_analysis" => analysis(franchise: "Shadow of the Erdtree Chronicles"),
+        "franchise_resolution" => openai_http(openai_answer({ "match" => "Elden Ring", "short_name" => nil, "confidence" => "low" }))
+      )
+
+      prepared = prepare(listing(franchise: nil)).prepared
+
+      expect(prepared.franchise).to be_nil
+      expect(review_codes(prepared)).to contain_exactly("franchise_uncertain", "franchise_unknown")
+      expect(FranchiseAlias.where(name: "Shadow of the Erdtree Chronicles")).to be_empty
+      expect(prepared.title).to eq("Messmer | 1:6 Resin Statue | by Dragon Studio")
+    end
+
+    it "is found through a character the shop knows when nobody names a franchise" do
+      Franchises::Directory.new.add_character(Franchise.find_by!(name: "Elden Ring"), "Messmer", origin: "shop")
+      stub_openai_pipeline("product_analysis" => analysis(franchise: nil, franchise_confidence: "low"))
+
+      prepared = prepare(listing(franchise: nil)).prepared
+
+      expect(prepared.franchise.name).to eq("Elden Ring")
+      expect(prepared.steps.find_by(name: "franchise").details).to include("source" => "character")
+      expect(asked).not_to include("franchise_resolution")
+      expect(prepared.state).to eq("ready")
+    end
+
+    it "stays unknown, for a person, when nothing names it" do
+      stub_openai_pipeline("product_analysis" => analysis(franchise: nil, franchise_confidence: "low"))
+
+      prepared = prepare(listing(franchise: nil)).prepared
+
+      expect(prepared.franchise).to be_nil
+      expect(review_codes(prepared)).to eq(%w[franchise_unknown])
+      expect(prepared.title).to eq("Messmer | 1:6 Resin Statue | by Dragon Studio")
+    end
+
+    it "remembers the characters it was sure of" do
+      prepare(listing)
+
+      expect(Franchise.find_by!(name: "Elden Ring").characters.pluck(:name)).to eq(%w[Messmer])
+    end
+
+    it "is a person's when a person set it" do
+      prepared = prepare(listing).prepared
+      other = create(:franchise, name: "Shadow of the Erdtree")
+      prepared.correct(franchise_id: other.id)
+      prepared.save!
+      stub_openai_pipeline("product_analysis" => analysis(franchise: "Dark Souls", theme: "Impaler"))
+      prepared.supplier_product.update!(description: "A new text.")
+
+      prepare(prepared)
+
+      expect(prepared.reload.franchise).to eq(other)
+      expect(prepared.title).to eq("Shadow of the Erdtree - Messmer | 1:6 Resin Statue | by Dragon Studio")
+      expect(asked).not_to include("franchise_resolution")
+    end
+  end
+
+  describe "the character" do
+    it "is the supplier's wording, to be confirmed, when the model is not sure" do
+      stub_openai_pipeline("product_analysis" => analysis(characters: [ { "name" => "Messmer", "confidence" => "low" } ]))
+
+      prepared = prepare(listing).prepared
+
+      expect(prepared).to have_attributes(character: "Messmer the Impaler", title: "Elden Ring - Messmer the Impaler | 1:6 Resin Statue | by Dragon Studio")
+      expect(prepared.origin_of(:character)).to eq("supplier")
+      expect(review_codes(prepared)).to eq(%w[character_unconfirmed])
+    end
+
+    it "names up to three characters of a group" do
+      stub_openai_pipeline("product_analysis" => analysis(characters: [ { "name" => "Messmer", "confidence" => "high" }, { "name" => "Malenia", "confidence" => "medium" } ]))
+
+      prepared = prepare(listing).prepared
+
+      expect(prepared.character).to eq("Messmer & Malenia")
+      expect(prepared.variants.sole.sku).to eq("dragon-studio-messmer-malenia-regular-1-to-6")
+    end
+
+    it "is left to a person for a larger group" do
+      names = %w[Messmer Malenia Radahn Ranni]
+      stub_openai_pipeline("product_analysis" => analysis(characters: names.map { |name| { "name" => name, "confidence" => "high" } }))
+
+      prepared = prepare(listing).prepared
+
+      expect(prepared.character).to eq("Messmer the Impaler")
+      expect(review_codes(prepared)).to eq(%w[many_characters])
+    end
+
+    it "is missing when nobody names one: no title, no SKU" do
+      stub_openai_pipeline("product_analysis" => analysis(characters: []))
+
+      prepared = prepare(listing(character: nil)).prepared
+
+      expect(prepared).to have_attributes(character: nil, title: nil)
+      expect(prepared.variants.sole.sku).to be_nil
+      expect(review_codes(prepared)).to contain_exactly("character_missing", "sku_incomplete")
+    end
+  end
+
+  describe "studio, material, dates and place" do
+    it "needs a person when the listing names no studio" do
+      prepared = prepare(listing(studio: nil)).prepared
+
+      expect(review_codes(prepared)).to contain_exactly("studio_missing", "sku_incomplete")
+      expect(prepared.title).to eq("Elden Ring - Messmer | 1:6 Resin Statue")
+      expect(prepared.review_reasons.last["detail"]).to eq("No SKU without the studio.")
+    end
+
+    it "calls it a resin statue unless the supplier says otherwise" do
+      expect(prepare(listing).prepared).to have_attributes(material: "Resin")
+      expect(prepare(listing(material: "PVC, ABS", external_id: "pvc", studio: "Other Studio")).prepared).to have_attributes(
+        material: "PVC", title: "Elden Ring - Messmer | 1:6 PVC Statue | by Other Studio"
+      )
+    end
+
+    it "adds the delivery time to the supplier's release date" do
+      exact = prepare(listing).prepared
+      period = prepare(listing(release_date: Date.new(2027, 6, 1), release_date_precision: "quarter", external_id: "period", studio: "Other Studio")).prepared
+
+      expect(exact).to have_attributes(release_date: Date.new(2027, 9, 30), release_date_basis: "supplier_date", warehouse_location: "In Production")
+      expect(period).to have_attributes(release_date: Date.new(2027, 9, 30), release_date_basis: "supplier_period")
+      expect(exact.notes + period.notes).to be_empty
+    end
+
+    it "assumes a date once when the supplier names none, and keeps it" do
+      prepared = travel_to(Time.zone.local(2026, 12, 7, 12)) { prepare(listing(release_date: nil, release_date_precision: nil)).prepared }
+      expect(prepared).to have_attributes(release_date: Date.new(2027, 12, 7), release_date_basis: "fallback")
+      expect(note_codes(prepared)).to eq(%w[release_date_assumed])
+
+      prepared.supplier_product.update!(edition_size: 199)
+      travel_to(Time.zone.local(2027, 2, 1, 12)) { prepare(prepared) }
+
+      expect(prepared.reload).to have_attributes(release_date: Date.new(2027, 12, 7), edition_size: 199)
+    end
+
+    it "has goods in stock at the supplier in the warehouse in China, without a date" do
+      prepared = prepare(listing(availability: "in_stock")).prepared
+
+      expect(prepared).to have_attributes(warehouse_location: "Warehouse China", release_date: nil, release_date_basis: "in_stock")
+    end
+
+    it "takes measurements and edition size from the supplier" do
+      prepared = prepare(listing(dimensions: { "height" => 42.5, "unit" => "cm" }, packaging_dimensions: { "height" => 60, "unit" => "cm" }, edition_size: 288)).prepared
+
+      expect(prepared).to have_attributes(dimensions: { "height" => 42.5, "unit" => "cm" }, packed_size: { "height" => 60, "unit" => "cm" }, edition_size: 288)
+      expect(prepared.origin_of(:edition_size)).to eq("supplier")
+    end
+  end
+
+  describe "two statues of the same character by the same studio" do
+    let!(:first) { prepare(listing).prepared }
+
+    it "are told apart by the theme, in the SKU and in the title of the second" do
+      stub_openai_pipeline("product_analysis" => analysis(theme: "Train Conductor"))
+
+      second = prepare(listing(external_id: "second", original_title: "Elden Ring Messmer Train Conductor Ver. Statue")).prepared
+
+      expect(second.variants.sole.sku).to eq("dragon-studio-messmer-train-conductor-regular-1-to-6")
+      expect(second).to have_attributes(theme: "Train Conductor", title: "Elden Ring - Messmer (Train Conductor) | 1:6 Resin Statue | by Dragon Studio", state: "ready")
+      expect(note_codes(second)).to eq(%w[theme_in_sku])
+      expect(first.variants.reload.sole.sku).to eq("dragon-studio-messmer-regular-1-to-6")
+      expect(first.reload.title).to eq("Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
+    end
+
+    it "leave the theme out where nothing collides" do
+      stub_openai_pipeline("product_analysis" => analysis(theme: "Train Conductor"))
+
+      other = prepare(listing(external_id: "other", studio: "Other Studio")).prepared
+
+      expect(other.variants.sole.sku).to eq("other-studio-messmer-regular-1-to-6")
+      expect(other).to have_attributes(theme: "Train Conductor", title: "Elden Ring - Messmer | 1:6 Resin Statue | by Other Studio")
+      expect(other.notes).to be_empty
+    end
+
+    it "are a possible duplicate when nothing tells them apart: no SKU, a person looks" do
+      second = prepare(listing(external_id: "second")).prepared
+
+      expect(second.variants.sole.sku).to be_nil
+      expect(review_codes(second)).to eq(%w[possible_duplicate])
+      expect(second.review_reasons.sole["detail"]).to eq("The SKU is already in use: dragon-studio-messmer-regular-1-to-6 (prepared product #{first.id}).")
+      expect(second.state).to eq("review")
+      expect(first.variants.reload.sole.sku).to eq("dragon-studio-messmer-regular-1-to-6")
+    end
+
+    it "ignore a theme that only repeats a name" do
+      stub_openai_pipeline("product_analysis" => analysis(theme: "Messmer"))
+
+      second = prepare(listing(external_id: "second")).prepared
+
+      expect(second.theme).to be_nil
+      expect(review_codes(second)).to eq(%w[possible_duplicate])
+    end
+
+    it "keep a SKU a person gave" do
+      second = prepare(listing(external_id: "second")).prepared
+      variant = second.variants.sole
+      variant.correct(sku: "dragon-studio-messmer-second-sculpt-regular-1-to-6")
+      variant.save!
+
+      prepare(second)
+
+      expect(second.variants.reload.sole.sku).to eq("dragon-studio-messmer-second-sculpt-regular-1-to-6")
+      expect(second.reload).to have_attributes(state: "ready", review_reasons: [])
+    end
+  end
+
+  describe "a person's corrections" do
+    let!(:prepared) { prepare(listing).prepared }
+
+    it "survive a new analysis, and what is built from them follows" do
+      prepared.correct(character: "Messmer the Impaler")
+      prepared.save!
+      stub_openai_pipeline("product_analysis" => analysis(characters: [ { "name" => "Somebody Else", "confidence" => "high" } ]))
+      prepared.supplier_product.update!(description: "A new text from the supplier.")
+
+      result = prepare(prepared)
+
+      expect(result.ran).to include("analysis", "identity", "copy")
+      expect(prepared.reload).to have_attributes(character: "Messmer the Impaler", title: "Elden Ring - Messmer the Impaler | 1:6 Resin Statue | by Dragon Studio")
+      expect(prepared.variants.sole.sku).to eq("dragon-studio-messmer-the-impaler-regular-1-to-6")
+      expect(prepared.origin_of(:character)).to eq("manual")
+      copy_request = openai_requests.reverse.find { |body| openai_schema(body) == "product_copy" }
+      expect(openai_text(copy_request)).to include("Messmer the Impaler")
+      expect(openai_text(copy_request)).not_to include("Somebody Else")
+    end
+
+    it "keep a title as it was written" do
+      prepared.correct(title: "Elden Ring - Messmer | 1:6 Resin Statue | Limited")
+      prepared.save!
+      prepared.supplier_product.update!(studio: "Renamed Studio")
+
+      prepare(prepared)
+
+      expect(prepared.reload).to have_attributes(title: "Elden Ring - Messmer | 1:6 Resin Statue | Limited", studio: "Renamed Studio")
+      expect(prepared.variants.sole.sku).to eq("renamed-studio-messmer-regular-1-to-6")
+    end
+
+    it "keep a description as it was written, and translate that one" do
+      copy = { "heading" => "My heading", "paragraph" => "My own words.", "features" => [ "One" ] }
+      prepared.correct(copy: copy)
+      prepared.save!
+      prepared.supplier_product.update!(description: "A new text from the supplier.")
+      openai_requests.clear
+
+      prepare(prepared)
+
+      expect(prepared.reload.copy).to eq(copy)
+      expect(asked).to eq(%w[product_analysis translation])
+      expect(openai_text(openai_requests.last)).to include("My own words.")
+    end
+
+    it "keep a variant's scale and edition, and use them in the SKU" do
+      variant = prepared.variants.sole
+      variant.correct(scale: "1:4", edition: "Deluxe")
+      variant.save!
+
+      prepare(prepared)
+
+      expect(prepared.variants.reload.sole).to have_attributes(scale: "1:4", edition: "Deluxe", name: "Deluxe / 1:4", sku: "dragon-studio-messmer-deluxe-1-to-4")
+      expect(prepared.reload.title).to eq("Elden Ring - Messmer | 1:4 Resin Statue | by Dragon Studio")
+    end
+
+    it "are given up again when a field is unlocked" do
+      prepared.correct(character: "Messmer the Impaler")
+      prepared.save!
+      prepare(prepared)
+      prepared.reload.unlock(:character)
+      prepared.save!
+
+      prepare(prepared)
+
+      expect(prepared.reload).to have_attributes(character: "Messmer", title: "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio")
+    end
+  end
+
+  describe "the description" do
+    it "is a case for a person when it is too short or too long" do
+      stub_openai_pipeline("product_copy" => openai_http(openai_answer(AiHelpers::SAMPLE_COPY.merge("paragraph" => "Far too short."))))
+
+      prepared = prepare(listing).prepared
+
+      expect(review_codes(prepared)).to eq(%w[copy_length])
+      expect(prepared.copy).to include("paragraph" => "Far too short.")
+    end
+
+    it "is not stored when the model refuses, and nothing is translated" do
+      stub_openai_pipeline("product_copy" => openai_http(openai_refusal))
+
+      prepared = prepare(listing).prepared
+
+      expect(review_codes(prepared)).to eq(%w[copy_refused])
+      expect(prepared).to have_attributes(copy: nil, translations: nil, state: "review")
+      expect(asked).not_to include("translation")
+    end
+
+    it "keeps only the languages that were translated completely" do
+      partial = AiHelpers::SAMPLE_TRANSLATION.merge("fr" => { "heading" => "", "paragraph" => "", "features" => [] })
+      stub_openai_pipeline("translation" => openai_http(openai_answer(partial)))
+
+      prepared = prepare(listing).prepared
+
+      expect(prepared.translations.keys).to eq(%w[de])
+      expect(review_codes(prepared)).to eq(%w[translation_incomplete])
+    end
+  end
+end

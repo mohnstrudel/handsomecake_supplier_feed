@@ -1,0 +1,158 @@
+module Imports
+  # Prepares one product: runs the steps in order, each at most once per
+  # input, and records how each ended.
+  #
+  #   Imports::Pipeline.new(prepared).run
+  #
+  # * A step that succeeded for its present input is not run again. That is
+  #   what makes a run cheap when nothing changed, and safe to repeat after
+  #   an interruption.
+  # * A step that reports an exclusion ends the preparation: the steps after
+  #   it are skipped, so that no model is asked about a product the shop
+  #   does not sell.
+  # * A step that cannot run now (no budget, model work switched off, no
+  #   exchange rate) is blocked and tried again on the next run. The steps
+  #   that do not depend on it still run: a price needs no model.
+  # * A step that fails is tried again on later runs, IMPORT_STEP_MAX_ATTEMPTS
+  #   times for the same input. Then it waits for a person.
+  class Pipeline
+    STEPS = [
+      Steps::CheckEligibility, Steps::ReadVariants, Steps::CalculatePrices, Steps::ReviewImages, Steps::Analyze,
+      Steps::FindFranchise, Steps::BuildIdentity, Steps::WriteDescription, Steps::TranslateDescription
+    ].freeze
+    STEP_NAMES = STEPS.map(&:step_name).freeze
+    # Reasons a model cannot be asked that hold for every product alike.
+    AI_STOPS = %w[ai_disabled ai_not_configured ai_budget ai_account ai_price_unknown].freeze
+
+    # ran: the names of the steps that were executed. locked: another
+    # process is working on the product. ai_stop: why no model can be asked
+    # any more in this run, if that is so. supplier_refused: the supplier's
+    # host refused access; it must not be asked again in this run.
+    Result = Data.define(:prepared, :ran, :locked, :ai_stop, :supplier_refused)
+
+    def self.ai_blocker
+      return "ai_disabled" unless FeedSettings.import_ai_enabled?
+
+      "ai_not_configured" unless FeedSettings.ai_configured?
+    end
+
+    # ai_blocker: pass a reason to keep this run from asking a model.
+    # force: names of steps to run again although their input is unchanged.
+    def initialize(prepared, client: nil, workspaces: Images::Workspace, ai_blocker: self.class.ai_blocker, now: Time.current, random: SecureRandom, run_key: nil)
+      @prepared = prepared
+      @client = client
+      @workspaces = workspaces
+      @ai_blocker = ai_blocker
+      @now = now
+      @random = random
+      @run_key = run_key
+    end
+
+    def run(force: [])
+      Lock.with_prepared_product(@prepared) do |acquired|
+        next Result.new(prepared: @prepared, ran: [], locked: true, ai_stop: nil, supplier_refused: false) unless acquired
+
+        @prepared.reload
+        @ai_stop = nil
+        @supplier_refused = false
+        product = @prepared.supplier_product
+        ran = product ? work(product, Array(force).map(&:to_s)) : []
+        State.refresh!(@prepared)
+        EventLog.info("import.prepared", prepared_product: @prepared.id, state: @prepared.state, ran: ran)
+        Result.new(prepared: @prepared, ran: ran, locked: false, ai_stop: @ai_stop, supplier_refused: @supplier_refused)
+      end
+    end
+
+    private
+
+    def work(product, force)
+      ran = []
+      @workspaces.open(product.supplier) do |workspace|
+        context = Context.new(
+          prepared: @prepared, product: product, client: @client || Ai::Client.new(run_key: @run_key), workspace: workspace,
+          ai_blocker: @ai_blocker, now: @now, random: @random, directory: Franchises::Directory.new
+        )
+        done = {}
+        ended = false
+
+        STEPS.each do |step_class|
+          record = ImportStep.find_or_create_by!(prepared_product: @prepared, name: step_class.step_name)
+          next skip(record) if ended
+
+          missing = step_class.required.find { |name| !done[name] }
+          next wait(record, "waiting_for_#{missing}") if missing
+
+          step = step_class.new(context)
+          fingerprint = step.fingerprint
+          unless record.succeeded? && record.input_fingerprint == fingerprint && !force.include?(record.name)
+            next if given_up?(record, fingerprint, force)
+
+            execute(step, record, fingerprint)
+            ran << record.name
+          end
+          break if @supplier_refused
+          next unless record.succeeded?
+
+          done[record.name] = true
+          ended = record.reasons("exclusion").any?
+        end
+      end
+      ran
+    end
+
+    def skip(record)
+      record.update!(status: "skipped", blocked_reason: nil, error: nil, result: {}) unless record.skipped?
+    end
+
+    def wait(record, reason)
+      record.update!(status: "blocked", blocked_reason: reason, error: nil) unless record.blocked? && record.blocked_reason == reason
+    end
+
+    # No uncontrolled retries: after the last attempt the step stays failed
+    # until its input changes or a person asks for another try.
+    def given_up?(record, fingerprint, force)
+      record.failed? && record.input_fingerprint == fingerprint && record.attempts >= FeedSettings.import_step_max_attempts && !force.include?(record.name)
+    end
+
+    def execute(step, record, fingerprint)
+      attempts = record.failed? && record.input_fingerprint == fingerprint ? record.attempts + 1 : 1
+      record.update!(
+        status: "running", input_fingerprint: fingerprint, attempts: attempts, started_at: Time.current, finished_at: nil,
+        error: nil, blocked_reason: nil, result: {}
+      )
+      outcome = step.call
+      record.update!(status: "succeeded", result: outcome.to_h, finished_at: Time.current)
+    rescue Blocked => e
+      block(record, e.reason, attempts)
+    rescue Ai::BudgetExceededError
+      block(record, "ai_budget", attempts)
+    rescue Ai::NotConfiguredError
+      block(record, "ai_not_configured", attempts)
+    rescue Ai::UnknownPriceError
+      block(record, "ai_price_unknown", attempts)
+    rescue Ai::AuthenticationError, Ai::QuotaError
+      block(record, "ai_account", attempts)
+    rescue Http::BlockedError, Http::RobotsDisallowedError => e
+      # The supplier refuses access (AGENTS.md, rule 7): the run ends here,
+      # and the step is not tried again by itself.
+      @supplier_refused = true
+      failed(record, e, FeedSettings.import_step_max_attempts)
+    rescue StandardError => e
+      failed(record, e, attempts)
+    end
+
+    # Waiting is not failing: the attempt does not count.
+    def block(record, reason, attempts)
+      @ai_stop ||= reason if AI_STOPS.include?(reason)
+      record.update!(status: "blocked", blocked_reason: reason, attempts: [ attempts - 1, 0 ].max, finished_at: Time.current)
+    end
+
+    def failed(record, error, attempts)
+      record.update!(
+        status: "failed", attempts: attempts, finished_at: Time.current,
+        error: { "class" => error.class.name, "message" => error.message.to_s.truncate(500) }
+      )
+      EventLog.error("import.step_failed", prepared_product: @prepared.id, step: record.name, attempt: attempts, error: error.class.name, message: error.message.to_s.truncate(200))
+    end
+  end
+end

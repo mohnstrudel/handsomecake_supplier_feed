@@ -1,0 +1,507 @@
+# Preparing products for the shop
+
+The import engine turns a supplier's listing into a product the shop can
+offer. This document describes the part that exists: the **preparation**. It
+reads the supplier data, asks a model where a picture or a text has to be
+understood, and writes a *prepared product* with variants, prices, names, SKUs,
+reviewed images and a description, together with everything a person has to
+look at before the product is offered.
+
+Nothing here writes to a shop. Creating products in Shopify, stock, the admin
+views and the daily report are later phases (see "Not built yet").
+
+Related documents: [`ARCHITECTURE.md`](ARCHITECTURE.md) for the supplier feed
+the preparation reads, [`AI.md`](AI.md) for the model work it uses.
+
+## Principles
+
+* **Beside the feed, never in it.** The preparation reads `products`,
+  `product_variants` and `product_images` and writes only its own tables. The
+  API, the feeds and the MCP endpoint keep delivering what the supplier
+  stated. The synchronisation does not know that prepared products exist: the
+  links to supplier rows are removed by the database when a supplier row goes
+  away (`ON DELETE CASCADE`), the prepared rows stay.
+* **Code decides, a model describes.** Prices, SKUs, titles, dates, states and
+  every exclusion are fixed rules in code. A model reviews images, says what a
+  product shows, writes and translates the description, and maps a franchise
+  name. Its answers are checked by code before anything follows from them.
+* **Nothing is guessed silently.** A value that is estimated (a scale from a
+  height), assumed (a release date nobody named) or uncertain (a character the
+  model was not sure of) is marked as such and reported.
+* **A person's correction is final** until that person takes it back
+  (field locks, below).
+* **Cheap to repeat.** A run over a product that did not change does nothing:
+  no request to the supplier, no model call, no write.
+
+## Data model
+
+| Table | Content |
+| --- | --- |
+| `prepared_products` | One product of the shop in preparation: state, eligibility, reasons, names, title, description, translations, release date, where the goods are, the model's analysis, the origin of each field and the locked fields. `import_key` is its identity and unique. |
+| `prepared_product_sources` | The supplier listings a prepared product is made from (N:M). Exactly one is `primary`: the listing that is read. Others are `alias`: former or parallel listings of the same product. |
+| `prepared_variants` | The variants the shop will offer: edition, colour, scale (with its basis), SKU, the whole price calculation, status (`active`, `excluded`, `withdrawn`). |
+| `prepared_variant_sources` | The supplier variants a prepared variant is made from: one `base`, and any number of `addon` variants whose full price is added. |
+| `prepared_images` | The outcome of the content review per gallery image: `approved`, `manual_review` or `excluded`, with reasons. |
+| `import_steps` | One row per prepared product and step: status, input fingerprint, attempts, why it waits, the error, and what it reported. |
+| `franchises`, `franchise_aliases`, `franchise_characters` | The shop's franchises under all their spellings, and the characters known to belong to them. |
+| `exchange_rates` | ECB reference rates with their day and source. |
+
+Enumerations are check constraints in the database, not only validations.
+Unique indexes guarantee: one prepared product per `import_key`, one primary
+listing per prepared product, one base variant per prepared variant, and one
+SKU per variant whatever its case (`lower(sku)`).
+
+### Identity and duplicates
+
+`Imports::Intake.call(product)` gives a listing its prepared product, exactly
+once. The import key is `<supplier>:<supplier's product id>`, for example
+`fnc:21577`; a listing without an ID is identified by a digest of its URL.
+Asking again returns the same prepared product, and two processes asking at
+once cannot create two: the unique index decides.
+
+The same statue listed twice under different IDs (a pre-order that reappears
+as goods in stock, a second listing by mistake) is caught one step later: both
+would get the same SKU. See "SKUs".
+
+### Field origins and locks
+
+Every prepared field records where its value comes from (`field_origins`):
+
+| Origin | Meaning |
+| --- | --- |
+| `supplier` | Taken over from the listing as stated. |
+| `derived` | Calculated by a rule from supplier values (title, SKU, price, estimated scale). |
+| `model` | From a model's answer. |
+| `manual` | Set by a person. |
+
+`PreparedFields` (a concern of `PreparedProduct` and `PreparedVariant`) is the
+only way these fields are written:
+
+```ruby
+prepared.prepare("model", character: "Gojo Satoru")   # an automatic step; skipped if locked
+prepared.correct(character: "Satoru Gojo")            # a person; sets the value and locks the field
+prepared.unlock(:character)                           # hands the field back to the automatic preparation
+```
+
+A locked field survives every later run, a new analysis included. What is
+built from it follows: a corrected character is used in the title and in the
+SKU; a corrected description is the one that is translated. A person can also
+empty a field and it stays empty.
+
+## The steps
+
+`Imports::Pipeline.new(prepared).run` runs nine steps in this order.
+
+| Step | Class | Needs a model | What it does |
+| --- | --- | --- | --- |
+| `eligibility` | `CheckEligibility` | no | Excludes what the listing itself rules out: an action figure, a delisted product. |
+| `variants` | `ReadVariants` | no | One prepared variant per supplier variant: edition, colour, scale, the full price in USD the calculation starts from. |
+| `pricing` | `CalculatePrices` | no | Price and cost per variant, with the ECB rate of the moment. |
+| `image_review` | `ReviewImages` | yes | Content review of the whole gallery; the verdict per image. |
+| `analysis` | `Analyze` | yes | What the approved images and the listing show: product type, franchise, characters, theme, features. |
+| `franchise` | `FindFranchise` | sometimes | Which franchise of the shop it is. A model is asked only about a name the directory does not know. |
+| `identity` | `BuildIdentity` | no | Character, theme, studio, material, title, SKUs, release date, where the goods are, measurements. |
+| `copy` | `WriteDescription` | yes | The English description. |
+| `translation` | `TranslateDescription` | yes | German and French. |
+
+Each step declares the steps it requires. `pricing` requires only `variants`,
+so prices are calculated whether or not a model may be asked.
+
+### What makes a run repeatable
+
+* **Input fingerprint.** Before a step runs, the pipeline takes a SHA-256 of
+  everything the step reads (`Imports::Fingerprint`): supplier values, results
+  of earlier steps, the fields a person locked. A step that succeeded for that
+  fingerprint is not run again. A step's own results are never part of its
+  fingerprint.
+* **What changes a fingerprint** is a change of the supplier data or a
+  correction by a person. A new exchange rate does not: nothing is repriced
+  because a day passed. A new prompt version does not either: such a change
+  takes effect when a step runs again for another reason, or when a person
+  asks for it (`run(force: %w[analysis])`).
+* **The result cache** of the model work (`AI.md`) lies underneath: even a
+  forced step costs nothing when the question is the same.
+* **Interruption.** Every step commits by itself. A run that is killed leaves
+  finished steps finished; the next run continues behind them. A step that was
+  left as `running` runs again.
+
+### How a step ends
+
+| Status | Meaning | Next run |
+| --- | --- | --- |
+| `succeeded` | Done for this input. Its report (review reasons, exclusions, notes) is stored in `import_steps.result`. | Skipped while the input stays the same. |
+| `blocked` | Cannot run now. `blocked_reason` says why: `ai_disabled`, `ai_not_configured`, `ai_budget`, `ai_account`, `ai_price_unknown`, `no_exchange_rate`, or `waiting_for_<step>`. | Tried again. Waiting is not an attempt. |
+| `failed` | Ended with an error (stored without secrets). | Tried again, `IMPORT_STEP_MAX_ATTEMPTS` times (default 3) for the same input. Then it waits for a person or for a changed input. |
+| `skipped` | An earlier step excluded the product. | Runs when the exclusion is gone. |
+
+An **exclusion ends the preparation**: the steps after it are skipped, so no
+image is downloaded and no model is asked about a product the shop does not
+sell.
+
+When the **supplier's host refuses access** to an image (401, 403, a robots.txt
+rule), the step fails with all attempts used, the run of that product ends,
+and a batch ends with it. Nothing retries a refusal (`AGENTS.md`, rule 7).
+
+**One process at a time** works on a prepared product
+(`Imports::Lock`, a PostgreSQL advisory lock per prepared product). A second
+run returns `locked` and changes nothing.
+
+Steps that ask a model never run inside a database transaction; the writes of
+a step that writes several rows do.
+
+### Model work is off by default
+
+A model is asked only when `IMPORT_AI_ENABLED=true` **and** `OPENAI_API_KEY`
+is set. Otherwise the model steps are `blocked` (`ai_disabled`,
+`ai_not_configured`) and everything else is still done: variants and prices
+exist without any model. The budgets of `AI.md` apply to every call; when a
+budget is used up during a batch, the rest of the batch is prepared without
+model work instead of running into the same limit product by product.
+
+## States
+
+`Imports::State` derives the state of a prepared product from its steps after
+every run and stores it, with the collected reasons.
+
+| State | Meaning |
+| --- | --- |
+| `new` | Taken in, nothing prepared yet. |
+| `waiting` | A step is blocked. |
+| `failed` | A step failed. |
+| `review` | Prepared, and at least one reason for a person exists. |
+| `ready` | Prepared, nothing stands in the way. |
+| `excluded` | Not to be imported. |
+
+`eligibility` is `excluded`, `manual_review`, `eligible` (all steps succeeded
+without a reason) or `undecided`.
+
+Three kinds of findings are kept apart, each as a list of
+`{ code, detail, step }`:
+
+* `exclusion_reasons`: why the product is not imported.
+* `review_reasons`: what a person has to decide.
+* `notes`: worth knowing, in nobody's way.
+
+### Exclusions
+
+| Code | Step | When |
+| --- | --- | --- |
+| `action_figure` | eligibility | The title or the product type says "action figure". |
+| `supplier_delisted` | eligibility | The supplier no longer lists the product. |
+| `below_minimum_price` | variants | Every variant costs less than 50 USD at the supplier. |
+| `explicit_content` | image_review | An image shows an explicit sexual act, a tentacle sexual act or a possibly sexualised minor. |
+| `not_a_statue` | analysis | A model is sure it is an action figure, a plush, a model kit, an accessory or something else. |
+
+### Reasons for a person
+
+| Code | Step | When |
+| --- | --- | --- |
+| `no_variants` | variants | The listing has no variant. |
+| `full_price_unknown` | variants | A variant, or an addon attached to it, has no full price. Nothing is priced from a deposit. |
+| `currency_not_usd` | variants | A price is not in USD. |
+| `variant_option_unresolved` | variants | An option value is neither a scale, an edition nor a colour. |
+| `manual_price_required` | pricing | A variant costs 1000 USD or more at the supplier. |
+| `no_images` | image_review | The listing has no image. |
+| `no_approved_image` | image_review | No image passed the content review. |
+| `images_need_review` | image_review | A model could not decide about an image. |
+| `analysis_refused` | analysis | The model refused to answer. |
+| `product_type_unclear` | analysis | The model is unsure, or sees a bust. |
+| `model_concerns` | analysis | The model named something a person should check. |
+| `franchise_conflict` | franchise | The listing names one franchise of the shop, the model recognised another. The supplier's is used. |
+| `franchise_uncertain` | franchise | A model found a possible match but is unsure. |
+| `franchise_unknown` | franchise | No franchise could be determined. |
+| `franchise_unconfirmed` | franchise | The franchise is new and nobody confirmed it yet. |
+| `character_missing` | identity | Neither the model nor the listing names a character. No title, no SKU. |
+| `character_unconfirmed` | identity | The model was not sure; the supplier's wording is used. |
+| `many_characters` | identity | More than three characters were recognised. |
+| `studio_missing` | identity | The listing names no studio. |
+| `possible_duplicate` | identity | Another prepared product already has the SKU. |
+| `sku_not_unique` | identity | Two variants of the product would share a SKU. |
+| `sku_incomplete` | identity | A SKU cannot be built without studio, character and edition. |
+| `copy_refused`, `copy_length` | copy | The model refused, or the paragraph is not 55 to 85 words long. |
+| `translation_refused`, `translation_incomplete` | translation | The model refused, or a language is missing a part. Only complete languages are stored. |
+| `supplier_listing_gone` | – | The supplier row the product was made from no longer exists. |
+
+`franchise_unknown`, `franchise_unconfirmed` and `supplier_listing_gone` are
+derived from how things stand, not stored with a step: confirming a franchise
+makes the next run report `ready` without any step running again.
+
+### Notes
+
+`scale_estimated`, `variants_below_minimum`, `price_kept`, `images_excluded`,
+`release_date_assumed`, `theme_in_sku`.
+
+## Variants
+
+`Imports::VariantReading` reads a supplier variant's options by fixed rules.
+An option value is, in this order:
+
+1. **a scale**, if it is nothing but a scale ("1/6", "1:4 Scale");
+2. **an edition**, if it is one of `IMPORT_EDITIONS` (default `Regular`,
+   `Deluxe`, `Exclusive`, `Naughty`, `A`, `B`, `C`, `Combo`), ignoring filler
+   words ("Deluxe Version", "Ver. A"). `Standard` and `Normal` are read as
+   `Regular`, `DX` as `Deluxe`, `EX` as `Exclusive`;
+3. **a colour**, if it is a plain colour name, optionally with "dark" or
+   "light" ("Pink", "Dark Blue");
+4. otherwise **unresolved**: reported, not interpreted.
+
+A variant without options is the `Regular` edition. A variant with an option
+nobody could read has no edition, and therefore no SKU, until a person says
+what it is.
+
+Colour is an option of its own and a part of the SKU, never a part of the
+edition.
+
+**Scale.** The variant's own scale, else the listing's if it states exactly
+one. If the supplier states none, it is estimated from the height
+(`Imports::ScaleEstimate`): 180 cm divided by the height in centimetres,
+rounded to the nearest of `IMPORT_SCALES` (default `1:1 1:2 1:3 1:4 1:6 1:7
+1:8 1:10 1:12`); between two scales the larger statue wins. An estimate is
+stored with `scale_basis: "estimated"` and reported as a note. Without a
+height, or far outside the usual scales, there is no scale: the title and the
+SKU then have none.
+
+**Status.** `active`; `excluded` when the variant alone costs less than 50 USD
+(the product stays, with a note); `withdrawn` when the supplier no longer
+offers it. A withdrawn variant keeps its row and its price and loses its SKU;
+it becomes active again when the supplier offers it again.
+
+**The price basis** of a variant is the supplier's full price in USD. An
+option the supplier offers within the listing ("Deluxe with extra head") is
+already contained in that variant's price and is not added again. An addon
+the supplier sells as a separate listing can be attached to a prepared variant
+as an `addon` source; its full price is then added, which can move the variant
+into another shipping tier.
+
+## Prices
+
+`Pricing::Calculator` implements the owner's rules (`Pricing::Rules`,
+version `2026-12-07.1`). The calculation is exact: rationals inside, decimals
+in and out, no floating point anywhere.
+
+```
+purchase price (EUR) = full price (USD) / USD per EUR + 30
+shipping (EUR)       = by full price in USD:
+                         50 to under 200   ->  50
+                        200 to under 300   -> 100
+                        300 to under 500   -> 150
+                        500 to under 700   -> 250
+                        700 to under 1000  -> 350
+gross price (EUR)    = (purchase price / 0.69 + shipping / 0.62) * 1.19
+price (EUR)          = the gross price, if it is exactly a multiple of 10;
+                       otherwise rounded up to the next multiple of 10,
+                       plus the variant's surcharge of 0, 5, 15 or 20
+cost per item (EUR)  = purchase price + shipping, rounded to cents at the end
+```
+
+* Below 50 USD a variant is not imported. From 1000 USD on a person sets the
+  price; the calculation still stores purchase price and cost.
+* **The surcharge** is drawn once per variant with equal chances and stored
+  (`price_surcharge_eur`). Every later calculation for that variant uses the
+  stored value, so a price decision can be repeated and explained.
+* Every calculated variant stores the whole calculation: full price, rate,
+  day and source of the rate, purchase price, shipping, gross price,
+  surcharge, price, cost, rule version and time.
+
+Example, 609 USD at 1 EUR = 1.0865 USD:
+
+```
+purchase price = 609 / 1.0865 + 30          = 590.5154 EUR
+shipping       = 250 EUR                      (500 to under 700 USD)
+gross price    = (590.5154 / 0.69 + 250 / 0.62) * 1.19 = 1498.26 EUR
+price          = 1500 + surcharge            = 1500, 1505, 1515 or 1520 EUR
+cost per item  = 590.52 + 250                = 840.52 EUR
+```
+
+`bin/rails pricing:quote USD=609` prints this for any full price.
+
+**Repricing.** The step runs again only when a basis changes (the supplier's
+price, an addon, a person's price). Then:
+
+* the price only goes **up**; a lower result leaves the price as it is and is
+  noted (`price_kept`);
+* the cost per item follows the supplier's price in both directions;
+* a price a person set (`price_status: manual`) is never touched.
+
+### The exchange rate
+
+`Pricing::EcbFeed` reads the ECB's daily reference rates
+(`https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml`) through
+`Http::Client.for_service`; `Pricing::ExchangeRates` stores the USD rate with
+its day and source. Before a calculation the rate is read again if the stored
+one was last read more than six hours ago. A failed request does not fail the
+calculation as long as a rate of the last `EXCHANGE_RATE_MAX_AGE_DAYS` days
+(default 7) is stored. Without such a rate the pricing step waits
+(`no_exchange_rate`): **a rate is never estimated.** A value outside 0.5 to
+2.5 USD per EUR is refused as implausible.
+
+`bin/rails pricing:rates` reads and stores the rate by hand.
+
+## Names, title and SKU
+
+**Character.** The characters a model recognised with high or medium
+confidence, up to three, joined with "&". If it was not sure of any, the
+supplier's wording is used and a person confirms it. More than three are left
+to a person.
+
+**Studio** comes from the listing as stated.
+
+**Material** (`Imports::Material`): "Resin", unless the listing explicitly
+names another material for the statue (PVC, vinyl, ABS).
+
+**Title** (`Imports::Title`):
+
+```
+Franchise - Character | 1:6 Resin Statue | by Studio
+Franchise - Character | 1:4/1:6 Resin Statues | by Studio
+```
+
+Scales are those of the active variants, largest statue first. A part that is
+not known is left out; nothing stands in for it. Without a character there is
+no title.
+
+**SKU** (`Imports::Sku`):
+
+```
+studio-character[-theme][-colour]-edition[-x-to-y]
+wq-studio-mikasa-ackermann-regular-1-to-4
+```
+
+Lower case, single hyphens, the edition directly before the scale, the scale
+last. Studio, character and edition must be known. A colour is part of the SKU
+when the variant has one.
+
+**The theme** (what the statue shows the character as, "Train Conductor") is
+recognised by the model and stored, but it is **not** part of the title or the
+SKU, with one exception: when another prepared product already has the SKU
+(`Imports::SkuAssignment`). Then the theme tells the two statues apart and
+goes into the SKU and the title of the new product (note `theme_in_sku`). If
+the new product has no theme, it gets no SKU and is reported as a
+`possible_duplicate`: it may be the same statue listed twice. The product that
+had the SKU first keeps it. Two variants never share a SKU; a SKU a person set
+is left alone.
+
+**Release date** (`Imports::ReleaseDate`): the supplier's date plus three
+months.
+
+| The supplier states | The shop's date |
+| --- | --- |
+| a day | that day plus three calendar months |
+| a month, a quarter, a half year, a year, a range | the end of the month three months after the last day of that period |
+| nothing | the day of the import plus one year, set once and kept (note `release_date_assumed`) |
+| goods in stock | no date |
+
+**Where the goods are** (`Imports::WarehouseLocation`): a pre-order is
+"In Production", goods in stock at the supplier are "Warehouse China".
+
+Dimensions, packed size and edition size are taken over from the listing.
+
+## Images
+
+`ReviewImages` stores the verdict of the content review (`AI.md`, "The image
+check") per image. Only `approved` images are analysed, and only they will be
+handed on to a shop.
+
+* An image that shows too much (for example uncovered genitals) is left out;
+  the product goes on with the others.
+* An image a model could not decide about waits for a person; so does the
+  product.
+* An explicit sexual act, a tentacle sexual act or a possibly sexualised minor
+  on any image excludes the whole product. No later step runs, and nothing of
+  it is prepared for a shop, not even as a draft.
+* A refusal, a missing answer or an error is never an approval.
+
+The review is keyed by the hash of the file: an image that was reviewed once
+is not downloaded or asked about again, in this product or any other.
+
+## Franchises
+
+`Franchises::Directory` is the shop's list of franchises. A franchise has a
+`name` (the short form a title carries, "Re:Zero"), optionally an
+`official_name` (the full title, used in the description), any number of
+aliases, and the characters known to belong to it. Names are compared by a key
+that ignores case, spacing and punctuation, so "Re:Zero", "Re Zero" and
+"ReZero" are one franchise; an alias belongs to one franchise only.
+
+`FindFranchise` looks first at what is known:
+
+1. the supplier's statement and the name the model recognised, under all
+   spellings in the directory;
+2. if nobody names a franchise, the recognised characters;
+3. only for a name the directory does not know, a model is asked
+   (`Ai::Tasks::ResolveFranchise`): is it one of ours under another name, and
+   if not, what is its short form?
+
+A confident match is remembered as an alias, so the same spelling needs no
+model next time. A franchise the shop does not have is stored as `proposed`;
+its products stay in `review` (`franchise_unconfirmed`) until a person
+confirms it. The directory starts empty: the shop's existing franchises come
+with the Shopify phase.
+
+## Commands
+
+```bash
+bin/rails imports:prepare                  # the 20 newest extracted listings
+bin/rails imports:prepare LIMIT=50
+bin/rails imports:prepare PRODUCTS=12,15   # by product id
+bin/rails imports:status                   # states, waiting steps, reasons
+bin/rails pricing:rates                    # read and store the ECB rate
+bin/rails pricing:quote USD=609            # show a calculation (RATE=1.0865 to give the rate)
+```
+
+`imports:prepare` writes no shop and contacts the supplier only for images,
+and only when model work is switched on. It can be repeated at any time.
+Nothing runs it automatically: there is no scheduled job for the import yet.
+
+## Settings
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `IMPORT_AI_ENABLED` | `false` | Whether the preparation may ask a model. |
+| `IMPORT_STEP_MAX_ATTEMPTS` | `3` | Attempts for a failed step with the same input. |
+| `IMPORT_SCALES` | see above | Scales an estimate is rounded to. |
+| `IMPORT_EDITIONS` | see above | Editions an option value may be read as. |
+| `EXCHANGE_RATE_MAX_AGE_DAYS` | `7` | How old the ECB rate may be for a calculation. |
+
+The model settings and budgets are those of `AI.md`.
+
+## Decisions that still need the owner
+
+These rules were chosen where the requirements leave room. Each is one place
+in the code and has tests; a different decision is a small change.
+
+| Rule as built | Where |
+| --- | --- |
+| Goods in stock at the supplier get no release date. | `Imports::ReleaseDate` |
+| A period (month, quarter, half year, year, range) becomes the end of the month three months after its last day. | `Imports::ReleaseDate` |
+| Without a supplier date: the day of the import plus one year, set once. | `Imports::ReleaseDate` |
+| A price only goes up from its first calculation on, also before the product was ever offered. The cost follows in both directions. | `Steps::CalculatePrices` |
+| The exchange rate is the one of the moment of each calculation; it is stored with the price. | `Steps::CalculatePrices` |
+| A product the supplier delisted is excluded. | `Steps::CheckEligibility` |
+| A bust is a case for a person, not an exclusion. | `Steps::Analyze` |
+| One image with an explicit act, a tentacle act or a possibly sexualised minor excludes the product; uncovered genitals only drop the image. | `Steps::ReviewImages` |
+| A variant without options is the "Regular" edition. Synonyms: Standard/Normal, DX, EX. | `Imports::VariantReading` |
+| An estimated scale is used in the title and the SKU, and noted. Between two scales the larger statue wins. | `Imports::ScaleEstimate` |
+| When listing and model name different franchises of the shop, the supplier's is used and a person is asked. | `Steps::FindFranchise` |
+| A franchise the shop does not have is a proposal a person confirms. | `Steps::FindFranchise`, `Imports::State` |
+| Up to three characters are named in the title; more is a case for a person. | `Steps::BuildIdentity` |
+
+## Known limits
+
+* An addon is attached by creating a `prepared_variant_sources` row with role
+  `addon`; there is no screen for it yet. If the supplier removes the addon's
+  variant, the link goes with it and the basis is the variant's own price
+  again.
+* A listing that reappears under a new supplier ID is reported as a
+  `possible_duplicate`; linking it to the existing prepared product as an
+  alias is a person's decision and has no screen yet.
+* The preparation has run against the model stand-ins of the test suite only.
+  See `AI.md`, "What has not been exercised yet".
+
+## Not built yet
+
+Creating and updating products in Shopify, matching products that already
+exist in the shop, stock and availability, the admin views for prepared
+products (corrections, confirming a franchise, splitting and joining
+listings), the daily report, and anything that runs the preparation on a
+schedule.

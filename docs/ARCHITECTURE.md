@@ -9,9 +9,11 @@ re-run and tested.
 An import engine that prepares the products for a Shopify shop is being added
 in phases. It is a layer of its own: it reads the supplier data described here
 and never writes into it, so the feed, the API and the MCP endpoint stay
-deterministic although that layer uses a model API (`AGENTS.md`, rule 1). Its
-model work exists and is described in [`AI.md`](AI.md); nothing starts it
-automatically yet. This document describes what exists.
+deterministic although that layer uses a model API (`AGENTS.md`, rule 1). Two
+parts of it exist: the model work ([`AI.md`](AI.md)) and the preparation of
+products, with prices, titles and SKUs ([`IMPORT.md`](IMPORT.md)). Nothing
+starts either automatically yet, and nothing writes to a shop. This document
+describes what exists.
 
 ```
                 Heroku Scheduler (one-off dyno, hourly)        Admin / API and MCP clients
@@ -48,6 +50,7 @@ automatically yet. This document describes what exists.
 | Normalisation | `app/services/normalization/` | Pure functions: dimensions, scale, release date, availability, currency, quantity. |
 | Images | `app/services/images/` | Downloads a gallery image to a temporary file and records its SHA-256; scales images and builds numbered contact sheets for a model. Nothing but the hash is kept. |
 | Model work | `app/services/ai/`, `config/ai_model_prices.yml` | The import layer's calls to a model API: prompts with strict answer schemas, result cache, cost record, budgets, content review of images, product analysis, descriptions, translations. Writes only its own tables (`ai_*`, `image_reviews`). See [`AI.md`](AI.md). |
+| Preparation | `app/services/imports/`, `app/services/pricing/`, `app/services/franchises/` | The import layer's deterministic part: prepared products and variants, the steps of a preparation and their state, prices with the ECB rate, titles, SKUs, the franchise directory. Writes only its own tables (`prepared_*`, `import_steps`, `franchise*`, `exchange_rates`). See [`IMPORT.md`](IMPORT.md). |
 | Synchronisation | `app/services/synchronization/` | Supplier-independent orchestration: scanning, checkpoints, identity, persistence, change detection, locking. |
 | Delivery | `app/controllers/api/v1`, `app/serializers`, `app/services/api`, `app/services/feeds`, `app/controllers/admin` | Read-only JSON API, feeds and the admin interface. |
 | MCP | `app/controllers/mcp_controller.rb`, `app/services/feed_mcp`, `app/controllers/oauth`, `app/services/oauth` | Read-only MCP endpoint for AI clients and the OAuth authorization server that protects it. |
@@ -326,6 +329,38 @@ is taken from the first bytes of the file (JPEG, PNG, GIF, WebP, AVIF; anything
 else is refused), libvips is told to block its loaders for riskier formats,
 and a file with more than 100 million pixels or a decoding error is refused
 rather than repaired.
+
+## Preparation of products
+
+[`IMPORT.md`](IMPORT.md) is the full description. In short:
+
+* A **prepared product** (`prepared_products`, `prepared_variants`,
+  `prepared_images`) is what the shop will offer, made from one or more
+  supplier listings. It is linked to supplier rows through tables of its own
+  (`prepared_product_sources`, `prepared_variant_sources`). Their foreign keys
+  cascade: the synchronisation replaces and removes supplier rows as before
+  and needs no knowledge of this layer; the prepared rows stay.
+* `Imports::Pipeline` runs nine **steps** per product and records each in
+  `import_steps` with a fingerprint of its input. A step that succeeded for
+  the same input is not run again, so a run over unchanged products does
+  nothing, and an interrupted run is continued by the next one. A step that
+  cannot run (no budget, model work switched off, no exchange rate) waits; a
+  step that fails is retried a limited number of times.
+* **Prices** are calculated by `Pricing::Calculator` in exact arithmetic from
+  the supplier's full price and the ECB reference rate
+  (`Pricing::ExchangeRates`, read through `Http::Client.for_service`). A rate
+  is never estimated, and every stored price carries its whole calculation.
+* **A person's correction locks the field** (`PreparedFields`): no later run,
+  no new answer of a model, overwrites it.
+* One process at a time works on a prepared product (`Imports::Lock`, an
+  advisory lock in a namespace of its own, apart from the supplier lock).
+
+Why tables of its own instead of columns on `products`: rule 1 of `AGENTS.md`.
+What the API, the feeds and the MCP endpoint deliver must stay what the
+supplier stated; a model's reading of a character name or a calculated price
+in the same row would end that guarantee the first time a serializer is
+extended. The separation is also what lets one prepared product be made from
+several listings (a pre-order that returns as goods in stock).
 
 ## Background work
 

@@ -12,6 +12,7 @@ module Ai
         def product_type = output&.dig("product_type")
         def franchise = output&.dig("franchise").presence
         def characters = Array(output&.dig("characters")).filter_map { |character| character["name"].to_s.strip.presence }
+        def theme = output&.dig("theme").presence
       end
 
       def initialize(client:, workspace:, model: FeedSettings.ai_vision_model)
@@ -50,6 +51,7 @@ module Ai
         output.merge(
           "franchise" => output["franchise"].to_s.squish.presence,
           "material_stated" => output["material_stated"].to_s.squish.presence,
+          "theme" => output["theme"].to_s.squish.presence,
           "characters" => Array(output["characters"]).grep(Hash).select { |character| character["name"].to_s.strip.present? }
                                                    .map { |character| character.merge("name" => character["name"].to_s.squish) },
           "features" => Array(output["features"]).filter_map { |feature| feature.to_s.squish.presence }.first(6),

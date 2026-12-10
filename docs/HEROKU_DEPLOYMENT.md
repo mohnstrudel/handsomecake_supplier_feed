@@ -357,10 +357,10 @@ it sets into the variables above.
 ## 16. Model API (optional)
 
 The import layer can ask a model of the OpenAI API to review images and write
-texts (`docs/AI.md`). Nothing in the application calls a model by itself yet:
-the only caller is the benchmark an operator starts by hand, and without
-`OPENAI_API_KEY` no call is possible at all. Leave the variable unset until you
-want that.
+texts (`docs/AI.md`). Nothing in the application calls a model by itself: the
+callers are the benchmark and the preparation of products (section 17), both
+started by an operator by hand, and without `OPENAI_API_KEY` no call is
+possible at all. Leave the variable unset until you want that.
 
 ```bash
 heroku config:set OPENAI_API_KEY="<your-openai-api-key>"
@@ -374,10 +374,36 @@ The budgets (`AI_DAILY_BUDGET_USD`, `AI_MONTHLY_BUDGET_USD`,
 `docs/ENVIRONMENT.md`. They limit what this application sends; set a spending
 limit for the key in the provider's console as well.
 
+## 17. Preparing products for the shop (optional)
+
+The import layer can prepare the synchronised listings for the shop: variants,
+retail prices from the ECB reference rate, titles, SKUs and what a person has
+to decide (`docs/IMPORT.md`). It writes to no shop and nothing schedules it.
+The tables come with the release-phase migration; no add-on is needed.
+
+```bash
+heroku run bin/rails pricing:rates                # read and store today's ECB rate
+heroku run bin/rails pricing:quote USD=609        # show a price calculation
+heroku run bin/rails imports:prepare LIMIT=20     # prepare the 20 newest listings; asks no model
+heroku run bin/rails imports:status               # where the prepared products stand
+```
+
+Without further configuration this calculates prices and reads variants; the
+steps that need a model wait. To let the preparation ask a model (content
+review of the images, analysis, description, translations), set the key of
+section 16 and switch it on:
+
+```bash
+heroku config:set IMPORT_AI_ENABLED=true
+```
+
+Every such call is paid and counts against the budgets of section 16. Run a
+small `LIMIT` first and read `heroku run bin/rails ai:costs` afterwards.
+
 ## Costs to expect
 
 A web dyno plan, Heroku Postgres Essential-0 and the one-off dyno time of the
 scheduled jobs (an hourly run with nothing new takes well under a minute). A
-worker dyno (section 14), an SMTP provider and the model API (section 16,
-billed by the provider per request) cost extra if you use them.
+worker dyno (section 14), an SMTP provider and the model API (sections 16 and
+17, billed by the provider per request) cost extra if you use them.
 Check current prices at heroku.com/pricing before provisioning.

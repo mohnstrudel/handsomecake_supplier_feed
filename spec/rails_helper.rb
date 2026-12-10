@@ -4,7 +4,7 @@ ENV["RAILS_ENV"] ||= "test"
 # Tests must not depend on the developer's shell: drop every tuning variable and
 # use a fixed API token.
 ENV.delete_if do |key, _|
-  key.start_with?("SYNC_", "HTTP_", "SCRAPER_", "REFRESH_", "RETRY_", "API_", "FNC_", "ADMIN_", "MCP_", "OAUTH_", "SMTP_", "MAIL_", "IMAGE_", "AI_", "OPENAI_", "BUSINESS_") ||
+  key.start_with?("SYNC_", "HTTP_", "SCRAPER_", "REFRESH_", "RETRY_", "API_", "FNC_", "ADMIN_", "MCP_", "OAUTH_", "SMTP_", "MAIL_", "IMAGE_", "AI_", "OPENAI_", "BUSINESS_", "IMPORT_", "EXCHANGE_") ||
     %w[FEEDS_PUBLIC PRODUCT_MAX_FAILURES NOT_FOUND_THRESHOLD SNAPSHOT_RETENTION_DAYS ROBOTS_CACHE_TTL_SECONDS APP_HOST JOB_THREADS DB_POOL RAILS_MAX_THREADS].include?(key)
 end
 ENV["API_TOKEN"] = "test-api-token-0123456789abcdef"

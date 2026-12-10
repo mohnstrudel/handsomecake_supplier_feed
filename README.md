@@ -54,6 +54,13 @@ First supplier: **Fanatic Anime Store (FNC)**,
 * **Admin interface** (Hotwire + Tailwind): dashboard, product list and detail,
   manual import of one product by URL, re-fetch / re-parse / review actions,
   synchronisation overview, connected apps (register, see last use, revoke).
+* **Preparation for the shop** (import engine, in progress): per listing a
+  prepared product with variants, retail prices calculated from the full price
+  and the ECB reference rate, title, SKUs, release date, reviewed images,
+  description and translations, and a list of what a person has to decide.
+  Corrections by a person are locked against later runs. It writes to no shop
+  yet and runs only when an operator starts it; a model is asked only when
+  that is switched on (`docs/IMPORT.md`).
 * **Operations**: per-supplier PostgreSQL advisory lock, time-boxed resumable
   runs, retries with backoff, `Retry-After`, per-host rate limit, SSRF
   protection, robots.txt policy, JSON logs, background jobs that survive a
@@ -329,20 +336,20 @@ Heroku Scheduler jobs, logs, backups. The repository deploys nothing by itself.
 | [`docs/openapi.yaml`](docs/openapi.yaml) | OpenAPI 3.1 (also served at `/api/v1/openapi.json`) |
 | [`docs/MCP.md`](docs/MCP.md) | MCP endpoint: tools, delta cursor, OAuth, setup for Heroku and ChatGPT, smoke test |
 | [`docs/AI.md`](docs/AI.md) | Model work of the import layer: what a model is asked, prompts, cost estimate, budgets, cache, benchmark |
+| [`docs/IMPORT.md`](docs/IMPORT.md) | Preparation of products for the shop: data model, steps and states, price calculation, titles, SKUs, franchises, open decisions |
 | [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) | Every environment variable |
 | [`docs/HEROKU_DEPLOYMENT.md`](docs/HEROKU_DEPLOYMENT.md) | Deployment and operations on Heroku |
 | [`AGENTS.md`](AGENTS.md) | Rules for people and coding agents changing this code |
 
 ## Not built yet
 
-The rest of the import engine: the pipeline that prepares a product (retail
-price calculation, titles, SKUs), Shopify product creation, stock
-synchronisation with the shop, the admin views for it and the daily report.
-The model work it will use exists (`docs/AI.md`) but is not wired to anything
-that runs by itself. Until the engine exists, the MCP endpoint lets an AI
-client read the feed, and what that client does with the data (drafts in a
-shop, e-mails) happens outside this application, which holds no Shopify
-credentials.
+The rest of the import engine: Shopify product creation, stock
+synchronisation with the shop, the admin views for prepared products and the
+daily report. The preparation of products exists (`docs/IMPORT.md`) and uses
+the model work (`docs/AI.md`), but nothing runs it by itself and it writes to
+no shop. Until the engine is complete, the MCP endpoint lets an AI client read
+the feed, and what that client does with the data (drafts in a shop, e-mails)
+happens outside this application, which holds no Shopify credentials.
 
 ## Out of scope
 

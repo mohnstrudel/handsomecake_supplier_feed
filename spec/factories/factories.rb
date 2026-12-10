@@ -135,6 +135,52 @@ FactoryBot.define do
     end
   end
 
+  # An ECB reference rate: how many USD one EUR buys.
+  factory :exchange_rate do
+    base_currency { "EUR" }
+    quote_currency { "USD" }
+    rate { BigDecimal("1.0865") }
+    sequence(:rate_date) { |n| Date.new(2026, 1, 1) + n }
+    source { "ecb" }
+    fetched_at { Time.current }
+  end
+
+  factory :franchise do
+    sequence(:name) { |n| "Franchise #{n}" }
+    status { "confirmed" }
+    origin { "shop" }
+
+    after(:create) do |franchise|
+      [ franchise.name, franchise.official_name ].compact.each do |name|
+        franchise.aliases.create!(name: name, name_key: Imports::Names.title_key(name))
+      end
+    end
+  end
+
+  # A product of the shop in preparation, with the supplier listing it is made from.
+  factory :prepared_product do
+    sequence(:import_key) { |n| "supplier:#{40_000 + n}" }
+
+    transient do
+      supplier_product { nil }
+    end
+
+    after(:create) do |prepared, evaluator|
+      product = evaluator.supplier_product
+      prepared.sources.create!(product: product, role: "primary", source_url: product.source_url) if product
+    end
+  end
+
+  factory :prepared_variant do
+    prepared_product
+    sequence(:variant_key) { |n| "variant-#{n}" }
+    name { "Regular / 1:6" }
+    edition { "Regular" }
+    scale { "1:6" }
+    scale_basis { "stated" }
+    supplier_price_usd { BigDecimal("300.00") }
+  end
+
   factory :admin_user do
     sequence(:email) { |n| "admin#{n}@example.com" }
     password { "correct-horse-battery-staple" }

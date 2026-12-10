@@ -1,0 +1,42 @@
+# A product as the shop will offer it, prepared from one or more supplier
+# listings. It belongs to the import layer: a model's answers and a person's
+# corrections live here and never in the supplier data.
+class PreparedProduct < ApplicationRecord
+  include PreparedFields
+
+  # new:      taken in, nothing prepared yet
+  # waiting:  a step waits for something (a budget, a setting, a rate)
+  # failed:   a step ended with an error
+  # review:   prepared, a person has to look at it before it is offered
+  # ready:    prepared, nothing stands in the way
+  # excluded: not to be imported
+  STATES = %w[new waiting failed review ready excluded].freeze
+  ELIGIBILITIES = %w[undecided eligible manual_review excluded].freeze
+  PREPARED_FIELDS = %w[
+    franchise_id character theme studio material title copy translations
+    warehouse_location release_date release_date_basis dimensions packed_size edition_size
+  ].freeze
+
+  belongs_to :franchise, optional: true
+  has_many :sources, -> { order(:id) }, class_name: "PreparedProductSource", dependent: :destroy, inverse_of: :prepared_product
+  has_one :primary_source, -> { where(role: "primary") }, class_name: "PreparedProductSource", inverse_of: :prepared_product
+  has_one :supplier_product, through: :primary_source, source: :product
+  has_many :supplier_products, through: :sources, source: :product
+  has_many :variants, -> { order(:position, :id) }, class_name: "PreparedVariant", dependent: :destroy, inverse_of: :prepared_product
+  has_many :images, -> { order(:position, :id) }, class_name: "PreparedImage", dependent: :destroy, inverse_of: :prepared_product
+  # In the order the pipeline created them, which is the order they run in:
+  # reasons are listed in that order.
+  has_many :steps, -> { order(:id) }, class_name: "ImportStep", dependent: :destroy, inverse_of: :prepared_product
+
+  validates :import_key, presence: true, uniqueness: true
+  validates :state, inclusion: { in: STATES }
+  validates :eligibility, inclusion: { in: ELIGIBILITIES }
+
+  scope :in_state, ->(state) { where(state: state) }
+
+  STATES.each { |name| define_method(:"#{name}?") { state == name } }
+
+  def step(name) = steps.detect { |step| step.name == name.to_s }
+  def approved_images = images.select(&:approved?)
+  def active_variants = variants.select(&:active?)
+end

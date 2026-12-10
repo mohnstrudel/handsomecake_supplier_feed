@@ -128,6 +128,15 @@ RSpec.describe Ai::Tasks do
       expect(a_request(:post, AiHelpers::OPENAI_URL)).not_to have_been_made
     end
 
+    it "asks for the established short form of a long title, even when the shop has no franchises yet" do
+      stub_openai(openai_http(openai_answer({ "match" => nil, "short_name" => "Tensura", "confidence" => "high" })))
+
+      result = resolve("That Time I Got Reincarnated as a Slime", known: [])
+
+      expect(result).to have_attributes(name: "Tensura", source: :proposed, confidence: "high", known?: false)
+      expect(openai_text(openai_requests.sole)).to include("Recognised franchise: That Time I Got Reincarnated as a Slime", "<known_franchises>\n\n</known_franchises>")
+    end
+
     it "asks which known franchise is meant" do
       stub_openai(openai_http(openai_answer({ "match" => "Jujutsu Kaisen", "short_name" => nil, "confidence" => "high" })))
 

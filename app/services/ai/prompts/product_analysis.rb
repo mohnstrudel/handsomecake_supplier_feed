@@ -6,7 +6,7 @@ module Ai
     # The answer describes and recognises. It carries no price, date, SKU or
     # stock figure: those are read from the supplier by deterministic code.
     module ProductAnalysis
-      VERSION = "1".freeze
+      VERSION = "2".freeze
       PURPOSE = "product_analysis".freeze
       MAX_IMAGES = 5
       IMAGE_SIDE = 768
@@ -24,6 +24,7 @@ module Ai
         - product_type: "statue" for a fixed, non-articulated display figure (also when it comes with exchangeable parts, a base or LEDs); "bust" for head and torso only; "action_figure" for articulated figures with joints; "model_kit" for kits to be assembled or painted; "accessory" for bases, stands, parts or display cases sold alone; "unclear" when you cannot tell.
         - franchise: the title of the series, game, film or brand the character comes from, in the form English-speaking fans use (for example "One Piece", "Elden Ring", "Jujutsu Kaisen"). null for an original design or when you do not recognise it.
         - characters: every character the product depicts, by the name English-speaking fans use, most important first. Do not include form names, outfits or scene names in a character's name. Empty when you recognise none.
+        - theme: the outfit, role, form or scene this particular statue shows the character in, when the listing's title names one (for example "Train Conductor", "Sage Mode", "Bunny Girl"), in at most four words. null when the title names none. Never the character's name, the franchise, the studio or the scale.
         - material_stated: the material the listing names in so many words (for example "PVC", "Resin", "Polystone", "PU+Resin"). null when the listing names none. Never infer a material from a photo.
         - visual_summary: two or three plain sentences that describe what the photos show: pose, outfit, base, effects. No praise, no guesses about things that are not visible.
         - features: up to six short facts about the product itself that the photos or the listing support, such as exchangeable parts, lighting or a diorama base. No prices, dates, sizes, edition numbers or shipping terms.
@@ -38,6 +39,7 @@ module Ai
         "franchise" => Prompts.nullable_string,
         "franchise_confidence" => Prompts.enum(CONFIDENCE),
         "characters" => Prompts.array(Prompts.object("name" => Prompts.string, "confidence" => Prompts.enum(CONFIDENCE))),
+        "theme" => Prompts.nullable_string,
         "material_stated" => Prompts.nullable_string,
         "visual_summary" => Prompts.string,
         "features" => Prompts.array(Prompts.string),
