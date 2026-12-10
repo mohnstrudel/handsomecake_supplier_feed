@@ -3,7 +3,7 @@ module Imports
   # edition, its colour. Read from the supplier's options by fixed rules. An
   # option value that fits none of them is reported, not interpreted.
   class VariantReading
-    Reading = Data.define(:scale, :scale_basis, :edition, :color, :unresolved, :dimensions) do
+    Reading = Data.define(:scale, :edition, :color, :unresolved, :dimensions) do
       def name = [ edition, color, scale ].compact.join(" / ").presence
     end
 
@@ -19,9 +19,8 @@ module Imports
     # Words around a value that say nothing: "Regular ver.", "Version A", "Pink colour".
     FILLER = /\b(?:ver(?:sion)?|edition|colou?r)\b\.?/i
 
-    def initialize(editions: FeedSettings.import_editions, scales: FeedSettings.import_scales)
+    def initialize(editions: FeedSettings.import_editions)
       @editions = editions.to_h { |edition| [ edition.downcase, edition ] }
-      @scales = scales
     end
 
     def call(product, variant)
@@ -43,9 +42,8 @@ module Imports
         end
       end
 
-      scale, basis = scale_of(product, variant, scale)
       Reading.new(
-        scale: scale, scale_basis: basis, edition: one_edition(editions, unresolved), color: colors.uniq.one? ? colors.first : nil,
+        scale: scale || listed_scale(product), edition: one_edition(editions, unresolved), color: colors.uniq.one? ? colors.first : nil,
         unresolved: unresolved + conflicts("edition", editions) + conflicts("colour", colors),
         dimensions: variant.dimensions.presence || product.dimensions.presence
       )
@@ -85,23 +83,13 @@ module Imports
       values.uniq.size > 1 ? [ { "name" => kind, "value" => values.uniq.join(" / ") } ] : []
     end
 
-    # The variant's own scale, else the listing's if it states exactly one,
-    # else an estimate from the height.
-    def scale_of(product, variant, scale)
-      return [ scale, "stated" ] if scale
-
+    # The listing's scale, if it states exactly one: several say nothing
+    # about which of them a variant has. A scale nobody states is not worked
+    # out from the height (owner, 2026-12-09): the variant has none then,
+    # and neither have title, SKU and the shop's scale field.
+    def listed_scale(product)
       listed = Normalization::Scale.parse_all(product.scale)
-      return [ listed.first, "stated" ] if listed.one?
-
-      # A listing with several scales says nothing about which one a variant
-      # without its own measurements has.
-      dimensions = listed.empty? ? (variant.dimensions.presence || product.dimensions) : variant.dimensions
-      estimate = ScaleEstimate.call(height_cm(dimensions), scales: @scales)
-      estimate ? [ estimate, "estimated" ] : [ nil, nil ]
-    end
-
-    def height_cm(dimensions)
-      dimensions.to_h["height"] if dimensions.to_h["unit"] == "cm"
+      listed.first if listed.one?
     end
   end
 end

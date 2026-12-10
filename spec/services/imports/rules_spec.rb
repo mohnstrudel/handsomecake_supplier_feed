@@ -2,6 +2,33 @@ require "rails_helper"
 
 RSpec.describe "the import layer's naming rules" do
   describe Imports::Title do
+    describe ".localize" do
+      it "writes the title as the shop's German and French products have it, and translates no name" do
+        title = "Attack on Titan - Mikasa Ackerman | 1:6 Resin Statue | by QY Studio"
+
+        expect(described_class.localize(title, "de")).to eq("Attack on Titan - Mikasa Ackerman | 1:6 Resin-Statue | von QY Studio")
+        expect(described_class.localize(title, "fr")).to eq("Attack on Titan - Mikasa Ackerman | Statue en résine 1:6 | par QY Studio")
+      end
+
+      it "knows several scales, another material and a title without scale or studio" do
+        expect(described_class.localize("Death Note - Light Yagami | 1:4/1:6 Resin Statues | by Studio", "de")).to eq("Death Note - Light Yagami | 1:4/1:6 Resin-Statuen | von Studio")
+        expect(described_class.localize("Death Note - Light Yagami | 1:4/1:6 Resin Statues | by Studio", "fr")).to eq("Death Note - Light Yagami | Statues en résine 1:4/1:6 | par Studio")
+        expect(described_class.localize("Rem | PVC Statue", "de")).to eq("Rem | PVC-Statue")
+        expect(described_class.localize("Rem | PVC Statue", "fr")).to eq("Rem | Statue en PVC")
+      end
+
+      it "translates every title that build makes" do
+        built = described_class.build(franchise: "Re:Zero", character: "Rem", theme: "Bunny", scales: [ "1:6", "1:4" ], material: "Resin", studio: "By Chance Studio")
+
+        expect(described_class.localize(built, "de")).to eq("Re:Zero - Rem (Bunny) | 1:4/1:6 Resin-Statuen | von By Chance Studio")
+      end
+
+      it "leaves a title alone that a person wrote, and one for a language without a rule" do
+        expect(described_class.localize("Messmer, the big one", "de")).to eq("Messmer, the big one")
+        expect(described_class.localize("Rem | 1:6 Resin Statue | by Studio", "ja")).to eq("Rem | 1:6 Resin Statue | by Studio")
+      end
+    end
+
     it "builds the standard title" do
       title = described_class.build(franchise: "Attack on Titan", character: "Mikasa Ackerman", scales: [ "1:6" ], material: "Resin", studio: "QY Studio")
 
@@ -24,6 +51,18 @@ RSpec.describe "the import layer's naming rules" do
       expect(described_class.build(character: "Rem", franchise: "Re:Zero", scales: [ "1:7" ], material: "PVC", studio: "F Studio")).to eq("Re:Zero - Rem | 1:7 PVC Statue | by F Studio")
     end
 
+    # The owner, 2026-12-09: the number of another statue of the character
+    # stands in the title as it does in the SKU.
+    it "numbers another statue of the character after its name, and after a theme" do
+      expect(described_class.build(franchise: "Jujutsu Kaisen", character: "Satoru Gojo", sequel: 2, scales: [ "1:6" ], studio: "Mind Studio")).to eq(
+        "Jujutsu Kaisen - Satoru Gojo 2.0 | 1:6 Resin Statue | by Mind Studio"
+      )
+      expect(described_class.build(character: "Satoru Gojo", theme: "Train Conductor", sequel: 3)).to eq("Satoru Gojo (Train Conductor) 3.0 | Resin Statue")
+      expect(described_class.localize("Jujutsu Kaisen - Satoru Gojo 2.0 | 1:6 Resin Statue | by Mind Studio", "de")).to eq(
+        "Jujutsu Kaisen - Satoru Gojo 2.0 | 1:6 Resin-Statue | von Mind Studio"
+      )
+    end
+
     it "adds the theme only when it is given" do
       title = described_class.build(franchise: "Jujutsu Kaisen", character: "Gojo Satoru", theme: "Train Conductor", scales: [ "1:6" ], studio: "X Studio")
 
@@ -32,17 +71,21 @@ RSpec.describe "the import layer's naming rules" do
   end
 
   describe Imports::Sku do
-    it "builds the owner's examples" do
-      expect(described_class.build(studio: "WQ Studio", character: "Mikasa Ackermann", edition: "Regular", scale: "1:4")).to eq("wq-studio-mikasa-ackermann-regular-1-to-4")
-      expect(described_class.build(studio: "BIHS Studio", character: "King Wesley", edition: "Naughty", scale: "1:6")).to eq("bihs-studio-king-wesley-naughty-1-to-6")
+    # The owner's examples (2026-12-09).
+    it "is studio and character, and nothing else unless it is given" do
+      expect(described_class.build(studio: "ANE Studio", character: "Reze")).to eq("ane-studio-reze")
     end
 
-    it "puts a colour before the edition, so that two variants never share a SKU" do
-      regular = described_class.build(studio: "WeArtDoing Studio", character: "Ruri & Hiyoko", edition: "Regular")
-      pink = described_class.build(studio: "WeArtDoing Studio", character: "Ruri & Hiyoko", edition: "Regular", color: "Pink")
+    it "names edition and scale where they are given, the edition directly before the scale" do
+      expect(described_class.build(studio: "ANE Studio", character: "Reze", edition: "Regular", scale: "1:8")).to eq("ane-studio-reze-regular-1-to-8")
+      expect(described_class.build(studio: "ANE Studio", character: "Reze", edition: "Deluxe", scale: "1:4")).to eq("ane-studio-reze-deluxe-1-to-4")
+      expect(described_class.build(studio: "ANE Studio", character: "Reze", edition: "Deluxe")).to eq("ane-studio-reze-deluxe")
+      expect(described_class.build(studio: "ANE Studio", character: "Reze", scale: "1:4")).to eq("ane-studio-reze-1-to-4")
+    end
 
-      expect(regular).to eq("weartdoing-studio-ruri-hiyoko-regular")
-      expect(pink).to eq("weartdoing-studio-ruri-hiyoko-pink-regular")
+    it "puts a colour before the edition" do
+      expect(described_class.build(studio: "WeArtDoing Studio", character: "Ruri & Hiyoko", color: "Pink")).to eq("weartdoing-studio-ruri-hiyoko-pink")
+      expect(described_class.build(studio: "WeArtDoing Studio", character: "Ruri & Hiyoko", edition: "Regular", color: "Pink")).to eq("weartdoing-studio-ruri-hiyoko-pink-regular")
     end
 
     it "puts a theme after the character" do
@@ -58,16 +101,18 @@ RSpec.describe "the import layer's naming rules" do
       expect(sku).to end_with("-a-1-to-6")
     end
 
-    it "has no scale part without a scale" do
-      expect(described_class.build(studio: "ANE Studio", character: "Reze", edition: "Regular", scale: nil)).to eq("ane-studio-reze-regular")
+    # The owner, 2026-12-09: another statue of the same character by the same studio.
+    it "numbers another statue of the character after its name" do
+      expect(described_class.build(studio: "ANE Studio", character: "Reze", sequel: 2)).to eq("ane-studio-reze-2.0")
+      expect(described_class.build(studio: "ANE Studio", character: "Reze", sequel: 3, edition: "Deluxe", scale: "1:4")).to eq("ane-studio-reze-3.0-deluxe-1-to-4")
     end
 
-    it "is not built from a guess" do
-      expect(described_class.build(studio: nil, character: "Reze", edition: "Regular")).to be_nil
-      expect(described_class.build(studio: "ANE Studio", character: "", edition: "Regular")).to be_nil
-      expect(described_class.build(studio: "ANE Studio", character: "Reze", edition: nil)).to be_nil
-      expect(described_class.build(studio: "ANE Studio", character: "呪術", edition: "Regular")).to be_nil
-      expect(described_class.build(studio: "ANE Studio", character: "Reze", edition: "Regular", scale: "large")).to be_nil
+    it "is not built from a guess, and not without a part it was given" do
+      expect(described_class.build(studio: nil, character: "Reze")).to be_nil
+      expect(described_class.build(studio: "ANE Studio", character: "")).to be_nil
+      expect(described_class.build(studio: "ANE Studio", character: "呪術")).to be_nil
+      expect(described_class.build(studio: "ANE Studio", character: "Reze", edition: "呪術")).to be_nil
+      expect(described_class.build(studio: "ANE Studio", character: "Reze", scale: "large")).to be_nil
     end
   end
 

@@ -1,6 +1,7 @@
 module Imports
   # What a person decides about a prepared product: corrections, holds, the
-  # end of a review, a decision about an image. Every decision is written to
+  # end of a review, a decision about an image, which product of the shop it
+  # is or is not. Every decision is written to
   # the log (import_decisions) with who made it, and the product's state is
   # worked out again at once. No step runs here and no model is asked.
   #
@@ -10,7 +11,7 @@ module Imports
   # product at that moment, Imports::Busy is raised and nothing is changed.
   class Decisions
     # Fields that are set together are handed back together.
-    COMPANIONS = { "scale" => "scale_basis", "release_date" => "release_date_basis" }.freeze
+    COMPANIONS = { "release_date" => "release_date_basis" }.freeze
     # The step that writes a field, for the fields another step than
     # "identity" (a product's) or "variants" (a variant's) writes.
     STEP_OF = { "franchise_id" => "franchise", "copy" => "copy", "translations" => "translation", "sku" => "identity", "price_eur" => "pricing" }.freeze
@@ -106,6 +107,83 @@ module Imports
         was = @prepared.hold
         @prepared.update!(hold: nil, hold_note: nil)
         { "was" => was }
+      end
+    end
+
+    # Says which product of the shop this one is. From then on the import
+    # completes that product and creates no second one. id: the product's
+    # number or gid; basis: how it was recognised (ShopProduct::BASES).
+    def link_shop_product(id, title: nil, basis: "manual")
+      id = ShopProduct.gid(id)
+      raise Error, "\"#{id}\" is not a product of the shop." unless id.match?(ShopProduct::ID)
+      raise Error, "Unknown basis." unless ShopProduct::BASES.include?(basis.to_s)
+
+      change("link_shop_product") do
+        link = @prepared.shop_product
+        next nil if link&.shopify_product_id == id
+        raise Error, "The product is linked to #{link.shopify_product_id} already. Remove that link first." if link
+        # Two decisions that contradict each other: neither is removed silently.
+        raise Error, "#{id} was said to be another statue than this product. Take that back first." if @prepared.other_statues.exists?(shopify_product_id: id)
+
+        other = ShopProduct.find_by(shopify_product_id: id)
+        raise Error, "Prepared product #{other.prepared_product_id} is linked to this product of the shop." if other
+
+        @prepared.create_shop_product!(shopify_product_id: id, origin: "existing", basis: basis.to_s, title: title.to_s.squish.presence, linked_by: @by)
+        { "shop_product" => id, "basis" => basis.to_s }
+      end
+    end
+
+    # Takes a link back that a person or a match made. A product the import
+    # created keeps its link: without it the product would be created again.
+    def unlink_shop_product
+      change("unlink_shop_product") do
+        link = @prepared.shop_product or next nil
+        raise Error, "The import created this product in the shop: the link stays." if link.created?
+
+        link.destroy!
+        @prepared.association(:shop_product).reset
+        { "shop_product" => link.shopify_product_id }
+      end
+    end
+
+    # Says that a product of the shop is another statue than this one
+    # (owner, 2026-12-09): that the shop has it no longer stands in the way
+    # of creating this product (docs/SHOPIFY.md). Nothing else lifts that.
+    # id: the shop's product; title and basis: what it was called and how
+    # it was found; skus: this product's SKUs the shop's product has. They
+    # are taken for this product, which gets a numbered SKU on its next
+    # preparation (Imports::SkuAssignment).
+    def declare_other_statue(id, basis:, title: nil, skus: [])
+      id = ShopProduct.gid(id)
+      raise Error, "\"#{id}\" is not a product of the shop." unless id.match?(ShopProduct::ID)
+      raise Error, "Unknown basis." unless OtherStatue::BASES.include?(basis.to_s)
+
+      change("declare_other_statue") do
+        if @prepared.shop_product&.shopify_product_id == id
+          raise Error, "The product is linked to #{id}: that is this product, not another statue. Remove the link first."
+        end
+        next nil if @prepared.other_statues.exists?(shopify_product_id: id)
+
+        skus = Array(skus).filter_map { |sku| sku.to_s.strip.presence }.uniq
+        @prepared.other_statues.create!(shopify_product_id: id, title: title.to_s.squish.presence, basis: basis.to_s, skus: skus, decided_by: @by, created_at: Time.current)
+        { "shop_product" => id, "basis" => basis.to_s, "skus" => skus }
+      end
+    end
+
+    # Takes back that a product of the shop is another statue. Only while
+    # this product has no link: once it is a product of the shop, its SKU
+    # may carry the number the decision gave it, and taking the decision
+    # back would hand it the other statue's SKU.
+    def withdraw_other_statue(id)
+      id = ShopProduct.gid(id)
+      change("withdraw_other_statue") do
+        other = @prepared.other_statues.find_by(shopify_product_id: id) or next nil
+        if (link = @prepared.shop_product)
+          raise Error, "The product is linked to #{link.shopify_product_id}: what was said about #{id} stays. Remove the link first, where that is possible."
+        end
+
+        other.destroy!
+        { "shop_product" => id }
       end
     end
 

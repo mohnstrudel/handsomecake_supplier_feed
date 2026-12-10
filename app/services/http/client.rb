@@ -108,6 +108,10 @@ module Http
       perform(:post, url, body: JSON.generate(payload), headers: { "Content-Type" => "application/json", "Accept" => "application/json" }.merge(headers))
     end
 
+    def put_json(url, payload, headers: {})
+      perform(:put, url, body: JSON.generate(payload), headers: { "Content-Type" => "application/json", "Accept" => "application/json" }.merge(headers))
+    end
+
     # Fetches a file. The body comes back as the bytes the server sent
     # (ASCII-8BIT), where #get returns text. max_bytes replaces the client's
     # response-size limit for this one request.

@@ -7,8 +7,11 @@ understood, and writes a *prepared product* with variants, prices, names, SKUs,
 reviewed images and a description, together with everything a person has to
 look at before the product is offered.
 
-Nothing here writes to a shop. Creating products in Shopify, stock, the admin
-views and the daily report are later phases (see "Not built yet").
+The preparation writes to no shop. A prepared product reaches the shop only
+through a push a person confirmed ([`SHOPIFY.md`](SHOPIFY.md)): the task
+`bin/rails shopify:push`, or the section "Shop" of the admin interface once
+the owner released that. Stock, availability and the daily report are later
+phases (see "Not built yet").
 
 Related documents: [`ARCHITECTURE.md`](ARCHITECTURE.md) for the supplier feed
 the preparation reads, [`AI.md`](AI.md) for the model work it uses.
@@ -25,9 +28,10 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
   every exclusion are fixed rules in code. A model reviews images, says what a
   product shows, writes and translates the description, and maps a franchise
   name. Its answers are checked by code before anything follows from them.
-* **Nothing is guessed silently.** A value that is estimated (a scale from a
-  height), assumed (a release date nobody named) or uncertain (a character the
-  model was not sure of) is marked as such and reported.
+* **Nothing is guessed silently.** A value that is assumed (a release date
+  nobody named) or uncertain (a character the model was not sure of) is
+  marked as such and reported. A scale nobody states is not worked out: the
+  product has none.
 * **A person's correction is final** until that person takes it back
   (field locks, below).
 * **Cheap to repeat.** A run over a product that did not change does nothing:
@@ -44,7 +48,10 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 | `prepared_images` | Per gallery image: what the content review found (`reviewed_status`), what counts (`status`: `approved`, `manual_review` or `excluded`), the reasons, and a person's decision if there is one. |
 | `import_decisions` | The log of what a person decided about a prepared product: who, when, what. Entries are never changed. |
 | `import_steps` | One row per prepared product and step: status, input fingerprint, attempts, why it waits, the error, and what it reported. |
-| `franchises`, `franchise_aliases`, `franchise_characters` | The shop's franchises under all their spellings, and the characters known to belong to them. |
+| `franchises`, `franchise_aliases`, `franchise_characters` | The shop's franchises under all their spellings, and the characters known to belong to them. A franchise the shop has carries the shop's entry (`shopify_metaobject_id`). |
+| `shop_references` | What a product in the shop refers to, as last read from the shop: location, sales channels, languages, metafield definitions and their entries ([`SHOPIFY.md`](SHOPIFY.md)). |
+| `shop_pushes` | What the import did, or in a dry run would do, to the shop for a prepared product: every step with what was sent and what the shop answered ([`SHOPIFY.md`](SHOPIFY.md), "The push"). |
+| `shop_products` | Which product of the shop a prepared product is: one the shop already had (`existing`) or one the import created (`created`), how it was recognised and who said so. It is what keeps a product from being created twice; a prepared product that has one cannot be deleted. |
 | `exchange_rates` | ECB reference rates with their day and source. |
 
 Enumerations are check constraints in the database, not only validations.
@@ -71,7 +78,7 @@ Every prepared field records where its value comes from (`field_origins`):
 | Origin | Meaning |
 | --- | --- |
 | `supplier` | Taken over from the listing as stated. |
-| `derived` | Calculated by a rule from supplier values (title, SKU, price, estimated scale). |
+| `derived` | Calculated by a rule from supplier values (title, SKU, price). |
 | `model` | From a model's answer. |
 | `manual` | Set by a person. |
 
@@ -217,9 +224,9 @@ Three kinds of findings are kept apart, each as a list of
 | `character_unconfirmed` | identity | The model was not sure; the supplier's wording is used. |
 | `many_characters` | identity | More than three characters were recognised. |
 | `studio_missing` | identity | The listing names no studio. |
-| `possible_duplicate` | identity | Another prepared product already has the SKU. |
+| `possible_duplicate` | identity | Another prepared product already has the SKU, and no theme tells the two apart: the same statue listed twice, or another statue of the character. A numbered SKU is proposed; accepting the reason says it is another statue. Also when the number that follows from a product of the shop a person said is another statue is passed over because another prepared product has it. |
 | `sku_not_unique` | identity | Two variants of the product would share a SKU. |
-| `sku_incomplete` | identity | A SKU cannot be built without studio, character and edition. |
+| `sku_incomplete` | identity | A SKU cannot be built without studio and character, or for a variant whose edition is not known while other variants have one. |
 | `copy_refused`, `copy_length` | copy | The model refused, or the paragraph is not 55 to 85 words long. |
 | `translation_refused`, `translation_incomplete` | translation | The model refused, or a language is missing a part. Only complete languages are stored. |
 | `supplier_listing_gone` | – | The supplier row the product was made from no longer exists. |
@@ -233,8 +240,11 @@ again.
 
 ### Notes
 
-`scale_estimated`, `variants_below_minimum`, `price_kept`, `images_excluded`,
-`release_date_assumed`, `theme_in_sku`.
+`variants_below_minimum`, `price_kept`, `images_excluded`,
+`release_date_assumed`, `theme_in_sku`, `number_in_sku` (the product is
+numbered, in the SKU and the title, because a product of the shop a person
+said is another statue has its SKU or its title; see "Names, title and
+SKU").
 
 ## What a person decides
 
@@ -248,17 +258,19 @@ runs inside a decision and no model is asked.
 | Decision | Effect |
 | --- | --- |
 | `correct`, `correct_variant` | Sets prepared fields and locks them. Only fields whose value differs are touched. Nothing but a prepared field can be set this way. |
-| `unlock` | Hands a field back. The step that writes it runs again on the next run, also when its input is what it was before the correction. `scale` and `release_date` take their basis with them. |
+| `unlock` | Hands a field back. The step that writes it runs again on the next run, also when its input is what it was before the correction. `release_date` takes its basis with it. |
 | `finish_review` | Accepts every open reason that can be accepted, and ends a request for a review. |
 | `flag` | Asks for a review (`manual_review`), with a note. |
 | `pause` | No run works on the product, whoever starts it, until it is released. |
 | `exclude` | Rules the product out (`manual_exclusion`) until it is released. |
 | `release` | Ends a pause or a person's exclusion. It does not touch what a step excluded. |
 | `decide_image` | Approves or leaves out an image, or takes that back. See "Images". |
+| `link_shop_product`, `unlink_shop_product` | Says which product of the shop this one is, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Products the shop already has"). One product of the shop belongs to one prepared product. The link of a product the import created cannot be removed. A product said to be another statue is not linked until that is taken back. |
+| `declare_other_statue`, `withdraw_other_statue` | Says that a product the shop has is another statue than this one, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Another statue"). One row of `other_statues` per pair, with who said it, what the shop's product was called, what it was found by and the SKUs of this product it has. Not for the product this one is linked to. It can be taken back only while this product has no link. |
 
 **Accepting a reason.** Some reasons are doubts: the model named a concern,
 was unsure about the product type or the character, a paragraph is too long,
-a translation is missing. A person can accept those
+a translation is missing, a statue may be listed twice. A person can accept those
 (`Imports::State::ACKNOWLEDGEABLE`); the reason stays in the list, marked
 with who accepted it, and no longer keeps the product in `review`. An
 acceptance is of the reason as it was worded: when a later run words it
@@ -286,8 +298,11 @@ A product's page (`/admin/products/:id`) has three tabs:
 * **Prepared data** (`/admin/products/:id/preparation`): state and reasons
   with a hint how each is settled, every prepared field with its origin and
   lock, variants with the whole price calculation, images with the outcome
-  of their review, the steps, and the decisions above. A listing that was
-  never prepared is taken in from here.
+  of their review, the section **Shop** (the link, what a dry run found in
+  the shop and the decisions about it, the pushes, and a push of the product
+  once the owner released it; see
+  [`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"), the steps, and the
+  decisions above. A listing that was never prepared is taken in from here.
 * **History & AI**: the supplier's changes, the steps with their reports, the
   log of decisions, every model call about the product with tokens and
   estimated cost, and the review of each image.
@@ -322,20 +337,15 @@ An option value is, in this order:
 4. otherwise **unresolved**: reported, not interpreted.
 
 A variant without options is the `Regular` edition. A variant with an option
-nobody could read has no edition, and therefore no SKU, until a person says
-what it is.
+nobody could read has no edition until a person says what it is; where other
+variants of the product have one, it has no SKU until then.
 
-Colour is an option of its own and a part of the SKU, never a part of the
-edition.
+Colour is an option of its own, never a part of the edition.
 
 **Scale.** The variant's own scale, else the listing's if it states exactly
-one. If the supplier states none, it is estimated from the height
-(`Imports::ScaleEstimate`): 180 cm divided by the height in centimetres,
-rounded to the nearest of `IMPORT_SCALES` (default `1:1 1:2 1:3 1:4 1:6 1:7
-1:8 1:10 1:12`); between two scales the larger statue wins. An estimate is
-stored with `scale_basis: "estimated"` and reported as a note. Without a
-height, or far outside the usual scales, there is no scale: the title and the
-SKU then have none.
+one. **A scale nobody states is not estimated** (owner, 2026-12-09): the
+variant has none, and so have the title, the SKU and the shop's scale field.
+A person can set one on the product's page.
 
 **Status.** `active`; `excluded` when the variant alone costs less than 50 USD
 (the product stays, with a note); `withdrawn` when the supplier no longer
@@ -430,32 +440,86 @@ names another material for the statue (PVC, vinyl, ABS).
 ```
 Franchise - Character | 1:6 Resin Statue | by Studio
 Franchise - Character | 1:4/1:6 Resin Statues | by Studio
+Franchise - Character (Theme) | 1:6 Resin Statue | by Studio     only where the theme tells two statues apart
+Franchise - Character 2.0 | 1:6 Resin Statue | by Studio         another statue that no theme tells apart
 ```
 
 Scales are those of the active variants, largest statue first. A part that is
 not known is left out; nothing stands in for it. Without a character there is
-no title.
+no title. Theme and number stand in the title exactly where they stand in the
+SKU (see below).
 
-**SKU** (`Imports::Sku`):
+**SKU** (`Imports::Sku`, `Imports::SkuAssignment`):
 
 ```
-studio-character[-theme][-colour]-edition[-x-to-y]
-wq-studio-mikasa-ackermann-regular-1-to-4
+studio-character[-theme][-n.0][-colour][-edition][-x-to-y]
+
+ane-studio-reze                    one variant
+ane-studio-reze-1-to-8             two scales, one edition
+ane-studio-reze-1-to-4
+ane-studio-reze-regular-1-to-8     two editions in two scales
+ane-studio-reze-deluxe-1-to-8
+ane-studio-reze-regular-1-to-4
+ane-studio-reze-deluxe-1-to-4
 ```
 
 Lower case, single hyphens, the edition directly before the scale, the scale
-last. Studio, character and edition must be known. A colour is part of the SKU
-when the variant has one.
+last. Studio and character must be known. **Edition, colour and scale are part
+of a SKU only where the variants of the product differ in them** (owner,
+2026-12-09): a product with one variant is `studio-character`, whatever its
+edition and scale are. Which variants count:
+
+* the active ones, and those the supplier withdrew: a SKU does not change
+  because another variant is gone;
+* not a variant that was never offered (below the minimum price).
+
+Where the variants differ in a colour and one has none, that one stays plain
+(`studio-character` next to `studio-character-pink`). Where they differ in
+the edition and one has none, that one gets no SKU (`sku_incomplete`): its
+edition is not known.
+
+`Imports::Sku::VERSION` is part of the input of the step that assigns SKUs.
+Raising it with a change of the rule gives every prepared product its SKUs
+again on the next run. A SKU the shop already has is not changed by that
+(docs/SHOPIFY.md, "The completion").
 
 **The theme** (what the statue shows the character as, "Train Conductor") is
 recognised by the model and stored, but it is **not** part of the title or the
 SKU, with one exception: when another prepared product already has the SKU
 (`Imports::SkuAssignment`). Then the theme tells the two statues apart and
-goes into the SKU and the title of the new product (note `theme_in_sku`). If
-the new product has no theme, it gets no SKU and is reported as a
-`possible_duplicate`: it may be the same statue listed twice. The product that
+goes into the SKU and the title of the new product (note `theme_in_sku`).
+
+**Another statue of the same character** by the same studio, with no theme to
+tell the two apart (owner, 2026-12-09): the new product's SKU gets a number
+after the character, `ane-studio-reze-2.0`, the third `…-3.0`; with variants
+`ane-studio-reze-2.0-regular-1-to-8`. The title carries the same number after
+the character, as it carries a theme: `Chainsaw Man - Reze 2.0 | 1:8 Resin
+Statue | by ANE Studio`. That is a proposal. The product is
+reported as a `possible_duplicate`, because it may as well be the same statue
+listed twice, and a person says which: finishing the review accepts it as
+another statue, excluding the product treats it as the same. The product that
 had the SKU first keeps it. Two variants never share a SKU; a SKU a person set
 is left alone.
+
+Whether the shop has an older statue of the character that never came through
+the import is not known here: that is found when the product is planned, and
+it stops the product until a person says what it is (docs/SHOPIFY.md,
+"Another statue"). When the person says that it is another statue
+(`declare_other_statue`) and the shop's product has one of this product's
+SKUs, those SKUs count as taken, exactly as if another prepared product had
+them: the theme first, then the first number that neither another prepared
+product nor such a product of the shop has. The same holds where the shop's
+product has the whole title this product would have: the shop's older
+products have SKUs of another form, and then the title is what shows that
+the statue is there already. A title a person set is theirs and is not
+compared. The decision names the SKUs and the title, and they are part of
+the input of the identity step, so the next run numbers the product, in the
+SKU and in the title (the admin interface queues that run). A number that follows only
+from the person's word is a note (`number_in_sku`), not a
+`possible_duplicate`: the person has said already what that reason asks. A
+collision with another prepared product stays a `possible_duplicate`, also
+where it is a number on the way. Taking the decision back gives the SKU back
+on the next run.
 
 **Release date** (`Imports::ReleaseDate`): the supplier's date plus three
 months.
@@ -556,7 +620,6 @@ Nothing runs it automatically: there is no scheduled job for the import yet.
 | --- | --- | --- |
 | `IMPORT_AI_ENABLED` | `false` | Whether the preparation may ask a model. |
 | `IMPORT_STEP_MAX_ATTEMPTS` | `3` | Attempts for a failed step with the same input. |
-| `IMPORT_SCALES` | see above | Scales an estimate is rounded to. |
 | `IMPORT_EDITIONS` | see above | Editions an option value may be read as. |
 | `EXCHANGE_RATE_MAX_AGE_DAYS` | `7` | How old the ECB rate may be for a calculation. |
 
@@ -578,7 +641,7 @@ in the code and has tests; a different decision is a small change.
 | A bust is a case for a person, not an exclusion. | `Steps::Analyze` |
 | One image with an explicit act, a tentacle act or a possibly sexualised minor excludes the product; uncovered genitals only drop the image. | `Steps::ReviewImages` |
 | A variant without options is the "Regular" edition. Synonyms: Standard/Normal, DX, EX. | `Imports::VariantReading` |
-| An estimated scale is used in the title and the SKU, and noted. Between two scales the larger statue wins. | `Imports::ScaleEstimate` |
+| A withdrawn variant still counts when the SKUs say what the variants differ in; an excluded one does not. | `Imports::SkuAssignment` |
 | When listing and model name different franchises of the shop, the supplier's is used and a person is asked. | `Steps::FindFranchise` |
 | A franchise the shop does not have is a proposal a person confirms. | `Steps::FindFranchise`, `Imports::State` |
 | Up to three characters are named in the title; more is a case for a person. | `Steps::BuildIdentity` |
@@ -590,9 +653,10 @@ in the code and has tests; a different decision is a small change.
   variant, the link goes with it and the basis is the variant's own price
   again.
 * A listing that reappears under a new supplier ID is reported as a
-  `possible_duplicate`; linking it to the existing prepared product as an
-  alias is a person's decision and has no screen yet. Until then one of the
-  two is excluded by hand.
+  `possible_duplicate`, with a numbered SKU proposed in case it is another
+  statue; linking it to the existing prepared product as an alias is a
+  person's decision and has no screen yet. Until then one of the two is
+  excluded by hand.
 * Running the analysis again asks the model only when the question changed
   (other images, other listing data, a new prompt version). There is no
   switch yet that sets a cached answer aside.
@@ -606,7 +670,20 @@ in the code and has tests; a different decision is a small change.
 
 ## Not built yet
 
-Creating and updating products in Shopify (and with it the "Shopify" tab of
-a product), matching products that already exist in the shop, stock and
-availability, splitting and joining listings, the daily report, and anything
-that runs the preparation on a schedule.
+Stock and availability of a product after it was written, activating a
+draft, splitting and joining listings, the daily report, and anything that
+runs the preparation or a push on a schedule.
+
+The connection to the shop exists ([`SHOPIFY.md`](SHOPIFY.md)):
+`bin/rails shopify:references` reads what a product refers to (and takes the
+shop's franchises into the directory, so that a franchise the shop has needs
+no confirmation), `bin/rails shopify:link` finds and links the products the
+shop already has, and `bin/rails shopify:plan` shows what a prepared product
+would be in the shop, or what the shop's product lacks, and what stands in
+the way. `bin/rails shopify:push` is a dry run of the write unless it is told
+who, which products and which shop; the first writes ran on 2026-12-08 (one
+draft, one instalment plan). The section "Shop" of a prepared product does
+the same for one product in the admin interface: it reads the shop in a dry
+run (a job), takes the decisions about what it found, and pushes the product
+a person confirmed, once the owner switched that on
+(`SHOPIFY_ADMIN_PUSH_ENABLED`).

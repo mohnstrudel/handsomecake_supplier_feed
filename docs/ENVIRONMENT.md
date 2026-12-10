@@ -128,7 +128,6 @@ runs `bin/rails imports:prepare`.
 | --- | --- | --- |
 | `IMPORT_AI_ENABLED` | `false` | Whether the preparation may ask a model (content review, analysis, description, translation). Needs `OPENAI_API_KEY` as well. While it is off, the model steps wait and everything else is prepared. |
 | `IMPORT_STEP_MAX_ATTEMPTS` | `3` | How often a failed step is tried for the same input (1 to 10). After that it waits for a person or for changed data. |
-| `IMPORT_SCALES` | `1:1,1:2,1:3,1:4,1:6,1:7,1:8,1:10,1:12` | The scales an estimated scale is rounded to. |
 | `IMPORT_EDITIONS` | `Regular,Deluxe,Exclusive,Naughty,A,B,C,Combo` | The editions a supplier's option value may be read as. |
 | `EXCHANGE_RATE_MAX_AGE_DAYS` | `7` | How old the stored ECB reference rate may be for a price calculation (1 to 31). Without a rate that recent, prices wait. |
 
@@ -137,6 +136,36 @@ Per-invocation options of `imports:prepare`: `LIMIT`, `PRODUCTS`; of
 
 The application requests `www.ecb.europa.eu` for the reference rate. No key is
 needed.
+
+### Shopify
+
+Without the shop's domain and credentials nothing is sent to Shopify. Most
+of what exists reads only (`bin/rails shopify:inspect`); see
+[`SHOPIFY.md`](SHOPIFY.md) for the app, its access scopes and the two ways a
+write is made.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SHOPIFY_SHOP_DOMAIN` | – | The shop's `<name>.myshopify.com` domain. Any other host is not accepted. |
+| `SHOPIFY_CLIENT_ID` | – | Client ID of the app from the Dev Dashboard. |
+| `SHOPIFY_CLIENT_SECRET` | – | Its client secret. With the two, an access token is requested and renewed (valid 24 hours, kept in memory only). |
+| `SHOPIFY_ADMIN_TOKEN` | – | Permanent Admin API token of an older custom app. Used instead of the client credentials when set. Sent in the `X-Shopify-Access-Token` header only. |
+| `SHOPIFY_API_VERSION` | `2026-10` | Admin API version in the form `YYYY-MM` (a quarterly version). Anything else falls back to the default. |
+| `SHOPIFY_ADMIN_PUSH_ENABLED` | `false` | Whether the admin interface may push a product into the shop. Set by the owner only. While it is off, the interface reads the shop in a dry run and takes the decisions about what it found, says that pushes are not released, and `ShopPushJob` builds no client that may write. With it on, each push is still one product, resting on a dry run and confirmed on a page of its own that names the product and the shop, and the job checks this setting again when it runs (see [`SHOPIFY.md`](SHOPIFY.md), "Pushing from the admin interface"). |
+
+Per-invocation options of `shopify:inspect`: `PRODUCTS`, `SAMPLE_QUERY`,
+`SCAN`, `SELLING_PLAN_GROUP`, `FIND`; of `shopify:plan`: `PRODUCTS`, `LIMIT`,
+`CHECK`; of `shopify:link`: `PRODUCT`, `SHOP_PRODUCT`, `CONFIRM`, `UNLINK`,
+`BY`; of `shopify:push`: `PRODUCTS`, `LIMIT`, `BY`, and for a write `WRITE=yes`
+with `CONFIRM=<the shop's domain>` (see [`SHOPIFY.md`](SHOPIFY.md), "The
+push"). None of these is a setting: the task writes only for a run whose
+options say so, whatever the environment holds. The one setting about writes
+is `SHOPIFY_ADMIN_PUSH_ENABLED`, and it releases nothing by itself: it lets a
+person confirm a push of one product in the admin interface.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SEAL_API_TOKEN` | – | Token of Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan. Without it nothing is sent to Seal. Sent in the `X-Seal-Token` header only. What exists reads only (`bin/rails seal:rules`). |
 
 ### API, feeds, admin
 

@@ -11,7 +11,7 @@ RSpec.describe Imports::CorrectionForm do
       translations: { "de" => { "heading" => "Messmer", "paragraph" => "Eine Statue.", "features" => [ "LED-Flamme" ] } }
     )
   end
-  let(:variant) { create(:prepared_variant, prepared_product: prepared, name: "Regular", scale: "1:6", scale_basis: "estimated", sku: "DRA-MESS-REG", price_eur: BigDecimal("549")) }
+  let(:variant) { create(:prepared_variant, prepared_product: prepared, name: "Regular", scale: "1:6", sku: "DRA-MESS-REG", price_eur: BigDecimal("549")) }
 
   def product_form(input) = described_class.for_product(prepared, input)
   def variant_form(input) = described_class.for_variant(variant, input)
@@ -82,9 +82,9 @@ RSpec.describe Imports::CorrectionForm do
       %w[-5 1e3 5.999 549€ 1.000,00].each { |text| expect(variant_form("price_eur" => text).errors).to eq([ "Price: an amount in EUR such as 549 or 549.00." ]), text }
     end
 
-    it "makes a scale a person names a stated one" do
-      expect(variant_form("scale" => "1/4").attributes).to eq("scale" => "1:4", "scale_basis" => "stated")
-      expect(variant_form("scale" => "").attributes).to eq("scale" => nil, "scale_basis" => nil)
+    it "reads a scale as 1:N, and an empty field as no scale" do
+      expect(variant_form("scale" => "1/4").attributes).to eq("scale" => "1:4")
+      expect(variant_form("scale" => "").attributes).to eq("scale" => nil)
       expect(variant_form("scale" => "1:6").attributes).to eq({})
       expect(variant_form("scale" => "quarter").errors).to eq([ "Scale: write it as 1:4." ])
     end

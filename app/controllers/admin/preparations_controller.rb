@@ -31,6 +31,7 @@ module Admin
       @images = @prepared.images.includes(:product_image).to_a
       @franchises = Franchise.order(Arel.sql("lower(name)")).to_a
       @ai_blocker = Imports::Pipeline.ai_blocker
+      @shop = Shopify::Overview.new(@prepared)
     end
 
     # Takes the listing in and prepares it for the first time.

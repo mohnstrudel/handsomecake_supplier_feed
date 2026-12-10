@@ -31,6 +31,21 @@ RSpec.describe Http::Client do
       )).to have_been_made.once
     end
 
+    it "sends a PUT with a JSON body the same way, and follows no redirect with it" do
+      stub_request(:put, url).to_return(status: 200, body: '{"success":true}')
+
+      response = service.put_json(url, { "id" => 7 }, headers: { "X-Token" => "secret" })
+
+      expect(response).to have_attributes(status: 200, body: '{"success":true}')
+      expect(a_request(:put, url).with(
+        body: '{"id":7}', headers: { "Content-Type" => "application/json", "Accept" => "application/json", "X-Token" => "secret" }
+      )).to have_been_made.once
+
+      stub_request(:put, url).to_return(status: 302, headers: { "Location" => "#{api}/elsewhere" })
+      expect(error_from { service.put_json(url, {}) }).to be_a(Http::StatusError)
+      expect(a_request(:any, "#{api}/elsewhere")).not_to have_been_made
+    end
+
     it "requests no robots.txt: an API is not crawled" do
       stub_request(:get, url).to_return(status: 200, body: "{}")
 

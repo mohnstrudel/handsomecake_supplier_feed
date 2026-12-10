@@ -1,0 +1,341 @@
+module Shopify
+  # Brings a prepared product into the shop, or says what that would send.
+  #
+  #   Shopify::Push.new(by: "anna@example.com").call(prepared)   # a dry run
+  #
+  # A dry run is the default and sends queries only. A write needs
+  # `write: true` and a client that was built to write. Exactly two places
+  # build one, each for a write a person confirmed with their name, the
+  # products and the shop (Shopify::WriteConfirmation): the task
+  # bin/rails shopify:push and ShopPushJob, which the confirmed admin action
+  # queues (docs/SHOPIFY.md, AGENTS.md).
+  #
+  # What happens, in this order:
+  #
+  # 1. The plan. Whatever blocks it ends the push; nothing is sent.
+  # 2. An entry the shop lacks and the import may create (a studio).
+  # 3. A product the shop does not have is created as a draft, with its
+  #    variants, starting stock and metafields, and linked at once.
+  # 4. What the shop's product then lacks is added (Shopify::Completion):
+  #    images, translations, sales channels, the instalment plan, and for a
+  #    product the shop already had whatever else is missing.
+  # 5. The product is read again. It is done when nothing is missing.
+  #
+  # Stock is written by the creating call and by nothing else, so a second
+  # push can never add it again: by then the product is linked, and a linked
+  # product is only completed.
+  #
+  # `replace_own_skus: true` lets a run replace a SKU the import wrote itself
+  # (shop_pushes says which) where the plan now gives another. Without it,
+  # and for every SKU a person set, the shop's SKU stays.
+  #
+  # Every push, dry runs included, is a row of shop_pushes with its steps.
+  class Push
+    # The ID a product has in a dry run, before it exists.
+    NEW_PRODUCT = "(the new product)".freeze
+    # A step the shop refused, or that broke. "skipped" is neither: the step
+    # could not be taken (the instalment plan without a way into it), which
+    # leaves the product incomplete and stops nothing else.
+    FAILED = %w[refused failed].freeze
+
+    def initialize(by:, client: Client.new, seal: Seal::Client.new, write: false, replace_own_skus: false, now: -> { Time.current })
+      @by = by.to_s.strip.presence or raise ArgumentError, "A push needs a name."
+      raise ReadOnlyError, "A write needs a client that was built to write. Nothing was sent." if write && client.read_only?
+
+      @client = client
+      @seal = seal
+      @write = write
+      @replace_own_skus = replace_own_skus
+      @now = now
+    end
+
+    # Returns the ShopPush that records what happened.
+    #
+    # confirms: the dry run a person confirmed in the admin interface. The
+    # push then goes ahead only while that preview still holds
+    # (Shopify::Preview), checked under the product's lock, so that no
+    # decision or run can come between the check and the write.
+    def call(prepared, confirms: nil)
+      Imports::Lock.with_prepared_product(prepared) do |acquired|
+        raise Imports::Busy, "The product is being worked on right now. Try again in a moment." unless acquired
+
+        @confirms = confirms
+        run(PreparedProduct.includes(:franchise, :variants, :shop_product, images: :product_image).find(prepared.id))
+      end
+    end
+
+    private
+
+    def run(prepared)
+      @prepared = prepared
+      @steps = []
+      @problems = []
+      @matches = @digest = nil
+      if @confirms && (refusal = Preview.refusal(@confirms, @prepared, now: @now.call))
+        blocker("preview_outdated", refusal)
+        return finish("blocked", nil)
+      end
+
+      plan = build_plan
+      @action = plan.action
+      @matches = plan.matches
+      @digest = plan.digest
+      blocker("preview_outdated", Preview::CHANGED) if @confirms && Preview.changed?(@confirms, plan)
+      return finish("blocked", plan) if blocked?
+
+      check_scopes(plan)
+      return finish("blocked", plan) if plan.blocked? || blocked?
+
+      plan = create_entries(plan) if plan.creates.any?
+      return finish(failed? ? "failed" : "blocked", plan) if failed? || plan.blocked?
+
+      plan = create_product(plan) if plan.target.nil?
+      return finish("failed", plan) if failed?
+
+      # In a dry run of a new product there is no product yet: what follows
+      # is worked out against the product the creating call would leave.
+      target = plan.target ? plan : plan.with(target: { "id" => NEW_PRODUCT, "origin" => "created", "basis" => nil, "title" => plan.product["title"] })
+      completion = Completion.call(target, state_of(plan), references: references, own_skus: own_skus(plan))
+      @problems.concat(completion.problems)
+      return finish("blocked", plan) if completion.blocked?
+
+      apply(completion)
+      finish(@write ? verified : "planned", plan)
+    rescue Shopify::Error => e
+      # The shop could not be asked. What was written before stays recorded.
+      step("shop", "failed", errors: [ { "message" => e.message } ])
+      finish(@write ? "failed" : "blocked", plan)
+    rescue StandardError => e
+      # Whatever broke: the steps that were sent before it are not lost.
+      step("push", "failed", errors: [ { "message" => "#{e.class}: #{e.message}".truncate(300) } ])
+      finish(@write ? "failed" : "blocked", plan)
+      raise
+    end
+
+    def references = Shopify::References.new
+
+    # The SKUs this run may replace: none, unless the operator asked for it.
+    def own_skus(plan) = @replace_own_skus && plan.target ? ShopPush.skus_sent_to(plan.target["id"]) : []
+    def blocked? = @problems.any?(&:blocks)
+    def failed? = @steps.any? { |entry| FAILED.include?(entry["status"]) }
+    def blocker(code, detail) = @problems << ProductPlan::Problem.new(code: code, detail: detail, blocks: true)
+    def note(code, detail) = @problems << ProductPlan::Problem.new(code: code, detail: detail, blocks: false)
+
+    def build_plan
+      @prepared.reload
+      ProductPlan.call(@prepared, references: references, existing: ExistingProducts.new(client: @client), now: @now.call)
+    end
+
+    # A write the app has no scope for would be refused halfway.
+    def check_scopes(plan)
+      granted = @client.query(Mutations::GRANTED_SCOPES).data.dig("currentAppInstallation", "accessScopes").map { |scope| scope["handle"] }
+      missing = Scopes.missing(Scopes::WRITING + (plan.creates.any? ? Scopes::OPTIONAL : []), granted)
+      return if missing.empty?
+
+      # What counts is what the shop granted, not what the app's version asks for.
+      detail = "The shop has not granted the app #{missing.join(', ')}: release a version of the app with these scopes and approve them in the shop."
+      @write ? blocker("scopes_missing", detail) : note("scopes_missing", "#{detail} A write would be refused.")
+    end
+
+    # --- steps ----------------------------------------------------------------
+
+    def step(name, status, operation: nil, variables: nil, result: nil, errors: [])
+      @steps << { "name" => name, "status" => status, "operation" => operation, "variables" => variables, "result" => result, "errors" => errors.presence }.compact
+    end
+
+    # Sends one mutation, or records what would be sent. Returns the
+    # mutation's payload when the shop accepted it.
+    def mutate(name, document, variables, payload)
+      operation = Document.name(document)
+      return step(name, "planned", operation: operation, variables: variables) && nil unless @write
+
+      data = @client.query(document, variables).data[payload].to_h
+      errors = Array(data["userErrors"]).map { |error| error.slice("field", "message", "code").compact }
+      step(name, errors.empty? ? "ok" : "refused", operation: operation, variables: variables, errors: errors)
+      data if errors.empty?
+    rescue Shopify::Error => e
+      step(name, "failed", operation: operation, variables: variables, errors: [ { "message" => e.message } ])
+      nil
+    end
+
+    # A studio the shop does not have. The plan is built again afterwards,
+    # so that the product points at the new entry.
+    def create_entries(plan)
+      plan.creates.each do |entry|
+        definition = @client.query(Mutations::ENTRY_TYPE, { "type" => entry["type"] }).data["metaobjectDefinitionByType"].to_h
+        required = Array(definition["fieldDefinitions"]).select { |field| field["required"] }.map { |field| field["key"] } - [ definition["displayNameKey"] ]
+        if definition["displayNameKey"].blank? || required.any?
+          step("create_entry", "failed", errors: [ { "message" => "A #{entry['type']} entry needs more than a name (#{required.join(', ').presence || 'no name field'}): create \"#{entry['name']}\" in the shop." } ])
+          next
+        end
+
+        created = mutate("create_entry", Mutations::CREATE_ENTRY, { "metaobject" => Mutations.entry_input(entry["type"], entry["name"], definition) }, "metaobjectCreate")
+        next unless created
+
+        node = created["metaobject"]
+        References.add_entry(type: entry["type"], shop_id: node["id"], handle: node["handle"], name: node["displayName"].presence || entry["name"], now: @now.call)
+      end
+      @write && !failed? ? build_plan : plan
+    end
+
+    # The draft, and at once the row that says the shop has it: from here on
+    # the product is completed and never created again.
+    def create_product(plan)
+      raise Error, "The plan still points at an entry that does not exist." if @write && plan.metafields.any? { |field| field["pending"] }
+
+      created = mutate("create_product", Mutations::CREATE_PRODUCT, { "input" => Mutations.product_input(plan) }, "productSet")
+      return plan unless created
+
+      id = created.dig("product", "id")
+      unless id.to_s.match?(ShopProduct::ID)
+        @steps.last.merge!("status" => "failed", "errors" => [ { "message" => "The shop accepted the product and named no ID: look for it in the shop before anything is pushed again." } ])
+        return plan
+      end
+
+      @prepared.create_shop_product!(shopify_product_id: id, origin: "created", title: created.dig("product", "title"), linked_by: @by)
+      EventLog.info("shopify.product_created", prepared_product: @prepared.id, shop_product: id)
+      build_plan
+    end
+
+    # The shop's product as it is; for a dry run of a new product, as the
+    # creating call would leave it.
+    def state_of(plan)
+      return ProductState.read(plan.target["id"], locales: references.translation_locales, client: @client) if plan.target
+
+      product = plan.product
+      names = plan.variants.first.to_h["options"].to_h.keys
+      ProductState::State.new(
+        id: NEW_PRODUCT, title: product["title"], handle: nil, status: ProductPlan::STATUS, vendor: product["vendor"], product_type: product["productType"],
+        tags: product["tags"], template: product["templateSuffix"], description_html: product["descriptionHtml"], media_count: 0,
+        options: (names.presence || [ ProductState::DEFAULT_OPTION ]).map { |name| { "id" => "(the option #{name})", "name" => name } },
+        variants: plan.variants.map do |row|
+          row.slice("sku", "price", "cost", "tracked", "inventoryPolicy").merge(
+            "id" => "(the variant #{row['sku']})", "options" => row["options"].presence || { ProductState::DEFAULT_OPTION => ProductState::DEFAULT_VALUE }
+          )
+        end,
+        metafields: plan.metafields.to_h { |field| [ field["key"], { "type" => field["type"], "value" => Mutations.metafield_value(field) } ] },
+        publications: [], selling_plan_groups: [], translations: references.translation_locales.to_h { |locale| [ locale, { "options" => {} } ] }
+      )
+    end
+
+    # --- what the product lacks -------------------------------------------------
+
+    def apply(completion)
+      id = completion.shop_product_id
+      parts = completion.additions.group_by { |addition| addition.field.split(".").first }
+      update_product(id, parts["product"].to_a, parts["media"].to_a)
+      update_variants(id, parts["variant"].to_a)
+      set_metafields(parts["metafield"].to_a)
+      register_translations(parts["translation"].to_a)
+      publish(id, parts["publication"].to_a)
+      assign_selling_plan(id, parts["selling_plan"].to_a)
+    end
+
+    def update_product(id, fields, media)
+      return if fields.empty? && media.empty?
+
+      variables = { "product" => { "id" => id }.merge(fields.to_h { |addition| [ addition.field.delete_prefix("product."), addition.value ] }) }
+      variables["media"] = Mutations.media_input(media.first.value) if media.any?
+      mutate(media.any? ? "images" : "product_fields", Mutations::UPDATE_PRODUCT, variables, "productUpdate")
+    end
+
+    def update_variants(id, additions)
+      return if additions.empty?
+
+      variants = additions.group_by(&:target).map do |variant, own|
+        { "id" => variant, "inventoryItem" => own.to_h { |addition| [ addition.field.delete_prefix("variant."), addition.value ] } }
+      end
+      mutate("variants", Mutations::UPDATE_VARIANTS, { "productId" => id, "variants" => variants }, "productVariantsBulkUpdate")
+    end
+
+    def set_metafields(additions)
+      return if additions.empty?
+
+      fields = additions.map { |addition| addition.value.slice("namespace", "key", "type").merge("ownerId" => addition.target, "value" => Mutations.metafield_value(addition.value)) }
+      mutate("metafields", Mutations::SET_METAFIELDS, { "metafields" => fields }, "metafieldsSet")
+    end
+
+    # A translation is registered against the text it translates: the
+    # digest of that text is read first.
+    def register_translations(additions)
+      additions.group_by(&:target).each do |resource, own|
+        digests = @write ? digests_of(resource) : Hash.new("(read before the write)")
+        translations = own.map do |addition|
+          _, locale, kind = addition.field.split(".")
+          key = kind == "option" ? "name" : kind
+          { "locale" => locale, "key" => key, "value" => addition.value, "translatableContentDigest" => digests[key] }
+        end
+        without = translations.select { |translation| translation["translatableContentDigest"].nil? }
+        if without.any?
+          step("translations", "failed", errors: [ { "message" => "#{resource} has no text for #{without.map { |translation| translation['key'] }.uniq.join(', ')} to translate." } ])
+          next
+        end
+        mutate("translations", Mutations::REGISTER_TRANSLATIONS, { "resourceId" => resource, "translations" => translations }, "translationsRegister")
+      end
+    end
+
+    def digests_of(resource)
+      content = @client.query(Mutations::TRANSLATABLE, { "id" => resource }).data.dig("translatableResource", "translatableContent")
+      Array(content).to_h { |entry| [ entry["key"], entry["digest"] ] }
+    end
+
+    def publish(id, additions)
+      return if additions.empty?
+
+      mutate("sales_channels", Mutations::PUBLISH, { "id" => id, "input" => additions.map { |addition| { "publicationId" => addition.value } } }, "publishablePublish")
+    end
+
+    # The instalment plan belongs to Seal: the product is appended to Seal's
+    # rule, once. Seal is asked first whether the rule has it already, so
+    # that no call is repeated.
+    def assign_selling_plan(id, additions)
+      addition = additions.first or return
+      name = addition.value["name"]
+      return step("selling_plan", "skipped", errors: [ { "message" => "No way into \"#{name}\" is built for a group this app owns." } ]) unless addition.value["via"] == "seal"
+      return step("selling_plan", "skipped", errors: [ { "message" => "Seal is not configured (SEAL_API_TOKEN): \"#{name}\" has to be assigned by hand." } ]) unless @seal.configured?
+
+      rule = Seal::Rules.new(client: @seal).named(name)
+      return step("selling_plan", "skipped", errors: [ { "message" => "Seal has no rule, or more than one, with the name \"#{name}\": it has to be assigned by hand." } ]) if rule.nil?
+
+      variables = { "rule" => rule.id, "product" => id }
+      return step("selling_plan", "ok", operation: "seal: nothing to do", variables: variables, result: "Seal's rule lists the product already.") if rule.includes?(id)
+      return step("selling_plan", "planned", operation: "seal: append-product-variants", variables: variables) unless @write
+
+      @seal.append_products(rule_id: rule.id, product_ids: [ id[/\d+\z/] ])
+      step("selling_plan", "ok", operation: "seal: append-product-variants", variables: variables)
+    rescue Seal::Error => e
+      step("selling_plan", "failed", operation: "seal", errors: [ { "message" => e.message } ])
+    end
+
+    # --- the end ------------------------------------------------------------------
+
+    # Reads the product again. A request that was accepted is no proof that
+    # the value is there.
+    def verified
+      plan = build_plan
+      state = ProductState.read(plan.target["id"], locales: references.translation_locales, client: @client)
+      left = Completion.call(plan, state, references: references, own_skus: own_skus(plan))
+      left.additions.each { |addition| note("still_missing", "#{addition.field}: #{addition.shows.squish.truncate(80)} is still missing after the write.") }
+      if @action == "create"
+        left.kept.each { |kept| note("differs_after_write", "#{kept.field}: the shop has \"#{kept.shop.truncate(80)}\", the plan says \"#{kept.plan.truncate(80)}\".") }
+      end
+      return "failed" if failed?
+
+      left.additions.empty? && (@action != "create" || left.kept.empty?) ? "done" : "incomplete"
+    end
+
+    def finish(status, plan)
+      # A dry run cannot fail to write: what would stop a write stops it.
+      status = "blocked" if !@write && status == "failed"
+      problems = (plan&.problems.to_a + @problems).uniq
+      # What the shop was found to have and the digest of the plan the push
+      # started from: what a person decides about, and confirms, later.
+      push = @prepared.shop_pushes.create!(
+        action: @action, dry_run: !@write, status: status, started_by: @by, shopify_product_id: @prepared.reload.shop_product&.shopify_product_id,
+        steps: @steps, problems: problems.map(&:to_h), matches: @matches, plan_digest: @digest, finished_at: @now.call
+      )
+      EventLog.info("shopify.push", prepared_product: @prepared.id, action: @action, status: status, dry_run: !@write, steps: @steps.size)
+      push
+    end
+  end
+end

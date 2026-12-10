@@ -52,7 +52,7 @@ RSpec.describe Imports::Pipeline do
         title: "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio"
       )
       expect(prepared.franchise.name).to eq("Elden Ring")
-      expect(prepared.variants.sole).to have_attributes(sku: "dragon-studio-messmer-regular-1-to-6", edition: "Regular", scale: "1:6", scale_basis: "stated", status: "active")
+      expect(prepared.variants.sole).to have_attributes(sku: "dragon-studio-messmer", edition: "Regular", scale: "1:6", status: "active")
     end
 
     it "has a price and a cost, with the rate they were calculated with" do

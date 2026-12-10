@@ -177,7 +177,6 @@ FactoryBot.define do
     name { "Regular / 1:6" }
     edition { "Regular" }
     scale { "1:6" }
-    scale_basis { "stated" }
     supplier_price_usd { BigDecimal("300.00") }
   end
 

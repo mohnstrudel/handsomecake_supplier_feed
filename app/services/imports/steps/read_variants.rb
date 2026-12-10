@@ -23,7 +23,7 @@ module Imports
           },
           # Only what a person did: the step's own results are no input of it.
           "locked" => prepared.variants.filter_map { |variant| [ variant.variant_key, variant.locked_fields.sort ] if variant.locked_fields.any? },
-          "editions" => FeedSettings.import_editions, "scales" => FeedSettings.import_scales
+          "editions" => FeedSettings.import_editions
         }
       end
 
@@ -47,7 +47,7 @@ module Imports
         reading = reader.call(product, supplier_variant)
 
         variant.position = position
-        variant.prepare(reading.scale_basis == "estimated" ? "derived" : "supplier", scale: reading.scale, scale_basis: reading.scale_basis)
+        variant.prepare("supplier", scale: reading.scale)
         variant.prepare("derived", edition: reading.edition, color: reading.color)
         variant.prepare("supplier", dimensions: reading.dimensions)
         variant.prepare("derived", name: [ variant.edition, variant.color, variant.scale ].compact.join(" / ").presence || supplier_variant.name)
@@ -63,9 +63,6 @@ module Imports
         problems[problem] << label if problem
         problems["below_minimum"] << label if below
         problems["unresolved"] << "#{label}: #{reading.unresolved.map { |option| "#{option['name']} = #{option['value']}" }.join(', ')}" if reading.unresolved.any?
-        if variant.scale_estimated?
-          problems["estimated"] << "#{variant.scale} from a height of #{reading.dimensions.to_h['height']} cm (#{[ variant.edition, variant.color ].compact.join(' / ').presence || supplier_variant.name})"
-        end
         variant
       end
 
@@ -91,7 +88,6 @@ module Imports
 
         all_below = listed.any? && problems["below_minimum"].size == listed.size
         notes = []
-        notes << reason("scale_estimated", problems["estimated"].join("; ")) if problems["estimated"].any?
         notes << reason("variants_below_minimum", problems["below_minimum"].join("; ")) if problems["below_minimum"].any? && !all_below
 
         outcome(

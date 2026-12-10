@@ -208,8 +208,8 @@ RSpec.describe "Admin prepared product", type: :request do
 
       follow_redirect!
       expect(notice_text).to eq("Saved and locked: sku, scale, price eur. Preparing again…")
-      expect(variant.reload).to have_attributes(scale: "1:4", scale_basis: "stated", sku: "DRA-MESS-CUSTOM", price_eur: BigDecimal("549"))
-      expect(variant.locked_fields).to match_array(%w[scale scale_basis sku price_eur])
+      expect(variant.reload).to have_attributes(scale: "1:4", sku: "DRA-MESS-CUSTOM", price_eur: BigDecimal("549"))
+      expect(variant.locked_fields).to match_array(%w[scale sku price_eur])
 
       with_model { run_queued }
       expect(variant.reload).to have_attributes(sku: "DRA-MESS-CUSTOM", price_eur: BigDecimal("549"), price_status: "manual")

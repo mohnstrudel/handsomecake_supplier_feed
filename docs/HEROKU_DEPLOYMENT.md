@@ -405,6 +405,21 @@ The same work is available in the admin interface: every product has a
 stand and what the model work cost (`docs/IMPORT.md`, "The admin interface").
 A run started there is a background job (section 14).
 
+## 18. Shop connection (optional)
+
+The application can read how the Shopify shop is set up. It cannot change the
+shop. `docs/SHOPIFY.md` describes the app, its access scopes and the report.
+
+```bash
+heroku config:set SHOPIFY_SHOP_DOMAIN=<name>.myshopify.com
+heroku config:set SHOPIFY_CLIENT_ID=<client id> SHOPIFY_CLIENT_SECRET=<client secret>
+heroku run bin/rails shopify:inspect
+```
+
+The summary is printed; the full report is written to the dyno's temporary
+file system and is gone when the one-off dyno ends. Run the inspection locally
+when the file is needed.
+
 ## Costs to expect
 
 A web dyno plan, Heroku Postgres Essential-0 and the one-off dyno time of the

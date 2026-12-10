@@ -91,9 +91,13 @@ it works.
 | `app/services/normalization/` | Pure functions: `Dimensions`, `Scale`, `ReleaseDate`, `Availability`, `Currency`, `Quantity`. |
 | `app/services/images/` | `Download`: fetches a gallery image to a temporary file and records its SHA-256. `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory. |
 | `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `Prompts::*`, `Tasks::*`, `Benchmark`. |
-| `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `ScaleEstimate`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
+| `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
+| `app/services/shopify/push.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
+| `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
+| `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. |
+| `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
 | `app/services/imports/decisions.rb`, `correction_form.rb`, `app/controllers/admin/preparations_controller.rb`, `imports_controller.rb`, `franchises_controller.rb`, `app/jobs/product_preparation_job.rb` | A person's work on prepared products: `Imports::Decisions` (the only way a decision is made, logged), the form values, the admin tabs, and the job a run is queued as. |
 | `app/services/synchronization/` | `Runner`, `CatalogSync`, `ProductSync`, `ProductPersister`, `ChangeDetector`, `ContentState`, `Checkpoint`, `ProductIdentity`, `Lock`, `ManualImport`. Supplier-independent. |
@@ -107,7 +111,7 @@ it works.
 | `app/jobs/`, `config/queue.yml`, `config/recurring.yml`, `bin/jobs` | Background jobs, stored in PostgreSQL by Solid Queue. |
 | `app/mailers/`, `config/initializers/mail.rb` | Outgoing mail (SMTP settings from the environment). |
 | `lib/tasks/suppliers.rake` | Entry points for Heroku Scheduler and the command line. |
-| `docs/` | Architecture, FNC integration, API, OpenAPI, MCP, model work (`AI.md`), preparation of products (`IMPORT.md`), environment, Heroku guide. |
+| `docs/` | Architecture, FNC integration, API, OpenAPI, MCP, model work (`AI.md`), preparation of products (`IMPORT.md`), Shopify (`SHOPIFY.md`), environment, Heroku guide. |
 | `spec/fixtures/fnc/` | Recorded, sanitised supplier pages and their auxiliary responses. |
 
 ## Commands
@@ -146,6 +150,9 @@ Both must be clean.
 * **No model API.** Specs answer `api.openai.com` with WebMock stand-ins
   (`spec/support/ai_helpers.rb`) and use `FakeWorkspace` where a task would
   download or scale images. A spec never needs a key and never costs money.
+* **No shop.** Specs answer the Shopify API with the stand-in shop of
+  `spec/support/shopify_helpers.rb` (`stub_shop`, `stub_shopify`). A spec
+  never needs the shop's credentials.
 * Jobs use the `:test` queue adapter: specs assert that a job was enqueued and
   call `perform_now` when they need it to run.
 * Mail uses the `:test` delivery method: specs read
@@ -153,7 +160,9 @@ Both must be clean.
 * To run several suites side by side, give each its own database:
   `TEST_ENV_NUMBER=_a bundle exec rspec …` uses
   `handsomecake_supplier_feed_test_a` (create it once with
-  `TEST_ENV_NUMBER=_a RAILS_ENV=test bin/rails db:prepare`).
+  `TEST_ENV_NUMBER=_a RAILS_ENV=test bin/rails db:create db:schema:load`;
+  not with `db:prepare`, which seeds a database it creates, and the seeded
+  supplier makes every spec fail that creates its own).
 
 ## Adding or changing a supplier
 
@@ -278,7 +287,19 @@ Read `docs/IMPORT.md` first.
 * **Titles, SKUs, dates and scales are rules, not model output.** A model may
   name a character or a theme; what is built from the names is code
   (`Imports::Title`, `Imports::Sku`, …) with a spec per boundary. Two variants
-  never share a SKU; a collision is reported, never resolved by a counter.
+  never share a SKU. A SKU another prepared product has is reported
+  (`possible_duplicate`): the numbered SKU for another statue of the
+  character (`…-2.0`) is a proposal that holds only once a person accepted
+  it, never a silent way around a collision. The title carries the number
+  the SKU got (`… - Reze 2.0 | …`; owner, 2026-12-09), as it carries a
+  theme, and nothing else numbers a title. A SKU or a title of a product of
+  the shop counts as taken only where a person said that product is another
+  statue (`other_statues`); that word is the acceptance (`number_in_sku`).
+* **A scale is stated or missing, never estimated**, and a SKU names
+  edition, colour and scale only where the variants of the product differ
+  in them (owner, 2026-12-09). Raise `Imports::Sku::VERSION` with every
+  change of the SKU rule: it is part of the identity step's input, so that
+  prepared products get their SKUs again.
 * **An exclusion for content is final for the run.** Do not add a path that
   prepares, shows or hands on an image that is not `approved`, or a product
   that was excluded for its content.
@@ -306,6 +327,123 @@ Read `docs/IMPORT.md` first.
 * Nothing may start a preparation on a schedule, and nothing may write to a
   shop, until the owner has released that (rule 12 applies in spirit).
 * Update `docs/IMPORT.md` in the same change.
+
+## Changing the Shopify integration
+
+Read `docs/SHOPIFY.md` first.
+
+* **Every request goes through `Shopify::Client`**, which goes through
+  `Http::Client.for_service` with the shop's domain as the only host. No
+  Shopify gem that opens its own connections (rule 6), no REST Admin API, no
+  browser automation.
+* **The client reads only, unless it was built to write.** It refuses a
+  document that is not a query before anything is sent. Exactly two places
+  build a client with `allow_mutations: true` and a Seal client with
+  `allow_writes: true` (owner, 2026-12-09), and each builds them only when
+  `Shopify::WriteConfirmation` says that who, which products and which shop
+  (the configured domain) were said:
+  1. the task `shopify:push`, for one run, when the operator said who
+     (`BY`), which products (`PRODUCTS`) and which shop (`CONFIRM`);
+  2. `ShopPushJob`, which the confirmed admin action queues and nothing else
+     does, for one prepared product. It requires that
+     `SHOPIFY_ADMIN_PUSH_ENABLED` is on; that a signed-in administrator
+     confirmed a dry run of that product with the button of the confirmation
+     page, which names the product and the shop's domain and carries that
+     domain in its POST (not a GET, not a dialog; owner, 2026-12-09: nothing
+     is typed); that the dry
+     run still holds (`Shopify::Preview`: the product's latest push, nothing
+     in the way, something to send, younger than 30 minutes, no decision or
+     waiting run after it, the same plan digest); and, checked again when the
+     job runs, that the switch is still on, the person (`requested_by`, the
+     session's e-mail address) is still an administrator, the product is the
+     dry run's and the confirmed domain is the configured one. It takes its
+     request once and is never retried.
+
+  There is no third place. Do not add one, a default that writes, a way
+  around one of the conditions or a second caller of `ShopPushJob`, and do
+  not widen the job to several products, a schedule or `REPLACE_OWN_SKUS`.
+  `spec/services/shopify/push_spec.rb` checks that exactly these two places
+  build a writing client.
+* **A write to the live shop needs the owner's word.** There is no test
+  shop. For the task it is the word for that run: do not run `shopify:push`
+  with `WRITE=yes` from a development machine, in CI or on a schedule unless
+  the owner asked for that run (rule 12 applies in spirit). For the admin
+  interface it is `SHOPIFY_ADMIN_PUSH_ENABLED`, which only the owner sets on
+  the app, and with it each push is still one product a person confirmed. Do
+  not set the switch in code, a seed, a CI configuration or a development
+  environment (specs set it against the stand-in shop only), and do not
+  confirm a push against the live shop unless the owner asked for that push.
+  A dry run is always allowed: it sends queries only.
+* **Every mutation is in `Shopify::Mutations`**, read from the schema of the
+  pinned API version. No mutation elsewhere, no REST Admin API.
+* **A product is created once, by `productSet` without an identifier, and
+  then only completed.** Never send `productSet` for a product that exists:
+  it replaces the lists it is given. The starting stock is part of the
+  creating call and of no other; do not add a step that sets or adjusts
+  stock on a product that exists. The `shop_products` row is written right
+  after the product was created, before anything else is sent.
+* **A request the shop accepted proves nothing.** A push reads the product
+  back and compares it with the plan; `done` means nothing is missing. Do
+  not mark a push done from the answers of its mutations.
+* **Every push is recorded** in `shop_pushes` with its steps, dry runs
+  included, and a finished row is never changed.
+* **Nothing about the shop is a constant.** IDs of locations, sales channels,
+  metafield definitions, metaobjects and selling plan groups are read from the
+  shop and checked, not written into the code. The inspection takes known IDs
+  as options for that reason. `Shopify::References` stores a reading with its
+  time; which entries a metafield takes is read from its definition. A reading
+  is complete or replaces nothing.
+* **The shop's entries are used, never invented.** A franchise, scale,
+  edition or colour the shop has no entry for is a problem of the plan that a
+  person settles. Do not create an entry to make a product pass, an edition
+  least of all, and do not pick one of several locations for the stock. The
+  one exception is the owner's: a studio the shop lacks is created with its
+  name (`ProductPlan#creates`). Do not widen it to another kind of entry.
+* **A plan only reads.** `Shopify::ProductPlan` reads the database;
+  `Shopify::ExistingProducts` sends queries. What blocks a plan blocks every
+  later write: do not add a path that writes a product whose plan is blocked,
+  and do not create a product the shop already has (`sku_in_shop`,
+  `title_in_shop`, `similar_in_shop`). The one thing that lifts these three
+  is a person's word that the shop's product is another statue
+  (`Imports::Decisions#declare_other_statue`, owner, 2026-12-09), for that
+  pair only; do not add another, and do not let a theme, a numbered SKU or a
+  model answer stand in for it.
+* **A product the shop has is completed, never replaced.**
+  `Shopify::Completion` adds what is missing and leaves every value the shop
+  has, also where the plan says something else. Title, status, tags,
+  template, price and stock of an existing product are not touched. Do not
+  turn a difference into an overwrite, and do not add an assumed value (a
+  release date that stands in for a missing one) to a product the shop
+  already has. The one exception is the owner's (2026-12-09): a SKU the
+  import wrote itself (`ShopPush.skus_sent_to`) and the shop still has as
+  written gives way to the planned one, in a run the operator told so
+  (`REPLACE_OWN_SKUS=yes`). Do not make it a default, and do not widen it to
+  a value a person set or to another field.
+* **The link is the guard against a second product.** A `shop_products` row
+  is made by a person's decision (`Imports::Decisions#link_shop_product`) or
+  by the write that created the product, and it stays: do not cascade it, do
+  not remove the link of a product the import created, and do not create a
+  product again that was linked and is gone from the shop
+  (`shop_product_missing`). Only the one product with the whole title is
+  linked without a person; a SKU alone or a similar product never is.
+* **A state is complete or it is an error.** What `Shopify::ProductState` did
+  not read would look missing, and what looks missing is what gets added.
+* **Credentials come from the environment and stay in memory** (rule 10). A
+  requested token is not written to the database, a cache store or a log, and
+  a message from Shopify is cleaned of the client secret before it is raised.
+* **The API version is pinned.** Raising `FeedSettings::SHOPIFY_API_VERSION`
+  is a change of its own: read the release notes and check every document
+  against the new version.
+* **A field that is not certain gets a query of its own** in the inspection,
+  so that one unknown field or missing scope does not hide the rest.
+* **Nothing secret or bulky in logs**: `shopify.request` carries the operation
+  name and the cost, never variables or answers.
+* **No second selling plan group**, and no repeated attempts to change one the
+  app does not own. The instalment plan belongs to Seal: a product gets into
+  it through `Seal::Client#append_products` and no other way, after Seal was
+  asked whether its rule lists the product already. Do not add a call for
+  Seal's "edit rule", which replaces the products of a rule.
+* Update `docs/SHOPIFY.md` in the same change.
 
 ## Changing the MCP endpoint or the OAuth server
 

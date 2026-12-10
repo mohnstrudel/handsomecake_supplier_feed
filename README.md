@@ -65,8 +65,25 @@ First supplier: **Fanatic Anime Store (FNC)**,
   the tabs "Supplier data", "Prepared data" and "History & AI". A person
   corrects fields, sets a price, decides about an image the content review
   left open, finishes a review, pauses or excludes a product, confirms a
-  franchise; every decision is logged. An overview shows the states and what
-  the model work cost against its budgets.
+  franchise, has the shop read for a product in a dry run (a job) and says
+  which product of the shop it is or that one is another statue; every
+  decision is logged. An overview shows the states and what the model work
+  cost against its budgets.
+* **Shop connection** (import engine, in progress): a client for Shopify's
+  GraphQL Admin API that only reads. `bin/rails shopify:inspect` reports how
+  the shop is set up, `bin/rails shopify:references` reads what a product
+  refers to (location, sales channels, languages, the entries of the shop's
+  metafields) and takes the shop's franchises into the directory, and
+  `bin/rails shopify:plan` shows what a prepared product would be in the shop.
+  A product the shop already has is linked (`bin/rails shopify:link`) and
+  then completed instead of created: the plan lists what it lacks and leaves
+  what it has. `bin/rails shopify:push` shows, as a dry run, every request
+  that would create the draft or complete the product; it writes only when
+  the operator names themselves, the products and the shop. The admin
+  interface pushes one product as well, resting on a dry run a person
+  confirmed on a page that names the product and the shop, once the owner
+  switched that on
+  (`SHOPIFY_ADMIN_PUSH_ENABLED`; `docs/SHOPIFY.md`).
 * **Operations**: per-supplier PostgreSQL advisory lock, time-boxed resumable
   runs, retries with backoff, `Retry-After`, per-host rate limit, SSRF
   protection, robots.txt policy, JSON logs, background jobs that survive a
@@ -343,19 +360,22 @@ Heroku Scheduler jobs, logs, backups. The repository deploys nothing by itself.
 | [`docs/MCP.md`](docs/MCP.md) | MCP endpoint: tools, delta cursor, OAuth, setup for Heroku and ChatGPT, smoke test |
 | [`docs/AI.md`](docs/AI.md) | Model work of the import layer: what a model is asked, prompts, cost estimate, budgets, cache, benchmark |
 | [`docs/IMPORT.md`](docs/IMPORT.md) | Preparation of products for the shop: data model, steps and states, price calculation, titles, SKUs, franchises, open decisions |
+| [`docs/SHOPIFY.md`](docs/SHOPIFY.md) | Shop connection: app and access scopes, the read-only inspection, the client, the selling plan group question |
 | [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) | Every environment variable |
 | [`docs/HEROKU_DEPLOYMENT.md`](docs/HEROKU_DEPLOYMENT.md) | Deployment and operations on Heroku |
 | [`AGENTS.md`](AGENTS.md) | Rules for people and coding agents changing this code |
 
 ## Not built yet
 
-The rest of the import engine: Shopify product creation, stock
-synchronisation with the shop and the daily report. The preparation of
-products exists with its admin views (`docs/IMPORT.md`) and uses the model
-work (`docs/AI.md`), but nothing runs it by itself and it writes to no shop.
-Until the engine is complete, the MCP endpoint lets an AI client read
-the feed, and what that client does with the data (drafts in a shop, e-mails)
-happens outside this application, which holds no Shopify credentials.
+The rest of the import engine: stock synchronisation with the shop,
+activating drafts and the daily report. The preparation of products exists
+with its admin views (`docs/IMPORT.md`) and uses the model work
+(`docs/AI.md`), but nothing runs it by itself and it writes to no shop: a
+product reaches the shop only through a push a person confirmed
+(`docs/SHOPIFY.md`). Until the engine is
+complete, the MCP endpoint lets an AI client read the feed, and what that
+client does with the data (drafts in a shop, e-mails) happens outside this
+application.
 
 ## Out of scope
 

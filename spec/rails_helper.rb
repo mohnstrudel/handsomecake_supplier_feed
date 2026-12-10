@@ -4,7 +4,7 @@ ENV["RAILS_ENV"] ||= "test"
 # Tests must not depend on the developer's shell: drop every tuning variable and
 # use a fixed API token.
 ENV.delete_if do |key, _|
-  key.start_with?("SYNC_", "HTTP_", "SCRAPER_", "REFRESH_", "RETRY_", "API_", "FNC_", "ADMIN_", "MCP_", "OAUTH_", "SMTP_", "MAIL_", "IMAGE_", "AI_", "OPENAI_", "BUSINESS_", "IMPORT_", "EXCHANGE_") ||
+  key.start_with?("SYNC_", "HTTP_", "SCRAPER_", "REFRESH_", "RETRY_", "API_", "FNC_", "ADMIN_", "MCP_", "OAUTH_", "SMTP_", "MAIL_", "IMAGE_", "AI_", "OPENAI_", "BUSINESS_", "IMPORT_", "EXCHANGE_", "SHOPIFY_", "SEAL_") ||
     %w[FEEDS_PUBLIC PRODUCT_MAX_FAILURES NOT_FOUND_THRESHOLD SNAPSHOT_RETENTION_DAYS ROBOTS_CACHE_TTL_SECONDS APP_HOST JOB_THREADS DB_POOL RAILS_MAX_THREADS].include?(key)
 end
 ENV["API_TOKEN"] = "test-api-token-0123456789abcdef"
@@ -38,6 +38,7 @@ RSpec.configure do |config|
   config.include AdminHelpers, type: :request
   config.include McpHelpers
   config.include AiHelpers
+  config.include ShopifyHelpers
 
   config.before do
     # No real DNS lookups and no real sleeping, ever.
@@ -45,5 +46,6 @@ RSpec.configure do |config|
     NetworkStubs.sleeps.clear
     Http::Client.default_sleeper = ->(seconds) { NetworkStubs.sleeps << seconds }
     Rails.cache.clear
+    Shopify::AccessToken.reset!
   end
 end

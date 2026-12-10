@@ -1,0 +1,845 @@
+# Shopify
+
+The shop the import layer prepares products for is reached through Shopify's
+GraphQL Admin API. This document describes what exists of that connection,
+how the access is set up and what has to be found out before products are
+written.
+
+**What exists**: the client (`Shopify::Client`), the access token
+(`Shopify::AccessToken`), a read-only inspection of the shop
+(`bin/rails shopify:inspect`), the shop's references read into the database
+(`bin/rails shopify:references`), the plan of what a prepared product
+would be in the shop (`bin/rails shopify:plan`), the link to a product the
+shop already has (`bin/rails shopify:link`), the push that creates a draft or
+completes a product (`bin/rails shopify:push`), and the section "Shop" of a
+prepared product in the admin interface, which reads the shop in a dry run,
+takes the decisions about what it found and, once the owner switched it on,
+pushes one product a person confirmed.
+
+**What does not exist yet**: activating a draft, and anything that changes a
+product after it was written (stock, availability, prices); see
+[Not built yet](#not-built-yet). The client refuses a mutation unless it was
+built to write, which two places do (see [Reading only](#reading-only)).
+
+Statements about Shopify's API in this document were read in Shopify's
+documentation on 2026-12-07. The inspection, the references and the plan ran
+against the live shop on 2026-12-08 with an app that has read scopes only;
+[What the shop showed](#what-the-shop-showed) records the result. Specs run
+against stand-ins (`spec/support/shopify_helpers.rb`).
+
+## Setting up the access
+
+The application needs the shop's domain and the credentials of an app that is
+installed in the shop. There are two kinds of app.
+
+### An app from the Dev Dashboard
+
+This is the way for a new app. Shopify no longer lets a custom app be created
+in the shop's admin.
+
+1. Open the [Dev Dashboard](https://dev.shopify.com/dashboard) **in the
+   organization the shop belongs to** and create an app.
+2. Create a version of the app and enter the access scopes
+   (see [Access scopes](#access-scopes)). Release the version.
+3. Install the app in the shop.
+4. Copy the **client ID** and the **client secret** from the app's settings.
+
+With these two values the application requests an access token itself (client
+credentials grant, `POST https://<shop>.myshopify.com/admin/oauth/access_token`).
+The token is valid for 24 hours; the application asks for a new one shortly
+before that. It keeps the token in the memory of the process and nowhere else.
+
+The grant works only when app and shop belong to the same organization.
+Otherwise Shopify answers `shop_not_permitted`, and the inspection ends with
+that message. A change of the scopes needs a new released version of the app
+and the approval in the shop.
+
+### An older custom app from the shop's admin
+
+A custom app that was created in the shop's admin before Shopify ended that
+kind keeps working and has one permanent token (it starts with `shpat_`). If
+such an app exists and has the scopes, its token can be used instead:
+`SHOPIFY_ADMIN_TOKEN`. When it is set, it is used and the client credentials
+are ignored.
+
+### Access scopes
+
+| For | Scopes |
+| --- | --- |
+| The inspection | `read_products`, `read_inventory`, `read_locations`, `read_publications`, `read_translations`, `read_locales`, `read_metaobjects`, `read_metaobject_definitions`, `read_purchase_options` |
+| Creating and maintaining products | `write_products`, `write_inventory`, `write_publications`, `write_translations`, `write_purchase_options` |
+| Optional: creating a franchise or studio entry the shop does not have | `write_metaobjects` |
+| Later: following sales for the stock | `read_orders` |
+
+A write scope includes reading the same resource. The lists are
+`Shopify::Scopes`; the inspection compares them with what the shop granted and
+names what is missing.
+
+The inspection needs the first row only. An app that has only read scopes
+cannot change the shop whatever is sent to it, which makes it the safest start
+in the live shop. The write scopes are needed from the step that creates
+drafts; granting them later is a new version of the app.
+
+Releasing a version does not grant its scopes: the shop has to approve them,
+and until then a new token carries the old ones (seen on 2026-12-08). What
+counts is `currentAppInstallation.accessScopes`; the push reads it before
+every run and names what is missing (`scopes_missing`).
+
+### Configuration
+
+| Variable | Value |
+| --- | --- |
+| `SHOPIFY_SHOP_DOMAIN` | `<name>.myshopify.com`, not the shop's public domain |
+| `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET` | from the Dev Dashboard app |
+| `SHOPIFY_ADMIN_TOKEN` | instead of the two above, for an older custom app |
+| `SHOPIFY_API_VERSION` | optional, see [API version](#api-version) |
+
+Locally the values belong in a file that git ignores (`.env.local`; every
+`.env*` file is ignored) and are loaded into the shell that runs the command.
+The application does not read the file by itself:
+
+```bash
+# .env.local
+SHOPIFY_SHOP_DOMAIN=<name>.myshopify.com
+SHOPIFY_CLIENT_ID=<client id>
+SHOPIFY_CLIENT_SECRET=<client secret>
+```
+
+```bash
+set -a; . ./.env.local; set +a
+bin/rails shopify:inspect
+```
+
+On Heroku they are config vars (`heroku config:set …`). Never put them into
+the repository, a URL or a chat.
+
+## The inspection
+
+```bash
+bin/rails shopify:inspect \
+  SELLING_PLAN_GROUP=gid://shopify/SellingPlanGroup/<id> \
+  FIND=<id>,<id>
+```
+
+It sends queries only, prints a summary and writes everything it read to
+`tmp/shopify/inspection-<time>.json`. Without configuration it sends nothing
+and says what is missing.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `PRODUCTS` | `5` | How many comparable products are read in full (0 to 10). |
+| `SAMPLE_QUERY` | `tag:SMM` | Which products are comparable, in Shopify's search syntax. If none matches, the newest products are taken. |
+| `SCAN` | `2000` | How many products are counted for the overview of types, templates, vendors and tags (0 switches it off, at most 20000). |
+| `SELLING_PLAN_GROUP` | – | The ID of a selling plan group to ask for directly. |
+| `FIND` | – | IDs the owner knows from elsewhere, as numbers or whole `gid://` IDs. The summary says what each is in this shop. |
+
+What is read:
+
+| Part | Content | What it decides |
+| --- | --- | --- |
+| `shop` | Name, currency, time zone, plan, whether prices include tax | Currency of the prices; the plan sets the rate limit |
+| `access_scopes` | Granted scopes and what is missing for each purpose | Whether the app is ready for the next step |
+| `locations` | Every location, active or not | Where the starting stock goes, and which locations the import must never touch |
+| `publications` | Sales channels | Where a product is published |
+| `locales` | Languages and whether they are published | Which translations are written |
+| `product_metafields`, `variant_metafields` | Every definition: namespace, key, type, validations, how often used | Which fields the import fills, and in which form |
+| `metaobject_definitions`, `metaobjects` | Every type with its fields, and up to 500 entries per type | The shop's franchises, studios and other reference entries the import has to match instead of creating |
+| `selling_plan_groups` | The groups this app created, the groups of all apps, the group asked for by ID: each asked by itself | Whether the app can see the existing group at all |
+| `products_overview` | Counts of status, product type, template, vendor and tags over the scanned products | The conventions a new product has to follow |
+| `product_sample` | A few comparable products in full: variants, SKUs, prices, cost, metafields, category, selling plans, sales channels, stock per location, translations | How a finished product of the shop looks |
+
+A part that cannot be read (a missing scope, a field the API version does not
+have) is reported with its error, and the rest is read all the same. Rejected
+credentials end the inspection.
+
+The report contains shop configuration and product data. It contains no
+credential, no customer and no order. `tmp/` is not part of the repository.
+
+A full run is about twenty requests plus one per hundred scanned products and
+a few per sample product. It stays far below Shopify's limits.
+
+### Known references
+
+The requirements name references from the shop's earlier setup: a selling plan
+group ID and a number for the warehouse location "In Production". They are not
+constants of this application. Pass them to the inspection
+(`SELLING_PLAN_GROUP`, `FIND`): the summary says whether they exist and what
+kind of object each one is. The warehouse location is a value of a metafield
+and not necessarily a stock location of the shop; the two are separate
+concepts, and the inspection shows both.
+
+## The shop's references
+
+A product in the shop refers to things the shop already has: the location
+its stock lies in, the sales channels, the languages, and the entries of its
+own metafields (franchise, manufacturer, scale, edition, colour, warehouse
+location). None of their IDs is written into the code.
+
+```bash
+bin/rails shopify:references
+```
+
+reads them with queries and stores them in `shop_references`, each row with
+the time of the reading (`Shopify::References.refresh!`):
+
+| Kind | What is read |
+| --- | --- |
+| `location` | Every location, with whether it is active and whether it belongs to a fulfilment service |
+| `publication` | Every sales channel |
+| `locale` | The shop's languages, which is the primary one, which are published |
+| `metafield_definition` | The product metafields of the shop's own namespace (`hsmc_meta`): type, choices, and the kind of entry a reference takes |
+| `entry` | Every entry of every kind a metafield of that namespace points to, all pages. A franchise entry also carries the category the shop's own products of that franchise have (`hsmc_meta.category`), when more than half of them agree |
+| `selling_plan_group` | The groups of all apps, and which of them this app created |
+
+Rules of a reading:
+
+* **Which entries are read follows from the definitions.** `hsmc_meta.color`
+  points to the shop's colour entries because its definition says so, not
+  because the code names them.
+* **A reading is complete or it replaces nothing.** A failure in any part, or
+  a list that does not end, leaves the stored rows as they were. Half a list
+  of studios would make the import propose duplicates.
+* **A reading has an age.** A plan refuses references older than 24 hours
+  (`Shopify::ProductPlan::MAX_AGE`).
+* **Names are found however they are written** (`Imports::Names.title_key`),
+  and by handle where the name is not what the import calls the thing: goods
+  in stock at the supplier are "Warehouse China" in the import layer and the
+  entry with the handle `warehouse-china` in the shop, which the shop shows as
+  "Released in China" (`Shopify::ProductPlan::WAREHOUSE_HANDLES`).
+
+The same task takes the shop's franchises into the directory
+(`Franchises::ShopSync`): a franchise of the shop is confirmed by being
+there, a model's proposal that names it becomes that entry
+(`franchises.shopify_metaobject_id`), and prepared products that waited for a
+franchise to be confirmed are looked at again. The directory keeps its own
+spelling of a name; the shop's spelling is added as another one.
+
+## The plan
+
+```bash
+bin/rails shopify:plan                  # every prepared product that is ready
+bin/rails shopify:plan PRODUCTS=12,15   # by supplier product ID, whatever the state
+bin/rails shopify:plan CHECK=no         # without asking the shop for existing products
+```
+
+`Shopify::ProductPlan` turns a prepared product into everything that would be
+written, and a list of what stands in the way. It reads the database only.
+The task prints each plan and writes all of them to
+`tmp/shopify/plan-<time>.json`. **Nothing is written to the shop**: there is
+no code that could.
+
+A plan has an `action`. `create`: the product would be a new draft.
+`complete`: the prepared product is linked to a product the shop has
+(`target`), and only what that product lacks would be added (see
+[Products the shop already has](#products-the-shop-already-has)); the task
+then reads that product and prints the additions instead of the plan.
+
+| Part | Rule |
+| --- | --- |
+| Product | Title and description as prepared (`Imports::DescriptionHtml` builds the HTML and escapes every text), vendor in the shop's spelling of the studio, tag `SMM`, template `free-shipping-product`, status `DRAFT`. |
+| Product type, category | The category is the one the shop's other products of the franchise carry. The product type follows from it and says what the object is: "Anime and Manga" gives `Collectibles > Comics > Figurines`, "Computer Games" gives `Collectibles > Video Games > Figurines` (`PRODUCT_TYPES`). Without a clear category, or for a category without a rule, the field stays empty with a note. |
+| Variants | The active variants in order. SKU, price and cost per item as decimals in text. Stock is tracked, cannot be oversold, weight 0. Edition, scale and colour are options only where the variants differ in them; one variant has no option. |
+| Starting stock | 2 per variant (`STARTING_STOCK`) at the shop's one active location of its own, whatever the supplier states: also for goods in stock there without a stated quantity (owner, 2026-12-08: always 2 for now, to be refined later). With several such locations nothing is chosen. |
+| Metafields | `hsmc_meta.franchise`, `manufacturer`, `scale`, `edition`, `color`, `warehouse_location` as references to the shop's entries; `release_date`, `dimensions` (written as the shop's products have it: "H30 W19 D16 cm"), `edition_size` and `category` as values. A field the shop does not define, or defines with another type, is left out with a note. A product without a scale has no scale field. A release date that only stands in for one the supplier did not name is marked `assumed`. |
+| Images | The approved images in gallery order, at the supplier's URL (`original_url`, else `source_url`). Nothing else is ever handed on. |
+| Translations | For every published language other than the primary one: the title by rule (`Imports::Title.localize`: "1:6 Resin-Statue \| von Studio", "Statue en résine 1:6 \| par Studio"; names are not translated), the description as prepared, the option names. |
+| Sales channels | All the shop has. |
+| Selling plan | For a pre-order: the group "Partial Payments", and the way into it (`via`): `shopify` for a group this app created, `seal` for a group of Seal Subscriptions, nothing for a group of an app the import knows no way into. |
+
+A problem either blocks or is a note:
+
+| Code | Blocks | Meaning |
+| --- | --- | --- |
+| `on_hold`, `not_ready` | yes | A person paused or excluded the product, or it is not in state `ready`. An excluded or unprepared product has no plan at all. |
+| `references_missing`, `references_outdated` | yes | The shop was never read, or more than 24 hours ago. |
+| `title_missing`, `description_missing`, `no_variant`, `sku_missing`, `price_missing`, `cost_missing`, `no_image` | yes | The prepared product lacks something. |
+| `option_value_missing`, `variants_indistinct` | yes | A variant has no value for an option another variant has, or two variants have the same values. |
+| `franchise_not_in_shop`, `studio_missing`, `scale_not_in_shop`, `edition_not_in_shop`, `color_not_in_shop`, `warehouse_location_not_in_shop` | yes | The shop has no entry for the value. **No entry is created automatically**, an edition least of all. |
+| `studio_to_create` | no | The shop has no entry for the studio. This one kind of entry the import may create (owner, 2026-12-08): the plan lists it under `creates`, and the `manufacturer` metafield waits for it (`pending`). |
+| `stock_location_unclear`, `no_sales_channel` | yes | The shop does not give one clear answer. |
+| `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a product of the same studio whose title has every word of the character's name (`Shopify::ExistingProducts`). The product the prepared one is linked to does not count; any other one does, also for a linked product, unless a person said it is another statue (see [Another statue](#another-statue)). |
+| `other_statue_in_shop` | no | The shop has a product a person said is another statue. |
+| `sku_of_other_statue` | yes | That product has one of the planned SKUs: the prepared product is numbered on its next preparation, or a person changes the SKU they set. |
+| `title_of_other_statue` | yes | That product has the whole title, and the product would be created: the prepared product is numbered on its next preparation, or a person changes the title they set. |
+| `metafield_undefined`, `metafield_type`, `metafield_choice`, `translation_missing`, `warehouse_location_open` | no | Something is left out. |
+| `product_type_open` | no | Product type, or product type and category, could not be decided; the note says why. |
+| `selling_plan_through_seal` | no | The group belongs to Seal: the product gets into it through Seal's API. |
+| `selling_plan_by_hand`, `selling_plan_group_missing` | no | The instalment plan cannot be assigned by this app. |
+
+## Products the shop already has
+
+The earlier import created products that the supplier still lists, so the
+import meets products the shop has. Such a product is never created a second
+time. It is **linked**, and then **completed**: what it lacks is added, and
+nothing it has is replaced (owner, 2026-12-08).
+
+### The link
+
+`shop_products` holds one row per prepared product that is a product of the
+shop: the shop's ID, the origin (`existing`: the shop had it; `created`: the
+import created it), how it was recognised and who said so. The row is the
+guard against a second product, so it outlives everything: a prepared product
+that has one cannot be deleted, and the link of a product the import created
+cannot be removed.
+
+```bash
+bin/rails shopify:link                                   # what the shop has for products without a link; links nothing
+bin/rails shopify:link CONFIRM=yes BY="<your name>"      # links what is certain
+bin/rails shopify:link PRODUCT=13 SHOP_PRODUCT=10575761310025 BY="<your name>"   # links one by your word
+bin/rails shopify:link PRODUCT=13 UNLINK=yes BY="<your name>"
+bin/rails shopify:link PRODUCT=13 SHOP_PRODUCT=10575761310025 ANOTHER_STATUE=yes BY="<your name>"    # see "Another statue"
+bin/rails shopify:link PRODUCT=13 SHOP_PRODUCT=10575761310025 ANOTHER_STATUE=undo BY="<your name>"
+```
+
+`PRODUCT` is the supplier product ID, `SHOP_PRODUCT` the number or the ID of
+the shop's product. The task asks the shop with queries and writes rows of
+this application only.
+
+| Found by | Meaning | Linked |
+| --- | --- | --- |
+| `title` | A product of the shop has exactly the title. | By `CONFIRM=yes`, when it is the only one. |
+| `sku` | A variant of the shop has one of the product's SKUs. | Only by a person's word, unless the product has the whole title as well. |
+| `similar` | A product of the same studio names the same character. | Only by a person's word. |
+
+A SKU alone is not certain (owner, 2026-12-09): it names studio and
+character, as many SKUs of the shop's older products do, and a studio makes
+more than one statue of a character. The title twice, or the title on one
+product and the SKU on another, is not certain either, and a product another
+prepared product is linked to is not offered, nor one a person said is
+another statue. A link is a person's decision
+(`Imports::Decisions#link_shop_product`, `#unlink_shop_product`) and is
+logged like every other one. `Shopify::ProductLinks` is what the task and the
+admin interface call: the task asks the shop, the interface decides on a
+product the latest reading found (`ProductLinks.link_match`; see
+[In the admin interface](#in-the-admin-interface)).
+
+### Another statue
+
+A studio makes more than one statue of a character, so the shop may have a
+product that is found for a prepared one (by a SKU, the title, or as similar)
+and is not the same statue. Such a product stops the prepared one
+(`sku_in_shop`, `title_in_shop`, `similar_in_shop`) until a person says what
+it is: the same product (a link), or another statue (owner, 2026-12-09).
+Nothing else lifts that: no theme, no numbered SKU, no model.
+
+The second is a decision of its own (`Imports::Decisions#declare_other_statue`,
+`#withdraw_other_statue`, table `other_statues`). It concerns one pair, a
+prepared product and a product of the shop, and records who said it, what the
+shop's product was called, what it was found by and which of the prepared
+product's SKUs it has. Only a product the shop finds for the prepared product
+can be named: the task asks the shop (`Shopify::ProductLinks#declare_other_statue`),
+the admin interface offers the products its latest reading found
+(`ProductLinks.declare_other_statue`) and queues the preparation that numbers
+the SKU.
+
+| | What follows |
+| --- | --- |
+| The plan | The product no longer stands in the way; it is a note (`other_statue_in_shop`), also when another prepared product is linked to it. Every other product the shop finds stops the plan as before. |
+| The SKU | Where the shop's product has one of the SKUs, those count as taken (docs/IMPORT.md, "Names, title and SKU"): the next preparation gives the product its theme or a number (`ane-studio-reze-2.0`, note `number_in_sku`). Until then `sku_of_other_statue` stops the plan: two products of the shop never share a SKU. A SKU a person set stays; the person changes it. |
+| The title | The number stands in the title as in the SKU (owner, 2026-12-09): `Chainsaw Man - Reze 2.0 \| 1:8 Resin Statue \| by ANE Studio`. Where the shop's product has the whole title the prepared one would have, the next preparation numbers the product as well, also when the SKUs differ (the shop's older products have SKUs of another form). Until then `title_of_other_statue` stops the plan. A title a person set stays; the person changes it. |
+| A link | Not to a product said to be another statue: that is taken back first, nothing is undone silently. Another product of the shop can be linked as before. |
+| Taking it back | Only while the prepared product has no link: once it is a product of the shop, its SKU may carry the number the decision gave it. The next preparation gives the SKU back. |
+
+### The completion
+
+`Shopify::ProductState` reads the shop's product as it is (queries only; a
+reading is complete or an error, because what was not read would look
+missing). `Shopify::Completion` compares it with the plan:
+
+| Part | Added when | Otherwise |
+| --- | --- | --- |
+| Description, vendor, product type | the shop's field is empty | left; a different vendor or type is listed |
+| SKU, cost per item | the variant has none | left; a different value is listed. One exception, below: a SKU the import wrote itself. |
+| Metafields | the product has no value for the key | left; a different value is listed. A text that differs only in spacing or capitals counts as the same. An **assumed** release date is not added (`assumption_not_added`): it is good enough for a draft a person looks at, and no fact about a product that is on sale. |
+| Images | the product has no image at all | left |
+| Translations | the language has no title or no description | left. The title is the shop's title in the other language, not the prepared one. The description is the prepared text of that language: it describes the same product and is not a translation of the shop's own description. |
+| Option names | an option the import knows ("Scale", "Edition", "Color") has no translation | left |
+| Sales channels | the product is not selected for a channel. A draft is published nowhere: a channel it is staged for counts as there. | |
+| Selling plan | a pre-order is not in the group, and there is a way into it | |
+
+**Never touched**: title, status, tags, template, price, stock, stock
+tracking. A price that differs is listed and left; what a changed supplier
+price does to a product in the shop is a later phase.
+
+**Variants** are paired before anything is added: by the same SKU; one
+planned variant with a product without options; otherwise a variant of the
+shop whose option values are all true of exactly one planned variant
+("1/6" in an option called "Size" is the 1:6 variant). A pair is made only
+where it is the one possibility. A planned variant without a counterpart is
+reported (`variant_not_in_shop`) and not created.
+
+**A linked product the shop no longer has** was deleted by a person. It is
+not created again (`shop_product_missing` blocks); a person decides.
+
+**A SKU the import wrote itself** is the one value that can give way (owner,
+2026-12-09), and only when a run is told so: `REPLACE_OWN_SKUS=yes`. Then a
+variant's SKU is replaced by the planned one if
+
+* a push of this application wrote exactly that SKU to the product
+  (`ShopPush.skus_sent_to`: an accepted `CreateProduct` or `UpdateVariants`
+  step of a write, never a dry run or a refused step), and
+* the shop still has it as it was written.
+
+A SKU the product had before the import came, or that a person changed
+since, stays whatever the run was told. The replacement is one
+`UpdateVariants` call that names the SKU and nothing else, and is noted
+(`own_sku_replaced`). It is there for a change of the SKU rule; without the
+option a push replaces nothing.
+
+What stands in the way of a plan stands in the way of a completion as well.
+
+## What the shop showed
+
+Read on 2026-12-08, with queries only.
+
+* One location ("Nürnberg Warehouse"), six sales channels, English as the
+  primary language, German and French published.
+* The shop's product metafields are in the namespace `hsmc_meta`: franchise,
+  manufacturer, scale, edition, colour, warehouse location (all references to
+  entries), release date, dimensions, edition size, category (text with four
+  choices). There is no metafield for the packed size.
+* 285 franchises, 1063 manufacturers, 16 scales, 73 editions, 20 colours and
+  4 warehouse locations.
+* The known reference `76340855113` is the warehouse location entry "In
+  Production", not a location.
+* The selling plan group "Partial Payments" is visible to the app and belongs
+  to Seal Subscriptions (948 products).
+* The newest products follow two patterns (with and without SKU, one or all
+  sales channels, a starting stock of 2 or 3). The owner decided on
+  2026-12-08: SKU by the import's rule, all sales channels, title and
+  description in every published language, starting stock 2, "Resin Statue".
+* Of the first seven products that were ready, five exist in the shop
+  already: three under exactly the title the import builds, two under a
+  slightly different one. The earlier import created them. **The import must
+  link what exists before it creates anything.**
+* Those five are active, on all six sales channels, with German and French
+  texts, tag and template. What they lack: a SKU (three of five), the scale
+  or edition metafield, and in one case the instalment plan. Their SKUs,
+  where they have one, are shorter than the import's
+  (`qy-studio-mikasa-ackerman`), and their prices are a little higher than
+  the import's rules give (600.00 against 595.00); both are left as they are.
+
+### Decisions that are open
+
+| Question | Until it is decided |
+| --- | --- |
+| The product type for the categories "Books & Films" (23 franchises) and "Other" (15). | The type stays empty, the category is set. |
+| The 14 franchises whose products do not agree on a category or that have no product with one, and a franchise that is new to the shop. | Both stay empty. |
+| For a product the shop already has: should the tag `SMM` and the template be added where they are missing? | They are left as they are. |
+| How old may the dry run be that a push from the admin interface rests on? | 30 minutes (`Shopify::Preview::MAX_AGE`); then the shop is read again. |
+| May every administrator push, or only named ones? | Every signed-in administrator, once `SHOPIFY_ADMIN_PUSH_ENABLED` is on; the push records who. |
+
+Decided by the owner on 2026-12-08:
+
+| Decision | State |
+| --- | --- |
+| A product the shop already has is completed: what is missing (SKU, translations, sales channels, …) is added. | Linked and planned (see [Products the shop already has](#products-the-shop-already-has)); written by the push; first done on 2026-12-08 for four products. |
+| A studio the shop does not have is created by the app (`write_metaobjects`). An edition is still never created. | Planned and built into the push; first done on 2026-12-08 (one studio). |
+| The instalment plan is assigned automatically, through Seal (see [The selling plan group](#the-selling-plan-group)). | Built into the push and exercised once (2026-12-08, one product): the product joined Shopify's group within seconds and nothing else in the group changed. |
+| The starting stock is always 2, also where the supplier has goods in stock and states no quantity. To be refined later. | `ProductPlan::STARTING_STOCK`. |
+
+Decided by the owner on 2026-12-09:
+
+| Decision | State |
+| --- | --- |
+| A scale nobody states is left out: of the title, the SKU and the scale field. It is not estimated from the height. | `Imports::VariantReading`; the estimate is removed. |
+| A SKU names edition, colour and scale only where the variants of the product differ in them; a product with one variant is `studio-character`. | `Imports::SkuAssignment`, `Imports::Sku`. |
+| The SKUs the import wrote under the older rule are corrected by the app. | `REPLACE_OWN_SKUS=yes`, limited to SKUs the import wrote and the shop still has as written; done for four SKUs on 2026-12-09. |
+| A SKU alone does not link a product of the shop to a prepared one. | `Shopify::ProductLinks`: only the whole title is certain. |
+| Another statue of a character by the same studio gets a numbered SKU (`…-2.0`, `…-3.0`), as a proposal. | `Imports::SkuAssignment`, between prepared products, and against a product of the shop a person said is another statue. |
+| A person says that a product of the shop is another statue; then it no longer stops the prepared one. | `Imports::Decisions#declare_other_statue`, `shopify:link ANOTHER_STATUE=yes` and the admin interface (see [Another statue](#another-statue)). |
+| A second statue of a character is created as the "2.0": the number stands in the SKU and in the title (`… - Reze 2.0 \| …`). | `Imports::SkuAssignment`, `Imports::Title`. A product that would have the SKU or the whole title of a statue a person said is another one is numbered on its next preparation; until then the plan is stopped (`sku_of_other_statue`, `title_of_other_statue`). |
+| A push from the admin interface is confirmed with the button of the page that names the product and the shop; the domain is not typed. | `Admin::ShopController#confirm`: the form carries the domain the page showed, and the write is refused when another one is configured by then. |
+| The admin interface may push one product a person confirmed: the second and last place that writes, beside the task. | `ShopPushJob`, off until the owner sets `SHOPIFY_ADMIN_PUSH_ENABLED` (see [Pushing from the admin interface](#pushing-from-the-admin-interface)); not run against the live shop yet. |
+
+## The push
+
+```bash
+bin/rails shopify:push                    # DRY RUN for every product that is ready
+bin/rails shopify:push PRODUCTS=1,8       # DRY RUN for these supplier products
+bin/rails shopify:push PRODUCTS=1 WRITE=yes CONFIRM=<the shop's domain> BY="<your name>"   # writes
+bin/rails shopify:push PRODUCTS=1 REPLACE_OWN_SKUS=yes   # DRY RUN that would also replace a SKU the import wrote itself
+```
+
+`Shopify::Push` brings a prepared product into the shop, or says what that
+would send. **A dry run is the default** and sends queries only. A write
+needs three things said: who (`BY`), which products (`PRODUCTS`) and which
+shop (`CONFIRM`, the configured domain, typed out). Only then the task builds
+a client that may write, for that run. The admin interface is the second and
+last way to write: one product at a time, resting on a dry run a person
+confirmed (see [Pushing from the admin interface](#pushing-from-the-admin-interface)).
+Both ask `Shopify::WriteConfirmation` whether the three were said.
+
+**The first writes** (2026-12-08, each with the owner's word for that run,
+from a development machine):
+
+| Run | What was sent | What the shop showed afterwards |
+| --- | --- | --- |
+| One product the shop had, lacking only the instalment plan | Seal's `append-product-variants` | The product in the group "Partial Payments"; nothing else in the group changed (see [The selling plan group](#the-selling-plan-group)). |
+| One new product | `CreateProduct`, `UpdateProduct` (5 images), `RegisterTranslations` (German, French), `Publish` (6 channels), Seal's `append-product-variants` | A draft with SKU, price, cost, a stock of 2 at the shop's location, 9 metafields, 5 images (all `READY`), both translations, all six channels and the instalment plan. |
+| Four products the shop had | `SetMetafields` (the edition) for each, `UpdateVariants` (the SKU) for one | The edition and the SKU where they were missing; title, status, tags, price, cost and stock as before. Two SKUs were held back: they named a scale that was only estimated. |
+| One new product with two variants, of a studio the shop lacked | `CreateEntry`, then as above, with the option's name in both languages | The studio's entry, published, and a draft with both variants (SKU, price, cost, a stock of 2 each), 7 images, the instalment plan. |
+
+Every request was accepted as it was built from the schema. One thing was
+learned: **a draft is published nowhere.** Shopify lists the channels of a
+draft as staged (`isPublished: false`) until the product is activated, so the
+read-back, which asked for `isPublished`, reported all six channels as still
+missing. `Shopify::ProductState` now counts a channel the product is selected
+for, published or staged. With these runs every document of
+`Shopify::Mutations` was sent to the shop at least once.
+
+The four SKUs of these runs were built by the rule of that day, which named
+edition and scale for every variant (`…-regular-1-to-6`). The rule changed
+the day after (docs/IMPORT.md, "Names, title and SKU"): a SKU names them only
+where the variants of the product differ in them, and a scale nobody states
+is no longer estimated. On 2026-12-09, with the owner's word for each run:
+
+| Run | What was sent | What the shop showed afterwards |
+| --- | --- | --- |
+| Two products the shop had, without a SKU | `UpdateVariants` for each | `deep-studio-sasaki-tayama` and `ane-studio-reze`; everything else as before. |
+| Three products with the four SKUs of the older rule, `REPLACE_OWN_SKUS=yes` | `UpdateVariants` for each, the SKU and nothing else | `sculpting-soul-studio-rebecca`, `singularity-studio-messmer`, `cloudlslet-studio-light-yagami-1-to-6` and `…-1-to-4`; price, cost, stock, status and tags as before. |
+
+Every further write to the live shop needs the owner's word: for a run of
+the task, the word for that run; in the admin interface, the switch
+`SHOPIFY_ADMIN_PUSH_ENABLED`, which only the owner sets, and then a person's
+confirmation of each push.
+
+What a push does, in this order:
+
+| Step | What is sent | |
+| --- | --- | --- |
+| The plan | queries | Whatever blocks the plan ends the push (`blocked`); nothing is sent. The app's scopes are checked first, so that no write begins that would be refused halfway. |
+| `create_entry` | `metaobjectCreate` | A studio the shop lacks: its name and nothing else, visible. Not created when the shop's entries need more than a name. |
+| `create_product` | `productSet` without an identifier | A new product only: a **draft** with options, variants (SKU, price, cost, tracked, not oversold), the starting stock and the metafields. The row in `shop_products` is written at once. |
+| What the product lacks | | `Shopify::Completion` against the product as it is now; for a product the shop already had, this is the whole push. |
+| `product_fields`, `images` | `productUpdate` | An empty description, vendor or type; the approved images for a product without any. Shopify fetches the images from the supplier's URLs. |
+| `variants` | `productVariantsBulkUpdate` | A missing SKU or cost. |
+| `metafields` | `metafieldsSet` | Missing values. |
+| `translations` | `translationsRegister` | Per product and per option, against the digest of the text that is translated, read just before. |
+| `sales_channels` | `publishablePublish` | The channels the product is not on. |
+| `selling_plan` | Seal's `append-product-variants` | For a pre-order. Seal is asked first whether its rule lists the product; then nothing is sent. Without a token, or without exactly one rule of the group's name, the step is `skipped` and the product stays incomplete. |
+| Reading back | queries | The product is read again and compared with the plan. `done` only when nothing is missing; for a new product also when nothing differs from what was sent. |
+
+**The starting stock is written by the creating call and by nothing else.**
+A second push finds the product linked and only completes it, and a
+completion never touches stock. That is what makes a retry safe.
+
+**`productSet` is used for creating only.** On a product that exists it
+would replace the lists it is given (variants, metafields).
+
+A push is a row of `shop_pushes`, dry runs included: status (`blocked`,
+`planned`, `done`, `incomplete`, `failed`), who started it, and every step
+with the operation, its variables, and the `userErrors` the shop answered.
+The task writes the same to `tmp/shopify/push-<time>.json`. A step the shop
+refuses is recorded and the others are still tried; the next push adds what
+is still missing.
+
+The row also keeps what the push found in the shop and what it started from:
+`matches`, every product of the shop that was found for the prepared one,
+with what it was found by and the SKUs it has (null when the shop was not
+asked), and `plan_digest`, the digest of the plan (`Plan#digest`: what would
+be written, to which product; not the time and not what the shop was found
+to have). They are what a person can decide about later without asking the
+shop again, and what a write can be checked against.
+
+A write can be told which dry run it rests on (`Push#call(prepared,
+confirms: preview)`). It then checks, under the product's lock and before it
+sends anything, that the preview still holds (`Shopify::Preview`): it is the
+product's latest push, a dry run that found nothing in the way and something
+to send, younger than 30 minutes, with no decision about the product after it
+and no preparation waiting; and the plan, built again, has the preview's
+digest. Otherwise the push ends `blocked` with `preview_outdated`, and
+nothing is sent. The task does not use this: it confirms by its options.
+
+If the shop created the product and the row that links it could not be
+written, the next plan finds the product by its SKU and title and stops
+(`sku_in_shop`, `title_in_shop`): a person links it. Nothing is created
+beside it.
+
+Not part of a push: activating the draft, the weight (Shopify's default of 0
+is relied on), the status of each image after Shopify processed it, and
+anything about a product that changed at the supplier after it was written.
+
+The shapes of the mutations were read from the API's schema (version
+2026-10, introspection with the read-only app) and from nothing else; the
+first writes above were the first time they were sent. Specs run them against
+an in-memory shop (`spec/support/writable_shop.rb`) that keeps what they set.
+
+## Reading only
+
+* `Shopify::Client#query` looks at the document before it sends anything
+  (`Shopify::Document`). A document with a mutation or a subscription raises
+  `Shopify::ReadOnlyError`; no request is made.
+* A client that may write has to be built with `allow_mutations: true`, and
+  a Seal client that may write with `allow_writes: true`. Two places do that,
+  each only when `Shopify::WriteConfirmation` says that who, which products
+  and which shop were said: the task `shopify:push` with `WRITE=yes`, a name,
+  the products and the shop's domain typed out; and `ShopPushJob`, which a
+  push confirmed in the admin interface queues (the button of a page that
+  names the product and the shop), with
+  `SHOPIFY_ADMIN_PUSH_ENABLED` on. `spec/services/shopify/push_spec.rb` checks
+  that there is no third place.
+* `spec/services/shopify/document_spec.rb` checks that every document of the
+  inspection is a query, and `spec/tasks/shopify_rake_spec.rb` checks what
+  the task sent.
+* An app with read scopes only is the second lock, on Shopify's side.
+
+Writing to the shop is released by the owner, not by a code change alone
+(`AGENTS.md`).
+
+## The client
+
+`Shopify::Client.new.query(document, variables)` returns the data and
+Shopify's cost report, or raises:
+
+| Error | When |
+| --- | --- |
+| `NotConfiguredError` | Domain or credentials are missing. Nothing was sent. |
+| `ReadOnlyError` | The document is not a query. Nothing was sent. |
+| `AuthenticationError` | No token could be obtained, or Shopify rejected it (after one attempt with a new token, where the token can be renewed). |
+| `AccessDeniedError` | The app lacks a scope for a field. |
+| `ThrottledError` | Shopify still throttled after six waits, or answered HTTP 429 after the HTTP client's own retries. |
+| `GraphqlError` | Any other error in the answer, also when part of the data came with it: a caller never works with half an answer unknowingly. |
+| `RequestError` | Network failure, an unexpected HTTP status, a body that is not JSON. |
+
+All requests go through `Http::Client.for_service` with the shop's domain as
+the only allowed host: SSRF guard, no redirects, size limit, no SDK
+(`AGENTS.md`, rule 6).
+
+**Rate limit.** The API charges points per query and refills them per second
+(100 on the standard plans). A throttled query is repeated after the time the
+API's own cost report implies, at least one second and at most thirty.
+
+**Logs.** `shopify.request` carries the operation name, the cost and the
+points left; `shopify.token` the shop and the lifetime. Never a token, a
+secret, the variables or the answer. A message from Shopify that quotes the
+client secret is cleaned before it is raised.
+
+### API version
+
+The version is part of the URL and pinned in the code (`2026-10`, the latest
+stable version when this was written). `SHOPIFY_API_VERSION` overrides it and
+takes only the form `YYYY-MM` of a quarterly version. Shopify releases a
+version every quarter and retires old ones; moving to a newer version is a
+deliberate change: read the release notes, run the inspection, then change the
+default.
+
+## The selling plan group
+
+The shop sells pre-orders with a deposit through the selling plan group
+"Partial Payments" of the Seal Subscriptions app. The import is supposed to
+add each new product to that group.
+
+What Shopify's documentation says:
+
+* `sellingPlanGroupAddProducts` needs `write_products` and
+  `write_purchase_options`, and: "The app must own the selling plan group,
+  unless the request comes from the Shopify admin."
+* `sellingPlanGroups` returns the groups "that belong to the app making the
+  API call".
+
+So an app other than Seal will probably not be allowed to add products to
+Seal's group, and may not even see it. This fits what the earlier integration
+ran into. The inspection settles the visible part without changing anything:
+it asks for the app's own groups, for the groups of all apps and for the one
+group by its ID. Whether the mutation is refused can only be seen by trying
+it; that belongs to the step that writes, on a draft.
+
+What follows for the import, whatever the result:
+
+* the attempt is made once per product, its answer is stored and shown; it is
+  not repeated without a reason;
+* no second selling plan group is created as a workaround;
+* a product that is otherwise complete may still be published, as the
+  business rule says.
+
+The reading of 2026-12-08 confirmed the first part: the group is visible
+and belongs to Seal Subscriptions, not to this app. The owner assigns it by
+hand today and would like it to happen by itself.
+
+So the assignment goes through Seal's own Merchant API (owner, 2026-12-08:
+it has to happen by itself). What Seal's documentation and its PHP client say
+(read on 2026-12-08):
+
+| | |
+| --- | --- |
+| Base URL | `https://app.sealsubscriptions.com/shopify/merchant/api/` |
+| Token | per shop, from the Seal app (Settings, General Settings, API), sent in the `X-Seal-Token` header |
+| Rules | `GET subscription-rules?page=1`, `GET subscription-rule?id=<id>` |
+| Adding products | `PUT subscription-rule/append-product-variants` with `{"id": <rule>, "product_variants": [{"product_id": "<product>", "variant_id": null}]}`; `null` stands for all variants, and what the rule has stays |
+| Limit | 10 requests at a time per token, HTTP 503 beyond |
+
+"Edit subscription rule" (`PUT subscription-rule`) **replaces** the products
+of a rule with the list it is given. The application has no call for it.
+
+What exists: `Seal::Client` (reads; `append_products` is refused unless the
+client was built with `allow_writes: true`, which only a confirmed write
+does: the task `shopify:push` or `ShopPushJob`), `Seal::Rules` (finds the rule with a name and tells
+whether a product is in it), the step `selling_plan` of the push, and
+
+```bash
+bin/rails seal:rules     # the rules and how many products each lists; reads only
+```
+
+`seal:rules` writes the first page as Seal answered it to `tmp/seal/`.
+
+What the first reading with a token showed (2026-12-08):
+
+* An answer is `{"success": true, "payload": {"subscription_rules": [...],
+  "page": 1, "total_pages": 1}}`. A rule has `id`, `name`, `option`,
+  `intervals`, `interval_unit`, `payment_type`, `product_variants` and
+  `selling_plans` (each with Shopify's `selling_plan_id`). It does not name
+  its selling plan group; rule and group are matched by their name.
+* `product_variants` is a list of `{"product_id", "variant_id"}`: Shopify's
+  numbers as text, `variant_id` null for a whole product.
+* The shop has one rule, "Partial Payments" (`122349`), with 926 whole
+  products and 821 single variants.
+* **Seal's list is not the shop's.** Shopify's group has 948 products and
+  1225 variants. 22 products (all but one created 2026-12-02 to 12-04) and
+  468 variants are in Shopify's group and not in Seal's rule; nothing the
+  rule lists as a whole product is missing in the group. The newest product
+  the rule lists is of 2026-05-07. The reason (owner, 2026-12-08): the plan
+  is assigned on the product's page in the Shopify admin, which may add a
+  product to another app's group; Seal's rule does not learn of it.
+
+What follows:
+
+* Whether a product has the plan is asked of Shopify
+  (`Shopify::ProductState`), never of Seal. Seal's list is only used to not
+  append a product twice.
+* A product the owner assigned by hand is in the group and not in the rule.
+  The import leaves it so: it appends only where Shopify says the product
+  lacks the plan.
+
+**The first append** (2026-12-08, with the owner's word, one product through
+`shopify:push`). The question was what Seal does to the group when its rule
+is appended to: had it written the group again from its rule, the 22
+products and 468 variants the rule does not list would have lost the plan.
+The members of Shopify's group (`sellingPlanGroup.products`,
+`.productVariants`: queries) and the entries of the rule were read before
+and after:
+
+| | Before | After |
+| --- | --- | --- |
+| Products in Shopify's group | 948 | 949 |
+| Variants in Shopify's group | 1225 | 1225 |
+| Entries of Seal's rule | 1747 | 1748 |
+
+Nothing left the group; the one product joined it, and the rule gained the
+one entry `{"product_id": "<product>", "variant_id": null}`. The product
+was in Shopify's group when the push read it back, seconds after the call,
+and a third reading seven minutes later showed the same.
+So appending adds, as Seal documents it, and the push may append for every
+product of a run. Should a read-back ever not show the group yet, the push
+ends `incomplete`; the next run asks Seal first and appends nothing twice.
+
+Appending is a write to the shop's configuration like any other: dry run by
+default, the owner's word first.
+
+## In the admin interface
+
+The page "Prepared data" of a product has a section **Shop**. No request of
+the interface contacts the shop: what the shop has is read in a job, and the
+page shows what the job recorded, with its time.
+
+| | |
+| --- | --- |
+| The link | Which product of the shop this one is, how it was found, who said so. A link the shop had can be removed; the link of a product the import created stays. |
+| Other statues | The products of the shop a person said are other statues, with what they were found by and their SKUs. Taken back here while the product has no link. |
+| What the shop has | The products the latest reading found, what each was found by, its SKUs, and what was decided about it: this product, another statue, linked to another prepared product, or nothing yet (then it stands in the way). |
+| Pushes | The latest five rows of `shop_pushes`, dry runs and writes, with status, time, who, the steps and what stood in the way; the notes of the latest. |
+
+**Reading the shop** ("Read the shop (dry run)") is a dry run of the push in a
+job (`ShopPreviewJob`): queries only, recorded in `shop_pushes` with what it
+found (`matches`) and the digest of its plan. What was asked for is a row of
+`shop_push_requests`; the job takes it up once (`started_at`), so a job that
+runs again after a restart of the worker reads nothing again. While a request
+is waiting or running the page refreshes itself and no second one is taken;
+one that never started, or never finished, within ten minutes is shown as
+such. A product that is being prepared at that moment is not read
+(`product_busy`).
+
+**The decisions** are offered on the products of the latest reading and on
+nothing else: no ID of the shop is typed in, and the server takes only an ID
+the reading found. "This is the product" links it
+(`ProductLinks.link_match`); "Another statue" says it is another statue
+(`ProductLinks.declare_other_statue`) and, where the shop's product has one
+of the SKUs, queues the preparation that gives this product a SKU of its own
+(`ProductPreparationJob`; no decision runs a step). Each is a decision of
+`Imports::Decisions`, logged, and refused while the product is being
+prepared. The shop is not asked again for a decision: the reading may be
+older than the shop, and the page says when it was made. A link to a product
+the shop has deleted since is found by the next push (`shop_product_missing`)
+and can be removed.
+
+### Pushing from the admin interface
+
+Off until the owner switches it on (`SHOPIFY_ADMIN_PUSH_ENABLED`, see
+[`ENVIRONMENT.md`](ENVIRONMENT.md)). While it is off, the section reads the
+shop and takes the decisions, says that pushes are not released, and
+`ShopPushJob` builds no client that may write; the task is the way to write.
+
+With it on, a push is one product, and it rests on the dry run a person
+looked at:
+
+1. **Offered** only from the product's latest push, when that is a dry run
+   that found nothing in the way and something to send, is younger than 30
+   minutes, has no decision about the product after it and no preparation
+   waiting, and the plan, built again from the database, has its digest
+   (`Shopify::Preview.refusal_with_plan`). Otherwise the section says why
+   not.
+2. **Confirmed** on a page of its own, not in a dialog
+   (`GET /admin/products/:id/shop/push?preview=<the dry run>`): it names the
+   product, the shop's domain and what the dry run would send. Its button
+   is the confirmation: nothing is typed (owner, 2026-12-09). The page
+   changes nothing.
+3. **Checked** when the confirmation arrives (`POST …/shop/push` with the dry
+   run and the domain the page named): the switch, the configuration, nothing else
+   under way for the product, the dry run as in 1., and the domain equal to
+   the configured one. Then a row of `shop_push_requests` names the dry run
+   (`confirms`, unique: one dry run, one write), the domain and the person
+   (`requested_by`, the e-mail address of the session), and `ShopPushJob` is
+   queued.
+4. **Written** by `ShopPushJob`, which checks again before it builds
+   anything: the switch, that the person is still an administrator (who),
+   that the request's product is the dry run's (which product) and that the
+   confirmed domain is the configured one (which shop), the last three
+   through `Shopify::WriteConfirmation` like the task. What fails is recorded
+   as a blocked write and nothing is sent, not even a query. Then
+   `Shopify::Push` writes with `confirms:`, so that the dry run is checked
+   once more under the product's lock (`preview_outdated`), and everything
+   else is the push as described above: a blocked plan sends nothing, a
+   product is created once as a draft, a product the shop has is completed,
+   only approved images, read back, recorded.
+5. **Taken up once, never retried.** The job claims its request
+   (`started_at`) before anything else, so a job Solid Queue hands back after
+   a worker stopped sends nothing again; a write that broke is recorded as
+   far as it got, ends the request, and is not repeated. A write that started
+   and did not finish within ten minutes is shown as such: what it sent is not
+   known here, and a person looks at the shop before anything is pushed
+   again. (A product that was created and could not be linked is found by
+   the next dry run by its SKU and title, which then stops.)
+
+A double click writes once: the second confirmation finds a write under
+way, a confirmation past that check finds the dry run confirmed already, and
+a write resting on a dry run that another push followed is refused under the
+lock (`spec/requests/admin/shop_spec.rb`, `spec/jobs/shop_push_job_spec.rb`).
+
+What the jobs record when they do not go ahead:
+
+| Code | By | Meaning |
+| --- | --- | --- |
+| `product_busy` | both jobs | The product was being worked on (a preparation, or another push); nothing was read or sent. |
+| `push_not_released` | `ShopPushJob` | `SHOPIFY_ADMIN_PUSH_ENABLED` was off when the job ran. |
+| `push_not_confirmed` | `ShopPushJob` | The person is no administrator any more, the dry run is of another product, or the confirmed shop is not the configured one. |
+| `preview_outdated` | `Shopify::Push` | The dry run no longer holds (see [The push](#the-push)). |
+
+Not in the interface: activating a draft, stock or availability, anything on
+a schedule, several products at once, and `REPLACE_OWN_SKUS`, which stays an
+option of the task.
+
+## Not built yet
+
+Activating a draft after it was verified, the status of each image, pushes
+on a schedule or of several products at once, and everything about a
+product that changes after it was written (stock, availability, prices).

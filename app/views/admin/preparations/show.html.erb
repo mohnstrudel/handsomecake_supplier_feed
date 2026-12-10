@@ -11,7 +11,7 @@
   label = "block text-xs font-medium uppercase tracking-wide text-zinc-500"
 %>
 
-<div <%= busy ? 'data-controller=refresh data-refresh-interval-value=4000' : '' %>>
+<div <%= busy || @shop&.busy? ? 'data-controller=refresh data-refresh-interval-value=4000' : '' %>>
   <%= render layout: "admin/products/header", locals: { product: @product, tab: :prepared, prepared: prepared } do %>
     <% if prepared && !prepared.held? %>
       <%= button_to "Prepare again", run_admin_product_preparation_path(@product), class: secondary, disabled: busy, title: "Runs every step whose input changed. Steps that are done are not repeated." %>
@@ -188,7 +188,6 @@
                 </td>
                 <td class="w-24 px-2 py-2">
                   <%= text_field_tag "variant[scale]", variant.scale, form: form_id, placeholder: "1:4", class: field, aria: { label: "Scale" } %>
-                  <% if variant.scale_estimated? %><span class="text-xs text-amber-700">estimated</span><% end %>
                 </td>
                 <td class="w-28 px-2 py-2"><%= text_field_tag "variant[edition]", variant.edition, form: form_id, class: field, aria: { label: "Edition" } %></td>
                 <td class="w-28 px-2 py-2"><%= text_field_tag "variant[color]", variant.color, form: form_id, class: field, aria: { label: "Colour" } %></td>
@@ -275,6 +274,8 @@
         <p class="px-4 py-8 text-center text-sm text-zinc-500">No image has been reviewed yet<%= @ai_blocker ? ": the content review needs a model" : "" %>.</p>
       <% end %>
     </section>
+
+    <%= render "shop", shop: @shop, card: card, heading: heading, small: small, secondary: secondary, primary: primary %>
 
     <div class="mt-4 grid gap-4 lg:grid-cols-2">
       <section class="<%= card %>">
