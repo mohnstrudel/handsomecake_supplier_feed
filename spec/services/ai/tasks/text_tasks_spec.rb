@@ -74,6 +74,44 @@ RSpec.describe Ai::Tasks do
 
       expect(write).to have_attributes(refused?: true, copy: nil, word_count: nil, within_length?: false)
     end
+
+    describe "with another wording" do
+      let(:wording) do
+        Ai::Prompts::ProductCopy::BUILT_IN.with(paragraph_guidance: "in 5 to 7 sentences. Tell what the scene shows.", paragraph_min_words: 100, paragraph_max_words: 140, max_features: 2)
+      end
+
+      def write_with(wording, analysis = self.analysis) = described_class.new(client: client, model: "gpt-6-luna", wording: wording).call(product, analysis: analysis)
+
+      it "sends that wording, records its version, and checks the answer against its numbers" do
+        stub_openai(openai_http(openai_answer(copy.merge("paragraph" => Array.new(120, "word").join(" "), "features" => [ "LED flame", "Rocky base", "Two heads" ]))))
+
+        result = write_with(wording)
+
+        expect(result).to have_attributes(word_count: 120, within_length?: true, wording: wording)
+        expect(result.copy["features"]).to eq([ "LED flame", "Rocky base" ])
+        expect(openai_requests.sole["instructions"]).to include("one paragraph of 100 to 140 words in 5 to 7 sentences. Tell what the scene shows.", "up to 2 short bullet points")
+        expect(AiRequest.sole).to have_attributes(purpose: "product_copy", prompt_version: wording.version)
+      end
+
+      it "finds a paragraph the built-in text would take too short for it" do
+        stub_openai(openai_http(openai_answer(copy)))
+
+        expect(write_with(wording)).to have_attributes(word_count: 60, within_length?: false)
+        expect(write).to have_attributes(word_count: 60, within_length?: true)
+      end
+
+      it "asks again for a changed wording, and answers the same wording from the cache" do
+        stub_openai(openai_http(openai_answer(copy)))
+
+        write
+        write_with(wording)
+        again = write_with(Ai::Prompts::ProductCopy::Wording.new(**wording.to_h))
+
+        expect(openai_requests.size).to eq(2)
+        expect(again.cached).to be(true)
+        expect(AiRequest.order(:id).pluck(:status, :prompt_version)).to eq([ [ "succeeded", "1" ], [ "succeeded", wording.version ], [ "cached", wording.version ] ])
+      end
+    end
   end
 
   describe Ai::Tasks::Translate do

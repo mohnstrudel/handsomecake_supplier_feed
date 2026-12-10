@@ -25,9 +25,10 @@ module Imports
         result = Ai::Tasks::WriteCopy.new(client: context.client).call(product, analysis: facts)
         return store(nil, details: { "written" => false }, review: [ reason("copy_refused", result.refusal.to_s.truncate(200)) ]) if result.refused?
 
-        words = Ai::Prompts::ProductCopy::WORDS
+        # The length the instructions asked for, not one the model claims.
+        words = result.wording.words
         review = result.within_length? ? [] : [ reason("copy_length", "The paragraph has #{result.word_count} words; #{words.min} to #{words.max} are wanted.") ]
-        store(result.copy, details: { "written" => true, "words" => result.word_count }, review: review)
+        store(result.copy, details: { "written" => true, "words" => result.word_count, "instructions" => result.wording.version }, review: review)
       end
 
       private

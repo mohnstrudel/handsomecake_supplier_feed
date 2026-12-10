@@ -1,29 +1,32 @@
 module Ai
   module Tasks
     # The English description of a product. The model writes; whether the
-    # text has the required length is counted here.
+    # text has the required length is counted here, against the numbers of
+    # the wording the instructions were made of.
     class WriteCopy
-      Result = Data.define(:copy, :word_count, :refusal, :cached) do
+      Result = Data.define(:copy, :word_count, :refusal, :cached, :wording) do
         def refused? = !refusal.nil?
-        def within_length? = !word_count.nil? && Prompts::ProductCopy::WORDS.cover?(word_count)
+        def within_length? = !word_count.nil? && wording.words.cover?(word_count)
       end
 
-      def initialize(client:, model: FeedSettings.ai_content_model)
+      def initialize(client:, model: FeedSettings.ai_content_model, wording: Prompts::ProductCopy::BUILT_IN)
         @client = client
         @model = model
+        @wording = wording
       end
 
       # analysis: the output of Ai::Tasks::AnalyzeProduct.
       def call(product, analysis:)
-        result = @client.call(Prompts::ProductCopy.request(product, facts: facts(product, analysis), model: @model), product: product)
-        return Result.new(copy: nil, word_count: nil, refusal: result.refusal, cached: result.cached?) if result.refused?
+        request = Prompts::ProductCopy.request(product, facts: facts(product, analysis), model: @model, wording: @wording)
+        result = @client.call(request, product: product)
+        return Result.new(copy: nil, word_count: nil, refusal: result.refusal, cached: result.cached?, wording: @wording) if result.refused?
 
         copy = {
           "heading" => result.output["heading"].to_s.squish,
           "paragraph" => result.output["paragraph"].to_s.squish,
-          "features" => Array(result.output["features"]).filter_map { |feature| feature.to_s.squish.presence }.first(Prompts::ProductCopy::MAX_FEATURES)
+          "features" => Array(result.output["features"]).filter_map { |feature| feature.to_s.squish.presence }.first(@wording.max_features)
         }
-        Result.new(copy: copy, word_count: copy["paragraph"].split.size, refusal: nil, cached: result.cached?)
+        Result.new(copy: copy, word_count: copy["paragraph"].split.size, refusal: nil, cached: result.cached?, wording: @wording)
       end
 
       private
