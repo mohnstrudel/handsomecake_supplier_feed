@@ -8,6 +8,9 @@ module Imports
       step "copy"
       requires "identity"
 
+      # How many of the money amounts found a person is shown.
+      MONEY_SHOWN = 3
+
       def input
         {
           "facts" => facts, "title" => product.original_title,
@@ -30,10 +33,23 @@ module Imports
         # The length the instructions asked for, not one the model claims.
         words = result.wording.words
         review = result.within_length? ? [] : [ reason("copy_length", "The paragraph has #{result.word_count} words; #{words.min} to #{words.max} are wanted.") ]
+        # A price has no place in a description, whatever the rules of the
+        # wording say: the shop shows it elsewhere, and a description is not
+        # written again when it changes.
+        review << reason("copy_money_amount", money(result.money_amounts)) if result.money_amounts.any?
         store(result.copy, details: { "written" => true, "words" => result.word_count, "instructions" => result.wording.version }, review: review)
       end
 
       private
+
+      # What a person is shown, in the order of the description. The same
+      # text gives the same sentence, so that an acceptance holds for it.
+      def money(found)
+        shown = found.first(MONEY_SHOWN).map { |where, amount| "\"#{amount.truncate(30)}\" in #{where}" }
+        more = found.size > MONEY_SHOWN ? " and #{found.size - MONEY_SHOWN} more" : ""
+        "The description names #{found.size == 1 ? 'a money amount' : 'money amounts'}: #{shown.to_sentence}#{more}. " \
+          "Correct the description where this is a price, or accept the finding."
+      end
 
       def store(copy, **parts)
         prepared.prepare("model", copy: copy)

@@ -72,7 +72,17 @@ RSpec.describe Ai::Tasks do
     it "reports a refusal without a text" do
       stub_openai(openai_http(openai_refusal))
 
-      expect(write).to have_attributes(refused?: true, copy: nil, word_count: nil, within_length?: false)
+      expect(write).to have_attributes(refused?: true, copy: nil, word_count: nil, within_length?: false, money_amounts: [])
+    end
+
+    it "looks for money amounts in what the model wrote, whatever it was told" do
+      stub_openai(
+        openai_http(openai_answer(copy.merge("heading" => "Messmer for $609", "features" => [ "LED flame", "Only 609 USD" ]))),
+        openai_http(openai_answer(copy.merge("heading" => "Messmer 2.0", "features" => [ "1/6 scale", "Limited to 500 pieces" ])))
+      )
+
+      expect(write.money_amounts).to eq([ [ "the heading", "$609" ], [ "feature 2", "609 USD" ] ])
+      expect(write(analysis.merge("visual_summary" => "Another view.")).money_amounts).to eq([])
     end
 
     describe "with another wording" do

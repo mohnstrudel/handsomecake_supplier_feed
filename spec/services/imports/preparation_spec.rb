@@ -1046,6 +1046,29 @@ RSpec.describe "Preparing a product for the shop" do
       expect(prepared.copy).to include("paragraph" => "Far too short.")
     end
 
+    # The rule against prices is one a person may edit; code looks for amounts all the same.
+    it "is a case for a person when it names a money amount, until a person accepted that or corrected the text" do
+      priced = AiHelpers::SAMPLE_COPY.merge("heading" => "Messmer for $609", "features" => [ "Yours for 609 USD" ])
+      stub_openai_pipeline("product_copy" => openai_http(openai_answer(priced)))
+
+      prepared = prepare(listing).prepared
+
+      expect(prepared.reload).to have_attributes(state: "review", copy: priced)
+      expect(prepared.review_reasons).to eq([ {
+        "code" => "copy_money_amount", "step" => "copy",
+        "detail" => "The description names money amounts: \"$609\" in the heading and \"609 USD\" in feature 1. Correct the description where this is a price, or accept the finding."
+      } ])
+
+      Imports::Decisions.new(prepared, by: "owner@example.com").finish_review
+      expect(prepared.reload).to have_attributes(state: "ready")
+      expect(prepared.review_reasons.sole).to include("code" => "copy_money_amount", "acknowledged" => true, "acknowledged_by" => "owner@example.com")
+
+      other = prepare(listing(external_id: "priced-again", studio: "Other Studio")).prepared
+      Imports::Decisions.new(other, by: "owner@example.com").correct(copy: priced.merge("heading" => "Messmer the Impaler", "features" => [ "LED flame" ]))
+      prepare(other)
+      expect(other.reload).to have_attributes(state: "ready", review_reasons: [])
+    end
+
     it "is not stored when the model refuses, and nothing is translated" do
       stub_openai_pipeline("product_copy" => openai_http(openai_refusal))
 
