@@ -1,0 +1,423 @@
+require "rails_helper"
+
+# The "Prepared data" tab of a product and what a person can do there.
+RSpec.describe "Admin prepared product", type: :request do
+  def queue_adapter_for_test = ActiveJob::QueueAdapters::TestAdapter.new
+
+  let(:supplier) { create(:fnc_supplier) }
+  let(:attributes) do
+    {
+      supplier: supplier, original_title: "Elden Ring Messmer the Impaler 1/6 Scale Statue", franchise: "Elden Ring",
+      character: "Messmer the Impaler", studio: "Dragon Studio", scale: "1:6",
+      release_date: Date.new(2027, 6, 30), release_date_precision: "day"
+    }
+  end
+  let(:admin) { create(:admin_user, password: AdminHelpers::ADMIN_PASSWORD) }
+
+  before do
+    seed_ai_prices
+    store_rate
+    create(:franchise, name: "Elden Ring")
+    stub_openai_pipeline
+    sign_in_admin(admin)
+  end
+
+  def listing(**changes) = supplier_listing(**attributes, **changes)
+  def page = Nokogiri::HTML(response.body)
+  def page_text = page.text.squish
+  def alert_text = page.at_css("[role='alert']")&.text&.strip
+  def notice_text = page.at_css("[role='status']")&.text&.strip
+  def tab(product) = admin_product_preparation_path(product)
+  def analysis(**changes) = openai_http(openai_answer(AiHelpers::SAMPLE_ANALYSIS.merge(changes.stringify_keys)))
+
+  # Runs what the admin action queued, as the job would.
+  def run_queued
+    perform_enqueued_jobs(only: ProductPreparationJob)
+  end
+
+  def with_model
+    with_env("IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => AiHelpers::TEST_API_KEY) { yield }
+  end
+
+  it "needs a signed-in administrator" do
+    product = listing
+    delete admin_logout_path
+
+    get tab(product)
+    expect(response).to redirect_to(admin_login_path)
+    post tab(product)
+    expect(response).to redirect_to(admin_login_path)
+    patch tab(product), params: { prepared: { character: "X" } }
+    expect(response).to redirect_to(admin_login_path)
+    expect(PreparedProduct.count).to eq(0)
+  end
+
+  describe "a listing that has not been prepared" do
+    it "offers to prepare it and shows the tabs" do
+      product = listing
+
+      get tab(product)
+
+      expect(response).to have_http_status(:ok)
+      expect(page_text).to include("This listing has not been prepared for the shop yet.", "Supplier data", "Prepared data", "History & AI")
+      expect(page.at_css("form[action='#{tab(product)}'][method='post']")).to be_present
+    end
+
+    it "takes it in and queues the preparation; without model work the prices are there and the rest waits" do
+      product = listing(variants: [ { name: "Regular", full_price: BigDecimal("609"), currency: "USD" } ])
+
+      expect { post tab(product) }.to have_enqueued_job(ProductPreparationJob)
+      expect(response).to redirect_to(tab(product))
+      prepared = PreparedProduct.sole
+      expect(prepared.run_requested_at).to be_present
+
+      run_queued
+
+      expect(prepared.reload).to have_attributes(state: "waiting", run_requested_at: nil)
+      expect(prepared.variants.sole.price_eur).to be_present
+      expect(openai_requests).to be_empty
+      get tab(product)
+      expect(page_text).to include("No model is asked at the moment: model work is switched off (IMPORT_AI_ENABLED)", "609.00 USD at the supplier")
+    end
+
+    it "does not prepare twice" do
+      product = listing
+
+      post tab(product)
+      post tab(product)
+
+      expect(PreparedProduct.count).to eq(1)
+    end
+
+    it "sends every other action back" do
+      product = listing
+
+      patch tab(product), params: { prepared: { character: "X" } }
+
+      expect(response).to redirect_to(tab(product))
+      follow_redirect!
+      expect(alert_text).to eq("This product has not been prepared yet.")
+    end
+  end
+
+  describe "a prepared product" do
+    let(:product) { listing }
+    let(:prepared) { prepare(product).prepared }
+
+    it "shows what was prepared, where each value comes from, and what was found" do
+      stub_openai_pipeline("product_analysis" => analysis(concerns: [ "The base looks unfinished." ]))
+      prepared
+
+      get tab(product)
+
+      expect(response).to have_http_status(:ok)
+      expect(page.at_css("input[name='prepared[title]']")["value"]).to start_with("Elden Ring - Messmer |")
+      expect(page.at_css("input[name='prepared[character]']")["value"]).to eq("Messmer")
+      expect(page.at_css("select[name='prepared[franchise_id]'] option[selected]").text).to eq("Elden Ring")
+      expect(page.at_css("textarea[name='prepared[copy][paragraph]']").text.strip).to start_with("word word")
+      expect(page.at_css("input[name='prepared[translations][de][heading]']")["value"]).to eq("Messmer der Pfähler")
+      expect(page.at_css("input[name='variant[sku]']")["value"]).to eq(prepared.variants.first.sku)
+      expect(page_text).to include("model_concerns", "The base looks unfinished.", "A doubt: \"Finish review\" accepts it.", "Finish review", "2 of 2 approved")
+      expect(page_text).to include("eligibility", "translation", "succeeded")
+    end
+
+    it "corrects fields, locks them and prepares again, so that the title follows" do
+      prepared
+
+      expect {
+        patch tab(product), params: { prepared: { character: "Messmer the Impaler", title: prepared.title, studio: "Dragon Studio", edition_size: "288", release_date: "2027-12-31" } }
+      }.to have_enqueued_job(ProductPreparationJob).with(prepared.id, force: [])
+      follow_redirect!
+      expect(notice_text).to eq("Saved and locked: character, release date, edition size. Preparing again…")
+
+      with_model { run_queued }
+
+      prepared.reload
+      expect(prepared).to have_attributes(character: "Messmer the Impaler", edition_size: 288, release_date: Date.new(2027, 12, 31), release_date_basis: "manual")
+      expect(prepared.locked_fields).to match_array(%w[character edition_size release_date release_date_basis])
+      expect(prepared.title).to start_with("Elden Ring - Messmer the Impaler |")
+      expect(prepared.decisions.sole).to have_attributes(action: "correct", decided_by: admin.email)
+
+      get tab(product)
+      expect(page_text).to include("Locked fields", "manual · locked")
+      expect(page.css("form[action*='unlock']").map { |form| form["action"][/field=(\w+)/, 1] }).to match_array(%w[character edition_size release_date])
+    end
+
+    it "changes nothing and queues nothing when the form is saved as it was" do
+      prepared
+      get tab(product)
+      fields = page.css("input[name^='prepared['], textarea[name^='prepared[']").to_h { |input| [ input["name"], input.name == "textarea" ? input.text.sub(/\A\n/, "") : input["value"].to_s ] }
+      fields["prepared[franchise_id]"] = prepared.franchise_id.to_s
+      fields["prepared[warehouse_location]"] = prepared.warehouse_location.to_s
+
+      expect { patch tab(product), params: Rack::Utils.parse_nested_query(fields.to_query) }.not_to have_enqueued_job(ProductPreparationJob)
+
+      follow_redirect!
+      expect(notice_text).to eq("Nothing was changed.")
+      expect(prepared.reload.locked_fields).to eq([])
+      expect(prepared.decisions).to be_empty
+    end
+
+    it "takes a description a person wrote, and its translations" do
+      prepared
+
+      patch tab(product), params: { prepared: {
+        copy: { heading: " A new heading ", paragraph: "First line.\r\nSecond line.", features: "LED flame\r\n\r\n  Two heads " },
+        translations: { de: { heading: "Neu", paragraph: "Ein Absatz.", features: "LED-Flamme" }, fr: { heading: "", paragraph: "", features: "" } }
+      } }
+
+      prepared.reload
+      expect(prepared.copy).to eq("heading" => "A new heading", "paragraph" => "First line. Second line.", "features" => [ "LED flame", "Two heads" ])
+      expect(prepared.translations).to eq("de" => { "heading" => "Neu", "paragraph" => "Ein Absatz.", "features" => [ "LED-Flamme" ] })
+      expect(prepared.locked_fields).to match_array(%w[copy translations])
+    end
+
+    it "refuses a value that is not what the field takes, and changes nothing" do
+      prepared
+
+      patch tab(product), params: { prepared: { release_date: "soon", edition_size: "many", character: "Someone", dimensions: { height: "tall" }, franchise_id: "999999" } }
+
+      follow_redirect!
+      expect(alert_text).to include("Release date: not a date", "Edition size: not a whole number", "Dimensions: centimetres as numbers", "Franchise: not one of the shop's franchises.")
+      expect(prepared.reload).to have_attributes(character: "Messmer", locked_fields: [])
+    end
+
+    it "ignores fields the form does not have" do
+      prepared
+
+      patch tab(product), params: { prepared: { state: "ready", hold: "excluded", import_key: "x", analysis: { franchise: "X" }, locked_fields: [ "title" ] } }
+
+      expect(prepared.reload).to have_attributes(state: "ready", hold: nil, locked_fields: [])
+      expect(prepared.import_key).to start_with("fnc:")
+    end
+
+    it "registers a franchise a person types, as one of the shop's" do
+      prepared
+
+      patch tab(product), params: { prepared: { franchise_id: prepared.franchise_id.to_s, new_franchise: " Shadow of the Erdtree " } }
+
+      franchise = Franchise.find_by!(name: "Shadow of the Erdtree")
+      expect(franchise).to have_attributes(status: "confirmed", origin: "manual")
+      expect(prepared.reload).to have_attributes(franchise_id: franchise.id, locked_fields: %w[franchise_id])
+    end
+
+    it "corrects a variant: price, SKU, scale" do
+      variant = prepared.variants.first
+
+      patch variant_admin_product_preparation_path(product, variant), params: { variant: { name: variant.name, scale: "1/4", sku: "DRA-MESS-CUSTOM", price_eur: "549,00", edition: variant.edition.to_s, color: "" } }
+
+      follow_redirect!
+      expect(notice_text).to eq("Saved and locked: sku, scale, price eur. Preparing again…")
+      expect(variant.reload).to have_attributes(scale: "1:4", scale_basis: "stated", sku: "DRA-MESS-CUSTOM", price_eur: BigDecimal("549"))
+      expect(variant.locked_fields).to match_array(%w[scale scale_basis sku price_eur])
+
+      with_model { run_queued }
+      expect(variant.reload).to have_attributes(sku: "DRA-MESS-CUSTOM", price_eur: BigDecimal("549"), price_status: "manual")
+      expect(prepared.reload.title).to include("1:4")
+    end
+
+    it "refuses a price that is not an amount and a SKU another variant has" do
+      other = prepare(listing(external_id: "99", source_url: "https://www.fanaticanimestore.com/other/", character: "Malenia", original_title: "Elden Ring Malenia 1/6")).prepared
+      variant = prepared.variants.first
+
+      patch variant_admin_product_preparation_path(product, variant), params: { variant: { price_eur: "about 500" } }
+      follow_redirect!
+      expect(alert_text).to eq("Price: an amount in EUR such as 549 or 549.00.")
+
+      patch variant_admin_product_preparation_path(product, variant), params: { variant: { sku: other.variants.first.sku.downcase } }
+      follow_redirect!
+      expect(alert_text).to eq("Sku has already been taken")
+      expect(variant.reload.locked_fields).to eq([])
+    end
+
+    it "does not reach a variant or an image of another product" do
+      other = prepare(listing(external_id: "99", source_url: "https://www.fanaticanimestore.com/other/", character: "Malenia", original_title: "Elden Ring Malenia 1/6")).prepared
+      prepared
+
+      patch variant_admin_product_preparation_path(product, other.variants.first), params: { variant: { sku: "X" } }
+      expect(response).to have_http_status(:not_found)
+      patch image_admin_product_preparation_path(product, other.images.first, decision: "exclude")
+      expect(response).to have_http_status(:not_found)
+      expect(other.images.first.reload.status).to eq("approved")
+    end
+
+    it "hands a field back" do
+      prepared
+      patch tab(product), params: { prepared: { character: "Someone Else" } }
+
+      expect { patch unlock_admin_product_preparation_path(product, field: "character") }.to have_enqueued_job(ProductPreparationJob)
+      with_model { run_queued }
+
+      expect(prepared.reload).to have_attributes(character: "Messmer", locked_fields: [])
+
+      patch unlock_admin_product_preparation_path(product, field: "state")
+      follow_redirect!
+      expect(alert_text).to eq("Unknown field.")
+    end
+
+    it "finishes a review, and says what stays open" do
+      stub_openai_pipeline(
+        "product_analysis" => analysis(franchise: "Bloodborne", concerns: [ "Check the weapon." ]),
+        "franchise_resolution" => openai_http(openai_answer({ "match" => nil, "short_name" => "Bloodborne", "confidence" => "high" }))
+      )
+      prepared = prepare(listing(franchise: nil)).prepared
+      product = prepared.supplier_product
+
+      patch review_admin_product_preparation_path(product)
+      follow_redirect!
+
+      expect(alert_text).to eq("Still open: franchise unconfirmed. These go away when their cause is settled.")
+      expect(page_text).to include("Accepted by #{admin.email}", "Confirm the franchise under Franchises, or choose another one below.")
+      expect(prepared.reload.state).to eq("review")
+
+      prepared.franchise.update!(status: "confirmed")
+      patch review_admin_product_preparation_path(product, state: "flag"), params: { note: "Price?" }
+      expect(prepared.reload).to have_attributes(state: "review", review_note: "Price?")
+      patch review_admin_product_preparation_path(product)
+      follow_redirect!
+      expect(notice_text).to eq("Review finished.")
+      expect(prepared.reload.state).to eq("ready")
+    end
+
+    it "pauses, excludes and releases" do
+      prepared
+
+      patch hold_admin_product_preparation_path(product), params: { state: "pause", note: "Waiting." }
+      expect(prepared.reload).to have_attributes(hold: "paused", hold_note: "Waiting.")
+      expect { post run_admin_product_preparation_path(product) }.not_to have_enqueued_job(ProductPreparationJob)
+      follow_redirect!
+      expect(alert_text).to eq("The product is on hold. Release it first.")
+      expect { patch tab(product), params: { prepared: { character: "Held" } } }.not_to have_enqueued_job(ProductPreparationJob)
+
+      patch hold_admin_product_preparation_path(product), params: { state: "release" }
+      patch hold_admin_product_preparation_path(product), params: { state: "exclude", note: "Not ours." }
+      expect(prepared.reload).to have_attributes(state: "excluded", hold: "excluded")
+      get tab(product)
+      expect(page_text).to include("manual_exclusion", "Not ours.", "Release")
+
+      patch hold_admin_product_preparation_path(product), params: { state: "release" }
+      expect(prepared.reload).to have_attributes(state: "ready", hold: nil)
+
+      patch hold_admin_product_preparation_path(product), params: { state: "delete" }
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    it "runs chosen steps again, and failed ones" do
+      prepared
+
+      expect { post run_admin_product_preparation_path(product), params: { steps: %w[identity nonsense copy] } }
+        .to have_enqueued_job(ProductPreparationJob).with(prepared.id, force: %w[identity copy])
+
+      prepared.steps.find_by(name: "copy").update!(status: "failed", attempts: 3, error: { "class" => "Ai::Error", "message" => "boom" })
+      get tab(product)
+      expect(page_text).to include("Retry failed steps", "Ai::Error: boom (attempt 3 of 3)")
+      expect { post run_admin_product_preparation_path(product, retry: "failed") }.to have_enqueued_job(ProductPreparationJob).with(prepared.id, force: %w[copy])
+    end
+
+    it "shows that it is being prepared, and stops waiting for a request nobody picked up" do
+      prepared
+      post run_admin_product_preparation_path(product)
+
+      get tab(product)
+      expect(page.at_css("[data-controller='refresh']")).to be_present
+      expect(page.at_css("fieldset[disabled]")).to be_present
+
+      travel 11.minutes do
+        get tab(product)
+        expect(page.at_css("[data-controller='refresh']")).to be_nil
+        expect(page.at_css("fieldset[disabled]")).to be_nil
+      end
+    end
+
+    it "says so when another process is working on the product" do
+      prepared
+      config = ActiveRecord::Base.connection_db_config.configuration_hash
+      other = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
+      other.exec("SELECT pg_advisory_lock(#{Imports::Lock::NAMESPACE}, #{prepared.id})")
+
+      patch tab(product), params: { prepared: { character: "Someone" } }
+
+      follow_redirect!
+      expect(alert_text).to eq("The product is being prepared right now. Try again in a moment.")
+      expect(prepared.reload.character).to eq("Messmer")
+    ensure
+      other&.close
+    end
+  end
+
+  describe "images" do
+    let(:product) { listing }
+
+    it "are shown only when approved; an undecided one gets a link and a decision" do
+      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "uncertain", "censored_genitals", "Hard to say." ]))
+      prepared = prepare(product).prepared
+      approved, undecided = prepared.images.to_a
+
+      get tab(product)
+
+      shown = page.css("#images img").map { |image| image["src"] }
+      expect(shown).to eq([ approved.product_image.thumbnail_url.presence || approved.product_image.original_url ])
+      expect(response.body).not_to include("src=\"#{undecided.product_image.original_url}\"")
+      expect(page.css("#images a").map { |link| link["href"] }).to eq([ undecided.product_image.original_url ])
+      expect(page_text).to include("1 of 2 approved", "censored genitals – Hard to say.", "Decide about the images below")
+      expect(page.css("#images form").map { |form| form["action"][/decision=(\w+)/, 1] }).to eq(%w[exclude approve exclude])
+
+      patch image_admin_product_preparation_path(product, undecided, decision: "approve")
+      expect(undecided.reload).to have_attributes(status: "approved", decided_by: admin.email)
+      expect(prepared.reload.state).to eq("ready")
+
+      patch image_admin_product_preparation_path(product, undecided, decision: "undo")
+      expect(undecided.reload.status).to eq("manual_review")
+    end
+
+    it "never offers, and never accepts, the approval of an image that may show a minor; it can be left out" do
+      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "uncertain", "possible_minor", "Hard to say." ]))
+      prepared = prepare(product).prepared
+      image = prepared.images.second
+
+      get tab(product)
+      expect(page.css("#images form").map { |form| form["action"][/decision=(\w+)/, 1] }).to eq(%w[exclude exclude])
+      expect(page_text).to include("Cannot be approved, only left out.")
+
+      patch image_admin_product_preparation_path(product, image, decision: "approve")
+      follow_redirect!
+      expect(alert_text).to eq("This image may show a minor in a sexualised way; it can only be left out.")
+      expect(image.reload.status).to eq("manual_review")
+      expect(prepared.reload.state).to eq("review")
+
+      patch image_admin_product_preparation_path(product, image, decision: "exclude")
+      expect(image.reload.status).to eq("excluded")
+      expect(prepared.reload.state).to eq("ready")
+    end
+
+    it "never offers, and never accepts, the approval of an image the review excluded" do
+      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "excluded", "exposed_genitals" ]))
+      prepared = prepare(product).prepared
+      excluded = prepared.images.second
+
+      get tab(product)
+      expect(page.css("#images form").map { |form| form["action"][/decision=(\w+)/, 1] }).to eq(%w[exclude])
+      expect(page.css("#images a")).to be_empty
+
+      patch image_admin_product_preparation_path(product, excluded, decision: "approve")
+      follow_redirect!
+      expect(alert_text).to eq("The content review excluded this image; it cannot be approved.")
+      expect(excluded.reload.status).to eq("excluded")
+
+      patch image_admin_product_preparation_path(product, excluded, decision: "bless")
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    it "keep a product that was excluded for its content excluded, whatever is clicked" do
+      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "excluded", "sexualised_minor" ]))
+      prepared = prepare(product).prepared
+
+      patch hold_admin_product_preparation_path(product), params: { state: "release" }
+      patch review_admin_product_preparation_path(product)
+      patch image_admin_product_preparation_path(product, prepared.images.second, decision: "approve")
+
+      expect(prepared.reload).to have_attributes(state: "excluded", eligibility: "excluded")
+      expect(prepared.images.second.reload.status).to eq("excluded")
+    end
+  end
+end

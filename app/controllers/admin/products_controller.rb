@@ -13,7 +13,7 @@ module Admin
     }.freeze
     FLAGS = %w[needs_review missing_images unknown_price delisted].freeze
 
-    before_action :set_product, only: %i[show refetch reparse retry_images review]
+    before_action :set_product, only: %i[show history refetch reparse retry_images review]
 
     def index
       @suppliers = Supplier.order(:name)
@@ -31,6 +31,22 @@ module Admin
     def show
       @changes = @product.changes_log.includes(:sync_run).limit(50)
       @snapshot = @product.snapshot
+    end
+
+    # What happened to the product: the supplier's changes, the steps of its
+    # preparation, a person's decisions, and what the model work cost.
+    def history
+      @changes = @product.changes_log.includes(:sync_run).limit(100)
+      @prepared = Imports::Intake.linked(@product)
+      @steps = @prepared ? @prepared.steps.to_a : []
+      @decisions = @prepared ? @prepared.decisions.recent.limit(100).to_a : []
+      @images = @prepared ? @prepared.images.includes(:image_review).to_a : []
+      requests = AiRequest.where(product_id: @product.id)
+      @ai_requests = requests.order(started_at: :desc, id: :desc).limit(100).to_a
+      @ai_totals = {
+        calls: requests.paid.count, cached: requests.where(status: "cached").count, cost: requests.paid.sum(:estimated_cost),
+        input: requests.paid.sum(:input_tokens), output: requests.paid.sum(:output_tokens)
+      }
     end
 
     def new

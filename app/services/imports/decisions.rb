@@ -1,0 +1,159 @@
+module Imports
+  # What a person decides about a prepared product: corrections, holds, the
+  # end of a review, a decision about an image. Every decision is written to
+  # the log (import_decisions) with who made it, and the product's state is
+  # worked out again at once. No step runs here and no model is asked.
+  #
+  #   Imports::Decisions.new(prepared, by: admin.email).correct(character: "Satoru Gojo")
+  #
+  # A decision waits for nothing: when another process is preparing the
+  # product at that moment, Imports::Busy is raised and nothing is changed.
+  class Decisions
+    # Fields that are set together are handed back together.
+    COMPANIONS = { "scale" => "scale_basis", "release_date" => "release_date_basis" }.freeze
+    # The step that writes a field, for the fields another step than
+    # "identity" (a product's) or "variants" (a variant's) writes.
+    STEP_OF = { "franchise_id" => "franchise", "copy" => "copy", "translations" => "translation", "sku" => "identity", "price_eur" => "pricing" }.freeze
+
+    def initialize(prepared, by:)
+      @prepared = prepared
+      @by = by.to_s.presence or raise ArgumentError, "A decision needs a name."
+    end
+
+    # Sets fields of the product and locks them against later runs. Only
+    # fields whose value differs are touched. Returns their names.
+    def correct(attributes)
+      change("correct") do
+        changed = differing(@prepared, attributes)
+        @prepared.correct(changed)
+        @prepared.save!
+        changed.empty? ? nil : { "fields" => changed.keys }
+      end
+    end
+
+    def correct_variant(variant, attributes)
+      own!(variant, @prepared.variants)
+      change("correct_variant") do
+        changed = differing(variant, attributes)
+        variant.correct(changed)
+        variant.save!
+        changed.empty? ? nil : { "variant" => variant.variant_key, "fields" => changed.keys }
+      end
+    end
+
+    # Hands a field back to the automatic preparation. Its value stays until
+    # the step that owns it runs again.
+    def unlock(field, variant: nil)
+      record = variant ? own!(variant, @prepared.variants) : @prepared
+      change("unlock") do
+        next nil unless record.locked?(field)
+
+        record.unlock(field, *COMPANIONS[field.to_s])
+        record.save!
+        # The step has to write the field again, also when its input is what
+        # it was before the correction.
+        owner = STEP_OF.fetch(field.to_s) { variant ? "variants" : "identity" }
+        @prepared.steps.where(name: owner).update_all(input_fingerprint: nil)
+        { "field" => field.to_s, "variant" => variant&.variant_key }.compact
+      end
+    end
+
+    # decision: "approved", "excluded" or nil to take a decision back.
+    def decide_image(image, decision)
+      own!(image, @prepared.images)
+      raise Error, (decision == "approved" && image.approval_refusal) || "Unknown decision." unless image.decision_allowed?(decision)
+
+      change("image_decision") do
+        next nil if image.decision == decision
+
+        image.decide(decision, by: @by).save!
+        { "image" => image.product_image_id, "sha256" => image.sha256, "decision" => decision || "withdrawn", "reviewed" => image.reviewed_status }
+      end
+    end
+
+    # Ends a review: accepts every open reason that can be accepted and
+    # clears a request for a review. Reasons that name something missing
+    # stay; the product is ready only when nothing is open.
+    def finish_review
+      change("finish_review") do
+        open = @prepared.open_review_reasons.select { |entry| State::ACKNOWLEDGEABLE.include?(entry["code"]) }
+        at = Time.current.utc.iso8601
+        accepted = open.map { |entry| entry.slice("code", "step", "detail").merge("by" => @by, "at" => at) }
+        next nil if accepted.empty? && @prepared.review_note.blank?
+
+        @prepared.update!(acknowledged_reasons: @prepared.acknowledged_reasons + accepted, review_note: nil)
+        { "accepted" => accepted.map { |entry| entry["code"] } }
+      end
+    end
+
+    # Asks for a review, with what the person wants looked at.
+    def flag(note)
+      note = note.to_s.squish.presence || "Flagged for review."
+      change("flag") do
+        @prepared.update!(review_note: note.truncate(500))
+        { "note" => @prepared.review_note }
+      end
+    end
+
+    def pause(note = nil) = hold("paused", note)
+    def exclude(note = nil) = hold("excluded", note)
+
+    # Ends a pause or a person's exclusion.
+    def release
+      change("release") do
+        next nil unless @prepared.held?
+
+        was = @prepared.hold
+        @prepared.update!(hold: nil, hold_note: nil)
+        { "was" => was }
+      end
+    end
+
+    private
+
+    def hold(kind, note)
+      change(kind == "paused" ? "pause" : "exclude") do
+        @prepared.update!(hold: kind, hold_note: note.to_s.squish.truncate(500).presence)
+        { "note" => @prepared.hold_note }.compact
+      end
+    end
+
+    # Runs the block under the product's lock and in one transaction. The
+    # block returns what goes into the log, or nil when nothing changed.
+    def change(action)
+      Lock.with_prepared_product(@prepared) do |acquired|
+        raise Busy, "The product is being prepared right now. Try again in a moment." unless acquired
+
+        PreparedProduct.transaction do
+          @prepared.reload
+          details = yield
+          next false if details.nil?
+
+          @prepared.decisions.create!(action: action, decided_by: @by, details: details, created_at: Time.current)
+          State.refresh!(@prepared)
+          EventLog.info("import.decision", prepared_product: @prepared.id, action: action)
+          true
+        end
+      end
+    end
+
+    # Only prepared fields can be corrected: nothing else of the row is
+    # reachable from here, a state or a hold least of all.
+    def differing(record, attributes)
+      attributes = attributes.to_h.stringify_keys
+      unknown = attributes.keys - record.class::PREPARED_FIELDS
+      raise ArgumentError, "not a prepared field: #{unknown.join(', ')}" if unknown.any?
+
+      changed = attributes.reject { |name, value| record.public_send(name) == value }
+      # A companion is locked with its field, also when its value stays.
+      COMPANIONS.each { |name, companion| changed[companion] = attributes[companion] if changed.key?(name) && attributes.key?(companion) }
+      changed
+    end
+
+    def own!(record, collection)
+      raise ArgumentError, "does not belong to this prepared product" unless collection.include?(record)
+
+      record
+    end
+  end
+end
