@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_10_190000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_11_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -118,10 +118,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_190000) do
     t.text "rules"
     t.boolean "material_in_data"
     t.string "model"
+    t.boolean "photos_in_data"
     t.check_constraint "(action::text = 'reused'::text) = (reused_from_id IS NOT NULL)", name: "description_instructions_reused_says_from"
     t.check_constraint "(char_length(rules) - char_length(replace(rules, '\n'::text, ''::text))) < 12 AND rules !~ '[^\\n]{251}'::text", name: "description_instructions_rules_fit"
     t.check_constraint "\nCASE\n    WHEN action::text = 'built_in'::text THEN num_nonnulls(audience, heading_guidance, paragraph_guidance, features_guidance, heading_max_characters, paragraph_min_words, paragraph_max_words, max_features) = 0\n    ELSE num_nulls(audience, heading_guidance, paragraph_guidance, features_guidance, heading_max_characters, paragraph_min_words, paragraph_max_words, max_features) = 0\nEND", name: "description_instructions_wording_whole"
-    t.check_constraint "action::text <> 'built_in'::text OR num_nonnulls(draws_on, rules, material_in_data, model) = 0", name: "description_instructions_built_in_bare"
+    t.check_constraint "action::text <> 'built_in'::text OR num_nonnulls(draws_on, rules, material_in_data, model, photos_in_data) = 0", name: "description_instructions_built_in_bare"
     t.check_constraint "action::text = ANY (ARRAY['saved'::character varying, 'reused'::character varying, 'built_in'::character varying]::text[])", name: "description_instructions_action_known"
     t.check_constraint "audience ~ '\\S'::text AND char_length(audience) <= 1000 AND heading_guidance ~ '\\S'::text AND char_length(heading_guidance) <= 1000 AND paragraph_guidance ~ '\\S'::text AND char_length(paragraph_guidance) <= 1000 AND features_guidance ~ '\\S'::text AND char_length(features_guidance) <= 1000", name: "description_instructions_texts_fit"
     t.check_constraint "draws_on::text = ANY (ARRAY['data'::character varying, 'data_and_character'::character varying]::text[])", name: "description_instructions_draws_on_known"

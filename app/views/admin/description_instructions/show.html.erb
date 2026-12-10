@@ -110,6 +110,9 @@
       <% if part.is_a?(String) %>
         <span class="whitespace-pre-wrap"><%= after_field ? part.delete_prefix("\n") : part %></span>
         <% after_field = false %>
+      <% elsif part == :photos_paragraph %>
+        <span class="whitespace-pre-wrap" id="photos-paragraph"><%= "\n\n" %><%= prompt::PHOTOS %></span>
+        <span class="text-xs text-zinc-400">(sent only while the photos are shown: see "The data" below)</span>
       <% elsif prompt::NUMBERS.include?(part) %>
         <%= number_field_tag "description_instruction[#{part}]", @form.public_send(part), in: prompt::NUMBER_BOUNDS.fetch(part), step: 1, required: true,
               class: "inline-block w-20 rounded-md border border-zinc-300 px-2 py-0.5 text-sm text-zinc-900 tabular-nums focus:border-zinc-900 focus:outline-none",
