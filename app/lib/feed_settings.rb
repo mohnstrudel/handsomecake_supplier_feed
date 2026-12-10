@@ -156,6 +156,46 @@ module FeedSettings
   # Rates appear on working days only, so a few days are normal.
   def exchange_rate_max_age_days = integer("EXCHANGE_RATE_MAX_AGE_DAYS", 7).clamp(1, 31)
 
+  # The scheduled run of the import (bin/rails imports:automate; docs/IMPORT.md,
+  # "The scheduled run"). The stage is the owner's release: set by him on the
+  # app, never in code, a seed, CI or a development environment. Off unless
+  # it names a stage this version has. dry_run: prepare what is new or due
+  # again and read what a push would do; nothing is written to the shop.
+  IMPORT_AUTOMATION_STAGES = %w[off dry_run].freeze
+
+  def import_automation_stage = IMPORT_AUTOMATION_STAGES.include?(import_automation_value) ? import_automation_value : "off"
+
+  # The value of IMPORT_AUTOMATION when it is not a stage of this version,
+  # so that the run can say why it counts as off; nil otherwise.
+  def import_automation_unknown
+    value = import_automation_value
+    value.truncate(40) unless value.nil? || IMPORT_AUTOMATION_STAGES.include?(value)
+  end
+
+  def import_automation_value = ENV["IMPORT_AUTOMATION"].to_s.strip.downcase.presence
+
+  # The first day (YYYY-MM-DD, in BUSINESS_TIME_ZONE) on which a listing the
+  # feed saw for the first time is new to the scheduled run. Without it no
+  # new listing is taken in: the historical catalog is never prepared by
+  # accident.
+  def import_automation_since
+    value = ENV["IMPORT_AUTOMATION_SINCE"].to_s.strip
+    Date.iso8601(value) if value.match?(/\A\d{4}-\d{2}-\d{2}\z/)
+  rescue Date::Error
+    nil
+  end
+
+  # How many products one scheduled run prepares at most; the rest waits for the next.
+  def import_automation_limit = integer("IMPORT_AUTOMATION_LIMIT", 10).clamp(1, 100)
+
+  # The time box of a scheduled run. Heroku Scheduler stops a dyno when its
+  # interval ends; one product or dry run may still finish after the box.
+  def import_automation_max_runtime_seconds = integer("IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS", 2400).clamp(60, 3300)
+
+  # After how many hours the scheduled run reads the shop again for a ready
+  # product nothing happened to since its latest dry run.
+  def import_automation_dry_run_after_hours = integer("IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS", 24).clamp(1, 24 * 14)
+
   # The shop (docs/SHOPIFY.md). The domain is the permanent one,
   # "<name>.myshopify.com"; anything else is taken as not set, so that a
   # credential is never sent to another host. The credentials are secrets:
