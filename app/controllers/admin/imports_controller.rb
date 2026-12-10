@@ -14,6 +14,7 @@ module Admin
       @state = params[:state] if PreparedProduct::STATES.include?(params[:state])
       @hold = params[:hold] if PreparedProduct::HOLDS.include?(params[:hold])
       @prepared = paginate(filtered.order(updated_at: :desc, id: :desc))
+      @thumbnails = thumbnails(@prepared)
     end
 
     # Reads the shop's stock of every variant the import knows, in a job:
@@ -26,6 +27,17 @@ module Admin
     end
 
     private
+
+    # The small image of each listed product: its first approved image, as
+    # the "Prepared data" tab shows it. An image that is not approved is never
+    # shown here, small or large, so a product without one gets the
+    # placeholder. One query for the page, whatever its length.
+    def thumbnails(prepared)
+      PreparedImage.approved.where(prepared_product_id: prepared.map(&:id)).joins(:product_image)
+                   .order(:prepared_product_id, :position, :id)
+                   .pluck(:prepared_product_id, "product_images.thumbnail_url", "product_images.original_url")
+                   .each_with_object({}) { |(id, thumbnail, original), urls| urls[id] ||= thumbnail.presence || original }
+    end
 
     def filtered
       scope = PreparedProduct.includes(:franchise, :variants, :sources)

@@ -93,7 +93,7 @@ RSpec.describe "Admin shop import", type: :request do
       expect(rows.size).to eq(3)
       expect(rows.find { |row| row.include?(ready.title) }).to include("ready", ready.variants.first.sku, ready.import_key, "Elden Ring")
       expect(rows.find { |row| row.include?("The Hunter") }).to include("review", "Bloodborne proposed", "franchise unconfirmed")
-      expect(page.at_css("a[href='#{admin_product_preparation_path(ready.supplier_product)}']").text).to eq(ready.title)
+      expect(page.at_css("td:nth-child(3) > a[href='#{admin_product_preparation_path(ready.supplier_product)}']").text).to eq(ready.title)
 
       get admin_imports_path(state: "review")
       expect(rows.sole).to include(review.import_key)
@@ -104,6 +104,66 @@ RSpec.describe "Admin shop import", type: :request do
       get admin_imports_path(q: "100%_nothing", state: "nonsense", hold: [ "x" ], page: "-3")
       expect(response).to have_http_status(:ok)
       expect(page_text).to include("No prepared product matches.")
+    end
+
+    describe "the small image of each product" do
+      # A prepared product whose gallery has one image per status, in this order.
+      def prepared_with_images(title, *statuses, thumbnails: true)
+        product = create(:product, :published, supplier: supplier, original_title: title)
+        prepared = create(:prepared_product, supplier_product: product, title: title, state: "review")
+        statuses.each_with_index do |status, index|
+          image = create(:product_image, product: product, position: index,
+                                         thumbnail_url: ("https://cdn11.bigcommerce.com/s-x/images/stencil/320w/products/#{product.id}/#{index}/#{status}.jpg?c=2" if thumbnails))
+          create(:prepared_image, prepared_product: prepared, product_image: image, position: index, status: status, reviewed_status: status)
+        end
+        prepared
+      end
+
+      def image_cell(prepared) = page.css("table tbody tr").find { |row| row.text.include?(prepared.title) }.at_css("td:nth-child(1)")
+      def urls(prepared) = prepared.images.flat_map { |image| [ image.product_image.thumbnail_url, image.product_image.original_url ] }.compact
+
+      it "is the first approved image, linked to the product's page" do
+        pictured = prepared_with_images("Pictured Statue", "excluded", "approved", "approved")
+        unsized = prepared_with_images("Statue Without A Thumbnail", "approved", thumbnails: false)
+
+        get admin_imports_path
+
+        expect(response).to have_http_status(:ok)
+        first_approved = pictured.images.second.product_image
+        expect_thumbnail(image_cell(pictured), first_approved.thumbnail_url)
+        expect(image_cell(pictured).at_css("a[tabindex='-1']")["href"]).to eq(admin_product_preparation_path(pictured.supplier_product))
+        expect(response.body).not_to include(*(urls(pictured) - [ first_approved.thumbnail_url ]))
+        # Without a thumbnail the "Prepared data" tab shows the original file; so does the list.
+        expect_thumbnail(image_cell(unsized), unsized.images.sole.product_image.original_url)
+        expect(css_classes(page.at_css("table thead th:nth-child(1)"))).to include("w-18")
+        expect(a_request(:any, //)).not_to have_been_made
+      end
+
+      it "is the placeholder for a product without an approved image, whose images appear nowhere in the page" do
+        undecided = prepared_with_images("Undecided Statue", "manual_review")
+        # The listing's own thumbnail is the same file: the list does not fall back to it.
+        undecided.supplier_product.update!(thumbnail_url: undecided.images.sole.product_image.thumbnail_url)
+        left_out = prepared_with_images("Left Out Statue", "excluded")
+        none = prepared_with_images("Statue Without Images")
+
+        get admin_imports_path
+
+        [ undecided, left_out, none ].each { |prepared| expect_placeholder(image_cell(prepared)) }
+        expect(response.body).not_to include(*urls(undecided), *urls(left_out))
+        expect(page.css("[data-controller='preview']")).to be_empty
+      end
+
+      it "is read for the whole page at once, not once per row" do
+        prepared_with_images("First Statue", "approved")
+        get admin_imports_path
+        one_row = count_queries { get admin_imports_path }
+
+        prepared_with_images("Second Statue", "manual_review", "approved")
+        prepared_with_images("Third Statue", "excluded")
+
+        expect(count_queries { get admin_imports_path }).to eq(one_row)
+        expect(page.css("table tbody tr").size).to eq(3)
+      end
     end
 
     it "shows what the model work cost and what is left of the budgets" do

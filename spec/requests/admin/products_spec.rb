@@ -149,6 +149,16 @@ RSpec.describe "Admin products", type: :request do
       )
     end
 
+    it "shows each product's image at the overview size with its larger preview, and the placeholder where there is none" do
+      get "/admin/products"
+      images = page.css("table tbody tr").to_h { |row| [ row.at_css("td:nth-child(2) > a").text.strip, row.at_css("td:nth-child(1)") ] }
+
+      expect(images["Alpha Messmer Statue"].at_css("a[href='/admin/products/#{alpha.id}'][tabindex='-1']")).to be_present
+      expect_thumbnail(images["Alpha Messmer Statue"], alpha.thumbnail_url)
+      [ "Bravo Naruto Figure", "Charlie Delisted Bust", "Delta Pending Import", "Echo Failed Fetch" ].each { |title| expect_placeholder(images[title]) }
+      expect(css_classes(page.at_css("table thead th:nth-child(1)"))).to include("w-18")
+    end
+
     it "shows the source URL as the title of a product that has none yet" do
       delta.update!(original_title: nil)
 
