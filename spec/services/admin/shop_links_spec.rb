@@ -89,6 +89,19 @@ RSpec.describe Admin::ShopLinks do
     expect(described_class.products(Product.where.not(id: not_prepared.id), in_shop: false)).to eq([ not_linked ])
   end
 
+  it "narrows prepared products to those in the shop, by how they got there, with something open, or not in the shop" do
+    world = shop_in_every_state(now: now)
+    narrowed = ->(filter) { described_class.prepared(PreparedProduct.all, filter) }
+
+    expect(narrowed.call("yes")).to contain_exactly(*world.values_at(:reviewed, :created, :blocked_now, :refused, :excluded_linked, :relinked, :delisted_linked))
+    expect(narrowed.call("created")).to contain_exactly(world[:created], world[:refused])
+    expect(narrowed.call("existing")).to contain_exactly(*world.values_at(:reviewed, :blocked_now, :excluded_linked, :relinked, :delisted_linked))
+    expect(narrowed.call("open")).to contain_exactly(world[:reviewed], world[:blocked_now], world[:refused])
+    expect(narrowed.call("no")).to contain_exactly(*world.values_at(:fresh, :waiting, :failing, :ready_new, :ready_blocked, :excluded_alone))
+    expect(described_class.prepared(PreparedProduct.in_state("ready"), "open")).to eq([ world[:blocked_now] ])
+    expect { narrowed.call("maybe") }.to raise_error(ArgumentError)
+  end
+
   it "reads a page in two queries, whatever its length, and none for an empty one" do
     short = [ listing.tap { |product| pushed(link(prepare(product), 7001), at: now, status: "ACTIVE") } ]
     long = short + Array.new(4) { |n| listing.tap { |product| pushed(link(prepare(product), 7100 + n), at: now, status: "DRAFT") } }

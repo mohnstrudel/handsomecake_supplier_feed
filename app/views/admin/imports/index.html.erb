@@ -75,8 +75,12 @@
   <%= search_field_tag :q, text_param(:q), placeholder: "Title, character, SKU or key", class: "#{field} w-72", aria: { label: "Search" } %>
   <%= select_tag :state, options_for_select([ [ "Any state", "" ] ] + PreparedProduct::STATES.map { |state| [ state.humanize, state ] }, @state), class: field, aria: { label: "State" } %>
   <%= select_tag :hold, options_for_select([ [ "With or without hold", "" ], [ "Paused", "paused" ], [ "Excluded by a person", "excluded" ] ], @hold), class: field, aria: { label: "Hold" } %>
+  <%= select_tag :shop, options_for_select([
+        [ "In the shop or not", "" ], [ "In the shop", "yes" ], [ "Created by the import", "created" ], [ "The shop had it", "existing" ],
+        [ "In the shop, something open", "open" ], [ "Not in the shop", "no" ]
+      ], @shop), class: field, aria: { label: "Shop" } %>
   <%= submit_tag "Filter", name: nil, class: "cursor-pointer rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700" %>
-  <% if @state || @hold || text_param(:q) %><%= link_to "Reset", admin_imports_path, class: "text-sm text-zinc-500 underline" %><% end %>
+  <% if @state || @hold || @shop || text_param(:q) %><%= link_to "Reset", admin_imports_path, class: "text-sm text-zinc-500 underline" %><% end %>
   <% if @held.any? %><span class="ml-auto text-xs text-zinc-500"><%= @held.map { |hold, count| "#{count} #{hold}" }.join(" · ") %></span><% end %>
 <% end %>
 
@@ -111,7 +115,7 @@
             <td class="whitespace-nowrap px-4 py-2 text-xs text-zinc-500"><%= timestamp(prepared.updated_at) %></td>
           </tr>
         <% end %>
-        <% if @prepared.empty? %><tr><td colspan="8" class="px-4 py-8 text-center text-zinc-500">No prepared product<%= " matches" if @state || @hold || text_param(:q) %>. A listing is prepared from its "Prepared data" tab, or with <code class="font-mono text-xs">bin/rails imports:prepare</code>.</td></tr><% end %>
+        <% if @prepared.empty? %><tr><td colspan="8" class="px-4 py-8 text-center text-zinc-500">No prepared product<%= " matches" if @state || @hold || @shop || text_param(:q) %>. A listing is prepared from its "Prepared data" tab, or with <code class="font-mono text-xs">bin/rails imports:prepare</code>.</td></tr><% end %>
       </tbody>
     </table>
   </div>

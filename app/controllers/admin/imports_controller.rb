@@ -13,6 +13,7 @@ module Admin
       @stock_read_at = ShopVariant.maximum(:shop_read_at)
       @state = params[:state] if PreparedProduct::STATES.include?(params[:state])
       @hold = params[:hold] if PreparedProduct::HOLDS.include?(params[:hold])
+      @shop = params[:shop] if ShopLinks::FILTERS.include?(params[:shop])
       @prepared = paginate(filtered.order(updated_at: :desc, id: :desc))
       @thumbnails = thumbnails(@prepared)
     end
@@ -43,6 +44,7 @@ module Admin
       scope = PreparedProduct.includes(:franchise, :variants, :sources)
       scope = scope.where(state: @state) if @state
       scope = scope.where(hold: @hold) if @hold
+      scope = ShopLinks.prepared(scope, @shop) if @shop
       query = text_param(:q) or return scope
 
       pattern = "%#{PreparedProduct.sanitize_sql_like(query)}%"
