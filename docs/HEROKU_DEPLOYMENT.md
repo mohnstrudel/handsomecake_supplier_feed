@@ -407,18 +407,44 @@ A run started there is a background job (section 14).
 
 ## 18. Shop connection (optional)
 
-The application can read how the Shopify shop is set up. It cannot change the
-shop. `docs/SHOPIFY.md` describes the app, its access scopes and the report.
+The application can read how the Shopify shop is set up, and bring prepared
+products into it. `docs/SHOPIFY.md` describes the app, its access scopes and
+every step. Nothing here writes by itself: a write is a run of the task that
+names who, which products and which shop, or a push a person confirmed in
+the admin interface once the last variable below is set.
 
 ```bash
 heroku config:set SHOPIFY_SHOP_DOMAIN=<name>.myshopify.com
 heroku config:set SHOPIFY_CLIENT_ID=<client id> SHOPIFY_CLIENT_SECRET=<client secret>
-heroku run bin/rails shopify:inspect
+heroku run bin/rails shopify:inspect              # how the shop is set up; queries only
+heroku run bin/rails shopify:references           # what a product refers to; read again when older than a day
+heroku run bin/rails shopify:link                 # which products the shop already has; links nothing unasked
+heroku run bin/rails shopify:push                 # DRY RUN of the push for every product that is ready
 ```
 
-The summary is printed; the full report is written to the dyno's temporary
-file system and is gone when the one-off dyno ends. Run the inspection locally
-when the file is needed.
+The summary of the inspection is printed; the full report is written to the
+dyno's temporary file system and is gone when the one-off dyno ends. Run the
+inspection locally when the file is needed.
+
+A pre-order joins the shop's instalment plan through Seal Subscriptions
+(`docs/SHOPIFY.md`, "The selling plan group"). Without the token a push
+leaves that step to a person and the product stays incomplete:
+
+```bash
+heroku config:set SEAL_API_TOKEN="<the token of Seal's Merchant API>"
+```
+
+The section "Shop" of a prepared product in the admin interface reads the
+shop in a dry run with these settings alone. It writes only when the owner
+has released that:
+
+```bash
+heroku config:set SHOPIFY_ADMIN_PUSH_ENABLED=true   # a person may then confirm a push, or the activation of a draft, of one product
+heroku config:unset SHOPIFY_ADMIN_PUSH_ENABLED      # back to dry runs
+```
+
+The dry runs and the writes of that section are background jobs (section
+14): they need the jobs to be running.
 
 ## Costs to expect
 
