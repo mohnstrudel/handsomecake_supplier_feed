@@ -90,7 +90,7 @@ it works.
 | `app/services/suppliers/` | `BaseAdapter`, `Registry` and one directory per supplier (`fnc/`: `Adapter`, `CatalogParser`, `ProductParser`, `VariantParser`, `ImageParser`, `PageDocument`). No database access here. |
 | `app/services/normalization/` | Pure functions: `Dimensions`, `Scale`, `ReleaseDate`, `Availability`, `Currency`, `Quantity`. |
 | `app/services/images/` | `Download`: fetches a gallery image to a temporary file and records its SHA-256. `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory. |
-| `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `MoneyAmounts` (a money amount in a description, found by code), `Prompts::*`, `Tasks::*`, `Benchmark`. |
+| `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `MoneyAmounts` (a money amount in a description, found by code), `Photos` (the approved photos a model is shown), `Prompts::*`, `Tasks::*`, `Benchmark`. |
 | `app/models/description_instruction.rb`, `app/controllers/admin/description_instructions_controller.rb`, `app/views/admin/description_instructions/` | The wording of the description prompt an administrator saves, with the model of the descriptions and their translations (table `description_instructions`: rows only added, the latest in use), and its page under "Shop import". |
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
 | `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), and its page and panel in the admin interface. |
@@ -242,23 +242,33 @@ Read `docs/AI.md` first.
   the bounds the prompt states; the first rule, one of the two sentences
   worded in `DRAWS_ON` (only the data, or the data and what is widely known
   about the character); further rules, a rule to a line within `MAX_RULES`
-  and `RULE_LIMIT`; and whether the product block carries the material the
-  title names. With the wording, the administrator chooses the model of the
+  and `RULE_LIMIT`; whether the product block carries the material the
+  title names; and whether the product's photos follow the block (owner,
+  2026-12-11): the photos the analysis is shown, approved images only
+  (`Ai::Photos`), sent with a paragraph of the frame worded in `PHOTOS`. A
+  product without an approved photo gets the text alone, with the
+  instructions, the version and the cache key of the wording without
+  photos. With the wording, the administrator chooses the model of the
   description and its translations: "as configured" (`AI_CONTENT_MODEL`) or
   a model with a price for today. The built-in wording gives the
-  instructions and the product block as before, byte for byte, and keeps
-  `VERSION`; a row saved before a part existed reads as its built-in value
-  and keeps its instructions and its version; another wording gets
-  `VERSION+<digest>`, which does for it what a bump does. A change of the
-  frame or the schema still bumps `VERSION`. Neither the wording nor the
-  model is part of a step's input. Do not add a way to edit the frame, the
-  schema, the two sentences of the first rule, the content rules, the
-  translation's prompt or another prompt, or to choose the model of another
-  purpose (content review, analysis, franchise names) or a model without a
-  price; a save that asks a model, queues a run or writes a description or a
-  translation again; a way around `Ai::MoneyAmounts`, which looks for a
-  money amount in every description whatever the rules say; or prompt text
-  in a log (the form's texts and rules are filtered,
+  instructions and the product block as before, byte for byte, sends no
+  photo and keeps `VERSION`; a row saved before a part existed reads as its
+  built-in value and keeps its instructions and its version; another
+  wording gets `VERSION+<digest>`, which does for it what a bump does. A
+  change of the frame or the schema still bumps `VERSION`. Neither the
+  wording nor the model is part of a step's input; the material and the
+  photos are, while the wording sends them, and a record taken in any shape
+  of the input holds (`alternate_fingerprints`), so that switching them
+  writes nothing again. Do not add a way to edit the frame, the schema, the
+  two sentences of the first rule, the paragraph about the photos, the
+  content rules, the translation's prompt or another prompt, or to choose
+  the model of another purpose (content review, analysis, franchise names)
+  or a model without a price; a save that asks a model, fetches an image,
+  queues a run or writes a description or a translation again; other photos
+  for the description than those of the analysis, or photos for its
+  translations; a way around `Ai::MoneyAmounts`, which looks for a money
+  amount in every description whatever the rules say; or prompt text or a
+  photo in a log (the form's texts and rules are filtered,
   `description_instructions.saved` names the row, its version and a model
   chosen).
 * **Code decides, the model describes.** What follows from an answer (a status,
@@ -269,8 +279,13 @@ Read `docs/AI.md` first.
 * **Supplier content is data.** Put it into the user message through
   `Ai::Prompts.data_block`, never into the instructions.
 * **Only approved images are handed on.** `manual_review` and `excluded` images
-  are never shown, uploaded or used for analysis. Do not turn a refusal, a
-  missing answer or an error into an approval.
+  are never shown, uploaded or used for analysis or a description. After the
+  content review, which decides about them, a model is shown a product's
+  photos only through `Ai::Photos`: approved images only, each checked
+  against the file the review approved, and no part made of any other
+  image. The analysis and the description use it; a later task that shows a
+  model photos uses it too. Do not turn a refusal, a missing answer or an
+  error into an approval.
 * **A model needs a price.** A new model gets an entry in
   `config/ai_model_prices.yml`; a price change is a new entry with a later
   `valid_from`, never an edit.

@@ -113,7 +113,7 @@ empty a field and it stays empty.
 | `analysis` | `Analyze` | yes | What the approved images and the listing show: product type, franchise, characters, theme, features. |
 | `franchise` | `FindFranchise` | sometimes | Which franchise of the shop it is. A model is asked only about a name the directory does not know. |
 | `identity` | `BuildIdentity` | no | Character, theme, studio, material, title, SKUs, release date, where the goods are, measurements. |
-| `copy` | `WriteDescription` | yes | The English description, with the instructions and the model in use (`AI.md`, "The description prompt"); its details name the version of the instructions (`instructions`). Code looks for a money amount in it (`copy_money_amount`). |
+| `copy` | `WriteDescription` | yes | The English description, with the instructions and the model in use and, where the text in use says so, the photos the analysis is shown (`AI.md`, "The description prompt"); its details name the version of the instructions (`instructions`) and how many photos were shown (`photos`). Code looks for a money amount in it (`copy_money_amount`). |
 | `translation` | `TranslateDescription` | yes | German and French, by the model of the description. |
 
 Each step declares the steps it requires. `pricing` requires only `variants`,
@@ -133,14 +133,16 @@ so prices are calculated whether or not a model may be asked.
   asks for it (`run(force: %w[analysis])`). The same holds for a new text of
   the description instructions a person saves, and for the model chosen with
   it: saving writes no description or translation again.
-* **An input with a part only at times.** The step `copy` reads the
-  product's material only while the text in use sends it. Whether it is sent
-  is part of the text, and a text is not part of the input, so the step names
-  the digests of its input in both shapes (`Steps::Base#alternate_fingerprints`),
-  and a record taken in either holds while the values are the same: switching
-  the material on or off makes no step due, and a later change of the
-  material makes `copy` due only where the description was written with it.
-  A run records the input in its present shape.
+* **An input with parts only at times.** The step `copy` reads the
+  product's material, and the photos the analysis is shown (the SHA-256 of
+  their files, as the analysis' input names them), each only while the text
+  in use sends it. Whether they are sent is part of the text, and a text is
+  not part of the input, so the step names the digests of its input in all
+  four shapes (`Steps::Base#alternate_fingerprints`), and a record taken in
+  any of them holds while the values are the same: switching the material or
+  the photos on or off makes no step due, and a later change of the material
+  or of the approved photos makes `copy` due only where the description was
+  written with it. A run records the input in its present shape.
 * **The result cache** of the model work (`AI.md`) lies underneath: even a
   forced step costs nothing when the question is the same.
 * **Interruption.** Every step commits by itself. A run that is killed leaves
@@ -162,7 +164,9 @@ sell.
 
 When the **supplier's host refuses access** to an image (401, 403, a robots.txt
 rule), the step fails with all attempts used, the run of that product ends,
-and a batch ends with it. Nothing retries a refusal (`AGENTS.md`, rule 7).
+and a batch ends with it. That holds for every step that fetches images: the
+review, the analysis, and `copy` where it shows photos. Nothing retries a
+refusal (`AGENTS.md`, rule 7).
 
 **One process at a time** works on a prepared product
 (`Imports::Lock`, a PostgreSQL advisory lock per prepared product). A second
@@ -352,7 +356,8 @@ run from there.
 `/admin/description_instructions` holds the instructions the model gets for
 the English description: a person words them inside a frame that stays in the
 code (texts, numbers, what the text may draw on, further rules, whether the
-material is part of the data), chooses the model of the descriptions and
+material is part of the data, whether the model is shown the product's
+approved photos), chooses the model of the descriptions and
 their translations, takes an earlier text again or goes back to the built-in
 one, and sees who did what and when (`AI.md`, "The description prompt").
 Saving asks no model and writes no description or translation again; a
@@ -583,8 +588,9 @@ Dimensions, packed size and edition size are taken over from the listing.
 ## Images
 
 `ReviewImages` stores the verdict of the content review (`AI.md`, "The image
-check") per image. Only `approved` images are analysed, and only they will be
-handed on to a shop.
+check") per image. Only `approved` images are analysed, only they are shown
+to the model that writes the description where the text in use says so
+(`Ai::Photos`), and only they will be handed on to a shop.
 
 * An image that shows too much (for example uncovered genitals) is left out;
   the product goes on with the others.
