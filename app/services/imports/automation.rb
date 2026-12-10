@@ -19,6 +19,9 @@ module Imports
       "ai_price_unknown" => "the model has no price in config/ai_model_prices.yml"
     }.freeze
 
+    # What a run says when it reached its time box.
+    TIME_BOX = "The run reached its time box (IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS); the rest waits for the next run.".freeze
+
     # Why the run made no dry run, or stopped making them.
     SHOP_STOPS = {
       "shop_not_configured" => "Shopify is not configured (SHOPIFY_SHOP_DOMAIN and the app's credentials)",

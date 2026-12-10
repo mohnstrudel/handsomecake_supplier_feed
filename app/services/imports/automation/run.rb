@@ -9,7 +9,9 @@ module Imports
     #   version: nothing. It says so, and records no run.
     # * dry_run: it prepares what Selection takes, new listings and products
     #   whose steps are due again, through Imports::Runner, with model work
-    #   only under IMPORT_AI_ENABLED and within the budgets.
+    #   only under IMPORT_AI_ENABLED and within the budgets. Then it reads
+    #   what a push would do for the ready products whose dry run is due
+    #   (DryRuns). It writes nothing to the shop.
     #
     # One run at a time (Lock): a run that finds another one working is
     # recorded as skipped and does nothing. A run is time-boxed
@@ -72,8 +74,10 @@ module Imports
 
       def outcome
         prepare
-        if @supplier_refused then "blocked"
-        elsif @out_of_time then "time_box"
+        # A run the supplier refused ends there (AGENTS.md, rule 7).
+        dry_runs = DryRuns.new(run: @run, now: @now, over_time: -> { over_time? }).call unless @supplier_refused
+        if @supplier_refused || dry_runs&.blocked? then "blocked"
+        elsif @out_of_time || dry_runs&.out_of_time then "time_box"
         else "done"
         end
       rescue StandardError => e
@@ -133,7 +137,7 @@ module Imports
       def wait(rest)
         @out_of_time = true
         rest.each { |kind, _item| @run.bump(kind == :listings ? :listings_waiting : :products_waiting) }
-        @run.note("time_box", "The run reached its time box (IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS); the rest waits for the next run.")
+        @run.note("time_box", TIME_BOX)
       end
 
       # A budget that is used up when the run starts: no model is asked at all,

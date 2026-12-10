@@ -1,0 +1,367 @@
+require "rails_helper"
+
+# The dry runs of the scheduled run: what a push would do, read through the
+# path of a person's preview, with queries only, and never in a person's way.
+RSpec.describe Imports::Automation::DryRuns do
+  include ShopifyHelpers
+
+  let(:supplier) { create(:fnc_supplier) }
+  # The start of 2026-12-10 in the business time zone (Europe/Berlin).
+  let(:midnight) { Time.utc(2026, 12, 9, 23) }
+  let(:released) do
+    { "IMPORT_AUTOMATION" => "dry_run", "IMPORT_AUTOMATION_SINCE" => "2026-12-10", "IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => AiHelpers::TEST_API_KEY,
+      "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN }
+  end
+  let(:person) { "owner@example.com" }
+  let(:seal_base) { "https://app.sealsubscriptions.com/shopify/merchant/api" }
+
+  attr_reader :shop
+
+  before do
+    seed_ai_prices
+    store_rate
+    create(:franchise, name: "Elden Ring")
+    stub_openai_pipeline
+  end
+
+  # A listing in stock at the supplier: its product needs no instalment plan, so no Seal.
+  def listing(number, **attributes)
+    supplier_listing(
+      supplier: supplier, original_title: "Elden Ring Statue #{number}", franchise: "Elden Ring", studio: "Studio #{number}",
+      release_date: Date.new(2027, 6, 30), release_date_precision: "day", first_seen_at: midnight + number.hours, availability: "in_stock", **attributes
+    )
+  end
+
+  # Prepared before the run, as a person's run would have done it.
+  def ready(number, **attributes) = prepare(listing(number, **attributes)).prepared.tap { |prepared| expect(prepared.state).to eq("ready") }
+
+  # The stand-in shop, with its references read as the operator reads them.
+  def open_shop(**options)
+    @shop = WritableShop.new(self, **options)
+    Shopify::ReferenceSync.call(client: shopify_client)
+    shopify_requests.clear
+    @shop
+  end
+
+  def automate(env = {}) = with_env(released.merge(env)) { Imports::Automation::Run.new(workspaces: import_workspaces).call.run }
+  def scheduled = ShopPush.where(started_by: Imports::Automation::BY).order(:id)
+  def sent_kinds = shopify_requests.flat_map { |body| Shopify::Document.operations(body["query"]) }.uniq
+  def codes(run) = run.notes.map { |note| note["code"] }
+  def age(scope, by) = scope.update_all(created_at: by.ago)
+
+  describe "a run that prepared something" do
+    it "reads what a push would do for each ready product, with the schedule as who, by queries only" do
+      open_shop
+      listing(1)
+      listing(2)
+
+      run = automate
+
+      expect(run).to have_attributes(status: "done", shop_stop: nil)
+      expect(run.counts).to include("listings_new" => 2, "dry_runs_create" => 2, "dry_runs_blocked" => 0, "dry_runs_waiting" => 0, "dry_runs_left" => 0)
+      expect(scheduled.pluck(:status, :action, :dry_run, :started_by).uniq).to eq([ [ "planned", "create", true, "scheduled run" ] ])
+      expect(scheduled.map(&:prepared_product_id)).to match_array(PreparedProduct.ids)
+      # What the dry runs cost the shop: one query to see whether it answers, then per
+      # new product the scopes, its SKUs, its title, its studio and character, and the
+      # definition of the entry it would create (its studio, which the shop lacks).
+      expect(shopify_operations.tally).to eq("PushScopes" => 3, "ExistingVariants" => 2, "ExistingProducts" => 4, "PushEntryType" => 2)
+      expect(sent_kinds).to eq(%w[query])
+      expect(shop.mutations).to be_empty
+      expect(ShopProduct.count).to eq(0)
+    end
+
+    it "makes none again while nothing changed: the next run asks neither the shop nor a model" do
+      open_shop
+      listing(1)
+      automate
+      shopify_requests.clear
+      requests = openai_requests.size
+
+      run = automate
+
+      expect(run.counts.select { |_name, count| count.positive? }).to be_empty
+      expect(shopify_requests).to be_empty
+      expect(openai_requests.size).to eq(requests)
+      expect(scheduled.count).to eq(1)
+    end
+
+    it "is not what a write may rest on" do
+      open_shop
+      listing(1)
+      automate
+      preview = scheduled.sole
+
+      expect(Shopify::Preview.refusal(preview, preview.prepared_product)).to eq(Shopify::Preview::SCHEDULED)
+    end
+  end
+
+  describe "when a dry run is due" do
+    it "is after a day, after a preparation, a change or a decision, and when the latest push did not read the product" do
+      open_shop
+      prepared = ready(1)
+      automate
+      expect(scheduled.count).to eq(1)
+
+      due = -> { described_class.new(run: ImportRun.new(batch_limit: 10), now: -> { Time.current }, over_time: -> { false }).due_ids }
+      expect(due.call).to eq([])
+
+      # Prepared two days ago; the dry run a little less or more than a day ago.
+      prepared.steps.update_all(finished_at: 2.days.ago)
+      prepared.update_columns(updated_at: 2.days.ago)
+      age(scheduled, 23.hours)
+      expect(due.call).to eq([])
+      age(scheduled, 25.hours)
+      expect(due.call).to eq([ prepared.id ])
+      age(scheduled, 1.hour)
+      expect(due.call).to eq([])
+
+      prepared.steps.find_by!(name: "pricing").update_columns(finished_at: 1.minute.ago)
+      expect(due.call).to eq([ prepared.id ])
+      prepared.steps.update_all(finished_at: 2.days.ago)
+
+      ImportDecision.create!(prepared_product: prepared, action: "acknowledge", decided_by: person)
+      expect(due.call).to eq([ prepared.id ])
+      ImportDecision.update_all(created_at: 2.days.ago)
+      expect(due.call).to eq([])
+
+      prepared.touch
+      expect(due.call).to eq([ prepared.id ])
+      prepared.update_columns(updated_at: 2.days.ago)
+      expect(due.call).to eq([])
+
+      ShopPush.refused!(prepared, by: person, dry_run: true, code: "product_busy", detail: "The product is being worked on right now.")
+      expect(due.call).to eq([ prepared.id ])
+    end
+
+    it "is for ready products nobody holds, those without a dry run first, then the oldest, at most the limit" do
+      open_shop
+      first, second, third = ready(1), ready(2), ready(3)
+      ready(4).update!(hold: "paused")
+      prepare(listing(5), model: false)
+      [ first, third ].each { |prepared| Shopify::Push.new(by: person, client: shopify_client, seal: Seal::Client.new(token: nil)).call(prepared) }
+      PreparedProduct.find_each { |prepared| prepared.steps.update_all(finished_at: 2.days.ago) && prepared.update_columns(updated_at: 2.days.ago) }
+      age(ShopPush.where(prepared_product: first), 26.hours)
+      age(ShopPush.where(prepared_product: third), 30.hours)
+      without_model = { "IMPORT_AUTOMATION_LIMIT" => "2", "IMPORT_AI_ENABLED" => nil }
+
+      run = automate(without_model)
+
+      expect(scheduled.map(&:prepared_product_id)).to eq([ second.id, third.id ])
+      expect(run.counts).to include("dry_runs_create" => 2, "dry_runs_waiting" => 1)
+      expect(automate(without_model).counts).to include("dry_runs_create" => 1, "dry_runs_waiting" => 0)
+      expect(scheduled.last.prepared_product_id).to eq(first.id)
+    end
+  end
+
+  describe "a person" do
+    it "comes first: a waiting request, a young push of theirs, or a preparation they queued leaves the product alone" do
+      open_shop
+      asked = ready(1)
+      asked.shop_push_requests.create!(dry_run: true, requested_by: person, created_at: 1.minute.ago)
+      previewed = ready(2)
+      Shopify::Push.new(by: person, client: shopify_client, seal: Seal::Client.new(token: nil)).call(previewed)
+      previewed.touch
+      queued = ready(3)
+      queued.update_columns(run_requested_at: 1.minute.ago)
+      shopify_requests.clear
+
+      run = automate
+
+      expect(run.counts).to include("dry_runs_left" => 3, "dry_runs_create" => 0, "dry_runs_waiting" => 0)
+      expect(scheduled).to be_empty
+      expect(shopify_operations).to eq(%w[PushScopes])
+
+      age(ShopPush.all, 31.minutes)
+      asked.shop_push_requests.update_all(started_at: 1.minute.ago, finished_at: Time.current)
+      queued.update_columns(run_requested_at: 11.minutes.ago)
+      expect(automate.counts).to include("dry_runs_left" => 0, "dry_runs_create" => 3)
+    end
+
+    it "keeps their preview: a dry run of the schedule never comes after it while it may be confirmed" do
+      open_shop
+      prepared = ready(1)
+      preview = Shopify::Push.new(by: person, client: shopify_client, seal: Seal::Client.new(token: nil)).call(prepared)
+      prepared.touch
+
+      automate
+
+      expect(prepared.shop_pushes.order(:id).last).to eq(preview)
+      expect(Shopify::Preview.refusal(preview, prepared.reload)).to be_nil
+    end
+
+    it "is left alone by a run that finds the product locked" do
+      open_shop
+      prepared = ready(1)
+      config = ActiveRecord::Base.connection_db_config.configuration_hash
+      connection = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
+      connection.exec("SELECT pg_advisory_lock(#{Imports::Lock::NAMESPACE}, #{prepared.id})")
+
+      run = automate
+
+      expect(run.counts).to include("dry_runs_left" => 1, "dry_runs_create" => 0)
+      expect(scheduled).to be_empty
+    ensure
+      connection&.close
+    end
+  end
+
+  describe "what a dry run found" do
+    it "is recorded as blocked where something stands in the way, and nothing is sent" do
+      prepared = ready(1)
+      sku = prepared.variants.sole.sku
+      open_shop(products: [ shop_product(title: "Another statue", variants: [ shop_variant("sku" => sku) ]) ])
+
+      run = automate
+
+      expect(run).to have_attributes(status: "done")
+      expect(run.counts).to include("dry_runs_blocked" => 1, "dry_runs_create" => 0)
+      expect(scheduled.sole).to have_attributes(status: "blocked", action: "create")
+      expect(scheduled.sole.problems).to include(a_hash_including("code" => "sku_in_shop", "blocks" => true))
+      expect(shop.mutations).to be_empty
+      expect(sent_kinds).to eq(%w[query])
+    end
+
+    it "is what a product the shop has lacks, or that there is nothing to send" do
+      open_shop
+      prepared = ready(1)
+      writer = Shopify::Push.new(by: person, client: shopify_client(allow_mutations: true), seal: Seal::Client.new(token: nil), write: true)
+      # A person's write; the shop takes the sales channels and does not keep them.
+      shop.forget("Publish")
+      writer.call(prepared)
+      expect(prepared.reload.shop_product).to be_created
+      age(ShopPush.all, 2.hours)
+      mutations = shop.mutations.size
+      shopify_requests.clear
+
+      run = automate
+
+      expect(run.counts).to include("dry_runs_complete" => 1, "dry_runs_create" => 0, "dry_runs_nothing" => 0)
+      expect(scheduled.sole).to have_attributes(status: "planned", action: "complete", shopify_product_id: prepared.shop_product.shopify_product_id)
+      expect(scheduled.sole.steps.map { |step| step.values_at("name", "status") }).to eq([ %w[sales_channels planned] ])
+      expect(shop.mutations.size).to eq(mutations)
+      expect(sent_kinds).to eq(%w[query])
+
+      # The person writes again, and the shop keeps it this time.
+      shop.instance_variable_get(:@forgotten).clear
+      writer.call(prepared)
+      age(ShopPush.all, 2.hours)
+
+      expect(automate.counts).to include("dry_runs_nothing" => 1, "dry_runs_complete" => 0)
+      expect(scheduled.last).to have_attributes(status: "planned", action: "complete", steps: [])
+    end
+  end
+
+  describe "the shop" do
+    it "is not asked without its credentials: the run prepares, makes no dry run and says so" do
+      listing(1)
+
+      run = automate("SHOPIFY_SHOP_DOMAIN" => nil, "SHOPIFY_ADMIN_TOKEN" => nil)
+
+      expect(run).to have_attributes(status: "done", shop_stop: "shop_not_configured")
+      expect(run.counts).to include("listings_new" => 1, "dry_runs_waiting" => 1, "dry_runs_create" => 0)
+      expect(PreparedProduct.sole.state).to eq("ready")
+      expect(a_request(:any, /myshopify/)).not_to have_been_made
+    end
+
+    it "ends the dry runs when it refuses access; the preparation is done and stays" do
+      stub_shopify({ status: 401, body: "{}", headers: ShopifyHelpers::JSON_HEADERS })
+      listing(1)
+
+      run = automate
+
+      expect(run).to have_attributes(status: "blocked", shop_stop: "shop_refused")
+      expect(run.notes.sole["detail"]).to eq("No dry run was made: the shop refused access (Shopify::AuthenticationError). They wait for the next run.")
+      expect(run.counts).to include("listings_new" => 1, "dry_runs_waiting" => 1)
+      expect(PreparedProduct.sole.state).to eq("ready")
+      expect(ShopPush.count).to eq(0)
+      expect(shopify_operations).to eq(%w[PushScopes])
+    end
+
+    it "ends the dry runs when it keeps throttling" do
+      stub_shopify(shopify_throttled)
+      listing(1)
+
+      run = automate
+
+      expect(run).to have_attributes(status: "blocked", shop_stop: "shop_throttled")
+      expect(ShopPush.count).to eq(0)
+    end
+
+    it "ends the dry runs at an answer the client cannot use; what was read stays recorded" do
+      open_shop
+      ready(1)
+      ready(2)
+      ready(3)
+      answers = 0
+      allow(shop).to receive(:answer).and_wrap_original do |original, body|
+        next original.call(body) unless Shopify::Document.name(body["query"]) == "ExistingVariants" && (answers += 1) == 2
+
+        shopify_failure({ "message" => "Internal error. Looks like something went wrong on our end." })
+      end
+
+      run = automate
+
+      expect(run).to have_attributes(status: "blocked", shop_stop: "shop_unreadable")
+      expect(run.counts).to include("dry_runs_create" => 1, "dry_runs_blocked" => 1, "dry_runs_waiting" => 1)
+      expect(scheduled.last.steps.sole).to include("name" => "shop", "status" => "failed")
+      expect(codes(run)).to eq(%w[shop_unreadable])
+    end
+
+    it "has its references read again before a plan would refuse them as too old, by queries" do
+      open_shop
+      ready(1)
+      ShopReference.update_all(read_at: 23.5.hours.ago)
+
+      run = automate
+
+      expect(codes(run)).to eq(%w[references_read])
+      expect(run.counts).to include("dry_runs_create" => 1)
+      expect(ShopReference.minimum(:read_at)).to be > 1.minute.ago
+      expect(shopify_operations).to include("ReferenceLocations", "ReferenceSellingPlanGroups")
+      expect(sent_kinds).to eq(%w[query])
+    end
+  end
+
+  describe "Seal" do
+    it "is needed for a pre-order: without its token the run makes no such dry run and says so" do
+      open_shop
+      ready(1, availability: "preorder")
+      ready(2)
+
+      run = automate
+
+      expect(run.counts).to include("dry_runs_create" => 1, "dry_runs_waiting" => 1)
+      expect(codes(run)).to eq(%w[seal_not_configured])
+      expect(scheduled.sole.prepared_product.warehouse_location).to eq("Warehouse China")
+    end
+
+    it "is only read: whether its rule lists the product" do
+      open_shop
+      ready(1, availability: "preorder")
+      answer = ->(body) { { status: 200, body: JSON.generate(body), headers: ShopifyHelpers::JSON_HEADERS } }
+      stub_request(:get, /#{Regexp.escape(seal_base)}\/subscription-rules\?page=\d+/)
+        .to_return { answer.call({ "success" => true, "payload" => { "subscription_rules" => [ { "id" => 4711, "name" => "Partial Payments", "selling_plans" => [], "product_variants" => [] } ] } }) }
+      stub_request(:get, "#{seal_base}/subscription-rule?id=4711")
+        .to_return { answer.call({ "success" => true, "payload" => { "id" => 4711, "name" => "Partial Payments", "selling_plans" => [], "product_variants" => [] } }) }
+
+      run = automate("SEAL_API_TOKEN" => "seal_test_token")
+
+      expect(run.counts).to include("dry_runs_create" => 1)
+      expect(scheduled.sole.steps.detect { |step| step["name"] == "selling_plan" }).to include("status" => "planned", "operation" => "seal: append-product-variants")
+      expect(a_request(:put, /sealsubscriptions/)).not_to have_been_made
+    end
+
+    it "ends the dry runs when it refuses" do
+      open_shop
+      ready(1, availability: "preorder")
+      stub_request(:get, /sealsubscriptions/).to_return(status: 401, body: "{}")
+
+      run = automate("SEAL_API_TOKEN" => "seal_test_token")
+
+      expect(run).to have_attributes(status: "blocked", shop_stop: "seal_failed")
+      # The dry run itself is recorded as it ended: the rest planned, the instalment plan failed.
+      expect(scheduled.sole.steps.detect { |step| step["name"] == "selling_plan" }).to include("status" => "failed")
+      expect(codes(run)).to eq(%w[seal_failed])
+    end
+  end
+end

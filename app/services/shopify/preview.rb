@@ -5,6 +5,8 @@ module Shopify
   #
   # * it is a dry run of this product that found nothing in the way and
   #   something to send,
+  # * a person asked for it: a dry run of the scheduled run
+  #   (Imports::Automation) is a report, and a write never rests on it,
   # * it is the product's latest push: a later dry run or write replaces it,
   # * it is younger than MAX_AGE,
   # * no decision about the product was made after it and no preparation is
@@ -18,6 +20,7 @@ module Shopify
     # shop a person saw is the shop the write goes to.
     MAX_AGE = 30.minutes
     CHANGED = "The product changed after the preview: read the shop again.".freeze
+    SCHEDULED = "The scheduled run made this dry run: read the shop yourself before a write.".freeze
 
     module_function
 
@@ -26,6 +29,7 @@ module Shopify
     def refusal(preview, prepared, now: Time.current)
       return "There is no preview of this product: read the shop first." if preview.nil?
       return "That is not a preview of this product." unless preview.dry_run? && preview.prepared_product_id == prepared.id
+      return SCHEDULED if Imports::Automation.scheduled?(preview)
       return "The preview found something in the way: settle it and read the shop again." unless preview.planned?
       return "The preview found nothing to send." unless sends?(preview)
       return "The product was read or pushed again after this preview: use the latest one." if prepared.shop_pushes.where("id > ?", preview.id).exists?

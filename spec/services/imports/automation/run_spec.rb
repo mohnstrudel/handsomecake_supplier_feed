@@ -74,7 +74,10 @@ RSpec.describe Imports::Automation::Run do
       run = automate(model).run
 
       expect(run).to have_attributes(stage: "dry_run", status: "done", trigger: "cli", since: Date.new(2026, 12, 10), batch_limit: 10, ai_stop: nil)
-      expect(run.counts).to eq(ImportRun::COUNTS.index_with(0).merge("listings_new" => 2, "steps_run" => 18, "ai_requests" => openai_requests.size))
+      # Without the shop's credentials there is no dry run: the two ready products wait for one.
+      expect(run.counts).to eq(ImportRun::COUNTS.index_with(0).merge("listings_new" => 2, "steps_run" => 18, "ai_requests" => openai_requests.size, "dry_runs_waiting" => 2))
+      expect(run).to have_attributes(shop_stop: "shop_not_configured")
+      expect(run.notes).to eq([ { "code" => "shop_not_configured", "detail" => "No dry run was made: Shopify is not configured (SHOPIFY_SHOP_DOMAIN and the app's credentials). The ready products wait for one." } ])
       expect(openai_requests.size).to be >= 7
       expect(run.ai_cost_usd).to be_a(BigDecimal).and(be_positive)
       expect(run.ai_cost_usd).to eq(AiRequest.committed_cost)
@@ -138,7 +141,7 @@ RSpec.describe Imports::Automation::Run do
 
       expect(run).to have_attributes(status: "done", since: nil)
       expect(run.counts).to include("listings_new" => 0, "listings_waiting" => 0, "products_again" => 1)
-      expect(run.notes.map { |note| note["code"] }).to eq(%w[no_start_date])
+      expect(run.notes.map { |note| note["code"] }).to eq(%w[no_start_date shop_not_configured])
       expect(taken_in.reload.state).to eq("ready")
       expect(PreparedProduct.count).to eq(1)
 
@@ -268,8 +271,8 @@ RSpec.describe Imports::Automation::Run do
       listing(1)
       listing(2)
       listing(3)
-      ticks = [ 0, 10, 4000 ].each
-      clock = -> { ticks.next }
+      ticks = [ 0, 10, 4000 ]
+      clock = -> { ticks.size > 1 ? ticks.shift : ticks.first }
 
       run = automate(model, clock: clock).run
 

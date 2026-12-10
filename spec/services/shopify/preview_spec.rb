@@ -28,6 +28,13 @@ RSpec.describe Shopify::Preview do
     expect(refusal(other)).to eq("That is not a preview of this product.")
   end
 
+  it "needs a dry run a person asked for: one of the scheduled run is a report, never what a write rests on" do
+    scheduled = push(started_by: Imports::Automation::BY)
+
+    expect(refusal(scheduled)).to eq("The scheduled run made this dry run: read the shop yourself before a write.")
+    expect(described_class.refusal_with_plan(scheduled, prepared, now: now)).to eq(described_class::SCHEDULED)
+  end
+
   it "needs a preview that found nothing in the way and something to send" do
     expect(refusal(push(status: "blocked"))).to eq("The preview found something in the way: settle it and read the shop again.")
     expect(refusal(push(steps: [ { "name" => "selling_plan", "status" => "ok" } ]))).to eq("The preview found nothing to send.")

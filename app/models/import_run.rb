@@ -59,6 +59,8 @@ class ImportRun < ApplicationRecord
     self.notes = notes + [ { "code" => code.to_s, "detail" => detail.to_s.truncate(500) } ]
   end
 
+  def noted?(code) = notes.any? { |entry| entry["code"] == code.to_s }
+
   def dry_runs = DRY_RUNS.sum { |name| number(name) }
   def duration = finished_at && (finished_at - started_at)
   def readonly? = persisted? && finished_at_in_database.present?

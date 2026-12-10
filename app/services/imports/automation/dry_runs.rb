@@ -1,0 +1,219 @@
+module Imports
+  module Automation
+    # The dry runs of a scheduled run (docs/IMPORT.md, "The scheduled run"):
+    # what a push would do now, for the ready products whose latest dry run
+    # is missing or out of date. The same path as a person's preview:
+    # Shopify::Push without a write, recorded in shop_pushes, with the
+    # schedule as who (BY). The clients it builds read only; nothing here
+    # writes to the shop or to Seal.
+    #
+    # A dry run is due for a ready product nobody holds when the product's
+    # latest push is not a dry run, is older than
+    # IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS, is older than the product's last
+    # preparation, change or decision, or did not get to read the product
+    # (NOT_READ). Products without a dry run first, then the oldest; at most
+    # the run's limit.
+    #
+    # A person comes first. Under the product's lock, so that neither can
+    # come between the check and the dry run, a product is left alone when a
+    # person asked for a dry run or a write that is waiting, a person's push
+    # is younger than Shopify::Preview::MAX_AGE (a preview that may be being
+    # confirmed: a later push would make it unconfirmable), or a person
+    # queued a preparation. A write never rests on a dry run of the schedule
+    # (Shopify::Preview).
+    #
+    # The run makes no dry run without the shop's credentials, nor one that
+    # needs Seal without Seal's. The first request is one query that says
+    # whether the shop answers at all; the references are read before they
+    # are too old for a plan. A refusal, a throttle the client could not
+    # wait out, or an answer it could not use ends the dry runs of the run
+    # (shop_stop); the preparation is done by then.
+    class DryRuns
+      Result = Data.define(:stop, :out_of_time) do
+        # A stop that means a host refused or failed, not a setting that is missing.
+        def blocked? = STOPS_THAT_BLOCK.include?(stop)
+      end
+      STOPS_THAT_BLOCK = %w[shop_refused shop_throttled shop_unreadable seal_failed].freeze
+      # A dry run blocked for one of these did not read the shop's product.
+      NOT_READ = %w[product_busy references_missing references_outdated].freeze
+
+      # The client that is handed to the push: it notes the first error a
+      # request of the run's ended in, which is how a refusal of the shop is
+      # told from a problem of one product.
+      class Watch < SimpleDelegator
+        attr_reader :error
+
+        def query(...)
+          __getobj__.query(...)
+        rescue Shopify::Error => e
+          @error ||= e
+          raise
+        end
+      end
+
+      def initialize(run:, now:, over_time:, client: Shopify::Client.new, seal: Seal::Client.new,
+                     after: FeedSettings.import_automation_dry_run_after_hours.hours,
+                     margin: FeedSettings.import_automation_max_runtime_seconds.seconds)
+        @run = run
+        @now = now
+        @over_time = over_time
+        @client = client
+        @seal = seal
+        @after = after
+        @margin = margin
+        @handled = 0
+      end
+
+      def call
+        due = due_ids
+        return Result.new(stop: nil, out_of_time: false) if due.empty?
+
+        if @client.configured?
+          @watch = Watch.new(@client)
+          work(due.first(@run.batch_limit)) if shop_answers? && references_read?
+        else
+          stop("shop_not_configured", "No dry run was made: #{SHOP_STOPS['shop_not_configured']}. The ready products wait for one.")
+        end
+        @run.bump(:dry_runs_waiting, due.size - @handled)
+        Result.new(stop: @stop, out_of_time: @out_of_time == true)
+      end
+
+      # The IDs of the ready products whose dry run is due, in the order to make them.
+      def due_ids
+        changed = PreparedProduct.where(state: "ready", hold: nil).pluck(:id, :updated_at).to_h
+        return [] if changed.empty?
+
+        ids = changed.keys
+        latest = ShopPush.latest_of(ShopPush.where(prepared_product_id: ids)).select(:id, :prepared_product_id, :dry_run, :created_at, :problems).index_by(&:prepared_product_id)
+        prepared = ImportStep.where(prepared_product_id: ids).group(:prepared_product_id).maximum(:finished_at)
+        decided = ImportDecision.where(prepared_product_id: ids).group(:prepared_product_id).maximum(:created_at)
+        ids.select { |id| due?(latest[id], [ changed[id], prepared[id], decided[id] ].compact.max) }
+           .sort_by { |id| [ latest[id] ? 1 : 0, latest[id]&.created_at || Time.at(0), id ] }
+      end
+
+      private
+
+      def due?(latest, changed_at)
+        return true if latest.nil? || !latest.dry_run?
+        return true if latest.blockers.any? { |problem| NOT_READ.include?(problem["code"]) }
+
+        latest.created_at < @now.call - @after || latest.created_at < changed_at
+      end
+
+      def work(ids)
+        loaded = PreparedProduct.where(id: ids).index_by(&:id)
+        ids.filter_map { |id| loaded[id] }.each do |prepared|
+          if @over_time.call
+            @out_of_time = true
+            @run.note("time_box", TIME_BOX) unless @run.noted?("time_box")
+            break
+          end
+          make(prepared)
+          @run.save!
+          break if @stop
+        end
+      end
+
+      # The push takes the product's lock again, which the same session may:
+      # the checks and the dry run are one piece.
+      def make(prepared)
+        Imports::Lock.with_prepared_product(prepared) do |acquired|
+          next left if !acquired || person_first?(prepared.reload)
+          # It changed since it was selected: nothing is due for it.
+          next @handled += 1 if !prepared.ready? || prepared.held?
+          next if needs_seal?(prepared)
+
+          count(Shopify::Push.new(by: BY, client: @watch, seal: @seal, now: @now).call(prepared))
+          @handled += 1
+        end
+      rescue Imports::Busy
+        left
+      end
+
+      def left
+        @handled += 1
+        @run.bump(:dry_runs_left)
+      end
+
+      # A person's dry run or write that is waiting, a person's push that may
+      # be about to be confirmed, a preparation a person queued.
+      def person_first?(prepared)
+        now = @now.call
+        return true if prepared.run_pending?(now)
+        return true if prepared.shop_push_requests.where(finished_at: nil).any? { |request| request.pending?(now) }
+
+        latest = prepared.shop_pushes.order(:id).last
+        latest.present? && !Automation.scheduled?(latest) && latest.created_at >= now - Shopify::Preview::MAX_AGE
+      end
+
+      # The instalment plan of a pre-order belongs to Seal: without Seal's
+      # credentials such a dry run would say less than a write needs.
+      # The plan is built from the database here, without a request.
+      def needs_seal?(prepared)
+        return false if @seal.configured?
+        return false unless Shopify::ProductPlan.call(prepared, now: @now.call).selling_plan&.dig("via") == "seal"
+
+        unless @run.noted?("seal_not_configured")
+          @run.note("seal_not_configured", "Products whose instalment plan belongs to Seal got no dry run: Seal is not configured (SEAL_API_TOKEN). They wait for one.")
+        end
+        true
+      end
+
+      def count(push)
+        @run.bump(outcome(push))
+        if (error = @watch.error)
+          stop(code_of(error), "The dry runs stopped: #{SHOP_STOPS[code_of(error)]} (#{error.class.name}). The rest wait for the next run.", error)
+        elsif push.steps.any? { |step| step["name"] == "selling_plan" && step["status"] == "failed" }
+          stop("seal_failed", "The dry runs stopped: #{SHOP_STOPS['seal_failed']}. The rest wait for the next run.")
+        end
+      end
+
+      # What a push would do, as the admin interface counts it (Admin::ShopLinks).
+      def outcome(push)
+        return :dry_runs_blocked unless push.planned?
+        return :dry_runs_nothing unless Shopify::Preview.sends?(push)
+
+        push.action == "create" ? :dry_runs_create : :dry_runs_complete
+      end
+
+      # One query, before anything is recorded for a product: whether the shop answers.
+      def shop_answers?
+        @watch.query(Shopify::Mutations::GRANTED_SCOPES)
+        true
+      rescue Shopify::Error => e
+        stop(code_of(e), "No dry run was made: #{SHOP_STOPS[code_of(e)]} (#{e.class.name}). They wait for the next run.", e)
+        false
+      end
+
+      # A plan refuses references older than Shopify::ProductPlan::MAX_AGE;
+      # they are read again before they could become that during the run.
+      def references_read?
+        references = Shopify::References.new
+        return true unless references.empty? || references.read_at < @now.call - (Shopify::ProductPlan::MAX_AGE - @margin)
+
+        Shopify::ReferenceSync.call(client: @watch)
+        @run.note("references_read", "The shop's references were read: a plan needs them younger than #{Shopify::ProductPlan::MAX_AGE.in_hours.to_i} hours.")
+        true
+      rescue Shopify::Error => e
+        stop(code_of(e), "No dry run was made: the shop's references could not be read, #{SHOP_STOPS[code_of(e)]} (#{e.class.name}). What was stored is unchanged.", e)
+        false
+      end
+
+      def stop(code, detail, error = nil)
+        @stop = code
+        @run.shop_stop = code
+        @run.note(code, detail)
+        EventLog.public_send(STOPS_THAT_BLOCK.include?(code) ? :warn : :info, "import.automation_dry_runs_stopped", run: @run.id, code: code, error: error&.class&.name)
+      end
+
+      def code_of(error)
+        case error
+        when Shopify::NotConfiguredError then "shop_not_configured"
+        when Shopify::AuthenticationError, Shopify::AccessDeniedError then "shop_refused"
+        when Shopify::ThrottledError then "shop_throttled"
+        else "shop_unreadable"
+        end
+      end
+    end
+  end
+end
