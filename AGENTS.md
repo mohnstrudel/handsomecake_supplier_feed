@@ -109,6 +109,7 @@ it works.
 | `app/controllers/oauth/`, `app/services/oauth/`, `config/initializers/doorkeeper.rb` | OAuth authorization server (Doorkeeper): consent, tokens, discovery documents, redirect policy. |
 | `app/controllers/admin/connected_apps_controller.rb` | Registering OAuth clients, last use, revoking access. |
 | `app/controllers/admin/`, `app/views/admin/` | Admin interface (Turbo, Stimulus, Tailwind). |
+| `app/services/admin/` | What the lists and the dashboard of the admin interface read about the shop, from the database alone: `ShopLinks` (whether a listing or a prepared product is in the shop, as a lookup for a page and as a filter), `ShopNumbers` (the dashboard's numbers). They take the status by the rules of the section "Shop" (`ShopPush.latest_states`, `#status_of`); `Product` gets no association to the import layer, and nothing here reaches the API, the feeds or the MCP endpoint. |
 | `app/controllers/feeds_controller.rb`, `app/services/feeds/` | RSS and JSON Feed. |
 | `app/jobs/`, `config/queue.yml`, `config/recurring.yml`, `bin/jobs` | Background jobs, stored in PostgreSQL by Solid Queue. |
 | `app/mailers/`, `config/initializers/mail.rb` | Outgoing mail (SMTP settings from the environment). |
