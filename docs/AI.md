@@ -5,10 +5,12 @@ looking at images, recognising a franchise and its characters, writing a
 description, translating it. This document describes that part: what a model is
 asked, what it is never asked, what a call costs and how the cost is limited.
 
-What exists today is the machinery and a benchmark. **Nothing calls a model by
-itself**: no job, no scheduled task and no admin action does. A model is called
-only when an operator runs `bin/rails ai:benchmark` with an explicit
-confirmation (see [Benchmark](#benchmark)).
+**Nothing calls a model by itself**: no job, no scheduled task and no admin
+action does. A model is called in two cases only, both started by an operator:
+`bin/rails ai:benchmark` with an explicit confirmation (see
+[Benchmark](#benchmark)), and the preparation of products
+(`bin/rails imports:prepare`, [`IMPORT.md`](IMPORT.md)) when
+`IMPORT_AI_ENABLED=true` is set. That switch is off by default.
 
 ## Principle: a specialist, not an orchestrator
 
@@ -267,10 +269,11 @@ again, because the version is part of every cache key.
 
 `Ai::Tasks::AnalyzeProduct` shows the vision model the first five **approved**
 images (scaled to 768 px) together with the supplier's listing and asks: product
-type, franchise, characters, a material the listing names in so many words, a
-neutral description of what the photos show, features, and anything a person
-should check. Each recognition carries a confidence; a name the model was not
-sure of is not used for the description.
+type, franchise, characters, the theme (what the statue shows the character
+as, such as "Train Conductor"; null when there is none), a material the
+listing names in so many words, a neutral description of what the photos show,
+features, and anything a person should check. Each recognition carries a
+confidence; a name the model was not sure of is not used for the description.
 
 If no image was approved there is nothing to analyse, and the product is a case
 for a person.
@@ -308,7 +311,10 @@ rotation is applied, and what a model receives is a JPEG without metadata.
 | `Ai::Tasks::ResolveFranchise`: which name the shop already uses | classification | the answer names an entry that really is in the list |
 
 `ResolveFranchise` needs no model when the recognised name is literally in the
-list, or when the list is empty.
+list, or when the list is empty and the name is short. A title of four words
+or more is always asked about, because fans may have an established short form
+for it ("Tensura"); that short form is what a title uses, and the full title
+stays in the description.
 
 ## Prompts
 
@@ -318,7 +324,7 @@ and a `VERSION`.
 | Prompt | Purpose in `ai_requests` | Version |
 | --- | --- | --- |
 | `ContentReview` | `content_review` | 1 |
-| `ProductAnalysis` | `product_analysis` | 1 |
+| `ProductAnalysis` | `product_analysis` | 2 |
 | `ProductCopy` | `product_copy` | 1 |
 | `Translation` | `translation` | 1 |
 | `FranchiseResolution` | `franchise_resolution` | 1 |

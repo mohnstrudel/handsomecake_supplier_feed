@@ -1,0 +1,39 @@
+require "rails_helper"
+
+RSpec.describe Imports::Names do
+  describe ".slug" do
+    {
+      "WeArtDoing Studio" => "weartdoing-studio",
+      "Ruri & Hiyoko" => "ruri-hiyoko",
+      "Lana's mother & Tangela" => "lanas-mother-tangela",
+      "  QY  Studio " => "qy-studio",
+      "Mikasa Ackermann" => "mikasa-ackermann",
+      "Pokémon" => "pokemon",
+      "Re:Zero – Starting Life" => "re-zero-starting-life",
+      "ＷＱ Studio" => "wq-studio",
+      "1:6" => "1-6",
+      "呪術廻戦" => "",
+      nil => ""
+    }.each do |text, slug|
+      it "turns #{text.inspect} into #{slug.inspect}" do
+        expect(described_class.slug(text)).to eq(slug)
+      end
+    end
+
+    it "never produces double or outer hyphens" do
+      expect(described_class.slug("--A  --  B--")).to eq("a-b")
+    end
+  end
+
+  it "gives a person's name one key in either order" do
+    expect(described_class.person_key("Gojo Satoru")).to eq(described_class.person_key("Satoru Gojo"))
+    expect(described_class.person_key("Uzumaki Naruto")).to eq("naruto uzumaki")
+    expect(described_class.person_key("Naruto")).not_to eq(described_class.person_key("Naruto Uzumaki"))
+  end
+
+  it "gives a title one key however it is spaced or punctuated" do
+    expect([ "Re:Zero", "Re Zero", "ReZero", "re-zero" ].map { |title| described_class.title_key(title) }.uniq).to eq([ "rezero" ])
+    expect(described_class.title_key("One Piece")).not_to eq(described_class.title_key("One Punch Man"))
+    expect(described_class.title_key("呪術廻戦")).to eq("呪術廻戦")
+  end
+end
