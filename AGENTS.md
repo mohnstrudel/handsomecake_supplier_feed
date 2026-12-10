@@ -357,7 +357,9 @@ Read `docs/SHOPIFY.md` first.
      job runs, that the switch is still on, the person (`requested_by`, the
      session's e-mail address) is still an administrator, the product is the
      dry run's and the confirmed domain is the configured one. It takes its
-     request once and is never retried.
+     request once and is never retried. It writes what the confirmed dry
+     run was of and nothing else: a push, or the activation of a draft
+     (below). A write has no kind of its own.
 
   There is no third place. Do not add one, a default that writes, a way
   around one of the conditions or a second caller of `ShopPushJob`, and do
@@ -384,7 +386,11 @@ Read `docs/SHOPIFY.md` first.
   after the product was created, before anything else is sent.
 * **A request the shop accepted proves nothing.** A push reads the product
   back and compares it with the plan; `done` means nothing is missing. Do
-  not mark a push done from the answers of its mutations.
+  not mark a push done from the answers of its mutations. An image the shop
+  took is processed afterwards and may fail: its status is read
+  (`ProductState#media`), and a run that sent images is done only when
+  every one is `READY`. The starting stock is read back once, by the push
+  that created the product.
 * **Every push is recorded** in `shop_pushes` with its steps, dry runs
   included, and a finished row is never changed.
 * **Nothing about the shop is a constant.** IDs of locations, sales channels,
@@ -419,6 +425,17 @@ Read `docs/SHOPIFY.md` first.
   written gives way to the planned one, in a run the operator told so
   (`REPLACE_OWN_SKUS=yes`). Do not make it a default, and do not widen it to
   a value a person set or to another field.
+* **A draft is activated by a run of its own, and only as it was planned**
+  (owner, 2026-12-10). `Shopify::Push` with `activate` sends the status
+  `ACTIVE` and nothing else, in the two places that write and nowhere else,
+  for a product the import created (`shop_products.origin`) that the shop
+  has as a draft, that lacks nothing the plan names, differs in nothing the
+  completion compares, and whose images are all processed. Do not activate
+  in a run that creates or completes; do not activate a product the shop
+  had before, an archived one, or one that differs "only a little": a
+  difference is a person's to settle. Do not write any other status, and do
+  not add an activation that runs by default or on a schedule: releasing
+  that is the owner's (the staged rollout).
 * **The link is the guard against a second product.** A `shop_products` row
   is made by a person's decision (`Imports::Decisions#link_shop_product`) or
   by the write that created the product, and it stays: do not cascade it, do

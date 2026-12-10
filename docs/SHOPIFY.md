@@ -11,13 +11,14 @@ written.
 (`bin/rails shopify:references`), the plan of what a prepared product
 would be in the shop (`bin/rails shopify:plan`), the link to a product the
 shop already has (`bin/rails shopify:link`), the push that creates a draft or
-completes a product (`bin/rails shopify:push`), and the section "Shop" of a
-prepared product in the admin interface, which reads the shop in a dry run,
-takes the decisions about what it found and, once the owner switched it on,
-pushes one product a person confirmed.
+completes a product and the run that activates a draft
+(`bin/rails shopify:push`), and the section "Shop" of a prepared product in
+the admin interface, which reads the shop in a dry run, takes the decisions
+about what it found and, once the owner switched it on, pushes or activates
+one product a person confirmed.
 
-**What does not exist yet**: activating a draft, and anything that changes a
-product after it was written (stock, availability, prices); see
+**What does not exist yet**: anything that changes a product after it was
+written (stock, availability, prices), and anything that runs by itself; see
 [Not built yet](#not-built-yet). The client refuses a mutation unless it was
 built to write, which two places do (see [Reading only](#reading-only)).
 
@@ -351,7 +352,7 @@ missing). `Shopify::Completion` compares it with the plan:
 | Description, vendor, product type | the shop's field is empty | left; a different vendor or type is listed |
 | SKU, cost per item | the variant has none | left; a different value is listed. One exception, below: a SKU the import wrote itself. |
 | Metafields | the product has no value for the key | left; a different value is listed. A text that differs only in spacing or capitals counts as the same. An **assumed** release date is not added (`assumption_not_added`): it is good enough for a draft a person looks at, and no fact about a product that is on sale. |
-| Images | the product has no image at all | left |
+| Images | the product has no image at all | left. Each image is read with the status the shop gives it: one the shop gave up on (`image_failed`) or is not finished with (`images_processing`) is reported, and none is sent a second time or removed. In a product the import created, another number of images than the plan has is listed as a difference; the gallery of a product the shop had before is the shop's own. |
 | Translations | the language has no title or no description | left. The title is the shop's title in the other language, not the prepared one. The description is the prepared text of that language: it describes the same product and is not a translation of the shop's own description. |
 | Option names | an option the import knows ("Scale", "Edition", "Color") has no translation | left |
 | Sales channels | the product is not selected for a channel. A draft is published nowhere: a channel it is staged for counts as there. | |
@@ -359,7 +360,9 @@ missing). `Shopify::Completion` compares it with the plan:
 
 **Never touched**: title, status, tags, template, price, stock, stock
 tracking. A price that differs is listed and left; what a changed supplier
-price does to a product in the shop is a later phase.
+price does to a product in the shop is a later phase. The status has one
+way of its own, and only for a draft the import created: see
+[Activating a draft](#activating-a-draft).
 
 **Variants** are paired before anything is added: by the same SKU; one
 planned variant with a product without options; otherwise a variant of the
@@ -452,6 +455,12 @@ Decided by the owner on 2026-12-09:
 | A push from the admin interface is confirmed with the button of the page that names the product and the shop; the domain is not typed. | `Admin::ShopController#confirm`: the form carries the domain the page showed, and the write is refused when another one is configured by then. |
 | The admin interface may push one product a person confirmed: the second and last place that writes, beside the task. | `ShopPushJob`, off until the owner sets `SHOPIFY_ADMIN_PUSH_ENABLED` (see [Pushing from the admin interface](#pushing-from-the-admin-interface)); not run against the live shop yet. |
 
+Decided by the owner on 2026-12-10:
+
+| Decision | State |
+| --- | --- |
+| A draft the import created can be activated, by the task and from the admin interface, once it was verified. | `Shopify::Push` with `activate`, a run of its own (see [Activating a draft](#activating-a-draft)); not run against the live shop yet. Chosen where the decision leaves room, and one place in the code each: only a draft that lacks nothing and differs in nothing is activated; never in the run that created or completed it; from the admin interface behind the same switch as a push (`SHOPIFY_ADMIN_PUSH_ENABLED`), with no switch of its own. |
+
 ## The push
 
 ```bash
@@ -459,6 +468,7 @@ bin/rails shopify:push                    # DRY RUN for every product that is re
 bin/rails shopify:push PRODUCTS=1,8       # DRY RUN for these supplier products
 bin/rails shopify:push PRODUCTS=1 WRITE=yes CONFIRM=<the shop's domain> BY="<your name>"   # writes
 bin/rails shopify:push PRODUCTS=1 REPLACE_OWN_SKUS=yes   # DRY RUN that would also replace a SKU the import wrote itself
+bin/rails shopify:push PRODUCTS=1 ACTIVATE=yes           # DRY RUN of activating the draft, and of nothing else
 ```
 
 `Shopify::Push` brings a prepared product into the shop, or says what that
@@ -518,7 +528,7 @@ What a push does, in this order:
 | `translations` | `translationsRegister` | Per product and per option, against the digest of the text that is translated, read just before. |
 | `sales_channels` | `publishablePublish` | The channels the product is not on. |
 | `selling_plan` | Seal's `append-product-variants` | For a pre-order. Seal is asked first whether its rule lists the product; then nothing is sent. Without a token, or without exactly one rule of the group's name, the step is `skipped` and the product stays incomplete. |
-| Reading back | queries | The product is read again and compared with the plan. `done` only when nothing is missing; for a new product also when nothing differs from what was sent. |
+| Reading back | queries | The product is read again and compared with the plan. `done` only when nothing is missing; for a new product also when nothing differs from what was sent, the starting stock included; and for a run that sent images, when the shop has processed every one of them. |
 
 **The starting stock is written by the creating call and by nothing else.**
 A second push finds the product linked and only completes it, and a
@@ -556,9 +566,80 @@ written, the next plan finds the product by its SKU and title and stops
 (`sku_in_shop`, `title_in_shop`): a person links it. Nothing is created
 beside it.
 
-Not part of a push: activating the draft, the weight (Shopify's default of 0
-is relied on), the status of each image after Shopify processed it, and
+**An image the shop accepted is not yet an image the shop has.** Shopify
+takes the URLs at once and fetches and processes the images afterwards; each
+has a status (`UPLOADED`, `PROCESSING`, `READY`, `FAILED`). A write that sent
+images reads them again until none is being processed, for a minute at most
+(`Push::IMAGE_WAITS`). An image the shop gave up on (`image_failed`, with the
+shop's reason) or is still working on after that minute (`images_processing`)
+leaves the push `incomplete`. A later push sends no image again and removes
+none: it reports what it sees, and a person settles it in the shop.
+
+**The starting stock is read back once**, at the location it was sent to,
+by the push that created the product (`differs_after_write` when the shop
+has another quantity there, or none). From then on the stock is the shop's:
+a later push does not read it, and a unit that was sold is no difference.
+
+Each push records the status the shop's product had when it was last read
+(`shop_pushes.product_status`), so that the admin interface can say whether
+the shop has a draft without asking the shop.
+
+Not part of a push: the weight (Shopify's default of 0 is relied on) and
 anything about a product that changed at the supplier after it was written.
+Activating a draft is a run of its own:
+
+### Activating a draft
+
+A new product is created as a draft, and no push changes a status. A draft
+becomes visible to customers by a run that was told to activate (owner,
+2026-12-10) and that does nothing else: `ACTIVATE=yes` for the task, the
+dry run "Check the draft for activation" in the admin interface. Such a run
+has the action `activate` in `shop_pushes`. It reads the shop's product and
+sends one thing, `productUpdate` with the status `ACTIVE`, and only when all
+of this holds:
+
+| Condition | Otherwise |
+| --- | --- |
+| Nothing blocks the plan: the product is `ready`, not on hold, the references are fresh, no other product of the shop stands in the way. | the plan's own code (`not_ready`, `on_hold`, …) |
+| The shop has a product for it. | `nothing_to_activate`: it is pushed first, and created as a draft. |
+| The import created that product (`shop_products.origin`). A product the shop had before keeps the status a person gave it, whatever it is. | `not_created_by_import` |
+| The shop still has it. | `shop_product_missing` |
+| It is a draft. An active product needs nothing (`already_active`, a note); an archived or unlisted one was made so by a person and stays. | `not_a_draft` |
+| It lacks nothing the plan names: no field, SKU, cost, metafield, translation, sales channel, no instalment plan a pre-order needs, no variant. | `draft_incomplete`: it is pushed first. An activating run adds nothing. |
+| It differs in nothing from the plan: title, vendor, type, tags, template, SKU, price, cost, metafields, and the number of images. | `draft_differs`, with each difference. |
+| Every image is processed. | `images_not_ready` |
+
+The rule behind the last three: **the import activates what it planned and
+nothing else.** A draft a person changed in the shop, a price that rose
+since the draft was written, an image that was left out after it was sent:
+each is a difference, and a difference is for a person, who changes the
+prepared product, or the draft, or activates the draft in the shop
+themselves. The stock is not compared: it is the shop's from the moment the
+draft exists.
+
+After the write the status is read back like everything else: `done` only
+when the shop says `ACTIVE` (`shopify.product_activated` in the log). A
+sales channel that does not show the product as published by then is named
+in a note (`channels_pending`): a channel may take a while, or want something
+of its own first.
+
+A run activates or replaces SKUs, never both, and an activation is never part
+of a push that creates or completes: a person can look at the draft in
+between. Nothing activates by itself; a schedule that does is part of the
+staged rollout (a later phase).
+
+Checked against the live shop on 2026-12-10, with queries only: the new
+queries (`ProductStateMedia`, `ProductStateStock`, the published channels)
+are valid in version 2026-10 and cost little (requested 79, 21 and 39
+points); the ten linked products were read with them (every image `READY`,
+a stock of 2 at the shop's location, a draft published nowhere and an
+active product in all six channels); a dry run of the push over the seven
+ready products finds nothing missing, as before; a dry run of the
+activation refuses the five the shop had before (`not_created_by_import`)
+and has nothing to do for the two the import created, which a person had
+activated in the shop (`already_active`). **No activation has been written
+to the live shop**: the write is exercised against the stand-in shop of the
+specs only.
 
 The shapes of the mutations were read from the API's schema (version
 2026-10, introspection with the read-only app) and from nothing else; the
@@ -744,7 +825,7 @@ page shows what the job recorded, with its time.
 
 | | |
 | --- | --- |
-| The link | Which product of the shop this one is, how it was found, who said so. A link the shop had can be removed; the link of a product the import created stays. |
+| The link | Which product of the shop this one is, how it was found, who said so, and the status it had in the shop when a push last read it (`shop_pushes.product_status`), with the time. A link the shop had can be removed; the link of a product the import created stays. |
 | Other statues | The products of the shop a person said are other statues, with what they were found by and their SKUs. Taken back here while the product has no link. |
 | What the shop has | The products the latest reading found, what each was found by, its SKUs, and what was decided about it: this product, another statue, linked to another prepared product, or nothing yet (then it stands in the way). |
 | Pushes | The latest five rows of `shop_pushes`, dry runs and writes, with status, time, who, the steps and what stood in the way; the notes of the latest. |
@@ -834,12 +915,29 @@ What the jobs record when they do not go ahead:
 | `push_not_confirmed` | `ShopPushJob` | The person is no administrator any more, the dry run is of another product, or the confirmed shop is not the configured one. |
 | `preview_outdated` | `Shopify::Push` | The dry run no longer holds (see [The push](#the-push)). |
 
-Not in the interface: activating a draft, stock or availability, anything on
-a schedule, several products at once, and `REPLACE_OWN_SKUS`, which stays an
-option of the task.
+**Activating a draft** goes the same way, with a dry run of its own (owner,
+2026-12-10). For a product the import created, and that was not active when
+it was last read, the section offers "Check the draft for activation (dry
+run)": `ShopPreviewJob` with `activate` (a column of `shop_push_requests`),
+which reads the draft and records a dry run with the action `activate`: the
+one step it would send, or what stands in the way (see
+[Activating a draft](#activating-a-draft)). From that dry run, and under the
+same conditions 1. to 5., "Activate the draft…" opens the confirmation page,
+which says that customers will see the product, and its button queues
+`ShopPushJob`. The job does what the dry run it confirms was of
+(`ShopPush#activation?`): a write has no kind of its own (a check constraint
+keeps `activate` off a write's request), `Shopify::Push` refuses a dry run of
+the other kind (`preview_outdated`), and the draft is read again and
+activated only if it is still what the plan says. A product the shop had
+before is not offered and not taken (`Admin::ShopController::NOT_OURS`).
+
+Not in the interface: stock or availability, anything on a schedule, several
+products at once, and `REPLACE_OWN_SKUS`, which stays an option of the task.
 
 ## Not built yet
 
-Activating a draft after it was verified, the status of each image, pushes
-on a schedule or of several products at once, and everything about a
-product that changes after it was written (stock, availability, prices).
+Pushes or activations on a schedule or of several products at once from the
+admin interface, and everything about a product that changes after it was
+written (stock, availability, prices). An image the shop could not process
+is reported and not replaced: sending it again, or removing one that was
+left out later, is a person's work in the shop.

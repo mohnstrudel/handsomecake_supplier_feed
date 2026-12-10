@@ -23,6 +23,10 @@
         <% else %>
           <span class="text-xs text-zinc-500">The import created it: the link stays.</span>
         <% end %>
+        <% if shop.product_status %>
+          <span class="flex items-center gap-1"><%= badge shop.product_status.downcase %>
+            <span class="text-xs text-zinc-500">in the shop when it was last read, <%= timestamp(shop.state.finished_at || shop.state.created_at) %></span></span>
+        <% end %>
       <% else %>
         <span class="text-zinc-600">Not linked to a product of the shop: a push would create a new draft.</span>
       <% end %>
@@ -47,7 +51,7 @@
     <% end %>
 
     <% shop.pending.each do |request| %>
-      <p class="flex items-center gap-2"><%= badge(request.dry_run? ? "reading the shop…" : "writing to the shop…", :info) %>
+      <p class="flex items-center gap-2"><%= badge(request.dry_run? ? "reading the shop…" : (request.activation? ? "activating the draft…" : "writing to the shop…"), :info) %>
         <span class="text-xs text-zinc-500">asked for by <%= request.requested_by %>, <%= timestamp(request.created_at) %><%= request.started_at ? "" : "; waiting for the worker" %></span></p>
     <% end %>
     <% shop.interrupted.each do |request| %>
@@ -120,13 +124,13 @@
               <div class="flex flex-wrap items-center gap-2">
                 <%= badge push.status %>
                 <span class="font-medium"><%= push.dry_run? ? "Dry run" : "Write" %></span>
-                <% if push.action %><span class="text-zinc-600"><%= push.action == "create" ? "create a draft" : "complete the shop's product" %></span><% end %>
+                <% if push.action %><span class="text-zinc-600"><%= { "create" => "create a draft", "complete" => "complete the shop's product", "activate" => "activate the draft" }.fetch(push.action) %></span><% end %>
                 <span class="text-xs text-zinc-500">for <%= push.started_by %>, <%= timestamp(push.finished_at || push.created_at) %></span>
               </div>
               <% if push.steps.any? %>
                 <p class="mt-1 text-xs text-zinc-600"><%= push.steps.map { |step| "#{step['name'].tr('_', ' ')}: #{step['status']}" }.join(" · ") %></p>
               <% elsif push.planned? %>
-                <p class="mt-1 text-xs text-zinc-600">Nothing to send: the shop's product lacks nothing.</p>
+                <p class="mt-1 text-xs text-zinc-600"><%= push.activation? ? "Nothing to send: there is nothing to activate." : "Nothing to send: the shop's product lacks nothing." %></p>
               <% end %>
               <% push.blockers.each do |problem| %>
                 <p class="mt-1 text-xs text-rose-700"><code class="font-mono"><%= problem["code"] %></code> <%= problem["detail"] %></p>
@@ -148,15 +152,23 @@
       <span class="text-xs text-zinc-500">A dry run sends queries only. It runs in the background; this page shows what it found.</span>
     </div>
 
+    <% if shop.activation_offered? %>
+      <div class="flex flex-wrap items-center gap-3">
+        <%= button_to "Check the draft for activation (dry run)", preview_admin_product_shop_path(@product, activate: 1), class: secondary, disabled: shop.busy? || !shop.configured?,
+              title: "Reads the draft the import created and says whether it is what the plan says. Nothing is written." %>
+        <span class="text-xs text-zinc-500">A draft is activated only when it lacks nothing and differs in nothing from the plan, and only from this dry run. Until then customers do not see it.</span>
+      </div>
+    <% end %>
+
     <% if !shop.released? %>
       <p class="text-zinc-600"><%= Admin::ShopController::NOT_RELEASED %></p>
     <% elsif shop.configured? && !shop.busy? %>
       <div class="flex flex-wrap items-center gap-3">
         <% if shop.pushable? %>
-          <%= link_to "Push into the shop…", push_admin_product_shop_path(@product, preview: shop.preview.id), class: primary %>
+          <%= link_to shop.preview.activation? ? "Activate the draft…" : "Push into the shop…", push_admin_product_shop_path(@product, preview: shop.preview.id), class: primary %>
           <span class="text-xs text-zinc-500">Opens a page that names what would be written. Nothing is sent before it is confirmed there.</span>
         <% else %>
-          <p class="text-zinc-600">A push is offered from the latest dry run. <%= shop.push_refusal %></p>
+          <p class="text-zinc-600">A push, or an activation, is offered from the latest dry run. <%= shop.push_refusal %></p>
         <% end %>
       </div>
     <% end %>

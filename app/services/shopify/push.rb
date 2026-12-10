@@ -29,6 +29,11 @@ module Shopify
   # (shop_pushes says which) where the plan now gives another. Without it,
   # and for every SKU a person set, the shop's SKU stays.
   #
+  # `activate: true` makes the run an activation and nothing else: it sends
+  # the status ACTIVE for a draft the import created, and only when the shop's
+  # product is in every compared value what the plan says. It creates and
+  # completes nothing; a draft that lacks something is pushed first.
+  #
   # Every push, dry runs included, is a row of shop_pushes with its steps.
   class Push
     # The ID a product has in a dry run, before it exists.
@@ -37,16 +42,24 @@ module Shopify
     # could not be taken (the instalment plan without a way into it), which
     # leaves the product incomplete and stops nothing else.
     FAILED = %w[refused failed].freeze
+    ACTIVATE = "activate".freeze
+    # Seconds between the readings of images the shop is still processing
+    # after a write that sent some: a minute in all, then the push says so.
+    IMAGE_WAITS = [ 2, 3, 5, 10, 20, 20 ].freeze
 
-    def initialize(by:, client: Client.new, seal: Seal::Client.new, write: false, replace_own_skus: false, now: -> { Time.current })
+    def initialize(by:, client: Client.new, seal: Seal::Client.new, write: false, replace_own_skus: false, activate: false,
+                   now: -> { Time.current }, sleeper: Http::Client.default_sleeper)
       @by = by.to_s.strip.presence or raise ArgumentError, "A push needs a name."
       raise ReadOnlyError, "A write needs a client that was built to write. Nothing was sent." if write && client.read_only?
+      raise ArgumentError, "A run activates a draft or replaces SKUs, not both." if activate && replace_own_skus
 
       @client = client
       @seal = seal
       @write = write
       @replace_own_skus = replace_own_skus
+      @activate = activate
       @now = now
+      @sleeper = sleeper
     end
 
     # Returns the ShopPush that records what happened.
@@ -70,14 +83,14 @@ module Shopify
       @prepared = prepared
       @steps = []
       @problems = []
-      @matches = @digest = nil
-      if @confirms && (refusal = Preview.refusal(@confirms, @prepared, now: @now.call))
+      @matches = @digest = @shop_status = nil
+      if @confirms && (refusal = Preview.refusal(@confirms, @prepared, now: @now.call) || other_kind)
         blocker("preview_outdated", refusal)
         return finish("blocked", nil)
       end
 
       plan = build_plan
-      @action = plan.action
+      @action = @activate ? ACTIVATE : plan.action
       @matches = plan.matches
       @digest = plan.digest
       blocker("preview_outdated", Preview::CHANGED) if @confirms && Preview.changed?(@confirms, plan)
@@ -85,6 +98,7 @@ module Shopify
 
       check_scopes(plan)
       return finish("blocked", plan) if plan.blocked? || blocked?
+      return activation(plan) if @activate
 
       plan = create_entries(plan) if plan.creates.any?
       return finish(failed? ? "failed" : "blocked", plan) if failed? || plan.blocked?
@@ -113,6 +127,13 @@ module Shopify
     end
 
     def references = Shopify::References.new
+
+    # A write does what the dry run it confirms did: a push, or an activation.
+    def other_kind
+      return if (@confirms.action == ACTIVATE) == @activate
+
+      "The preview was of #{@confirms.action == ACTIVATE ? 'an activation' : 'a push'}, and this is the other: read the shop again."
+    end
 
     # The SKUs this run may replace: none, unless the operator asked for it.
     def own_skus(plan) = @replace_own_skus && plan.target ? ShopPush.skus_sent_to(plan.target["id"]) : []
@@ -200,13 +221,13 @@ module Shopify
     # The shop's product as it is; for a dry run of a new product, as the
     # creating call would leave it.
     def state_of(plan)
-      return ProductState.read(plan.target["id"], locales: references.translation_locales, client: @client) if plan.target
+      return read_state(plan) if plan.target
 
       product = plan.product
       names = plan.variants.first.to_h["options"].to_h.keys
       ProductState::State.new(
         id: NEW_PRODUCT, title: product["title"], handle: nil, status: ProductPlan::STATUS, vendor: product["vendor"], product_type: product["productType"],
-        tags: product["tags"], template: product["templateSuffix"], description_html: product["descriptionHtml"], media_count: 0,
+        tags: product["tags"], template: product["templateSuffix"], description_html: product["descriptionHtml"], media_count: 0, media: [],
         options: (names.presence || [ ProductState::DEFAULT_OPTION ]).map { |name| { "id" => "(the option #{name})", "name" => name } },
         variants: plan.variants.map do |row|
           row.slice("sku", "price", "cost", "tracked", "inventoryPolicy").merge(
@@ -214,8 +235,16 @@ module Shopify
           )
         end,
         metafields: plan.metafields.to_h { |field| [ field["key"], { "type" => field["type"], "value" => Mutations.metafield_value(field) } ] },
-        publications: [], selling_plan_groups: [], translations: references.translation_locales.to_h { |locale| [ locale, { "options" => {} } ] }
+        publications: [], published: [], selling_plan_groups: [], translations: references.translation_locales.to_h { |locale| [ locale, { "options" => {} } ] }
       )
+    end
+
+    # The shop's product as it is now, and the status it was last seen with.
+    def read_state(plan, stock: false)
+      location = plan.stock_location&.dig("id") if stock
+      state = ProductState.read(plan.target["id"], locales: references.translation_locales, client: @client, stock_at: location)
+      @shop_status = state&.status
+      state
     end
 
     # --- what the product lacks -------------------------------------------------
@@ -307,22 +336,141 @@ module Shopify
       step("selling_plan", "failed", operation: "seal", errors: [ { "message" => e.message } ])
     end
 
-    # --- the end ------------------------------------------------------------------
+    # --- reading back -------------------------------------------------------------
 
     # Reads the product again. A request that was accepted is no proof that
-    # the value is there.
+    # the value is there: an image the shop took is processed afterwards and
+    # may fail, and the starting stock is where the creating call put it or
+    # it is not.
     def verified
       plan = build_plan
-      state = ProductState.read(plan.target["id"], locales: references.translation_locales, client: @client)
+      state = read_back(plan)
       left = Completion.call(plan, state, references: references, own_skus: own_skus(plan))
       left.additions.each { |addition| note("still_missing", "#{addition.field}: #{addition.shows.squish.truncate(80)} is still missing after the write.") }
-      if @action == "create"
-        left.kept.each { |kept| note("differs_after_write", "#{kept.field}: the shop has \"#{kept.shop.truncate(80)}\", the plan says \"#{kept.plan.truncate(80)}\".") }
-      end
+      differences = @action == "create" ? differences_of(left) + stock_differences(plan, state, left) : []
+      differences.each { |difference| note("differs_after_write", difference) }
+      # What became of the images counts for the run that sent them.
+      images = sent_images? ? left.image_trouble : []
+      @problems.concat(images)
       return "failed" if failed?
 
-      left.additions.empty? && (@action != "create" || left.kept.empty?) ? "done" : "incomplete"
+      left.additions.empty? && differences.empty? && images.empty? ? "done" : "incomplete"
     end
+
+    def differences_of(left)
+      left.kept.map { |kept| "#{kept.field}: the shop has \"#{kept.shop.truncate(80)}\", the plan says \"#{kept.plan.truncate(80)}\"." }
+    end
+
+    def sent_images? = @steps.any? { |entry| entry["name"] == "images" && entry["status"] == "ok" }
+
+    # The product after the write. Images that were just sent are given a
+    # moment: the shop takes them at once and processes them afterwards.
+    def read_back(plan)
+      state = read_state(plan, stock: @action == "create")
+      return state unless state && sent_images?
+
+      IMAGE_WAITS.each do |seconds|
+        break if state.media_waiting.empty?
+
+        @sleeper.call(seconds)
+        images = ProductState.media(state.id, client: @client)
+        state = state.with(media: images, media_count: images.size)
+      end
+      state
+    end
+
+    # The starting stock of a product that was just created, at the location
+    # it was sent to. It is compared this once: later it is the shop's.
+    def stock_differences(plan, state, left)
+      place = plan.stock_location or return []
+
+      plan.variants.filter_map do |row|
+        variant = state.variants.detect { |found| found["id"] == left.variants[row["key"]] } or next
+        next if variant["available"] == row["quantity"]
+
+        "variant.stock (#{row['sku']}): the shop has #{variant['available'].nil? ? 'no stock' : variant['available']} at #{place['name']}, the plan says #{row['quantity']}."
+      end
+    end
+
+    # --- activating a draft -------------------------------------------------------
+
+    # A draft becomes visible to customers by a run that was told to
+    # activate and does nothing else. It reads the shop's product and sends
+    # the status only when
+    #
+    # * the import created the product (a product the shop had before keeps
+    #   the status a person gave it),
+    # * the shop has it as a draft (an archived one was archived by a person),
+    # * nothing the plan names is missing, nothing differs from the plan, and
+    #   every image is there and processed.
+    #
+    # Whatever is missing is for a push first, and whatever differs for a
+    # person: the import activates what it planned and nothing else.
+    def activation(plan)
+      target = plan.target
+      return refuse(plan, "nothing_to_activate", "The shop has no product for this one yet: push it first. It is created as a draft.") if target.nil?
+      unless target["origin"] == "created"
+        return refuse(plan, "not_created_by_import", "The shop had #{target['id']} before the import met it: its status is a person's and is not changed.")
+      end
+
+      state = read_state(plan)
+      completion = Completion.call(plan, state, references: references)
+      @problems.concat(completion.problems)
+      return finish("blocked", plan) if completion.blocked?
+
+      if state.active?
+        note("already_active", "The shop's product is active already: there is nothing to activate.")
+        return finish(@write ? "done" : "planned", plan)
+      end
+      return refuse(plan, "not_a_draft", "The shop's product is #{state.status.to_s.downcase}, not a draft: a person made it so, and it stays.") unless state.draft?
+
+      unverified(completion)
+      return finish("blocked", plan) if blocked?
+
+      mutate(ACTIVATE, Mutations::UPDATE_PRODUCT, { "product" => { "id" => state.id, "status" => ProductState::ACTIVE } }, "productUpdate")
+      finish(@write ? activated(plan) : "planned", plan)
+    end
+
+    def refuse(plan, code, detail)
+      blocker(code, detail)
+      finish("blocked", plan)
+    end
+
+    # What keeps the draft from being what the plan says.
+    def unverified(completion)
+      lacking = completion.additions.map(&:field) + completion.notes("variant_not_in_shop", "assumption_not_added").map(&:code)
+      if lacking.any?
+        blocker("draft_incomplete", "The draft still lacks #{lacking.uniq.join(', ')}: push it first. A draft is activated once nothing is missing.")
+      end
+      if completion.kept.any?
+        differences = completion.kept.map { |kept| "#{kept.field} (the shop: #{kept.shop.truncate(60)}; the plan: #{kept.plan.truncate(60)})" }
+        blocker("draft_differs", "The draft is not what the plan says in #{differences.join(', ')}. A person settles that, in the shop or in the prepared product, or activates the draft in the shop.")
+      end
+      return if completion.image_trouble.empty?
+
+      blocker("images_not_ready", "Not every image of the draft is processed: #{completion.image_trouble.map(&:code).join(', ')}. A draft is activated once all of them are.")
+    end
+
+    # The status is read back like everything else.
+    def activated(plan)
+      return "failed" if failed?
+
+      state = read_state(plan)
+      unless state&.active?
+        note("still_missing", "status: the shop's product is #{state ? state.status.to_s.downcase : 'gone'} after the write, not active.")
+        return "incomplete"
+      end
+
+      EventLog.info("shopify.product_activated", prepared_product: @prepared.id, shop_product: state.id)
+      # A channel may take a while, or want something of its own first.
+      pending = plan.publications.reject { |channel| state.published.include?(channel["id"]) }
+      if pending.any?
+        note("channels_pending", "The product is active. #{pending.size} of its #{plan.publications.size} sales channels do not show it as published yet: #{pending.map { |channel| channel['name'] }.join(', ')}.")
+      end
+      "done"
+    end
+
+    # --- the end ------------------------------------------------------------------
 
     def finish(status, plan)
       # A dry run cannot fail to write: what would stop a write stops it.
@@ -332,7 +480,7 @@ module Shopify
       # started from: what a person decides about, and confirms, later.
       push = @prepared.shop_pushes.create!(
         action: @action, dry_run: !@write, status: status, started_by: @by, shopify_product_id: @prepared.reload.shop_product&.shopify_product_id,
-        steps: @steps, problems: problems.map(&:to_h), matches: @matches, plan_digest: @digest, finished_at: @now.call
+        product_status: @shop_status, steps: @steps, problems: problems.map(&:to_h), matches: @matches, plan_digest: @digest, finished_at: @now.call
       )
       EventLog.info("shopify.push", prepared_product: @prepared.id, action: @action, status: status, dry_run: !@write, steps: @steps.size)
       push

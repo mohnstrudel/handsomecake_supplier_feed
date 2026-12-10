@@ -428,7 +428,8 @@ several listings (a pre-order that returns as goods in stock).
   plan group that belongs to Seal's app, so Shopify's API refuses to add a
   product to it for anyone else; Seal's own API can. The client reads only
   (`bin/rails seal:rules`); its one change, appending products to a rule, is
-  refused unless the client was built for writing, which nothing does yet.
+  refused unless the client was built for writing, which only a confirmed
+  write of the push does (`docs/SHOPIFY.md`, "Reading only").
 
 Why no Shopify gem: `shopify_api` opens its own connections, which would be a
 second path to the network beside `Http::Client` (rule 6), and what is needed

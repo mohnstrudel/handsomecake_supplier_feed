@@ -1,4 +1,5 @@
-<% content_for :title, "#{@product.title} · push into the shop" %>
+<% activation = @preview&.activation? %>
+<% content_for :title, "#{@product.title} · #{activation ? 'activate the draft' : 'push into the shop'}" %>
 <%
   card = "rounded-lg border border-zinc-200 bg-white shadow-sm"
   heading = "border-b border-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-900"
@@ -8,7 +9,7 @@
 %>
 
 <div class="mb-3 text-sm"><%= link_to "← Back to the product", admin_product_preparation_path(@product, anchor: "shop"), class: "text-zinc-500 underline" %></div>
-<h1 class="text-xl font-semibold text-zinc-900">Push into the shop</h1>
+<h1 class="text-xl font-semibold text-zinc-900"><%= activation ? "Activate the draft" : "Push into the shop" %></h1>
 
 <section class="mt-4 <%= card %>">
   <h2 class="<%= heading %>">What would be written</h2>
@@ -20,9 +21,12 @@
     <dd class="font-mono"><%= @domain || "not configured" %></dd>
     <dt class="text-zinc-500">In the shop</dt>
     <dd>
-      <% if link %>
+      <% if activation %>
+        Activates the draft <span class="font-mono text-xs"><%= link&.shopify_product_id %></span><% if link&.title %> "<%= link.title %>"<% end %>:
+        customers see it in every sales channel it is selected for, and can buy it. Nothing else is sent.
+      <% elsif link %>
         Completes the shop's product <span class="font-mono text-xs"><%= link.shopify_product_id %></span><% if link.title %> "<%= link.title %>"<% end %>:
-        what it lacks is added, nothing it has is replaced.
+        what it lacks is added, nothing it has is replaced. Its status stays as it is.
       <% else %>
         Creates the product once, as a draft, with its starting stock, and links it; then adds what it lacks. Nothing is activated.
       <% end %>
@@ -56,7 +60,7 @@
 </section>
 
 <% if @refusal %>
-  <p class="mt-4 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200" role="alert">Nothing can be pushed from this dry run. <%= @refusal %></p>
+  <p class="mt-4 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200" role="alert">Nothing can be <%= activation ? "activated" : "pushed" %> from this dry run. <%= @refusal %></p>
 <% else %>
   <section class="mt-4 <%= card %>">
     <h2 class="<%= heading %>">Confirm the write</h2>
@@ -64,8 +68,13 @@
       <%= form.hidden_field :preview_id, value: preview.id %>
       <%# The shop this page named: the write is refused when another one is configured by then. %>
       <%= form.hidden_field :shop, value: @domain %>
-      <p>This writes to the live shop <span class="font-mono font-medium"><%= @domain %></span>. The shop is read again first, and the write stops at whatever stands in the way by then; the product is read back afterwards. It runs in the background and is not repeated when it fails.</p>
-      <%= form.submit "Write to #{@domain}", class: primary %>
+      <% if activation %>
+        <p>This makes the product visible to customers in the live shop <span class="font-mono font-medium"><%= @domain %></span>. The draft is read again first, and is activated only if it is still what the plan says; its status is read back afterwards. It runs in the background and is not repeated when it fails.</p>
+        <%= form.submit "Activate in #{@domain}", class: primary %>
+      <% else %>
+        <p>This writes to the live shop <span class="font-mono font-medium"><%= @domain %></span>. The shop is read again first, and the write stops at whatever stands in the way by then; the product is read back afterwards. It runs in the background and is not repeated when it fails.</p>
+        <%= form.submit "Write to #{@domain}", class: primary %>
+      <% end %>
     <% end %>
   </section>
 <% end %>

@@ -184,7 +184,8 @@ namespace :shopify do
   desc "Bring prepared products into the shop: create a draft, or add what a linked product lacks. A DRY RUN unless WRITE=yes: " \
        "it says what would be sent and sends queries only. Options: PRODUCTS=12,15 (supplier product IDs; default for a dry run: " \
        "every product that is ready) LIMIT=20 BY=<your name> WRITE=yes CONFIRM=<the shop's domain> (really writes to that shop) " \
-       "REPLACE_OWN_SKUS=yes (a SKU the import wrote itself gives way to the planned one)"
+       "REPLACE_OWN_SKUS=yes (a SKU the import wrote itself gives way to the planned one) " \
+       "ACTIVATE=yes (the run activates drafts the import created and that lack nothing, and does nothing else)"
   task push: :environment do
     write = ENV["WRITE"].to_s.strip.downcase == "yes"
     by = ENV["BY"].to_s.strip.presence
@@ -212,8 +213,12 @@ namespace :shopify do
     # ShopPushJob), and only for this run, once all three were said.
     confirmed = write && confirmation.confirmed?
     replace = ENV["REPLACE_OWN_SKUS"].to_s.strip.downcase == "yes"
+    # An activation is a run of its own: it sends the status of a draft and nothing else.
+    activate = ENV["ACTIVATE"].to_s.strip.downcase == "yes"
+    abort "A run activates drafts or replaces SKUs, not both: ACTIVATE=yes or REPLACE_OWN_SKUS=yes. Nothing was sent." if activate && replace
     push = Shopify::Push.new(
-      by: by || "dry run", client: Shopify::Client.new(allow_mutations: confirmed), seal: Seal::Client.new(allow_writes: confirmed), write: confirmed, replace_own_skus: replace
+      by: by || "dry run", client: Shopify::Client.new(allow_mutations: confirmed), seal: Seal::Client.new(allow_writes: confirmed), write: confirmed,
+      replace_own_skus: replace, activate: activate
     )
     pushes = products.map do |prepared|
       result = push.call(prepared)
@@ -225,7 +230,7 @@ namespace :shopify do
     end.compact
 
     puts pushes.map(&:status).tally.map { |status, count| "#{count} #{status}" }.join(", ").presence || "Nothing was done."
-    puts confirmed ? "This was a WRITE to #{domain}." : "This was a dry run: nothing was changed in the shop. A write needs WRITE=yes CONFIRM=#{domain} BY=<your name> PRODUCTS=<IDs>."
+    puts confirmed ? "This was a WRITE to #{domain}." : "This was a dry run: nothing was changed in the shop. A write needs WRITE=yes CONFIRM=#{domain} BY=<your name> PRODUCTS=<IDs>#{' ACTIVATE=yes' if activate}."
     puts "Everything that was#{' or would be' unless confirmed} sent: #{Shopify::PushReport.write(pushes)}" if pushes.any?
   end
 end

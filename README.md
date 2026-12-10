@@ -367,11 +367,12 @@ Heroku Scheduler jobs, logs, backups. The repository deploys nothing by itself.
 
 ## Not built yet
 
-The rest of the import engine: stock synchronisation with the shop,
-activating drafts and the daily report. The preparation of products exists
-with its admin views (`docs/IMPORT.md`) and uses the model work
+The rest of the import engine: stock synchronisation with the shop, the
+daily report and everything that runs by itself. The preparation of products
+exists with its admin views (`docs/IMPORT.md`) and uses the model work
 (`docs/AI.md`), but nothing runs it by itself and it writes to no shop: a
-product reaches the shop only through a push a person confirmed
+product reaches the shop only through a push a person confirmed, as a draft,
+and becomes visible there only through an activation a person confirmed
 (`docs/SHOPIFY.md`). Until the engine is
 complete, the MCP endpoint lets an AI client read the feed, and what that
 client does with the data (drafts in a shop, e-mails) happens outside this

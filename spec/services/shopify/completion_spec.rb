@@ -202,6 +202,52 @@ RSpec.describe Shopify::Completion do
     expect(described_class.call(plan, state_of(complete_product(plan, mediaCount: { "count" => 1 }))).additions).to be_empty
   end
 
+  describe "the images the shop has" do
+    def codes(completion) = completion.problems.map(&:code)
+
+    it "are read for what the shop made of them: one it gave up on and one it is not finished with are reported, and neither is sent again" do
+      plan = linked_plan
+      failure = { "code" => "IMAGE_DOWNLOAD_FAILURE", "message" => "The image could not be downloaded." }
+      images = [ shop_image(1), shop_image(2, status: "FAILED", errors: [ failure ]), shop_image(3, status: "PROCESSING") ]
+
+      completion = described_class.call(plan, state_of(complete_product(plan, "media" => images)))
+
+      expect(completion.additions).to be_empty
+      expect(completion.image_trouble.map(&:to_h)).to eq([
+        { code: "image_failed", blocks: false,
+          detail: "The shop could not process 1 of the product's 3 images (IMAGE_DOWNLOAD_FAILURE: The image could not be downloaded.): look at its media in the shop. An image is not sent a second time." },
+        { code: "images_processing", blocks: false, detail: "The shop is still processing 1 of the product's 3 images: read the shop again in a moment." }
+      ])
+    end
+
+    it "say nothing while every one of them is processed" do
+      plan = linked_plan
+
+      expect(described_class.call(plan, state_of(complete_product(plan))).image_trouble).to be_empty
+    end
+
+    it "are the shop's own in a product the shop had before: how many they are is not compared" do
+      plan = linked_plan
+
+      expect(plan.target["origin"]).to eq("existing")
+      expect(plan.media.size).not_to eq(4)
+      expect(kept(described_class.call(plan, state_of(complete_product(plan)))).map(&:first)).not_to include("media")
+    end
+
+    it "are compared by their number in a product the import created: another number is a difference, and nothing is added or removed" do
+      plan = linked_plan
+      plan = plan.with(target: plan.target.merge("origin" => "created"))
+      same = Array.new(plan.media.size) { |index| shop_image(index + 1) }
+
+      expect(kept(described_class.call(plan, state_of(complete_product(plan, "media" => same))))).to be_empty
+
+      completion = described_class.call(plan, state_of(complete_product(plan, "media" => same + [ shop_image(99) ])))
+
+      expect(kept(completion)).to eq([ [ "media", "#{plan.media.size + 1} images", "#{plan.media.size} approved images" ] ])
+      expect(completion.additions).to be_empty
+    end
+  end
+
   describe "translations" do
     it "translate the title the product has in the shop, not the prepared one" do
       plan = linked_plan

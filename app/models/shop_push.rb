@@ -8,7 +8,10 @@ class ShopPush < ApplicationRecord
   # incomplete: written, and the shop's product still lacks something
   # failed:     a step was refused or broke
   STATUSES = %w[blocked planned done incomplete failed].freeze
-  ACTIONS = %w[create complete].freeze
+  # create:   a new draft
+  # complete: what a product the shop has still lacks
+  # activate: the status of a draft the import created, and nothing else
+  ACTIONS = %w[create complete activate].freeze
 
   belongs_to :prepared_product
 
@@ -33,6 +36,12 @@ class ShopPush < ApplicationRecord
   # The latest push that read what the shop has for the product: the
   # matches a person decides about.
   def self.latest_reading(prepared) = prepared.shop_pushes.where.not(matches: nil).order(:id).last
+
+  # The latest push that read the shop's product: what its status was then
+  # (product_status), without asking the shop.
+  def self.latest_state(prepared) = prepared.shop_pushes.where.not(product_status: nil).order(:id).last
+
+  def activation? = action == "activate"
 
   def blockers = problems.select { |problem| problem["blocks"] }
   def notes = problems.reject { |problem| problem["blocks"] }

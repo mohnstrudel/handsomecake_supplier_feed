@@ -670,9 +670,9 @@ in the code and has tests; a different decision is a small change.
 
 ## Not built yet
 
-Stock and availability of a product after it was written, activating a
-draft, splitting and joining listings, the daily report, and anything that
-runs the preparation or a push on a schedule.
+Stock and availability of a product after it was written, splitting and
+joining listings, the daily report, and anything that runs the preparation,
+a push or an activation on a schedule.
 
 The connection to the shop exists ([`SHOPIFY.md`](SHOPIFY.md)):
 `bin/rails shopify:references` reads what a product refers to (and takes the
@@ -686,4 +686,6 @@ draft, one instalment plan). The section "Shop" of a prepared product does
 the same for one product in the admin interface: it reads the shop in a dry
 run (a job), takes the decisions about what it found, and pushes the product
 a person confirmed, once the owner switched that on
-(`SHOPIFY_ADMIN_PUSH_ENABLED`).
+(`SHOPIFY_ADMIN_PUSH_ENABLED`). A draft the import created is activated by a
+run of its own, from the task (`ACTIVATE=yes`) or the same section, and only
+when it lacks nothing and differs in nothing from what was prepared.

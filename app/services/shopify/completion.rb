@@ -12,6 +12,10 @@ module Shopify
   # are not touched at all. It compares two things it is given and sends
   # nothing.
   #
+  # The status has its own way: a draft the import created is activated by a
+  # run of its own, which this class only tells whether the draft is what
+  # the plan says (Shopify::Push, docs/SHOPIFY.md "Activating a draft").
+  #
   # One exception (owner, 2026-12-09): a SKU the import wrote itself and the
   # shop still has as written gives way to the planned one, when the
   # operator asked for that in this run. `own_skus` names those SKUs; a SKU
@@ -27,6 +31,9 @@ module Shopify
     Result = Data.define(:shop_product_id, :title, :status, :additions, :kept, :variants, :problems) do
       def blocked? = problems.any?(&:blocks)
       def nothing_missing? = additions.empty?
+      def notes(*codes) = problems.select { |problem| codes.include?(problem.code) }
+      # What the shop is not finished with, or gave up on.
+      def image_trouble = notes("image_failed", "images_processing")
 
       def as_json(*)
         to_h.merge(additions: additions.map(&:to_h), kept: kept.map(&:to_h), problems: problems.map(&:to_h)).as_json
@@ -196,10 +203,25 @@ module Shopify
       shop["value"].to_s
     end
 
+    # Images are sent once, to a product that has none. What the shop then
+    # makes of them is read, not assumed: an image it accepted is processed
+    # afterwards and may fail. A failed image is not sent again, and none is
+    # removed: both are a person's to settle in the shop.
     def media
-      return unless @state.media_count.zero? && @plan.media.any?
+      return add("media", @state.id, @plan.media, "#{@plan.media.size} approved images") if @state.media_count.zero? && @plan.media.any?
 
-      add("media", @state.id, @plan.media, "#{@plan.media.size} approved images")
+      total = @state.media_count
+      failed = @state.media_failed
+      if failed.any?
+        reasons = failed.flat_map { |image| image["errors"] }.uniq.join("; ").truncate(200)
+        note("image_failed", "The shop could not process #{failed.size} of the product's #{total} images#{" (#{reasons})" if reasons.present?}: look at its media in the shop. An image is not sent a second time.")
+      end
+      waiting = @state.media_waiting
+      note("images_processing", "The shop is still processing #{waiting.size} of the product's #{total} images: read the shop again in a moment.") if waiting.any?
+      # The gallery of a product the shop had before is the shop's own. One
+      # the import created has the images the import sent, or a person
+      # changed it since, or an image was left out after it was written.
+      keep("media", "#{total} images", "#{@plan.media.size} approved images") if @plan.target["origin"] == "created" && total != @plan.media.size
     end
 
     def translations
