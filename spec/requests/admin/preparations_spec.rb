@@ -311,6 +311,12 @@ RSpec.describe "Admin prepared product", type: :request do
       prepared.steps.find_by(name: "copy").update!(status: "failed", attempts: 3, error: { "class" => "Ai::Error", "message" => "boom" })
       get tab(product)
       expect(page_text).to include("Retry failed steps", "Ai::Error: boom (attempt 3 of 3)")
+      # Which instructions the description is written with, and that a corrected one stays.
+      expect(page.at_css("#copy-step-hint").text.squish).to eq(
+        "\"copy\" writes the English description with the instructions in use, and the translations follow it. " \
+        "A description you corrected is locked: running the step leaves it as it is."
+      )
+      expect(page.at_css("#copy-step-hint a")["href"]).to eq(admin_description_instructions_path)
       expect { post run_admin_product_preparation_path(product, retry: "failed") }.to have_enqueued_job(ProductPreparationJob).with(prepared.id, force: %w[copy])
     end
 

@@ -57,6 +57,9 @@ module Ai
       # A model does not hit an exact count, and the count is checked.
       MIN_WORD_SPAN = 10
       FEATURES = (1..10)
+      NUMBER_BOUNDS = {
+        heading_max_characters: HEADING_CHARACTERS, paragraph_min_words: PARAGRAPH_WORDS, paragraph_max_words: PARAGRAPH_WORDS, max_features: FEATURES
+      }.freeze
 
       LABELS = {
         audience: "Who the text is for, and how it sounds", heading_guidance: "The heading", paragraph_guidance: "The paragraph",

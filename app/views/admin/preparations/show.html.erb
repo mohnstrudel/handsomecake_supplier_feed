@@ -304,6 +304,10 @@
               <%= submit_tag "Run selected steps again", class: small, disabled: busy || prepared.held? %>
               <span class="text-xs text-zinc-500">A model's answer to an unchanged question comes from the cache and costs nothing.</span>
             </div>
+            <p class="border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500" id="copy-step-hint">
+              "copy" writes the English description with the <%= link_to "instructions in use", admin_description_instructions_path, class: "text-sky-700 underline" %>,
+              and the translations follow it. A description you corrected is locked: running the step leaves it as it is.
+            </p>
           <% end %>
         <% end %>
       </section>
