@@ -43,7 +43,7 @@
     <table class="min-w-full text-sm">
       <thead class="border-b border-zinc-200 bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500">
         <tr>
-          <th class="px-3 py-2 font-medium"></th>
+          <th class="w-18 px-3 py-2 font-medium"></th>
           <th class="px-2 py-2 font-medium"><%= sort_link "Title", "title" %></th>
           <th class="px-2 py-2 font-medium">Supplier</th>
           <th class="px-2 py-2 font-medium"><%= sort_link "Studio", "studio" %></th>
@@ -60,12 +60,8 @@
         <% @products.each do |product| %>
           <tr class="hover:bg-zinc-50">
             <td class="px-3 py-2">
-              <%= link_to admin_product_path(product), data: { turbo_frame: "_top" }, tabindex: -1 do %>
-                <% if product.thumbnail_url.present? %>
-                  <%= image_tag product.thumbnail_url, alt: "", loading: "lazy", referrerpolicy: "no-referrer", class: "h-14 w-11 rounded object-cover ring-1 ring-zinc-200" %>
-                <% else %>
-                  <span class="block h-14 w-11 rounded bg-zinc-100 ring-1 ring-zinc-200"></span>
-                <% end %>
+              <%= link_to admin_product_path(product), data: { turbo_frame: "_top" }, tabindex: -1, class: "block w-12" do %>
+                <%= render "admin/shared/thumbnail", url: product.thumbnail_url %>
               <% end %>
             </td>
             <td class="max-w-sm px-2 py-2">

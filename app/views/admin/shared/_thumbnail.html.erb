@@ -1,0 +1,15 @@
+<%# locals: (url:) -%>
+<%# The small product image of an overview page: one size everywhere, never squeezed by a table cell or a flex row,
+    and the same file shown larger beside it while the pointer is over it or the link it stands in has keyboard focus
+    (preview_controller.js). The preview is the file the small image loaded already, so it costs no request: no other
+    URL, no proxy. The grey placeholder stands where there is no image. %>
+<% if url.present? %>
+  <span class="block h-16 w-12 flex-none" data-controller="preview" data-action="pointerenter->preview#enter pointerleave->preview#leave">
+    <%= image_tag url, alt: "", loading: "lazy", referrerpolicy: "no-referrer", data: { preview_target: "thumbnail" },
+          class: "h-16 w-12 rounded object-cover ring-1 ring-zinc-200" %>
+    <%= image_tag url, alt: "", loading: "lazy", referrerpolicy: "no-referrer", aria: { hidden: true }, data: { preview_target: "image" },
+          class: "pointer-events-none fixed z-50 hidden h-80 w-60 rounded-md bg-white object-cover shadow-xl ring-1 ring-zinc-300" %>
+  </span>
+<% else %>
+  <span class="block h-16 w-12 flex-none rounded bg-zinc-100 ring-1 ring-zinc-200"></span>
+<% end %>

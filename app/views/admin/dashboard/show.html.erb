@@ -102,11 +102,7 @@
     <% @recent_products.each do |product| %>
       <li class="bg-white">
         <%= link_to admin_product_path(product), class: "flex gap-3 p-3 hover:bg-zinc-50" do %>
-          <% if product.thumbnail_url.present? %>
-            <%= image_tag product.thumbnail_url, alt: "", loading: "lazy", referrerpolicy: "no-referrer", class: "h-16 w-12 flex-none rounded object-cover ring-1 ring-zinc-200" %>
-          <% else %>
-            <span class="h-16 w-12 flex-none rounded bg-zinc-100 ring-1 ring-zinc-200"></span>
-          <% end %>
+          <%= render "admin/shared/thumbnail", url: product.thumbnail_url %>
           <span class="min-w-0 text-sm">
             <span class="line-clamp-2 font-medium text-zinc-900"><%= product.title %></span>
             <span class="mt-0.5 block text-xs text-zinc-500"><%= price_range(product) %></span>
