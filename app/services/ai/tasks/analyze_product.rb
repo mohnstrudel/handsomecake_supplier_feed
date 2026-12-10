@@ -4,8 +4,8 @@ module Ai
     # and the supplier's listing, to say what the product is.
     #
     # Only images the content review approved are shown to the model, the
-    # first few in gallery order. Their files are fetched only if the
-    # question was not answered before.
+    # first few in gallery order (Ai::Photos). Their files are fetched only
+    # if the question was not answered before.
     class AnalyzeProduct
       Result = Data.define(:output, :refusal, :images, :cached) do
         def refused? = !refusal.nil?
@@ -24,28 +24,15 @@ module Ai
       # verdicts: Ai::Tasks::ReviewGallery::Verdict. Returns nil when no
       # image may be shown: there is nothing to look at then.
       def call(product, verdicts:)
-        chosen = verdicts.select(&:approved?).first(Prompts::ProductAnalysis::MAX_IMAGES)
+        chosen = Photos.chosen(verdicts)
         return nil if chosen.empty?
 
-        request = Prompts::ProductAnalysis.request(product, images: chosen.map { |verdict| image_part(verdict) }, model: @model)
+        request = Prompts::ProductAnalysis.request(product, images: chosen.map { |verdict| Photos.part(verdict, workspace: @workspace) }, model: @model)
         result = @client.call(request, product: product)
         Result.new(output: result.output && tidy(result.output), refusal: result.refusal, images: chosen.map(&:image), cached: result.cached?)
       end
 
       private
-
-      def image_part(verdict)
-        side = Prompts::ProductAnalysis::IMAGE_SIDE
-        ImagePart.new(identity: "image:#{side}:#{verdict.sha256}") do
-          entry = @workspace.fetch(verdict.image)
-          # The verdict belongs to the file that was reviewed, not to its URL.
-          unless entry.sha256 == verdict.sha256
-            raise Images::Error, "Image #{verdict.image.id} changed at the supplier after its content review; it has to be reviewed again."
-          end
-
-          @workspace.rendition(entry, max_side: side)
-        end
-      end
 
       def tidy(output)
         output.merge(

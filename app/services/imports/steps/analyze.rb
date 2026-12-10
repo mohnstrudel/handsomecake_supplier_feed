@@ -12,7 +12,7 @@ module Imports
       def input
         {
           "listing" => Ai::Prompts::ProductAnalysis.listing(product),
-          "images" => approved.first(Ai::Prompts::ProductAnalysis::MAX_IMAGES).map(&:sha256)
+          "images" => Ai::Photos.chosen(prepared.images).map(&:sha256)
         }
       end
 
@@ -24,7 +24,7 @@ module Imports
         end
 
         context.require_model!
-        analysis = Ai::Tasks::AnalyzeProduct.new(client: context.client, workspace: context.workspace).call(product, verdicts: verdicts)
+        analysis = Ai::Tasks::AnalyzeProduct.new(client: context.client, workspace: context.workspace).call(product, verdicts: prepared.images.map(&:verdict))
         if analysis.refused?
           prepared.update!(analysis: nil)
           return outcome(details: { "analysed" => false }, review: [ reason("analysis_refused", analysis.refusal.to_s.truncate(200)) ])
@@ -37,15 +37,6 @@ module Imports
       private
 
       def approved = prepared.images.select(&:approved?)
-
-      def verdicts
-        prepared.images.map do |image|
-          Ai::Tasks::ReviewGallery::Verdict.new(
-            image: image.product_image, sha256: image.sha256, status: image.status, reasons: image.reasons, note: image.note,
-            basis: nil, decided_by: nil, source: :stored
-          )
-        end
-      end
 
       def judge(output)
         type = output["product_type"]
