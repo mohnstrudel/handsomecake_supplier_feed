@@ -30,6 +30,11 @@ Rails.application.routes.draw do
   match "mcp", to: "mcp#handle", via: %i[get post delete], format: false
   get ".well-known/oauth-protected-resource(/mcp)", to: "oauth/metadata#protected_resource", format: false
   get ".well-known/oauth-authorization-server", to: "oauth/metadata#authorization_server", format: false
+  # The receiver of the shop's webhooks (docs/SHOPIFY.md, "Webhooks"): no
+  # session and no token, the signature of every request instead (AGENTS.md,
+  # rule 11). It answers without data.
+  post "webhooks/shopify", to: "shopify_webhooks#create", as: :shopify_webhooks, format: false
+
   use_doorkeeper do
     controllers authorizations: "oauth/authorizations", tokens: "oauth/tokens"
     # Clients are managed by administrators under /admin/connected_apps.
@@ -74,9 +79,19 @@ Rails.application.routes.draw do
         # The confirmation of a write is a page of its own; only its POST writes.
         get :push, action: :confirm
         post :push
+        # The stock (docs/SHOPIFY.md, "Stock"): purchases, taking the stock
+        # of a product the shop had over, and a closed listing that is sold out.
+        post :purchases, action: :record_purchase
+        delete "purchases/:purchase_id", action: :void_purchase, as: :purchase
+        post :take_over
+        post :sold_out
+        delete :sold_out, action: :withdraw_sold_out
       end
     end
-    resources :imports, only: :index
+    resources :imports, only: :index do
+      # Reads the shop's stock of every variant in a job: queries only.
+      post :reconcile_stock, on: :collection
+    end
     resources :franchises, only: %i[index update] do
       member do
         patch :confirm

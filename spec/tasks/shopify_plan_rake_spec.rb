@@ -429,5 +429,39 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
         expect(shop.mutations).to be_empty
       end
     end
+
+    # Owner, 2026-12-08 and 2026-12-10.
+    it "keeps the stock only with MAINTAIN=yes, in a run that does nothing else" do
+      prepared, shop = pushable
+      product = { "PRODUCTS" => prepared.supplier_product.id.to_s }
+      write = configured.merge(product, "WRITE" => "yes", "BY" => "Anton", "CONFIRM" => ShopifyHelpers::SHOP)
+
+      in_push_directory do
+        invoke("shopify:push", write)
+        id = shop.product["id"]
+        shop.sell("dragon-studio-messmer", 2)
+        prepared.supplier_product.update_columns(last_scraped_at: Time.current)
+        shop.mutations.clear
+
+        # Without PRODUCTS, a dry run looks at every product the shop has.
+        output = invoke("shopify:push", configured.merge("MAINTAIN" => "yes"))
+        expect(output).to include(
+          "DRY RUN, nothing was sent (maintain #{id})", "planned  stock           SetStock: dragon-studio-messmer: 0 -> 2 (refill)",
+          "A write needs WRITE=yes CONFIRM=#{ShopifyHelpers::SHOP} BY=<your name> PRODUCTS=<IDs> MAINTAIN=yes."
+        )
+        expect(shop.mutations).to be_empty
+
+        output = invoke("shopify:push", write.merge("MAINTAIN" => "yes"))
+        expect(output).to include("written and read back: the shop has what the run wrote (maintain #{id})", "ok       stock", "This was a WRITE to #{ShopifyHelpers::SHOP}.")
+        expect(shop.mutations.map(&:first)).to eq(%w[SetStock])
+        expect(shop.stock_of("dragon-studio-messmer")).to eq(2)
+
+        shop.mutations.clear
+        expect(invoke("shopify:push", configured.merge(product, "MAINTAIN" => "yes"))).to include("DRY RUN, nothing was sent: the stock is what the stock rule wants, and nothing else is due (maintain #{id})")
+        expect { invoke("shopify:push", write.merge("MAINTAIN" => "yes", "ACTIVATE" => "yes")) }.to raise_error(SystemExit).and output(/MAINTAIN=yes alone/).to_stderr
+        expect { invoke("shopify:push", write.merge("MAINTAIN" => "yes", "REPLACE_OWN_SKUS" => "yes")) }.to raise_error(SystemExit).and output(/MAINTAIN=yes alone/).to_stderr
+        expect(shop.mutations).to be_empty
+      end
+    end
   end
 end

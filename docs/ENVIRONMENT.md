@@ -151,22 +151,38 @@ write is made.
 | `SHOPIFY_CLIENT_SECRET` | – | Its client secret. With the two, an access token is requested and renewed (valid 24 hours, kept in memory only). |
 | `SHOPIFY_ADMIN_TOKEN` | – | Permanent Admin API token of an older custom app. Used instead of the client credentials when set. Sent in the `X-Shopify-Access-Token` header only. |
 | `SHOPIFY_API_VERSION` | `2026-10` | Admin API version in the form `YYYY-MM` (a quarterly version). Anything else falls back to the default. |
-| `SHOPIFY_ADMIN_PUSH_ENABLED` | `false` | Whether the admin interface may push a product into the shop, and activate a draft the import created. Set by the owner only. While it is off, the interface reads the shop in a dry run and takes the decisions about what it found, says that pushes are not released, and `ShopPushJob` builds no client that may write. With it on, each push is still one product, resting on a dry run and confirmed on a page of its own that names the product and the shop, and the job checks this setting again when it runs (see [`SHOPIFY.md`](SHOPIFY.md), "Pushing from the admin interface"). |
+| `SHOPIFY_WEBHOOK_SECRET` | `SHOPIFY_CLIENT_SECRET` | The secret the shop signs its webhooks with. Needed only when the owner entered the webhook subscription in the shop's admin (Settings → Notifications → Webhooks), which signs with the key shown there; a subscription in the app's configuration is signed with the client secret. Without either, `POST /webhooks/shopify` takes nothing (see [`SHOPIFY.md`](SHOPIFY.md), "What the shop has"). |
+| `SHOPIFY_ADMIN_PUSH_ENABLED` | `false` | Whether the admin interface may push a product into the shop, activate a draft the import created, and keep a product's stock (a maintenance run). Set by the owner only. While it is off, the interface reads the shop in a dry run and takes the decisions about what it found, says that pushes are not released, and `ShopPushJob` builds no client that may write. With it on, each push is still one product, resting on a dry run and confirmed on a page of its own that names the product and the shop, and the job checks this setting again when it runs (see [`SHOPIFY.md`](SHOPIFY.md), "Pushing from the admin interface"). |
 
 Per-invocation options of `shopify:inspect`: `PRODUCTS`, `SAMPLE_QUERY`,
 `SCAN`, `SELLING_PLAN_GROUP`, `FIND`; of `shopify:plan`: `PRODUCTS`, `LIMIT`,
 `CHECK`; of `shopify:link`: `PRODUCT`, `SHOP_PRODUCT`, `CONFIRM`, `UNLINK`,
 `BY`; of `shopify:push`: `PRODUCTS`, `LIMIT`, `BY`, `REPLACE_OWN_SKUS`,
-`ACTIVATE`, and for a write `WRITE=yes` with `CONFIRM=<the shop's domain>`
-(see [`SHOPIFY.md`](SHOPIFY.md), "The push"). None of these is a setting: the
-task writes only for a run whose options say so, whatever the environment
-holds. The one setting about writes is `SHOPIFY_ADMIN_PUSH_ENABLED`, and it
-releases nothing by itself: it lets a person confirm a push of one product,
-or the activation of one draft, in the admin interface.
+`ACTIVATE`, `MAINTAIN`, and for a write `WRITE=yes` with
+`CONFIRM=<the shop's domain>` (see [`SHOPIFY.md`](SHOPIFY.md), "The push"
+and "Stock"); of `stock:purchases`: `FILE`, `WRITE`, `BY`. None of these is a
+setting: the task writes only for a run whose options say so, whatever the
+environment holds. The one setting about writes is
+`SHOPIFY_ADMIN_PUSH_ENABLED`, and it releases nothing by itself: it lets a
+person confirm a push of one product, the activation of one draft, or a
+maintenance run of one product, in the admin interface.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `SEAL_API_TOKEN` | – | Token of Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan. Without it nothing is sent to Seal. Sent in the `X-Seal-Token` header only. What exists reads only (`bin/rails seal:rules`). |
+
+### Stock
+
+The stock of the shop's products (see [`SHOPIFY.md`](SHOPIFY.md), "Stock").
+None of these releases a write: they say how fresh the supplier's word has
+to be, and how much a check reads at a time.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `STOCK_REFILL_READING_MINUTES` | `30` | A refill rests on a reading of the supplier's listing at most this old; a maintenance run reads an older one again first, through the synchronisation. 5 to 1440. |
+| `STOCK_SUPPLIER_MAX_AGE_HOURS` | `72` | A listing not read within this time counts as unknown: no refill and no lowering rests on it, and a new product gets no starting stock from it. 1 to 336. |
+| `STOCK_CHECK_BATCH_SIZE` | `40` | How many listings `bin/rails stock:check_suppliers` reads in one run. 1 to 500. |
+| `STOCK_CHECK_AFTER_HOURS` | `24` | `stock:check_suppliers` reads a listing again once its last reading is older than this. 1 to 336. |
 
 ### API, feeds, admin
 

@@ -23,6 +23,15 @@ RSpec.describe "Admin authentication", type: :request do
   let!(:prepared_image) do
     create(:prepared_image, prepared_product: prepared, product_image: create(:product_image, product: product), status: "manual_review", reviewed_status: "manual_review")
   end
+  # The product in the shop, a variant whose stock the import keeps, and a purchase of the owner's.
+  let!(:shop_link) { prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7001", origin: "created", linked_by: "owner@example.com") }
+  let!(:shop_variant) do
+    shop_link.shop_variants.create!(
+      prepared_variant: prepared_variant, shopify_variant_id: "gid://shopify/ProductVariant/7101", inventory_item_id: "gid://shopify/InventoryItem/7201", basis: "created",
+      sku: "CONFIDENTIAL-SKU", location_id: "gid://shopify/Location/11", managed_since: 1.day.ago, managed_by: "owner@example.com", purchases_count_from: 1.day.ago.to_date
+    )
+  end
+  let!(:purchase) { shop_variant.purchases.create!(quantity: 1, purchased_on: Date.current, reference: "CONFIDENTIAL-PO", source: "manual", entered_by: "owner@example.com") }
 
   # Every page and every action of the admin area except the login form itself.
   admin_pages = %w[
@@ -62,6 +71,12 @@ RSpec.describe "Admin authentication", type: :request do
     [ :post, "/admin/products/:listing_id/shop/other_statue" ],
     [ :delete, "/admin/products/:listing_id/shop/other_statue" ],
     [ :post, "/admin/products/:listing_id/shop/push" ],
+    [ :post, "/admin/products/:listing_id/shop/purchases" ],
+    [ :delete, "/admin/products/:listing_id/shop/purchases/:purchase_id" ],
+    [ :post, "/admin/products/:listing_id/shop/take_over" ],
+    [ :post, "/admin/products/:listing_id/shop/sold_out" ],
+    [ :delete, "/admin/products/:listing_id/shop/sold_out" ],
+    [ :post, "/admin/imports/reconcile_stock" ],
     [ :patch, "/admin/franchises/:franchise_id" ],
     [ :put, "/admin/franchises/:franchise_id" ],
     [ :patch, "/admin/franchises/:franchise_id/confirm" ],
@@ -77,7 +92,7 @@ RSpec.describe "Admin authentication", type: :request do
   def path_for(template)
     {
       ":product_id" => product, ":listing_id" => product, ":sync_run_id" => sync_run, ":app_id" => connected_app,
-      ":franchise_id" => franchise, ":variant_id" => prepared_variant, ":image_id" => prepared_image
+      ":franchise_id" => franchise, ":variant_id" => prepared_variant, ":image_id" => prepared_image, ":purchase_id" => purchase
     }.reduce(template) { |path, (placeholder, record)| path.sub(placeholder, record.id.to_s) }
   end
 
@@ -93,6 +108,8 @@ RSpec.describe "Admin authentication", type: :request do
     when %r{/preparation/run\z} then { steps: %w[pricing] }
     when %r{/shop/(link|other_statue)\z} then { shop_product: "gid://shopify/Product/7001" }
     when %r{/shop/push\z} then { preview_id: "1", shop: "test-shop.myshopify.com" }
+    when %r{/shop/purchases\z} then { shop_variant: shop_variant.id, quantity: "2", purchased_on: Date.current.iso8601, reference: "PO-2" }
+    when %r{/shop/take_over\z} then { units: { shop_variant.id.to_s => "0" }, seen: { shop_variant.id.to_s => Time.current.iso8601 } }
     when %r{/preparation\z} then { prepared: { title: "Changed", character: "Changed" } }
     when %r{/admin/franchises/:franchise_id/merge\z} then { target_id: other_franchise.id }
     when %r{\A/admin/franchises} then { franchise: { name: "Changed" } }
@@ -110,6 +127,7 @@ RSpec.describe "Admin authentication", type: :request do
       prepared: [ PreparedProduct, PreparedVariant, PreparedImage, Franchise, FranchiseAlias ].map { |model| model.order(:id).map(&:attributes) },
       decisions: ImportDecision.count,
       shop: [ ShopProduct, OtherStatue, ShopPush, ShopPushRequest ].map { |model| model.order(:id).map(&:attributes) },
+      stock: [ ShopVariant, StockEntry, Purchase, StockWebhookEvent ].map { |model| model.order(:id).map(&:attributes) },
       oauth_clients: Doorkeeper::Application.order(:id).map(&:attributes),
       oauth_access: Doorkeeper::AccessToken.order(:id).map(&:attributes)
     }

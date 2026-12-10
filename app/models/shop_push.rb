@@ -11,7 +11,9 @@ class ShopPush < ApplicationRecord
   # create:   a new draft
   # complete: what a product the shop has still lacks
   # activate: the status of a draft the import created, and nothing else
-  ACTIONS = %w[create complete activate].freeze
+  # maintain: the stock the stock rule wants, and for a product the import
+  #           created its price, cost and warehouse location
+  ACTIONS = %w[create complete activate maintain].freeze
 
   belongs_to :prepared_product
 
@@ -42,6 +44,7 @@ class ShopPush < ApplicationRecord
   def self.latest_state(prepared) = prepared.shop_pushes.where.not(product_status: nil).order(:id).last
 
   def activation? = action == "activate"
+  def maintenance? = action == "maintain"
 
   def blockers = problems.select { |problem| problem["blocks"] }
   def notes = problems.reject { |problem| problem["blocks"] }
@@ -50,6 +53,16 @@ class ShopPush < ApplicationRecord
   # that created it, or with a later one that set a variant's SKU.
   def self.skus_sent_to(shop_product_id)
     written.where(shopify_product_id: shop_product_id).order(:id).flat_map(&:skus_sent).uniq
+  end
+
+  # The variants of the shop this push set a SKU on, after their creation
+  # (Stock::Mapping): a step the shop accepted, in a write.
+  def variants_given_skus
+    return [] if dry_run?
+
+    steps.select { |step| step["status"] == "ok" && step["operation"] == "UpdateVariants" }.flat_map do |step|
+      Array(step.dig("variables", "variants")).filter_map { |variant| variant["id"] if variant.dig("inventoryItem", "sku").present? }
+    end
   end
 
   # A step the shop refused, or that was only planned, put nothing there.

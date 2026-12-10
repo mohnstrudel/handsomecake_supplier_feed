@@ -94,7 +94,8 @@ it works.
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
-| `app/services/shopify/push.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
+| `app/services/shopify/push.rb`, `maintenance.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, and for a product the import created its price, cost and warehouse location), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
+| `app/services/stock/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `stock_webhook_event.rb`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`). |
 | `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
 | `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. |
 | `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
@@ -358,8 +359,8 @@ Read `docs/SHOPIFY.md` first.
      session's e-mail address) is still an administrator, the product is the
      dry run's and the confirmed domain is the configured one. It takes its
      request once and is never retried. It writes what the confirmed dry
-     run was of and nothing else: a push, or the activation of a draft
-     (below). A write has no kind of its own.
+     run was of and nothing else: a push, the activation of a draft, or a
+     maintenance run (below). A write has no kind of its own.
 
   There is no third place. Do not add one, a default that writes, a way
   around one of the conditions or a second caller of `ShopPushJob`, and do
@@ -381,16 +382,19 @@ Read `docs/SHOPIFY.md` first.
 * **A product is created once, by `productSet` without an identifier, and
   then only completed.** Never send `productSet` for a product that exists:
   it replaces the lists it is given. The starting stock is part of the
-  creating call and of no other; do not add a step that sets or adjusts
-  stock on a product that exists. The `shop_products` row is written right
-  after the product was created, before anything else is sent.
+  creating call; after it, the stock of a product that exists is written by
+  the maintenance run and by nothing else (owner, 2026-12-08: the stock rule
+  below), so do not add a push step, a completion or any other path that
+  sets or adjusts it. The `shop_products` row is written right after the
+  product was created, before anything else is sent.
 * **A request the shop accepted proves nothing.** A push reads the product
   back and compares it with the plan; `done` means nothing is missing. Do
   not mark a push done from the answers of its mutations. An image the shop
   took is processed afterwards and may fail: its status is read
   (`ProductState#media`), and a run that sent images is done only when
   every one is `READY`. The starting stock is read back once, by the push
-  that created the product.
+  that created the product, and a maintenance run reads back every number
+  it wrote.
 * **Every push is recorded** in `shop_pushes` with its steps, dry runs
   included, and a finished row is never changed.
 * **Nothing about the shop is a constant.** IDs of locations, sales channels,
@@ -413,11 +417,20 @@ Read `docs/SHOPIFY.md` first.
   is a person's word that the shop's product is another statue
   (`Imports::Decisions#declare_other_statue`, owner, 2026-12-09), for that
   pair only; do not add another, and do not let a theme, a numbered SKU or a
-  model answer stand in for it.
+  model answer stand in for it. The stock of a product the shop has is the
+  one exception, read from the stock rule below and not a word of its own
+  of the owner's: a maintenance run lowers it, and offers the owner's own
+  units, also while the plan is blocked, because the shop must not go on
+  selling what the supplier no longer delivers and the owner's units are
+  his whatever the supplier does. A refill, a price, a cost and a warehouse
+  location wait for a plan nothing blocks.
 * **A product the shop has is completed, never replaced.**
   `Shopify::Completion` adds what is missing and leaves every value the shop
-  has, also where the plan says something else. Title, status, tags,
-  template, price and stock of an existing product are not touched. Do not
+  has, also where the plan says something else. A push does not touch title,
+  status, tags, template, price and stock of an existing product; the
+  maintenance run writes its stock once the import keeps it, and for a
+  product the import created a higher price, its cost and its warehouse
+  location (owner, 2026-12-08 and 2026-12-10: the stock rule below). Do not
   turn a difference into an overwrite, and do not add an assumed value (a
   release date that stands in for a missing one) to a product the shop
   already has. The one exception is the owner's (2026-12-09): a SKU the
@@ -436,6 +449,48 @@ Read `docs/SHOPIFY.md` first.
   difference is a person's to settle. Do not write any other status, and do
   not add an activation that runs by default or on a schedule: releasing
   that is the owner's (the staged rollout).
+* **The stock follows the owner's rule, and only the maintenance run writes
+  it** (owner, 2026-12-08; `Stock::Policy`, docs/SHOPIFY.md, "Stock"): the
+  owner's own units first; otherwise two on offer while the supplier
+  delivers, refilled once both are sold and not earlier; a number the
+  supplier states caps a refill; sold out at the supplier is 0.
+  `Shopify::Push` with `maintain` is that run, in the two places that write
+  and nowhere else: recorded in `shop_pushes` like every push, from the
+  admin interface only on a confirmed dry run, read back, and every number
+  the shop accepted entered at once in `stock_entries`, a ledger that is
+  never changed. Do not
+  * write stock outside a maintenance run, or in a run that creates,
+    completes or activates;
+  * write a number that is not a compare-and-set against the number the run
+    has just read (`changeFromQuantity`): a sale in between makes the write
+    fail, it is never overwritten;
+  * refill a variant that still has units on offer, or refill without a
+    reading of the supplier's listing of the last
+    `STOCK_REFILL_READING_MINUTES` (an older one is read again first,
+    through the synchronisation);
+  * take a listing that could not be read, or one that is closed or gone,
+    for sold out: the first is unknown, the second keeps its stock and is
+    not refilled until a person says it is sold out (owner, 2026-12-10);
+  * write the stock of a product the shop had before a person took it over
+    and stated the owner's own units per variant, or ever write its price,
+    cost or warehouse location (owner, 2026-12-10); or lower a price
+    (owner, 2026-12-07);
+  * follow sales through orders: no `read_orders`, no order webhooks, no
+    customer data; the stock levels say what was sold (owner, 2026-12-10);
+  * let anything write stock by itself: no schedule, no webhook, no job but
+    `ShopPushJob` for one confirmed dry run (owner, 2026-12-10).
+
+  Purchases are a person's entries (the admin interface,
+  `bin/rails stock:purchases`) until StoreMate is connected (owner,
+  2026-12-10); a purchase is voided, never deleted.
+* **The webhook receiver takes, it never acts** (rule 11). It verifies the
+  HMAC of the raw body before anything else, takes `inventory_levels/update`
+  of the configured shop only, keeps of it the inventory item, the location,
+  the number and the times, answers without data, and takes a delivery once
+  (`stock_webhook_events.webhook_id`). A job records the number; an older one
+  never replaces a newer one. The app registers no subscription: the owner
+  enters it (owner, 2026-12-10). Do not add a `webhookSubscriptionCreate`,
+  another topic, or anything the receiver or its job sends.
 * **The link is the guard against a second product.** A `shop_products` row
   is made by a person's decision (`Imports::Decisions#link_shop_product`) or
   by the write that created the product, and it stays: do not cascade it, do

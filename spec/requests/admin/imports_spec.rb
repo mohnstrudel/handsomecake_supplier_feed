@@ -53,6 +53,32 @@ RSpec.describe "Admin shop import", type: :request do
       expect(a_request(:any, //)).not_to have_been_made
     end
 
+    # docs/SHOPIFY.md, "Stock": what the database knows; reading the shop again is a job.
+    it "counts the variants not at the stock rule's number and the closed listings, and reads the shop's stock in a job" do
+      kept = stocked_product(skus: %w[messmer-regular messmer-deluxe], origin: "created", managed: true)
+      kept.shop_variants.each { |variant| started_with(variant) }
+      shop_stated(kept.shop_variants.first, 0)
+      closed = stocked_product(skus: [ "light-yagami" ], origin: "created", managed: true, listing: { availability: "discontinued" })
+      started_with(closed.shop_variants.sole)
+
+      get admin_imports_path
+
+      expect(page.at_css("#stock").text.squish).to include(
+        "1 variants not at the rule's number", "1 products with a closed or gone listing", "3 of 3 variants kept by the import, 2 of them not read"
+      )
+
+      post reconcile_stock_admin_imports_path
+      expect(response).to redirect_to(admin_imports_path)
+      expect(enqueued_jobs.map { |job| job["job_class"] }).to eq([])
+
+      with_env("SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN) do
+        expect { post reconcile_stock_admin_imports_path }.to have_enqueued_job(StockReconciliationJob)
+        follow_redirect!
+        expect(notice_text).to eq("Reading the shop's stock of every variant… Nothing is written. The numbers here follow once the job is done.")
+      end
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
     it "lists prepared products with state, SKUs, price and what is open, and filters them" do
       ready = prepare(listing).prepared
       stub_openai_pipeline(bloodborne)

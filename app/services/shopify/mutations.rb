@@ -16,7 +16,10 @@ module Shopify
     # product the shop has: there it would replace the lists it is given.
     CREATE_PRODUCT = <<~GRAPHQL.freeze
       mutation CreateProduct($input: ProductSetInput!) {
-        productSet(input: $input, synchronous: true) { product { id title status } userErrors { field message code } }
+        productSet(input: $input, synchronous: true) {
+          product { id title status variants(first: 100) { nodes { id sku inventoryItem { id } } } }
+          userErrors { field message code }
+        }
       }
     GRAPHQL
     # Fields a product lacks, its images, and the status of a draft the
@@ -29,6 +32,19 @@ module Shopify
     UPDATE_VARIANTS = <<~GRAPHQL.freeze
       mutation UpdateVariants($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
         productVariantsBulkUpdate(productId: $productId, variants: $variants) { productVariants { id sku } userErrors { field message code } }
+      }
+    GRAPHQL
+    # The stock of one inventory item at one location, as a compare-and-set
+    # (a maintenance run, Shopify::Maintenance). Read from the schema of
+    # 2026-10: changeFromQuantity is required there and makes the shop refuse
+    # the write (CHANGE_FROM_QUANTITY_STALE) when its number is not the one
+    # the run read; the idempotency key is required as well.
+    SET_STOCK = <<~GRAPHQL.freeze
+      mutation SetStock($input: InventorySetQuantitiesInput!, $key: String!) {
+        inventorySetQuantities(input: $input) @idempotent(key: $key) {
+          inventoryAdjustmentGroup { id }
+          userErrors { field message code }
+        }
       }
     GRAPHQL
     SET_METAFIELDS = <<~GRAPHQL.freeze
@@ -60,7 +76,7 @@ module Shopify
       query PushTranslatable($id: ID!) { translatableResource(resourceId: $id) { translatableContent { key digest } } }
     GRAPHQL
 
-    ALL = [ CREATE_ENTRY, CREATE_PRODUCT, UPDATE_PRODUCT, UPDATE_VARIANTS, SET_METAFIELDS, REGISTER_TRANSLATIONS, PUBLISH ].freeze
+    ALL = [ CREATE_ENTRY, CREATE_PRODUCT, UPDATE_PRODUCT, UPDATE_VARIANTS, SET_STOCK, SET_METAFIELDS, REGISTER_TRANSLATIONS, PUBLISH ].freeze
     # The value of a metafield that points at an entry which does not exist
     # yet. It appears in a dry run only.
     PENDING = "(the new entry)".freeze

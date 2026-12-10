@@ -48,7 +48,7 @@ class ShopPushJob < ApplicationJob
     confirmed = FeedSettings.shopify_admin_push_enabled? && admin?(by) && confirmation.confirmed?
     push = Shopify::Push.new(
       by: by, client: Shopify::Client.new(allow_mutations: confirmed), seal: Seal::Client.new(allow_writes: confirmed), write: confirmed,
-      activate: preview.activation?
+      activate: preview.activation?, maintain: preview.maintenance?
     )
     push.call(prepared, confirms: preview)
   rescue Imports::Busy => e

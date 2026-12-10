@@ -1,0 +1,98 @@
+require "rails_helper"
+
+# Reading the listings behind the shop's stock again, through the
+# synchronisation and nothing else.
+RSpec.describe Stock::SupplierCheck do
+  let!(:supplier) { create(:fnc_supplier) }
+  let(:fixtures) { %w[ruri naruto_in_stock yagami messmer] }
+
+  before do
+    stub_fnc_robots
+    stub_fnc_catalog_pages([ fixtures ])
+    fixtures.each { |name| stub_fnc_product(name) }
+    Synchronization::Runner.new(supplier, mode: "incremental", trigger: "spec").call
+    supplier.products.update_all(last_scraped_at: 2.days.ago)
+  end
+
+  def product(name) = supplier.products.find_by!(external_id: fnc_id(name))
+  def reads(name) = a_request(:get, fnc_url(name))
+
+  # A prepared product of the listing; with managed: a variant of it whose stock the import manages.
+  def prepared!(name, managed: false)
+    prepared = Imports::Intake.call(product(name))
+    return prepared unless managed
+
+    variant = create(:prepared_variant, prepared_product: prepared)
+    variant.sources.create!(product_variant: product(name).variants.first, role: "base")
+    link = prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{prepared.id}", origin: "created", linked_by: "owner@example.com")
+    link.shop_variants.create!(
+      prepared_variant: variant, shopify_variant_id: "gid://shopify/ProductVariant/#{variant.id}", inventory_item_id: "gid://shopify/InventoryItem/#{variant.id}",
+      basis: "created", location_id: "gid://shopify/Location/11", managed_since: 1.week.ago, managed_by: "owner@example.com", purchases_count_from: 1.week.ago.to_date
+    )
+    prepared
+  end
+
+  it "reads the listings behind managed variants first, a batch at a time, through a refresh of the synchronisation" do
+    prepared!("ruri")
+    prepared!("yagami", managed: true)
+
+    runs = described_class.new(batch_size: 1, trigger: "spec").call
+
+    expect(runs.sole).to have_attributes(mode: "refresh", trigger: "spec", status: "succeeded", options: { "product_ids" => [ product("yagami").id ], "detail_limit" => 1 })
+    expect(reads("yagami")).to have_been_made.twice
+    expect(reads("ruri")).to have_been_made.once
+    expect(product("yagami").last_scraped_at).to be > 1.minute.ago
+  end
+
+  it "reads the other prepared products' listings next, and leaves every other listing to the refresh" do
+    prepared!("ruri")
+    prepared!("yagami", managed: true)
+
+    described_class.new(batch_size: 10, trigger: "spec").call
+
+    expect(reads("yagami")).to have_been_made.twice
+    expect(reads("ruri")).to have_been_made.twice
+    expect(reads("naruto_in_stock")).to have_been_made.once
+    expect(reads("messmer")).to have_been_made.once
+  end
+
+  it "leaves the listings of an excluded prepared product to the refresh, unless the import keeps stock behind them" do
+    excluded = prepared!("ruri")
+    create(:prepared_variant, prepared_product: excluded).sources.create!(product_variant: product("ruri").variants.first, role: "base")
+    excluded.update_columns(state: "excluded")
+    prepared!("yagami", managed: true).update_columns(state: "excluded")
+
+    described_class.new(batch_size: 10, trigger: "spec").call
+
+    expect(reads("ruri")).to have_been_made.once
+    expect(reads("yagami")).to have_been_made.twice
+  end
+
+  it "does not read a listing again that was read within the day" do
+    prepared!("yagami", managed: true)
+    product("yagami").update_columns(last_scraped_at: 2.hours.ago)
+
+    expect(described_class.new(trigger: "spec").call).to eq([])
+    expect(reads("yagami")).to have_been_made.once
+  end
+
+  it "asks no model, prepares nothing and writes nothing to the shop when stock, availability and price changed" do
+    prepared!("yagami", managed: true)
+    yagami = product("yagami")
+    yagami.update_columns(availability: "out_of_stock", stock_quantity: 7)
+    yagami.variants.update_all(full_price: BigDecimal("1.00"), stock_quantity: 7)
+    stub_request(:any, /api\.openai\.com/)
+    stub_request(:any, /myshopify\.com/)
+
+    run = described_class.new(trigger: "spec").call.sole
+
+    expect(run).to have_attributes(status: "succeeded", products_updated: 1)
+    expect(yagami.reload.availability).not_to eq("out_of_stock")
+    expect(yagami.variants.pluck(:full_price)).not_to include(BigDecimal("1.00"))
+    expect(a_request(:any, /api\.openai\.com/)).not_to have_been_made
+    expect(a_request(:any, /myshopify\.com/)).not_to have_been_made
+    expect(AiRequest.count).to eq(0)
+    expect(ImportStep.count).to eq(0)
+    expect(ActiveJob::Base.queue_adapter.enqueued_jobs).to be_empty
+  end
+end

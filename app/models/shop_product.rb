@@ -10,6 +10,7 @@ class ShopProduct < ApplicationRecord
   ID = %r{\Agid://shopify/Product/\d+\z}
 
   belongs_to :prepared_product, inverse_of: :shop_product
+  has_many :shop_variants, -> { order(:id) }, dependent: :restrict_with_exception, inverse_of: :shop_product
 
   validates :shopify_product_id, format: { with: ID }, uniqueness: true
   validates :prepared_product_id, uniqueness: true

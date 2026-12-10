@@ -527,4 +527,231 @@ RSpec.describe "Admin shop section", type: :request do
       end
     end
   end
+
+  # Owner, 2026-12-08 and 2026-12-10: the stock is kept by a run of its own,
+  # checked by a dry run, confirmed on its own page and written in a job.
+  describe "keeping the stock" do
+    let(:sku) { "dragon-studio-messmer" }
+
+    def released = with_env("SHOPIFY_ADMIN_PUSH_ENABLED" => "true") { yield }
+    def confirm(prepared, preview) = post(shop_path(prepared, "push"), params: { preview_id: preview.id, shop: ShopifyHelpers::SHOP })
+    def confirmation_path(prepared, preview) = "#{shop_path(prepared, 'push')}?preview=#{preview.id}"
+    def latest = ShopPush.recent.first
+    def stock_row(variant) = html.at_css("##{ActionView::RecordIdentifier.dom_id(variant)}").text.squish
+
+    def check_stock(prepared)
+      post shop_path(prepared, "preview"), params: { maintain: "1" }
+      read_shop
+      get tab(prepared)
+    end
+
+    # A product the import created through the admin interface, whose two
+    # units were sold since; the supplier's listing was just read.
+    def sold_in_shop
+      prepared = prepared_in
+      released do
+        preview(prepared)
+        confirm(prepared, latest)
+        perform_enqueued_jobs(only: ShopPushJob)
+      end
+      shop.sell(sku, 2)
+      prepared.supplier_product.update_columns(last_scraped_at: Time.current)
+      shop.mutations.clear
+      shopify_requests.clear
+      prepared.reload
+    end
+
+    it "shows each variant's stock, is checked by a dry run, confirmed on its own page and written in a job" do
+      prepared = sold_in_shop
+      variant = ShopVariant.sole
+      released do
+        expect { post shop_path(prepared, "preview"), params: { maintain: "1" } }.to have_enqueued_job(ShopPreviewJob)
+        follow_redirect!
+        expect(flash_text).to eq("Reading the shop's stock and prices, and the supplier's listing where a refill is due… Nothing is written: this is a dry run.")
+        expect(ShopPushRequest.recent.first).to have_attributes(dry_run: true, maintain: true, activate: false, requested_by: "anna@example.com")
+        expect(shopify_requests).to be_empty
+
+        read_shop
+        dry_run = latest
+        expect(dry_run).to have_attributes(action: "maintain", status: "planned", dry_run: true)
+        expect(operations_sent).to eq(%w[query])
+
+        get tab(prepared)
+        expect(stock_row(variant)).to include(sku, "delivers", "0 → 2", "nothing on offer and the supplier delivers: refilled", "by the import since")
+        expect(html.at_css("a[href='#{confirmation_path(prepared, dry_run)}']").text).to eq("Write the stock and prices…")
+
+        expect { get confirmation_path(prepared, dry_run) }.not_to change(ShopPushRequest, :count)
+        expect(page_text).to include("Write the stock and prices", ShopifyHelpers::SHOP, "SetStock: #{sku}: 0 -> 2 (refill)", "a sale in between stops it")
+        form = html.at_css("form[action='#{shop_path(prepared, 'push')}'][method='post']")
+        expect(form.at_css("input[type=submit]")["value"]).to eq("Write to #{ShopifyHelpers::SHOP}")
+        expect(form.css("input:not([type=hidden]):not([type=submit])")).to be_empty
+
+        expect { confirm(prepared, dry_run) }.to have_enqueued_job(ShopPushJob)
+        follow_redirect!
+        expect(flash_text).to eq("Writing the stock and prices to #{ShopifyHelpers::SHOP}… The page shows what came of it once the job is done.")
+        expect(shop.mutations).to be_empty
+
+        perform_enqueued_jobs(only: ShopPushJob)
+        expect(shop.mutations.map(&:first)).to eq(%w[SetStock])
+        expect(shop.stock_of(sku)).to eq(2)
+        expect(latest).to have_attributes(dry_run: false, action: "maintain", status: "done", started_by: "anna@example.com")
+
+        get tab(prepared)
+        expect(page_text).to include("keep the stock and prices", "stock: ok")
+        expect(stock_row(variant)).to include("on offer, and the supplier delivers")
+      end
+    end
+
+    it "is checked without the release, and written only with it" do
+      prepared = sold_in_shop
+
+      check_stock(prepared)
+
+      expect(latest).to have_attributes(action: "maintain", status: "planned")
+      expect(page_text).to include(Admin::ShopController::NOT_RELEASED)
+      expect(html.at_css("a[href='#{confirmation_path(prepared, latest)}']")).to be_nil
+      expect { confirm(prepared, latest) }.not_to have_enqueued_job(ShopPushJob)
+      expect(shop.mutations).to be_empty
+    end
+
+    it "is not asked for a product the shop does not have, nor together with an activation" do
+      prepared = prepared_in
+
+      get tab(prepared)
+      expect(html.at_css("form[action$='/shop/preview?maintain=1']")).to be_nil
+      post shop_path(prepared, "preview"), params: { maintain: "1" }
+      follow_redirect!
+      expect(flash_text).to eq(Admin::ShopController::NOT_LINKED)
+
+      post shop_path(prepared, "preview"), params: { maintain: "1", activate: "1" }
+      follow_redirect!
+      expect(flash_text).to eq(Admin::ShopController::ONE_KIND)
+      expect(ShopPushRequest.count).to eq(0)
+    end
+
+    it "counts the purchases a person records, and keeps those a person voids" do
+      prepared = sold_in_shop
+      variant = ShopVariant.sole
+
+      post shop_path(prepared, "purchases"), params: { shop_variant: variant.id, quantity: "3", purchased_on: Date.current.iso8601, reference: "PO-7" }
+      follow_redirect!
+
+      expect(flash_text).to eq("The purchase was recorded. A dry run of keeping the stock shows what it changes.")
+      purchase = variant.purchases.sole
+      expect(purchase).to have_attributes(quantity: 3, reference: "PO-7", source: "manual", entered_by: "anna@example.com")
+      expect(page_text).to include("PO-7", "3 units")
+      expect(stock_row(variant)).to include("3")
+
+      delete "#{shop_path(prepared, 'purchases')}/#{purchase.id}"
+      follow_redirect!
+
+      expect(flash_text).to eq("The purchase was voided: it is kept and no longer counts.")
+      expect(purchase.reload).to be_voided
+      expect(prepared.decisions.order(:id).map(&:action)).to eq(%w[record_purchase void_purchase])
+      expect(shopify_requests).to be_empty
+    end
+
+    it "takes no variant of another product, and no number that is not one" do
+      prepared = sold_in_shop
+      other = stocked_product(skus: [ "other-sku" ], origin: "created", managed: true).shop_variants.sole
+
+      post shop_path(prepared, "purchases"), params: { shop_variant: other.id, quantity: "3", purchased_on: Date.current.iso8601 }
+      follow_redirect!
+      expect(flash_text).to eq("That is not a variant of this product's shop product.")
+
+      post shop_path(prepared, "purchases"), params: { shop_variant: ShopVariant.where(shop_product: prepared.shop_product).sole.id, quantity: "-1", purchased_on: Date.current.iso8601 }
+      follow_redirect!
+      expect(flash_text).to eq("A purchase is a whole number of units above 0.")
+
+      delete "#{shop_path(prepared, 'purchases')}/#{create_purchase(other).id}"
+      follow_redirect!
+      expect(flash_text).to eq("That purchase is not one of this product's.")
+      expect(Purchase.standing.count).to eq(1)
+    end
+
+    def create_purchase(variant) = variant.purchases.create!(quantity: 1, purchased_on: Date.current, source: "manual", entered_by: "owner@example.com")
+
+    describe "of a product the shop had" do
+      def linked
+        prepared = prepared_in(products: [ shop_product(variants: [ shop_variant("sku" => sku) ]) ])
+        shop.stock!(sku, 5)
+        Imports::Decisions.new(prepared, by: "anna@example.com").link_shop_product(ShopifyHelpers::SHOP_PRODUCT_ID, basis: "title")
+        shopify_requests.clear
+        prepared.reload
+      end
+
+      def take_over_form(prepared) = html.at_css("form[action='#{shop_path(prepared, 'take_over')}']")
+
+      it "is the shop's until a person takes it over, on a dry run's reading of the shop" do
+        prepared = linked
+        get tab(prepared)
+        expect(page_text).to include("No variant of the shop's product is paired with one of this product yet. Check the stock (dry run) to read the shop.")
+        expect(take_over_form(prepared)).to be_nil
+
+        check_stock(prepared)
+        variant = ShopVariant.sole
+        expect(latest).to have_attributes(action: "maintain", status: "planned", steps: [])
+        expect(stock_row(variant)).to include(sku, "5", "the shop's: not taken over", "the shop's stock")
+        form = take_over_form(prepared)
+        seen = form.at_css("input[name='seen[#{variant.id}]']")["value"]
+        expect(form.at_css("input[name='units[#{variant.id}]']")).to be_present
+
+        post shop_path(prepared, "take_over"), params: { units: { variant.id => "1" }, seen: { variant.id => seen } }
+        follow_redirect!
+
+        expect(flash_text).to eq("The stock is the import's now. A dry run of keeping the stock shows what the rule wants.")
+        expect(variant.reload).to have_attributes(managed_by: "anna@example.com", location_id: StockHelpers::STOCK_LOCATION)
+        expect([ variant.offered, variant.purchased ]).to eq([ 5, 1 ])
+        expect(take_over_form(prepared)).to be_nil
+        expect(stock_row(variant)).to include("5 → 1", "the owner's own units")
+        expect(shop.mutations).to be_empty
+      end
+
+      it "is not taken over on a reading the person did not see" do
+        prepared = linked
+        check_stock(prepared)
+        variant = ShopVariant.sole
+
+        post shop_path(prepared, "take_over"), params: { units: { variant.id => "1" }, seen: { variant.id => 1.minute.ago.utc.iso8601(6) } }
+        follow_redirect!
+
+        expect(flash_text).to eq("The shop's stock of #{sku} was read again after you looked: look at it again.")
+        expect(variant.reload).not_to be_managed
+      end
+    end
+
+    it "keeps the stock of a closed listing until a person says it is sold out, and that can be taken back" do
+      prepared = sold_in_shop
+      prepared.supplier_product.update_columns(availability: "discontinued")
+
+      get tab(prepared)
+      expect(page_text).to include("The supplier's listing is closed or gone. That is not sold out")
+      expect(stock_row(ShopVariant.sole)).to include("listing closed or gone", "left as it is")
+
+      post shop_path(prepared, "sold_out")
+      follow_redirect!
+      expect(flash_text).to eq("The listing is said to be sold out: keeping the stock takes the offer to 0, except the owner's own units.")
+      expect(prepared.reload.listing_sold_out_by).to eq("anna@example.com")
+      expect(page_text).to include("Said to be sold out by anna@example.com")
+      expect(page_text).not_to include("That is not sold out")
+
+      delete shop_path(prepared, "sold_out")
+      follow_redirect!
+      expect(flash_text).to eq("Taken back: the listing counts as closed again, and the stock stays as it is.")
+      expect(prepared.reload.listing_sold_out_at).to be_nil
+      expect(shopify_requests).to be_empty
+    end
+
+    it "shows that the word no longer holds once the listing changed, and offers it again when the listing is closed" do
+      prepared = sold_in_shop
+      prepared.supplier_product.update_columns(availability: "discontinued")
+      prepared.update_columns(listing_sold_out_at: 2.days.ago, listing_sold_out_by: "anna@example.com")
+      ProductChange.create!(product: prepared.supplier_product, change_type: "availability_change", field_name: "availability", detected_at: 1.day.ago)
+
+      get tab(prepared)
+
+      expect(page_text).to include("The listing changed since: that word no longer holds.", "The supplier's listing is closed or gone. That is not sold out")
+      expect(stock_row(ShopVariant.sole)).to include("listing closed or gone")
+    end
+  end
 end

@@ -8,8 +8,14 @@
 #   shop.images_arrive("PROCESSING", become: "READY", after: 2)   # as the shop processes what it took
 #   shop.lose_stock!                     # the creating call is accepted, and no stock is kept
 #   shop.hold_back("gid://shopify/Publication/22")   # a channel that does not show an active product yet
+#   shop.stock!("dragon-studio-messmer", 5)          # the stock of a variant, as a person set it in the shop
+#   shop.sell("dragon-studio-messmer")               # a sale
+#   shop.sell_before_write("dragon-studio-messmer")  # a sale between the run's reading and its write
 class WritableShop
   include ShopifyHelpers
+
+  # When a stock level the stand-in was given without a time last changed.
+  STOCK_SINCE = "2026-12-01T09:00:00Z".freeze
 
   attr_reader :products, :entries, :mutations, :translations, :scopes
 
@@ -25,6 +31,8 @@ class WritableShop
     @arriving = { status: "READY" }
     @stock_lost = false
     @held_back = []
+    @sales_before_write = []
+    @clock = Time.utc(2026, 12, 2, 9)
     @sequence = 8_000
     shop = self
     example.stub_shopify_with { |body| shop.answer(body) }
@@ -132,7 +140,9 @@ class WritableShop
       "sellingPlanGroups" => page([]), "resourcePublicationsV2" => page([])
     }
     products[id] = created
-    { "productSet" => { "product" => created.slice("id", "title", "status"), "userErrors" => [] } }
+    # The answer names the variants it made, as the shop's does.
+    variants = created["variants"]["nodes"].map { |variant| variant.slice("id", "sku").merge("inventoryItem" => variant["inventoryItem"].slice("id")) }
+    { "productSet" => { "product" => created.slice("id", "title", "status").merge("variants" => page(variants)), "userErrors" => [] } }
   end
 
   def update_product(variables)
@@ -149,8 +159,10 @@ class WritableShop
     found = products.fetch(variables["productId"])
     variables["variants"].each do |input|
       variant = found["variants"]["nodes"].detect { |node| node["id"] == input["id"] }
-      variant["sku"] = input.dig("inventoryItem", "sku") if input["inventoryItem"].key?("sku")
-      variant["inventoryItem"]["unitCost"] = { "amount" => input.dig("inventoryItem", "cost") } if input["inventoryItem"].key?("cost")
+      item = input["inventoryItem"].to_h
+      variant["price"] = input["price"] if input.key?("price")
+      variant["sku"] = item["sku"] if item.key?("sku")
+      variant["inventoryItem"]["unitCost"] = { "amount" => item["cost"] } if item.key?("cost")
     end
     { "productVariantsBulkUpdate" => accepted("UpdateVariants", variables) }
   end
@@ -182,6 +194,58 @@ class WritableShop
     { "publishablePublish" => accepted("Publish", variables) }
   end
 
+  # --- stock ---------------------------------------------------------------------
+
+  # A sale in the shop: the available number of the variant with the SKU goes down.
+  def sell(sku, units = 1)
+    row = stock_row(sku)
+    row["quantity"] -= units
+    row["updatedAt"] = tick
+  end
+
+  # A sale that happens after the run read the stock and before its write arrives.
+  def sell_before_write(sku, units = 1) = @sales_before_write << [ sku, units ]
+
+  # The stock of a variant at a location, as a person set it in the shop.
+  def stock!(sku, quantity, location: "gid://shopify/Location/11")
+    variant = variant_with_sku(sku)
+    variant["stock"] = Array(variant["stock"]).reject { |row| row["locationId"] == location } + [ { "locationId" => location, "name" => "available", "quantity" => quantity, "updatedAt" => tick } ]
+  end
+
+  def stock_of(sku) = stock_row(sku)&.dig("quantity")
+
+  def stock_levels(variables)
+    nodes = variables["ids"].map do |item|
+      variant = variant_with_item(item) or next nil
+      held = Array(variant["stock"]).detect { |row| row["locationId"] == variables["location"] }
+      time = held && (held["updatedAt"] || STOCK_SINCE)
+      { "id" => item, "inventoryLevel" => held && { "updatedAt" => time, "quantities" => [ { "name" => "available", "quantity" => held["quantity"], "updatedAt" => time } ] } }
+    end
+    { "nodes" => nodes }
+  end
+
+  # A compare-and-set, as the shop does it: refused when the number is not the one the caller read.
+  def set_stock(variables)
+    @sales_before_write.each { |sku, units| sell(sku, units) }
+    @sales_before_write = []
+    quantities = variables.dig("input", "quantities")
+    stale = quantities.each_with_index.filter_map do |quantity, index|
+      held = Array(variant_with_item(quantity["inventoryItemId"])&.dig("stock")).detect { |row| row["locationId"] == quantity["locationId"] }
+      next if quantity["changeFromQuantity"] == (held ? held["quantity"] : 0)
+
+      { "field" => [ "input", "quantities", index.to_s, "changeFromQuantity" ], "message" => "The quantity changed since it was read.", "code" => "CHANGE_FROM_QUANTITY_STALE" }
+    end
+    return { "inventorySetQuantities" => { "inventoryAdjustmentGroup" => nil, "userErrors" => stale } } if stale.any?
+
+    quantities.each do |quantity|
+      variant = variant_with_item(quantity["inventoryItemId"])
+      held = Array(variant["stock"]).detect { |row| row["locationId"] == quantity["locationId"] }
+      variant["stock"] = Array(variant["stock"]) + [ held = { "locationId" => quantity["locationId"], "name" => "available" } ] unless held
+      held.merge!("quantity" => quantity["quantity"], "updatedAt" => tick)
+    end
+    { "inventorySetQuantities" => { "inventoryAdjustmentGroup" => { "id" => "gid://shopify/InventoryAdjustmentGroup/#{next_id}" }, "userErrors" => [] } }
+  end
+
   # Seal added the product to its group.
   def join_group(product_id, group) = products.fetch(product_id)["sellingPlanGroups"]["nodes"] << group
 
@@ -200,9 +264,14 @@ class WritableShop
   end
 
   def next_id = (@sequence += 1)
+  def tick = (@clock += 60).iso8601
+  def variants = products.values.flat_map { |found| found["variants"]["nodes"] }
+  def variant_with_sku(sku) = variants.detect { |variant| variant["sku"] == sku } || raise(ArgumentError, "no variant with the SKU #{sku}")
+  def variant_with_item(item) = variants.detect { |variant| variant.dig("inventoryItem", "id") == item }
+  def stock_row(sku) = Array(variant_with_sku(sku)["stock"]).first
   def digest(text) = Digest::SHA256.hexdigest(text.to_s)
   def option(id) = products.values.flat_map { |found| found["options"] }.detect { |entry| entry["id"] == id }
-  def payload(name) = { "CreateEntry" => "metaobjectCreate", "CreateProduct" => "productSet", "UpdateProduct" => "productUpdate", "UpdateVariants" => "productVariantsBulkUpdate", "SetMetafields" => "metafieldsSet", "RegisterTranslations" => "translationsRegister", "Publish" => "publishablePublish" }.fetch(name)
+  def payload(name) = { "CreateEntry" => "metaobjectCreate", "CreateProduct" => "productSet", "UpdateProduct" => "productUpdate", "UpdateVariants" => "productVariantsBulkUpdate", "SetMetafields" => "metafieldsSet", "RegisterTranslations" => "translationsRegister", "Publish" => "publishablePublish", "SetStock" => "inventorySetQuantities" }.fetch(name)
 
   def accepted(name, variables)
     case name

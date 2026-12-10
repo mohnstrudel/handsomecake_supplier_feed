@@ -56,7 +56,7 @@ module Shopify
       lines << "  Variants (#{plan.variants.size}#{options.any? ? ", options: #{options.join(', ')}" : ', no options'}):"
       plan.variants.each do |variant|
         lines << "    #{(variant['sku'] || '(no SKU)').ljust(52)} #{(variant['price'] || '-').rjust(9)} EUR  cost #{(variant['cost'] || '-').rjust(8)}  " \
-                 "#{variant['options'].values.join(' / ').presence || 'default'}  stock #{variant['quantity']}#{" at #{plan.stock_location['name']}" if plan.stock_location}"
+                 "#{variant['options'].values.join(' / ').presence || 'default'}  #{stock(plan, variant)}"
       end
       lines << "  Metafields (#{plan.metafields.size}):"
       plan.metafields.each { |field| lines << "    #{"#{field['namespace']}.#{field['key']}".ljust(30)} #{field['shows']}" }
@@ -68,6 +68,14 @@ module Shopify
         lines << "  Selling plan: #{group['name']} (#{how || "of #{group['app'] || 'another app'}, not assignable by this app"})"
       end
       lines
+    end
+
+    # The starting stock of a new product; a product the shop has keeps its own.
+    def stock(plan, variant)
+      return "stock: the shop's" if plan.target
+      return "no starting stock" if variant["quantity"].nil?
+
+      "stock #{variant['quantity']}#{" at #{plan.stock_location['name']}" if plan.stock_location}"
     end
 
     # completions: { prepared product ID => Completion }

@@ -34,8 +34,16 @@ module Shopify
   # product is in every compared value what the plan says. It creates and
   # completes nothing; a draft that lacks something is pushed first.
   #
+  # `maintain: true` makes the run a maintenance run (Shopify::Maintenance):
+  # the stock the stock rule wants for the variants the import manages, and
+  # for a product the import created its price, cost and warehouse location.
+  # It creates and completes nothing either. supplier_reader: what reads the
+  # supplier's listings again before a refill (the synchronisation).
+  #
   # Every push, dry runs included, is a row of shop_pushes with its steps.
   class Push
+    include Maintenance
+
     # The ID a product has in a dry run, before it exists.
     NEW_PRODUCT = "(the new product)".freeze
     # A step the shop refused, or that broke. "skipped" is neither: the step
@@ -43,21 +51,26 @@ module Shopify
     # leaves the product incomplete and stops nothing else.
     FAILED = %w[refused failed].freeze
     ACTIVATE = "activate".freeze
+    # What a confirmed dry run was, in words, by the run it was of.
+    KINDS = { ACTIVATE => "an activation", Maintenance::MAINTAIN => "a maintenance run" }.freeze
     # Seconds between the readings of images the shop is still processing
     # after a write that sent some: a minute in all, then the push says so.
     IMAGE_WAITS = [ 2, 3, 5, 10, 20, 20 ].freeze
 
-    def initialize(by:, client: Client.new, seal: Seal::Client.new, write: false, replace_own_skus: false, activate: false,
-                   now: -> { Time.current }, sleeper: Http::Client.default_sleeper)
+    def initialize(by:, client: Client.new, seal: Seal::Client.new, write: false, replace_own_skus: false, activate: false, maintain: false,
+                   now: -> { Time.current }, sleeper: Http::Client.default_sleeper, supplier_reader: Maintenance.method(:read_listings))
       @by = by.to_s.strip.presence or raise ArgumentError, "A push needs a name."
       raise ReadOnlyError, "A write needs a client that was built to write. Nothing was sent." if write && client.read_only?
       raise ArgumentError, "A run activates a draft or replaces SKUs, not both." if activate && replace_own_skus
+      raise ArgumentError, "A maintenance run neither activates a draft nor replaces SKUs." if maintain && (activate || replace_own_skus)
 
       @client = client
       @seal = seal
       @write = write
       @replace_own_skus = replace_own_skus
       @activate = activate
+      @maintain = maintain
+      @supplier_reader = supplier_reader
       @now = now
       @sleeper = sleeper
     end
@@ -81,22 +94,28 @@ module Shopify
 
     def run(prepared)
       @prepared = prepared
+      # What a stock entry written during the run and the run's row share.
+      @run_id = SecureRandom.uuid
       @steps = []
       @problems = []
       @matches = @digest = @shop_status = nil
+      @creation_mapped = false
+      @sent_stock = nil
       if @confirms && (refusal = Preview.refusal(@confirms, @prepared, now: @now.call) || other_kind)
         blocker("preview_outdated", refusal)
         return finish("blocked", nil)
       end
 
       plan = build_plan
-      @action = @activate ? ACTIVATE : plan.action
+      @action = (ACTIVATE if @activate) || (Maintenance::MAINTAIN if @maintain) || plan.action
       @matches = plan.matches
       @digest = plan.digest
       blocker("preview_outdated", Preview::CHANGED) if @confirms && Preview.changed?(@confirms, plan)
       return finish("blocked", plan) if blocked?
 
       check_scopes(plan)
+      # Lowering the stock and the owner's own units need no plan that is ready.
+      return maintenance(plan) if @maintain
       return finish("blocked", plan) if plan.blocked? || blocked?
       return activation(plan) if @activate
 
@@ -128,11 +147,15 @@ module Shopify
 
     def references = Shopify::References.new
 
-    # A write does what the dry run it confirms did: a push, or an activation.
+    # A write does what the dry run it confirms did: a push, an activation or
+    # a maintenance run.
     def other_kind
-      return if (@confirms.action == ACTIVATE) == @activate
+      mine = (ACTIVATE if @activate) || (Maintenance::MAINTAIN if @maintain)
+      theirs = @confirms.action if KINDS.key?(@confirms.action)
+      return if mine == theirs
 
-      "The preview was of #{@confirms.action == ACTIVATE ? 'an activation' : 'a push'}, and this is the other: read the shop again."
+      this = [ mine, theirs ].include?(Maintenance::MAINTAIN) ? KINDS.fetch(mine, "a push") : "the other"
+      "The preview was of #{KINDS.fetch(theirs, 'a push')}, and this is #{this}: read the shop again."
     end
 
     # The SKUs this run may replace: none, unless the operator asked for it.
@@ -150,7 +173,8 @@ module Shopify
     # A write the app has no scope for would be refused halfway.
     def check_scopes(plan)
       granted = @client.query(Mutations::GRANTED_SCOPES).data.dig("currentAppInstallation", "accessScopes").map { |scope| scope["handle"] }
-      missing = Scopes.missing(Scopes::WRITING + (plan.creates.any? ? Scopes::OPTIONAL : []), granted)
+      needed = @maintain ? Scopes::STOCK : Scopes::WRITING + (plan.creates.any? ? Scopes::OPTIONAL : [])
+      missing = Scopes.missing(needed, granted)
       return if missing.empty?
 
       # What counts is what the shop granted, not what the app's version asks for.
@@ -160,22 +184,23 @@ module Shopify
 
     # --- steps ----------------------------------------------------------------
 
-    def step(name, status, operation: nil, variables: nil, result: nil, errors: [])
-      @steps << { "name" => name, "status" => status, "operation" => operation, "variables" => variables, "result" => result, "errors" => errors.presence }.compact
+    # about: what a step is about, for a person (a maintenance run's SKU and numbers).
+    def step(name, status, operation: nil, variables: nil, result: nil, errors: [], about: nil)
+      @steps << { "name" => name, "status" => status, "operation" => operation, "variables" => variables, "result" => result, "errors" => errors.presence, "about" => about }.compact
     end
 
     # Sends one mutation, or records what would be sent. Returns the
     # mutation's payload when the shop accepted it.
-    def mutate(name, document, variables, payload)
+    def mutate(name, document, variables, payload, about: nil)
       operation = Document.name(document)
-      return step(name, "planned", operation: operation, variables: variables) && nil unless @write
+      return step(name, "planned", operation: operation, variables: variables, about: about) && nil unless @write
 
       data = @client.query(document, variables).data[payload].to_h
       errors = Array(data["userErrors"]).map { |error| error.slice("field", "message", "code").compact }
-      step(name, errors.empty? ? "ok" : "refused", operation: operation, variables: variables, errors: errors)
+      step(name, errors.empty? ? "ok" : "refused", operation: operation, variables: variables, errors: errors, about: about)
       data if errors.empty?
     rescue Shopify::Error => e
-      step(name, "failed", operation: operation, variables: variables, errors: [ { "message" => e.message } ])
+      step(name, "failed", operation: operation, variables: variables, errors: [ { "message" => e.message } ], about: about)
       nil
     end
 
@@ -207,14 +232,20 @@ module Shopify
       created = mutate("create_product", Mutations::CREATE_PRODUCT, { "input" => Mutations.product_input(plan) }, "productSet")
       return plan unless created
 
+      # What the creating call gave each variant: a plan of a linked product names no starting stock.
+      @sent_stock = plan.variants.to_h { |row| [ row["key"], row["quantity"] ] }
+
       id = created.dig("product", "id")
       unless id.to_s.match?(ShopProduct::ID)
         @steps.last.merge!("status" => "failed", "errors" => [ { "message" => "The shop accepted the product and named no ID: look for it in the shop before anything is pushed again." } ])
         return plan
       end
 
-      @prepared.create_shop_product!(shopify_product_id: id, origin: "created", title: created.dig("product", "title"), linked_by: @by)
+      link = @prepared.create_shop_product!(shopify_product_id: id, origin: "created", title: created.dig("product", "title"), linked_by: @by)
       EventLog.info("shopify.product_created", prepared_product: @prepared.id, shop_product: id)
+      # Which variant is which, and the starting stock: the import manages it from here on.
+      mapped = Stock::Mapping.created!(@prepared, link, plan, created.dig("product", "variants", "nodes"), run_id: @run_id, by: @by, now: @now.call)
+      @creation_mapped = mapped.size == plan.variants.size
       build_plan
     end
 
@@ -348,6 +379,7 @@ module Shopify
       left = Completion.call(plan, state, references: references, own_skus: own_skus(plan))
       left.additions.each { |addition| note("still_missing", "#{addition.field}: #{addition.shows.squish.truncate(80)} is still missing after the write.") }
       differences = @action == "create" ? differences_of(left) + stock_differences(plan, state, left) : []
+      map_created(plan, state, left) if @action == "create" && !@creation_mapped
       differences.each { |difference| note("differs_after_write", difference) }
       # What became of the images counts for the run that sent them.
       images = sent_images? ? left.image_trouble : []
@@ -355,6 +387,19 @@ module Shopify
       return "failed" if failed?
 
       left.additions.empty? && differences.empty? && images.empty? ? "done" : "incomplete"
+    end
+
+    # The creating call's answer named not every variant: they are paired
+    # from the reading, with what this run sent as their starting stock.
+    def map_created(plan, state, left)
+      return unless state && @prepared.reload.shop_product&.created?
+
+      sent = @steps.detect { |entry| entry["name"] == "create_product" && entry["status"] == "ok" } or return
+      creation = Stock::Mapping::Creation.new(variants: Stock::Mapping.sent_variants(sent.dig("variables", "input", "variants")), renamed: [],
+                                              run_id: @run_id, by: @by, at: @now.call, push_id: nil)
+      Stock::Mapping.from_reading!(@prepared, plan, state, left.variants, creation: creation)
+      missing = plan.variants.size - @prepared.shop_product.shop_variants.count
+      note("stock_not_recorded", "#{missing} of the new product's variants could not be told apart in the shop: their stock is not managed until they are.") if missing.positive?
     end
 
     def differences_of(left)
@@ -386,9 +431,10 @@ module Shopify
 
       plan.variants.filter_map do |row|
         variant = state.variants.detect { |found| found["id"] == left.variants[row["key"]] } or next
-        next if variant["available"] == row["quantity"]
+        sent = @sent_stock.to_h[row["key"]]
+        next if variant["available"] == sent
 
-        "variant.stock (#{row['sku']}): the shop has #{variant['available'].nil? ? 'no stock' : variant['available']} at #{place['name']}, the plan says #{row['quantity']}."
+        "variant.stock (#{row['sku']}): the shop has #{variant['available'].nil? ? 'no stock' : variant['available']} at #{place['name']}, the plan says #{sent}."
       end
     end
 
@@ -479,7 +525,7 @@ module Shopify
       # What the shop was found to have and the digest of the plan the push
       # started from: what a person decides about, and confirms, later.
       push = @prepared.shop_pushes.create!(
-        action: @action, dry_run: !@write, status: status, started_by: @by, shopify_product_id: @prepared.reload.shop_product&.shopify_product_id,
+        action: @action, dry_run: !@write, status: status, started_by: @by, shopify_product_id: @prepared.reload.shop_product&.shopify_product_id, run_id: @run_id,
         product_status: @shop_status, steps: @steps, problems: problems.map(&:to_h), matches: @matches, plan_digest: @digest, finished_at: @now.call
       )
       EventLog.info("shopify.push", prepared_product: @prepared.id, action: @action, status: status, dry_run: !@write, steps: @steps.size)

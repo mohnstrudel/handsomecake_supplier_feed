@@ -237,4 +237,66 @@ RSpec.describe ShopPushJob do
       expect { ShopPushRequest.where(id: request.id).update_all(activate: true) }.to raise_error(ActiveRecord::StatementInvalid, /shop_push_requests_a_write_takes_its_kind_from_the_preview/)
     end
   end
+
+  # Owner, 2026-12-08 and 2026-12-10: the stock is kept by a maintenance run,
+  # written only where a write is written, with the same conditions.
+  describe "a maintenance run" do
+    let(:sku) { "dragon-studio-messmer" }
+
+    # A product the import created whose two units were sold, the supplier's
+    # listing just read, and a confirmed dry run of the maintenance run.
+    def confirmed_maintenance
+      request = confirmed_request
+      described_class.perform_now(request.id)
+      prepared = request.prepared_product
+      shop.sell(sku, 2)
+      prepared.supplier_product.update_columns(last_scraped_at: Time.current)
+      preview = Shopify::Push.new(by: admin.email, maintain: true).call(prepared.reload)
+      expect(preview).to have_attributes(dry_run: true, status: "planned", action: "maintain")
+      shop.mutations.clear
+      prepared.shop_push_requests.create!(dry_run: false, confirms: preview, shop_domain: ShopifyHelpers::SHOP, requested_by: admin.email, created_at: Time.current)
+    end
+
+    it "writes the stock the dry run showed and nothing else, for the person who confirmed it" do
+      request = confirmed_maintenance
+
+      described_class.perform_now(request.id)
+
+      expect(shop.mutations.map(&:first)).to eq(%w[SetStock])
+      expect(shop.stock_of(sku)).to eq(2)
+      expect(request.reload.shop_push).to have_attributes(dry_run: false, action: "maintain", status: "done", started_by: "anna@example.com")
+      expect(request).to be_maintenance
+      expect(StockEntry.order(:id).last).to have_attributes(reason: "refill", recorded_by: "anna@example.com", run_id: request.shop_push.run_id)
+    end
+
+    it "needs the release like every write, checked when it runs" do
+      request = confirmed_maintenance
+
+      with_env("SHOPIFY_ADMIN_PUSH_ENABLED" => "false") { described_class.perform_now(request.id) }
+
+      expect(shop.mutations).to be_empty
+      expect(request.reload.shop_push.problems.sole).to include("code" => "push_not_released")
+    end
+
+    it "is stopped by a sale since the dry run" do
+      request = confirmed_maintenance
+      shop.stock!(sku, 1)
+
+      described_class.perform_now(request.id)
+
+      expect(shop.mutations).to be_empty
+      expect(request.reload.shop_push).to have_attributes(status: "blocked", action: "maintain")
+      expect(request.shop_push.problems.sole).to include("code" => "preview_outdated")
+    end
+
+    it "cannot be said of a write: the database takes the kind of a write from its dry run" do
+      request = confirmed_maintenance
+
+      expect { ShopPushRequest.transaction(requires_new: true) { ShopPushRequest.where(id: request.id).update_all(maintain: true) } }
+        .to raise_error(ActiveRecord::StatementInvalid, /shop_push_requests_maintenance_takes_its_kind_from_preview/)
+      # And a dry run is of one kind.
+      expect { ShopPushRequest.transaction(requires_new: true) { request.prepared_product.shop_push_requests.create!(dry_run: true, maintain: true, activate: true, requested_by: admin.email, created_at: Time.current) } }
+        .to raise_error(ActiveRecord::StatementInvalid, /shop_push_requests_one_kind_of_run/)
+    end
+  end
 end

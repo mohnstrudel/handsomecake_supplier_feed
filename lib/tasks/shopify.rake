@@ -185,7 +185,9 @@ namespace :shopify do
        "it says what would be sent and sends queries only. Options: PRODUCTS=12,15 (supplier product IDs; default for a dry run: " \
        "every product that is ready) LIMIT=20 BY=<your name> WRITE=yes CONFIRM=<the shop's domain> (really writes to that shop) " \
        "REPLACE_OWN_SKUS=yes (a SKU the import wrote itself gives way to the planned one) " \
-       "ACTIVATE=yes (the run activates drafts the import created and that lack nothing, and does nothing else)"
+       "ACTIVATE=yes (the run activates drafts the import created and that lack nothing, and does nothing else) " \
+       "MAINTAIN=yes (the run writes the stock the stock rule wants, and for products the import created their price, cost and " \
+       "warehouse location, and does nothing else; default for a dry run: every linked product)"
   task push: :environment do
     write = ENV["WRITE"].to_s.strip.downcase == "yes"
     by = ENV["BY"].to_s.strip.presence
@@ -204,10 +206,15 @@ namespace :shopify do
       end
     end
 
+    # A maintenance run is about products the shop has, whatever their state.
+    maintain = ENV["MAINTAIN"].to_s.strip.downcase == "yes"
     scope = PreparedProduct.includes(:supplier_product).order(:id)
-    scope = ids.any? ? scope.joins(:sources).where(prepared_product_sources: { product_id: ids }).distinct : scope.in_state("ready")
+    scope = if ids.any? then scope.joins(:sources).where(prepared_product_sources: { product_id: ids }).distinct
+    elsif maintain then scope.joins(:shop_product)
+    else scope.in_state("ready")
+    end
     products = scope.limit(limit).to_a
-    abort "No prepared product was found#{ids.any? ? ' for these IDs' : ' that is ready'}. Nothing was sent." if products.empty?
+    abort "No prepared product was found#{ids.any? ? ' for these IDs' : (maintain ? ' that the shop has' : ' that is ready')}. Nothing was sent." if products.empty?
 
     # One of the two places a client that may write is built (the other is
     # ShopPushJob), and only for this run, once all three were said.
@@ -216,9 +223,11 @@ namespace :shopify do
     # An activation is a run of its own: it sends the status of a draft and nothing else.
     activate = ENV["ACTIVATE"].to_s.strip.downcase == "yes"
     abort "A run activates drafts or replaces SKUs, not both: ACTIVATE=yes or REPLACE_OWN_SKUS=yes. Nothing was sent." if activate && replace
+    # A maintenance run is a run of its own as well.
+    abort "A maintenance run neither activates drafts nor replaces SKUs: MAINTAIN=yes alone. Nothing was sent." if maintain && (activate || replace)
     push = Shopify::Push.new(
       by: by || "dry run", client: Shopify::Client.new(allow_mutations: confirmed), seal: Seal::Client.new(allow_writes: confirmed), write: confirmed,
-      replace_own_skus: replace, activate: activate
+      replace_own_skus: replace, activate: activate, maintain: maintain
     )
     pushes = products.map do |prepared|
       result = push.call(prepared)
@@ -230,7 +239,7 @@ namespace :shopify do
     end.compact
 
     puts pushes.map(&:status).tally.map { |status, count| "#{count} #{status}" }.join(", ").presence || "Nothing was done."
-    puts confirmed ? "This was a WRITE to #{domain}." : "This was a dry run: nothing was changed in the shop. A write needs WRITE=yes CONFIRM=#{domain} BY=<your name> PRODUCTS=<IDs>#{' ACTIVATE=yes' if activate}."
+    puts confirmed ? "This was a WRITE to #{domain}." : "This was a dry run: nothing was changed in the shop. A write needs WRITE=yes CONFIRM=#{domain} BY=<your name> PRODUCTS=<IDs>#{' ACTIVATE=yes' if activate}#{' MAINTAIN=yes' if maintain}."
     puts "Everything that was#{' or would be' unless confirmed} sent: #{Shopify::PushReport.write(pushes)}" if pushes.any?
   end
 end

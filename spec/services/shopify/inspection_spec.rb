@@ -43,7 +43,7 @@ RSpec.describe Shopify::Inspection do
       expect(data(report, "access_scopes")).to include(
         "granted" => Shopify::Scopes::INSPECTION.sort, "missing_for_inspection" => [],
         "missing_for_import" => %w[write_products write_inventory write_publications write_translations write_purchase_options],
-        "missing_optional" => %w[write_metaobjects], "missing_for_stock" => %w[read_orders]
+        "missing_optional" => %w[write_metaobjects], "missing_for_stock" => %w[write_inventory write_products]
       )
     end
 

@@ -1,0 +1,23 @@
+# One quantity the import put on a variant of the shop, or took over from a
+# person (docs/SHOPIFY.md, "Stock"). The sum of `change` is what the import
+# offered; what the shop has now is subtracted from it to find what was sold.
+#
+# starting_stock: the creating call; refill, cut_back, sold_out, own_goods:
+# a maintenance run, for the reason Stock::Policy gave; take_over: the
+# quantity the shop had when a person took the variant's stock over
+# (nothing was written: quantity_before is empty).
+#
+# run_id is the run that wrote it (shop_pushes.run_id). Written once, right
+# after the shop accepted the write, and never changed.
+class StockEntry < ApplicationRecord
+  REASONS = %w[starting_stock refill cut_back sold_out own_goods take_over].freeze
+
+  belongs_to :shop_variant, inverse_of: :stock_entries
+
+  validates :reason, inclusion: { in: REASONS }
+  validates :quantity_after, :change, numericality: { only_integer: true }
+  validates :recorded_by, :location_id, presence: true
+
+  def readonly? = persisted?
+  def take_over? = reason == "take_over"
+end

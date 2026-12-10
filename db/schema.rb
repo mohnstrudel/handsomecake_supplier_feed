@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_10_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_10_160000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -336,9 +336,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_100000) do
     t.text "review_note"
     t.jsonb "acknowledged_reasons", default: [], null: false
     t.datetime "run_requested_at"
+    t.datetime "listing_sold_out_at"
+    t.string "listing_sold_out_by"
     t.index ["franchise_id"], name: "index_prepared_products_on_franchise_id"
     t.index ["import_key"], name: "index_prepared_products_on_import_key", unique: true
     t.index ["state"], name: "index_prepared_products_on_state"
+    t.check_constraint "(listing_sold_out_at IS NULL) = (listing_sold_out_by IS NULL)", name: "prepared_products_sold_out_says_who"
     t.check_constraint "eligibility::text = ANY (ARRAY['undecided'::character varying::text, 'eligible'::character varying::text, 'manual_review'::character varying::text, 'excluded'::character varying::text])", name: "prepared_products_eligibility_known"
     t.check_constraint "hold IS NULL OR (hold::text = ANY (ARRAY['paused'::character varying::text, 'excluded'::character varying::text]))", name: "prepared_products_hold_known"
     t.check_constraint "state::text = ANY (ARRAY['new'::character varying::text, 'waiting'::character varying::text, 'failed'::character varying::text, 'review'::character varying::text, 'ready'::character varying::text, 'excluded'::character varying::text])", name: "prepared_products_state_known"
@@ -554,6 +557,24 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_100000) do
     t.check_constraint "stock_quantity >= 0", name: "products_stock_quantity_not_negative"
   end
 
+  create_table "purchases", force: :cascade do |t|
+    t.bigint "shop_variant_id", null: false
+    t.integer "quantity", null: false
+    t.date "purchased_on", null: false
+    t.string "reference"
+    t.string "source", null: false
+    t.string "entered_by", null: false
+    t.datetime "voided_at"
+    t.string "voided_by"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["shop_variant_id"], name: "index_purchases_on_shop_variant_id"
+    t.index ["source", "reference", "shop_variant_id"], name: "index_purchases_once_per_reference", unique: true, where: "((reference IS NOT NULL) AND (voided_at IS NULL))"
+    t.check_constraint "(voided_at IS NULL) = (voided_by IS NULL)", name: "purchases_voided_says_who"
+    t.check_constraint "quantity > 0", name: "purchases_quantity_positive"
+    t.check_constraint "source::text = ANY (ARRAY['manual'::character varying, 'file'::character varying, 'take_over'::character varying]::text[])", name: "purchases_source_known"
+  end
+
   create_table "shop_products", force: :cascade do |t|
     t.bigint "prepared_product_id", null: false
     t.string "shopify_product_id", null: false
@@ -580,9 +601,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_100000) do
     t.bigint "shop_push_id"
     t.datetime "created_at", null: false
     t.boolean "activate", default: false, null: false
+    t.boolean "maintain", default: false, null: false
     t.index ["confirms_id"], name: "index_shop_push_requests_on_confirms_id", unique: true
     t.index ["prepared_product_id"], name: "index_shop_push_requests_on_prepared_product_id"
+    t.check_constraint "NOT (maintain AND activate)", name: "shop_push_requests_one_kind_of_run"
     t.check_constraint "NOT activate OR dry_run", name: "shop_push_requests_a_write_takes_its_kind_from_the_preview"
+    t.check_constraint "NOT maintain OR dry_run", name: "shop_push_requests_maintenance_takes_its_kind_from_preview"
     t.check_constraint "dry_run = (confirms_id IS NULL)", name: "shop_push_requests_a_write_confirms_a_preview"
     t.check_constraint "dry_run OR shop_domain IS NOT NULL", name: "shop_push_requests_a_write_names_the_shop"
     t.check_constraint "finished_at IS NULL OR started_at IS NOT NULL", name: "shop_push_requests_finished_after_started"
@@ -603,7 +627,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_100000) do
     t.jsonb "matches"
     t.string "plan_digest"
     t.string "product_status"
+    t.uuid "run_id"
     t.index ["prepared_product_id"], name: "index_shop_pushes_on_prepared_product_id"
+    t.index ["run_id"], name: "index_shop_pushes_on_run_id", unique: true
     t.check_constraint "NOT dry_run OR (status::text = ANY (ARRAY['blocked'::character varying, 'planned'::character varying]::text[]))", name: "shop_pushes_dry_run_writes_nothing"
     t.check_constraint "status::text = ANY (ARRAY['blocked'::character varying, 'planned'::character varying, 'done'::character varying, 'incomplete'::character varying, 'failed'::character varying]::text[])", name: "shop_pushes_status_known"
   end
@@ -622,6 +648,36 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_100000) do
     t.index ["kind", "reference_type", "name_key"], name: "index_shop_references_on_kind_and_reference_type_and_name_key"
     t.index ["shop_id"], name: "index_shop_references_on_shop_id", unique: true
     t.check_constraint "kind::text = ANY (ARRAY['location'::character varying::text, 'publication'::character varying::text, 'locale'::character varying::text, 'metafield_definition'::character varying::text, 'entry'::character varying::text, 'selling_plan_group'::character varying::text])", name: "shop_references_kind_known"
+  end
+
+  create_table "shop_variants", force: :cascade do |t|
+    t.bigint "prepared_variant_id", null: false
+    t.bigint "shop_product_id", null: false
+    t.string "shopify_variant_id", null: false
+    t.string "inventory_item_id", null: false
+    t.string "basis", null: false
+    t.string "sku"
+    t.string "location_id"
+    t.datetime "managed_since"
+    t.string "managed_by"
+    t.date "purchases_count_from"
+    t.integer "shop_available"
+    t.datetime "shop_available_at"
+    t.datetime "shop_read_at"
+    t.string "shop_read_via"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["inventory_item_id"], name: "index_shop_variants_on_inventory_item_id", unique: true
+    t.index ["prepared_variant_id"], name: "index_shop_variants_on_prepared_variant_id", unique: true
+    t.index ["shop_product_id"], name: "index_shop_variants_on_shop_product_id"
+    t.index ["shopify_variant_id"], name: "index_shop_variants_on_shopify_variant_id", unique: true
+    t.check_constraint "(shop_read_at IS NULL) = (shop_read_via IS NULL)", name: "shop_variants_reading_has_its_source"
+    t.check_constraint "basis::text = ANY (ARRAY['created'::character varying, 'paired'::character varying]::text[])", name: "shop_variants_basis_known"
+    t.check_constraint "inventory_item_id::text ~ '^gid://shopify/InventoryItem/[0-9]+$'::text", name: "shop_variants_item_is_an_inventory_item"
+    t.check_constraint "location_id IS NULL OR location_id::text ~ '^gid://shopify/Location/[0-9]+$'::text", name: "shop_variants_location_is_a_location"
+    t.check_constraint "managed_since IS NULL AND managed_by IS NULL AND purchases_count_from IS NULL OR managed_since IS NOT NULL AND managed_by IS NOT NULL AND purchases_count_from IS NOT NULL AND location_id IS NOT NULL", name: "shop_variants_managed_with_its_basis"
+    t.check_constraint "shop_read_via IS NULL OR (shop_read_via::text = ANY (ARRAY['reading'::character varying, 'webhook'::character varying, 'push'::character varying]::text[]))", name: "shop_variants_read_via_known"
+    t.check_constraint "shopify_variant_id::text ~ '^gid://shopify/ProductVariant/[0-9]+$'::text", name: "shop_variants_id_is_a_variant"
   end
 
   create_table "solid_queue_batch_executions", force: :cascade do |t|
@@ -774,6 +830,45 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_100000) do
     t.index ["key"], name: "index_solid_queue_semaphores_on_key", unique: true
   end
 
+  create_table "stock_entries", force: :cascade do |t|
+    t.bigint "shop_variant_id", null: false
+    t.string "reason", null: false
+    t.integer "quantity_before"
+    t.integer "quantity_after", null: false
+    t.integer "change", null: false
+    t.string "location_id", null: false
+    t.uuid "run_id"
+    t.string "recorded_by", null: false
+    t.jsonb "details", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.index ["run_id"], name: "index_stock_entries_on_run_id"
+    t.index ["shop_variant_id", "id"], name: "index_stock_entries_on_shop_variant_id_and_id"
+    t.index ["shop_variant_id"], name: "index_stock_entries_on_shop_variant_id"
+    t.check_constraint "(quantity_before IS NULL) = (reason::text = 'take_over'::text)", name: "stock_entries_only_a_take_over_writes_nothing"
+    t.check_constraint "change = (quantity_after - COALESCE(quantity_before, 0))", name: "stock_entries_change_adds_up"
+    t.check_constraint "location_id::text ~ '^gid://shopify/Location/[0-9]+$'::text", name: "stock_entries_location_is_a_location"
+    t.check_constraint "reason::text = ANY (ARRAY['starting_stock'::character varying, 'refill'::character varying, 'cut_back'::character varying, 'sold_out'::character varying, 'own_goods'::character varying, 'take_over'::character varying]::text[])", name: "stock_entries_reason_known"
+  end
+
+  create_table "stock_webhook_events", force: :cascade do |t|
+    t.string "webhook_id", null: false
+    t.string "inventory_item_id", null: false
+    t.string "location_id", null: false
+    t.integer "available", null: false
+    t.datetime "shop_updated_at", null: false
+    t.datetime "triggered_at"
+    t.datetime "received_at", null: false
+    t.datetime "applied_at"
+    t.string "outcome"
+    t.index ["inventory_item_id"], name: "index_stock_webhook_events_on_inventory_item_id"
+    t.index ["webhook_id"], name: "index_stock_webhook_events_on_webhook_id", unique: true
+    t.check_constraint "(applied_at IS NULL) = (outcome IS NULL)", name: "stock_webhook_events_applied_with_an_outcome"
+    t.check_constraint "char_length(webhook_id::text) >= 1 AND char_length(webhook_id::text) <= 100", name: "stock_webhook_events_webhook_id_length"
+    t.check_constraint "inventory_item_id::text ~ '^gid://shopify/InventoryItem/[0-9]+$'::text", name: "stock_webhook_events_item_is_an_inventory_item"
+    t.check_constraint "location_id::text ~ '^gid://shopify/Location/[0-9]+$'::text", name: "stock_webhook_events_location_is_a_location"
+    t.check_constraint "outcome IS NULL OR (outcome::text = ANY (ARRAY['recorded'::character varying, 'older'::character varying, 'unknown_item'::character varying, 'other_location'::character varying]::text[]))", name: "stock_webhook_events_outcome_known"
+  end
+
   create_table "suppliers", force: :cascade do |t|
     t.string "name", null: false
     t.string "slug", null: false
@@ -851,11 +946,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_100000) do
   add_foreign_key "product_variant_images", "product_variants", on_delete: :cascade
   add_foreign_key "product_variants", "products", on_delete: :cascade
   add_foreign_key "products", "suppliers"
+  add_foreign_key "purchases", "shop_variants", on_delete: :restrict
   add_foreign_key "shop_products", "prepared_products", on_delete: :restrict
   add_foreign_key "shop_push_requests", "prepared_products", on_delete: :cascade
   add_foreign_key "shop_push_requests", "shop_pushes", column: "confirms_id", on_delete: :cascade
   add_foreign_key "shop_push_requests", "shop_pushes", on_delete: :nullify
   add_foreign_key "shop_pushes", "prepared_products", on_delete: :cascade
+  add_foreign_key "shop_variants", "prepared_variants", on_delete: :restrict
+  add_foreign_key "shop_variants", "shop_products", on_delete: :restrict
   add_foreign_key "solid_queue_batch_executions", "solid_queue_batches", column: "batch_id", on_delete: :cascade
   add_foreign_key "solid_queue_batch_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_blocked_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
@@ -864,5 +962,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_100000) do
   add_foreign_key "solid_queue_ready_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_recurring_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_scheduled_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
+  add_foreign_key "stock_entries", "shop_variants", on_delete: :restrict
   add_foreign_key "sync_runs", "suppliers"
 end
