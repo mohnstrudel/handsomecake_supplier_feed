@@ -6,15 +6,20 @@ module Ai
     #
     # The instructions are a frame with a wording in it (owner, 2026-12-10;
     # docs/AI.md, "The description prompt"). The frame stays here and is
-    # sent with every text: that the product block is data, the three fields
-    # of the schema with their limits, and the rules that keep a description
-    # to the facts. The wording says who the text is for, how it sounds and
-    # what it is about; a person may save another one (DescriptionInstruction).
-    # The limits are numbers of their own, so that the check after the answer
-    # uses the numbers of the text that was sent.
+    # sent with every text: that the product block is data and nothing in
+    # it is followed, and the three fields of the schema with their limits.
+    # The wording says who the text is for, how it sounds and what it is
+    # about, and gives the rules; a person may save another one
+    # (DescriptionInstruction). Of the rules, the first says what the text
+    # may draw on: a choice between two sentences worded here, never a text
+    # of its own, so that no wording removes "never invent a fact about the
+    # product" (AGENTS.md, rule 2). The further rules are a person's, one to
+    # a line. The limits are numbers of their own, so that the check after
+    # the answer uses the numbers of the text that was sent.
     #
-    # The length rule is checked by code afterwards (Ai::Tasks::WriteCopy);
-    # a model's count is not trusted.
+    # The length rule is checked by code afterwards (Ai::Tasks::WriteCopy),
+    # and so is the absence of a money amount; a model's count is not
+    # trusted.
     module ProductCopy
       VERSION = "1".freeze
       PURPOSE = "product_copy".freeze
@@ -32,25 +37,27 @@ module Ai
         - features: up to {max_features} short bullet points about the product itself, {features_guidance}
 
         Rules:
-        - Use only facts from the data. Do not invent details, materials, sizes, accessories or story events.
-        - No prices, discounts, dates, delivery or stock statements, no edition sizes, no dimensions, no scale: the shop shows these elsewhere.
-        - No mention of the supplier, of pre-order terms or of other shops.
-        - Write names exactly as given in the data.
-        - Plain text only: no markdown, no HTML, no emoji.
+        {rule_lines}
       TEXT
 
       # The frame in order: a String is sent as it stands, a Symbol is the
-      # part of the wording of that name.
+      # part of the wording of that name (rule_lines: the rules as they are
+      # sent, Wording#rule_lines).
       SEGMENTS = FRAME.split(/\{([a-z_]+)\}/).each_with_index.filter_map { |part, index| index.odd? ? part.to_sym : (part.freeze unless part.empty?) }.freeze
 
       TEXTS = %i[audience heading_guidance paragraph_guidance features_guidance].freeze
       NUMBERS = %i[heading_max_characters paragraph_min_words paragraph_max_words max_features].freeze
+      # The parts that came after the first eight (owner, 2026-12-10): what
+      # the text may draw on, the further rules, and whether the product
+      # block carries the material. A wording saved before them has none
+      # and reads as the built-in value of each.
+      LATER = %i[draws_on rules material_in_data].freeze
 
       # What a wording may be (the table description_instructions checks the
       # same). A part of the text is at most TEXT_LIMIT characters: room for
-      # several sentences of direction, while the frame's rules keep their
-      # weight beside it. MAX_OUTPUT_TOKENS leaves room for the longest
-      # answer these numbers allow, and so does the translation's limit.
+      # several sentences of direction, while the frame keeps its weight
+      # beside it. MAX_OUTPUT_TOKENS leaves room for the longest answer
+      # these numbers allow, and so does the translation's limit.
       TEXT_LIMIT = 1_000
       HEADING_CHARACTERS = (20..120)
       PARAGRAPH_WORDS = (20..200)
@@ -61,10 +68,29 @@ module Ai
         heading_max_characters: HEADING_CHARACTERS, paragraph_min_words: PARAGRAPH_WORDS, paragraph_max_words: PARAGRAPH_WORDS, max_features: FEATURES
       }.freeze
 
+      # The first rule: what the text may draw on. Facts about the product
+      # come from the data in both; the second lets the text use, for tone
+      # and references, what is widely known about the character.
+      DRAWS_ON = {
+        "data" => "Use only facts from the data. Do not invent details, materials, sizes, accessories or story events.",
+        "data_and_character" => "Facts about the product itself come only from the data: do not invent details, materials, sizes or accessories, " \
+                                "and do not describe the statue from what you know about the character. For tone, jokes and references you may " \
+                                "also use what is widely known about the character and the franchise the data names, such as personality, role, " \
+                                "signature traits and famous moments. Use it only when you are sure of it; if the data names no character or " \
+                                "franchise, or you are not sure, stay with the data."
+      }.freeze
+      DRAWS_ON_LABELS = { "data" => "Only the data", "data_and_character" => "The data, and what is widely known about the character" }.freeze
+
+      # The further rules: one to a line, each sent as "- rule" under the
+      # first. Room for a sentence or two each; the built-in ones have 41 to
+      # 133 characters.
+      MAX_RULES = 12
+      RULE_LIMIT = 250
+
       LABELS = {
         audience: "Who the text is for, and how it sounds", heading_guidance: "The heading", paragraph_guidance: "The paragraph",
         features_guidance: "The features", heading_max_characters: "Length of the heading", paragraph_words: "Words of the paragraph",
-        max_features: "Number of features"
+        max_features: "Number of features", draws_on: "What the text may draw on", rules: "Further rules", material_in_data: "The material in the data"
       }.freeze
 
       # The wording of one text of the instructions. Its version is part of
@@ -72,12 +98,24 @@ module Ai
       # text, so that its answers stay valid, and VERSION with a digest of
       # the wording for any other, so that a changed frame and a changed
       # wording each ask again, and the same wording given again does not.
-      Wording = Data.define(*TEXTS, *NUMBERS) do
+      Wording = Data.define(*TEXTS, *NUMBERS, *LATER) do
         def words = paragraph_min_words..paragraph_max_words
         def built_in? = self == BUILT_IN
         def instructions = SEGMENTS.map { |part| part.is_a?(Symbol) ? public_send(part).to_s : part }.join
         def version = built_in? ? VERSION : "#{VERSION}+#{digest.first(12)}"
-        def digest = Digest::SHA256.hexdigest(JSON.generate(to_h.transform_keys(&:to_s).sort.to_h))
+
+        # A part that came later counts only where it differs from the
+        # built-in text, so that a wording saved before it keeps its version.
+        def digest
+          values = to_h.reject { |name, value| LATER.include?(name) && value == BUILT_IN.public_send(name) }
+          Digest::SHA256.hexdigest(JSON.generate(values.transform_keys(&:to_s).sort.to_h))
+        end
+
+        # The rules as they are sent, a line each: what the text may draw on
+        # first, then the further rules.
+        def rule_lines = [ DRAWS_ON.fetch(draws_on), *rule_list ].map { |rule| "- #{rule}" }.join("\n")
+
+        def rule_list = ProductCopy.rule_list(rules)
 
         # What keeps the wording from being used, in words a person can act on.
         def problems
@@ -88,7 +126,7 @@ module Ai
 
             "#{LABELS.fetch(name)}: at most #{TEXT_LIMIT.to_fs(:delimited)} characters (it has #{text.length.to_fs(:delimited)})."
           end
-          texts + number_problems
+          texts + number_problems + rule_problems
         end
 
         private
@@ -107,18 +145,40 @@ module Ai
           problems
         end
 
+        def rule_problems
+          problems = []
+          problems << "#{LABELS[:draws_on]}: choose one of the two." unless DRAWS_ON.key?(draws_on)
+          list = rule_list
+          problems << "#{LABELS[:rules]}: at most #{MAX_RULES} (there are #{list.size})." if list.size > MAX_RULES
+          long = list.each_index.select { |index| list[index].length > RULE_LIMIT }.map(&:succ)
+          if long.any?
+            problems << "#{LABELS[:rules]}: at most #{RULE_LIMIT} characters each (#{long.one? ? 'rule' : 'rules'} #{long.to_sentence} #{long.one? ? 'has' : 'have'} more)."
+          end
+          problems << "#{LABELS[:material_in_data]}: on or off." unless [ true, false ].include?(material_in_data)
+          problems
+        end
+
         def within?(number, range) = number.is_a?(Integer) && range.cover?(number)
       end
 
       # The text in the code. It assembles to the instructions as they were
       # before a wording could be given, byte for byte, and keeps their
-      # version.
+      # version: the first rule is the one of the data only, the further
+      # rules are the four the frame had, and the material is not sent.
       BUILT_IN = Wording.new(
         audience: "for an online shop that sells collectible statues to adult collectors.",
         heading_guidance: "without the shop's or the supplier's name and without a full stop.",
         paragraph_guidance: "in 3 to 5 sentences. Describe the character and the statue: pose, outfit, base, effects, craftsmanship. Vivid, but factual.",
         features_guidance: "each under 12 words. Empty when the data supports none.",
-        heading_max_characters: 70, paragraph_min_words: 55, paragraph_max_words: 85, max_features: 5
+        heading_max_characters: 70, paragraph_min_words: 55, paragraph_max_words: 85, max_features: 5,
+        draws_on: "data",
+        rules: [
+          "No prices, discounts, dates, delivery or stock statements, no edition sizes, no dimensions, no scale: the shop shows these elsewhere.",
+          "No mention of the supplier, of pre-order terms or of other shops.",
+          "Write names exactly as given in the data.",
+          "Plain text only: no markdown, no HTML, no emoji."
+        ].join("\n").freeze,
+        material_in_data: false
       )
 
       SCHEMA = Prompts.object(
@@ -148,6 +208,20 @@ module Ai
             "Supplier's description" => product.description.to_s.squish.truncate(ProductAnalysis::DESCRIPTION_LIMIT)
           )
         )
+      end
+
+      # What the product block carries, in its order (Ai::Tasks::WriteCopy):
+      # the material only where the wording adds it. A value that is not
+      # known is left out of the block.
+      def data_labels(wording)
+        [ "Franchise", "Characters", "Studio", *("Material" if wording.material_in_data), "What the photos show", "Features", "Supplier's title", "Supplier's description" ]
+      end
+
+      # The further rules of a text as a person typed them: a rule to a line,
+      # without the space around it, a list mark typed before it ("- ", "* ",
+      # "• ") and the lines that are empty.
+      def rule_list(text)
+        text.to_s.split(/\r\n?|\n/).filter_map { |line| line.strip.sub(/\A[-*•][[:space:]]+/, "").strip.presence }
       end
     end
   end

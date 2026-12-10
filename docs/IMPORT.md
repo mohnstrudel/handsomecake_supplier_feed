@@ -113,8 +113,8 @@ empty a field and it stays empty.
 | `analysis` | `Analyze` | yes | What the approved images and the listing show: product type, franchise, characters, theme, features. |
 | `franchise` | `FindFranchise` | sometimes | Which franchise of the shop it is. A model is asked only about a name the directory does not know. |
 | `identity` | `BuildIdentity` | no | Character, theme, studio, material, title, SKUs, release date, where the goods are, measurements. |
-| `copy` | `WriteDescription` | yes | The English description, with the instructions in use (`AI.md`, "The description prompt"); its details name their version (`instructions`). |
-| `translation` | `TranslateDescription` | yes | German and French. |
+| `copy` | `WriteDescription` | yes | The English description, with the instructions and the model in use (`AI.md`, "The description prompt"); its details name the version of the instructions (`instructions`). Code looks for a money amount in it (`copy_money_amount`). |
+| `translation` | `TranslateDescription` | yes | German and French, by the model of the description. |
 
 Each step declares the steps it requires. `pricing` requires only `variants`,
 so prices are calculated whether or not a model may be asked.
@@ -131,8 +131,16 @@ so prices are calculated whether or not a model may be asked.
   because a day passed. A new prompt version does not either: such a change
   takes effect when a step runs again for another reason, or when a person
   asks for it (`run(force: %w[analysis])`). The same holds for a new text of
-  the description instructions a person saves: saving it writes no
-  description again.
+  the description instructions a person saves, and for the model chosen with
+  it: saving writes no description or translation again.
+* **An input with a part only at times.** The step `copy` reads the
+  product's material only while the text in use sends it. Whether it is sent
+  is part of the text, and a text is not part of the input, so the step names
+  the digests of its input in both shapes (`Steps::Base#alternate_fingerprints`),
+  and a record taken in either holds while the values are the same: switching
+  the material on or off makes no step due, and a later change of the
+  material makes `copy` due only where the description was written with it.
+  A run records the input in its present shape.
 * **The result cache** of the model work (`AI.md`) lies underneath: even a
   forced step costs nothing when the question is the same.
 * **Interruption.** Every step commits by itself. A run that is killed leaves
@@ -238,6 +246,7 @@ Three kinds of findings are kept apart, each as a list of
 | `sku_not_unique` | identity | Two variants of the product would share a SKU. |
 | `sku_incomplete` | identity | A SKU cannot be built without studio and character, or for a variant whose edition is not known while other variants have one. |
 | `copy_refused`, `copy_length` | copy | The model refused, or the paragraph is not as long as the instructions it was written with ask (55 to 85 words in the built-in text). |
+| `copy_money_amount` | copy | The description names a money amount: a currency sign or code next to a number in the heading, the paragraph or a feature (`Ai::MoneyAmounts`; `AI.md`, "The description prompt"), whatever the rules of the text in use say. The detail names up to three amounts and where they are. A person corrects the description where it is a price, or accepts the finding. |
 | `translation_refused`, `translation_incomplete` | translation | The model refused, or a language is missing a part. Only complete languages are stored. |
 | `supplier_listing_gone` | – | The supplier row the product was made from no longer exists. |
 | `manual_review` | – | A person asked for a review. It ends when a review is finished. |
@@ -283,7 +292,8 @@ runs inside a decision and no model is asked.
 
 **Accepting a reason.** Some reasons are doubts: the model named a concern,
 was unsure about the product type or the character, a paragraph is too long,
-a translation is missing, a statue may be listed twice. A person can accept those
+a description may name a price, a translation is missing, a statue may be
+listed twice. A person can accept those
 (`Imports::State::ACKNOWLEDGEABLE`); the reason stays in the list, marked
 with who accepted it, and no longer keeps the product in `review`. An
 acceptance is of the reason as it was worded: when a later run words it
@@ -341,11 +351,14 @@ name reaches their titles with their next preparation, because nothing is
 run from there.
 `/admin/description_instructions` holds the instructions the model gets for
 the English description: a person words them inside a frame that stays in the
-code, takes an earlier text again or goes back to the built-in one, and sees
-who did what and when (`AI.md`, "The description prompt"). Saving asks no
-model and writes no description again; a description is written with the new
-text the next time one is written, or when a person runs `copy` again for a
-product. A description a person corrected stays as it is.
+code (texts, numbers, what the text may draw on, further rules, whether the
+material is part of the data), chooses the model of the descriptions and
+their translations, takes an earlier text again or goes back to the built-in
+one, and sees who did what and when (`AI.md`, "The description prompt").
+Saving asks no model and writes no description or translation again; a
+description is written with the new text and model the next time one is
+written, or when a person runs `copy` again for a product. A description a
+person corrected stays as it is.
 
 A run is never executed inside a request. It is queued
 (`ProductPreparationJob`, Solid Queue) and obeys the same switches and

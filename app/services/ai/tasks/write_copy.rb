@@ -2,44 +2,58 @@ module Ai
   module Tasks
     # The English description of a product. The model writes; whether the
     # text has the required length is counted here, against the numbers of
-    # the wording the instructions were made of.
+    # the wording the instructions were made of, and whether it names a
+    # money amount is looked for here (Ai::MoneyAmounts), whatever the
+    # rules of the wording say.
     class WriteCopy
-      Result = Data.define(:copy, :word_count, :refusal, :cached, :wording) do
+      # money_amounts: [[where, amount], ...]; empty without a text.
+      Result = Data.define(:copy, :word_count, :refusal, :cached, :wording, :money_amounts) do
         def refused? = !refusal.nil?
         def within_length? = !word_count.nil? && wording.words.cover?(word_count)
       end
 
-      # wording: the text in use unless another is given; a person may have
-      # saved one (DescriptionInstruction).
-      def initialize(client:, model: FeedSettings.ai_content_model, wording: DescriptionInstruction.wording_in_use)
+      # wording and model: those in use unless given; a person may have saved
+      # both (DescriptionInstruction), and they are read together. The model
+      # in use is AI_CONTENT_MODEL unless one was chosen on the page.
+      def initialize(client:, model: nil, wording: nil)
+        in_use = DescriptionInstruction.in_use if model.nil? || wording.nil?
         @client = client
-        @model = model
-        @wording = wording
+        @model = model || in_use.model
+        @wording = wording || in_use.wording
       end
 
-      # analysis: the output of Ai::Tasks::AnalyzeProduct.
-      def call(product, analysis:)
-        request = Prompts::ProductCopy.request(product, facts: facts(product, analysis), model: @model, wording: @wording)
+      # analysis: the output of Ai::Tasks::AnalyzeProduct. material: the
+      # product's material, the one its title names; it is sent only where
+      # the wording says so.
+      def call(product, analysis:, material: nil)
+        request = Prompts::ProductCopy.request(product, facts: facts(product, analysis, material), model: @model, wording: @wording)
         result = @client.call(request, product: product)
-        return Result.new(copy: nil, word_count: nil, refusal: result.refusal, cached: result.cached?, wording: @wording) if result.refused?
+        if result.refused?
+          return Result.new(copy: nil, word_count: nil, refusal: result.refusal, cached: result.cached?, wording: @wording, money_amounts: [])
+        end
 
         copy = {
           "heading" => result.output["heading"].to_s.squish,
           "paragraph" => result.output["paragraph"].to_s.squish,
           "features" => Array(result.output["features"]).filter_map { |feature| feature.to_s.squish.presence }.first(@wording.max_features)
         }
-        Result.new(copy: copy, word_count: copy["paragraph"].split.size, refusal: nil, cached: result.cached?, wording: @wording)
+        Result.new(
+          copy: copy, word_count: copy["paragraph"].split.size, refusal: nil, cached: result.cached?, wording: @wording,
+          money_amounts: MoneyAmounts.in_copy(copy)
+        )
       end
 
       private
 
-      # Names the model was not sure of are not written about.
-      def facts(product, analysis)
+      # Names the model was not sure of are not written about. The labels and
+      # their order are Prompts::ProductCopy.data_labels.
+      def facts(product, analysis, material)
         sure = ->(confidence) { confidence != "low" }
         {
           "Franchise" => (analysis["franchise"] if sure.call(analysis["franchise_confidence"])),
           "Characters" => Array(analysis["characters"]).select { |character| sure.call(character["confidence"]) }.map { |character| character["name"] },
           "Studio" => product.studio,
+          **(@wording.material_in_data ? { "Material" => material } : {}),
           "What the photos show" => analysis["visual_summary"],
           "Features" => Array(analysis["features"])
         }

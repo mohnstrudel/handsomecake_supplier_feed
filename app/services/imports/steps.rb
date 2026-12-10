@@ -34,7 +34,13 @@ module Imports
 
       # The digest of everything the step reads. While it stays the same, a
       # step that succeeded is not run again.
-      def fingerprint = Fingerprint.digest(input)
+      def fingerprint = @fingerprint ||= Fingerprint.digest(input)
+
+      # The digests of the present input in each shape it can take, for a
+      # step whose input has a part only at times (WriteDescription): a
+      # record taken in any of them holds (Imports::Pipeline). Most steps
+      # have one shape and name none.
+      def alternate_fingerprints = []
 
       private
 

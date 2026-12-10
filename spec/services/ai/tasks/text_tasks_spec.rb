@@ -61,6 +61,53 @@ RSpec.describe Ai::Tasks do
       expect(openai_text(openai_requests.sole)).not_to include("Franchise:")
     end
 
+    # The built-in text asks exactly what it asked before the rules, the material and the model could be chosen (#42),
+    # so that every answer in the cache stays valid. Both values were computed with the code on main (97be05b).
+    it "sends the built-in request as before: the product block byte for byte, and the same cache key" do
+      allow(FeedSettings).to receive(:ai_reasoning_effort).and_return("low")
+      stub_openai(openai_http(openai_answer(copy)))
+
+      described_class.new(client: client, model: "gpt-6-luna", wording: Ai::Prompts::ProductCopy::BUILT_IN).call(product, analysis: analysis, material: "Resin")
+
+      expect(openai_text(openai_requests.sole)).to eq(
+        "<product>\nFranchise: Elden Ring\nCharacters: Messmer\nStudio: Singularity Studio\n" \
+        "What the photos show: A tall figure with a spear stands on a rocky base.\nFeatures: LED flame\n" \
+        "Supplier's title: 【PRE-ORDER】Singularity Studio Messmer with LED\nSupplier's description: Messmer with LED flame. Price 609 USD.\n</product>"
+      )
+      expect(AiRequest.sole).to have_attributes(fingerprint: "38ea5d3e0ae684f9f802ac40d91be1f88bfb8bdb6bd36eb71b52fd52a4a67ced", prompt_version: "1", model: "gpt-6-luna")
+    end
+
+    it "sends the material after the studio where the wording says so, and only there" do
+      stub_openai(openai_http(openai_answer(copy)))
+      with_material = Ai::Prompts::ProductCopy::BUILT_IN.with(material_in_data: true)
+
+      described_class.new(client: client, model: "gpt-6-luna", wording: with_material).call(product, analysis: analysis, material: "Resin")
+      described_class.new(client: client, model: "gpt-6-luna", wording: Ai::Prompts::ProductCopy::BUILT_IN).call(product, analysis: analysis, material: "PVC")
+
+      sent, unsent = openai_requests.map { |body| openai_text(body) }
+      expect(sent).to include("Studio: Singularity Studio\nMaterial: Resin\nWhat the photos show:")
+      expect(unsent).not_to include("Material")
+      labels = ->(text) { text.lines.drop(1).filter_map { |line| line[/\A([^:]+):/, 1] } }
+      expect(labels.call(sent)).to eq(Ai::Prompts::ProductCopy.data_labels(with_material))
+      expect(labels.call(unsent)).to eq(Ai::Prompts::ProductCopy.data_labels(Ai::Prompts::ProductCopy::BUILT_IN))
+      expect(openai_requests.map { |body| body["instructions"] }.uniq.size).to eq(1)
+    end
+
+    # Owner, 2026-12-10 (#42).
+    it "is written by the model in use: the one chosen with the text, or AI_CONTENT_MODEL as configured" do
+      stub_openai(openai_http(openai_answer(copy)))
+      choose = ->(model) { DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(model: model, action: "saved", saved_by: "owner@example.com")) }
+
+      described_class.new(client: client).call(product, analysis: analysis)
+      choose.call("gpt-6.1-terra")
+      described_class.new(client: client).call(product, analysis: analysis)
+      choose.call(nil)
+      with_env("AI_CONTENT_MODEL" => "gpt-6.2-sol") { described_class.new(client: client).call(product, analysis: analysis) }
+
+      expect(openai_requests.map { |body| body["model"] }).to eq(%w[gpt-6-luna gpt-6.1-terra gpt-6.2-sol])
+      expect(openai_requests.map { |body| body["instructions"] }.uniq).to eq([ Ai::Prompts::ProductCopy::BUILT_IN.instructions ])
+    end
+
     it "tells the model to keep prices, dates and stock out of the text" do
       stub_openai(openai_http(openai_answer(copy)))
 
@@ -72,7 +119,17 @@ RSpec.describe Ai::Tasks do
     it "reports a refusal without a text" do
       stub_openai(openai_http(openai_refusal))
 
-      expect(write).to have_attributes(refused?: true, copy: nil, word_count: nil, within_length?: false)
+      expect(write).to have_attributes(refused?: true, copy: nil, word_count: nil, within_length?: false, money_amounts: [])
+    end
+
+    it "looks for money amounts in what the model wrote, whatever it was told" do
+      stub_openai(
+        openai_http(openai_answer(copy.merge("heading" => "Messmer for $609", "features" => [ "LED flame", "Only 609 USD" ]))),
+        openai_http(openai_answer(copy.merge("heading" => "Messmer 2.0", "features" => [ "1/6 scale", "Limited to 500 pieces" ])))
+      )
+
+      expect(write.money_amounts).to eq([ [ "the heading", "$609" ], [ "feature 2", "609 USD" ] ])
+      expect(write(analysis.merge("visual_summary" => "Another view.")).money_amounts).to eq([])
     end
 
     describe "with another wording" do
@@ -154,6 +211,40 @@ RSpec.describe Ai::Tasks do
       stub_openai(openai_http(openai_refusal))
 
       expect(translate).to have_attributes(refused?: true, translations: nil, complete?: false)
+    end
+
+    # Owner, 2026-12-10 (#42): the model chosen for the descriptions writes their translations too.
+    describe "the model" do
+      def translate_in_use(copy = self.copy) = described_class.new(client: client).call(product, copy: copy)
+      def choose(model) = DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(model: model, action: "saved", saved_by: "owner@example.com"))
+
+      before { stub_openai(openai_http(openai_answer({ "de" => german, "fr" => french }))) }
+
+      # Computed with the code on main (97be05b): as configured, the translation asks what it asked before, with the same cache key.
+      it "is AI_CONTENT_MODEL as configured, with the request of before" do
+        allow(FeedSettings).to receive(:ai_reasoning_effort).and_return("low")
+
+        translate_in_use({ "heading" => "Messmer the Impaler", "paragraph" => "A tall figure.", "features" => [ "LED flame", "Rocky base" ] })
+
+        expect(openai_requests.sole["model"]).to eq("gpt-6-luna")
+        expect(AiRequest.sole).to have_attributes(model: "gpt-6-luna", prompt_version: "1", fingerprint: "a60ccdc35c36e8d5829d3359824848ff549dca93ce3f699c3cc84a6a8c6f6722")
+      end
+
+      it "is the model chosen with the text in use, and AI_CONTENT_MODEL again as configured or after the way back" do
+        with_env("AI_CONTENT_MODEL" => "gpt-6.2-sol") do
+          translate_in_use
+          choose("gpt-6.1-terra")
+          translate_in_use(copy.merge("heading" => "Messmer"))
+          choose(nil)
+          translate_in_use(copy.merge("heading" => "The Impaler"))
+          choose("gpt-6.2-astra")
+          DescriptionInstruction.create!(action: "built_in", saved_by: "owner@example.com")
+          translate_in_use(copy.merge("heading" => "Messmer, again"))
+        end
+
+        expect(openai_requests.map { |body| body["model"] }).to eq(%w[gpt-6.2-sol gpt-6.1-terra gpt-6.2-sol gpt-6.2-sol])
+        expect(AiRequest.order(:id).pluck(:purpose, :model)).to eq([ %w[translation gpt-6.2-sol], %w[translation gpt-6.1-terra], %w[translation gpt-6.2-sol], %w[translation gpt-6.2-sol] ])
+      end
     end
   end
 

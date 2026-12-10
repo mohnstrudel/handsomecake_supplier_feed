@@ -1046,6 +1046,29 @@ RSpec.describe "Preparing a product for the shop" do
       expect(prepared.copy).to include("paragraph" => "Far too short.")
     end
 
+    # The rule against prices is one a person may edit; code looks for amounts all the same.
+    it "is a case for a person when it names a money amount, until a person accepted that or corrected the text" do
+      priced = AiHelpers::SAMPLE_COPY.merge("heading" => "Messmer for $609", "features" => [ "Yours for 609 USD" ])
+      stub_openai_pipeline("product_copy" => openai_http(openai_answer(priced)))
+
+      prepared = prepare(listing).prepared
+
+      expect(prepared.reload).to have_attributes(state: "review", copy: priced)
+      expect(prepared.review_reasons).to eq([ {
+        "code" => "copy_money_amount", "step" => "copy",
+        "detail" => "The description names money amounts: \"$609\" in the heading and \"609 USD\" in feature 1. Correct the description where this is a price, or accept the finding."
+      } ])
+
+      Imports::Decisions.new(prepared, by: "owner@example.com").finish_review
+      expect(prepared.reload).to have_attributes(state: "ready")
+      expect(prepared.review_reasons.sole).to include("code" => "copy_money_amount", "acknowledged" => true, "acknowledged_by" => "owner@example.com")
+
+      other = prepare(listing(external_id: "priced-again", studio: "Other Studio")).prepared
+      Imports::Decisions.new(other, by: "owner@example.com").correct(copy: priced.merge("heading" => "Messmer the Impaler", "features" => [ "LED flame" ]))
+      prepare(other)
+      expect(other.reload).to have_attributes(state: "ready", review_reasons: [])
+    end
+
     it "is not stored when the model refuses, and nothing is translated" do
       stub_openai_pipeline("product_copy" => openai_http(openai_refusal))
 
@@ -1065,6 +1088,126 @@ RSpec.describe "Preparing a product for the shop" do
 
       expect(prepared.translations.keys).to eq(%w[de])
       expect(review_codes(prepared)).to eq(%w[translation_incomplete])
+    end
+
+    # Owner, 2026-12-10 (#42): the material can be part of the data the description is written from.
+    describe "and the material" do
+      def save_wording(material:) = DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(material_in_data: material, action: "saved", saved_by: "owner@example.com"))
+      def copy_texts = openai_requests.select { |body| openai_schema(body) == "product_copy" }.map { |body| openai_text(body) }
+      def due(prepared) = Imports::Pipeline.new(prepared.reload, ai_blocker: nil).due_step
+
+      it "is sent where the text in use says so: the material the title names" do
+        save_wording(material: true)
+
+        resin = prepare(listing).prepared
+        pvc = prepare(listing(external_id: "pvc", studio: "Other Studio", material: "PVC")).prepared
+
+        expect(copy_texts).to match([ a_string_including("Studio: Dragon Studio\nMaterial: Resin\n"), a_string_including("Studio: Other Studio\nMaterial: PVC\n") ])
+        expect(resin.reload.title).to include("Resin Statue")
+        expect(pvc.reload.title).to include("PVC Statue")
+      end
+
+      it "writes no description again by being switched on or off; a change of it writes again only a description written with it" do
+        prepared = prepare(listing).prepared
+        expect(copy_texts.sole).not_to include("Material")
+        openai_requests.clear
+
+        save_wording(material: true)
+        expect(due(prepared)).to be_nil
+        expect(prepare(prepared).ran).to eq([])
+
+        # Written without the material: a new material does not concern it.
+        Imports::Decisions.new(prepared, by: "owner@example.com").correct(material: "Polystone")
+        expect(prepare(prepared).ran).to eq(%w[identity])
+        expect(openai_requests).to be_empty
+
+        # Written again by a person's word, now with it.
+        expect(prepare(prepared, force: %w[copy]).ran).to eq(%w[copy])
+        expect(copy_texts.sole).to include("Studio: Dragon Studio\nMaterial: Polystone\n")
+        expect(due(prepared)).to be_nil
+
+        # Written with the material: a change of it is a change of what the description was written from.
+        Imports::Decisions.new(prepared, by: "owner@example.com").correct(material: "Cold-cast porcelain")
+        expect(prepare(prepared).ran).to eq(%w[identity copy])
+        expect(copy_texts.last).to include("Material: Cold-cast porcelain\n")
+
+        DescriptionInstruction.create!(action: "built_in", saved_by: "owner@example.com")
+        expect(due(prepared)).to be_nil
+        expect(prepare(prepared).ran).to eq([])
+        expect(copy_texts.size).to eq(2)
+      end
+
+      # The deploy that let the material be sent changed no copy step's input: the fingerprint below was computed with
+      # the code on main (97be05b) for this product, and the scheduled run takes up a product only where one changed.
+      it "left the input of every description written before it as it was" do
+        product = create(:product, :published, supplier: supplier, external_id: "pin-1", original_title: "Elden Ring Messmer the Impaler 1/6 Scale Statue",
+                                               studio: "Dragon Studio", description: "Messmer stands on a rocky base.", material: "Polystone")
+        prepared = create(:prepared_product, supplier_product: product, franchise: Franchise.find_by!(name: "Elden Ring"), character: "Messmer", material: "Resin",
+                                             analysis: AiHelpers::SAMPLE_ANALYSIS.merge("visual_summary" => "A tall figure.", "features" => [ "LED flame", "Rocky base" ]))
+        step = lambda do
+          context = Imports::Context.new(prepared: prepared.reload, product: product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
+          Imports::Steps::WriteDescription.new(context)
+        end
+        before = "d7092e5acb333d3ff336bc13152747f2cbbf6fa21877f26d8803015232e13550"
+
+        expect(step.call.fingerprint).to eq(before)
+        save_wording(material: false)
+        expect(step.call.fingerprint).to eq(before)
+        save_wording(material: true)
+        expect(step.call.fingerprint).not_to eq(before)
+        expect(step.call.alternate_fingerprints).to include(before)
+      end
+    end
+
+    # Owner, 2026-12-10 (#42): a person may choose the model of the descriptions and their translations.
+    describe "and the model chosen" do
+      def choose(model) = DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(model: model, action: "saved", saved_by: "owner@example.com"))
+      def models_asked = openai_requests.group_by { |body| openai_schema(body) }.transform_values { |bodies| bodies.map { |body| body["model"] }.uniq }
+
+      it "writes the description and its translations; the review, the analysis and the franchise keep their models" do
+        create(:franchise, name: "Tensura", official_name: "That Time I Got Reincarnated as a Slime")
+        stub_openai_pipeline(
+          "product_analysis" => analysis(franchise: "Tensei Shitara Slime Datta Ken", characters: [ { "name" => "Rimuru", "confidence" => "high" } ]),
+          "franchise_resolution" => openai_http(openai_answer({ "match" => "Tensura", "short_name" => nil, "confidence" => "high" }))
+        )
+        choose("gpt-6.2-astra")
+
+        prepared = prepare(listing(franchise: "Tensei Shitara Slime Datta Ken", character: "Rimuru")).prepared
+
+        expect(prepared.reload).to have_attributes(state: "ready", copy: AiHelpers::SAMPLE_COPY)
+        expect(models_asked).to eq(
+          "content_review" => [ "gpt-6-luna" ], "product_analysis" => [ "gpt-6-luna" ], "franchise_resolution" => [ "gpt-6-luna" ],
+          "product_copy" => [ "gpt-6.2-astra" ], "translation" => [ "gpt-6.2-astra" ]
+        )
+      end
+
+      it "writes nothing again by being chosen; a person's run of the step writes with it" do
+        prepared = prepare(listing).prepared
+        expect(models_asked.values_at("product_copy", "translation")).to eq([ [ "gpt-6-luna" ], [ "gpt-6-luna" ] ])
+        openai_requests.clear
+
+        choose("gpt-6.1-terra")
+        expect(Imports::Pipeline.new(prepared.reload, ai_blocker: nil).due_step).to be_nil
+        expect(prepare(prepared).ran).to eq([])
+        expect(openai_requests).to be_empty
+
+        expect(prepare(prepared, force: %w[copy translation]).ran).to eq(%w[copy translation])
+        expect(models_asked).to eq("product_copy" => [ "gpt-6.1-terra" ], "translation" => [ "gpt-6.1-terra" ])
+      end
+
+      it "blocks the description and the translation while it has no price, as a model configured without one would" do
+        prepared = prepare(listing).prepared
+        choose("gpt-6.1-terra")
+        AiModelPrice.where(model: "gpt-6.1-terra").delete_all
+        openai_requests.clear
+
+        prepare(prepared, force: %w[translation])
+        expect(prepared.steps.reload.find_by!(name: "translation")).to have_attributes(status: "blocked", blocked_reason: "ai_price_unknown")
+        prepare(prepared, force: %w[copy])
+        expect(prepared.steps.reload.find_by!(name: "copy")).to have_attributes(status: "blocked", blocked_reason: "ai_price_unknown")
+        expect(openai_requests).to be_empty
+        expect(prepared.reload.copy).to eq(AiHelpers::SAMPLE_COPY)
+      end
     end
 
     # docs/AI.md, "The description prompt": a person may save another wording (owner, 2026-12-10).

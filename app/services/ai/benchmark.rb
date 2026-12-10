@@ -29,8 +29,11 @@ module Ai
     ASSUMED_CLOSER_LOOKS = Rational(1, 10)
 
     Models = Data.define(:vision, :content, :classification, :fallback) do
+      # content: the model of the descriptions and their translations, as
+      # the import takes it (AI_CONTENT_MODEL, or the one chosen on the page
+      # of the description prompt).
       def self.from_settings
-        new(vision: FeedSettings.ai_vision_model, content: FeedSettings.ai_content_model,
+        new(vision: FeedSettings.ai_vision_model, content: DescriptionInstruction.model_in_use,
             classification: FeedSettings.ai_classification_model, fallback: FeedSettings.ai_fallback_model)
       end
 
@@ -129,7 +132,9 @@ module Ai
       side = Prompts::ProductAnalysis::IMAGE_SIDE
       shown = Array.new([ image_count, Prompts::ProductAnalysis::MAX_IMAGES ].min) { stand_in(side, side) }
       sample = { "heading" => "x" * 50, "paragraph" => "x" * 520, "features" => Array.new(3) { "x" * 45 } }
-      facts = { "Franchise" => "x" * 20, "Characters" => "x" * 30, "Studio" => product.studio, "What the photos show" => "x" * 260, "Features" => Array.new(3) { "x" * 45 } }
+      facts = { "Franchise" => "x" * 20, "Characters" => "x" * 30, "Studio" => product.studio }
+      facts["Material"] = material(product) if @wording.material_in_data
+      facts.merge!("What the photos show" => "x" * 260, "Features" => Array.new(3) { "x" * 45 })
 
       requests << [ Prompts::ProductAnalysis.request(product, images: shown, model: @models.vision), ASSUMED_OUTPUT_TOKENS["product_analysis"] ]
       if @known_franchises.any?
@@ -227,13 +232,17 @@ module Ai
       result["franchise"] = { "name" => franchise.name, "source" => franchise.source.to_s, "confidence" => franchise.confidence }
 
       copy = Tasks::WriteCopy.new(client: @client, model: @models.content, wording: @wording)
-                             .call(product, analysis: analysis.output.merge("franchise" => franchise.name || analysis.franchise))
+                             .call(product, analysis: analysis.output.merge("franchise" => franchise.name || analysis.franchise), material: material(product))
       return result.merge("copy_refused" => copy.refusal) if copy.refused?
 
       result["copy"] = copy.copy.merge("word_count" => copy.word_count, "within_length" => copy.within_length?)
       translation = Tasks::Translate.new(client: @client, model: @models.content).call(product, copy: copy.copy)
       result.merge("translations" => translation.translations, "translations_incomplete" => translation.incomplete, "translation_refused" => translation.refusal).compact
     end
+
+    # The material the preparation would name (Imports::Material), for a
+    # text in use that sends it; the benchmark prepares no product.
+    def material(product) = Imports::Material.call(product).name
 
     def image_row(verdict)
       {
