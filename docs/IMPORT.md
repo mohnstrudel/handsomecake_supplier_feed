@@ -317,7 +317,9 @@ A product's page (`/admin/products/:id`) has three tabs:
 
 `/admin/imports` is the overview: how many listings are not prepared, how
 many prepared products are in each state, the model cost of the day and the
-month against the budgets, and the list with search and filters. The list
+month against the budgets, and the list with search and filters: by state, by
+hold, and by whether the product is in the shop (see
+[`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"). The list
 shows each product's first approved image, small and larger while the
 pointer is over it, and a grey placeholder for a product without one: an
 image that is not approved is not shown there either (see "Images").
