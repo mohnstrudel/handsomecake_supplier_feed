@@ -55,6 +55,16 @@ class ShopPush < ApplicationRecord
     written.where(shopify_product_id: shop_product_id).order(:id).flat_map(&:skus_sent).uniq
   end
 
+  # The variants of the shop this push set a SKU on, after their creation
+  # (Stock::Mapping): a step the shop accepted, in a write.
+  def variants_given_skus
+    return [] if dry_run?
+
+    steps.select { |step| step["status"] == "ok" && step["operation"] == "UpdateVariants" }.flat_map do |step|
+      Array(step.dig("variables", "variants")).filter_map { |variant| variant["id"] if variant.dig("inventoryItem", "sku").present? }
+    end
+  end
+
   # A step the shop refused, or that was only planned, put nothing there.
   def skus_sent
     return [] if dry_run?

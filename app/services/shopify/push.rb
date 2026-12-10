@@ -395,11 +395,8 @@ module Shopify
       return unless state && @prepared.reload.shop_product&.created?
 
       sent = @steps.detect { |entry| entry["name"] == "create_product" && entry["status"] == "ok" } or return
-      variants = Array(sent.dig("variables", "input", "variants")).each_with_object({}) do |input, map|
-        stock = Array(input["inventoryQuantities"]).select { |quantity| quantity["name"] == "available" }
-        map[input["sku"].downcase] = { "quantity" => stock.first["quantity"], "location" => stock.first["locationId"] } if input["sku"].present? && stock.one?
-      end
-      creation = Stock::Mapping::Creation.new(variants: variants, run_id: @run_id, by: @by, at: @now.call, push_id: nil)
+      creation = Stock::Mapping::Creation.new(variants: Stock::Mapping.sent_variants(sent.dig("variables", "input", "variants")), renamed: [],
+                                              run_id: @run_id, by: @by, at: @now.call, push_id: nil)
       Stock::Mapping.from_reading!(@prepared, plan, state, left.variants, creation: creation)
       missing = plan.variants.size - @prepared.shop_product.shop_variants.count
       note("stock_not_recorded", "#{missing} of the new product's variants could not be told apart in the shop: their stock is not managed until they are.") if missing.positive?

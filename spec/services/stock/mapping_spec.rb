@@ -86,6 +86,40 @@ RSpec.describe Stock::Mapping do
       expect(StockEntry.count).to eq(0)
     end
 
+    # A written push of the import that set another SKU on the variant, as REPLACE_OWN_SKUS does.
+    def replace_sku(prepared, with)
+      variant = shop.product["variants"]["nodes"].sole
+      variant["sku"] = with
+      step = { "name" => "variants", "status" => "ok", "operation" => "UpdateVariants",
+               "variables" => { "productId" => prepared.shop_product.shopify_product_id, "variants" => [ { "id" => variant["id"], "inventoryItem" => { "sku" => with } } ] } }
+      prepared.shop_pushes.create!(action: "complete", dry_run: false, status: "done", started_by: by, shopify_product_id: prepared.shop_product.shopify_product_id, steps: [ step ], finished_at: Time.current)
+    end
+
+    it "is managed when the import replaced the SKU it created the variant with: by the option values it was created with" do
+      prepared = prepared_for
+      push = created(prepared)
+      forget_rows(push)
+      replace_sku(prepared, "dragon-studio-messmer-statue")
+
+      row = from_reading(prepared).sole
+
+      expect(row).to have_attributes(sku: "dragon-studio-messmer-statue", managed_since: push.finished_at, location_id: "gid://shopify/Location/11")
+      expect(row.stock_entries.sole).to have_attributes(reason: "starting_stock", quantity_after: 2, details: { "from_push" => push.id })
+    end
+
+    it "is managed once the record identifies a variant that was recorded without its starting stock" do
+      prepared = prepared_for
+      forget_rows(created(prepared))
+      variant = shop.product["variants"]["nodes"].sole
+      variant["sku"] = "changed-by-hand"
+      expect(from_reading(prepared).sole).not_to be_managed
+
+      variant["sku"] = sku
+      expect(from_reading(prepared).sole).to be_managed
+      expect(StockEntry.sole).to have_attributes(reason: "starting_stock", quantity_after: 2)
+      expect(from_reading(prepared)).to eq([])
+    end
+
     it "is not managed when no push that created it was recorded" do
       prepared = prepared_for
       push = created(prepared)
@@ -93,6 +127,25 @@ RSpec.describe Stock::Mapping do
       ShopPush.where(id: push.id).delete_all
 
       expect(from_reading(prepared).sole).not_to be_managed
+    end
+  end
+
+  describe Stock::Mapping::Creation do
+    let(:location) { "gid://shopify/Location/1" }
+    let(:creation) do
+      described_class.new(
+        variants: [ { "sku" => "a-1-to-6", "options" => { "Scale" => "1:6" }, "quantity" => 2, "location" => location },
+                    { "sku" => "a-1-to-4", "options" => { "Scale" => "1:4" }, "quantity" => 1, "location" => location } ],
+        renamed: [ "gid://shopify/ProductVariant/2" ], run_id: nil, by: "owner@example.com", at: Time.current, push_id: 1
+      )
+    end
+
+    it "finds what was sent for a variant by its SKU, or by its option values where the import replaced its SKU, and nothing else" do
+      expect(creation.sent_for("gid://shopify/ProductVariant/1", "A-1-TO-6", {})).to include("quantity" => 2)
+      expect(creation.sent_for("gid://shopify/ProductVariant/2", "a-scale", { "Scale" => "1:4" })).to include("quantity" => 1)
+      expect(creation.sent_for("gid://shopify/ProductVariant/3", "a-scale", { "Scale" => "1:4" })).to be_nil
+      expect(creation.sent_for("gid://shopify/ProductVariant/2", "a-scale", { "Scale" => "1:5" })).to be_nil
+      expect(creation.sent_for("gid://shopify/ProductVariant/2", nil, {})).to be_nil
     end
   end
 
