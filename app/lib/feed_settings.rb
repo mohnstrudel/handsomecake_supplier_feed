@@ -189,6 +189,22 @@ module FeedSettings
   # The token is sent in the X-Seal-Token header only.
   def seal_api_token = ENV["SEAL_API_TOKEN"].to_s.strip.presence
 
+  # The stock of the shop's products (docs/SHOPIFY.md, "Stock").
+  #
+  # A reading of a supplier's listing older than this says nothing about
+  # what the supplier has: the stock is left as it is, and a new product
+  # gets no starting stock.
+  def stock_supplier_max_age_hours = integer("STOCK_SUPPLIER_MAX_AGE_HOURS", 72).clamp(1, 24 * 14)
+
+  # A refill rests on a reading of the listing at most this old; an older
+  # one is read again first.
+  def stock_refill_reading_minutes = integer("STOCK_REFILL_READING_MINUTES", 30).clamp(5, 24 * 60)
+
+  # The check of known listings (bin/rails stock:check_suppliers): how many
+  # listings one run reads, and how old a reading must be to be read again.
+  def stock_check_batch_size = integer("STOCK_CHECK_BATCH_SIZE", 40).clamp(1, 500)
+  def stock_check_after_hours = integer("STOCK_CHECK_AFTER_HOURS", 24).clamp(1, 24 * 14)
+
   def shopify_configured?
     shopify_shop_domain.present? && (shopify_admin_token.present? || (shopify_client_id.present? && shopify_client_secret.present?))
   end

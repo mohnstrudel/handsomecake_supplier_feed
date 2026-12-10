@@ -4,6 +4,7 @@ module Synchronization
   # Modes:
   #   incremental / initial  catalog scan, then details for new products
   #   refresh                re-check a batch of existing products for changes
+  #                          (options[:product_ids]: only these, when they are due at all)
   #   retry                  retry products whose extraction failed
   #
   # Guarantees:
@@ -172,8 +173,12 @@ module Synchronization
     end
 
     # Oldest-checked first, so the whole catalog is revisited in rotation.
+    # product_ids: the listings a caller wants read again, of those the
+    # refresh would read at all (the stock check passes them).
     def refresh_scope
-      @supplier.products.published.not_delisted.order(Arel.sql("last_scraped_at ASC NULLS FIRST, id ASC"))
+      scope = @supplier.products.published.not_delisted
+      scope = scope.where(id: Array(@options[:product_ids])) if @options.key?(:product_ids)
+      scope.order(Arel.sql("last_scraped_at ASC NULLS FIRST, id ASC"))
     end
 
     def over_budget?

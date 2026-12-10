@@ -87,6 +87,7 @@ module Shopify
       @problems = []
       @matches = @digest = @shop_status = nil
       @creation_mapped = false
+      @sent_stock = nil
       if @confirms && (refusal = Preview.refusal(@confirms, @prepared, now: @now.call) || other_kind)
         blocker("preview_outdated", refusal)
         return finish("blocked", nil)
@@ -209,6 +210,9 @@ module Shopify
 
       created = mutate("create_product", Mutations::CREATE_PRODUCT, { "input" => Mutations.product_input(plan) }, "productSet")
       return plan unless created
+
+      # What the creating call gave each variant: a plan of a linked product names no starting stock.
+      @sent_stock = plan.variants.to_h { |row| [ row["key"], row["quantity"] ] }
 
       id = created.dig("product", "id")
       unless id.to_s.match?(ShopProduct::ID)
@@ -409,9 +413,10 @@ module Shopify
 
       plan.variants.filter_map do |row|
         variant = state.variants.detect { |found| found["id"] == left.variants[row["key"]] } or next
-        next if variant["available"] == row["quantity"]
+        sent = @sent_stock.to_h[row["key"]]
+        next if variant["available"] == sent
 
-        "variant.stock (#{row['sku']}): the shop has #{variant['available'].nil? ? 'no stock' : variant['available']} at #{place['name']}, the plan says #{row['quantity']}."
+        "variant.stock (#{row['sku']}): the shop has #{variant['available'].nil? ? 'no stock' : variant['available']} at #{place['name']}, the plan says #{sent}."
       end
     end
 

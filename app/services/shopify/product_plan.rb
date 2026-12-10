@@ -19,8 +19,9 @@ module Shopify
     TAG = "SMM".freeze
     TEMPLATE = "free-shipping-product".freeze
     STATUS = "DRAFT".freeze
-    # Entered once per new variant (owner, 2026-12-08).
-    STARTING_STOCK = 2
+    # The most a new variant starts with (owner, 2026-12-08): the cap of the
+    # stock rule, which gives the starting stock (Stock::Policy.starting).
+    STARTING_STOCK = Stock::Policy::CAP
     # The prepared attribute of a variant and the name of its option in the shop.
     OPTIONS = { "edition" => "Edition", "scale" => "Scale", "color" => "Color" }.freeze
     OPTION_NAMES = {
@@ -166,7 +167,7 @@ module Shopify
           # What the variant is, also where it is no option: a variant of a
           # product the shop already has is recognised by it.
           "attributes" => OPTIONS.keys.to_h { |attribute| [ attribute, variant[attribute].presence ] }.compact,
-          "tracked" => true, "inventoryPolicy" => "DENY", "weight" => 0, "quantity" => STARTING_STOCK
+          "tracked" => true, "inventoryPolicy" => "DENY", "weight" => 0, "quantity" => starting_stock(variant, label)
         }
       end
       rows.each do |row|
@@ -174,6 +175,26 @@ module Shopify
       end
       blocker("variants_indistinct", "The variants cannot be told apart by edition, scale and colour.") if rows.size > 1 && rows.map { |row| row["options"] }.uniq.size < rows.size
       rows
+    end
+
+    # The starting stock of a variant of a new product, by the stock rule
+    # (docs/SHOPIFY.md, "Stock"): up to 2 while the supplier delivers, fewer
+    # where it states fewer, 0 when it sold out. Where what the supplier has
+    # is not known, or its listing closed, there is none, and the product is
+    # not created. A product the shop has keeps its stock: only a
+    # maintenance run writes that.
+    def starting_stock(variant, label)
+      return nil if target
+
+      @supply ||= Stock::Supply.new(now: @now).for(active)
+      supplier = @supply.fetch(variant.id)
+      quantity = Stock::Policy.starting(supplier, cap: STARTING_STOCK).target
+      if quantity.nil?
+        blocker("stock_undecided", "Variant \"#{label}\" gets no starting stock: #{supplier.detail} Read the listing again.")
+      elsif quantity.zero?
+        note("starting_stock_zero", "Variant \"#{label}\" is created with stock 0: #{supplier.detail}")
+      end
+      quantity
     end
 
     # A product the shop has and that is not the linked one stands in the

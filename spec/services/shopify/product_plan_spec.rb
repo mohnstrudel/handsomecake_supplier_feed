@@ -266,6 +266,49 @@ RSpec.describe Shopify::ProductPlan do
     end
   end
 
+  # The stock rule (owner, 2026-12-08) gives the starting stock of a new
+  # product: up to 2, fewer where the supplier states fewer, none where it
+  # is not known what the supplier has.
+  describe "the starting stock" do
+    def quantities(plan) = plan.variants.map { |variant| variant["quantity"] }
+
+    it "is no more than the supplier states" do
+      prepared = prepared_product(availability: "in_stock", stock_quantity: 1)
+      expect(quantities(plan_for(prepared))).to eq([ 1 ])
+    end
+
+    it "is 0 for a variant the supplier sold out, with a note" do
+      prepared = prepared_product
+      prepared.supplier_product.update_columns(availability: "out_of_stock")
+      plan = plan_for(prepared)
+
+      expect(quantities(plan)).to eq([ 0 ])
+      expect(plan.notes.map(&:code)).to include("starting_stock_zero")
+      expect(plan).not_to be_blocked
+    end
+
+    it "is none, and the product is not created, where it is not known what the supplier has" do
+      prepared = prepared_product
+      prepared.supplier_product.update_columns(last_scraped_at: 4.days.ago)
+      plan = plan_for(prepared)
+
+      expect(quantities(plan)).to eq([ nil ])
+      expect(plan.blockers.map { |problem| [ problem.code, problem.detail ] }).to include(
+        [ "stock_undecided", "Variant \"Regular / 1:6\" gets no starting stock: The listing was last read on #{prepared.supplier_product.last_scraped_at.utc.iso8601}. Read the listing again." ]
+      )
+    end
+
+    it "is not the plan's business for a product the shop has: that one keeps its stock" do
+      prepared = prepared_product
+      prepared.create_shop_product!(shopify_product_id: ShopifyHelpers::SHOP_PRODUCT_ID, origin: "existing", basis: "title", linked_by: "owner@example.com")
+      prepared.supplier_product.update_columns(last_scraped_at: 4.days.ago)
+      plan = plan_for(prepared.reload)
+
+      expect(quantities(plan)).to eq([ nil ])
+      expect(codes_of(plan.problems)).not_to include("stock_undecided")
+    end
+  end
+
   describe "what the shop leaves out" do
     it "is a metafield it does not define, with a note" do
       without = { "ReferenceMetafieldDefinitions" => shopify_ok({ "metafieldDefinitions" => ShopifyHelpers.page(ShopifyHelpers::REFERENCE_DEFINITIONS.reject { |definition| definition["key"] == "edition_size" }) }) }
