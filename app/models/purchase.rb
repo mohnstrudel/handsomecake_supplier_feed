@@ -4,11 +4,12 @@
 # Imports::Decisions. A take-over records the units the person said the
 # owner has (source take_over).
 #
-# What counts (ShopVariant#purchased): the units of a take-over, and every
-# other purchase from the day the import manages the variant on
-# (shop_variants.purchases_count_from). One dated before is kept and not
-# counted: the units it brought were in the shop already, or in the number
-# a person stated when taking the stock over.
+# What counts (ShopVariant#purchased): for a variant the import created,
+# every purchase; for one that was taken over, the units of the take-over
+# and every other purchase from the day after it on
+# (shop_variants.purchases_count_from). One dated before a take-over is
+# kept and not counted: the units it brought are in the number a person
+# stated when taking the stock over.
 #
 # Never deleted and never changed, except that it can be voided once.
 class Purchase < ApplicationRecord

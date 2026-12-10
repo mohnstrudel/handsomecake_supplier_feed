@@ -833,13 +833,13 @@ hand.
 
 A purchase is voided, never deleted. A reference is recorded once per source
 and variant: the same row again records nothing, the same reference with
-other numbers is refused until the first is voided. A purchase counts from
-the day the import keeps the variant's stock: for a variant the import
-created, the day it was created (a purchase of a variant cannot be older
-than the variant); for one taken over, the day after, because the units the
-owner had until then were stated with the take-over. One dated before is
-kept and not counted (a choice of this change: such a date is more likely a
-mistake than a purchase).
+other numbers is refused until the first is voided. Which purchases count
+(`ShopVariant#purchased`): for a variant the import created, every one,
+whatever its date, because the shop had no unit of it before that a
+purchase could be counted twice against; for a variant that was taken over,
+those from the day after the take-over on, because the units the owner had
+until then were stated with it. One dated before a take-over is kept and
+not counted, and the page says so.
 
 ### Taking the stock over
 
@@ -985,7 +985,7 @@ is a small change.
 | Rule as built | Where |
 | --- | --- |
 | What was sold is never below 0: a unit that came back makes nothing sold, never something bought. | `Stock::Policy` |
-| A purchase counts from the day the import keeps the variant's stock (for a variant it created, that day; for one taken over, the next day, while the units stated with the take-over count at once); one dated before is kept and not counted. | `ShopVariant#purchased` |
+| Every purchase of a variant the import created counts, whatever its date. For a variant that was taken over a purchase counts from the day after the take-over, while the units stated with the take-over count at once; one dated before is kept and not counted. | `ShopVariant#purchased` |
 | A purchase is recorded once per source, reference and variant; a row of a file needs a reference and names the shop's variant, or a SKU exactly one variant has. | `Purchase`, `Stock::PurchaseImport` |
 | Several listings behind a variant: sold out before closed before unknown before delivers. A stated number several prepared variants draw from is shared out, rounded down. | `Stock::Supply` |
 | A listing not read within 72 hours is unknown. A refill rests on a reading of the last 30 minutes, which the run makes itself where it is older, in a dry run too: a dry run may send requests to the supplier, through the synchronisation. | `STOCK_SUPPLIER_MAX_AGE_HOURS`, `STOCK_REFILL_READING_MINUTES`, `Shopify::Maintenance` |

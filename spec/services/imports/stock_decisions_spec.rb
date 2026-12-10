@@ -25,11 +25,25 @@ RSpec.describe Imports::Decisions do
       expect(prepared.decisions.sole.details).to include("quantity" => 3, "counted" => true)
     end
 
-    it "is kept and not counted when it is dated before the import managed the variant" do
+    # The shop never had a unit of a variant the import created that the
+    # import does not know of: nothing can be counted twice.
+    it "counts whatever its date for a variant the import created" do
       decisions(prepared).record_purchase(variant, quantity: 2, purchased_on: 1.month.ago.to_date)
 
-      expect(variant.purchases.count).to eq(1)
-      expect(variant.purchased).to eq(0)
+      expect(variant.purchased).to eq(2)
+      expect(prepared.decisions.sole.details).to include("counted" => true)
+    end
+
+    it "is kept and not counted when it is dated before the stock of the variant was taken over" do
+      taken_over = stocked_product(origin: "existing", managed: true)
+      had = taken_over.shop_variants.sole
+
+      decisions(taken_over).record_purchase(had, quantity: 2, purchased_on: 1.month.ago.to_date)
+      decisions(taken_over).record_purchase(had, quantity: 1, purchased_on: Date.current)
+
+      expect(had.purchases.count).to eq(2)
+      expect(had.purchased).to eq(1)
+      expect(taken_over.decisions.order(:id).map { |decision| decision.details["counted"] }).to eq([ false, true ])
     end
 
     it "is recorded once: the same again changes nothing, other numbers under the reference are refused" do

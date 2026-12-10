@@ -93,7 +93,7 @@
               <% if purchase.voided? %>
                 <span class="text-xs text-zinc-500 no-underline">voided by <%= purchase.voided_by %></span>
               <% else %>
-                <% unless purchase.shop_variant.counts_from?(purchase.purchased_on) || purchase.source == "take_over" %><span class="text-xs text-zinc-500">kept, not counted: dated before the import managed the variant</span><% end %>
+                <% unless purchase.shop_variant.counts_from?(purchase.purchased_on) || purchase.source == "take_over" %><span class="text-xs text-zinc-500">kept, not counted: dated before the stock was taken over</span><% end %>
                 <%= button_to "Void", purchase_admin_product_shop_path(@product, purchase_id: purchase.id), method: :delete, class: small, disabled: shop.busy?,
                       form: { class: "inline-block", data: { turbo_confirm: "Void this purchase? It is kept and no longer counts." } } %>
               <% end %>

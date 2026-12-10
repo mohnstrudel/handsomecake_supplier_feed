@@ -38,19 +38,28 @@ class ShopVariant < ApplicationRecord
   # What the import offered: the sum of what it wrote and what it took over.
   def offered = stock_entries.sum(:change)
 
-  # The units bought that count (Purchase): those a person stated when
-  # taking the stock over, and every other purchase from
-  # purchases_count_from on. Nothing counts before the import manages the
+  # Whether the import created the variant with its product. Then the shop
+  # never had a unit of it the import does not know of.
+  def created? = basis == "created"
+
+  # The units bought that count (Purchase). For a variant the import
+  # created: every purchase, whatever its date, because nothing was in the
+  # shop before that a purchase could be counted twice against. For one
+  # that was taken over: the units a person stated then, and every other
+  # purchase from purchases_count_from on; an older one is in the stated
+  # number already. Nothing counts while the import does not manage the
   # variant.
   def purchased
     return 0 unless managed?
 
     standing = purchases.standing
+    return standing.sum(:quantity) if created?
+
     standing.where(source: "take_over").or(standing.where(purchased_on: purchases_count_from..)).sum(:quantity)
   end
 
   # Whether a purchase of that day would count.
-  def counts_from?(date) = managed? && date >= purchases_count_from
+  def counts_from?(date) = managed? && (created? || date >= purchases_count_from)
 
   # What the stock rule says this variant's stock should be, from what the
   # shop last stated (Stock::Policy).

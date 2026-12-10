@@ -106,7 +106,7 @@ module Stock
       elsif standing.quantity == quantity.to_i && standing.purchased_on == parsed then "recorded"
       else "conflict"
       end
-      detail = status == "new" && !variant.counts_from?(parsed) ? "kept, and not counted: dated before the import manages the variant's stock" : nil
+      detail = status == "new" && !variant.counts_from?(parsed) ? "kept, and not counted: dated before the variant's stock was taken over" : nil
       row(line, variant, quantity.to_i, parsed, reference, status, detail)
     end
 

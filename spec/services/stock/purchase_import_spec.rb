@@ -49,8 +49,12 @@ RSpec.describe Stock::PurchaseImport do
     expect(statuses(rows)).to eq([ [ 2, "recorded" ], [ 3, "conflict" ], [ 4, "new" ], [ 5, "conflict" ] ])
   end
 
-  it "says which purchase is kept and not counted" do
-    expect(csv("#{regular.number},,3,#{1.month.ago.to_date.iso8601},SM-1").rows.sole.detail).to start_with("kept, and not counted")
+  it "says which purchase is kept and not counted: one dated before the stock was taken over" do
+    had = stocked_product(skus: %w[rebecca], origin: "existing", managed: true).shop_variants.sole
+    old = 1.month.ago.to_date.iso8601
+
+    expect(csv("#{had.number},,3,#{old},SM-1").rows.sole.detail).to start_with("kept, and not counted")
+    expect(csv("#{regular.number},,3,#{old},SM-2").rows.sole.detail).to be_nil
   end
 
   it "reads JSON as well" do

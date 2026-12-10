@@ -199,8 +199,8 @@ module Imports
     # connected a person records them here, or from a file
     # (Stock::PurchaseImport). A reference is recorded once per source:
     # the same purchase again changes nothing, the same reference with
-    # other numbers is refused. One dated before the import manages the
-    # variant is kept and does not count.
+    # other numbers is refused. One dated before the stock of the variant
+    # was taken over is kept and does not count (ShopVariant#purchased).
     def record_purchase(shop_variant, quantity:, purchased_on:, reference: nil, source: "manual")
       raise Error, "Unknown source." unless %w[manual file].include?(source.to_s)
 
