@@ -317,7 +317,10 @@ A product's page (`/admin/products/:id`) has three tabs:
 
 `/admin/imports` is the overview: how many listings are not prepared, how
 many prepared products are in each state, the model cost of the day and the
-month against the budgets, and the list with search and filters.
+month against the budgets, and the list with search and filters. The list
+shows each product's first approved image, small and larger while the
+pointer is over it, and a grey placeholder for a product without one: an
+image that is not approved is not shown there either (see "Images").
 `/admin/franchises` is the directory: confirm a proposed franchise, rename
 one, or merge a proposal into the franchise it really is. Confirming or
 merging changes the state of the franchise's products at once; a changed
