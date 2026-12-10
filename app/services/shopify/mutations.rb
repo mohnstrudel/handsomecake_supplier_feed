@@ -4,7 +4,8 @@ module Shopify
   # client that was built to write.
   #
   # The shapes were read from the schema of API version 2026-10
-  # (introspection, 2026-12-08). Raising the version means reading them again.
+  # (introspection, 2026-12-08; the status of a product on 2026-12-10).
+  # Raising the version means reading them again.
   module Mutations
     CREATE_ENTRY = <<~GRAPHQL.freeze
       mutation CreateEntry($metaobject: MetaobjectCreateInput!) {
@@ -18,6 +19,8 @@ module Shopify
         productSet(input: $input, synchronous: true) { product { id title status } userErrors { field message code } }
       }
     GRAPHQL
+    # Fields a product lacks, its images, and the status of a draft the
+    # import created (Shopify::Push#activation): ProductUpdateInput.status.
     UPDATE_PRODUCT = <<~GRAPHQL.freeze
       mutation UpdateProduct($product: ProductUpdateInput!, $media: [CreateMediaInput!]) {
         productUpdate(product: $product, media: $media) { product { id } userErrors { field message } }

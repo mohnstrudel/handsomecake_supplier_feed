@@ -11,13 +11,16 @@ module Shopify
       "failed" => "a step failed; what was written before it stays"
     }.freeze
     NOTHING_MISSING = "DRY RUN, nothing was sent: the shop's product lacks nothing".freeze
+    NOTHING_TO_ACTIVATE = "DRY RUN, nothing was sent: there is nothing to activate".freeze
+    ACTIVATED = "activated and read back: the shop's product is active".freeze
+    # A write that had nothing to send, where "written" would say too much.
+    WAS_ACTIVE = "nothing was sent: the shop's product is active already".freeze
 
     module_function
 
     def text(push, prepared)
       target = push.shopify_product_id ? " #{push.shopify_product_id}" : ""
-      # A dry run without a step found nothing to add.
-      verdict = push.status == "planned" && push.steps.empty? ? NOTHING_MISSING : VERDICTS.fetch(push.status)
+      verdict = verdict(push)
       lines = [ "Prepared product #{prepared.id}#{" (supplier product #{prepared.supplier_product.id})" if prepared.supplier_product}: " \
                 "#{verdict}#{" (#{push.action}#{target})" if push.action}" ]
       push.steps.each do |entry|
@@ -30,6 +33,16 @@ module Shopify
       lines << "  Notes:" if notes.any?
       notes.each { |problem| lines << "    #{problem['code']}: #{problem['detail']}" }
       lines.join("\n")
+    end
+
+    # A run without a step found nothing to add, or nothing to activate.
+    def verdict(push)
+      return ACTIVATED if push.activation? && push.done? && push.steps.any?
+      return VERDICTS.fetch(push.status) unless push.steps.empty?
+      return push.activation? ? NOTHING_TO_ACTIVATE : NOTHING_MISSING if push.planned?
+      return WAS_ACTIVE if push.done? && push.activation?
+
+      VERDICTS.fetch(push.status)
     end
 
     # What a step sends, in a line.
@@ -48,13 +61,14 @@ module Shopify
       when "translations" then Array(variables["translations"]).map { |translation| "#{translation['locale']}.#{translation['key']}" }.join(", ")
       when "sales_channels" then "#{Array(variables['input']).size} channels"
       when "selling_plan" then entry["result"] || ("rule #{variables['rule']}" if variables["rule"])
+      when "activate" then "status #{variables.dig('product', 'status')}: the draft becomes visible to customers"
       end
     end
 
     def write(pushes, directory: Rails.root.join(DIRECTORY), now: Time.current)
       FileUtils.mkdir_p(directory)
       path = Pathname(directory).join("push-#{now.utc.strftime('%Y%m%d-%H%M%S')}.json")
-      rows = pushes.map { |push| push.as_json(only: %w[id prepared_product_id action dry_run status started_by shopify_product_id steps problems finished_at]) }
+      rows = pushes.map { |push| push.as_json(only: %w[id prepared_product_id action dry_run status started_by shopify_product_id product_status steps problems finished_at]) }
       File.write(path, JSON.pretty_generate({ "generated_at" => now.utc.iso8601, "pushes" => rows }))
       path
     end

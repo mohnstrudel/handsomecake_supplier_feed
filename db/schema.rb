@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_09_130000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_10_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -579,8 +579,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_09_130000) do
     t.datetime "finished_at"
     t.bigint "shop_push_id"
     t.datetime "created_at", null: false
+    t.boolean "activate", default: false, null: false
     t.index ["confirms_id"], name: "index_shop_push_requests_on_confirms_id", unique: true
     t.index ["prepared_product_id"], name: "index_shop_push_requests_on_prepared_product_id"
+    t.check_constraint "NOT activate OR dry_run", name: "shop_push_requests_a_write_takes_its_kind_from_the_preview"
     t.check_constraint "dry_run = (confirms_id IS NULL)", name: "shop_push_requests_a_write_confirms_a_preview"
     t.check_constraint "dry_run OR shop_domain IS NOT NULL", name: "shop_push_requests_a_write_names_the_shop"
     t.check_constraint "finished_at IS NULL OR started_at IS NOT NULL", name: "shop_push_requests_finished_after_started"
@@ -600,6 +602,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_09_130000) do
     t.datetime "updated_at", null: false
     t.jsonb "matches"
     t.string "plan_digest"
+    t.string "product_status"
     t.index ["prepared_product_id"], name: "index_shop_pushes_on_prepared_product_id"
     t.check_constraint "NOT dry_run OR (status::text = ANY (ARRAY['blocked'::character varying, 'planned'::character varying]::text[]))", name: "shop_pushes_dry_run_writes_nothing"
     t.check_constraint "status::text = ANY (ARRAY['blocked'::character varying, 'planned'::character varying, 'done'::character varying, 'incomplete'::character varying, 'failed'::character varying]::text[])", name: "shop_pushes_status_known"

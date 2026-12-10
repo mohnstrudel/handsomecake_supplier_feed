@@ -5,6 +5,9 @@
 #   shop = WritableShop.new(self)        # answers every call of the stand-in
 #   shop.refuse("SetMetafields", "Value is invalid")
 #   shop.forget("Publish")               # accepted, and not kept
+#   shop.images_arrive("PROCESSING", become: "READY", after: 2)   # as the shop processes what it took
+#   shop.lose_stock!                     # the creating call is accepted, and no stock is kept
+#   shop.hold_back("gid://shopify/Publication/22")   # a channel that does not show an active product yet
 class WritableShop
   include ShopifyHelpers
 
@@ -19,6 +22,9 @@ class WritableShop
     @translations = Hash.new { |hash, resource| hash[resource] = Hash.new { |inner, locale| inner[locale] = {} } }
     @refused = {}
     @forgotten = []
+    @arriving = { status: "READY" }
+    @stock_lost = false
+    @held_back = []
     @sequence = 8_000
     shop = self
     example.stub_shopify_with { |body| shop.answer(body) }
@@ -26,6 +32,13 @@ class WritableShop
 
   def refuse(operation, message, field: nil) = @refused[operation] = [ { "field" => field, "message" => message, "code" => "INVALID" } ]
   def forget(operation) = @forgotten << operation
+
+  def lose_stock! = @stock_lost = true
+  def hold_back(channel) = @held_back << channel
+
+  # The status an image has when the shop took it, what it becomes, and
+  # after how many readings of the product's images.
+  def images_arrive(status, become: nil, after: 1) = @arriving = { status: status, become: become, readings: after }
   def product = products.values.sole
   def sent(operation) = mutations.select { |name, _| name == operation }.map(&:last)
 
@@ -63,7 +76,16 @@ class WritableShop
 
   def existing_products(_) = { "products" => { "nodes" => products.values.map { |found| found.slice("id", "title", "status") } } }
   def existing_product(variables) = { "product" => products[variables["id"]]&.slice("id", "title", "status") }
-  def product_state(variables) = { "product" => products[variables["id"]] }
+  def product_state(variables) = { "product" => products[variables["id"]]&.then { |found| shop_state_node(found) } }
+
+  def product_state_media(variables)
+    found = products[variables["id"]] or return { "product" => nil }
+    answer = { "product" => shop_media_node(found).deep_dup }
+    process_images(found)
+    answer
+  end
+
+  def product_state_stock(variables) = { "product" => products[variables["id"]]&.then { |found| shop_stock_node(found, variables["location"]) } }
 
   def product_state_translations(variables)
     found = products[variables["id"]] or return { "product" => nil }
@@ -116,7 +138,10 @@ class WritableShop
   def update_product(variables)
     found = products.fetch(variables.dig("product", "id"))
     found.merge!(variables["product"].except("id"))
-    found["mediaCount"] = { "count" => found.dig("mediaCount", "count") + Array(variables["media"]).size }
+    found["media"] = shop_media(found) + Array(variables["media"]).map { shop_image(next_id, status: @arriving[:status]) }
+    found["mediaCount"] = { "count" => found["media"].size }
+    # An active product is published where it was staged.
+    found["resourcePublicationsV2"]["nodes"].each { |node| node["isPublished"] = @held_back.exclude?(node.dig("publication", "id")) } if found["status"] == "ACTIVE"
     { "productUpdate" => accepted("UpdateProduct", variables) }
   end
 
@@ -162,6 +187,18 @@ class WritableShop
 
   private
 
+  # One reading later: what the shop was processing may be done, or have failed.
+  def process_images(found)
+    waiting = shop_media(found).select { |image| image["status"] == @arriving[:status] }
+    return unless @arriving[:become] && waiting.any?
+    return unless (@arriving[:readings] -= 1) <= 0
+
+    waiting.each do |image|
+      image["status"] = @arriving[:become]
+      image["mediaErrors"] = [ { "code" => "IMAGE_PROCESSING_FAILURE", "message" => "The image could not be processed." } ] if @arriving[:become] == "FAILED"
+    end
+  end
+
   def next_id = (@sequence += 1)
   def digest(text) = Digest::SHA256.hexdigest(text.to_s)
   def option(id) = products.values.flat_map { |found| found["options"] }.detect { |entry| entry["id"] == id }
@@ -180,7 +217,7 @@ class WritableShop
       "id" => "gid://shopify/ProductVariant/#{next_id}", "sku" => input["sku"], "price" => input["price"], "inventoryPolicy" => input["inventoryPolicy"],
       "selectedOptions" => input["optionValues"].map { |value| { "name" => value["optionName"], "value" => value["name"] } },
       "inventoryItem" => { "id" => "gid://shopify/InventoryItem/#{next_id}", "tracked" => input.dig("inventoryItem", "tracked"), "unitCost" => { "amount" => input.dig("inventoryItem", "cost") } },
-      "stock" => input["inventoryQuantities"]
+      "stock" => @stock_lost ? [] : input["inventoryQuantities"]
     }
   end
 end

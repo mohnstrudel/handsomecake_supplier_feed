@@ -137,7 +137,7 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
         expect(completion).to include("action" => "complete")
         expect(completion["completion"]).to include("shop_product_id" => ShopifyHelpers::SHOP_PRODUCT_ID, "variants" => { prepared.variants.first.variant_key => "gid://shopify/ProductVariant/7201" })
       end
-      expect(shopify_operations.uniq).to eq(%w[ExistingVariants ExistingProducts ProductState ProductStateTranslations])
+      expect(shopify_operations.uniq).to eq(%w[ExistingVariants ExistingProducts ProductState ProductStateMedia ProductStateTranslations])
       expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])
     end
 
@@ -386,6 +386,47 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
         output = invoke("shopify:push", write.merge("REPLACE_OWN_SKUS" => "yes"))
         expect(output).to include("ok       variants        UpdateVariants: sku dragon-studio-messmer-2.0", "own_sku_replaced: The SKU dragon-studio-messmer was written by the import")
         expect(shop.product["variants"]["nodes"].sole["sku"]).to eq("dragon-studio-messmer-2.0")
+      end
+    end
+
+    # Owner, 2026-12-10.
+    it "activates a draft the import created only with ACTIVATE=yes, in a run that does nothing else" do
+      prepared, shop = pushable
+      product = { "PRODUCTS" => prepared.supplier_product.id.to_s }
+      write = configured.merge(product, "WRITE" => "yes", "BY" => "Anton", "CONFIRM" => ShopifyHelpers::SHOP)
+
+      in_push_directory do
+        invoke("shopify:push", write)
+        id = shop.product["id"]
+
+        # Seal is not configured here: the draft lacks the instalment plan.
+        output = invoke("shopify:push", write.merge("ACTIVATE" => "yes"))
+        expect(output).to include("NOT sent: something stands in the way (activate #{id})", "draft_incomplete: The draft still lacks selling_plan: push it first.")
+        expect(shop.product["status"]).to eq("DRAFT")
+
+        shop.join_group(id, { "id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments" })
+        shop.mutations.clear
+        # A push that was not told to activate never does.
+        expect(invoke("shopify:push", write)).to include("written and read back: nothing is missing (complete #{id})")
+        expect(shop.product["status"]).to eq("DRAFT")
+
+        output = invoke("shopify:push", configured.merge(product, "ACTIVATE" => "yes"))
+        expect(output).to include(
+          "DRY RUN, nothing was sent (activate #{id})", "planned  activate        UpdateProduct: status ACTIVE: the draft becomes visible to customers",
+          "A write needs WRITE=yes CONFIRM=#{ShopifyHelpers::SHOP} BY=<your name> PRODUCTS=<IDs> ACTIVATE=yes."
+        )
+        expect(shop.mutations).to be_empty
+
+        output = invoke("shopify:push", write.merge("ACTIVATE" => "yes"))
+        expect(output).to include("activated and read back: the shop's product is active (activate #{id})", "ok       activate", "This was a WRITE to #{ShopifyHelpers::SHOP}.")
+        expect(shop.mutations).to eq([ [ "UpdateProduct", { "product" => { "id" => id, "status" => "ACTIVE" } } ] ])
+        expect(shop.product["status"]).to eq("ACTIVE")
+
+        shop.mutations.clear
+        expect(invoke("shopify:push", write.merge("ACTIVATE" => "yes"))).to include("nothing was sent: the shop's product is active already (activate #{id})")
+        expect(invoke("shopify:push", configured.merge(product, "ACTIVATE" => "yes"))).to include("DRY RUN, nothing was sent: there is nothing to activate (activate #{id})")
+        expect { invoke("shopify:push", write.merge("ACTIVATE" => "yes", "REPLACE_OWN_SKUS" => "yes")) }.to raise_error(SystemExit).and output(/not both/).to_stderr
+        expect(shop.mutations).to be_empty
       end
     end
   end

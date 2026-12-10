@@ -624,6 +624,327 @@ RSpec.describe Shopify::Push do
     end
   end
 
+  # A request the shop accepted proves nothing about an image: the shop
+  # takes it at once and processes it afterwards.
+  describe "the images after a write" do
+    let(:waits) { [] }
+
+    def write_and_wait(prepared, seal: seal_with)
+      described_class.new(by: by, client: writer, seal: seal, write: true, sleeper: ->(seconds) { waits << seconds }).call(prepared)
+    end
+
+    it "are read until the shop has processed them, and the push is done then" do
+      prepared = prepared_for
+      # Still being processed at the first two readings after the write.
+      shop.images_arrive("PROCESSING", become: "READY", after: 2)
+
+      push = write_and_wait(prepared)
+
+      expect(push.status).to eq("done")
+      expect(waits).to eq([ 2, 3 ])
+      expect(codes(push)).not_to include("images_processing", "image_failed")
+    end
+
+    it "do not wait at all when the shop was done at once" do
+      push = write_and_wait(prepared_for)
+
+      expect(push.status).to eq("done")
+      expect(waits).to be_empty
+    end
+
+    it "leave the push incomplete when the shop gave up on one, and none is sent a second time" do
+      prepared = prepared_for
+      seal = seal_with
+      shop.images_arrive("PROCESSING", become: "FAILED", after: 2)
+
+      push = write_and_wait(prepared, seal: seal)
+
+      expect(push.status).to eq("incomplete")
+      expect(push.problems.detect { |problem| problem["code"] == "image_failed" }).to include(
+        "blocks" => false, "detail" => a_string_starting_with("The shop could not process #{prepared.approved_images.size} of the product's #{prepared.approved_images.size} images (IMAGE_PROCESSING_FAILURE")
+      )
+
+      shop.mutations.clear
+      again = write_and_wait(prepared, seal: seal)
+
+      expect(shop.mutations).to be_empty
+      # A later run did not send them: it reports what it sees and is not made incomplete by it.
+      expect(again).to have_attributes(status: "done", action: "complete", steps: [])
+      expect(codes(again)).to include("image_failed")
+    end
+
+    it "wait a minute and no longer: a push whose images are still being processed says so and is incomplete" do
+      prepared = prepared_for
+      shop.images_arrive("PROCESSING")
+
+      push = write_and_wait(prepared)
+
+      expect(waits).to eq(described_class::IMAGE_WAITS)
+      expect(waits.sum).to eq(60)
+      expect(push.status).to eq("incomplete")
+      expect(push.problems.detect { |problem| problem["code"] == "images_processing" }["detail"]).to eq(
+        "The shop is still processing #{prepared.approved_images.size} of the product's #{prepared.approved_images.size} images: read the shop again in a moment."
+      )
+    end
+
+    it "are not waited for by a dry run, which only reports them" do
+      prepared = prepared_for
+      shop.images_arrive("PROCESSING")
+      write_and_wait(prepared)
+      waits.clear
+
+      push = described_class.new(by: by, client: reader, seal: no_seal, sleeper: ->(seconds) { waits << seconds }).call(prepared)
+
+      expect(waits).to be_empty
+      expect(push).to have_attributes(status: "planned", dry_run: true)
+      expect(codes(push)).to include("images_processing")
+    end
+  end
+
+  describe "the starting stock" do
+    it "is read back at the location it was sent to, right after the product was created" do
+      prepared = prepared_for
+      push = write(prepared, seal: seal_with)
+
+      expect(push.status).to eq("done")
+      expect(shopify_requests.detect { |body| Shopify::Document.name(body["query"]) == "ProductStateStock" }["variables"]).to eq("id" => shop.product["id"], "location" => "gid://shopify/Location/11")
+    end
+
+    it "makes the push incomplete when the shop did not keep it, and is not sent again" do
+      prepared = prepared_for
+      seal = seal_with
+      shop.lose_stock!
+
+      push = write(prepared, seal: seal)
+
+      expect(push.status).to eq("incomplete")
+      expect(push.problems).to include({ "code" => "differs_after_write", "blocks" => false, "detail" => "variant.stock (#{sku}): the shop has no stock at Main Warehouse, the plan says 2." })
+
+      shop.mutations.clear
+      shopify_requests.clear
+      again = write(prepared, seal: seal)
+
+      expect(shop.mutations).to be_empty
+      expect(again.status).to eq("done")
+      expect(shopify_operations).not_to include("ProductStateStock")
+    end
+
+    it "is the shop's from then on: a unit that was sold is no difference to a later push" do
+      prepared = prepared_for
+      seal = seal_with
+      write(prepared, seal: seal)
+      shop.product["variants"]["nodes"].sole["stock"].sole["quantity"] = 1
+
+      again = write(prepared, seal: seal)
+
+      expect(again).to have_attributes(status: "done", steps: [])
+      expect(codes(again)).not_to include("differs_after_write")
+    end
+  end
+
+  # Owner, 2026-12-10. A draft becomes visible to customers by a run that
+  # was told to activate, and only when the draft is what the plan says.
+  describe "activating a draft" do
+    def activation(prepared, write: false) = described_class.new(by: by, client: write ? writer : reader, seal: no_seal, write: write, activate: true).call(prepared)
+
+    # A draft the import created and completed.
+    def draft_for(**changes)
+      prepared = prepared_for(**changes)
+      expect(write(prepared, seal: seal_with).status).to eq("done")
+      shop.mutations.clear
+      shopify_requests.clear
+      prepared
+    end
+
+    it "is a run of its own: a dry run shows the one thing it would send, and sends queries only" do
+      prepared = draft_for
+
+      push = activation(prepared)
+
+      expect(push).to have_attributes(status: "planned", dry_run: true, action: "activate", shopify_product_id: shop.product["id"], product_status: "DRAFT")
+      expect(push.steps).to eq([ { "name" => "activate", "status" => "planned", "operation" => "UpdateProduct", "variables" => { "product" => { "id" => shop.product["id"], "status" => "ACTIVE" } } } ])
+      expect(sent_operations).to eq(%w[query])
+      expect(shop.product["status"]).to eq("DRAFT")
+    end
+
+    it "sends the status and nothing else, and reads it back" do
+      prepared = draft_for
+
+      push = activation(prepared, write: true)
+
+      expect(push).to have_attributes(status: "done", dry_run: false, action: "activate", product_status: "ACTIVE")
+      expect(shop.mutations).to eq([ [ "UpdateProduct", { "product" => { "id" => shop.product["id"], "status" => "ACTIVE" } } ] ])
+      expect(shop.product["status"]).to eq("ACTIVE")
+      expect(push.problems.select { |problem| problem["blocks"] }).to be_empty
+      expect(codes(push)).not_to include("channels_pending")
+    end
+
+    it "does not take the accepted request for proof: a product that is still a draft afterwards is not done" do
+      prepared = draft_for
+      shop.forget("UpdateProduct")
+
+      push = activation(prepared, write: true)
+
+      expect(push).to have_attributes(status: "incomplete", product_status: "DRAFT")
+      expect(push.problems).to include({ "code" => "still_missing", "blocks" => false, "detail" => "status: the shop's product is draft after the write, not active." })
+    end
+
+    it "says which sales channel does not show the product yet" do
+      prepared = draft_for
+      shop.hold_back("gid://shopify/Publication/22")
+
+      push = activation(prepared, write: true)
+
+      expect(push.status).to eq("done")
+      expect(push.problems).to include(a_hash_including("code" => "channels_pending", "blocks" => false, "detail" => a_string_ending_with("1 of its 2 sales channels do not show it as published yet: Shop.")))
+    end
+
+    it "creates nothing: a product the shop does not have yet is pushed first" do
+      prepared = prepared_for
+
+      push = activation(prepared, write: true)
+
+      expect(push).to have_attributes(status: "blocked", action: "activate", steps: [])
+      expect(push.problems).to include({ "code" => "nothing_to_activate", "blocks" => true, "detail" => "The shop has no product for this one yet: push it first. It is created as a draft." })
+      expect(shop.mutations).to be_empty
+      expect(shop.products).to be_empty
+    end
+
+    it "never touches the status of a product the shop had before the import met it" do
+      prepared = prepared_for
+      shop.products[ShopifyHelpers::SHOP_PRODUCT_ID] = shop_product(status: "DRAFT")
+      Imports::Decisions.new(prepared, by: by).link_shop_product(ShopifyHelpers::SHOP_PRODUCT_ID, basis: "title")
+
+      push = activation(prepared.reload, write: true)
+
+      expect(push.status).to eq("blocked")
+      expect(codes(push)).to include("not_created_by_import")
+      expect(shop.mutations).to be_empty
+      expect(shop.products[ShopifyHelpers::SHOP_PRODUCT_ID]["status"]).to eq("DRAFT")
+    end
+
+    it "completes nothing: a draft that lacks something is not activated, and what it lacks is not added by this run" do
+      prepared = prepared_for
+      # Without Seal the instalment plan is not assigned: the draft stays incomplete.
+      expect(write(prepared).status).to eq("incomplete")
+      shop.mutations.clear
+
+      push = activation(prepared, write: true)
+
+      expect(push.status).to eq("blocked")
+      expect(push.problems).to include({ "code" => "draft_incomplete", "blocks" => true, "detail" => "The draft still lacks selling_plan: push it first. A draft is activated once nothing is missing." })
+      expect(shop.mutations).to be_empty
+      expect(shop.product["status"]).to eq("DRAFT")
+    end
+
+    it "does not activate a draft that is not what the plan says: a price that rose since is for a person first" do
+      prepared = draft_for
+      variant = prepared.variants.first
+      variant.update_columns(price_eur: variant.price_eur + 10)
+
+      push = activation(prepared, write: true)
+
+      expect(push.status).to eq("blocked")
+      expect(push.problems.detect { |problem| problem["code"] == "draft_differs" }["detail"]).to start_with("The draft is not what the plan says in variant.price (the shop: #{(variant.price_eur - 10).to_i}.00; the plan: #{variant.price_eur.to_i}.00).")
+      expect(shop.mutations).to be_empty
+    end
+
+    it "does not activate a draft that shows an image the plan no longer has" do
+      prepared = draft_for
+      Imports::Decisions.new(prepared, by: by).decide_image(prepared.approved_images.max_by(&:position), "excluded")
+
+      push = activation(prepared.reload, write: true)
+
+      expect(push.status).to eq("blocked")
+      expect(push.problems.detect { |problem| problem["code"] == "draft_differs" }["detail"]).to include("media (the shop: #{prepared.approved_images.size + 1} images; the plan: #{prepared.approved_images.size} approved images)")
+      expect(shop.mutations).to be_empty
+    end
+
+    it "does not activate a draft with an image the shop gave up on or is not finished with" do
+      prepared = draft_for
+      shop.product["media"].first["status"] = "FAILED"
+      shop.product["media"].last["status"] = "PROCESSING"
+
+      push = activation(prepared, write: true)
+
+      expect(push.status).to eq("blocked")
+      expect(push.problems).to include({ "code" => "images_not_ready", "blocks" => true, "detail" => "Not every image of the draft is processed: image_failed, images_processing. A draft is activated once all of them are." })
+      expect(shop.mutations).to be_empty
+    end
+
+    it "has nothing to do for a product that is active, and leaves one a person archived as it is" do
+      prepared = draft_for
+      shop.product["status"] = "ACTIVE"
+
+      expect(activation(prepared)).to have_attributes(status: "planned", steps: [], product_status: "ACTIVE")
+      active = activation(prepared, write: true)
+      expect(active).to have_attributes(status: "done", steps: [])
+      expect(codes(active)).to eq([ "selling_plan_through_seal", "already_active" ])
+
+      shop.product["status"] = "ARCHIVED"
+      archived = activation(prepared, write: true)
+
+      expect(archived.status).to eq("blocked")
+      expect(archived.problems).to include({ "code" => "not_a_draft", "blocks" => true, "detail" => "The shop's product is archived, not a draft: a person made it so, and it stays." })
+      expect(shop.mutations).to be_empty
+    end
+
+    it "obeys what blocks every push: a product a person paused is not activated" do
+      prepared = draft_for
+      Imports::Decisions.new(prepared, by: by).pause("Wait for the studio.")
+
+      push = activation(prepared.reload, write: true)
+
+      expect(push.status).to eq("blocked")
+      expect(codes(push)).to include("on_hold")
+      expect(shop.mutations).to be_empty
+    end
+
+    it "is not created again when the draft is gone from the shop" do
+      prepared = draft_for
+      shop.products.clear
+
+      push = activation(prepared, write: true)
+
+      expect(push.status).to eq("blocked")
+      expect(codes(push)).to include("shop_product_missing")
+      expect(shop.mutations).to be_empty
+    end
+
+    it "is what the confirmed dry run was: a preview of a push confirms no activation, and the other way round" do
+      prepared = prepared_for
+      preview = dry_run(prepared)
+
+      push = described_class.new(by: by, client: writer, seal: no_seal, write: true, activate: true).call(prepared, confirms: preview)
+
+      expect(push).to have_attributes(status: "blocked", steps: [])
+      expect(push.problems.sole["detail"]).to eq("The preview was of a push, and this is the other: read the shop again.")
+      expect(shop.products).to be_empty
+
+      expect(write(prepared, seal: seal_with).status).to eq("done")
+      shop.mutations.clear
+      preview = activation(prepared)
+      push = described_class.new(by: by, client: writer, seal: no_seal, write: true).call(prepared, confirms: preview)
+
+      expect(push.problems.sole["detail"]).to eq("The preview was of an activation, and this is the other: read the shop again.")
+      expect(shop.mutations).to be_empty
+    end
+
+    it "goes ahead on the dry run of an activation a person confirmed" do
+      prepared = draft_for
+      preview = activation(prepared)
+
+      push = described_class.new(by: by, client: writer, seal: no_seal, write: true, activate: true).call(prepared, confirms: preview)
+
+      expect(push).to have_attributes(status: "done", action: "activate")
+      expect(shop.product["status"]).to eq("ACTIVE")
+    end
+
+    it "is one thing or the other: a run does not activate and replace SKUs" do
+      expect { described_class.new(by: by, client: reader, activate: true, replace_own_skus: true) }.to raise_error(ArgumentError, /not both/)
+    end
+  end
+
   # By the owner's decision there are exactly two places (AGENTS.md): the
   # task, and the job the confirmed admin action queues. Each builds both
   # clients from what Shopify::WriteConfirmation says, and nothing else.

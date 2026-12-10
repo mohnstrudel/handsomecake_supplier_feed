@@ -241,6 +241,8 @@ module ShopifyHelpers
     "ExistingProducts" => ->(_) { { "products" => { "nodes" => [] } } },
     "ExistingProduct" => ->(_) { { "product" => nil } },
     "ProductState" => ->(_) { { "product" => nil } },
+    "ProductStateMedia" => ->(_) { { "product" => nil } },
+    "ProductStateStock" => ->(_) { { "product" => nil } },
     "ProductStateTranslations" => ->(_) { { "product" => nil } }
   }.freeze
 
@@ -256,8 +258,41 @@ module ShopifyHelpers
     }.merge(changes)
   end
 
+  # An image as the shop reports it. A status other than READY is an image
+  # the shop is not finished with (UPLOADED, PROCESSING) or gave up on (FAILED).
+  def shop_image(number, status: "READY", errors: [])
+    { "id" => "gid://shopify/MediaImage/#{7400 + number}", "status" => status, "mediaContentType" => "IMAGE", "mediaErrors" => errors }
+  end
+  module_function :shop_image
+
+  # The images of a stand-in product: the ones it names ("media"), or as
+  # many processed ones as it counts ("mediaCount").
+  def shop_media(product) = product["media"] || Array.new(product.dig("mediaCount", "count").to_i) { |index| shop_image(index + 1) }
+  module_function :shop_media
+
+  # What the three queries of a product's state are answered with.
+  def shop_state_node(product)
+    shown = product["resourcePublicationsV2"]["nodes"].select { |node| node["isPublished"] && product["status"] == "ACTIVE" }
+    product.merge("published" => page(shown.map { |node| node.slice("publication") }))
+  end
+  module_function :shop_state_node
+
+  def shop_media_node(product) = { "media" => page(shop_media(product)) }
+  module_function :shop_media_node
+
+  # "stock" of a variant: [{ "locationId", "name" => "available", "quantity" }], as the creating call gives it.
+  def shop_stock_node(product, location)
+    variants = product["variants"]["nodes"].map do |variant|
+      held = Array(variant["stock"]).detect { |row| row["locationId"] == location }
+      { "id" => variant["id"], "inventoryItem" => { "inventoryLevel" => held && { "quantities" => [ { "name" => "available", "quantity" => held["quantity"] } ] } } }
+    end
+    { "variants" => page(variants) }
+  end
+  module_function :shop_stock_node
+
   # The Messmer of the specs as an earlier import left it in the shop.
-  # variants, metafields, groups and channels are given as plain lists.
+  # variants, metafields, groups and channels are given as plain lists;
+  # media: the images, where their status matters (shop_image).
   def shop_product(variants: [ shop_variant ], metafields: [], groups: [], channels: [ "gid://shopify/Publication/21" ], **changes)
     {
       "id" => SHOP_PRODUCT_ID, "title" => "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio", "handle" => "elden-ring-messmer",
@@ -274,7 +309,9 @@ module ShopifyHelpers
   def shop_product_answers(product, translations = {})
     {
       "ExistingProduct" => shopify_ok({ "product" => product&.slice("id", "title", "status") }),
-      "ProductState" => shopify_ok({ "product" => product }),
+      "ProductState" => shopify_ok({ "product" => product && shop_state_node(product) }),
+      "ProductStateMedia" => shopify_ok({ "product" => product && shop_media_node(product) }),
+      "ProductStateStock" => ->(variables) { shopify_ok({ "product" => product && shop_stock_node(product, variables["location"]) }) },
       "ProductStateTranslations" => lambda { |variables|
         texts = translations.fetch(variables["locale"], {})
         options = Array(product&.dig("options")).map do |option|
