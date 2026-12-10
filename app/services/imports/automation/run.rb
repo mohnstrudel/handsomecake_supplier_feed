@@ -1,0 +1,198 @@
+module Imports
+  module Automation
+    # One scheduled run of the import (bin/rails imports:automate, which
+    # Heroku Scheduler starts every hour; docs/IMPORT.md, "The scheduled run").
+    #
+    # What it does is the stage the owner set on the app (IMPORT_AUTOMATION):
+    #
+    # * off, the default, and every value that is not a stage of this
+    #   version: nothing. It says so, and records no run.
+    # * dry_run: it prepares what Selection takes, new listings and products
+    #   whose steps are due again, through Imports::Runner, with model work
+    #   only under IMPORT_AI_ENABLED and within the budgets.
+    #
+    # One run at a time (Lock): a run that finds another one working is
+    # recorded as skipped and does nothing. A run is time-boxed
+    # (IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS) and may be stopped at any point:
+    # every step is committed by itself, and what was not reached is taken by
+    # the next run. A run that is stopped records that itself where it still
+    # can (a signal); one whose process died is closed by the next run.
+    #
+    # Every run is an import_runs row: added when it starts, finished when it
+    # ends, never changed afterwards.
+    class Run
+      Result = Data.define(:stage, :unknown, :run)
+
+      def initialize(trigger: "cli", workspaces: Images::Workspace, now: -> { Time.current },
+                     clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
+        @trigger = trigger
+        @workspaces = workspaces
+        @now = now
+        @clock = clock
+      end
+
+      def call
+        stage = FeedSettings.import_automation_stage
+        return off(FeedSettings.import_automation_unknown) if stage == "off"
+
+        run = Lock.with_run_lock do |acquired|
+          next skipped(stage) unless acquired
+
+          close_stale_runs
+          work(stage)
+        end
+        Result.new(stage: stage, unknown: nil, run: run)
+      end
+
+      private
+
+      def off(unknown)
+        if unknown
+          EventLog.warn("import.automation_off", setting: unknown, stages: FeedSettings::IMPORT_AUTOMATION_STAGES)
+        else
+          EventLog.info("import.automation_off")
+        end
+        Result.new(stage: "off", unknown: unknown, run: nil)
+      end
+
+      def work(stage)
+        @started = @clock.call
+        @run = ImportRun.create!(
+          stage: stage, status: "running", trigger: @trigger, started_at: @now.call, counts: ImportRun::COUNTS.index_with(0),
+          since: FeedSettings.import_automation_since, batch_limit: FeedSettings.import_automation_limit
+        )
+        EventLog.info("import.automation_started", run: @run.id, stage: stage, trigger: @trigger, since: @run.since&.iso8601, limit: @run.batch_limit)
+        finish(outcome)
+      rescue SignalException
+        # SIGTERM (Heroku stops a one-off dyno at a restart) or Ctrl-C: the
+        # step that was running is left as running, and the next run takes it.
+        interrupted(@run, "The run was stopped by a signal; the next run takes up what was left.", @now.call) if @run&.running?
+        raise
+      end
+
+      def outcome
+        prepare
+        if @supplier_refused then "blocked"
+        elsif @out_of_time then "time_box"
+        else "done"
+        end
+      rescue StandardError => e
+        @run.note("error", "The run broke off: #{e.class.name}.")
+        EventLog.error("import.automation_failed", run: @run.id, error: e.class.name, message: e.message.to_s.truncate(200), backtrace: e.backtrace&.first(5))
+        "failed"
+      end
+
+      # --- the preparation ------------------------------------------------------
+
+      def prepare
+        @first_blocker = @blocker = Imports::Pipeline.ai_blocker || budget_blocker
+        @run.note("no_start_date", "IMPORT_AUTOMATION_SINCE is not set to a day (YYYY-MM-DD): no new listing was taken in.") unless @run.since
+        batch = Selection.new(since: @run.since, limit: @run.batch_limit, ai_blocker: @blocker, now: @now.call).call
+        @run.bump(:listings_waiting, batch.listings_waiting)
+        @run.bump(:products_waiting, batch.prepared_waiting)
+        @run.bump(:products_left, batch.left_to_person)
+        @run.save!
+
+        queue = batch.listings.map { |listing| [ :listings, listing ] } + batch.prepared.map { |prepared| [ :products, prepared ] }
+        queue.each_with_index do |(kind, item), index|
+          if over_time?
+            wait(queue.drop(index))
+            break
+          end
+          prepare_one(kind, item)
+          @run.save!
+          break if @supplier_refused
+        end
+      ensure
+        model_work
+      end
+
+      def prepare_one(kind, item)
+        # A person who queued a run for the product since it was selected comes first.
+        return @run.bump(:products_left) if kind == :products && item.reload.run_pending?(@now.call)
+
+        result = Runner.new(products: [ item ], workspaces: @workspaces, run_key: run_key, now: @now.call, ai_blocker: @blocker).call
+        row = result.rows.sole
+        @blocker = result.ai_stop
+        if row.error then @run.bump(:products_failed)
+        elsif row.locked then @run.bump(:products_left)
+        else
+          @run.bump(kind == :listings ? :listings_new : :products_again)
+          @run.bump(:steps_run, row.ran.size)
+        end
+        refused(result.stopped) if result.stopped
+      end
+
+      def refused(sentence)
+        @supplier_refused = true
+        @run.note("supplier_refused", "#{sentence} The run ended there; the next one asks again.")
+        EventLog.error("import.automation_refused", run: @run.id)
+      end
+
+      # What the time box left: for the next run.
+      def wait(rest)
+        @out_of_time = true
+        rest.each { |kind, _item| @run.bump(kind == :listings ? :listings_waiting : :products_waiting) }
+        @run.note("time_box", "The run reached its time box (IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS); the rest waits for the next run.")
+      end
+
+      # A budget that is used up when the run starts: no model is asked at all,
+      # which is what the first refused call would have said.
+      def budget_blocker
+        "ai_budget" if Ai::Budget.new.summary(@now.call).values.any? { |entry| entry[:spent] >= entry[:limit] }
+      end
+
+      # What the run's model work came to, and why it stopped, if it did.
+      def model_work
+        requests = AiRequest.for_run(run_key)
+        @run.bump(:ai_requests, requests.paid.count)
+        @run.ai_cost_usd = requests.committed_cost
+        return unless @blocker
+
+        @run.ai_stop = @blocker
+        start = @blocker == @first_blocker ? "No model was asked" : "Model work stopped during the run"
+        @run.note(@blocker, "#{start}: #{MODEL_STOPS.fetch(@blocker, @blocker)}. The steps that need a model wait for a later run.")
+      end
+
+      def run_key = "automation-#{@run.id}"
+      def over_time? = @clock.call - @started > FeedSettings.import_automation_max_runtime_seconds
+
+      # --- the record -------------------------------------------------------------
+
+      def finish(status)
+        @run.update!(status: status, finished_at: @now.call)
+        level = %w[blocked failed].include?(status) ? :warn : :info
+        EventLog.public_send(
+          level, "import.automation_finished",
+          run: @run.id, stage: @run.stage, status: status, duration_ms: (@run.duration * 1000).round, ai_stop: @run.ai_stop, shop_stop: @run.shop_stop,
+          ai_cost_usd: @run.ai_cost_usd.to_s("F"), **@run.counts.symbolize_keys
+        )
+        @run
+      end
+
+      # We hold the lock: a run still "running" belongs to a process that died.
+      def close_stale_runs
+        ImportRun.where(status: "running").find_each do |stale|
+          interrupted(stale, "The process running it stopped before it finished; the next run took up what was left.", [ stale.updated_at, stale.started_at ].max)
+        end
+      end
+
+      def interrupted(run, detail, at)
+        run.note("interrupted", detail)
+        run.update!(status: "interrupted", finished_at: at)
+        EventLog.warn("import.automation_interrupted", run: run.id)
+      end
+
+      def skipped(stage)
+        at = @now.call
+        run = ImportRun.create!(
+          stage: stage, status: "skipped", trigger: @trigger, started_at: at, finished_at: at,
+          since: FeedSettings.import_automation_since, batch_limit: FeedSettings.import_automation_limit,
+          notes: [ { "code" => "locked", "detail" => "Another scheduled run was working; this one did nothing." } ]
+        )
+        EventLog.warn("import.automation_skipped", run: run.id)
+        run
+      end
+    end
+  end
+end
