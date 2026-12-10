@@ -35,7 +35,8 @@ module Stock
     def due
       managed = self.class.managed_listings
       others = (PreparedProductSource.joins(:prepared_product).where.not(prepared_products: { state: "excluded" }).distinct.pluck(:product_id) +
-                PreparedVariantSource.joins(:product_variant).distinct.pluck("product_variants.product_id")).uniq - managed
+                PreparedVariantSource.joins(:product_variant, prepared_variant: :prepared_product).where.not(prepared_products: { state: "excluded" })
+                                     .distinct.pluck("product_variants.product_id")).uniq - managed
       first = waiting(managed).limit(@batch_size).to_a
       (first + waiting(others).limit(@batch_size - first.size).to_a).first(@batch_size)
     end

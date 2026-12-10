@@ -56,6 +56,18 @@ RSpec.describe Stock::SupplierCheck do
     expect(reads("messmer")).to have_been_made.once
   end
 
+  it "leaves the listings of an excluded prepared product to the refresh, unless the import keeps stock behind them" do
+    excluded = prepared!("ruri")
+    create(:prepared_variant, prepared_product: excluded).sources.create!(product_variant: product("ruri").variants.first, role: "base")
+    excluded.update_columns(state: "excluded")
+    prepared!("yagami", managed: true).update_columns(state: "excluded")
+
+    described_class.new(batch_size: 10, trigger: "spec").call
+
+    expect(reads("ruri")).to have_been_made.once
+    expect(reads("yagami")).to have_been_made.twice
+  end
+
   it "does not read a listing again that was read within the day" do
     prepared!("yagami", managed: true)
     product("yagami").update_columns(last_scraped_at: 2.hours.ago)
