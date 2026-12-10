@@ -48,6 +48,8 @@ RSpec.describe Imports::Automation::DryRuns do
   def sent_kinds = shopify_requests.flat_map { |body| Shopify::Document.operations(body["query"]) }.uniq
   def codes(run) = run.notes.map { |note| note["code"] }
   def age(scope, by) = scope.update_all(created_at: by.ago)
+  # What the admin interface counts for the ready products (Admin::ShopLinks).
+  def listed = Admin::ShopLinks.dry_run_counts(PreparedProduct.in_state("ready")).select { |_filter, count| count.positive? }
 
   describe "a run that prepared something" do
     it "reads what a push would do for each ready product, with the schedule as who, by queries only" do
@@ -68,6 +70,7 @@ RSpec.describe Imports::Automation::DryRuns do
       expect(sent_kinds).to eq(%w[query])
       expect(shop.mutations).to be_empty
       expect(ShopProduct.count).to eq(0)
+      expect(listed).to eq("would_create" => 2)
     end
 
     it "makes none again while nothing changed: the next run asks neither the shop nor a model" do
@@ -219,6 +222,7 @@ RSpec.describe Imports::Automation::DryRuns do
       expect(scheduled.sole.problems).to include(a_hash_including("code" => "sku_in_shop", "blocks" => true))
       expect(shop.mutations).to be_empty
       expect(sent_kinds).to eq(%w[query])
+      expect(listed).to eq("dry_run_blocked" => 1)
     end
 
     it "is what a product the shop has lacks, or that there is nothing to send" do
@@ -240,6 +244,7 @@ RSpec.describe Imports::Automation::DryRuns do
       expect(scheduled.sole.steps.map { |step| step.values_at("name", "status") }).to eq([ %w[sales_channels planned] ])
       expect(shop.mutations.size).to eq(mutations)
       expect(sent_kinds).to eq(%w[query])
+      expect(listed).to eq("would_complete" => 1)
 
       # The person writes again, and the shop keeps it this time.
       shop.instance_variable_get(:@forgotten).clear
@@ -248,6 +253,7 @@ RSpec.describe Imports::Automation::DryRuns do
 
       expect(automate.counts).to include("dry_runs_nothing" => 1, "dry_runs_complete" => 0)
       expect(scheduled.last).to have_attributes(status: "planned", action: "complete", steps: [])
+      expect(listed).to eq("nothing_to_send" => 1)
     end
   end
 

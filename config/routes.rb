@@ -92,6 +92,9 @@ Rails.application.routes.draw do
       # Reads the shop's stock of every variant in a job: queries only.
       post :reconcile_stock, on: :collection
     end
+    # The scheduled runs of the import, as they recorded themselves. Nothing
+    # here starts one: Heroku Scheduler does, in the stage the owner set.
+    resources :import_runs, only: :index
     resources :franchises, only: %i[index update] do
       member do
         patch :confirm

@@ -19,7 +19,9 @@ module Admin
       "calculated" => :good, "manual" => :info, "manual_required" => :warn, "unavailable" => :bad,
       "cached" => :neutral, "refused" => :warn, "reserved" => :info, "confirmed" => :good, "proposed" => :warn,
       # Pushes to the shop.
-      "planned" => :info, "done" => :good, "incomplete" => :warn
+      "planned" => :info, "done" => :good, "incomplete" => :warn,
+      # Scheduled runs of the import.
+      "time_box" => :warn
     }.freeze
 
     def badge(text, tone = nil)

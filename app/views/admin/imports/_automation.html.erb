@@ -1,0 +1,49 @@
+<%# The scheduled run (docs/IMPORT.md, "The scheduled run"): the stage the owner set on the app, and what the runs recorded. Nothing here starts a run or changes the stage. %>
+<%
+  stage = FeedSettings.import_automation_stage
+  unknown = FeedSettings.import_automation_unknown
+  since = FeedSettings.import_automation_since
+  limit = FeedSettings.import_automation_limit
+  outcomes = [ [ "would_create", "Would create" ], [ "would_complete", "Would complete" ], [ "dry_run_blocked", "Blocked" ], [ "nothing_to_send", "Nothing to send" ] ]
+%>
+<div class="mt-3 <%= tile %>" id="automation">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <div class="text-xs uppercase tracking-wide text-zinc-500">Scheduled run</div>
+      <div class="mt-1 text-lg font-semibold text-zinc-900">
+        <%= stage == "dry_run" ? "Prepares and makes dry runs" : "Off" %>
+        <span class="font-mono text-xs font-normal text-zinc-500">IMPORT_AUTOMATION=<%= stage %></span>
+      </div>
+      <div class="text-xs text-zinc-500">
+        <% if unknown %>The setting says "<%= unknown %>", which is not a stage of this version: it counts as off.<% end %>
+        New listings: <%= since ? "those the feed first saw on or after #{since.iso8601}" : "none, the start date is not set (IMPORT_AUTOMATION_SINCE)" %>.
+        At most <%= limit %> products and <%= limit %> dry runs a run. It writes nothing to the shop. The owner sets the stage on the app.
+      </div>
+    </div>
+    <%= link_to "All runs", admin_import_runs_path, class: "rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50" %>
+  </div>
+
+  <div class="mt-2 text-sm text-zinc-700" id="last-run">
+    <% if last_run %>
+      Last run <%= timestamp(last_run.started_at) %> <%= badge last_run.status %>
+      <% unless last_run.skipped? || last_run.running? %>
+        <span class="text-xs text-zinc-500">
+          <%= last_run.number(:listings_new) %> new, <%= last_run.number(:products_again) %> again, <%= last_run.dry_runs %> dry runs,
+          <%= last_run.number(:ai_requests) %> model calls (<%= usd(last_run.ai_cost_usd) %>)<% if last_run.ai_stop %>, model work stopped: <%= last_run.ai_stop.tr("_", " ") %><% end %><% if last_run.shop_stop %>, dry runs stopped: <%= last_run.shop_stop.tr("_", " ") %><% end %>
+        </span>
+      <% end %>
+    <% else %>
+      <span class="text-zinc-500">No scheduled run recorded yet.</span>
+    <% end %>
+  </div>
+
+  <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4" id="dry-runs">
+    <% outcomes.each do |filter, text| %>
+      <%= link_to admin_imports_path(state: "ready", shop: filter), class: "rounded-md border border-zinc-200 px-3 py-2 hover:border-zinc-400 #{'ring-2 ring-zinc-900' if @shop == filter}" do %>
+        <div class="text-xs uppercase tracking-wide text-zinc-500"><%= text %></div>
+        <div class="mt-0.5 text-lg font-semibold tabular-nums text-zinc-900"><%= dry_runs[filter] %></div>
+      <% end %>
+    <% end %>
+  </div>
+  <div class="mt-1 text-xs text-zinc-500">Ready products by what their latest dry run says a push would do, a person's or the scheduled run's. A write rests only on a dry run a person asked for.</div>
+</div>

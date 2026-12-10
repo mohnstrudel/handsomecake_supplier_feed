@@ -50,6 +50,7 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/products/:listing_id/preparation
     /admin/products/:listing_id/shop/push
     /admin/imports
+    /admin/import_runs
     /admin/franchises
     /admin/description_instructions
     /admin/sync_runs
@@ -142,6 +143,7 @@ RSpec.describe "Admin authentication", type: :request do
       shop: [ ShopProduct, OtherStatue, ShopPush, ShopPushRequest ].map { |model| model.order(:id).map(&:attributes) },
       stock: [ ShopVariant, StockEntry, Purchase, StockWebhookEvent ].map { |model| model.order(:id).map(&:attributes) },
       description_instructions: DescriptionInstruction.order(:id).map(&:attributes),
+      import_runs: ImportRun.order(:id).map(&:attributes),
       oauth_clients: Doorkeeper::Application.order(:id).map(&:attributes),
       oauth_access: Doorkeeper::AccessToken.order(:id).map(&:attributes)
     }
