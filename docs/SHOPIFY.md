@@ -477,6 +477,7 @@ Decided by the owner on 2026-12-10:
 | Nothing runs by itself; the maintenance run is written only in the two places that write, with their confirmations. | `MAINTAIN=yes`, `ShopPushJob`; no entry in `config/recurring.yml`. |
 | The owner enters the webhook subscription himself; the app registers none. | The receiver `POST /webhooks/shopify` (see [What the shop has](#what-the-shop-has)). |
 | No StoreMate connector now: a person keeps the purchases up (admin interface, file import) until StoreMate is connected. | Table `purchases`, `bin/rails stock:purchases` (see [Purchases](#purchases)). |
+| A discount on a product's price is made in this application, not by hand in the shop; the shop's discount codes and automatic discounts are not meant and stay untouched. | Not built: [issue #14](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/14). Until then a maintenance run raises a price a person lowered in the shop to the plan's again (the dry run shows it before anyone confirms), and a price lowered in the application does not reach the shop. |
 
 ## The push
 
