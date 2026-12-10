@@ -132,7 +132,9 @@ class WritableShop
       "sellingPlanGroups" => page([]), "resourcePublicationsV2" => page([])
     }
     products[id] = created
-    { "productSet" => { "product" => created.slice("id", "title", "status"), "userErrors" => [] } }
+    # The answer names the variants it made, as the shop's does.
+    variants = created["variants"]["nodes"].map { |variant| variant.slice("id", "sku").merge("inventoryItem" => variant["inventoryItem"].slice("id")) }
+    { "productSet" => { "product" => created.slice("id", "title", "status").merge("variants" => page(variants)), "userErrors" => [] } }
   end
 
   def update_product(variables)

@@ -139,7 +139,13 @@ module Imports
       change("unlink_shop_product") do
         link = @prepared.shop_product or next nil
         raise Error, "The import created this product in the shop: the link stays." if link.created?
+        # What the import knows of the variants' stock rests on the link.
+        if link.shop_variants.any? { |variant| variant.managed? || variant.stock_entries.exists? }
+          raise Error, "A person took the stock of this product over: the link stays."
+        end
 
+        link.shop_variants.each(&:destroy!)
+        link.shop_variants.reset
         link.destroy!
         @prepared.association(:shop_product).reset
         { "shop_product" => link.shopify_product_id }

@@ -740,6 +740,47 @@ RSpec.describe Shopify::Push do
       expect(again).to have_attributes(status: "done", steps: [])
       expect(codes(again)).not_to include("differs_after_write")
     end
+
+    it "is recorded with the variant it was given to, right after the shop accepted the creating call: the import manages it from then on" do
+      prepared = prepared_for
+      push = write(prepared, seal: seal_with)
+
+      node = shop.product["variants"]["nodes"].sole
+      mapped = ShopVariant.sole
+      expect(mapped).to have_attributes(
+        prepared_variant: prepared.variants.sole, shop_product: prepared.reload.shop_product, shopify_variant_id: node["id"],
+        inventory_item_id: node.dig("inventoryItem", "id"), basis: "created", sku: sku, location_id: "gid://shopify/Location/11", managed_by: by
+      )
+      expect(mapped).to be_managed
+      expect(mapped.stock_entries.map { |entry| entry.slice(:reason, :quantity_before, :quantity_after, :change, :run_id) }).to eq(
+        [ { "reason" => "starting_stock", "quantity_before" => 0, "quantity_after" => 2, "change" => 2, "run_id" => push.run_id } ]
+      )
+      expect(push.run_id).to be_present
+      expect(mapped.offered).to eq(2)
+    end
+
+    it "is recorded from the reading when the creating call's answer named no variants" do
+      prepared = prepared_for
+      shop.define_singleton_method(:create_product) do |variables|
+        answer = super(variables)
+        answer["productSet"]["product"].delete("variants")
+        answer
+      end
+
+      push = write(prepared, seal: seal_with)
+
+      expect(push.status).to eq("done")
+      expect(ShopVariant.sole).to be_managed
+      expect(ShopVariant.sole.stock_entries.sole).to have_attributes(reason: "starting_stock", quantity_after: 2, run_id: push.run_id)
+    end
+
+    it "is not recorded by a dry run" do
+      prepared = prepared_for
+      dry_run(prepared)
+
+      expect(ShopVariant.count).to eq(0)
+      expect(StockEntry.count).to eq(0)
+    end
   end
 
   # Owner, 2026-12-10. A draft becomes visible to customers by a run that

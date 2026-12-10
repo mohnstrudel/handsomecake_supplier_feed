@@ -16,7 +16,10 @@ module Shopify
     # product the shop has: there it would replace the lists it is given.
     CREATE_PRODUCT = <<~GRAPHQL.freeze
       mutation CreateProduct($input: ProductSetInput!) {
-        productSet(input: $input, synchronous: true) { product { id title status } userErrors { field message code } }
+        productSet(input: $input, synchronous: true) {
+          product { id title status variants(first: 100) { nodes { id sku inventoryItem { id } } } }
+          userErrors { field message code }
+        }
       }
     GRAPHQL
     # Fields a product lacks, its images, and the status of a draft the

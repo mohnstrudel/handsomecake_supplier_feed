@@ -81,9 +81,12 @@ module Shopify
 
     def run(prepared)
       @prepared = prepared
+      # What a stock entry written during the run and the run's row share.
+      @run_id = SecureRandom.uuid
       @steps = []
       @problems = []
       @matches = @digest = @shop_status = nil
+      @creation_mapped = false
       if @confirms && (refusal = Preview.refusal(@confirms, @prepared, now: @now.call) || other_kind)
         blocker("preview_outdated", refusal)
         return finish("blocked", nil)
@@ -213,8 +216,11 @@ module Shopify
         return plan
       end
 
-      @prepared.create_shop_product!(shopify_product_id: id, origin: "created", title: created.dig("product", "title"), linked_by: @by)
+      link = @prepared.create_shop_product!(shopify_product_id: id, origin: "created", title: created.dig("product", "title"), linked_by: @by)
       EventLog.info("shopify.product_created", prepared_product: @prepared.id, shop_product: id)
+      # Which variant is which, and the starting stock: the import manages it from here on.
+      mapped = Stock::Mapping.created!(@prepared, link, plan, created.dig("product", "variants", "nodes"), run_id: @run_id, by: @by, now: @now.call)
+      @creation_mapped = mapped.size == plan.variants.size
       build_plan
     end
 
@@ -348,6 +354,7 @@ module Shopify
       left = Completion.call(plan, state, references: references, own_skus: own_skus(plan))
       left.additions.each { |addition| note("still_missing", "#{addition.field}: #{addition.shows.squish.truncate(80)} is still missing after the write.") }
       differences = @action == "create" ? differences_of(left) + stock_differences(plan, state, left) : []
+      map_created(plan, state, left) if @action == "create" && !@creation_mapped
       differences.each { |difference| note("differs_after_write", difference) }
       # What became of the images counts for the run that sent them.
       images = sent_images? ? left.image_trouble : []
@@ -355,6 +362,22 @@ module Shopify
       return "failed" if failed?
 
       left.additions.empty? && differences.empty? && images.empty? ? "done" : "incomplete"
+    end
+
+    # The creating call's answer named not every variant: they are paired
+    # from the reading, with what this run sent as their starting stock.
+    def map_created(plan, state, left)
+      return unless state && @prepared.reload.shop_product&.created?
+
+      sent = @steps.detect { |entry| entry["name"] == "create_product" && entry["status"] == "ok" } or return
+      variants = Array(sent.dig("variables", "input", "variants")).each_with_object({}) do |input, map|
+        stock = Array(input["inventoryQuantities"]).select { |quantity| quantity["name"] == "available" }
+        map[input["sku"].downcase] = { "quantity" => stock.first["quantity"], "location" => stock.first["locationId"] } if input["sku"].present? && stock.one?
+      end
+      creation = Stock::Mapping::Creation.new(variants: variants, run_id: @run_id, by: @by, at: @now.call, push_id: nil)
+      Stock::Mapping.from_reading!(@prepared, plan, state, left.variants, creation: creation)
+      missing = plan.variants.size - @prepared.shop_product.shop_variants.count
+      note("stock_not_recorded", "#{missing} of the new product's variants could not be told apart in the shop: their stock is not managed until they are.") if missing.positive?
     end
 
     def differences_of(left)
@@ -479,7 +502,7 @@ module Shopify
       # What the shop was found to have and the digest of the plan the push
       # started from: what a person decides about, and confirms, later.
       push = @prepared.shop_pushes.create!(
-        action: @action, dry_run: !@write, status: status, started_by: @by, shopify_product_id: @prepared.reload.shop_product&.shopify_product_id,
+        action: @action, dry_run: !@write, status: status, started_by: @by, shopify_product_id: @prepared.reload.shop_product&.shopify_product_id, run_id: @run_id,
         product_status: @shop_status, steps: @steps, problems: problems.map(&:to_h), matches: @matches, plan_digest: @digest, finished_at: @now.call
       )
       EventLog.info("shopify.push", prepared_product: @prepared.id, action: @action, status: status, dry_run: !@write, steps: @steps.size)

@@ -19,6 +19,8 @@ class PreparedVariant < ApplicationRecord
   has_many :sources, class_name: "PreparedVariantSource", dependent: :destroy, inverse_of: :prepared_variant
   has_one :base_source, -> { where(role: "base") }, class_name: "PreparedVariantSource", inverse_of: :prepared_variant
   has_one :supplier_variant, through: :base_source, source: :product_variant
+  # The shop's variant this one is, once it is known (docs/SHOPIFY.md, "Stock").
+  has_one :shop_variant, dependent: :restrict_with_exception, inverse_of: :prepared_variant
 
   validates :variant_key, presence: true, uniqueness: { scope: :prepared_product_id }
   validates :status, inclusion: { in: STATUSES }
