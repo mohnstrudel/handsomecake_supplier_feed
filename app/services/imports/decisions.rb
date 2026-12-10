@@ -278,11 +278,13 @@ module Imports
     # that is closed; one that delivers again needs no word.
     def declare_listing_sold_out
       change("declare_listing_sold_out") do
-        next nil if @prepared.listing_sold_out_at
+        # Said already, and still about this closing.
+        next nil if @prepared.listing_sold_out_at && !Stock::Supply.word_spent?(@prepared)
         raise Error, "The supplier's listing is not closed: what it says counts." unless Stock::Supply.new.for(@prepared.active_variants).values.any?(&:closed?)
 
+        earlier = @prepared.listing_sold_out_at
         @prepared.update!(listing_sold_out_at: Time.current, listing_sold_out_by: @by)
-        { "listing" => "sold_out" }
+        { "listing" => "sold_out", "spent_word_of" => earlier&.utc&.iso8601 }.compact
       end
     end
 

@@ -161,6 +161,24 @@ RSpec.describe Imports::Decisions do
       expect(logged(prepared)).to eq(%w[declare_listing_sold_out withdraw_listing_sold_out])
     end
 
+    it "is said once for a closing, and can be said again when the listing closed once more" do
+      prepared = stocked_product(origin: "created", managed: true, listing: { availability: "discontinued" })
+      decisions(prepared).declare_listing_sold_out
+      first = prepared.reload.listing_sold_out_at
+
+      expect(decisions(prepared).declare_listing_sold_out).to be(false)
+      expect(prepared.reload.listing_sold_out_at).to eq(first)
+
+      ProductChange.create!(product: prepared.supplier_product, change_type: "availability_change", field_name: "availability", detected_at: first + 1.minute)
+      travel 2.minutes do
+        decisions(prepared).declare_listing_sold_out
+      end
+
+      expect(prepared.reload.listing_sold_out_at).to be > first
+      expect(logged(prepared)).to eq(%w[declare_listing_sold_out declare_listing_sold_out])
+      expect(prepared.decisions.order(:id).last.details).to include("spent_word_of" => first.utc.iso8601)
+    end
+
     it "is the only listing that can be said to be sold out" do
       prepared = stocked_product(origin: "created", managed: true)
       expect { decisions(prepared).declare_listing_sold_out }.to raise_error(Imports::Error, /not closed/)

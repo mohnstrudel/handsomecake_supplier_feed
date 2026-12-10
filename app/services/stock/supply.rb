@@ -32,11 +32,27 @@ module Stock
   # drawing from any variant of that listing.
   #
   # A closed listing a person said is sold out (prepared_products
-  # listing_sold_out_at) is sold out.
+  # listing_sold_out_at) is sold out. The word is about that closing: once
+  # the synchronisation saw a listing behind the product change its
+  # availability or come back after it, the word is spent, and a later
+  # closing keeps the stock again until a person says so again (owner,
+  # 2026-12-10).
   class Supply
     # Which kind decides when the listings behind a variant disagree.
     PRECEDENCE = %i[sold_out closed unknown can_deliver].freeze
     DELIVERING = %w[preorder in_stock].freeze
+    # The supplier's changes that end a closing (product_changes.change_type).
+    REOPENING = %w[availability_change relisted].freeze
+
+    # Whether the person's word that the product's listing is sold out no
+    # longer holds: a listing behind the product changed its availability
+    # or came back after it was said.
+    def self.word_spent?(prepared)
+      return false if prepared.listing_sold_out_at.nil?
+
+      listings = PreparedVariantSource.joins(:product_variant).where(prepared_variant_id: prepared.variants.select(:id)).select("product_variants.product_id")
+      ProductChange.where(product_id: listings, change_type: REOPENING).where("detected_at > ?", prepared.listing_sold_out_at).exists?
+    end
 
     def initialize(now: Time.current, max_age: FeedSettings.stock_supplier_max_age_hours.hours)
       @now = now
@@ -48,9 +64,10 @@ module Stock
       sources = PreparedVariantSource.where(prepared_variant_id: variants.map(&:id)).includes(product_variant: :product).to_a
       shares = sharing(sources)
       grouped = sources.group_by(&:prepared_variant_id)
-      # A person's word about a closed listing, as it is now.
+      # A person's word about a closed listing, where it still holds.
       @said = PreparedProduct.where(id: variants.map(&:prepared_product_id)).where.not(listing_sold_out_at: nil)
-                             .pluck(:id, :listing_sold_out_at, :listing_sold_out_by).to_h { |id, at, by| [ id, [ at, by ] ] }
+                             .reject { |prepared| self.class.word_spent?(prepared) }
+                             .to_h { |prepared| [ prepared.id, [ prepared.listing_sold_out_at, prepared.listing_sold_out_by ] ] }
       variants.to_h { |variant| [ variant.id, combine(variant, grouped[variant.id].to_a, shares) ] }
     end
 

@@ -94,6 +94,10 @@ module Shopify
       @listing_closed = link.present? && Stock::Supply.new(now: now).for(prepared.active_variants).values.any?(&:closed?)
     end
 
+    # A person said the listing is sold out, and it changed since: the word
+    # no longer holds (Stock::Supply.word_spent?).
+    def sold_out_word_spent? = Stock::Supply.word_spent?(prepared)
+
     def admin_url(product_id)
       number = product_id.to_s[/\Agid:\/\/shopify\/Product\/(\d+)\z/, 1]
       "https://#{domain}/admin/products/#{number}" if number && domain

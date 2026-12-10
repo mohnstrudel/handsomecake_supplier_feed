@@ -43,6 +43,27 @@ RSpec.describe Stock::Supply do
       expect(found.detail).to include("owner@example.com said on 2026-12-10 that it is sold out")
     end
 
+    it "takes a person's word for the closing it was said about, not for a later one" do
+      prepared = create(:prepared_product, listing_sold_out_at: now - 2.days, listing_sold_out_by: "owner@example.com")
+      product = listing(availability: "discontinued")
+      variant = drawing(offer(product), prepared: prepared)
+      reopened = ->(at, type = "availability_change") { ProductChange.create!(product: product, change_type: type, field_name: "availability", detected_at: at) }
+
+      reopened.call(now - 3.days)
+      expect(state(variant)).to be_sold_out
+      expect(described_class.word_spent?(prepared)).to be(false)
+
+      # It took pre-orders again after the word, and closed once more.
+      reopened.call(now - 1.day)
+      expect(state(variant)).to be_closed
+      expect(described_class.word_spent?(prepared)).to be(true)
+
+      relisted = create(:prepared_product, listing_sold_out_at: now - 2.days, listing_sold_out_by: "owner@example.com")
+      gone = listing(availability: "discontinued", delisted_at: now - 1.hour)
+      ProductChange.create!(product: gone, change_type: "relisted", field_name: "delisted_at", detected_at: now - 1.day)
+      expect(state(drawing(offer(gone), prepared: relisted))).to be_closed
+    end
+
     it "is not sold out by a person's word while the listing delivers again" do
       prepared = create(:prepared_product, listing_sold_out_at: now - 1.hour, listing_sold_out_by: "owner@example.com")
       expect(state(drawing(offer(listing(availability: "in_stock")), prepared: prepared))).to be_can_deliver

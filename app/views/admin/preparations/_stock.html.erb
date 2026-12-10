@@ -52,7 +52,7 @@
   <% end %>
   <% if @prepared.listing_sold_out_at %>
     <div class="mt-2 flex flex-wrap items-center gap-3">
-      <span class="text-zinc-600">Said to be sold out by <%= @prepared.listing_sold_out_by %>, <%= timestamp(@prepared.listing_sold_out_at) %>.</span>
+      <span class="text-zinc-600">Said to be sold out by <%= @prepared.listing_sold_out_by %>, <%= timestamp(@prepared.listing_sold_out_at) %>.<% if shop.sold_out_word_spent? %> The listing changed since: that word no longer holds.<% end %></span>
       <%= button_to "Take back", sold_out_admin_product_shop_path(@product), method: :delete, class: small, disabled: shop.busy? %>
     </div>
   <% end %>

@@ -741,5 +741,17 @@ RSpec.describe "Admin shop section", type: :request do
       expect(prepared.reload.listing_sold_out_at).to be_nil
       expect(shopify_requests).to be_empty
     end
+
+    it "shows that the word no longer holds once the listing changed, and offers it again when the listing is closed" do
+      prepared = sold_in_shop
+      prepared.supplier_product.update_columns(availability: "discontinued")
+      prepared.update_columns(listing_sold_out_at: 2.days.ago, listing_sold_out_by: "anna@example.com")
+      ProductChange.create!(product: prepared.supplier_product, change_type: "availability_change", field_name: "availability", detected_at: 1.day.ago)
+
+      get tab(prepared)
+
+      expect(page_text).to include("The listing changed since: that word no longer holds.", "The supplier's listing is closed or gone. That is not sold out")
+      expect(stock_row(ShopVariant.sole)).to include("listing closed or gone")
+    end
   end
 end
