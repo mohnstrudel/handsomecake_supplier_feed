@@ -140,8 +140,8 @@ module Imports
         link = @prepared.shop_product or next nil
         raise Error, "The import created this product in the shop: the link stays." if link.created?
         # What the import knows of the variants' stock rests on the link.
-        if link.shop_variants.any? { |variant| variant.managed? || variant.stock_entries.exists? }
-          raise Error, "A person took the stock of this product over: the link stays."
+        if link.shop_variants.any? { |variant| variant.managed? || variant.stock_entries.exists? || variant.purchases.exists? }
+          raise Error, "The stock of this product was taken over, or purchases were recorded for it: the link stays."
         end
 
         link.shop_variants.each(&:destroy!)
@@ -193,7 +193,145 @@ module Imports
       end
     end
 
+    # --- stock (docs/SHOPIFY.md, "Stock") ----------------------------------------
+
+    # Units the owner bought for a variant of the shop. Until StoreMate is
+    # connected a person records them here, or from a file
+    # (Stock::PurchaseImport). A reference is recorded once per source:
+    # the same purchase again changes nothing, the same reference with
+    # other numbers is refused. One dated before the import manages the
+    # variant is kept and does not count.
+    def record_purchase(shop_variant, quantity:, purchased_on:, reference: nil, source: "manual")
+      raise Error, "Unknown source." unless %w[manual file].include?(source.to_s)
+
+      quantity = whole(quantity, "A purchase is a whole number of units above 0.")
+      raise Error, "A purchase is a whole number of units above 0." unless quantity.positive?
+
+      date = day(purchased_on)
+      raise Error, "A purchase is not dated in the future." if date > Date.current
+
+      reference = reference.to_s.squish.truncate(100).presence
+      change("record_purchase") do
+        variant = own_variant!(shop_variant)
+        same = reference && variant.purchases.standing.find_by(source: source.to_s, reference: reference)
+        if same
+          next nil if same.quantity == quantity && same.purchased_on == date
+
+          raise Error, "#{reference} is recorded with #{same.quantity} units on #{same.purchased_on.iso8601}: void that purchase first."
+        end
+
+        purchase = variant.purchases.create!(quantity: quantity, purchased_on: date, reference: reference, source: source.to_s, entered_by: @by)
+        { "purchase" => purchase.id, "shop_variant" => variant.shopify_variant_id, "quantity" => quantity, "purchased_on" => date.iso8601,
+          "reference" => reference, "source" => source.to_s, "counted" => variant.counts_from?(date) }
+      end
+    end
+
+    # Takes a purchase back that was recorded by mistake. It is kept, voided.
+    def void_purchase(purchase)
+      change("void_purchase") do
+        purchase = own_variant!(purchase.shop_variant).purchases.find(purchase.id)
+        next nil if purchase.voided?
+
+        purchase.void!(by: @by)
+        { "purchase" => purchase.id, "shop_variant" => purchase.shop_variant.shopify_variant_id, "quantity" => purchase.quantity, "source" => purchase.source }
+      end
+    end
+
+    # Makes the stock of a product the shop had the import's (owner,
+    # 2026-12-10): from now on the stock rule writes it. units: the units of
+    # each variant the owner has ({ shop_variants.id => count }; 0 when all
+    # that is on offer is offered for pre-order). seen: when the shop's
+    # numbers the person looked at were read ({ shop_variants.id => time }).
+    #
+    # It rests on a reading of the shop a job made, not older than 30
+    # minutes, and on exactly the reading the person saw: what the shop had
+    # then counts as offered, the units as bought. Purchases dated before
+    # tomorrow are in that number already and do not count again.
+    def take_over_stock(units, seen:, now: Time.current)
+      units = units.to_h.transform_keys(&:to_i)
+      seen = seen.to_h.transform_keys(&:to_i)
+      change("take_over_stock") do
+        link = @prepared.shop_product or raise Error, "The product is not linked to a product of the shop."
+        raise Error, "The import created this product: its stock is the import's from the start." if link.created?
+
+        observed = link.shop_variants.reject(&:managed?)
+        raise Error, "There is nothing to take over: no variant of the shop's product was paired, or every one is the import's already." if observed.empty?
+
+        location = Shopify::References.new.stock_location&.shop_id or raise Error, "The shop has no single location for the stock: nothing is taken over."
+        observed.each { |variant| check_reading!(variant, units, seen, location, now) }
+        taken = observed.map do |variant|
+          own = whole(units[variant.id], "Say how many units the owner has of #{variant.sku || variant.shopify_variant_id}: a whole number, 0 or more.")
+          variant.update!(managed_since: now, managed_by: @by, purchases_count_from: now.to_date + 1, location_id: location)
+          variant.stock_entries.create!(
+            reason: "take_over", quantity_before: nil, quantity_after: variant.shop_available, change: variant.shop_available, location_id: location,
+            recorded_by: @by, details: { "read_at" => variant.shop_read_at.utc.iso8601(6) }, created_at: now
+          )
+          variant.purchases.create!(quantity: own, purchased_on: now.to_date, source: "take_over", entered_by: @by) if own.positive?
+          { "shop_variant" => variant.shopify_variant_id, "shop_had" => variant.shop_available, "own_units" => own }
+        end
+        { "location" => location, "variants" => taken }
+      end
+    end
+
+    # Says that the supplier's closed or gone listing is sold out: the
+    # stock rule takes the offer to 0 (owner, 2026-12-08). Only for a listing
+    # that is closed; one that delivers again needs no word.
+    def declare_listing_sold_out
+      change("declare_listing_sold_out") do
+        next nil if @prepared.listing_sold_out_at
+        raise Error, "The supplier's listing is not closed: what it says counts." unless Stock::Supply.new.for(@prepared.active_variants).values.any?(&:closed?)
+
+        @prepared.update!(listing_sold_out_at: Time.current, listing_sold_out_by: @by)
+        { "listing" => "sold_out" }
+      end
+    end
+
+    def withdraw_listing_sold_out
+      change("withdraw_listing_sold_out") do
+        next nil unless @prepared.listing_sold_out_at
+
+        @prepared.update!(listing_sold_out_at: nil, listing_sold_out_by: nil)
+        { "listing" => "sold_out", "was_by" => @prepared.listing_sold_out_by_before_last_save }
+      end
+    end
+
     private
+
+    def own_variant!(shop_variant)
+      raise ArgumentError, "does not belong to this prepared product" unless shop_variant.prepared_variant.prepared_product_id == @prepared.id
+
+      shop_variant
+    end
+
+    def check_reading!(variant, units, seen, location, now)
+      name = variant.sku || variant.shopify_variant_id
+      raise Error, "Say how many units the owner has of #{name}." unless units.key?(variant.id)
+      raise Error, "The shop's stock of #{name} was not read: read it first." if variant.shop_available.nil? || variant.shop_read_at.nil?
+      raise Error, "The shop's stock of #{name} was read at another location than the one the import keeps stock at: read it again." if variant.location_id != location
+      if variant.shop_read_at < now - Shopify::Preview::MAX_AGE
+        raise Error, "The shop's stock of #{name} was read more than #{Shopify::Preview::MAX_AGE.in_minutes.to_i} minutes ago: read it again."
+      end
+      return if seen[variant.id].to_s.present? && Time.iso8601(seen[variant.id].to_s).to_r == variant.shop_read_at.to_r
+
+      raise Error, "The shop's stock of #{name} was read again after you looked: look at it again."
+    rescue ArgumentError
+      raise Error, "The shop's stock of #{name} was read again after you looked: look at it again."
+    end
+
+    def whole(value, message)
+      return value if value.is_a?(Integer) && value >= 0
+      raise Error, message unless value.to_s.strip.match?(/\A\d+\z/)
+
+      value.to_s.strip.to_i
+    end
+
+    def day(value)
+      return value if value.is_a?(Date)
+
+      Date.iso8601(value.to_s.strip)
+    rescue Date::Error
+      raise Error, "#{value.to_s.inspect} is not a date (YYYY-MM-DD)."
+    end
 
     def hold(kind, note)
       change(kind == "paused" ? "pause" : "exclude") do

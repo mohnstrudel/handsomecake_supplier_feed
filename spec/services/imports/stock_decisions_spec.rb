@@ -1,0 +1,169 @@
+require "rails_helper"
+
+# What a person decides about the stock of a prepared product: purchases,
+# taking the stock of a product the shop had over, and that a closed
+# listing is sold out. Each is a decision like any other: logged, under the
+# product's lock.
+RSpec.describe Imports::Decisions do
+  include ShopifyHelpers
+
+  let(:by) { "owner@example.com" }
+
+  def decisions(prepared) = described_class.new(prepared, by: by)
+  def logged(prepared) = prepared.decisions.order(:id).map(&:action)
+
+  describe "a purchase" do
+    let(:prepared) { stocked_product(origin: "created", managed: true) }
+    let(:variant) { prepared.shop_variants.sole }
+
+    it "is recorded, logged and counted from the day the import manages the variant" do
+      expect(decisions(prepared).record_purchase(variant, quantity: "3", purchased_on: Date.current.iso8601, reference: "PO-1")).to be(true)
+
+      expect(variant.purchases.sole).to have_attributes(quantity: 3, purchased_on: Date.current, reference: "PO-1", source: "manual", entered_by: by)
+      expect(variant.purchased).to eq(3)
+      expect(prepared.decisions.sole).to have_attributes(action: "record_purchase", decided_by: by)
+      expect(prepared.decisions.sole.details).to include("quantity" => 3, "counted" => true)
+    end
+
+    it "is kept and not counted when it is dated before the import managed the variant" do
+      decisions(prepared).record_purchase(variant, quantity: 2, purchased_on: 1.month.ago.to_date)
+
+      expect(variant.purchases.count).to eq(1)
+      expect(variant.purchased).to eq(0)
+    end
+
+    it "is recorded once: the same again changes nothing, other numbers under the reference are refused" do
+      decisions(prepared).record_purchase(variant, quantity: 3, purchased_on: Date.current, reference: "PO-1")
+
+      expect(decisions(prepared).record_purchase(variant, quantity: 3, purchased_on: Date.current, reference: "PO-1")).to be(false)
+      expect { decisions(prepared).record_purchase(variant, quantity: 4, purchased_on: Date.current, reference: "PO-1") }.to raise_error(Imports::Error, /void that purchase first/)
+      expect(variant.purchases.count).to eq(1)
+    end
+
+    it "is a whole number of units above 0, dated, and not in the future" do
+      [ [ 0, Date.current ], [ "1.5", Date.current ], [ -1, Date.current ], [ 1, "yesterday" ], [ 1, Date.tomorrow ] ].each do |quantity, date|
+        expect { decisions(prepared).record_purchase(variant, quantity: quantity, purchased_on: date) }.to raise_error(Imports::Error)
+      end
+      expect(Purchase.count).to eq(0)
+    end
+
+    it "is of a variant of this product" do
+      other = stocked_product(skus: [ "other-statue" ])
+      expect { decisions(prepared).record_purchase(other.shop_variants.sole, quantity: 1, purchased_on: Date.current) }.to raise_error(ArgumentError)
+    end
+
+    it "is voided, never deleted, and no longer counts" do
+      decisions(prepared).record_purchase(variant, quantity: 3, purchased_on: Date.current, reference: "PO-1")
+      purchase = variant.purchases.sole
+
+      decisions(prepared).void_purchase(purchase)
+
+      expect(purchase.reload).to have_attributes(voided_by: by, voided_at: be_present)
+      expect(variant.purchased).to eq(0)
+      expect(logged(prepared)).to eq(%w[record_purchase void_purchase])
+      expect { purchase.destroy }.to raise_error(ActiveRecord::ReadOnlyRecord)
+      expect { purchase.update!(quantity: 5) }.to raise_error(ActiveRecord::ActiveRecordError)
+      # The reference is free again once the purchase that had it is voided.
+      expect(decisions(prepared).record_purchase(variant, quantity: 4, purchased_on: Date.current, reference: "PO-1")).to be(true)
+    end
+
+    it "keeps the link of a product the shop had" do
+      had = stocked_product(skus: [ "other-statue" ])
+      decisions(had).record_purchase(had.shop_variants.sole, quantity: 1, purchased_on: Date.current)
+
+      expect { decisions(had).unlink_shop_product }.to raise_error(Imports::Error, /the link stays/)
+    end
+  end
+
+  describe "taking the stock of a product the shop had over" do
+    let(:now) { Time.current }
+    let(:prepared) { stocked_product(skus: %w[messmer-regular messmer-deluxe]) }
+    let(:variants) { prepared.shop_variants.order(:id).to_a }
+
+    before { read_shop_references }
+
+    def seen = variants.to_h { |variant| [ variant.id.to_s, variant.reload.shop_read_at&.utc&.iso8601(6) ] }
+
+    it "makes the stock the import's: what the shop had counts as offered, the stated units as bought" do
+      shop_stated(variants.first, 5)
+      shop_stated(variants.last, 0)
+
+      decisions(prepared).take_over_stock({ variants.first.id.to_s => "3", variants.last.id.to_s => "0" }, seen: seen)
+
+      first, last = variants.map(&:reload)
+      expect(first).to have_attributes(managed_by: by, location_id: StockHelpers::STOCK_LOCATION, purchases_count_from: Date.current + 1)
+      expect([ first.offered, first.purchased, last.offered, last.purchased ]).to eq([ 5, 3, 0, 0 ])
+      expect(first.stock_entries.sole).to have_attributes(reason: "take_over", quantity_before: nil, quantity_after: 5)
+      expect(first.purchases.sole).to have_attributes(source: "take_over", quantity: 3)
+      expect(last.purchases).to be_empty
+      expect(prepared.decisions.sole.details["variants"]).to eq(
+        [ { "shop_variant" => first.shopify_variant_id, "shop_had" => 5, "own_units" => 3 }, { "shop_variant" => last.shopify_variant_id, "shop_had" => 0, "own_units" => 0 } ]
+      )
+    end
+
+    it "does not count again a purchase dated on the day of the take-over: the stated units hold it" do
+      shop_stated(variants.first, 2)
+      shop_stated(variants.last, 2)
+      decisions(prepared).take_over_stock({ variants.first.id => 1, variants.last.id => 0 }, seen: seen)
+      decisions(prepared).record_purchase(variants.first.reload, quantity: 2, purchased_on: Date.current)
+
+      expect(variants.first.reload.purchased).to eq(1)
+    end
+
+    it "rests on the reading the person saw, of every variant, not older than 30 minutes" do
+      shop_stated(variants.first, 2)
+      expect { decisions(prepared).take_over_stock({ variants.first.id => 1, variants.last.id => 0 }, seen: seen) }.to raise_error(Imports::Error, /was not read/)
+
+      shop_stated(variants.last, 1, at: 31.minutes.ago)
+      expect { decisions(prepared).take_over_stock({ variants.first.id => 1, variants.last.id => 0 }, seen: seen) }.to raise_error(Imports::Error, /more than 30 minutes ago/)
+
+      shop_stated(variants.last, 1)
+      looked = seen
+      shop_stated(variants.first, 1, at: 1.second.from_now)
+      expect { decisions(prepared).take_over_stock({ variants.first.id => 1, variants.last.id => 0 }, seen: looked) }.to raise_error(Imports::Error, /after you looked/)
+      expect { decisions(prepared).take_over_stock({ variants.first.id => 1 }, seen: seen) }.to raise_error(Imports::Error, /how many units/)
+      expect { decisions(prepared).take_over_stock({ variants.first.id => "-1", variants.last.id => 0 }, seen: seen) }.to raise_error(Imports::Error, /whole number/)
+
+      expect(ShopVariant.managed.count).to eq(0)
+      expect(StockEntry.count + Purchase.count).to eq(0)
+    end
+
+    it "is for a product the shop had: one the import created is the import's from the start" do
+      created = stocked_product(origin: "created", managed: true)
+      expect { decisions(created).take_over_stock({}, seen: {}) }.to raise_error(Imports::Error, /from the start/)
+    end
+
+    it "keeps the link from then on" do
+      shop_stated(variants.first, 2)
+      shop_stated(variants.last, 2)
+      decisions(prepared).take_over_stock({ variants.first.id => 0, variants.last.id => 0 }, seen: seen)
+
+      expect { decisions(prepared).unlink_shop_product }.to raise_error(Imports::Error, /the link stays/)
+    end
+  end
+
+  describe "a closed listing" do
+    it "can be said to be sold out, and the stock rule then takes the offer to 0" do
+      prepared = stocked_product(origin: "created", managed: true, listing: { availability: "discontinued" })
+      variant = prepared.shop_variants.sole
+      started_with(variant)
+      shop_stated(variant, 2)
+      supply = -> { Stock::Supply.new.of(variant.prepared_variant) }
+
+      expect(variant.decision(supply.call).reason).to eq("listing_closed")
+      decisions(prepared).declare_listing_sold_out
+
+      expect(prepared.reload).to have_attributes(listing_sold_out_by: by, listing_sold_out_at: be_present)
+      expect(variant.decision(supply.call)).to have_attributes(target: 0, reason: "sold_out")
+
+      decisions(prepared).withdraw_listing_sold_out
+      expect(variant.decision(supply.call).reason).to eq("listing_closed")
+      expect(logged(prepared)).to eq(%w[declare_listing_sold_out withdraw_listing_sold_out])
+    end
+
+    it "is the only listing that can be said to be sold out" do
+      prepared = stocked_product(origin: "created", managed: true)
+      expect { decisions(prepared).declare_listing_sold_out }.to raise_error(Imports::Error, /not closed/)
+    end
+  end
+end

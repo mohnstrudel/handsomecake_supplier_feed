@@ -34,6 +34,7 @@ class PreparedProduct < ApplicationRecord
   # The shop's product this one is. It outlives everything: without it the
   # import would create the product a second time.
   has_one :shop_product, dependent: :restrict_with_exception, inverse_of: :prepared_product
+  has_many :shop_variants, through: :shop_product
   # Products of the shop a person said are other statues than this one.
   # Losing them only brings back what they lifted.
   has_many :other_statues, -> { order(:id) }, dependent: :delete_all, inverse_of: :prepared_product

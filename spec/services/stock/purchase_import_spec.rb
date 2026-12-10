@@ -1,0 +1,79 @@
+require "rails_helper"
+
+# Purchases from a file, until StoreMate is connected.
+RSpec.describe Stock::PurchaseImport do
+  let(:by) { "owner@example.com" }
+  let!(:prepared) { stocked_product(skus: %w[messmer-regular messmer-deluxe], origin: "created", managed: true) }
+  let(:regular) { prepared.shop_variants.find_by!(sku: "messmer-regular") }
+  let(:deluxe) { prepared.shop_variants.find_by!(sku: "messmer-deluxe") }
+  let(:today) { Date.current.iso8601 }
+
+  def csv(*lines) = described_class.new(([ "shopify_variant_id,sku,amount,purchase_date,order_reference" ] + lines).join("\n"))
+  def statuses(rows) = rows.map { |row| [ row.line, row.status ] }
+
+  it "reads StoreMate's columns and finds the variant by the shop's number or gid" do
+    rows = csv("#{regular.number},,3,#{today},SM-1", "#{deluxe.shopify_variant_id},,1,#{today} 10:00:00,SM-2").rows
+
+    expect(rows.map { |row| [ row.shop_variant, row.quantity, row.purchased_on, row.reference, row.status ] }).to eq(
+      [ [ regular, 3, Date.current, "SM-1", "new" ], [ deluxe, 1, Date.current, "SM-2", "new" ] ]
+    )
+  end
+
+  it "finds the variant by its SKU only where exactly one has it" do
+    # The shop's SKU of another product's variant, as a person changed it there.
+    stocked_product(skus: %w[other-statue]).shop_variants.sole.update!(sku: "messmer-regular")
+
+    rows = csv(",messmer-deluxe,1,#{today},SM-1", ",messmer-regular,1,#{today},SM-2", ",unknown,1,#{today},SM-3").rows
+
+    expect(statuses(rows)).to eq([ [ 2, "new" ], [ 3, "unmatched" ], [ 4, "unmatched" ] ])
+    expect(rows[1].detail).to eq("2 variants have the SKU messmer-regular")
+  end
+
+  it "does not take a number and a SKU that name two variants" do
+    expect(csv("#{regular.number},messmer-deluxe,1,#{today},SM-1").rows.sole).to have_attributes(status: "unmatched", detail: /has the SKU "messmer-regular"/)
+  end
+
+  it "leaves out what it cannot read: units, dates, a missing reference" do
+    rows = csv("#{regular.number},,0,#{today},SM-1", "#{regular.number},,1.5,#{today},SM-2", "#{regular.number},,1,10.12.2026,SM-3",
+               "#{regular.number},,1,#{Date.tomorrow.iso8601},SM-4", "#{regular.number},,1,#{today},").rows
+
+    expect(rows.map(&:status).uniq).to eq([ "invalid" ])
+    expect(rows.last.detail).to start_with("no reference")
+  end
+
+  it "says what is recorded already, and what is under the same reference with other numbers" do
+    Imports::Decisions.new(prepared, by: by).record_purchase(regular, quantity: 3, purchased_on: Date.current, reference: "SM-1", source: "file")
+
+    rows = csv("#{regular.number},,3,#{today},SM-1", "#{regular.number},,4,#{today},SM-1", "#{deluxe.number},,1,#{today},SM-1", "#{deluxe.number},,2,#{today},SM-1").rows
+
+    expect(statuses(rows)).to eq([ [ 2, "recorded" ], [ 3, "conflict" ], [ 4, "new" ], [ 5, "conflict" ] ])
+  end
+
+  it "says which purchase is kept and not counted" do
+    expect(csv("#{regular.number},,3,#{1.month.ago.to_date.iso8601},SM-1").rows.sole.detail).to start_with("kept, and not counted")
+  end
+
+  it "reads JSON as well" do
+    json = JSON.generate([ { "shopify_id" => regular.number.to_i, "quantity" => "2", "purchased_on" => today, "reference" => "SM-9" } ])
+    expect(described_class.new(json, format: "json").rows.sole).to have_attributes(shop_variant: regular, quantity: 2, status: "new")
+  end
+
+  it "refuses a file it cannot read" do
+    expect { described_class.new("{", format: "json") }.to raise_error(ArgumentError, /cannot be read/)
+    expect { described_class.new(JSON.generate({ "a" => 1 }), format: "json") }.to raise_error(ArgumentError, /no list/)
+  end
+
+  it "writes nothing unless told to, and then records every new row as a decision" do
+    import = csv("#{regular.number},,3,#{today},SM-1", ",unknown,1,#{today},SM-2")
+    import.rows
+    expect(Purchase.count).to eq(0)
+
+    rows = import.write!(by: by)
+
+    expect(statuses(rows)).to eq([ [ 2, "written" ], [ 3, "unmatched" ] ])
+    expect(regular.purchases.sole).to have_attributes(quantity: 3, source: "file", reference: "SM-1", entered_by: by)
+    expect(prepared.decisions.sole).to have_attributes(action: "record_purchase", decided_by: by)
+    expect(statuses(import.write!(by: by))).to eq([ [ 2, "recorded" ], [ 3, "unmatched" ] ])
+    expect(Purchase.count).to eq(1)
+  end
+end

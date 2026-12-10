@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_10_130000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_10_140000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -557,6 +557,24 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_130000) do
     t.check_constraint "stock_quantity >= 0", name: "products_stock_quantity_not_negative"
   end
 
+  create_table "purchases", force: :cascade do |t|
+    t.bigint "shop_variant_id", null: false
+    t.integer "quantity", null: false
+    t.date "purchased_on", null: false
+    t.string "reference"
+    t.string "source", null: false
+    t.string "entered_by", null: false
+    t.datetime "voided_at"
+    t.string "voided_by"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["shop_variant_id"], name: "index_purchases_on_shop_variant_id"
+    t.index ["source", "reference", "shop_variant_id"], name: "index_purchases_once_per_reference", unique: true, where: "((reference IS NOT NULL) AND (voided_at IS NULL))"
+    t.check_constraint "(voided_at IS NULL) = (voided_by IS NULL)", name: "purchases_voided_says_who"
+    t.check_constraint "quantity > 0", name: "purchases_quantity_positive"
+    t.check_constraint "source::text = ANY (ARRAY['manual'::character varying, 'file'::character varying, 'take_over'::character varying]::text[])", name: "purchases_source_known"
+  end
+
   create_table "shop_products", force: :cascade do |t|
     t.bigint "prepared_product_id", null: false
     t.string "shopify_product_id", null: false
@@ -906,6 +924,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_10_130000) do
   add_foreign_key "product_variant_images", "product_variants", on_delete: :cascade
   add_foreign_key "product_variants", "products", on_delete: :cascade
   add_foreign_key "products", "suppliers"
+  add_foreign_key "purchases", "shop_variants", on_delete: :restrict
   add_foreign_key "shop_products", "prepared_products", on_delete: :restrict
   add_foreign_key "shop_push_requests", "prepared_products", on_delete: :cascade
   add_foreign_key "shop_push_requests", "shop_pushes", column: "confirms_id", on_delete: :cascade

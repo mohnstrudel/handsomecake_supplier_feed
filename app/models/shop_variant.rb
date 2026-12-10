@@ -23,6 +23,7 @@ class ShopVariant < ApplicationRecord
   belongs_to :prepared_variant
   belongs_to :shop_product
   has_many :stock_entries, -> { order(:id) }, dependent: :restrict_with_exception, inverse_of: :shop_variant
+  has_many :purchases, -> { order(:id) }, dependent: :restrict_with_exception, inverse_of: :shop_variant
 
   validates :shopify_variant_id, format: { with: ID }, uniqueness: true
   validates :inventory_item_id, format: { with: ITEM }, uniqueness: true
@@ -37,13 +38,38 @@ class ShopVariant < ApplicationRecord
   # What the import offered: the sum of what it wrote and what it took over.
   def offered = stock_entries.sum(:change)
 
-  # A quantity the shop stated at the location. Returns false, and keeps
-  # what it has, when it knows a newer one.
-  def record_shop_quantity!(available, at:, via:, read_at: Time.current)
+  # The units bought that count (Purchase): those a person stated when
+  # taking the stock over, and every other purchase from
+  # purchases_count_from on. Nothing counts before the import manages the
+  # variant.
+  def purchased
+    return 0 unless managed?
+
+    standing = purchases.standing
+    standing.where(source: "take_over").or(standing.where(purchased_on: purchases_count_from..)).sum(:quantity)
+  end
+
+  # Whether a purchase of that day would count.
+  def counts_from?(date) = managed? && date >= purchases_count_from
+
+  # What the stock rule says this variant's stock should be, from what the
+  # shop last stated (Stock::Policy).
+  def decision(supplier, may_refill: true)
+    Stock::Policy.call(purchased: purchased, offered: offered, available: shop_available, supplier: supplier, may_refill: may_refill)
+  end
+
+  # A quantity the shop stated. Returns false, and keeps what it has, when
+  # it knows a newer one, or when the quantity is another location's than
+  # the one the import manages the variant at. location: where it was read;
+  # for a variant that is only observed it becomes the variant's.
+  def record_shop_quantity!(available, at:, via:, location: nil, read_at: Time.current)
     raise ArgumentError, "unknown source #{via}" unless READ_VIA.include?(via)
     return false if at.nil? || (shop_available_at && at < shop_available_at)
+    return false if managed? && location && location != location_id
 
-    update!(shop_available: available, shop_available_at: at, shop_read_at: read_at, shop_read_via: via)
+    attributes = { shop_available: available, shop_available_at: at, shop_read_at: read_at, shop_read_via: via }
+    attributes[:location_id] = location if location && !managed?
+    update!(attributes)
     true
   end
 

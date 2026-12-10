@@ -48,6 +48,9 @@ module Stock
       sources = PreparedVariantSource.where(prepared_variant_id: variants.map(&:id)).includes(product_variant: :product).to_a
       shares = sharing(sources)
       grouped = sources.group_by(&:prepared_variant_id)
+      # A person's word about a closed listing, as it is now.
+      @said = PreparedProduct.where(id: variants.map(&:prepared_product_id)).where.not(listing_sold_out_at: nil)
+                             .pluck(:id, :listing_sold_out_at, :listing_sold_out_by).to_h { |id, at, by| [ id, [ at, by ] ] }
       variants.to_h { |variant| [ variant.id, combine(variant, grouped[variant.id].to_a, shares) ] }
     end
 
@@ -64,8 +67,8 @@ module Stock
       read_at = states.map(&:read_at).then { |times| times.any?(&:nil?) ? nil : times.min }
       quantity = kind == :can_deliver ? states.filter_map(&:quantity).min : nil
       detail = deciding.map(&:detail).uniq.join(" ")
-      if kind == :closed && (said = variant.prepared_product).listing_sold_out_at
-        return state(:sold_out, nil, read_at, "#{detail} #{said.listing_sold_out_by} said on #{said.listing_sold_out_at.to_date.iso8601} that it is sold out.")
+      if kind == :closed && (at, by = @said[variant.prepared_product_id])
+        return state(:sold_out, nil, read_at, "#{detail} #{by} said on #{at.to_date.iso8601} that it is sold out.")
       end
 
       state(kind, quantity, read_at, detail)

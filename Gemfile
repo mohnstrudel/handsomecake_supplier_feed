@@ -22,6 +22,9 @@ gem "tailwindcss-rails"
 gem "faraday", "~> 2.12"
 gem "nokogiri", "~> 1.18"
 
+# Reading purchase files (bin/rails stock:purchases); no longer a default gem since Ruby 3.4
+gem "csv", "~> 3.3"
+
 # Admin authentication (has_secure_password)
 gem "bcrypt", "~> 3.1"
 

@@ -48,4 +48,31 @@ RSpec.describe "rake stock:*" do
       expect(invoke("stock:check_suppliers")).to eq("No listing is due.\n")
     end
   end
+
+  describe "stock:purchases" do
+    let!(:prepared) { stocked_product(skus: %w[messmer-regular], origin: "created", managed: true) }
+    let(:file) { Rails.root.join("tmp", "purchases-#{SecureRandom.hex(4)}.csv") }
+
+    before { File.write(file, "shopify_variant_id,amount,purchase_date,order_reference\n#{prepared.shop_variants.sole.number},3,#{Date.current.iso8601},SM-1\n") }
+    after { FileUtils.rm_f(file) }
+
+    it "is a dry run unless told to write" do
+      output = invoke("stock:purchases", env: { "FILE" => file.to_s })
+
+      expect(output).to include("line 2    new        messmer-regular", "1 rows: 1 new", "A dry run: nothing was recorded.")
+      expect(Purchase.count).to eq(0)
+    end
+
+    it "records the new rows with the name of who said so" do
+      output = invoke("stock:purchases", env: { "FILE" => file.to_s, "WRITE" => "yes", "BY" => "owner@example.com" })
+
+      expect(output).to include("1 rows: 1 written")
+      expect(Purchase.sole).to have_attributes(quantity: 3, source: "file", entered_by: "owner@example.com")
+    end
+
+    it "needs a name to write" do
+      expect { invoke("stock:purchases", env: { "FILE" => file.to_s, "WRITE" => "yes", "BY" => "" }) }.to raise_error(SystemExit)
+      expect(Purchase.count).to eq(0)
+    end
+  end
 end
