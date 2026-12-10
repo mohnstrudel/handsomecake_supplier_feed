@@ -439,12 +439,52 @@ shop in a dry run with these settings alone. It writes only when the owner
 has released that:
 
 ```bash
-heroku config:set SHOPIFY_ADMIN_PUSH_ENABLED=true   # a person may then confirm a push, or the activation of a draft, of one product
+heroku config:set SHOPIFY_ADMIN_PUSH_ENABLED=true   # a person may then confirm a push, the activation of a draft, or keeping the stock, of one product
 heroku config:unset SHOPIFY_ADMIN_PUSH_ENABLED      # back to dry runs
 ```
 
 The dry runs and the writes of that section are background jobs (section
 14): they need the jobs to be running.
+
+### The stock
+
+The import keeps the stock of its products by the owner's rule
+(`docs/SHOPIFY.md`, "Stock"). What the owner sets up:
+
+* **The webhook subscription**, entered by the owner, never by the app: the
+  topic `inventory_levels/update`, the URL `https://<the app's host>/webhooks/shopify`,
+  format JSON, API version `2026-10`. In the app's configuration it is signed
+  with the client secret and needs nothing more. Entered in the shop's admin
+  (Settings → Notifications → Webhooks) it is signed with the key that page
+  shows:
+
+  ```bash
+  heroku config:set SHOPIFY_WEBHOOK_SECRET="<the key the shop's webhook page shows>"
+  ```
+
+  Without a subscription the shop's numbers come in only when they are read
+  (`stock:reconcile`, or a dry run of keeping the stock).
+* **Optional settings**: `STOCK_REFILL_READING_MINUTES`,
+  `STOCK_SUPPLIER_MAX_AGE_HOURS`, `STOCK_CHECK_BATCH_SIZE`,
+  `STOCK_CHECK_AFTER_HOURS` (`docs/ENVIRONMENT.md`, "Stock").
+
+A scheduler may call these, once the owner set one up: none of them writes
+to the shop.
+
+| Job command | Frequency | Purpose |
+| --- | --- | --- |
+| `bin/rails stock:check_suppliers` | Every hour or every day | Reads the supplier listings behind the stock again, a batch at a time, through the synchronisation (supplier requests, like `suppliers:refresh_existing`) |
+| `bin/rails stock:reconcile` | Every day | Reads the shop's stock of every variant the import knows (queries only) and records it |
+| `bin/rails stock:status` | Every day (optional) | Prints, from the database, which variants a maintenance run would write |
+
+**No scheduler runs `shopify:push`**, with `MAINTAIN=yes` or without:
+writing the stock is a maintenance run that a person starts with the task,
+with the owner's word for that run, or confirms in the admin interface.
+
+```bash
+heroku run bin/rails shopify:push MAINTAIN=yes      # DRY RUN of keeping the stock of every product the shop has
+heroku run bin/rails stock:purchases FILE=<a file the dyno can read>   # purchases are usually entered in the admin interface
+```
 
 ## Costs to expect
 

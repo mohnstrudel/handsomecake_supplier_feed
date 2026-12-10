@@ -12,15 +12,19 @@ written.
 would be in the shop (`bin/rails shopify:plan`), the link to a product the
 shop already has (`bin/rails shopify:link`), the push that creates a draft or
 completes a product and the run that activates a draft
-(`bin/rails shopify:push`), and the section "Shop" of a prepared product in
-the admin interface, which reads the shop in a dry run, takes the decisions
-about what it found and, once the owner switched it on, pushes or activates
+(`bin/rails shopify:push`), the maintenance run that keeps the stock by the
+owner's rule and, for a product the import created, raises its price and
+sets its cost and warehouse location (`MAINTAIN=yes`, see [Stock](#stock)),
+the receiver of the shop's stock webhooks and the reading of its stock
+levels, and the section "Shop" of a prepared product in the admin interface,
+which reads the shop in a dry run, takes the decisions about what it found
+and, once the owner switched it on, pushes, activates or keeps the stock of
 one product a person confirmed.
 
-**What does not exist yet**: anything that changes a product after it was
-written (stock, availability, prices), and anything that runs by itself; see
-[Not built yet](#not-built-yet). The client refuses a mutation unless it was
-built to write, which two places do (see [Reading only](#reading-only)).
+**What does not exist yet**: anything that runs by itself, and the rest
+listed under [Not built yet](#not-built-yet). The client refuses a mutation
+unless it was built to write, which two places do (see
+[Reading only](#reading-only)).
 
 Statements about Shopify's API in this document were read in Shopify's
 documentation on 2026-12-07. The inspection, the references and the plan ran
@@ -70,11 +74,13 @@ are ignored.
 | The inspection | `read_products`, `read_inventory`, `read_locations`, `read_publications`, `read_translations`, `read_locales`, `read_metaobjects`, `read_metaobject_definitions`, `read_purchase_options` |
 | Creating and maintaining products | `write_products`, `write_inventory`, `write_publications`, `write_translations`, `write_purchase_options` |
 | Optional: creating a franchise or studio entry the shop does not have | `write_metaobjects` |
-| Later: following sales for the stock | `read_orders` |
+| Keeping the stock: reading the levels and the webhook `inventory_levels/update`, writing stock, price and cost | `read_inventory`, `write_inventory`, `write_products` (all in the rows above) |
 
 A write scope includes reading the same resource. The lists are
 `Shopify::Scopes`; the inspection compares them with what the shop granted and
-names what is missing.
+names what is missing. No `read_orders`: sales are followed through the stock
+levels, not through orders, and no customer data is read (owner,
+2026-12-10).
 
 The inspection needs the first row only. An app that has only read scopes
 cannot change the shop whatever is sent to it, which makes it the safest start
@@ -94,6 +100,7 @@ every run and names what is missing (`scopes_missing`).
 | `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET` | from the Dev Dashboard app |
 | `SHOPIFY_ADMIN_TOKEN` | instead of the two above, for an older custom app |
 | `SHOPIFY_API_VERSION` | optional, see [API version](#api-version) |
+| `SHOPIFY_WEBHOOK_SECRET` | optional: the key the shop signs webhooks with when the subscription was entered in the shop's admin (see [What the shop has](#what-the-shop-has)); otherwise the client secret is taken |
 
 Locally the values belong in a file that git ignores (`.env.local`; every
 `.env*` file is ignored) and are loaded into the shell that runs the command.
@@ -240,7 +247,7 @@ then reads that product and prints the additions instead of the plan.
 | Product | Title and description as prepared (`Imports::DescriptionHtml` builds the HTML and escapes every text), vendor in the shop's spelling of the studio, tag `SMM`, template `free-shipping-product`, status `DRAFT`. |
 | Product type, category | The category is the one the shop's other products of the franchise carry. The product type follows from it and says what the object is: "Anime and Manga" gives `Collectibles > Comics > Figurines`, "Computer Games" gives `Collectibles > Video Games > Figurines` (`PRODUCT_TYPES`). Without a clear category, or for a category without a rule, the field stays empty with a note. |
 | Variants | The active variants in order. SKU, price and cost per item as decimals in text. Stock is tracked, cannot be oversold, weight 0. Edition, scale and colour are options only where the variants differ in them; one variant has no option. |
-| Starting stock | 2 per variant (`STARTING_STOCK`) at the shop's one active location of its own, whatever the supplier states: also for goods in stock there without a stated quantity (owner, 2026-12-08: always 2 for now, to be refined later). With several such locations nothing is chosen. |
+| Starting stock | The stock rule's number per variant (`Stock::Policy`, see [Stock](#stock)) at the shop's one active location of its own: 2, fewer where the supplier states fewer, 0 where it sold out. With several such locations nothing is chosen. A product the shop has gets no starting stock: its stock is kept by the maintenance run. |
 | Metafields | `hsmc_meta.franchise`, `manufacturer`, `scale`, `edition`, `color`, `warehouse_location` as references to the shop's entries; `release_date`, `dimensions` (written as the shop's products have it: "H30 W19 D16 cm"), `edition_size` and `category` as values. A field the shop does not define, or defines with another type, is left out with a note. A product without a scale has no scale field. A release date that only stands in for one the supplier did not name is marked `assumed`. |
 | Images | The approved images in gallery order, at the supplier's URL (`original_url`, else `source_url`). Nothing else is ever handed on. |
 | Translations | For every published language other than the primary one: the title by rule (`Imports::Title.localize`: "1:6 Resin-Statue \| von Studio", "Statue en résine 1:6 \| par Studio"; names are not translated), the description as prepared, the option names. |
@@ -258,6 +265,8 @@ A problem either blocks or is a note:
 | `franchise_not_in_shop`, `studio_missing`, `scale_not_in_shop`, `edition_not_in_shop`, `color_not_in_shop`, `warehouse_location_not_in_shop` | yes | The shop has no entry for the value. **No entry is created automatically**, an edition least of all. |
 | `studio_to_create` | no | The shop has no entry for the studio. This one kind of entry the import may create (owner, 2026-12-08): the plan lists it under `creates`, and the `manufacturer` metafield waits for it (`pending`). |
 | `stock_location_unclear`, `no_sales_channel` | yes | The shop does not give one clear answer. |
+| `stock_undecided` | yes | The supplier's listing of a variant is unknown or closed: no starting stock can be given. It is read again first. |
+| `starting_stock_zero` | no | The supplier sold out the variant: it is created with 0. |
 | `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a product of the same studio whose title has every word of the character's name (`Shopify::ExistingProducts`). The product the prepared one is linked to does not count; any other one does, also for a linked product, unless a person said it is another statue (see [Another statue](#another-statue)). |
 | `other_statue_in_shop` | no | The shop has a product a person said is another statue. |
 | `sku_of_other_statue` | yes | That product has one of the planned SKUs: the prepared product is numbered on its next preparation, or a person changes the SKU they set. |
@@ -439,7 +448,8 @@ Decided by the owner on 2026-12-08:
 | A product the shop already has is completed: what is missing (SKU, translations, sales channels, …) is added. | Linked and planned (see [Products the shop already has](#products-the-shop-already-has)); written by the push; first done on 2026-12-08 for four products. |
 | A studio the shop does not have is created by the app (`write_metaobjects`). An edition is still never created. | Planned and built into the push; first done on 2026-12-08 (one studio). |
 | The instalment plan is assigned automatically, through Seal (see [The selling plan group](#the-selling-plan-group)). | Built into the push and exercised once (2026-12-08, one product): the product joined Shopify's group within seconds and nothing else in the group changed. |
-| The starting stock is always 2, also where the supplier has goods in stock and states no quantity. To be refined later. | `ProductPlan::STARTING_STOCK`. |
+| The starting stock is always 2, also where the supplier has goods in stock and states no quantity. To be refined later. | Refined by the stock rule of the same day (below). |
+| The stock rule: two on offer while the supplier delivers, refilled at 0 and not earlier; a purchase of X units is the new two, sales before it count against it; the supplier's stated number caps a refill, a number it does not state is not 0; sold out at the supplier is 0; a closed pre-order or a gone listing is not sold out; nobody changes the stock by hand in the shop. | `Stock::Policy` and the maintenance run (see [Stock](#stock)); not run against the live shop yet. |
 
 Decided by the owner on 2026-12-09:
 
@@ -460,6 +470,13 @@ Decided by the owner on 2026-12-10:
 | Decision | State |
 | --- | --- |
 | A draft the import created can be activated, by the task and from the admin interface, once it was verified. | `Shopify::Push` with `activate`, a run of its own (see [Activating a draft](#activating-a-draft)); not run against the live shop yet. Chosen where the decision leaves room, and one place in the code each: only a draft that lacks nothing and differs in nothing is activated; never in the run that created or completed it; from the admin interface behind the same switch as a push (`SHOPIFY_ADMIN_PUSH_ENABLED`), with no switch of its own. |
+| Sales are followed through the shop's stock levels, not through orders: no `read_orders`, no customer data. A number a person changed in the shop counts like a sale or a return, except that a pre-order offer above the rule's number is cut back. | `Stock::Policy` (`sold`, `cut_back`), `Shopify::Scopes::STOCK`. |
+| The stock of a product the shop had is written only after a person took it over and stated the owner's own units per variant. | `Imports::Decisions#take_over_stock`, the section "Shop" (see [Taking the stock over](#taking-the-stock-over)). |
+| A closed pre-order or a listing that is gone keeps its stock and gets no refill, until a person says it is sold out or the supplier shows it again. | `Stock::Supply` (`closed`), `Imports::Decisions#declare_listing_sold_out`. |
+| Price (upward only), cost (both ways) and warehouse location are kept only for products the import created. | The maintenance run (`prices`, `warehouse_location`). |
+| Nothing runs by itself; the maintenance run is written only in the two places that write, with their confirmations. | `MAINTAIN=yes`, `ShopPushJob`; no entry in `config/recurring.yml`. |
+| The owner enters the webhook subscription himself; the app registers none. | The receiver `POST /webhooks/shopify` (see [What the shop has](#what-the-shop-has)). |
+| No StoreMate connector now: a person keeps the purchases up (admin interface, file import) until StoreMate is connected. | Table `purchases`, `bin/rails stock:purchases` (see [Purchases](#purchases)). |
 
 ## The push
 
@@ -469,6 +486,7 @@ bin/rails shopify:push PRODUCTS=1,8       # DRY RUN for these supplier products
 bin/rails shopify:push PRODUCTS=1 WRITE=yes CONFIRM=<the shop's domain> BY="<your name>"   # writes
 bin/rails shopify:push PRODUCTS=1 REPLACE_OWN_SKUS=yes   # DRY RUN that would also replace a SKU the import wrote itself
 bin/rails shopify:push PRODUCTS=1 ACTIVATE=yes           # DRY RUN of activating the draft, and of nothing else
+bin/rails shopify:push PRODUCTS=1 MAINTAIN=yes           # DRY RUN of keeping the stock (see "Stock")
 ```
 
 `Shopify::Push` brings a prepared product into the shop, or says what that
@@ -530,9 +548,10 @@ What a push does, in this order:
 | `selling_plan` | Seal's `append-product-variants` | For a pre-order. Seal is asked first whether its rule lists the product; then nothing is sent. Without a token, or without exactly one rule of the group's name, the step is `skipped` and the product stays incomplete. |
 | Reading back | queries | The product is read again and compared with the plan. `done` only when nothing is missing; for a new product also when nothing differs from what was sent, the starting stock included; and for a run that sent images, when the shop has processed every one of them. |
 
-**The starting stock is written by the creating call and by nothing else.**
-A second push finds the product linked and only completes it, and a
-completion never touches stock. That is what makes a retry safe.
+**The starting stock is written by the creating call and by no other step of
+a push.** A second push finds the product linked and only completes it, and a
+completion never touches stock. That is what makes a retry safe. Later
+numbers are the maintenance run's (see [Stock](#stock)).
 
 **`productSet` is used for creating only.** On a product that exists it
 would replace the lists it is given (variants, metafields).
@@ -577,8 +596,10 @@ none: it reports what it sees, and a person settles it in the shop.
 
 **The starting stock is read back once**, at the location it was sent to,
 by the push that created the product (`differs_after_write` when the shop
-has another quantity there, or none). From then on the stock is the shop's:
-a later push does not read it, and a unit that was sold is no difference.
+has another quantity there, or none), and the created variants are entered
+in `shop_variants` with their starting stock in the ledger. From then on the
+stock is the maintenance run's: a later push does not read it, and a unit
+that was sold is no difference.
 
 Each push records the status the shop's product had when it was last read
 (`shop_pushes.product_status`), so that the admin interface can say whether
@@ -586,7 +607,8 @@ the shop has a draft without asking the shop.
 
 Not part of a push: the weight (Shopify's default of 0 is relied on) and
 anything about a product that changed at the supplier after it was written.
-Activating a draft is a run of its own:
+Activating a draft is a run of its own, and so is keeping the stock (see
+[Stock](#stock)):
 
 ### Activating a draft
 
@@ -614,8 +636,8 @@ nothing else.** A draft a person changed in the shop, a price that rose
 since the draft was written, an image that was left out after it was sent:
 each is a difference, and a difference is for a person, who changes the
 prepared product, or the draft, or activates the draft in the shop
-themselves. The stock is not compared: it is the shop's from the moment the
-draft exists.
+themselves. The stock is not compared: from the moment the draft exists it
+is the maintenance run's.
 
 After the write the status is read back like everything else: `done` only
 when the shop says `ACTIVE` (`shopify.product_activated` in the log). A
@@ -646,6 +668,364 @@ The shapes of the mutations were read from the API's schema (version
 first writes above were the first time they were sent. Specs run them against
 an in-memory shop (`spec/support/writable_shop.rb`) that keeps what they set.
 
+## Stock
+
+```bash
+bin/rails shopify:push MAINTAIN=yes                      # DRY RUN of keeping the stock, for every linked product
+bin/rails shopify:push MAINTAIN=yes PRODUCTS=1 WRITE=yes CONFIRM=<the shop's domain> BY="<your name>"   # writes
+bin/rails stock:status                                   # what the database knows, and what a maintenance run would write
+bin/rails stock:reconcile                                # read the shop's stock of every variant (queries only) and record it
+bin/rails stock:check_suppliers                          # read the supplier listings behind the stock again
+bin/rails stock:purchases FILE=purchases.csv             # DRY RUN of recording purchases from a file
+```
+
+The import keeps the stock of the products it created, and of a product the
+shop had once a person took it over. Nobody changes that stock by hand in the
+shop (owner, 2026-12-08). Nothing of it runs by itself (owner, 2026-12-10):
+every write is a maintenance run that a person started with the task or
+confirmed in the admin interface.
+
+### The rule
+
+The owner's rule of 2026-12-08, per variant, is `Stock::Policy`, a function
+of four numbers and of what the supplier says:
+
+* **The owner's own units come first.** A proven purchase of X units is "the
+  new two": X are on offer. Sales before the purchase count against it (one
+  sold, three bought: two on offer). Once all X are sold the supplier decides
+  again; when it is sold out, the X were all there is.
+* **Otherwise two are on offer while the supplier can deliver.** Sold units
+  are not replaced one by one: when both are sold and the supplier still
+  delivers, the variant is refilled to two, at 0 and not earlier.
+* **A number the supplier states caps a refill**: "1 left" gives 1. A number
+  the supplier does not state is not 0.
+* **Sold out at the supplier**, and no own units left: 0.
+* **A closed pre-order or a listing that is gone is not sold out** (owner,
+  2026-12-10). The stock stays as it is and is not refilled, until a person
+  says it is sold out or the supplier shows the listing again. A listing that
+  delivers again (a restock) makes the rule apply again by itself.
+
+In numbers: `offered` is the sum of the ledger (every number the import wrote,
+and what the shop had when its stock was taken over), `available` what the
+shop last stated, `sold = max(offered − available, 0)` and `own = bought −
+sold`. Sales are followed through the stock levels and not through orders
+(owner, 2026-12-10): no order is read and no customer data is stored. A unit
+a person adds or removes in the shop counts like a return or a sale, and a
+number above what the rule allows (more than the supplier's units, or more
+than two without own units) is cut back.
+
+| Reason | When | The run writes |
+| --- | --- | --- |
+| `own_goods` | own units are left | the own units |
+| `refill` | nothing on offer, the supplier delivers | 2, or the supplier's smaller number |
+| `refill_waits` | a refill is due, and the listing was not read in the last `STOCK_REFILL_READING_MINUTES` (30) and could not be read now, or something blocks the plan | nothing |
+| `on_offer` | units on offer, the supplier delivers | nothing |
+| `cut_back` | the supplier delivers, and more is on offer than 2, or than the supplier's smaller number | that number |
+| `nothing_to_offer` | the supplier's number leaves nothing for this variant | nothing |
+| `sold_out` | the supplier sold out | 0 |
+| `listing_closed` | the listing closed or is gone | nothing |
+| `supplier_unknown` | the listing was never read, not within `STOCK_SUPPLIER_MAX_AGE_HOURS` (72), or its last reading failed | nothing |
+| `not_read` | what the shop has is not known | nothing |
+
+### What the supplier says
+
+`Stock::Supply` reads, from the database alone, the listings behind each
+prepared variant:
+
+* gone (delisted after `NOT_FOUND_THRESHOLD` "not found" answers) or closed
+  (availability `discontinued`): **closed**;
+* the last reading failed, it was never read, or not within
+  `STOCK_SUPPLIER_MAX_AGE_HOURS`: **unknown**;
+* the variant or the listing is out of stock, or the supplier states 0:
+  **sold out**;
+* pre-order or in stock: **delivers**, with the units the supplier states,
+  where it states some;
+* anything else: unknown.
+
+A prepared variant made of several listings delivers only when every one of
+them does: of their answers the first of sold out, closed, unknown, delivers
+decides. A number several prepared variants draw from is shared out (the
+number divided by how many draw from it, rounded down), so that together
+they never offer more than the supplier has; a number the supplier states for
+its listing as a whole is shared among every prepared variant of that
+listing. A closed listing a person said is sold out
+(`prepared_products.listing_sold_out_at`) is sold out. The word is about
+that closing: once the synchronisation recorded that a listing behind the
+product changed its availability or came back after the word
+(`product_changes`), the word is spent, and a later closing keeps the stock
+again until a person says so again. The section "Shop" shows a spent word as
+such.
+
+The supplier's listings are read by the synchronisation, never here.
+`bin/rails stock:check_suppliers` reads the listings behind the stock again,
+a batch at a time (`STOCK_CHECK_BATCH_SIZE`, those not read within
+`STOCK_CHECK_AFTER_HOURS`; the listings of products whose stock the import
+keeps first, then those of the other prepared products), through
+`Synchronization::Runner` in the mode `refresh`: its lock, its throttle, the
+robots policy. A maintenance run that finds a refill due on a reading older
+than `STOCK_REFILL_READING_MINUTES` reads that listing the same way first,
+outside any transaction; when that fails, there is no refill.
+
+### The starting stock
+
+A new product gets the rule's number with its creating call: 2 per variant,
+fewer where the supplier states fewer. Where the supplier sold out the
+variant is created with 0 (`starting_stock_zero`, a note); where its listing
+is unknown or closed the plan is blocked (`stock_undecided`) until the
+listing is read again. This replaces the fixed 2 of 2026-12-08.
+
+### Which variant is which
+
+`shop_variants` says which variant of the shop a prepared variant is
+(`shopify_variant_id`, `inventory_item_id`), how that is known (`basis`:
+`created` by the import's creating call, `paired` by the completion's
+pairing of a product the shop had), who keeps its stock and since when
+(`managed_since`, `managed_by`, `location_id`), and what the shop last stated
+(`shop_available`, the shop's time for it, when it was read and how:
+`reading`, `webhook`, `push`). An older statement never replaces a newer
+one. A variant the import created is kept by the import from its creation; a
+variant of a product the shop had is observed only, until a person takes its
+stock over. A product the import created before these rows were kept gets
+them from the first maintenance run, a dry run included: its variants are
+paired from a reading of the shop's product as the completion pairs them,
+and their starting stock is what the creating push recorded that it sent,
+for the variant with the SKU it sent. Where the import itself replaced that
+SKU since (`REPLACE_OWN_SKUS`; a written push names the variant), the
+variant is the one with the option values the creating call gave it: no two
+variants of a product share them, and the import never changes them. A
+variant none of this identifies (its SKU was changed by someone else, or no
+creating push was recorded) is entered and not kept (`stock_not_recorded`):
+nothing is guessed. Every later reading looks at it again, so that it is
+kept once it can be identified, for example after its SKU was set back.
+
+### The ledger
+
+`stock_entries` has a row for every number the shop accepted: the starting
+stock of a created variant (`starting_stock`), and every write of a
+maintenance run (`refill`, `cut_back`, `sold_out`, `own_goods`), with the
+number before and after, the change, the location, the run (`run_id`, the
+same as the push's row) and who. Taking the stock over is a row too
+(`take_over`): it writes nothing to the shop and records what the shop had.
+A row is written as soon as the shop accepted the write, before the run
+reads anything back, and is never changed.
+
+### Purchases
+
+**Who fills them: a person, until StoreMate is connected** (owner,
+2026-12-10). StoreMate, where the owner's purchases are kept, has no
+interface this application could read; nothing reads it. A purchase is
+entered in the section "Shop" of a product ("Record the purchase": variant,
+units, date, reference) or read from a file:
+
+```bash
+bin/rails stock:purchases FILE=purchases.csv                                  # what the file would record
+bin/rails stock:purchases FILE=purchases.csv WRITE=yes BY=anna@example.com    # records the new rows
+```
+
+The file is CSV with a header line, or JSON (a list of objects), with the
+columns `shopify_variant_id` (the number or the ID of the shop's variant;
+`shopify_id` is taken too), or `sku` where exactly one variant of the shop
+has it; `quantity` (or `amount`); `purchased_on` (or `purchase_date`,
+`date`; `YYYY-MM-DD`); and `reference` (or `order_reference`), which a file
+row must have. StoreMate's own `variant_id` is not the shop's and is not
+taken. Each row is a decision of `Imports::Decisions` like one entered by
+hand.
+
+A purchase is voided, never deleted. A reference is recorded once per source
+and variant: the same row again records nothing, the same reference with
+other numbers is refused until the first is voided. A purchase counts from
+the day the import keeps the variant's stock: for a variant the import
+created, the day it was created (a purchase of a variant cannot be older
+than the variant); for one taken over, the day after, because the units the
+owner had until then were stated with the take-over. One dated before is
+kept and not counted (a choice of this change: such a date is more likely a
+mistake than a purchase).
+
+### Taking the stock over
+
+The stock of a product the shop had stays the shop's until a person takes it
+over (owner, 2026-12-10). A dry run of keeping the stock reads what the shop
+has of each of its variants; within the 30 minutes after it the section
+"Shop" offers "Take the stock over" with the owner's own units for each
+variant (0 where everything on offer is the supplier's pre-order). The
+decision rests on exactly the reading the page showed: what the shop had then
+counts as offered, the stated units as bought, and purchases from the next
+day on count as well. From then on the rule keeps the variant's stock. Its
+price, cost and everything else stay the shop's.
+
+### The maintenance run
+
+`Shopify::Push` with `maintain` (`MAINTAIN=yes`, or "Check stock and prices
+(dry run)" in the admin interface) is a run of its own, like an activation:
+the action `maintain` in `shop_pushes`, a dry run unless it was told to
+write, written only in the two places that write, read back. It creates
+nothing and completes nothing. A run maintains or activates or replaces SKUs,
+never two of these.
+
+It reads the shop's product and the levels of its variants at the location
+the import keeps the stock at (`StockLevels`, one query per 50 variants,
+recorded), and sends:
+
+| Step | What is sent | When |
+| --- | --- | --- |
+| `stock` | `inventorySetQuantities`, name `available`, reason `correction`, with `changeFromQuantity` and an idempotency key | For a variant the import keeps, where the rule wants another number than the shop has: one call per variant. |
+| `prices` | `productVariantsBulkUpdate` | For a product the import created, while nothing blocks its plan: the plan's price where it is higher than the shop's (never a lower one: `price_kept`, a note), the cost where it differs, in either direction (owner, 2026-12-10). |
+| `warehouse_location` | `metafieldsSet` | For a product the import created, while nothing blocks its plan: the warehouse location the plan names, where the shop has another (goods in stock at the supplier: "Warehouse China", the entry `warehouse-china`). |
+
+Never title, status, tags, template, images, description or translations,
+and nothing of a product the shop had beyond its stock.
+
+**A stock write is a compare-and-set.** `changeFromQuantity` is the number the
+run read moments before; when a sale came in between, the shop refuses the
+write (`CHANGE_FROM_QUANTITY_STALE`), nothing is entered in the ledger, and
+the run ends `incomplete` with `stock_changed_meanwhile`: the next run reads
+again. The idempotency key (one per run and inventory item, required by the
+API since 2026-04) makes a repeated request of the same run harmless.
+
+**A refill needs a fresh reading of the supplier** and a plan nothing blocks.
+Lowering the stock and offering the owner's own units need neither: the shop
+must not go on selling what the supplier no longer delivers, whatever else
+the prepared product waits for.
+
+A pre-order whose goods are in stock now stays in Seal's instalment plan: the
+run says so (`still_in_instalment_plan`) and a person takes it out in Seal if
+it should not be. Nothing is sent to Seal.
+
+A write from the admin interface rests on its dry run, like every write
+from there: the run reads again and sends nothing when what it would send is
+not what the dry run showed (`preview_outdated`: a sale, a purchase, a new
+reading). A write of the task reads and decides in the same run. Either way
+the numbers it wrote, and the prices and the warehouse location, are read
+back afterwards (`differs_after_write`).
+
+| Code | Blocks | Meaning |
+| --- | --- | --- |
+| `nothing_to_maintain` | yes | The shop has no product for this one yet: it is pushed first. |
+| `stock_location_unclear` | yes | The shop has not exactly one active location of its own. |
+| `shop_product_missing` | yes | The shop no longer has the linked product. Nothing is created again. |
+| `preview_outdated` | yes | What the run would send is not what the confirmed dry run showed. |
+| `plan_blocked` | no | Something blocks the plan: no refill, no price, cost or warehouse location. |
+| `stock_not_taken_over` | no | The shop had the product, and no person took its stock over. |
+| `stock_not_recorded` | no | A variant the import created whose starting stock is not known: it is not kept. |
+| `stock_location_changed` | no | The import keeps the variant's stock at another location than the shop's one location now. |
+| `stock_item_missing`, `stock_not_at_location` | no | The shop no longer knows the variant's inventory item, or keeps no stock of it at the location. |
+| `refill_waits`, `listing_closed`, `supplier_unknown` | no | See [The rule](#the-rule); nothing is written for the variant. |
+| `price_kept` | no | The shop's price is above the plan's and stays. |
+| `still_in_instalment_plan` | no | Goods in stock, and the product is still in the instalment plan. |
+| `stock_changed_meanwhile` | no | A write was refused because the shop's number changed; the run is `incomplete`. |
+| `differs_after_write` | no | The shop does not show what the run wrote; the run is `incomplete`. |
+| `scopes_missing` | yes (a write) | The shop has not granted `read_inventory`, `write_inventory` or `write_products`. |
+
+### What the shop has
+
+Two ways bring the shop's numbers in, and neither writes to the shop.
+
+**The reconciliation** (`Stock::Reconciliation`) reads the levels of every
+variant the import knows, at the location it keeps or would keep them at,
+and records them. `bin/rails stock:reconcile` runs it, and so does
+`StockReconciliationJob`, which "Read the shop's stock" on the page "Shop
+import" queues. Nothing schedules it.
+
+**The webhook receiver** takes what the shop announces at once. It is the one
+endpoint without a session or a token (`AGENTS.md`, rule 11):
+`POST /webhooks/shopify`.
+
+1. It verifies the signature first: the HMAC-SHA256 of the raw body with the
+   secret, base64, against `X-Shopify-Hmac-SHA256`, in constant time. Without
+   a secret nothing is authentic, and neither is a body over 16 KB. A request
+   that is not authentic is answered `401`, empty, and nothing else of it is
+   looked at.
+2. It takes `inventory_levels/update` of the configured shop
+   (`X-Shopify-Shop-Domain`) with a webhook ID and an inventory level in the
+   body; anything else is answered `200`, empty, and kept nowhere.
+3. It keeps the inventory item, the location, the available number, the
+   shop's time for it and when it was sent and received, under the webhook's
+   ID, which is unique (`stock_webhook_events`): a delivery Shopify repeats is
+   taken once. Then `StockWebhookJob` is queued and the answer is `200`,
+   empty.
+4. The job records the number on the variant, unless the import knows a newer
+   one (webhooks may arrive late and out of order) or it is another
+   location's.
+
+Shopify waits five seconds for an answer and sends a delivery that was not
+answered with a 2xx again, eight times over four hours, and it may deliver
+the same webhook twice (Shopify's documentation); the receiver answers at
+once, and a delivery that came twice is taken once.
+
+**The app registers no subscription; the owner enters it** (owner,
+2026-12-10). Either of the two, not both:
+
+* in the app's configuration, as an app-specific subscription
+  (`[[webhooks.subscriptions]]` in `shopify.app.toml`, released as a new
+  version of the app with `shopify app deploy`): topic
+  `inventory_levels/update`, the URI `https://<the app's host>/webhooks/shopify`,
+  API version `2026-10`. Shopify signs these with the app's client secret,
+  which `SHOPIFY_CLIENT_SECRET` holds already;
+* in the shop's admin, under Settings → Notifications → Webhooks: the event
+  for an update of an inventory level, format JSON, the same URL and
+  version. Shopify signs these with a key of the shop that this page shows:
+  set it as `SHOPIFY_WEBHOOK_SECRET`, which then is the only secret taken.
+
+The topic needs `read_inventory`, which the app has. These steps follow
+Shopify's documentation and have not been carried out: no subscription
+exists yet.
+
+**What follows** is `Stock::Status`, from the database alone: per variant
+what the supplier says, bought, offered, sold, what the shop has and since
+when, the rule's number and why, and who keeps the stock. The section "Shop"
+shows it, `bin/rails stock:status` prints it, and the page "Shop import"
+counts the variants not at the rule's number and the products whose listing
+is closed or gone.
+
+### Chosen where the rule leaves room
+
+Each of these is one place in the code and has tests; a different decision
+is a small change.
+
+| Rule as built | Where |
+| --- | --- |
+| What was sold is never below 0: a unit that came back makes nothing sold, never something bought. | `Stock::Policy` |
+| A purchase counts from the day the import keeps the variant's stock (for a variant it created, that day; for one taken over, the next day, while the units stated with the take-over count at once); one dated before is kept and not counted. | `ShopVariant#purchased` |
+| A purchase is recorded once per source, reference and variant; a row of a file needs a reference and names the shop's variant, or a SKU exactly one variant has. | `Purchase`, `Stock::PurchaseImport` |
+| Several listings behind a variant: sold out before closed before unknown before delivers. A stated number several prepared variants draw from is shared out, rounded down. | `Stock::Supply` |
+| A listing not read within 72 hours is unknown. A refill rests on a reading of the last 30 minutes, which the run makes itself where it is older, in a dry run too: a dry run may send requests to the supplier, through the synchronisation. | `STOCK_SUPPLIER_MAX_AGE_HOURS`, `STOCK_REFILL_READING_MINUTES`, `Shopify::Maintenance` |
+| A new product whose listing is unknown or closed for a variant is not created (`stock_undecided`); a variant sold out at the supplier is created with 0. | `Shopify::ProductPlan` |
+| Lowering and the owner's own units are written also while something blocks the plan; a refill, a price, a cost and a warehouse location are not. | `Shopify::Maintenance` |
+| Taking the stock over rests on a reading of at most 30 minutes, the one the page showed, of every variant the import does not keep yet. | `Imports::Decisions#take_over_stock` |
+| A person's word that a closed listing is sold out holds for that closing: until it is taken back or the listing changed. | `Stock::Supply.word_spent?` |
+| The stock is written with the reason `correction`, without a reference document, and with one idempotency key per run and inventory item. | `Shopify::Maintenance` |
+| The receiver takes one topic, a delivery once (`X-Shopify-Webhook-Id`, not the event ID, which several subscriptions share) and no body over 16 KB; the secret falls back to the client secret. A number for a variant whose stock is still the shop's is taken only at the location the import would keep it at. The deliveries are kept, never cleaned up. | `Stock::Webhook` |
+| The reconciliation and the webhook's job are not retried: the next reading or delivery brings the number. | `StockReconciliationJob`, `StockWebhookJob` |
+| The admin interface takes a purchase only for a variant whose stock the import keeps. | The section "Shop" |
+| A variant the import created whose SKU it replaced itself is identified by the option values it was created with. | `Stock::Mapping::Creation#sent_for` |
+
+### Checked against the live shop
+
+Queries only, on 2026-12-10, from a development machine with the local
+database (nothing was written to the shop, to Seal or anywhere else):
+
+* **The level query** (`StockLevels`) is valid against `2026-10`: a full
+  batch of 50 inventory items costs 3 points, requested and actual (bucket
+  2000, refilled at 100 a second); all 50 had a level at the shop's
+  location.
+* **A dry run of keeping the stock** of the ten linked products: nothing to
+  send. The eight products the shop had: `stock_not_taken_over`, three of
+  them also `plan_blocked`. The two products the import created: at first
+  `stock_not_recorded`, because the import had replaced their SKUs on
+  2026-12-09; that is what the identification by option values above
+  fixes. After it, and after their two listings were read again
+  (`STOCK_CHECK_BATCH_SIZE=2 bin/rails stock:check_suppliers`: 9 requests
+  to the supplier, both still pre-orders without a stated number), their
+  three variants are kept, offered 2, the shop has 2: `on_offer`, nothing to
+  write. Before that reading their listings were a week old in the local
+  database: `supplier_unknown`, and nothing would have been written.
+* **The reconciliation** read the 11 variants the import knows in one query
+  and recorded their numbers.
+* **Not checked live**: a stock write (there is no test shop, and the owner
+  has not asked for one), the webhook receiver (no subscription exists), the
+  take-over, a purchase and a refill. The specs cover them against the
+  stand-in shop.
+
 ## Reading only
 
 * `Shopify::Client#query` looks at the document before it sends anything
@@ -658,8 +1038,9 @@ an in-memory shop (`spec/support/writable_shop.rb`) that keeps what they set.
   the products and the shop's domain typed out; and `ShopPushJob`, which a
   push confirmed in the admin interface queues (the button of a page that
   names the product and the shop), with
-  `SHOPIFY_ADMIN_PUSH_ENABLED` on. `spec/services/shopify/push_spec.rb` checks
-  that there is no third place.
+  `SHOPIFY_ADMIN_PUSH_ENABLED` on. Both write pushes, activations and
+  maintenance runs. `spec/services/shopify/push_spec.rb` checks that there is
+  no third place.
 * `spec/services/shopify/document_spec.rb` checks that every document of the
   inspection is a query, and `spec/tasks/shopify_rake_spec.rb` checks what
   the task sent.
@@ -828,6 +1209,7 @@ page shows what the job recorded, with its time.
 | The link | Which product of the shop this one is, how it was found, who said so, and the status it had in the shop when a push last read it (`shop_pushes.product_status`), with the time. A link the shop had can be removed; the link of a product the import created stays. |
 | Other statues | The products of the shop a person said are other statues, with what they were found by and their SKUs. Taken back here while the product has no link. |
 | What the shop has | The products the latest reading found, what each was found by, its SKUs, and what was decided about it: this product, another statue, linked to another prepared product, or nothing yet (then it stands in the way). |
+| Stock | For a linked product, per variant: what the supplier says and when it was read, bought, offered, sold, what the shop has (and when, and how it was learned), the rule's number and why, and who keeps the stock since when (`Stock::Status`). The purchases, with "Record the purchase" and "Void"; for a product the shop had, "Take the stock over"; for a closed or gone listing, "It is sold out" and its taking back (see [Stock](#stock)). |
 | Pushes | The latest five rows of `shop_pushes`, dry runs and writes, with status, time, who, the steps and what stood in the way; the notes of the latest. |
 
 **Reading the shop** ("Read the shop (dry run)") is a dry run of the push in a
@@ -931,13 +1313,51 @@ the other kind (`preview_outdated`), and the draft is read again and
 activated only if it is still what the plan says. A product the shop had
 before is not offered and not taken (`Admin::ShopController::NOT_OURS`).
 
-Not in the interface: stock or availability, anything on a schedule, several
-products at once, and `REPLACE_OWN_SKUS`, which stays an option of the task.
+**Keeping the stock** goes the same way, with a dry run of its own (owner,
+2026-12-08 and 2026-12-10). For a linked product the section offers "Check
+stock and prices (dry run)": `ShopPreviewJob` with `maintain` (a column of
+`shop_push_requests`, which a check constraint keeps off a write's request
+and apart from `activate`), which reads the shop's stock, and the supplier's
+listing where a refill is due, and records a dry run with the action
+`maintain`. From that dry run, under the same conditions 1. to 5., "Write
+the stock and prices…" opens the confirmation page, which says what each
+number becomes and that a sale in between stops it, and its button queues
+`ShopPushJob`, which writes a maintenance run and nothing else. The
+decisions about the stock (purchases, taking it over, a listing that is sold
+out) are decisions of `Imports::Decisions` like the others. The page "Shop
+import" counts the variants not at the rule's number and the products with a
+closed or gone listing, and "Read the shop's stock" queues the
+reconciliation (`StockReconciliationJob`, queries only).
+
+Not in the interface: anything on a schedule, several products at once, and
+`REPLACE_OWN_SKUS`, which stays an option of the task.
 
 ## Not built yet
 
-Pushes or activations on a schedule or of several products at once from the
-admin interface, and everything about a product that changes after it was
-written (stock, availability, prices). An image the shop could not process
-is reported and not replaced: sending it again, or removing one that was
-left out later, is a person's work in the shop.
+Pushes, activations or maintenance runs on a schedule or of several products
+at once from the admin interface: releasing those is the owner's (the staged
+rollout). An image the shop could not process is reported and not replaced:
+sending it again, or removing one that was left out later, is a person's
+work in the shop.
+
+For the stock:
+
+* **A connection to StoreMate.** It has no interface yet; purchases are a
+  person's entries until it has one.
+* **A pre-order that returns in stock under a new URL.** The supplier's new
+  listing is taken in as a new prepared product (its import key is the new
+  listing's), so the variants the shop sells are not fed by it. What guards
+  the shop: the new prepared product has the SKU of the old one
+  (`possible_duplicate`, a reason for a person, so it is not ready) and its
+  plan finds the shop's product by SKU and title (`sku_in_shop`,
+  `title_in_shop`), so it is not created a second time; the old listing is
+  delisted after `NOT_FOUND_THRESHOLD` answers and then counts as closed,
+  which keeps the stock and refills nothing. What is missing is a decision
+  that makes the new listing a source of the existing prepared product and
+  retires the new one; until then a person settles it (this rests on reading
+  the code, not on a run).
+* **Taking a pre-order out of the instalment plan** when its goods are in
+  stock: the maintenance run says so (`still_in_instalment_plan`), a person
+  does it in Seal.
+* **Availability** beyond the stock (for example a product sold out for good
+  set to unavailable) and the daily report.

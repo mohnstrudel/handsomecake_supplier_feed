@@ -12,8 +12,11 @@ and never writes into it, so the feed, the API and the MCP endpoint stay
 deterministic although that layer uses a model API (`AGENTS.md`, rule 1). Two
 parts of it exist: the model work ([`AI.md`](AI.md)) and the preparation of
 products, with prices, titles and SKUs ([`IMPORT.md`](IMPORT.md)). Nothing
-starts either automatically yet, and nothing writes to a shop. This document
-describes what exists.
+starts either automatically yet; what reaches the shop, and how its stock is
+kept, is under [Shop connection](#shop-connection). This document describes
+what exists. (The diagram leaves out the shop: its receiver of webhooks,
+`POST /webhooks/shopify`, is described under
+[Security of the delivery side](#security-of-the-delivery-side).)
 
 ```
                 Heroku Scheduler (one-off dyno, hourly)        Admin / API and MCP clients
@@ -301,6 +304,11 @@ path and status: no headers, no bodies.
 * **Public, data-free endpoints**: `/up`, the OpenAPI document and the two
   OAuth discovery documents under `/.well-known/`. They reveal endpoints and
   capabilities, nothing else.
+* **Shopify's webhooks**: `POST /webhooks/shopify` needs no session or token.
+  It verifies the HMAC-SHA256 of the raw body (`SHOPIFY_WEBHOOK_SECRET`, else
+  the app's client secret; constant-time) before it looks at anything else,
+  takes nothing without a secret or over 16 KB, takes one topic of the
+  configured shop, answers without a body, and stores a delivery once.
 
 ## Model work
 
@@ -423,6 +431,27 @@ several listings (a pre-order that returns as goods in stock).
   the product back before it calls anything done, and records every step in
   `shop_pushes`. A dry run is the default.
 
+* **The stock** (`SHOPIFY.md`, "Stock") is kept by a run of the push of its
+  own kind (`Shopify::Push` with `maintain`, `Shopify::Maintenance`), written
+  in the same two places as every write. `Stock::Policy` is the owner's rule
+  as a function of numbers; `shop_variants` says which variant of the shop a
+  prepared variant is; `stock_entries` is the ledger of every number the shop
+  accepted, and what was sold follows from it and the shop's number, so no
+  order is read. A stock write is a compare-and-set (`changeFromQuantity`):
+  the shop refuses it when a sale came in between. The supplier's word comes
+  from the synchronisation (`Stock::Supply` reads the database;
+  `Stock::SupplierCheck` and a refill read listings again through
+  `Synchronization::Runner`). The shop's numbers come from readings
+  (`Shopify::StockLevels`, `Stock::Reconciliation`) and from webhooks:
+  `POST /webhooks/shopify` verifies the signature, stores the delivery once
+  (`stock_webhook_events`) and leaves the rest to a job. A webhook is the one
+  way the shop can say that something changed; the alternative, reading
+  every variant often, costs more points and still lags. It needs no new
+  infrastructure: a route, a table and a job. Purchases are a table a person
+  keeps up until StoreMate can be read; a file of them is read with the `csv`
+  gem, which is no longer a default gem since Ruby 3.4 and so is named in
+  the `Gemfile`.
+
 * `Seal::Client` reaches Seal Subscriptions' Merchant API, a second service
   behind `Http::Client.for_service`. The shop's instalment plan is a selling
   plan group that belongs to Seal's app, so Shopify's API refuses to add a
@@ -451,6 +480,9 @@ application database.
   The intent of a re-fetch is stored on the product first
   (`products.refetch_requested_at`), so the next scheduled synchronisation
   completes it even if the job is lost with its dyno.
+* **The shop's jobs**: the dry runs and confirmed writes of the section
+  "Shop" (`ShopPreviewJob`, `ShopPushJob`), the webhook's `StockWebhookJob`
+  and the reconciliation (`StockReconciliationJob`). None is recurring.
 * **What does not.** The scheduled synchronisation is a rake task started by
   Heroku Scheduler in a one-off dyno. A job and the task share the per-supplier
   advisory lock.

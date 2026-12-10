@@ -10,8 +10,10 @@ look at before the product is offered.
 The preparation writes to no shop. A prepared product reaches the shop only
 through a push a person confirmed ([`SHOPIFY.md`](SHOPIFY.md)): the task
 `bin/rails shopify:push`, or the section "Shop" of the admin interface once
-the owner released that. Stock, availability and the daily report are later
-phases (see "Not built yet").
+the owner released that. Its stock is kept afterwards by the owner's rule,
+in a maintenance run, written in the same two places as a push
+([`SHOPIFY.md`](SHOPIFY.md), "Stock"). Availability beyond the stock and the
+daily report are later phases (see "Not built yet").
 
 Related documents: [`ARCHITECTURE.md`](ARCHITECTURE.md) for the supplier feed
 the preparation reads, [`AI.md`](AI.md) for the model work it uses.
@@ -267,6 +269,9 @@ runs inside a decision and no model is asked.
 | `decide_image` | Approves or leaves out an image, or takes that back. See "Images". |
 | `link_shop_product`, `unlink_shop_product` | Says which product of the shop this one is, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Products the shop already has"). One product of the shop belongs to one prepared product. The link of a product the import created cannot be removed. A product said to be another statue is not linked until that is taken back. |
 | `declare_other_statue`, `withdraw_other_statue` | Says that a product the shop has is another statue than this one, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Another statue"). One row of `other_statues` per pair, with who said it, what the shop's product was called, what it was found by and the SKUs of this product it has. Not for the product this one is linked to. It can be taken back only while this product has no link. |
+| `record_purchase`, `void_purchase` | Records a purchase of the owner's own units for a variant of the shop, with units, date, reference and source (`manual`, or `file` from `bin/rails stock:purchases`), or voids one; a purchase is never deleted ([`SHOPIFY.md`](SHOPIFY.md), "Purchases"). |
+| `take_over_stock` | The import keeps the stock of the variants of a linked product the shop had, from the reading of the shop a person saw, with the owner's own units per variant (owner, 2026-12-10; "Taking the stock over"). Not for a product the import created: its stock is the import's from the start. |
+| `declare_listing_sold_out`, `withdraw_listing_sold_out` | Says that the closed or gone listing behind the product is sold out, or takes that back. The stock rule then treats it as sold out at the supplier: the owner's own units stay on offer, nothing else (owner, 2026-12-10). For a listing that is open it is refused: what the supplier says counts. The word holds for the closing it was said about; once the listing changed since, it is spent and can be said again. |
 
 **Accepting a reason.** Some reasons are doubts: the model named a concern,
 was unsure about the product type or the character, a paragraph is too long,
@@ -299,8 +304,9 @@ A product's page (`/admin/products/:id`) has three tabs:
   with a hint how each is settled, every prepared field with its origin and
   lock, variants with the whole price calculation, images with the outcome
   of their review, the section **Shop** (the link, what a dry run found in
-  the shop and the decisions about it, the pushes, and a push of the product
-  once the owner released it; see
+  the shop and the decisions about it, the stock with the purchases, the
+  pushes, and a push or a maintenance run of the product once the owner
+  released it; see
   [`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"), the steps, and the
   decisions above. A listing that was never prepared is taken in from here.
 * **History & AI**: the supplier's changes, the steps with their reports, the
@@ -670,9 +676,9 @@ in the code and has tests; a different decision is a small change.
 
 ## Not built yet
 
-Stock and availability of a product after it was written, splitting and
-joining listings, the daily report, and anything that runs the preparation,
-a push or an activation on a schedule.
+Availability of a product after it was written beyond its stock, splitting
+and joining listings, the daily report, and anything that runs the
+preparation, a push, an activation or a maintenance run on a schedule.
 
 The connection to the shop exists ([`SHOPIFY.md`](SHOPIFY.md)):
 `bin/rails shopify:references` reads what a product refers to (and takes the
@@ -688,4 +694,7 @@ run (a job), takes the decisions about what it found, and pushes the product
 a person confirmed, once the owner switched that on
 (`SHOPIFY_ADMIN_PUSH_ENABLED`). A draft the import created is activated by a
 run of its own, from the task (`ACTIVATE=yes`) or the same section, and only
-when it lacks nothing and differs in nothing from what was prepared.
+when it lacks nothing and differs in nothing from what was prepared. The
+stock of the shop's products is kept by the owner's rule in a maintenance
+run (`MAINTAIN=yes`, or the same section), with the purchases a person
+records ([`SHOPIFY.md`](SHOPIFY.md), "Stock").

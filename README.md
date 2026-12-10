@@ -16,13 +16,20 @@ The application is being extended, in phases, by an **import engine** that
 prepares these products for the HandsomeCake Shopify shop. That engine will use
 a model API for visual and linguistic work only, in a layer of its own that
 never writes into the supplier data (the rules are in [`AGENTS.md`](AGENTS.md)).
-So far two parts exist. The foundation: background jobs stored in PostgreSQL,
+So far these parts exist. The foundation: background jobs stored in PostgreSQL,
 outgoing mail, an HTTP client for the APIs the application uses, the supplier's
-stock quantity and image hashing. And the model work ([`docs/AI.md`](docs/AI.md)):
+stock quantity and image hashing. The model work ([`docs/AI.md`](docs/AI.md)):
 content review of gallery images, product analysis, descriptions and
 translations, each with a cost record, budgets and a result cache. Nothing
 calls a model by itself yet; an operator can run a cost benchmark
-(`bin/rails ai:benchmark`). The application does not talk to Shopify yet.
+(`bin/rails ai:benchmark`). The preparation of products
+([`docs/IMPORT.md`](docs/IMPORT.md)) and the connection to the shop
+([`docs/SHOPIFY.md`](docs/SHOPIFY.md)): a prepared product reaches the shop
+through a push a person confirmed, a draft becomes visible through an
+activation a person confirmed, and the stock of the shop's products is kept by
+the owner's rule in a maintenance run a person confirmed, with the purchases a
+person records and the numbers the shop reports through its webhooks (once the
+owner has entered the subscription).
 
 First supplier: **Fanatic Anime Store (FNC)**,
 `https://www.fanaticanimestore.com/shop-all/?sort=newest`.
@@ -360,19 +367,21 @@ Heroku Scheduler jobs, logs, backups. The repository deploys nothing by itself.
 | [`docs/MCP.md`](docs/MCP.md) | MCP endpoint: tools, delta cursor, OAuth, setup for Heroku and ChatGPT, smoke test |
 | [`docs/AI.md`](docs/AI.md) | Model work of the import layer: what a model is asked, prompts, cost estimate, budgets, cache, benchmark |
 | [`docs/IMPORT.md`](docs/IMPORT.md) | Preparation of products for the shop: data model, steps and states, price calculation, titles, SKUs, franchises, open decisions |
-| [`docs/SHOPIFY.md`](docs/SHOPIFY.md) | Shop connection: app and access scopes, the read-only inspection, the client, the selling plan group question |
+| [`docs/SHOPIFY.md`](docs/SHOPIFY.md) | Shop connection: app and access scopes, the inspection, the plan, the push and the activation of a draft, the stock (the owner's rule, purchases, the maintenance run, webhooks), the client, the selling plan group |
 | [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) | Every environment variable |
 | [`docs/HEROKU_DEPLOYMENT.md`](docs/HEROKU_DEPLOYMENT.md) | Deployment and operations on Heroku |
 | [`AGENTS.md`](AGENTS.md) | Rules for people and coding agents changing this code |
 
 ## Not built yet
 
-The rest of the import engine: stock synchronisation with the shop, the
-daily report and everything that runs by itself. The preparation of products
+The rest of the import engine: the daily report, availability beyond the
+stock, a connection to StoreMate (purchases are a person's entries until
+then) and everything that runs by itself. The preparation of products
 exists with its admin views (`docs/IMPORT.md`) and uses the model work
 (`docs/AI.md`), but nothing runs it by itself and it writes to no shop: a
 product reaches the shop only through a push a person confirmed, as a draft,
-and becomes visible there only through an activation a person confirmed
+becomes visible there only through an activation a person confirmed, and its
+stock changes only through a maintenance run a person confirmed
 (`docs/SHOPIFY.md`). Until the engine is
 complete, the MCP endpoint lets an AI client read the feed, and what that
 client does with the data (drafts in a shop, e-mails) happens outside this
