@@ -101,6 +101,33 @@ RSpec.describe Imports::Runner do
     expect(result.rows.map { |row| row.prepared.variants.sole.price_status }).to eq(%w[calculated calculated calculated])
   end
 
+  it "goes on with model work for the next listing when one product's own budget is used up" do
+    allow_any_instance_of(Ai::Budget).to receive(:reserve!).and_wrap_original do |original, *arguments, **options|
+      raise Ai::BudgetExceededError.new("The AI budget for this product is used up.", limit: :product) if options[:product]&.studio == "Studio 1"
+
+      original.call(*arguments, **options)
+    end
+
+    result = run([ listing(1), listing(2) ])
+
+    expect(result.ai_stop).to be_nil
+    expect(result.rows.map { |row| row.prepared.state }).to eq(%w[waiting ready])
+    expect(result.rows.first.prepared.steps.find_by(name: "image_review").blocked_reason).to eq("ai_product_budget")
+  end
+
+  it "starts without model work when it is told so, and prepares prepared products as they are" do
+    prepared = Imports::Intake.call(listing(1))
+
+    result = with_env(model_allowed) do
+      described_class.new(products: [ prepared ], client: model_client, workspaces: import_workspaces, ai_blocker: "ai_budget").call
+    end
+
+    expect(result.ai_stop).to eq("ai_budget")
+    expect(result.rows.sole).to have_attributes(product: prepared.supplier_product, prepared: prepared, error: nil)
+    expect(prepared.steps.find_by(name: "image_review").blocked_reason).to eq("ai_budget")
+    expect(openai_requests).to be_empty
+  end
+
   it "goes on with the next listing when one cannot be prepared" do
     products = [ listing(1), listing(2) ]
     allow(Imports::Intake).to receive(:call).and_wrap_original do |original, product|

@@ -1,6 +1,8 @@
 module Imports
   # Prepares a batch of supplier listings, one after the other: each is
-  # taken in (Imports::Intake) and prepared (Imports::Pipeline).
+  # taken in (Imports::Intake) and prepared (Imports::Pipeline). A batch may
+  # also hold prepared products, which are prepared as they are (the
+  # scheduled run takes such products up again).
   #
   # Once a model cannot be asked any more (the budget is used up, the key is
   # rejected), the rest of the batch is prepared without model work instead
@@ -19,16 +21,20 @@ module Imports
       scope.not_delisted.order(published_at: :desc, id: :desc).limit(limit).to_a
     end
 
-    def initialize(products:, client: nil, workspaces: Images::Workspace, run_key: nil, now: Time.current)
+    # ai_blocker: why no model may be asked from the start of the batch; by
+    # default what the settings say (Pipeline.ai_blocker). The scheduled run
+    # passes on what it knows already, a budget that is used up.
+    def initialize(products:, client: nil, workspaces: Images::Workspace, run_key: nil, now: Time.current, ai_blocker: Pipeline.ai_blocker)
       @products = products
       @client = client
       @workspaces = workspaces
       @run_key = run_key
       @now = now
+      @ai_blocker = ai_blocker
     end
 
     def call
-      blocker = Pipeline.ai_blocker
+      blocker = @ai_blocker
       stopped = nil
       rows = []
 
@@ -49,14 +55,18 @@ module Imports
 
     private
 
-    # One product that cannot be prepared does not end the batch.
-    def prepare(product, blocker)
-      prepared = Intake.call(product)
+    # One product that cannot be prepared does not end the batch. An item is
+    # a listing, or a prepared product; a row names the listing.
+    def prepare(item, blocker)
+      prepared = item.is_a?(PreparedProduct) ? item : Intake.call(item)
       result = Pipeline.new(prepared, client: @client, workspaces: @workspaces, ai_blocker: blocker, run_key: @run_key, now: @now).run
-      [ Row.new(product: product, prepared: result.prepared, ran: result.ran, locked: result.locked, error: nil), result ]
+      [ Row.new(product: listing(item), prepared: result.prepared, ran: result.ran, locked: result.locked, error: nil), result ]
     rescue StandardError => e
-      EventLog.error("import.failed", product: product.id, error: e.class.name, message: e.message.to_s.truncate(200))
-      [ Row.new(product: product, prepared: nil, ran: [], locked: false, error: "#{e.class.name}: #{e.message.to_s.truncate(200)}"), nil ]
+      subject = item.is_a?(PreparedProduct) ? { prepared_product: item.id } : { product: item.id }
+      EventLog.error("import.failed", **subject, error: e.class.name, message: e.message.to_s.truncate(200))
+      [ Row.new(product: listing(item), prepared: nil, ran: [], locked: false, error: "#{e.class.name}: #{e.message.to_s.truncate(200)}"), nil ]
     end
+
+    def listing(item) = item.is_a?(PreparedProduct) ? item.supplier_product : item
   end
 end

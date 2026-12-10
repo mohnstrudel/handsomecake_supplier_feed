@@ -25,6 +25,7 @@ module Admin
       "ai_disabled" => "model work is switched off (IMPORT_AI_ENABLED)",
       "ai_not_configured" => "no model API key is set (OPENAI_API_KEY)",
       "ai_budget" => "the model budget is used up",
+      "ai_product_budget" => "the product's own model budget is used up (AI_MAX_COST_PER_PRODUCT_USD, 30 days)",
       "ai_account" => "the model provider rejected the key or the account has no credit",
       "ai_price_unknown" => "the model has no price in config/ai_model_prices.yml",
       "no_exchange_rate" => "no recent ECB exchange rate is stored"

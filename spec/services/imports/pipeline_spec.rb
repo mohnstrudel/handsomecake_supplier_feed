@@ -209,6 +209,15 @@ RSpec.describe Imports::Pipeline do
       expect(prepare(prepared).prepared.state).to eq("ready")
     end
 
+    it "stops model work for that product alone when its own budget is used up" do
+      result = with_env("AI_MAX_COST_PER_PRODUCT_USD" => "0") { prepare(listing) }
+
+      expect(result.ai_stop).to be_nil
+      expect(result.prepared.steps.find_by(name: "image_review")).to have_attributes(status: "blocked", blocked_reason: "ai_product_budget", attempts: 0)
+      expect(result.prepared.state).to eq("waiting")
+      expect(openai_requests).to be_empty
+    end
+
     it "keeps what was already paid for when the budget ends in the middle" do
       reservations = 0
       allow_any_instance_of(Ai::Budget).to receive(:reserve!).and_wrap_original do |original, *arguments, **options|
@@ -340,6 +349,50 @@ RSpec.describe Imports::Pipeline do
 
       expect(prepare(prepared).ran).to eq(%w[copy])
       expect(prepared.reload.state).to eq("ready")
+    end
+  end
+
+  describe "what a run would do" do
+    def due(prepared, ai_blocker: nil) = described_class.new(prepared.reload, ai_blocker: ai_blocker).due_step
+
+    it "is said without doing it: the first step a run would execute, or nothing" do
+      taken_in = Imports::Intake.call(listing)
+      expect(due(taken_in)).to eq("eligibility")
+      expect(taken_in.steps).to be_empty
+
+      prepared = prepare(taken_in).prepared
+      requests = openai_requests.size
+      expect(due(prepared)).to be_nil
+
+      listing.variants.sole.update!(stock_quantity: 3, availability: "in_stock")
+      expect(due(prepared)).to be_nil
+      listing.update!(availability: "in_stock")
+      expect(due(prepared)).to eq("identity")
+      listing.variants.sole.update!(full_price: BigDecimal("629.00"))
+      expect(due(prepared)).to eq("variants")
+      expect(openai_requests.size).to eq(requests)
+    end
+
+    it "is nothing for steps that would only wait again: no model may be asked, the product's own budget, the last attempt" do
+      prepared = prepare(listing, model: false).prepared
+      expect(due(prepared, ai_blocker: "ai_disabled")).to be_nil
+      expect(due(prepared, ai_blocker: "ai_budget")).to be_nil
+      expect(due(prepared)).to eq("image_review")
+
+      prepared.steps.find_by!(name: "image_review").update!(blocked_reason: described_class::PRODUCT_BUDGET)
+      expect(due(prepared)).to be_nil
+
+      prepared.steps.find_by!(name: "image_review").update!(status: "failed", blocked_reason: nil, attempts: FeedSettings.import_step_max_attempts)
+      expect(due(prepared)).to be_nil
+      prepared.steps.find_by!(name: "image_review").update!(attempts: 1)
+      expect(due(prepared)).to eq("image_review")
+    end
+
+    it "is nothing for a product a person holds" do
+      prepared = Imports::Intake.call(listing)
+      prepared.update!(hold: "paused")
+
+      expect(due(prepared)).to be_nil
     end
   end
 

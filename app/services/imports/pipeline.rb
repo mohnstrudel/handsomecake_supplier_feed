@@ -17,6 +17,9 @@ module Imports
   #   times for the same input. Then it waits for a person.
   # * A product a person paused or ruled out is not worked on at all,
   #   whoever starts the run.
+  #
+  # #due_step says, without running anything, whether a run would do
+  # something now: what the scheduled run takes a product up again for.
   class Pipeline
     STEPS = [
       Steps::CheckEligibility, Steps::ReadVariants, Steps::CalculatePrices, Steps::ReviewImages, Steps::Analyze,
@@ -25,6 +28,9 @@ module Imports
     STEP_NAMES = STEPS.map(&:step_name).freeze
     # Reasons a model cannot be asked that hold for every product alike.
     AI_STOPS = %w[ai_disabled ai_not_configured ai_budget ai_account ai_price_unknown].freeze
+    # The product's own budget (AI_MAX_COST_PER_PRODUCT_USD, 30 days) is used
+    # up: that holds for this product only, and the next one may be worked on.
+    PRODUCT_BUDGET = "ai_product_budget".freeze
 
     # ran: the names of the steps that were executed. locked: another
     # process is working on the product. ai_stop: why no model can be asked
@@ -65,6 +71,28 @@ module Imports
       end
     end
 
+    # The name of the first step a run would execute now, or nil when a run
+    # would do nothing but bookkeeping: every step succeeded for its present
+    # input, failed as often as allowed for it, waits for a step that cannot
+    # run, waits for model work while none may be asked (ai_blocker), or
+    # waits for its product's own budget. The same walk as a run, with the
+    # records as they are; it reads and changes nothing, and asks nobody.
+    def due_step
+      product = @prepared.supplier_product
+      return nil if product.nil? || @prepared.held?
+
+      records = @prepared.steps.index_by(&:name)
+      context = Context.new(
+        prepared: @prepared, product: product, client: nil, workspace: nil, ai_blocker: @ai_blocker, now: @now, random: @random, directory: nil
+      )
+      walk(context, [], ->(name) { records[name] }) do |verdict, record, step, fingerprint, _reason|
+        return step.class.step_name if verdict == :run && !stays_blocked?(record, fingerprint)
+
+        record
+      end
+      nil
+    end
+
     private
 
     def work(product, force)
@@ -74,32 +102,61 @@ module Imports
           prepared: @prepared, product: product, client: @client || Ai::Client.new(run_key: @run_key), workspace: workspace,
           ai_blocker: @ai_blocker, now: @now, random: @random, directory: Franchises::Directory.new
         )
-        done = {}
-        ended = false
-
-        STEPS.each do |step_class|
-          record = ImportStep.find_or_create_by!(prepared_product: @prepared, name: step_class.step_name)
-          next skip(record) if ended
-
-          missing = step_class.required.find { |name| !done[name] }
-          next wait(record, "waiting_for_#{missing}") if missing
-
-          step = step_class.new(context)
-          fingerprint = step.fingerprint
-          unless record.succeeded? && record.input_fingerprint == fingerprint && !force.include?(record.name)
-            next if given_up?(record, fingerprint, force)
-
+        records = ->(name) { ImportStep.find_or_create_by!(prepared_product: @prepared, name: name) }
+        walk(context, force, records) do |verdict, record, step, fingerprint, reason|
+          case verdict
+          when :skip then skip(record)
+          when :wait then wait(record, reason)
+          when :run
             execute(step, record, fingerprint)
             ran << record.name
           end
-          break if @supplier_refused
-          next unless record.succeeded?
-
-          done[record.name] = true
-          ended = record.reasons("exclusion").any?
+          record
         end
       end
       ran
+    end
+
+    # Goes through the steps in their order and yields what a run does with
+    # each: :skip (an earlier step excluded the product), :wait (a step it
+    # requires is not done; the reason says which), :current (it succeeded
+    # for its present input), :given_up (it failed as often as allowed for
+    # that input) or :run. The block returns the step's record as it stands
+    # afterwards. records: the record of a step by its name.
+    def walk(context, force, records)
+      done = {}
+      ended = false
+
+      STEPS.each do |step_class|
+        record = records.call(step_class.step_name)
+        next yield(:skip, record, nil, nil, nil) if ended
+
+        missing = step_class.required.find { |name| !done[name] }
+        next yield(:wait, record, nil, nil, "waiting_for_#{missing}") if missing
+
+        step = step_class.new(context)
+        fingerprint = step.fingerprint
+        verdict =
+          if record&.succeeded? && record.input_fingerprint == fingerprint && !force.include?(record.name) then :current
+          elsif record && given_up?(record, fingerprint, force) then :given_up
+          else :run
+          end
+        record = yield(verdict, record, step, fingerprint, nil)
+        break if @supplier_refused
+        next unless record&.succeeded?
+
+        done[record.name] = true
+        ended = record.reasons("exclusion").any?
+      end
+    end
+
+    # A step that waits for model work waits on while none may be asked, and
+    # one its product's own budget stopped waits for a person or another
+    # input: running it again would end the same way.
+    def stays_blocked?(record, fingerprint)
+      return false unless record&.blocked? && record.input_fingerprint == fingerprint
+
+      record.blocked_reason == PRODUCT_BUDGET || (@ai_blocker.present? && AI_STOPS.include?(record.blocked_reason))
     end
 
     def skip(record)
@@ -126,8 +183,8 @@ module Imports
       record.update!(status: "succeeded", result: outcome.to_h, finished_at: Time.current)
     rescue Blocked => e
       block(record, e.reason, attempts)
-    rescue Ai::BudgetExceededError
-      block(record, "ai_budget", attempts)
+    rescue Ai::BudgetExceededError => e
+      block(record, e.limit == :product ? PRODUCT_BUDGET : "ai_budget", attempts)
     rescue Ai::NotConfiguredError
       block(record, "ai_not_configured", attempts)
     rescue Ai::UnknownPriceError
