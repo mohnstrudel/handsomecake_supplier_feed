@@ -328,6 +328,99 @@ RSpec.describe Imports::Automation::DryRuns do
     end
   end
 
+  # A push reads the shop's references again where they are too old for a
+  # plan (owner, 2026-12-11). The scheduled run reads them once, before its
+  # dry runs, with the margin of its time box, and its dry runs do not.
+  describe "the shop's references" do
+    def references_read = shopify_operations.count("ReferenceLocations")
+
+    it "are read at most once in a run: its dry runs do not read them again" do
+      open_shop
+      ready(1)
+      ready(2)
+      ShopReference.update_all(read_at: 30.hours.ago)
+
+      run = automate
+
+      expect(codes(run)).to eq(%w[references_read])
+      expect(run.counts).to include("dry_runs_create" => 2, "dry_runs_blocked" => 0)
+      expect(references_read).to eq(1)
+      expect(scheduled.flat_map { |push| push.steps.map { |step| step["name"] } }).not_to include("references")
+      expect(sent_kinds).to eq(%w[query])
+    end
+
+    it "are not read by a dry run where they became too old during the run: it is blocked, says why, and is made again by the next run" do
+      open_shop
+      ready(1)
+      # Young enough at the start of the run, with its margin.
+      ShopReference.update_all(read_at: 23.hours.ago)
+      # The run took longer than its time box: by the dry run, they are older than a day.
+      overrun = true
+      allow(Shopify::Push).to receive(:new).and_wrap_original do |original, **options|
+        travel(2.hours) if overrun
+        original.call(**options)
+      end
+
+      run = automate
+
+      expect(codes(run)).not_to include("references_read")
+      expect(run.counts).to include("dry_runs_blocked" => 1)
+      push = scheduled.sole
+      expect(push).to have_attributes(status: "blocked", action: "create")
+      expect(push.problems.detect { |problem| problem["code"] == "references_outdated" }["detail"]).to end_with(
+        "more than 24 hours ago. #{Imports::Automation::DryRuns::NO_REFERENCE_READING}"
+      )
+      expect(push.steps.map { |step| step.values_at("name", "status") }).to eq([ %w[references skipped] ])
+      expect(push.steps.sole["about"]).to include("outcome" => "not_permitted")
+      expect(references_read).to eq(0)
+      expect(shopify_operations).to eq(%w[PushScopes])
+
+      travel_back
+      overrun = false
+      ShopReference.update_all(read_at: 30.hours.ago)
+      shopify_requests.clear
+
+      expect(automate.counts).to include("dry_runs_create" => 1, "dry_runs_blocked" => 0)
+      expect(references_read).to eq(1)
+    end
+
+    it "end the dry runs where the shop refuses the reading, though it answered the first query: the Watch sees the refusal" do
+      open_shop
+      ready(1)
+      ShopReference.update_all(read_at: 30.hours.ago)
+      stored = ShopReference.order(:id).pluck(:shop_id, :read_at)
+      allow(shop).to receive(:answer).and_wrap_original do |original, body|
+        Shopify::Document.name(body["query"]).start_with?("Reference") ? { status: 401, body: "{}", headers: ShopifyHelpers::JSON_HEADERS } : original.call(body)
+      end
+      watches = []
+      allow(Imports::Automation::DryRuns::Watch).to receive(:new).and_wrap_original { |original, *arguments| original.call(*arguments).tap { |watch| watches << watch } }
+
+      run = automate
+
+      expect(run).to have_attributes(status: "blocked", shop_stop: "shop_refused")
+      expect(run.notes.map { |note| note["detail"] }).to include(
+        "No dry run was made: the shop's references could not be read, the shop refused access (Shopify::AuthenticationError). What was stored is unchanged."
+      )
+      expect(watches.sole.error).to be_a(Shopify::AuthenticationError)
+      expect(shopify_operations).to eq(%w[PushScopes ReferenceMetafieldDefinitions])
+      expect(ShopReference.order(:id).pluck(:shop_id, :read_at)).to eq(stored)
+      expect(ShopPush.count).to eq(0)
+    end
+
+    it "fail the run, as before, where the reading breaks off for another reason than the shop's answer" do
+      open_shop
+      ready(1)
+      ShopReference.update_all(read_at: 30.hours.ago)
+      allow(Shopify::References).to receive(:refresh!).and_raise(ActiveRecord::Deadlocked, "deadlock detected")
+
+      run = automate
+
+      expect(run).to have_attributes(status: "failed")
+      expect(run.notes).to include({ "code" => "error", "detail" => "The run broke off: ActiveRecord::Deadlocked." })
+      expect(ShopPush.count).to eq(0)
+    end
+  end
+
   # A dry run of a product it would create reads the supplier's listing
   # again where its reading is too old for the starting stock, as a
   # person's does (owner, 2026-12-11): within the run's limit, and no
