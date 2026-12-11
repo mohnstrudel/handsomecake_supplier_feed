@@ -272,6 +272,20 @@ RSpec.describe "Admin shop section", type: :request do
     def writes = ShopPushRequest.where(dry_run: false)
     def released = with_env("SHOPIFY_ADMIN_PUSH_ENABLED" => "true") { yield }
 
+    # Owner, 2026-12-11 (#58): what a new product is filed as is seen in its dry run.
+    it "shows the type and Shopify's standard category of a new product, in the section and on the page that confirms it" do
+      released do
+        prepared = prepared_in
+        preview(prepared)
+        filed_as = "type Collectibles > Video Games > Figurines, category Arts & Entertainment > Hobbies & Creative Arts > Collectibles"
+
+        expect(page_text).to include("New product: #{filed_as}")
+
+        get confirmation_path(prepared, ShopPush.sole)
+        expect(page_text).to include("create product CreateProduct: \"#{title}\" as DRAFT", "metafields; #{filed_as}")
+      end
+    end
+
     it "is not offered while pushes from the admin interface are not released; the preview and the decisions are" do
       prepared = prepared_in
       preview(prepared)

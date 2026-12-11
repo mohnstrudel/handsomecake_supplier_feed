@@ -334,7 +334,9 @@ module Shopify
     def create_product(plan)
       raise Error, "The plan still points at an entry that does not exist." if @write && plan.metafields.any? { |field| field["pending"] }
 
-      created = mutate("create_product", Mutations::CREATE_PRODUCT, { "input" => Mutations.product_input(plan) }, "productSet")
+      # The input names the category by its ID; a person reads its full name.
+      about = { "category" => plan.product.dig("category", "fullName") }.compact.presence
+      created = mutate("create_product", Mutations::CREATE_PRODUCT, { "input" => Mutations.product_input(plan) }, "productSet", about: about)
       return plan unless created
 
       # What the creating call gave each variant: a plan of a linked product names no starting stock.

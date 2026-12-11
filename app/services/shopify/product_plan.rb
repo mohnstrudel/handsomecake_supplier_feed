@@ -101,6 +101,22 @@ module Shopify
     # and eligible (#check_state says what stops it).
     def self.plannable?(prepared) = !prepared.held? && prepared.ready? && prepared.eligibility == "eligible"
 
+    # What product_category_missing says of a search for the standard
+    # category (References#standard_category_search) that found none, or
+    # several: no category is guessed. The task that reads the references
+    # says the same.
+    def self.category_missing(search)
+      found = search.data["found"].to_i
+      read = "(the references read at #{search.read_at.utc.iso8601}, searched for \"#{search.data['search']}\")"
+      if found.zero?
+        "Shopify's taxonomy has no category with the full name \"#{STANDARD_CATEGORY}\" #{read}: a new product is created with this category " \
+          "or not at all. Where Shopify renamed it, the owner names the new full name (Shopify::ProductPlan::STANDARD_CATEGORY)."
+      else
+        "Shopify's taxonomy has #{found} categories with the full name \"#{STANDARD_CATEGORY}\" #{read}: which one is meant is not guessed, " \
+          "and a new product is created with this category or not at all."
+      end
+    end
+
     def initialize(prepared, references, existing, now, readings = {}, reference_reading = nil)
       @prepared = prepared
       @references = references
@@ -334,21 +350,8 @@ module Shopify
 
       search = @references.standard_category_search
       # No reading, or one from before the search: check_references says so.
-      blocker("product_category_missing", category_missing(search)) if search && link.nil?
+      blocker("product_category_missing", self.class.category_missing(search)) if search && link.nil?
       nil
-    end
-
-    # Not found, or found more than once: no category is guessed.
-    def category_missing(search)
-      found = search.data["found"].to_i
-      read = "(the references read at #{search.read_at.utc.iso8601}, searched for \"#{search.data['search']}\")"
-      if found.zero?
-        "Shopify's taxonomy has no category with the full name \"#{STANDARD_CATEGORY}\" #{read}: a new product is created with this category " \
-          "or not at all. Where Shopify renamed it, the owner names the new full name (Shopify::ProductPlan::STANDARD_CATEGORY)."
-      else
-        "Shopify's taxonomy has #{found} categories with the full name \"#{STANDARD_CATEGORY}\" #{read}: which one is meant is not guessed, " \
-          "and a new product is created with this category or not at all."
-      end
     end
 
     # The category the shop's other products of the franchise carry.

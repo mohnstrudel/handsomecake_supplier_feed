@@ -137,6 +137,9 @@
               <% if push.steps.any? %>
                 <p class="mt-1 text-xs text-zinc-600"><%= push.steps.map { |step| "#{step['name'].tr('_', ' ')}: #{step['status']}" }.join(" · ") %></p>
               <% end %>
+              <% if (creating = push.steps.detect { |step| step["name"] == "create_product" }) %>
+                <p class="mt-1 text-xs text-zinc-600">New product: <%= Shopify::PushReport.filed_as(creating) %></p>
+              <% end %>
               <% if push.planned? && push.steps_after_readings.empty? %>
                 <p class="mt-1 text-xs text-zinc-600"><%= if push.activation? then "Nothing to send: there is nothing to activate."
                                                           elsif push.maintenance? then "Nothing to send: the stock is what the rule wants, and nothing else is due."

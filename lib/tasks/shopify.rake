@@ -29,8 +29,8 @@ namespace :shopify do
     puts "Full report: #{path}"
   end
 
-  desc "Read what a product in the shop refers to (location, sales channels, languages, metafield definitions and their entries) " \
-       "and take the shop's franchises into the directory. Sends queries only."
+  desc "Read what a product in the shop refers to (location, sales channels, languages, metafield definitions and their entries, " \
+       "Shopify's standard category of a new product) and take the shop's franchises into the directory. Sends queries only."
   task references: :environment do
     abort "Shopify is not configured. Nothing was sent. See docs/SHOPIFY.md." unless Shopify::Client.new.configured?
 
@@ -42,6 +42,9 @@ namespace :shopify do
 
     puts "Shop references read at #{result.reading.read_at.utc.iso8601} (nothing was changed in the shop):"
     result.reading.counts.sort.each { |kind, count| puts "  #{kind.ljust(34)} #{count}" }
+    references = Shopify::References.new
+    category = references.standard_category
+    puts "", category ? "Shopify's standard category of a new product: #{category.name} (#{category.shop_id})." : Shopify::ProductPlan.category_missing(references.standard_category_search)
     if (franchises = result.franchises)
       puts "", "Franchises of the shop in the directory: #{franchises.linked} linked, of these #{franchises.created} new."
       puts "  The shop has these names more than once (the first entry is used): #{franchises.duplicates.uniq.join(', ')}" if franchises.duplicates.any?

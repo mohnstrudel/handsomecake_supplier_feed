@@ -48,6 +48,28 @@ RSpec.describe Shopify::PushReport do
     end
   end
 
+  # Owner, 2026-12-11 (#58): a person sees in a dry run what a new product is filed as.
+  describe "the creating call" do
+    def creating(input, about: nil)
+      { "name" => "create_product", "status" => "planned", "operation" => "CreateProduct", "about" => about,
+        "variables" => { "input" => { "title" => "Messmer", "status" => "DRAFT", "variants" => [], "metafields" => [] }.merge(input) } }.compact
+    end
+
+    it "says the product type and Shopify's standard category by its full name" do
+      step = creating({ "productType" => "Collectibles > Video Games > Figurines", "category" => "gid://shopify/TaxonomyCategory/ae-2-2" },
+                      about: { "category" => "Arts & Entertainment > Hobbies & Creative Arts > Collectibles" })
+
+      expect(described_class.summary(step)).to eq(
+        "\"Messmer\" as DRAFT; ; 0 metafields; type Collectibles > Video Games > Figurines, category Arts & Entertainment > Hobbies & Creative Arts > Collectibles"
+      )
+    end
+
+    it "names the category by its ID where the step recorded no name, and says where there is none" do
+      expect(described_class.filed_as(creating({ "category" => "gid://shopify/TaxonomyCategory/ae-2-2" }))).to eq("type (none), category gid://shopify/TaxonomyCategory/ae-2-2")
+      expect(described_class.filed_as(creating({ "productType" => "Collectibles > Figurines" }))).to eq("type Collectibles > Figurines, category (none)")
+    end
+  end
+
   it "lists the steps of a dry run that found something to add" do
     steps = [ { "name" => "metafields", "status" => "planned", "operation" => "SetMetafields", "variables" => { "metafields" => [ { "key" => "edition" } ] } } ]
 

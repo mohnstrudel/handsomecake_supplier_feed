@@ -106,6 +106,7 @@ RSpec.describe Shopify::Push do
       push = dry_run(prepared)
 
       expect(step(push, "create_product").dig("variables", "input", "category")).to eq("gid://shopify/TaxonomyCategory/ae-2-2")
+      expect(step(push, "create_product")["about"]).to eq("category" => "Arts & Entertainment > Hobbies & Creative Arts > Collectibles")
       expect(push.status).to eq("planned")
     end
 
@@ -255,7 +256,8 @@ RSpec.describe Shopify::Push do
 
       expect(push.status).to eq("failed")
       expect(push.steps).to eq([ { "name" => "create_product", "status" => "refused", "operation" => "CreateProduct", "variables" => step(push, "create_product")["variables"],
-                                   "errors" => [ { "field" => %w[input title], "message" => "Title has already been taken", "code" => "INVALID" } ] } ])
+                                   "errors" => [ { "field" => %w[input title], "message" => "Title has already been taken", "code" => "INVALID" } ],
+                                   "about" => { "category" => "Arts & Entertainment > Hobbies & Creative Arts > Collectibles" } } ])
       expect(shop.mutations.map(&:first)).to eq(%w[CreateProduct])
       expect(prepared.reload.shop_product).to be_nil
     end

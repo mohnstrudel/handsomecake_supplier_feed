@@ -50,6 +50,7 @@ module Shopify
         "  Title:        #{product['title'] || '(none)'}",
         "  Vendor:       #{product['vendor'] || '(none)'}",
         "  Type:         #{product['productType'] || '(open)'}   tags: #{product['tags'].join(', ')}   template: #{product['templateSuffix']}   status: #{product['status']}",
+        "  Category:     #{product.dig('category', 'fullName') || '(none)'} (Shopify's standard category)",
         "  Description:  #{product['descriptionHtml'].to_s.gsub(/\s+/, ' ').truncate(110)} (#{product['descriptionHtml'].to_s.size} characters)"
       ]
       options = plan.variants.first.to_h["options"].to_h.keys
