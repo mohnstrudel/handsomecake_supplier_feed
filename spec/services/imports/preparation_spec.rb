@@ -371,17 +371,19 @@ RSpec.describe "Preparing a product for the shop" do
   end
 
   describe "images" do
+    # Two of three are left: with one of two, a person would look first
+    # (few_images_left, spec/services/imports/few_images_left_spec.rb).
     it "are left out one by one when one shows too much; the product goes on" do
-      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "excluded", "exposed_genitals", "Uncovered." ]))
+      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "excluded", "exposed_genitals", "Uncovered." ], 3 => "approved"))
 
-      prepared = prepare(listing).prepared
+      prepared = prepare(listing(images: 3)).prepared
 
-      expect(prepared.images.map { |image| [ image.status, image.reasons ] }).to eq([ [ "approved", [] ], [ "excluded", [ "exposed_genitals" ] ] ])
+      expect(prepared.images.map { |image| [ image.status, image.reasons ] }).to eq([ [ "approved", [] ], [ "excluded", [ "exposed_genitals" ] ], [ "approved", [] ] ])
       expect(prepared.images.map(&:image_review)).to all(be_present)
       expect(note_codes(prepared)).to eq(%w[images_excluded])
       expect(prepared.state).to eq("ready")
       analysis_request = openai_requests.find { |body| openai_schema(body) == "product_analysis" }
-      expect(openai_images(analysis_request).size).to eq(1)
+      expect(openai_images(analysis_request).size).to eq(2)
     end
 
     it "exclude the whole product when one shows what the shop never sells, and nothing more is asked" do
