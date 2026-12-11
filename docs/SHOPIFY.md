@@ -24,7 +24,9 @@ one product a person confirmed.
 **What runs by itself** is the scheduled run of the import, once the owner
 set its stage (`IMPORT_AUTOMATION=dry_run`; [`IMPORT.md`](IMPORT.md), "The
 scheduled run"): it makes dry runs of the push, queries only, and writes
-nothing. **What does not exist yet**: anything that writes by itself, and the
+nothing to the shop; like every push that would create a product, a dry run
+of it may read the supplier's listing again for the starting stock (see
+[The starting stock](#the-starting-stock)). **What does not exist yet**: anything that writes by itself, and the
 rest listed under [Not built yet](#not-built-yet). The client refuses a
 mutation unless it was built to write, which two places do (see
 [Reading only](#reading-only)).
@@ -268,7 +270,8 @@ A problem either blocks or is a note:
 | `franchise_not_in_shop`, `studio_missing`, `scale_not_in_shop`, `edition_not_in_shop`, `color_not_in_shop`, `warehouse_location_not_in_shop` | yes | The shop has no entry for the value. **No entry is created automatically**, an edition least of all. |
 | `studio_to_create` | no | The shop has no entry for the studio. This one kind of entry the import may create (owner, 2026-12-08): the plan lists it under `creates`, and the `manufacturer` metafield waits for it (`pending`). |
 | `stock_location_unclear`, `no_sales_channel` | yes | The shop does not give one clear answer. |
-| `stock_undecided` | yes | The supplier's listing of a variant is unknown or closed: no starting stock can be given. It is read again first. |
+| `stock_undecided` | yes | The supplier's listing of a variant is unknown or closed: no starting stock can be given. A listing that is unknown only because its last reading is too old is read again by the push itself before the plan is built (see [The starting stock](#the-starting-stock)); the detail says what became of that reading and what a person can do ("Re-fetch details" on the listing's page). |
+| `preparation_due` | yes | Raised by the push, not the plan: it read a listing again for the starting stock, and the preparation is due again for it (`Imports::Pipeline#due_step`). Nothing is created; a person prepares the product again and reads the shop again. |
 | `starting_stock_zero` | no | The supplier sold out the variant: it is created with 0. |
 | `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a product of the same studio whose title has every word of the character's name (`Shopify::ExistingProducts`). The product the prepared one is linked to does not count; any other one does, also for a linked product, unless a person said it is another statue (see [Another statue](#another-statue)). |
 | `other_statue_in_shop` | no | The shop has a product a person said is another statue. |
@@ -540,7 +543,8 @@ What a push does, in this order:
 
 | Step | What is sent | |
 | --- | --- | --- |
-| The plan | queries | Whatever blocks the plan ends the push (`blocked`); nothing is sent. The app's scopes are checked first, so that no write begins that would be refused halfway. |
+| `listings` | the supplier's listing, through the synchronisation | For a product the push would create: the listings whose last reading is too old for the starting stock are read again first, each once, a dry run included (see [The starting stock](#the-starting-stock)). Not a request to the shop. |
+| The plan | queries | Whatever blocks the plan ends the push (`blocked`); nothing is sent. The app's scopes are checked first, so that no write begins that would be refused halfway. A listing read again that leaves the preparation due ends it too (`preparation_due`). |
 | `create_entry` | `metaobjectCreate` | A studio the shop lacks: its name and nothing else, visible. Not created when the shop's entries need more than a name. |
 | `create_product` | `productSet` without an identifier | A new product only: a **draft** with options, variants (SKU, price, cost, tracked, not oversold), the starting stock and the metafields. The row in `shop_products` is written at once. |
 | What the product lacks | | `Shopify::Completion` against the product as it is now; for a product the shop already had, this is the whole push. |
@@ -768,15 +772,79 @@ keeps first, then those of the other prepared products), through
 `Synchronization::Runner` in the mode `refresh`: its lock, its throttle, the
 robots policy. A maintenance run that finds a refill due on a reading older
 than `STOCK_REFILL_READING_MINUTES` reads that listing the same way first,
-outside any transaction; when that fails, there is no refill.
+outside any transaction; when that fails, there is no refill. A push that
+would create a product reads a listing older than
+`STOCK_SUPPLIER_MAX_AGE_HOURS` the same way (see
+[The starting stock](#the-starting-stock)).
 
 ### The starting stock
 
 A new product gets the rule's number with its creating call: 2 per variant,
 fewer where the supplier states fewer. Where the supplier sold out the
 variant is created with 0 (`starting_stock_zero`, a note); where its listing
-is unknown or closed the plan is blocked (`stock_undecided`) until the
-listing is read again. This replaces the fixed 2 of 2026-12-08.
+is unknown or closed the plan is blocked (`stock_undecided`). This replaces
+the fixed 2 of 2026-12-08.
+
+**A starting stock, like a refill, rests on a reading that is fresh**
+(owner, 2026-12-11). A push that would create the product, a dry run
+included (a person's, the scheduled run's, the task's), first reads the
+listings that leave a variant unknown only because their last reading is
+older than `STOCK_SUPPLIER_MAX_AGE_HOURS` (`Shopify::ListingReading`): each
+once, through `Synchronization::Runner` in the mode `refresh` (its lock per
+supplier, its throttle, the robots policy, `NOT_FOUND_THRESHOLD`), outside
+any transaction and before the plan is built. The plan still reads the
+database alone and decides on the new reading. A second dry run finds the
+reading fresh and asks the supplier nothing.
+
+| The listing | Read again | Why |
+| --- | --- | --- |
+| Read within 72 hours | no | That reading decides, also where it leaves the listing unknown (neither pre-order nor in stock). |
+| Closed or gone | no | A reading gives it no stock; a closed listing waits for a person's word. |
+| Its last reading failed | no | The refill does not read it either: a failed reading is not repeated by itself, and a failure may be a refusal (`AGENTS.md`, rule 7). "Re-fetch details" reads it. |
+| Never read | no | As for the refill; the import takes only listings whose details were read. |
+| Older than 72 hours, where nothing else leaves the variant unknown | yes | Only its age is in the way. |
+| Of a supplier that is switched off, or whose latest synchronisation that got to it was refused | no | The supplier is not asked again until a synchronisation goes through. |
+
+Nothing is read for a product the shop has (its stock is the maintenance
+run's) or for one that cannot be planned (held, excluded, not `ready`): a
+reading changes nothing for it until a person acts. Something else that
+blocks the plan (a SKU missing, the shop's references) does not keep the
+listing from being read.
+
+There is no waiting and no retry. The push records the reading as its step
+`listings` (`ok` when every listing was read, `skipped` otherwise, never
+`failed`), with each listing's ID, the outcome and whether the supplier was
+asked, and the IDs of the synchronisation's runs; it logs
+`shopify.listings_read` with counts only. Where a listing was not read,
+`stock_undecided` says why and what a person can do; the button it names is
+"Re-fetch details" on the listing's page (tab "Supplier data"):
+
+| Outcome | What `stock_undecided` says |
+| --- | --- |
+| `lock_held` | Another synchronisation of the supplier is running: read the shop again in a few minutes, or use the button. |
+| `refused` | The supplier refused the reading (with the status). A refusal is not worked around: no push asks the supplier again until a synchronisation goes through; then the button reads it. |
+| `supplier_refused` | Not asked: the supplier refused its last synchronisation (with the status and the time). The same as `refused`. |
+| `supplier_inactive` | Not asked: the supplier is switched off. |
+| `not_found` | The supplier answered "not found", and how many of the 3 such answers in a row after which a listing counts as gone this was: one answer is not a delisting (`AGENTS.md`, rule 9). The button reads it again. |
+| `gone` | The third such answer: the listing counts as gone, and the variant is closed. |
+| `failed`, `stopped`, `broke`, `not_read` | The reading failed (with the error's class and status), the synchronisation stopped before it, the reading broke off, or it did not happen. The button reads it again. |
+| `not_permitted` | The scheduled run's sentence: its limit, or its stop after a refusal ([`IMPORT.md`](IMPORT.md), "The dry runs"). |
+
+**A listing that changed** in what the preparation made of it (its
+availability, edition size, variants, prices: the input of a step) makes the
+preparation due again (`Imports::Pipeline#due_step`, which reads only). The
+push then creates nothing (`preparation_due`), prepares nothing and asks no
+model; a person prepares the product again ("Prepare again") and reads the
+shop again. A number the supplier states is no step's input: the starting
+stock follows it.
+
+A write runs the same code. A write from the admin interface rests on a dry
+run of the last 30 minutes, which read the listing where it had to, so the
+write finds it fresh and reads nothing. A listing that turned older than 72
+hours after the dry run makes the plan, built from the database, differ from
+the dry run's: the confirmation page no longer offers the write ("read the
+shop again"), and a write that was queued reads the listing itself and sends
+nothing where the plan is no longer the dry run's (`preview_outdated`).
 
 ### Which variant is which
 
@@ -994,6 +1062,8 @@ is a small change.
 | Several listings behind a variant: sold out before closed before unknown before delivers. A stated number several prepared variants draw from is shared out, rounded down. | `Stock::Supply` |
 | A listing not read within 72 hours is unknown. A refill rests on a reading of the last 30 minutes, which the run makes itself where it is older, in a dry run too: a dry run may send requests to the supplier, through the synchronisation. | `STOCK_SUPPLIER_MAX_AGE_HOURS`, `STOCK_REFILL_READING_MINUTES`, `Shopify::Maintenance` |
 | A new product whose listing is unknown or closed for a variant is not created (`stock_undecided`); a variant sold out at the supplier is created with 0. | `Shopify::ProductPlan` |
+| A push that would create reads again only the listings that are unknown by their age alone, once each, and none of a supplier that refused its latest synchronisation; a listing whose last reading failed waits for "Re-fetch details". | `Shopify::ListingReading` |
+| A listing read again for the starting stock while a step of the preparation is due stops the push (`preparation_due`), whatever the step: the push does not tell a change that matters from one that does not. | `Shopify::Push#check_preparation` |
 | Lowering and the owner's own units are written also while something blocks the plan; a refill, a price, a cost and a warehouse location are not. | `Shopify::Maintenance` |
 | Taking the stock over rests on a reading of at most 30 minutes, the one the page showed, of every variant the import does not keep yet. | `Imports::Decisions#take_over_stock` |
 | A person's word that a closed listing is sold out holds for that closing: until it is taken back or the listing changed. | `Stock::Supply.word_spent?` |
@@ -1219,7 +1289,11 @@ page shows what the job recorded, with its time.
 
 **Reading the shop** ("Read the shop (dry run)") is a dry run of the push in a
 job (`ShopPreviewJob`): queries only, recorded in `shop_pushes` with what it
-found (`matches`) and the digest of its plan. What was asked for is a row of
+found (`matches`) and the digest of its plan. For a product the shop does not
+have, the job first reads the supplier's listing again where its last reading
+is too old for the starting stock (see
+[The starting stock](#the-starting-stock)); the button and the notice say
+so. What was asked for is a row of
 `shop_push_requests`; the job takes it up once (`started_at`), so a job that
 runs again after a restart of the worker reads nothing again. While a request
 is waiting or running the page refreshes itself and no second one is taken;
@@ -1387,8 +1461,12 @@ run` as who, for the ready products whose dry run is due. A person's work
 comes first: a product with a request that is waiting, with a push of a
 person younger than 30 minutes, or with a preparation a person queued is
 left alone, under the product's lock. No write rests on such a dry run: a
-person reads the shop and confirms their own. What a scheduled dry run costs
-the shop is listed in [`IMPORT.md`](IMPORT.md), "The dry runs".
+person reads the shop and confirms their own. Its dry runs read a listing
+again for the starting stock like a person's (see
+[The starting stock](#the-starting-stock)), at most `IMPORT_AUTOMATION_LIMIT`
+listings a run, and none further after the supplier refused one or another
+synchronisation held the supplier's lock. What a scheduled dry run costs the
+shop and the supplier is listed in [`IMPORT.md`](IMPORT.md), "The dry runs".
 
 ## Not built yet
 
