@@ -358,6 +358,27 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
       expect(ShopPush.count).to eq(0)
     end
 
+    # Owner, 2026-12-11.
+    it "reads the shop's references again before a write where they are too old: by queries, and it says so" do
+      prepared, shop = pushable
+      ShopReference.update_all(read_at: 30.hours.ago)
+      before = ShopReference.minimum(:read_at).utc.iso8601
+
+      in_push_directory do
+        output = invoke("shopify:push", configured.merge("WRITE" => "yes", "PRODUCTS" => prepared.supplier_product.id.to_s, "BY" => "Anton", "CONFIRM" => ShopifyHelpers::SHOP))
+
+        expect(output).to include(
+          "written, and the shop's product still lacks something (create #{shop.product['id']})",
+          "ok       references      shop: references: read again at #{ShopReference.minimum(:read_at).utc.iso8601}, 33 rows " \
+          "(entry 15, locale 4, location 1, metafield_definition 10, publication 2, selling_plan_group 1); the reading before: #{before}"
+        )
+        expect(output).not_to include("references_outdated")
+      end
+      readings = shopify_requests.select { |body| Shopify::Document.name(body["query"]).start_with?("Reference") }
+      expect(readings.flat_map { |body| Shopify::Document.operations(body["query"]) }.uniq).to eq(%w[query])
+      expect(shop.mutations.map(&:first).first).to eq("CreateProduct")
+    end
+
     it "creates the draft when all three are said, and says so" do
       prepared, shop = pushable
 
