@@ -9,7 +9,8 @@ class ImportRun < ApplicationRecord
   # done:        it did what was due, as far as its limit reached
   # time_box:    it stopped at its time box; the rest waits for the next run
   # blocked:     a host refused: the supplier's (AGENTS.md, rule 7), which
-  #              ends the run, or the shop's, which ends its dry runs
+  #              ends the run, or ends the readings of listings where it
+  #              refused one, or the shop's, which ends its dry runs
   # failed:      an error it did not expect
   # skipped:     another run was working; this one did nothing
   # interrupted: its process stopped before it finished
@@ -30,9 +31,13 @@ class ImportRun < ApplicationRecord
   # dry_runs_left:     ready products whose dry run it left to a person
   # dry_runs_waiting:  dry runs that were due and not made (no credentials,
   #                    the time box, the shop stopped answering)
+  # listings_read:     the supplier's listings its dry runs asked the
+  #                    supplier for again, for a starting stock: one
+  #                    reading of the synchronisation each, a refused or
+  #                    failed one too (at most the run's limit)
   COUNTS = %w[
     listings_new listings_waiting products_again products_waiting products_left products_failed steps_run ai_requests
-    dry_runs_create dry_runs_complete dry_runs_blocked dry_runs_nothing dry_runs_left dry_runs_waiting
+    dry_runs_create dry_runs_complete dry_runs_blocked dry_runs_nothing dry_runs_left dry_runs_waiting listings_read
   ].freeze
   DRY_RUNS = %w[dry_runs_create dry_runs_complete dry_runs_blocked dry_runs_nothing].freeze
 

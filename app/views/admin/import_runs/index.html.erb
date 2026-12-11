@@ -26,7 +26,7 @@
         <th class="px-4 py-2 font-medium">Started</th><th class="px-2 py-2 text-right font-medium">Duration</th><th class="px-2 py-2 font-medium">Status</th>
         <th class="px-2 py-2 font-medium" title="New listings taken in (waiting), products taken up again (waiting), left to a person, failed, steps run">Prepared</th>
         <th class="px-2 py-2 font-medium">Model</th>
-        <th class="px-2 py-2 font-medium" title="Would create, would complete, blocked, nothing to send; left to a person, waiting">Dry runs</th>
+        <th class="px-2 py-2 font-medium" title="Would create, would complete, blocked, nothing to send; left to a person, waiting; the supplier's listings read again for a starting stock">Dry runs</th>
         <th class="px-4 py-2 font-medium">What it said</th>
       </tr>
     </thead>
@@ -49,7 +49,11 @@
             <td class="whitespace-nowrap px-2 py-2 text-xs text-zinc-600 tabular-nums">
               <%= run.number(:dry_runs_create) %> create · <%= run.number(:dry_runs_complete) %> complete · <%= run.number(:dry_runs_blocked) %> blocked · <%= run.number(:dry_runs_nothing) %> nothing
               <div><%= run.number(:dry_runs_left) %> left to a person · <%= run.number(:dry_runs_waiting) %> wait</div>
+              <div><%= pluralize(run.number(:listings_read), "listing") %> read again</div>
               <% if run.shop_stop %><div><%= badge run.shop_stop, Imports::Automation::DryRuns::STOPS_THAT_BLOCK.include?(run.shop_stop) ? :bad : :warn %></div><% end %>
+              <% if (reading = run.notes.detect { |note| Imports::Automation::DryRuns::NO_FURTHER_READING.key?(note["code"]) }) %>
+                <div><%= badge reading["code"], reading["code"] == "reading_refused" ? :bad : :warn %></div>
+              <% end %>
             </td>
           <% end %>
           <td class="px-4 py-2 text-xs text-zinc-600"><%= safe_join(run.notes.map { |note| tag.div(note["detail"]) }) %></td>
