@@ -114,7 +114,7 @@ app, within the budgets below.
 | `AI_MONTHLY_BUDGET_USD` | `30` | Estimated cost allowed per calendar month. |
 | `AI_MAX_COST_PER_PRODUCT_USD` | `0.50` | Estimated cost allowed per product within 30 days. |
 | `AI_BENCHMARK_MAX_COST_USD` | `5` | Cost cap of one `ai:benchmark` invocation (`MAX_COST` overrides it per invocation). |
-| `BUSINESS_TIME_ZONE` | `Europe/Berlin` | Where a budget day and a budget month begin. |
+| `BUSINESS_TIME_ZONE` | `Europe/Berlin` | Where a day of the business begins: "today" for a purchase's date and the day after a take-over of the stock, the day of the import an assumed release date counts from, the day a model price is valid on, and the budget day and month. Times stay UTC. |
 
 A model can be configured only if `config/ai_model_prices.yml` has a price for
 it. Per-invocation options of `ai:benchmark`: `LIMIT`, `PRODUCTS`, `MODELS`,

@@ -112,8 +112,9 @@ entries that are missing into the `ai_model_prices` table and never changes a
 row that exists.
 
 * **A price change is a new entry** with a later `valid_from`. A request is
-  estimated with the price that was valid on its day and keeps a reference to
-  that row, so earlier figures do not change.
+  estimated with the price that was valid on its day (in
+  `BUSINESS_TIME_ZONE`) and keeps a reference to that row, so earlier
+  figures do not change.
 * **A model without a price is not called.** Without a price there could be
   neither a reservation nor a cost record.
 * The prices are the standard tier for requests of up to 272,000 input tokens.

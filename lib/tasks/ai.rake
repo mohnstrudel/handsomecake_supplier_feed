@@ -47,7 +47,7 @@ namespace :ai do
   task costs: :environment do
     summary = Ai::Budget.new.summary
     zone = FeedSettings.business_time_zone
-    puts "AI cost estimate (#{zone.name}, #{Time.current.in_time_zone(zone).to_date})"
+    puts "AI cost estimate (#{zone.name}, #{FeedSettings.business_day})"
     puts "  today:      #{Ai::Cost.format(summary[:day][:spent])} of #{Ai::Cost.format(summary[:day][:limit], 2)} USD"
     puts "  this month: #{Ai::Cost.format(summary[:month][:spent])} of #{Ai::Cost.format(summary[:month][:limit], 2)} USD"
 

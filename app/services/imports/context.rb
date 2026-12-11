@@ -4,7 +4,7 @@ module Imports
   #
   # ai_blocker is the reason no model may be asked now (nil when one may).
   Context = Data.define(:prepared, :product, :client, :workspace, :ai_blocker, :now, :random, :directory) do
-    def today = now.in_time_zone(FeedSettings.business_time_zone).to_date
+    def today = FeedSettings.business_day(now)
 
     def require_model!
       raise Blocked.new(ai_blocker) if ai_blocker
