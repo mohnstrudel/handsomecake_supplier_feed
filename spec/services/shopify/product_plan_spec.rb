@@ -294,7 +294,27 @@ RSpec.describe Shopify::ProductPlan do
 
       expect(quantities(plan)).to eq([ nil ])
       expect(plan.blockers.map { |problem| [ problem.code, problem.detail ] }).to include(
-        [ "stock_undecided", "Variant \"Regular / 1:6\" gets no starting stock: The listing was last read on #{prepared.supplier_product.last_scraped_at.utc.iso8601}. Read the listing again." ]
+        [ "stock_undecided", "Variant \"Regular / 1:6\" gets no starting stock: The listing was last read on #{prepared.supplier_product.last_scraped_at.utc.iso8601}. A push reads it again before it creates the product." ]
+      )
+    end
+
+    # The plan reads the database alone: what a push found reading the
+    # listing just now is told to it (Shopify::ListingReading).
+    it "says what became of the listing a push read again just now" do
+      prepared = prepared_product
+      listing = prepared.supplier_product
+      listing.update_columns(last_scraped_at: 4.days.ago)
+      plan = plan_for(prepared.reload, readings: { listing.id => "It could not be read again just now." })
+
+      expect(plan.blockers.map(&:detail)).to include("Variant \"Regular / 1:6\" gets no starting stock: The listing was last read on #{listing.last_scraped_at.utc.iso8601}. It could not be read again just now.")
+    end
+
+    it "names the listing's button where a push does not read it again" do
+      prepared = prepared_product
+      prepared.supplier_product.update_columns(last_error: { "class" => "Http::StatusError", "message" => "boom" })
+
+      expect(plan_for(prepared).blockers.map(&:detail)).to include(
+        "Variant \"Regular / 1:6\" gets no starting stock: The last reading of the listing failed. \"Re-fetch details\" on the listing's page (tab \"Supplier data\") reads it again."
       )
     end
 

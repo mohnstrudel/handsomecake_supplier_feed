@@ -38,9 +38,10 @@ module Shopify
     end
 
     # Reads the listings again, through the synchronisation: its lock, its
-    # throttle, the robots policy.
+    # throttle, the robots policy. Returns the SyncRun of each supplier, a
+    # skipped one where another synchronisation held its lock.
     def self.read_listings(product_ids)
-      Product.where(id: product_ids).includes(:supplier).group_by(&:supplier).each do |supplier, products|
+      Product.where(id: product_ids).includes(:supplier).group_by(&:supplier).filter_map do |supplier, products|
         next unless supplier.active?
 
         Synchronization::Runner.new(supplier, mode: "refresh", trigger: "shop_push", options: { product_ids: products.map(&:id), detail_limit: products.size }).call

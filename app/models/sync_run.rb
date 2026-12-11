@@ -22,6 +22,13 @@ class SyncRun < ApplicationRecord
   def running? = status == "running"
   def ok? = FINISHED_OK.include?(status)
 
+  # The refusal of the supplier the run met (blocked, robots.txt, rate
+  # limiting: AGENTS.md, rule 7) as it recorded it, or nil when it met none.
+  def refusal
+    types = Synchronization::ProductSync::SUPPLIER_WIDE_ERRORS.map(&:name)
+    error_summary.detect { |entry| types.include?(entry["type"]) } || ({ "scope" => "run" } if status == "blocked")
+  end
+
   def bump(counter, by = 1)
     raise ArgumentError, "unknown counter #{counter}" unless COUNTERS.include?(counter)
 

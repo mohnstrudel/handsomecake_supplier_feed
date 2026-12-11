@@ -78,15 +78,23 @@ module Shopify
       end
     end
 
-    def self.call(prepared, references: References.new, existing: nil, now: Time.current)
-      new(prepared, references, existing, now).call
+    # readings: what became of the supplier's listings a push read again
+    # just now for the starting stock (Shopify::ListingReading#told), by
+    # listing ID: what stock_undecided says where one is still not decided.
+    def self.call(prepared, references: References.new, existing: nil, now: Time.current, readings: {})
+      new(prepared, references, existing, now, readings).call
     end
 
-    def initialize(prepared, references, existing, now)
+    # Whether nothing in the product itself stops a push: no hold, prepared
+    # and eligible (#check_state says what stops it).
+    def self.plannable?(prepared) = !prepared.held? && prepared.ready? && prepared.eligibility == "eligible"
+
+    def initialize(prepared, references, existing, now, readings = {})
       @prepared = prepared
       @references = references
       @existing = existing
       @now = now
+      @readings = readings
       @problems = []
       # Entries the shop lacks and the import may create: a studio, nothing else.
       @creates = []
@@ -124,6 +132,8 @@ module Shopify
     def note(code, detail) = @problems << Problem.new(code: code, detail: detail, blocks: false)
 
     def check_state
+      return if self.class.plannable?(@prepared)
+
       blocker("on_hold", @prepared.paused? ? "A person paused the product." : "A person excluded the product.") if @prepared.held?
       return if @prepared.ready? && @prepared.eligibility == "eligible"
 
@@ -190,11 +200,24 @@ module Shopify
       supplier = @supply.fetch(variant.id)
       quantity = Stock::Policy.starting(supplier, cap: STARTING_STOCK).target
       if quantity.nil?
-        blocker("stock_undecided", "Variant \"#{label}\" gets no starting stock: #{supplier.detail} Read the listing again.")
+        blocker("stock_undecided", [ "Variant \"#{label}\" gets no starting stock: #{supplier.detail}", next_reading(supplier) ].compact.join(" "))
       elsif quantity.zero?
         note("starting_stock_zero", "Variant \"#{label}\" is created with stock 0: #{supplier.detail}")
       end
       quantity
+    end
+
+    # What becomes of the listings behind an undecided variant: what a push
+    # found reading them just now, or who reads them. A push reads a listing
+    # again only where nothing but the age of its reading leaves the variant
+    # undecided; a person reads any other with the listing's button.
+    def next_reading(supplier)
+      told = supplier.listings.filter_map { |id| @readings[id] }.uniq
+      return told.join(" ") if told.any?
+      return "A push reads it again before it creates the product." if supplier.stale.any?
+      return nil if supplier.closed? || supplier.listings.empty?
+
+      "#{ListingReading::BUTTON} reads it again."
     end
 
     # A product the shop has and that is not the linked one stands in the
