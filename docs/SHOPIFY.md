@@ -213,7 +213,9 @@ Rules of a reading:
   a list that does not end, leaves the stored rows as they were. Half a list
   of studios would make the import propose duplicates.
 * **A reading has an age.** A plan refuses references older than 24 hours
-  (`Shopify::ProductPlan::MAX_AGE`).
+  (`Shopify::ProductPlan::MAX_AGE`), or none. A push that finds either reads
+  them first (see [Read again by a push](#read-again-by-a-push)): the task is
+  for a reading by hand.
 * **Names are found however they are written** (`Imports::Names.title_key`),
   and by handle where the name is not what the import calls the thing: goods
   in stock at the supplier are "Warehouse China" in the import layer and the
@@ -226,6 +228,95 @@ there, a model's proposal that names it becomes that entry
 (`franchises.shopify_metaobject_id`), and prepared products that waited for a
 franchise to be confirmed are looked at again. The directory keeps its own
 spelling of a name; the shop's spelling is added as another one.
+
+### Read again by a push
+
+**A push reads the shop's references again where they are missing or older
+than 24 hours** (owner, 2026-12-11), before it reads anything else or builds
+its plan (`Shopify::ReferenceReading`, the step `references`). Every kind of
+run does: a push that creates or completes, an activation, a maintenance run
+(the location its stock is kept at is one of the references), as a dry run
+or a write, from the admin interface (`ShopPreviewJob`, `ShopPushJob`) or the
+task. A dry run of the last 30 minutes may have found them fresh and the
+write that confirms it too old: the write reads them too.
+
+* **The task's reading** (`Shopify::ReferenceSync`): queries only, with the
+  client the run has. A write's client sends queries for it; no other client
+  is built. The rows are replaced in one transaction or not at all, and what
+  a reading sets off follows as from the task: the shop's franchises enter
+  the directory, and the prepared products that waited for one are looked at
+  again.
+* **Once, outside a transaction, and with no lock of its own.** The push
+  holds the advisory lock of its prepared product (`Imports::Lock`, which
+  never waits); the reading takes no other. Where another run stores a
+  reading at that moment, its rows wait for that one transaction, which
+  writes rows and sends nothing. The products it looks at again
+  (`Imports::State.refresh!`, which recomputes a product's state from its
+  steps and writes its row, without a lock) may include the one being
+  pushed, when the reading confirms its franchise: the push holds that lock
+  itself and loads the product again after the reading, so that the
+  listings it reads and the plan it builds start from what the reading left.
+  The plan still reads the database alone.
+* **The same shop gives the same plan.** The time of a reading is no part of
+  the plan's digest (`Plan#digest`), so a write whose dry run found the
+  references fresh goes on after reading them again. Where the reading
+  changed what would be written (another location, an entry with another
+  ID), the write is refused (`preview_outdated`) and nothing is sent.
+* **Nothing is retried.** A refusal (HTTP 401 or 403, a scope the app lacks),
+  a throttle the client could not wait out, an answer it could not use or a
+  list that does not end leaves the stored rows as they were. The run then
+  ends `blocked`, before anything else is read or sent, a maintenance run
+  too, and the next push reads them again.
+* **Two runs at once** that find them too old both read them. The second
+  reading is needless and rare (the references turn too old once a day),
+  and nothing is added to prevent it; neither leaves half a reading. Where
+  both replace the same rows, the second transaction waits for the first
+  and writes them once more; where both insert a row (an entry the shop
+  added since the last reading), the second meets the unique index on
+  `shop_id` and is rolled back whole, as is a transaction PostgreSQL ends
+  for a deadlock. A push whose reading broke off so goes on with the
+  reading the other stored, which is fresh, and says so; otherwise it ends
+  `blocked` as after a failed reading. Where the shop changed in the
+  seconds between the two readings, what is stored is the reading stored
+  last, which may be the older one, or rows of both: as if the shop had
+  been read a few seconds earlier.
+* **A second push right after reads nothing:** they are fresh.
+
+The push records the reading as its step `references` (`ok` when it went
+through, `skipped` otherwise, never `failed`): the outcome, the time of the
+reading and of the one it replaced, the rows by kind (an entry by its type),
+the franchises linked or created and the products looked at again, and no
+name of the shop's. It logs `shopify.references_read` with the same counts,
+and the report of the task gives it a line. The step changes nothing in the
+shop: a run whose only step it is had nothing to send.
+
+Where they are still missing or too old after it, `references_missing` and
+`references_outdated` say so, and what became of the reading:
+
+| Outcome | What follows the age of the references |
+| --- | --- |
+| `failed` | "Reading them just now failed:" the client's message (a message of Shopify is cleaned of the client secret before it is raised) and the error's class. "Nothing stored was changed, and nothing is retried: the next push reads them, or `bin/rails shopify:references`." |
+| `broke` | The same for an error that is not the shop's answer (the database), with the class only. |
+| `not_configured` | "They cannot be read: Shopify is not configured (SHOPIFY_SHOP_DOMAIN and the app's credentials)." Nothing is sent. Where the references are fresh, a push without credentials says, as before, that the shop could not be asked (the step `shop`). |
+| `not_permitted` | The scheduled run's sentence: it reads them once, before its dry runs, and not again in the same run. |
+| `read` | Only where the shop's answer named nothing at all: "Reading them just now found none: …". |
+
+Where a reading did not go through and the references are fresh all the
+same (another run stored its reading meanwhile), the push goes on, and its
+step says that the plan rests on the reading stored now.
+
+Only `failed` and `broke` name the task. A plan built without a push
+(`bin/rails shopify:plan`, the check before the admin interface offers a
+write) says that a push reads them before it builds its plan.
+
+**The scheduled run** reads them once, before its dry runs, where they would
+become too old during the run (older than 24 hours less
+`IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS`), through the same
+`Shopify::ReferenceReading`. Where that reading does not go through, its dry
+runs end (`shop_stop`), and an error that is not the shop's answer fails the
+run, as before. Its dry runs do not read them again: one that finds them too
+old after all (a run that overran its time box) is `blocked` and made again
+by the next run ([`IMPORT.md`](IMPORT.md), "The dry runs").
 
 ## The plan
 
@@ -264,7 +355,7 @@ A problem either blocks or is a note:
 | Code | Blocks | Meaning |
 | --- | --- | --- |
 | `on_hold`, `not_ready` | yes | A person paused or excluded the product, or it is not in state `ready`. An excluded or unprepared product has no plan at all. |
-| `references_missing`, `references_outdated` | yes | The shop was never read, or more than 24 hours ago. |
+| `references_missing`, `references_outdated` | yes | No reading of the shop's references is stored, or the last is more than 24 hours old. A push reads them again before its plan; these remain where that reading did not go through, and say why (see [Read again by a push](#read-again-by-a-push)). |
 | `title_missing`, `description_missing`, `no_variant`, `sku_missing`, `price_missing`, `cost_missing`, `no_image` | yes | The prepared product lacks something. A variant from 1000 USD on has a cost per item once a person entered its shipping, where the price rules name none (owner, 2026-12-11): until then `cost_missing` says so and what to do ([`IMPORT.md`](IMPORT.md), "Prices"). |
 | `option_value_missing`, `variants_indistinct` | yes | A variant has no value for an option another variant has, or two variants have the same values. |
 | `franchise_not_in_shop`, `studio_missing`, `scale_not_in_shop`, `edition_not_in_shop`, `color_not_in_shop`, `warehouse_location_not_in_shop` | yes | The shop has no entry for the value. **No entry is created automatically**, an edition least of all. |
@@ -543,6 +634,7 @@ What a push does, in this order:
 
 | Step | What is sent | |
 | --- | --- | --- |
+| `references` | queries | Where the shop's references are missing or older than 24 hours, for every kind of run: they are read again first (see [Read again by a push](#read-again-by-a-push)). Where they still are afterwards, the run ends `blocked`, and nothing else is read or sent. |
 | `listings` | the supplier's listing, through the synchronisation | For a product the push would create: the listings whose last reading is too old for the starting stock are read again first, each once, a dry run included (see [The starting stock](#the-starting-stock)). Not a request to the shop. |
 | The plan | queries | Whatever blocks the plan ends the push (`blocked`); nothing is sent. The app's scopes are checked first, so that no write begins that would be refused halfway. A listing read again that leaves the preparation due ends it too (`preparation_due`). |
 | `create_entry` | `metaobjectCreate` | A studio the shop lacks: its name and nothing else, visible. Not created when the shop's entries need more than a name. |
@@ -808,8 +900,9 @@ reading fresh and asks the supplier nothing.
 Nothing is read for a product the shop has (its stock is the maintenance
 run's) or for one that cannot be planned (held, excluded, not `ready`): a
 reading changes nothing for it until a person acts. Something else that
-blocks the plan (a SKU missing, the shop's references) does not keep the
-listing from being read.
+blocks the plan (a SKU missing) does not keep the listing from being read.
+The shop's references do where the push could not read them again: the run
+ends before it (see [Read again by a push](#read-again-by-a-push)).
 
 There is no waiting and no retry. The push records the reading as its step
 `listings` (`ok` when every listing was read, `skipped` otherwise, never
@@ -963,7 +1056,10 @@ API since 2026-04) makes a repeated request of the same run harmless.
 **A refill needs a fresh reading of the supplier** and a plan nothing blocks.
 Lowering the stock and offering the owner's own units need neither: the shop
 must not go on selling what the supplier no longer delivers, whatever else
-the prepared product waits for.
+the prepared product waits for. All of them need the shop's references,
+which name the location the stock is kept at: a run that found them missing
+or too old and could not read them again writes nothing (see
+[Read again by a push](#read-again-by-a-push)).
 
 A pre-order whose goods are in stock now stays in Seal's instalment plan: the
 run says so (`still_in_instalment_plan`) and a person takes it out in Seal if
@@ -1299,7 +1395,10 @@ found (`matches`) and the digest of its plan. For a product the shop does not
 have, the job first reads the supplier's listing again where its last reading
 is too old for the starting stock (see
 [The starting stock](#the-starting-stock)); the button and the notice say
-so. What was asked for is a row of
+so. Before that, as every push does, it reads the shop's references again
+where they are missing or older than 24 hours (see
+[Read again by a push](#read-again-by-a-push)): they are the shop's, and the
+notice "Reading the shop…" covers them. What was asked for is a row of
 `shop_push_requests`; the job takes it up once (`started_at`), so a job that
 runs again after a restart of the worker reads nothing again. While a request
 is waiting or running the page refreshes itself and no second one is taken;
@@ -1399,7 +1498,9 @@ looked at:
    as a blocked write and nothing is sent, not even a query. Then
    `Shopify::Push` writes with `confirms:`, so that the dry run is checked
    once more under the product's lock (`preview_outdated`), and everything
-   else is the push as described above: a blocked plan sends nothing, a
+   else is the push as described above: references that turned too old
+   since the dry run are read again first, and the write goes on only with
+   the dry run's plan; a blocked plan sends nothing, a
    product is created once as a draft, a product the shop has is completed,
    only approved images, read back, recorded.
 5. **Taken up once, never retried.** The job claims its request
@@ -1471,8 +1572,11 @@ person reads the shop and confirms their own. Its dry runs read a listing
 again for the starting stock like a person's (see
 [The starting stock](#the-starting-stock)), at most `IMPORT_AUTOMATION_LIMIT`
 listings a run, and none further after the supplier refused one or another
-synchronisation held the supplier's lock. What a scheduled dry run costs the
-shop and the supplier is listed in [`IMPORT.md`](IMPORT.md), "The dry runs".
+synchronisation held the supplier's lock. The shop's references the run reads
+once, before its dry runs; they do not read them again (see
+[Read again by a push](#read-again-by-a-push)). What a scheduled dry run
+costs the shop and the supplier is listed in [`IMPORT.md`](IMPORT.md), "The
+dry runs".
 
 ## Not built yet
 
@@ -1481,6 +1585,11 @@ at once from the admin interface: releasing those is the owner's (the staged
 rollout; the scheduled run's stage `dry_run` reads only). An image the shop could not process is reported and not replaced:
 sending it again, or removing one that was left out later, is a person's
 work in the shop.
+
+A reading of the shop's references on a schedule of its own, or from a
+button of the admin interface: a push reads them where it needs them, and
+`bin/rails shopify:references` reads them by hand (owner, 2026-12-11; the
+daily jobs are [issue #31](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/31)).
 
 For the stock:
 

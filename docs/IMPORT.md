@@ -803,7 +803,11 @@ in the way, recorded with the reason), or nothing to send.
   all. The shop's references are read again (queries only, as
   `bin/rails shopify:references` does) when they are older than a plan
   accepts minus the time box, so that no plan of the run is refused for
-  them.
+  them. It is the reading every push makes where they are too old
+  (`Shopify::ReferenceReading`; [`SHOPIFY.md`](SHOPIFY.md), "Read again by
+  a push"), and the run's only one: its dry runs do not read them again
+  (owner, 2026-12-11). One that finds them too old after all (a run past
+  its time box) is blocked, says so, and is made again by the next run.
 * **A refusal of access, a throttle the client could not wait out, an
   answer it could not use, or a failure of Seal** ends the dry runs of the
   run (`shop_stop`: `shop_refused`, `shop_throttled`, `shop_unreadable`,
@@ -831,7 +835,7 @@ What a dry run costs the shop, in queries (no mutation is ever sent):
 | --- | --- |
 | A run with nothing due | none |
 | A run with dry runs due | 1 (the scopes the app was granted: whether the shop answers) |
-| The references, about once a day | those of `bin/rails shopify:references` |
+| The references, about once a day, at most once a run | those of `bin/rails shopify:references` |
 | A dry run of a new product | 1 (scopes) + up to 3 (its SKUs, its title, its studio and character) + 1 per entry it would create (a studio the shop lacks) |
 | A dry run of a product the shop has | the same, + its state: 2 (the product, the first page of its images), + 1 per further page of images, + 1 per language it is translated into |
 | A pre-order whose plan belongs to Seal | + Seal's rules, page by page until a page brings nothing new, and the rule: GET requests only |
@@ -991,7 +995,8 @@ owner's to release.
 The connection to the shop exists ([`SHOPIFY.md`](SHOPIFY.md)):
 `bin/rails shopify:references` reads what a product refers to (and takes the
 shop's franchises into the directory, so that a franchise the shop has needs
-no confirmation), `bin/rails shopify:link` finds and links the products the
+no confirmation; a push reads it again where it is older than a day),
+`bin/rails shopify:link` finds and links the products the
 shop already has, and `bin/rails shopify:plan` shows what a prepared product
 would be in the shop, or what the shop's product lacks, and what stands in
 the way. `bin/rails shopify:push` is a dry run of the write unless it is told

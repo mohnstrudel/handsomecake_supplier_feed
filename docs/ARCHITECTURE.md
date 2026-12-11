@@ -448,7 +448,8 @@ several listings (a pre-order that returns as goods in stock).
   a table and not a cache because the plan, the admin interface and the later
   write all have to see the same reading, and because 1,400 entries cost a
   dozen requests to read. `Franchises::ShopSync` takes the shop's franchises
-  into the directory.
+  into the directory. Where no reading is stored, or one older than a plan
+  accepts, a push makes one before its plan (`Shopify::ReferenceReading`).
 * `Shopify::ProductPlan` builds from a prepared product and the references
   everything that would be written, and what stands in the way
   (`bin/rails shopify:plan`). `Shopify::ExistingProducts` asks the shop

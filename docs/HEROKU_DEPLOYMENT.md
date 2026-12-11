@@ -507,7 +507,7 @@ the admin interface once the last variable below is set.
 heroku config:set SHOPIFY_SHOP_DOMAIN=<name>.myshopify.com
 heroku config:set SHOPIFY_CLIENT_ID=<client id> SHOPIFY_CLIENT_SECRET=<client secret>
 heroku run bin/rails shopify:inspect              # how the shop is set up; queries only
-heroku run bin/rails shopify:references           # what a product refers to; read again when older than a day
+heroku run bin/rails shopify:references           # what a product refers to; a push reads it again when older than a day
 heroku run bin/rails shopify:link                 # which products the shop already has; links nothing unasked
 heroku run bin/rails shopify:push                 # DRY RUN of the push for every product that is ready
 ```
