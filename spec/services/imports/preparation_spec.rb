@@ -1310,6 +1310,18 @@ RSpec.describe "Preparing a product for the shop" do
         expect(Imports::Steps::Analyze.new(context).fingerprint).to eq("3e2edb2877c764ec2fce0db90b9a6b166d4167074023aa55e5281748f1b96153")
       end
 
+      it "are sent outside a database transaction, as every model call is" do
+        levels = []
+        stub_openai_pipeline("product_copy" => -> { levels << ActiveRecord::Base.connection.open_transactions; openai_http(openai_answer(AiHelpers::SAMPLE_COPY)) })
+        save_wording(photos: true)
+        outside = ActiveRecord::Base.connection.open_transactions # the transaction of the example itself
+
+        prepared = prepare(listing).prepared
+
+        expect(levels).to eq([ outside ])
+        expect(copy_step(prepared).details).to include("photos" => 2)
+      end
+
       it "are not fetched, and nothing is asked, while model work is off" do
         prepared = prepare(listing).prepared
         save_wording(photos: true)
