@@ -40,9 +40,12 @@ module Shopify
     # The product type says what the object is, not where its character
     # comes from: a statue of a game character is a figurine, not a video
     # game. The category the shop files the franchise under decides which.
+    # "Books & Films" and "Other": owner, 2026-12-11 (#26, question 1).
     PRODUCT_TYPES = {
       "Anime and Manga" => "Collectibles > Comics > Figurines",
-      "Computer Games" => "Collectibles > Video Games > Figurines"
+      "Computer Games" => "Collectibles > Video Games > Figurines",
+      "Books & Films" => "Collectibles > Figurines",
+      "Other" => "Collectibles > Figurines"
     }.freeze
     # References older than this are read again before a plan counts.
     MAX_AGE = 24.hours

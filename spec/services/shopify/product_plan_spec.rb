@@ -393,11 +393,21 @@ RSpec.describe Shopify::ProductPlan do
     end
 
     it "keep the category and leave the type open where there is no rule for the category" do
-      plan = plan_for(prepared_product(shop: products_of(101, "Books & Films")))
+      plan = plan_for(prepared_product(shop: products_of(101, "Board Games")))
 
       expect(plan.product["productType"]).to be_nil
-      expect(note_of(plan)).to eq("Product type stays empty: there is no rule for the category \"Books & Films\".")
-      expect(plan.notes.map(&:detail)).to include("\"Books & Films\" is not among the choices of hsmc_meta.category: it is left out.")
+      expect(note_of(plan)).to eq("Product type stays empty: there is no rule for the category \"Board Games\".")
+      expect(plan.notes.map(&:detail)).to include("\"Board Games\" is not among the choices of hsmc_meta.category: it is left out.")
+    end
+
+    # Owner, 2026-12-11 (#26, question 1).
+    it "make a figurine of a franchise the shop files under \"Books & Films\" or \"Other\"" do
+      [ "Books & Films", "Other" ].each do |category|
+        plan = plan_for(prepared_product(shop: products_of(101, category)))
+
+        expect(plan.product["productType"]).to eq("Collectibles > Figurines")
+        expect(note_of(plan)).to be_nil
+      end
     end
   end
 
