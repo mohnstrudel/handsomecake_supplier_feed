@@ -81,6 +81,23 @@ stored (gzip) in `product_snapshots`, so the admin action **Re-run parser**
 re-parses without contacting the supplier, and parser fixes can be verified
 against exactly what the supplier served.
 
+A re-parse is not a reading of the supplier: `ProductSync#reparse` saves
+through `ProductPersister#reparse!`, a reading through `#save!`. A re-parse
+writes what the parser makes of the stored page and records its changes as a
+reading would: `content_changed_at` moves for a meaningful change, the
+warnings, `extraction_status` and `needs_review` follow the parser, and a
+change ends a review (`reviewed_at`). It leaves what only a reading can tell:
+`last_scraped_at`, `refetch_requested_at`, `consecutive_failures`,
+`consecutive_not_found`, `last_error` and `delisted_at`, which the refresh
+rotation, the retries, the stock rule and the API go by. The stored page is
+as old as the reading that stored it, and parsing it again undoes nothing that
+happened at the supplier since: a delisted product stays delisted, and no
+`relisted` is recorded. A snapshot is stored only with a reading that
+published its product, so a re-parse seldom meets one without details: a
+snapshot stored by hand, or a row folded into a pending one with the
+product's ID once a fixed parser reads that ID on the stored page. The
+re-parse publishes it, and it still has no reading.
+
 ## Synchronisation
 
 ### Two phases
@@ -151,7 +168,7 @@ Timestamps exposed by the API:
 | `first_seen_at` | first sighting in the catalog / manual import | ordering of pending products |
 | `published_at` | details extracted for the first time | `/products`, `/products/latest`, `since`, feeds |
 | `content_changed_at` | last *meaningful* change | `/products/updated`, `updated_since` |
-| `last_scraped_at` | last successful fetch (changed or not) | refresh rotation |
+| `last_scraped_at` | last successful fetch (changed or not); a re-parse leaves it | refresh rotation, stock rule |
 
 A re-scrape that finds nothing new changes only `last_scraped_at`.
 
@@ -523,7 +540,8 @@ Production logs are one JSON object per line on STDOUT (`JsonLogFormatter`,
 Lograge for requests). Domain events use `EventLog` with an `event` key, e.g.
 `sync.started`, `catalog.page`, `catalog.scanned`, `catalog.incomplete`,
 `catalog.beyond_coverage`, `product.synced`, `product.failed`,
-`product.not_found`, `sync.refused`, `sync.skipped`, `sync.interrupted`,
+`product.not_found`, `product.reparsed`,
+`sync.refused`, `sync.skipped`, `sync.interrupted`,
 `sync.finished`, `http.request`, `http.retry`, `robots.refreshed`,
 `image.downloaded`, `ai.request`, `ai.retry`,
 `mcp.tool_call`, `mcp.error`, `oauth.client_created`, `oauth.client_updated`,
