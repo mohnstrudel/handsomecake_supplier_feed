@@ -167,6 +167,26 @@ RSpec.describe Synchronization::ProductSync, "#reparse" do
     expect(product.last_scraped_at).to eq(read_at)
   end
 
+  # A parser that cannot read the stored page says nothing about the
+  # supplier's listing (#47): its last reading stays as it was, good or
+  # failed, and nothing else changes either.
+  it "changes nothing when the parser cannot read the stored page" do
+    product = listing_read
+    broken = Class.new(Suppliers::Fnc::Adapter) do
+      def parse_product(_source) = raise(Suppliers::ParseError, "The page has no product form.")
+    end
+    before = [ product.reload.attributes.except("updated_at"), product.variants.map(&:attributes), product.changes_log.count ]
+    logged = []
+    allow(EventLog).to receive(:warn) { |event, **context| logged << [ event, context[:error] ] }
+
+    result = reparse(product, adapter_class: broken)
+
+    expect(result).to have_attributes(outcome: :failed, error: be_a(Suppliers::ParseError))
+    expect([ product.reload.attributes.except("updated_at"), product.variants.map(&:attributes), product.changes_log.count ]).to eq(before)
+    expect(logged).to eq([ [ "product.reparse_failed", "Suppliers::ParseError" ] ])
+    expect(Stock::Supply.new.of(drawing_from(product))).to have_attributes(kind: :unknown, detail: "The listing was last read on #{read_at.utc.iso8601}.")
+  end
+
   # A snapshot is stored only with a reading that published its product,
   # and nothing takes a publication back. A re-parse meets a product
   # without details where a snapshot was stored by hand, or where a fixed

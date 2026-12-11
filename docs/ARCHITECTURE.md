@@ -96,7 +96,10 @@ availability its delisting left, and no `relisted` is recorded. A snapshot is
 stored only with a reading that published its product, so a re-parse seldom
 meets one without details: a snapshot stored by hand, or a row folded into a
 pending one with the product's ID once a fixed parser reads that ID on the
-stored page. The re-parse publishes it, and it still has no reading.
+stored page. The re-parse publishes it, and it still has no reading. A
+re-parse that fails changes nothing on the product: a parser that cannot read
+the stored page says nothing about the listing. The person who asked sees the
+error, and the log has it (`product.reparse_failed`).
 
 ## Synchronisation
 
@@ -540,7 +543,7 @@ Production logs are one JSON object per line on STDOUT (`JsonLogFormatter`,
 Lograge for requests). Domain events use `EventLog` with an `event` key, e.g.
 `sync.started`, `catalog.page`, `catalog.scanned`, `catalog.incomplete`,
 `catalog.beyond_coverage`, `product.synced`, `product.failed`,
-`product.not_found`, `product.reparsed`,
+`product.not_found`, `product.reparsed`, `product.reparse_failed`,
 `sync.refused`, `sync.skipped`, `sync.interrupted`,
 `sync.finished`, `http.request`, `http.retry`, `robots.refreshed`,
 `image.downloaded`, `ai.request`, `ai.retry`,
