@@ -70,6 +70,29 @@ RSpec.describe Synchronization::ProductSync, "#reparse" do
     expect(plan.variants.map { |variant| variant["quantity"] }).to all(be_nil)
   end
 
+  it "keeps a delisted listing delisted: no relisting, no change of its availability, nothing new for the feeds" do
+    product = listing_read
+    page_gone
+    FeedSettings.not_found_threshold.times { |attempt| travel_to(read_at + (attempt + 1).hours) { reading.call(product.reload) } }
+    product.reload
+    expect(product).to have_attributes(availability: "discontinued", consecutive_not_found: FeedSettings.not_found_threshold)
+    expect(product.delisted_at).to be_present
+    variant = drawing_from(product)
+    # A person said the listing is sold out; a reopening of it would spend that word.
+    variant.prepared_product.update_columns(listing_sold_out_at: 1.minute.ago, listing_sold_out_by: "anna@example.com")
+    before = [ reading_fields(product), product.content_changed_at, product.changes_log.count ]
+
+    result = reparse(product)
+
+    expect(result.outcome).to eq(:unchanged)
+    expect([ reading_fields(product), product.content_changed_at, product.changes_log.count ]).to eq(before)
+    expect(product.availability).to eq("discontinued")
+    expect(product.changes_log.pluck(:change_type)).not_to include("relisted")
+    expect(Product.not_delisted).not_to include(product)
+    expect(Stock::Supply.word_spent?(variant.prepared_product)).to be(false)
+    expect(Stock::Supply.new.of(variant)).to have_attributes(kind: :sold_out, detail: include("anna@example.com said on"))
+  end
+
   it "keeps the error of a last reading that failed, and its count" do
     product = listing_read(at: 1.hour.ago.change(usec: 0))
     page_gone
@@ -161,5 +184,22 @@ RSpec.describe Synchronization::ProductSync, "#reparse" do
     expect(product.changes_log.pluck(:change_type)).to eq([ "created" ])
     expect(reading_fields(product)).to include("last_scraped_at" => nil, "consecutive_failures" => 0, "last_error" => nil)
     expect(Stock::Supply.new.of(drawing_from(product)).detail).to eq("The listing was never read.")
+  end
+
+  it "leaves a reading after it to write what a reading writes" do
+    product = listing_read
+    page_gone
+    FeedSettings.not_found_threshold.times { reading.call(product.reload) }
+    reparse(product.reload)
+    expect(product.reload.delisted_at).to be_present
+    recorded = product.changes_log.pluck(:id)
+
+    stub_fnc_product("messmer")
+    reading.call(product)
+
+    expect(reading_fields(product)).to include("delisted_at" => nil, "consecutive_not_found" => 0, "consecutive_failures" => 0, "last_error" => nil)
+    expect(product.last_scraped_at).to be_within(1.minute).of(Time.current)
+    expect(product.changes_log.where.not(id: recorded).map { |change| [ change.change_type, change.previous_value, change.new_value ] })
+      .to contain_exactly([ "relisted", nil, nil ], [ "availability_change", "discontinued", "preorder" ])
   end
 end

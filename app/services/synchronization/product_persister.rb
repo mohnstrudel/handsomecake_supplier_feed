@@ -28,6 +28,7 @@ module Synchronization
     def write(reading:)
       Product.transaction do
         @product.lock!
+        keep_closing unless reading
         first_publication = !@product.published?
         before = ContentState.from_product(@product)
         after = ContentState.from_data(@data)
@@ -44,6 +45,13 @@ module Synchronization
         outcome = first_publication ? :created : (changes.any? ? :updated : :unchanged)
         Result.new(outcome: outcome, changes: changes, product: @product)
       end
+    end
+
+    # A delisted listing keeps the availability its delisting left
+    # ("discontinued", ProductSync#not_found): the older page does not open
+    # it again, and its availability is no change to record.
+    def keep_closing
+      @data = @data.dup.tap { |data| data.availability = @product.availability } if @product.delisted?
     end
 
     # The listing was read now and found: a run of failed or "not found"

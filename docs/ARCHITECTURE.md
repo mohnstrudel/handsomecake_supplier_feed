@@ -91,12 +91,12 @@ change ends a review (`reviewed_at`). It leaves what only a reading can tell:
 `consecutive_not_found`, `last_error` and `delisted_at`, which the refresh
 rotation, the retries, the stock rule and the API go by. The stored page is
 as old as the reading that stored it, and parsing it again undoes nothing that
-happened at the supplier since: a delisted product stays delisted, and no
-`relisted` is recorded. A snapshot is stored only with a reading that
-published its product, so a re-parse seldom meets one without details: a
-snapshot stored by hand, or a row folded into a pending one with the
-product's ID once a fixed parser reads that ID on the stored page. The
-re-parse publishes it, and it still has no reading.
+happened at the supplier since: a delisted product stays delisted, keeps the
+availability its delisting left, and no `relisted` is recorded. A snapshot is
+stored only with a reading that published its product, so a re-parse seldom
+meets one without details: a snapshot stored by hand, or a row folded into a
+pending one with the product's ID once a fixed parser reads that ID on the
+stored page. The re-parse publishes it, and it still has no reading.
 
 ## Synchronisation
 
