@@ -478,7 +478,9 @@ Read `docs/SHOPIFY.md` first.
   is complete or replaces nothing. A push that finds no reading, or one older
   than a plan accepts, makes one before its plan, once, by queries with the
   client it has, and is blocked where that fails (owner, 2026-12-11;
-  `Shopify::ReferenceReading`; the scheduled run makes one a run at most).
+  `Shopify::ReferenceReading`; the scheduled run makes one a run at most):
+  nothing further is read or sent, and a maintenance run lowers no stock
+  either, since the references name the location its stock is kept at.
 * **The shop's entries are used, never invented.** A franchise, scale,
   edition or colour the shop has no entry for is a problem of the plan that a
   person settles. Do not create an entry to make a product pass, an edition
