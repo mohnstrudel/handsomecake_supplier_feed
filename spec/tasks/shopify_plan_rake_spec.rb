@@ -369,8 +369,8 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
 
         expect(output).to include(
           "written, and the shop's product still lacks something (create #{shop.product['id']})",
-          "ok       references      shop: references: read again at #{ShopReference.minimum(:read_at).utc.iso8601}, 33 rows " \
-          "(entry 15, locale 4, location 1, metafield_definition 10, publication 2, selling_plan_group 1); the reading before: #{before}"
+          "ok       references      shop: references: read again at #{ShopReference.minimum(:read_at).utc.iso8601}, 34 rows " \
+          "(entry 15, locale 4, location 1, metafield_definition 10, publication 2, selling_plan_group 1, taxonomy_category 1); the reading before: #{before}"
         )
         expect(output).not_to include("references_outdated")
       end

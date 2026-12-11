@@ -10,15 +10,15 @@ RSpec.describe Shopify::References do
   end
 
   describe ".refresh!" do
-    it "stores locations, channels, languages, the shop's own metafield definitions, their entries and the selling plan groups" do
+    it "stores locations, channels, languages, the shop's own metafield definitions, their entries, the selling plan groups and the search for the standard category" do
       reading = refresh
 
       expect(reading.counts).to eq(
         "location" => 1, "publication" => 2, "locale" => 4, "metafield_definition" => 10, "selling_plan_group" => 1,
         "entry: franchise" => 3, "entry: vendor_manufacturer" => 2, "entry: scale" => 2, "entry: edition" => 2,
-        "entry: shopify--color-pattern" => 3, "entry: warehouse_location" => 3
+        "entry: shopify--color-pattern" => 3, "entry: warehouse_location" => 3, "taxonomy_category" => 1
       )
-      expect(ShopReference.count).to eq(33)
+      expect(ShopReference.count).to eq(34)
       expect(ShopReference.pluck(:read_at).uniq).to eq([ reading.read_at ])
     end
 
@@ -135,6 +135,88 @@ RSpec.describe Shopify::References do
     end
   end
 
+  # Shopify's standard category of a new product (owner, 2026-12-11; #58):
+  # Shopify's taxonomy, searched by the category's name, and only the one
+  # category whose full name is exactly the owner's.
+  describe "Shopify's standard category" do
+    let(:full_name) { "Arts & Entertainment > Hobbies & Creative Arts > Collectibles" }
+
+    def searched(*pages_of_nodes)
+      cursors = [ nil ] + Array.new(pages_of_nodes.size - 1) { |index| "c#{index + 1}" }
+      { "ReferenceStandardCategory" => lambda { |variables|
+        index = cursors.index(variables["after"])
+        shopify_ok({ "taxonomy" => { "categories" => ShopifyHelpers.page(pages_of_nodes.fetch(index), more: index < pages_of_nodes.size - 1, cursor: cursors[index + 1]) } })
+      } }
+    end
+
+    def category(id, name) = ShopifyHelpers.taxonomy_category(id, name)
+
+    it "is the owner's choice by its full name: the ID is read, not written into the code" do
+      expect(Shopify::ProductPlan::STANDARD_CATEGORY).to eq(full_name)
+    end
+
+    it "is searched by its own name and kept with its ID: only the category whose full name is exactly the owner's, not one that starts with it or has the word" do
+      refresh
+
+      search = shopify_requests.select { |body| Shopify::Document.name(body["query"]) == "ReferenceStandardCategory" }
+      expect(search.map { |body| body["variables"] }).to eq([ { "search" => "Collectibles", "first" => 250, "after" => nil } ])
+      row = described_class.new.standard_category
+      expect(row).to have_attributes(kind: "taxonomy_category", shop_id: "gid://shopify/TaxonomyCategory/ae-2-2", name: full_name, data: { "search" => "Collectibles", "found" => 1 })
+      expect(described_class.new.standard_category_search).to eq(row)
+      expect(described_class.standard_category_searched?).to be(true)
+    end
+
+    it "is not found where no category has exactly the full name: the search is stored, the category is not" do
+      refresh(searched([
+        category("ae-2-2-1", "#{full_name} > Autographs"), category("x-1", full_name.downcase), category("x-2", "#{full_name} "),
+        category("x-3", full_name.delete_suffix("s")), category("x-4", "Collectibles")
+      ]))
+
+      references = described_class.new
+      expect(references.standard_category).to be_nil
+      expect(references.standard_category_search).to have_attributes(
+        shop_id: "taxonomy_category/#{full_name}", name: full_name, data: { "search" => "Collectibles", "found" => 0, "ids" => [] }
+      )
+      expect(described_class.standard_category_searched?).to be(true)
+    end
+
+    it "is none of several with the full name: which one is meant is not guessed" do
+      refresh(searched([ category("ae-2-2", full_name), category("ae-9-9", full_name) ]))
+
+      references = described_class.new
+      expect(references.standard_category).to be_nil
+      expect(references.standard_category_search.data).to eq(
+        "search" => "Collectibles", "found" => 2, "ids" => %w[gid://shopify/TaxonomyCategory/ae-2-2 gid://shopify/TaxonomyCategory/ae-9-9]
+      )
+    end
+
+    it "is found on any page of the search, and a search that does not end replaces nothing" do
+      refresh(searched([ category("ae-2-2-1", "#{full_name} > Autographs") ], [ ShopifyHelpers::STANDARD_CATEGORY ]))
+      expect(described_class.new.standard_category.shop_id).to eq("gid://shopify/TaxonomyCategory/ae-2-2")
+
+      endless = ->(_) { shopify_ok({ "taxonomy" => { "categories" => ShopifyHelpers.page([], more: true, cursor: "again") } }) }
+      expect { refresh("ReferenceStandardCategory" => endless) }.to raise_error(Shopify::Error, "The shop's list taxonomy.categories did not end after 40 pages.")
+      expect(described_class.new.standard_category.shop_id).to eq("gid://shopify/TaxonomyCategory/ae-2-2")
+    end
+
+    it "is no reference of the shop: alone it is no reading, and it gives the references no age" do
+      empty = {
+        "ReferenceLocations" => shopify_ok({ "locations" => { "nodes" => [] } }), "ReferencePublications" => shopify_ok({ "publications" => { "nodes" => [] } }),
+        "ReferenceLocales" => shopify_ok({ "shopLocales" => [] }), "ReferenceMetafieldDefinitions" => shopify_ok({ "metafieldDefinitions" => ShopifyHelpers.page([]) }),
+        "ReferenceMetaobjectDefinitions" => shopify_ok({ "metaobjectDefinitions" => ShopifyHelpers.page([]) }),
+        "ReferenceSellingPlanGroups" => shopify_ok({ "sellingPlanGroups" => { "nodes" => [] } })
+      }
+      refresh(empty)
+
+      references = described_class.new
+      expect(ShopReference.pluck(:kind)).to eq(%w[taxonomy_category])
+      expect(references).to be_empty
+      expect(references.read_at).to be_nil
+      expect(described_class.read_at).to be_nil
+      expect(references.standard_category.shop_id).to eq("gid://shopify/TaxonomyCategory/ae-2-2")
+    end
+  end
+
   describe "#stock_location" do
     def locations(*nodes) = { "ReferenceLocations" => shopify_ok({ "locations" => { "nodes" => nodes } }) }
     def location(id, **changes) = { "id" => "gid://shopify/Location/#{id}", "name" => "Location #{id}", "isActive" => true, "fulfillsOnlineOrders" => true, "isFulfillmentService" => false }.merge(changes.stringify_keys)
@@ -159,5 +241,7 @@ RSpec.describe Shopify::References do
     expect(references.read_at).to be_nil
     expect(references.stock_location).to be_nil
     expect(references.translation_locales).to eq([])
+    expect(references.standard_category_search).to be_nil
+    expect(described_class.standard_category_searched?).to be(false)
   end
 end

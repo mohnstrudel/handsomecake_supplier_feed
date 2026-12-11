@@ -214,6 +214,24 @@ module ShopifyHelpers
 
   SEAL_GROUP = { "id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments", "merchantCode" => "Partial Payments", "appId" => "Seal Subscriptions" }.freeze
 
+  # Shopify's standard category the owner chose (2026-12-11), as Shopify's
+  # taxonomy names it (Shopify/product-taxonomy, dist/en/categories.txt).
+  STANDARD_CATEGORY = { "id" => "gid://shopify/TaxonomyCategory/ae-2-2", "fullName" => "Arts & Entertainment > Hobbies & Creative Arts > Collectibles" }.freeze
+
+  def taxonomy_category(id, full_name) = { "id" => "gid://shopify/TaxonomyCategory/#{id}", "fullName" => full_name }
+  module_function :taxonomy_category
+
+  # What a search of the taxonomy for "Collectibles" answers: the category,
+  # and before and after it categories whose full name starts with it or has
+  # the word, which an exact match does not take.
+  TAXONOMY_SEARCH = [
+    taxonomy_category("ae-2-2-1", "Arts & Entertainment > Hobbies & Creative Arts > Collectibles > Autographs"),
+    taxonomy_category("el-4-8-7-1-1", "Electronics > Communications > Telephony > Telephone Accessories > Phone Cards > Collectible Phone Cards"),
+    taxonomy_category("ae-2-2-10", "Arts & Entertainment > Hobbies & Creative Arts > Collectibles > Sports Collectibles"),
+    STANDARD_CATEGORY,
+    taxonomy_category("ae-2-2-8", "Arts & Entertainment > Hobbies & Creative Arts > Collectibles > Scale Models")
+  ].freeze
+
   FAKE_REFERENCES = {
     "ReferenceLocations" => ->(_) { { "locations" => { "nodes" => [
       { "id" => "gid://shopify/Location/11", "name" => "Main Warehouse", "isActive" => true, "fulfillsOnlineOrders" => true, "isFulfillmentService" => false }
@@ -237,6 +255,7 @@ module ShopifyHelpers
       "franchise" => (franchise && { "value" => "gid://shopify/Metaobject/#{franchise}" }), "category" => (category && { "value" => category })
     } }) } },
     "ReferenceSellingPlanGroups" => ->(variables) { { "sellingPlanGroups" => { "nodes" => variables["query"] == "app_id:ALL" ? [ SEAL_GROUP ] : [] } } },
+    "ReferenceStandardCategory" => ->(variables) { { "taxonomy" => { "categories" => page(variables["search"] == "Collectibles" ? TAXONOMY_SEARCH : []) } } },
     "ExistingVariants" => ->(_) { { "productVariants" => { "nodes" => [] } } },
     "ExistingProducts" => ->(_) { { "products" => { "nodes" => [] } } },
     "ExistingProduct" => ->(_) { { "product" => nil } },
@@ -290,14 +309,15 @@ module ShopifyHelpers
   end
   module_function :shop_stock_node
 
-  # The Messmer of the specs as an earlier import left it in the shop.
+  # The Messmer of the specs as an earlier import left it in the shop, without
+  # a standard category: the earlier import set none.
   # variants, metafields, groups and channels are given as plain lists;
   # media: the images, where their status matters (shop_image).
   def shop_product(variants: [ shop_variant ], metafields: [], groups: [], channels: [ "gid://shopify/Publication/21" ], **changes)
     {
       "id" => SHOP_PRODUCT_ID, "title" => "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio", "handle" => "elden-ring-messmer",
       "descriptionHtml" => "<p>The shop's own text.</p>", "status" => "ACTIVE", "vendor" => "Dragon Studio",
-      "productType" => "Collectibles > Video Games > Figurines", "tags" => [ "SMM" ], "templateSuffix" => "free-shipping-product",
+      "productType" => "Collectibles > Video Games > Figurines", "category" => nil, "tags" => [ "SMM" ], "templateSuffix" => "free-shipping-product",
       "mediaCount" => { "count" => 4 }, "options" => [ { "id" => "gid://shopify/ProductOption/7101", "name" => "Title" } ],
       "variants" => page(variants), "metafields" => page(metafields), "sellingPlanGroups" => page(groups),
       "resourcePublicationsV2" => page(channels.map { |id| { "isPublished" => true, "publication" => { "id" => id } } })

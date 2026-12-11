@@ -4,7 +4,8 @@ module Shopify
   # client that was built to write.
   #
   # The shapes were read from the schema of API version 2026-10
-  # (introspection, 2026-12-08; the status of a product on 2026-12-10).
+  # (introspection, 2026-12-08; the status of a product on 2026-12-10; the
+  # category of productSet from the reference of that version, 2026-12-11).
   # Raising the version means reading them again.
   module Mutations
     CREATE_ENTRY = <<~GRAPHQL.freeze
@@ -93,15 +94,17 @@ module Shopify
     end
 
     # The whole new product: a draft with its options, variants, starting
-    # stock and metafields. Images, translations, sales channels and the
-    # instalment plan follow as what the product then lacks.
+    # stock and metafields, and Shopify's standard category by its ID
+    # (ProductSetInput.category, an ID of a TaxonomyCategory in 2026-10).
+    # Images, translations, sales channels and the instalment plan follow
+    # as what the product then lacks.
     def product_input(plan)
       product = plan.product
       names = plan.variants.first.to_h["options"].to_h.keys
       options = names.map { |name| { "name" => name, "values" => plan.variants.map { |row| row["options"][name] }.uniq.map { |value| { "name" => value } } } }
       {
         "title" => product["title"], "descriptionHtml" => product["descriptionHtml"], "vendor" => product["vendor"], "productType" => product["productType"],
-        "tags" => product["tags"], "templateSuffix" => product["templateSuffix"], "status" => ProductPlan::STATUS,
+        "category" => product.dig("category", "id"), "tags" => product["tags"], "templateSuffix" => product["templateSuffix"], "status" => ProductPlan::STATUS,
         "productOptions" => options.presence || [ { "name" => ProductState::DEFAULT_OPTION, "values" => [ { "name" => ProductState::DEFAULT_VALUE } ] } ],
         "variants" => plan.variants.map { |row| variant_input(row, names, plan.stock_location) },
         "metafields" => plan.metafields.map { |field| field.slice("namespace", "key", "type").merge("value" => metafield_value(field)) }

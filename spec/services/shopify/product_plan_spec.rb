@@ -411,6 +411,84 @@ RSpec.describe Shopify::ProductPlan do
     end
   end
 
+  # Owner, 2026-12-11 (#26, question 1; #58): every product the import
+  # creates gets Shopify's standard category, read with the references.
+  describe "Shopify's standard category" do
+    let(:full_name) { "Arts & Entertainment > Hobbies & Creative Arts > Collectibles" }
+
+    def searched(*nodes) = { "ReferenceStandardCategory" => shopify_ok({ "taxonomy" => { "categories" => ShopifyHelpers.page(nodes) } }) }
+    def blocker_of(plan, code) = plan.blockers.detect { |problem| problem.code == code }&.detail
+    def link(prepared, origin, id: ShopifyHelpers::SHOP_PRODUCT_ID)
+      prepared.create_shop_product!(shopify_product_id: id, origin: origin, basis: ("title" if origin == "existing"), linked_by: "owner@example.com")
+      prepared.reload
+    end
+
+    it "is the category's ID and full name as the references found them, for a new product" do
+      plan = plan_for(prepared_product)
+
+      expect(plan.product["category"]).to eq("id" => "gid://shopify/TaxonomyCategory/ae-2-2", "fullName" => full_name)
+      expect(plan).not_to be_blocked
+    end
+
+    it "does not depend on the franchise or the category the shop files it under" do
+      plan = plan_for(prepared_product(shop: { "ReferenceProductConventions" => shopify_ok({ "products" => ShopifyHelpers.page([]) }) }))
+
+      expect(plan.product).to include("productType" => nil, "category" => { "id" => "gid://shopify/TaxonomyCategory/ae-2-2", "fullName" => full_name })
+      expect(codes_of(plan.notes)).to include("product_type_open")
+      expect(metafield(plan, "category")).to be_nil
+    end
+
+    it "stops a new product where the taxonomy has no category with exactly the full name, and the sentence names it" do
+      prepared = prepared_product(shop: searched(ShopifyHelpers.taxonomy_category("ae-2-2-1", "#{full_name} > Autographs")))
+      plan = plan_for(prepared)
+      read_at = ShopReference.minimum(:read_at).utc.iso8601
+
+      expect(plan.product["category"]).to be_nil
+      expect(plan.blockers.map { |problem| [ problem.code, problem.detail ] }).to eq([ [
+        "product_category_missing",
+        "Shopify's taxonomy has no category with the full name \"#{full_name}\" (the references read at #{read_at}, searched for \"Collectibles\"): " \
+        "a new product is created with this category or not at all. Where Shopify renamed it, the owner names the new full name (Shopify::ProductPlan::STANDARD_CATEGORY)."
+      ] ])
+    end
+
+    it "stops a new product where several categories have the full name" do
+      plan = plan_for(prepared_product(shop: searched(ShopifyHelpers::STANDARD_CATEGORY, ShopifyHelpers.taxonomy_category("ae-9-9", full_name))))
+
+      expect(blocker_of(plan, "product_category_missing")).to start_with("Shopify's taxonomy has 2 categories with the full name \"#{full_name}\"")
+        .and end_with("which one is meant is not guessed, and a new product is created with this category or not at all.")
+    end
+
+    it "is not looked for in references read before the search existed: those are outdated, and a push reads them again" do
+      prepared = prepared_product
+      ShopReference.where(kind: "taxonomy_category").delete_all
+      plan = plan_for(prepared)
+
+      expect(plan.blockers.map { |problem| [ problem.code, problem.detail ] }).to eq([ [
+        "references_outdated",
+        "The shop's references were read at #{ShopReference.minimum(:read_at).utc.iso8601}, before a reading looked for Shopify's standard category: " \
+        "a push reads them again before it builds its plan."
+      ] ])
+      expect(Shopify::ReferenceReading.due?(now: Time.current)).to be(true)
+    end
+
+    it "is none for a product the shop had before, which is not stopped where the taxonomy has no such category" do
+      prepared = link(prepared_product(shop: searched), "existing")
+      plan = plan_for(prepared)
+
+      expect(plan.product).to include("category" => nil)
+      expect(codes_of(plan.problems)).not_to include("product_category_missing")
+      expect(plan).not_to be_blocked
+    end
+
+    it "is what a product the import created is compared with, and none where the taxonomy has no such category" do
+      expect(plan_for(link(prepared_product, "created")).product["category"]).to eq("id" => "gid://shopify/TaxonomyCategory/ae-2-2", "fullName" => full_name)
+
+      plan = plan_for(link(prepared_product(shop: searched), "created", id: "gid://shopify/Product/7002"))
+      expect(plan.product["category"]).to be_nil
+      expect(codes_of(plan.problems)).not_to include("product_category_missing")
+    end
+  end
+
   describe "what the shop already has" do
     let(:prepared) { prepared_product }
 
@@ -481,6 +559,18 @@ RSpec.describe Shopify::ProductPlan do
       prepared.variants.first.update_columns(price_eur: prepared.variants.first.price_eur + 5)
 
       expect(plan_for(prepared.reload).digest).not_to eq(digest)
+    end
+
+    # A dry run of a new product made before #58 named no category: a write
+    # that confirms it is refused (preview_outdated), and the shop is read again.
+    it "covers the ID of the standard category, and not the time it was read at" do
+      digest = plan_for(prepared).digest
+      travel_to(2.hours.from_now) { read_shop_references }
+      expect(ShopReference.find_by(kind: "taxonomy_category").read_at).to be > 1.hour.from_now
+      expect(plan_for(prepared, now: 2.hours.from_now).digest).to eq(digest)
+
+      ShopReference.where(kind: "taxonomy_category").update_all(shop_id: "gid://shopify/TaxonomyCategory/ae-2-9")
+      expect(plan_for(prepared, now: 2.hours.from_now).digest).not_to eq(digest)
     end
   end
 

@@ -100,6 +100,15 @@ RSpec.describe Shopify::Push do
       )
     end
 
+    # Owner, 2026-12-11 (#58).
+    it "shows Shopify's standard category in the draft, by the ID the references read" do
+      prepared = prepared_for
+      push = dry_run(prepared)
+
+      expect(step(push, "create_product").dig("variables", "input", "category")).to eq("gid://shopify/TaxonomyCategory/ae-2-2")
+      expect(push.status).to eq("planned")
+    end
+
     it "shows what follows the draft: the approved images, every language, every sales channel" do
       prepared = prepared_for
       push = dry_run(prepared)
@@ -283,6 +292,21 @@ RSpec.describe Shopify::Push do
       expect(push.problems.select { |problem| problem["code"] == "still_missing" }.map { |problem| problem["detail"] }).to eq([
         "publication: Online Store is still missing after the write.", "publication: Shop is still missing after the write."
       ])
+    end
+
+    it "is not created where Shopify's taxonomy had no category with the owner's full name" do
+      prepared = prepared_for
+      ShopReference.where(kind: "taxonomy_category").update_all(
+        shop_id: "taxonomy_category/#{Shopify::ProductPlan::STANDARD_CATEGORY}", data: { "search" => "Collectibles", "found" => 0, "ids" => [] }
+      )
+
+      push = write(prepared)
+
+      expect(push.status).to eq("blocked")
+      expect(push.problems.select { |problem| problem["blocks"] }.map { |problem| problem["code"] }).to eq(%w[product_category_missing])
+      expect(shop.mutations).to be_empty
+      # A reading that looked and found nothing is not read again by every push.
+      expect(shopify_operations).not_to include(start_with("Reference"))
     end
 
     it "gets its options and their names in every language when its variants differ" do
