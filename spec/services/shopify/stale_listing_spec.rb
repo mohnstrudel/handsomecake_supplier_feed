@@ -341,6 +341,18 @@ RSpec.describe Shopify::Push, "reading a stale listing again" do
       expect(page_reads).to have_been_made.once
     end
 
+    it "is not offered once the listing went stale after the dry run: the plan from the database is no longer the dry run's" do
+      prepared = prepared_messmer(age: 71.hours)
+      preview = dry_run(prepared)
+      expect(reading(preview)).to be_nil
+      expect(Shopify::Preview.refusal_with_plan(preview, prepared.reload)).to be_nil
+
+      listing.update_columns(last_scraped_at: 73.hours.ago)
+
+      expect(Shopify::Preview.refusal_with_plan(preview, prepared.reload)).to eq(Shopify::Preview::CHANGED)
+      expect(page_reads).not_to have_been_made
+    end
+
     it "is refused with preview_outdated, and writes nothing, where the new reading changes the plan" do
       prepared = prepared_messmer(age: 71.hours)
       preview = dry_run(prepared)
