@@ -364,7 +364,9 @@ The suite runs against recorded, sanitised pages of the real supplier
 
 [`docs/HEROKU_DEPLOYMENT.md`](docs/HEROKU_DEPLOYMENT.md) is the complete guide:
 create the app, PostgreSQL, config vars, deploy with release-phase migrations,
-Heroku Scheduler jobs, logs, backups. The repository deploys nothing by itself.
+Heroku Scheduler jobs, logs, backups, and the checklist for switching on stage 1
+of the scheduled run (`bin/rails ops:check`, `bin/rails images:check`). The
+repository deploys nothing by itself.
 
 ## Documentation
 

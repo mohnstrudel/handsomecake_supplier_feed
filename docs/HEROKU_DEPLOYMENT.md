@@ -12,6 +12,338 @@ Facts in this guide were checked against the Heroku Dev Center and the Heroku
 CLI reference (v11) on 2026-12-03. The CLI commands were not run against a live
 Heroku account when this guide was written.
 
+## Switching on stage 1 of the scheduled run
+
+Stage 1 (`IMPORT_AUTOMATION=dry_run`) prepares, every hour, the listings the
+feed first saw since a start date and the prepared products whose steps are
+due again. Then it reads in dry runs what a push would do. It writes nothing
+to the shop or to Seal (section 17, "The scheduled run"; `docs/IMPORT.md`,
+"The scheduled run").
+
+This is the checklist for switching it on, for an app that is deployed and
+synchronises (sections 1 to 7; a first deploy starts at section 1). Follow
+it in order. Every step is yours: nothing in the repository sets a config
+var, adds a Scheduler entry or deploys (`AGENTS.md`, rule 12). The Heroku
+facts in this section were read on 2026-12-11 from the Dev Center pages it
+links. Neither command below has run on a dyno yet.
+
+Two commands say where the app stands. Neither changes anything:
+
+| Command | What it does |
+| --- | --- |
+| `heroku run bin/rails ops:check` | Reads the config vars and the database, and sends no request. One line per check, marked `ok` (in place), `!!` (missing, too old or failing) or `--` (not needed for stage 1, or optional). A credential is "set" or "not set", never its value. Ends with a verdict per stage and the open steps of this checklist. Exit status 0, whatever it finds. |
+| `heroku run bin/rails images:check PRODUCT=<supplier product ID>` | Does the image work of the content review on the dyno, without a model: fetches up to 6 approved images of one listing from the image host, scales them and builds the contact sheet in a temporary directory. Prints sizes, times, the libvips version and the memory. Keeps no file; in the database it touches only the image host's rate limit (`http_throttles`). Exit status 1 only when libvips failed. |
+
+### Step 1. New credentials
+
+Issue the three credentials new for the app, each where it is issued, and
+set them with the shop's domain. A value goes into `heroku config:set` only,
+never into the repository, a ticket or a chat (`AGENTS.md`, rule 10).
+
+| Config var | Where it is issued |
+| --- | --- |
+| `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET` | The settings of the shop's app in Shopify's Dev Dashboard, where the client ID and the client secret are shown (`docs/SHOPIFY.md`, "An app from the Dev Dashboard"). This repository does not describe how the Dev Dashboard issues a new secret. |
+| `SEAL_API_TOKEN` | The Seal Subscriptions app: Settings, General Settings, API (`docs/SHOPIFY.md`, "The selling plan group"). |
+| `OPENAI_API_KEY` | The model provider's console, where the key gets a spending limit as well (section 16). |
+
+```bash
+heroku config:set SHOPIFY_SHOP_DOMAIN=<name>.myshopify.com
+heroku config:set SHOPIFY_CLIENT_ID=<client id> SHOPIFY_CLIENT_SECRET=<client secret>
+heroku config:set SEAL_API_TOKEN=<the token of Seal's Merchant API>
+heroku config:set OPENAI_API_KEY=<the model API key>
+```
+
+`heroku config` prints the values; `ops:check` says only "set".
+
+### Step 2. Deploy main
+
+```bash
+git push heroku main
+```
+
+The release phase migrates and runs the seed (section 5). The seed also adds
+the model prices of `config/ai_model_prices.yml` to the database: a model
+without a price for today is never called.
+
+### Step 3. ops:check
+
+```bash
+heroku run bin/rails ops:check
+```
+
+It ends with a verdict and the next steps, for example:
+
+```
+== Verdict
+!!  Stage 1 (dry_run)                       not ready. Missing: SEAL_API_TOKEN, IMPORT_AUTOMATION_SINCE
+--  Stage 2 (drafts)                        not a stage of this version (#28): IMPORT_AUTOMATION=drafts counts as off
+--  Stage 3 (activate)                      not a stage of this version (#29): IMPORT_AUTOMATION=activate counts as off
+```
+
+Only what stage 1 needs makes it "not ready": the supplier row, the shop's
+domain and the app's credentials, Seal's token, the model key, model work, a
+price for each configured model, budgets above zero, libvips, the start
+date, the hourly sync and, once the stage is on, the hourly import. Every
+other `!!` (an old daily entry, failed jobs, no administrator) is listed
+under "Needs a look". The webhook, the jobs and mail are reported but never
+hold stage 1 back. "Next steps" names the open steps of this checklist in
+order. Run it again after each step.
+
+**Too old.** A Scheduler entry counts as too old when its last run started
+more than twice its interval and a quarter of an hour ago: 2 h 15 min for an
+hourly entry, 48 h 15 min for a daily one. Heroku runs a scheduled job
+"expected but not guaranteed" and may skip one on rare occasions
+([Scheduler](https://devcenter.heroku.com/articles/scheduler)), so one missed
+run is not reported. `ops:check` counts the runs the Scheduler started (its
+dynos are named `scheduler.<n>`), not runs by hand. It cannot see
+`stock:reconcile` and `stock:status`, which record no run, nor
+`stock:check_suppliers` when it found nothing due. `imports:automate`
+records nothing while the stage is off.
+
+### Step 4. images:check
+
+The image work of the content review has run on macOS only. This runs it on
+a dyno, without a model, and measures it:
+
+```bash
+heroku run bin/rails images:check PRODUCT=<supplier product ID>
+heroku run --size=<size> bin/rails images:check PRODUCT=<supplier product ID>   # Standard or Performance dynos: the size of the imports:automate entry
+```
+
+* `PRODUCT` is the supplier product ID: the number in the address of the
+  listing's page in the admin interface, `/admin/products/<id>`. `LIMIT`
+  (6, at most 9) is how many of its approved images it takes.
+* Run it on the size the `imports:automate` entry is to have (step 5). On an
+  app with Eco or Basic dynos that is the app's own type, the only one a
+  one-off dyno can have
+  ([One-off dynos](https://devcenter.heroku.com/articles/one-off-dynos)).
+* It needs a listing whose images the content review approved: one whose
+  "Prepared data" tab counts approved images under "Images". Otherwise it
+  says so and fetches nothing. Where the content review has not run yet, prepare one listing
+  with model work first, on that one-off dyno only. This is paid and counts
+  against the budgets (section 16):
+
+  ```bash
+  heroku run -e IMPORT_AI_ENABLED=true -- bin/rails imports:prepare PRODUCTS=<supplier product ID>
+  ```
+
+It prints, per image, the size and the time to fetch it and to read and
+scale it. Then come the contact sheet, the total time, the libvips version
+and the process's peak memory (`VmHWM`). The app's JSON log lines
+(`image.downloaded`) appear between its lines. Exit status 1 means libvips
+could not process an image: the content review cannot work on that dyno.
+
+Record the result here:
+
+| Date | Dyno size | libvips | Images | Total | Peak memory |
+| --- | --- | --- | --- | --- | --- |
+| – | – | – | – | – | not run on a dyno yet |
+
+Eco, Basic and Standard-1X dynos have 512 MB of memory, Standard-2X 1 GB
+([Dyno types](https://devcenter.heroku.com/articles/dyno-types)). The
+scheduled run does this work and more in one process. If the peak comes near
+the dyno's memory, give `imports:automate` a larger size (step 5).
+
+### Step 5. The Scheduler entries
+
+In the Scheduler dashboard (section 7; there is no CLI for it):
+
+| Job command | Frequency | When | Dyno size | Why |
+| --- | --- | --- | --- | --- |
+| `bin/rails suppliers:sync` | Every hour | :00 | The smallest | Reads what is new at the supplier; stage 1 takes it in. Needed. |
+| `bin/rails imports:automate` | Every hour | :30 | What step 4 showed | Stage 1 itself. Half an hour after the sync, so that it finds what the sync has just read. It scales images (step 4). Needed. |
+| `bin/rails suppliers:refresh_existing` | Every day | A time in UTC | The smallest | Reads 15 known listings again for changes of price, availability and gallery (section 7). Not needed for stage 1. |
+| `bin/rails suppliers:retry_failed` | Every day | A time in UTC | The smallest | Optional: retries failed extractions. |
+| `bin/rails stock:check_suppliers` | Every hour or every day | – | The smallest | Optional, for #30: reads the listings behind the stock again (section 18). |
+| `bin/rails stock:reconcile` | Every day | – | The smallest | Optional, for #30: reads the shop's stock, queries only (section 18). |
+| `bin/rails stock:status` | Every day | – | The smallest | Optional: prints from the database what a maintenance run would write. |
+
+* **The minute.** The dashboard's next run time sets the minute of an hourly
+  job and the time of a daily one, which is in UTC
+  ([Scheduler](https://devcenter.heroku.com/articles/scheduler)). Both
+  hourly runs are time-boxed to 40 minutes (`SYNC_MAX_RUNTIME_SECONDS`,
+  `IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS`), within the hour after which the
+  Scheduler stops its dyno. When they overlap, nothing breaks: the dry runs
+  read no listing again while the sync holds its lock, and the requests to
+  the supplier keep their spacing across dynos.
+* **The dyno size.** On an app with Eco or Basic dynos, every one-off dyno,
+  the Scheduler's included, is of that type: "Other dyno types are not
+  available." On an app with Standard or Performance dynos, a one-off dyno
+  is Standard-1X unless the job says otherwise, and the dashboard sets the
+  size per job
+  ([One-off dynos](https://devcenter.heroku.com/articles/one-off-dynos)).
+  Only `imports:automate` works on images; the smallest size is meant for
+  the others.
+
+### Step 6. The settings, then the stage
+
+```bash
+heroku config:set IMPORT_AUTOMATION_SINCE=<YYYY-MM-DD>
+heroku config:set IMPORT_AI_ENABLED=true
+heroku config:set AI_DAILY_BUDGET_USD=<amount> AI_MONTHLY_BUDGET_USD=<amount>   # only to change the defaults, 3 and 30
+```
+
+* **The start date.** A listing the feed first saw on or after this day (in
+  `BUSINESS_TIME_ZONE`, Europe/Berlin by default) is new to the run. Without
+  it, no new listing is taken in; what is due again still is. After a
+  `suppliers:initial_sync`, move it past that sync: the older listings it
+  found count as first seen on the day of that sync.
+* **Model work.** Without it the content review waits, so no product
+  becomes ready and the run makes no dry run.
+* **The budgets.** 3 USD a day, 30 USD a month and 0.50 USD a product
+  within 30 days by default (`docs/ENVIRONMENT.md`, "Model API"). The run
+  has no budget of its own: these hold for it too. When one is used up, the
+  run goes on with what needs no model and says so (step 8). `0` allows no
+  paid call.
+
+Then the stage, last:
+
+```bash
+heroku config:set IMPORT_AUTOMATION=dry_run
+```
+
+Until the Scheduler has started the first run, `ops:check` names the
+`imports:automate` entry as never run. To switch it off: section 17,
+"Switching it off".
+
+### Step 7. Run it once by hand
+
+```bash
+heroku run bin/rails imports:automate
+```
+
+It prints what it did, then its notes, one per line:
+
+```
+Run <id> (dry_run, cli): done after <seconds> s.
+Prepared: new listings <n> (<n> wait), taken up again <n> (<n> wait), left to a person <n>, failed <n>; steps run <n>.
+Model: <n> calls, <amount> USD.
+Dry runs: would create <n>, would complete <n>, blocked <n>, nothing to send <n>; left to a person <n>, waiting <n>.
+```
+
+It ends with status 1 when the run failed or was blocked. While it works, a
+scheduled run that starts is recorded as `skipped`. `ops:check` shows it as
+the last run, not as a run of the Scheduler entry.
+
+### Step 8. Watching it
+
+```bash
+heroku logs --tail --process-type scheduler
+```
+
+The log is JSON lines (section 11). What to look for:
+
+| Log event | What it means | Where the admin interface shows it |
+| --- | --- | --- |
+| `import.automation_finished` | A run ended. `status` is `done`, `time_box` (the time box ended it; the next run goes on) or `blocked` (below), with the counts, the model calls and their cost. `ai_stop` or `shop_stop` says why model work or the dry runs stopped. | `/admin/import_runs`: every run with its numbers and notes. `/admin/imports`: the panel of the scheduled run, with the last run. |
+| `import.automation_failed` | An error broke the run off; the line names its class. The run is `failed`, the task exits with status 1, and the next run takes up what was left. | `/admin/import_runs`: `failed`, with the note "The run broke off". |
+| `import.automation_refused` | The supplier's host refused access while the run prepared a listing. The run ends there, `blocked`, with exit status 1 (`AGENTS.md`, rule 7); the next run asks again. | `/admin/import_runs`: `blocked`, with the refusal as a note. |
+| `import.automation_dry_runs_stopped` | The dry runs stopped. `code` is `shop_not_configured`, `shop_refused`, `shop_throttled`, `shop_unreadable` or `seal_failed`; all but the first make the run `blocked`. | `/admin/import_runs` and the panel on `/admin/imports`: "dry runs stopped: …". |
+| `import.automation_reading_stopped` | The dry runs read no further listing for a starting stock in this run: `reading_refused` (the supplier refused) or `reading_busy` (a synchronisation held its lock). | `/admin/import_runs`: the run's notes. The product's section "Shop": its dry run says why it waits. |
+| `import.automation_skipped` | Another run was working, one started by hand for example; this one did nothing. | `/admin/import_runs`: `skipped`. |
+| `import.automation_interrupted` | A run was stopped by a signal (the Scheduler stops its dyno at the end of the interval; a restart), or its process died and the next run closed it. The next run takes up what was left. | `/admin/import_runs`: `interrupted`. |
+| `import.automation_off` | The stage is off, or set to a value that is not a stage (then a warning that names it). Nothing was done or recorded. | `/admin/imports`: the panel says "Off" and names a value that is not a stage. |
+| `import.automation_finished` with `"ai_stop":"ai_budget"` | A budget, the day's or the month's, is used up: no model was asked, or model work stopped during the run. The steps that need a model wait; the run goes on with the rest and is not `blocked`. Other codes: `ai_disabled`, `ai_not_configured`, `ai_account` (the provider rejected the key, or no credit), `ai_price_unknown`. | `/admin/imports`: the model cost of today and of this month with what is left, and the tile "Model work" with the reason. `/admin/import_runs`: "model work stopped". |
+| `shopify.push` with `"dry_run":true` | One dry run, the scheduled run's or one a person asked for: `status` `planned` (what a push would send) or `blocked` (what stands in its way). | The product's "Prepared data" tab, section "Shop". The panel on `/admin/imports`: what the latest dry runs say. |
+| `shopify.push` with `"dry_run":false` | A write: `done`, `incomplete` or `failed`. Stage 1 makes none; only a push a person confirmed and the task `shopify:push` write (section 18). | The product's section "Shop". |
+| No event | A dry run or a write the admin interface asked for, refused by its job before it began: a `blocked` push with its reason. A dry run is refused while another run works on the product; a write also when `SHOPIFY_ADMIN_PUSH_ENABLED` is off, the person is no longer an administrator, or the confirmed product or shop is not the one the job finds. | The product's section "Shop": the blocked push and why. |
+| `sync.finished` | A synchronisation ended: `status` (`succeeded`, `partial`, `failed`, `blocked`, …) and its counts. `failed` and `blocked` exit with status 1. | `/admin`: the last successful synchronisation and the failures of 7 days. `/admin/sync_runs`. |
+| `sync.refused` | The supplier refused access (HTTP 401, 403 or 451, a CAPTCHA or bot challenge, robots.txt): the run is `blocked` (section 11). | `/admin/sync_runs`: `blocked`. `/admin`: the last failure. |
+| `sync.skipped` | Another synchronisation of the supplier was running. | `/admin/sync_runs`: `skipped`. |
+| `stock.webhook_received` | A delivery from the shop was taken (`outcome` `stored`), or one Shopify sent again (`repeated`). | Not shown by itself. `ops:check`: the last delivery and the number in 24 hours. |
+| `stock.webhook_applied` | Its job recorded the number (`recorded`), or did not: `older` (a newer one is known), `unknown_item` (a variant the import does not know), `other_location`. | The product's section "Shop": what the shop has, and since when. |
+| `stock.webhook_ignored` | A signed delivery that is not taken: another shop, another topic, no webhook ID or no inventory level (`reason`). | Nowhere: nothing of it is kept. |
+| The router's line for `path="/webhooks/shopify"` with `status=401` | A delivery whose signature did not verify: the secret does not match the subscription (step 9). | Nowhere. |
+| Heroku's `Error R14 (Memory quota exceeded)` | The dyno uses more memory than it has and swaps; `R15` stops it ([Error codes](https://devcenter.heroku.com/articles/error-codes)). | Nowhere. A run that `R15` stopped is closed as `interrupted` by the next run. |
+
+`heroku run bin/rails ai:costs` shows what the model work cost, by task and
+model.
+
+### Step 9. The webhook subscription
+
+#30 (keeping the stock and the prices) needs it; stage 1 does not. Enter it
+as section 18, "The stock", describes: in the app's configuration, signed
+with the client secret and nothing more to set, or in the shop's admin, then
+with `SHOPIFY_WEBHOOK_SECRET`. The first delivery shows in the log as
+`stock.webhook_received`, and as `stock.webhook_applied` once its job
+recorded it; `ops:check` shows the last delivery and the number in the last
+24 hours. That job runs with the other jobs (section 14): `ops:check` says
+when a delivery waits for it.
+
+### Every variable the import needs
+
+| Config var | Default | Who sets it |
+| --- | --- | --- |
+| `SHOPIFY_SHOP_DOMAIN` | – | You: `<name>.myshopify.com` (step 1). |
+| `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET` | – | You: credentials from the Dev Dashboard (step 1). |
+| `SEAL_API_TOKEN` | – | You: a credential from Seal (step 1). Without it a pre-order gets no dry run. |
+| `OPENAI_API_KEY` | – | You: a credential from the model provider (step 1). |
+| `IMPORT_AI_ENABLED` | `false` | You: `true` (step 6). |
+| `IMPORT_AUTOMATION_SINCE` | – | You: the start date (step 6). |
+| `IMPORT_AUTOMATION` | `off` | You, last: `dry_run` (step 6). |
+| `AI_DAILY_BUDGET_USD`, `AI_MONTHLY_BUDGET_USD`, `AI_MAX_COST_PER_PRODUCT_USD` | `3`, `30`, `0.50` | The defaults are fine; set your own numbers where they differ (step 6). |
+| `SHOPIFY_WEBHOOK_SECRET` | the client secret | You, only for a subscription entered in the shop's admin (step 9). A credential. |
+| `AI_VISION_MODEL`, `AI_CONTENT_MODEL`, `AI_CLASSIFICATION_MODEL`, `AI_FALLBACK_MODEL`, `AI_REASONING_EFFORT` | `gpt-6-luna` (the first three), `gpt-6.1-terra`, `low` | The defaults are fine. A model needs a price in `config/ai_model_prices.yml`. |
+| `IMPORT_AUTOMATION_LIMIT`, `IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS`, `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` | `10`, `2400`, `24` | The defaults are fine. Keep the time box below the hour. |
+| `BUSINESS_TIME_ZONE` | `Europe/Berlin` | The default is fine: the start date and the budgets' day and month count there. |
+| `STOCK_SUPPLIER_MAX_AGE_HOURS` | `72` | The default is fine: a dry run that would create a product reads an older listing again for the starting stock. |
+| `IMPORT_STEP_MAX_ATTEMPTS`, `IMPORT_EDITIONS`, `EXCHANGE_RATE_MAX_AGE_DAYS`, `IMAGE_MAX_BYTES`, `AI_REQUEST_TIMEOUT`, `AI_MAX_RETRIES` | `docs/ENVIRONMENT.md` | The defaults are fine. |
+| `SHOPIFY_API_VERSION` | `2026-10` | Nobody: raising it is a change of its own (`docs/SHOPIFY.md`, "API version"). |
+| `SHOPIFY_ADMIN_PUSH_ENABLED` | off | Not for stage 1: with it on, a person may confirm a write of one product in the admin interface (section 18). |
+| `SHOPIFY_ADMIN_TOKEN` | – | Not needed: only for an older custom app. |
+
+### What it costs in dyno time
+
+Heroku bills a Scheduler job like any one-off dyno: at the dyno's hourly
+price, prorated to the second
+([Usage and billing](https://devcenter.heroku.com/articles/usage-and-billing),
+last updated September 09, 2026;
+[Scheduler](https://devcenter.heroku.com/articles/scheduler), July 24, 2026;
+both read on 2026-12-11). The prices there: Eco about $0.005 an hour, Basic
+about $0.01, Standard-1X about $0.03, Standard-2X about $0.06,
+Performance-M about $0.34.
+
+Stage 1 adds one hourly job, `imports:automate`. How long a run takes on a
+dyno has not been measured: `/admin/import_runs` shows it once runs are
+recorded. The time box, 40 minutes, is the upper bound.
+
+| A run takes, on average | Dyno hours a month (30 days) | Basic | Standard-1X | Standard-2X |
+| --- | --- | --- | --- | --- |
+| 1 minute | 12 | about $0.12 | about $0.36 | about $0.72 |
+| 10 minutes | 120 | about $1.20 | about $3.60 | about $7.20 |
+| 40 minutes, the time box | 480 | about $4.80 | about $14.40 | about $28.80 |
+
+On Eco, one-off dynos draw on the shared pool of 1,000 dyno hours a month
+($5); when it is used up, the app's Eco dynos sleep
+([Eco dyno hours](https://devcenter.heroku.com/articles/eco-dyno-hours)).
+The model work is billed by its provider, not by Heroku, and is held within
+the budgets (step 6); the provider's invoice is what counts (`docs/AI.md`,
+"Cost estimate").
+
+### When a worker dyno is worth it
+
+It stays optional. The scheduled run does not need one: it runs on the
+Scheduler's dyno. A worker runs the jobs the admin interface queues: a
+preparation, a dry run or a push of the section "Shop", reading the shop's
+stock, recording a webhook delivery. By default they run inside the web
+dyno's Puma process (section 14) and share its memory and its database
+connections with the requests. A worker dyno is worth it when:
+
+* the admin interface answers slowly while jobs run;
+* the web dyno logs `R14` while a preparation with images runs in it: libvips
+  and the image files then share the web dyno's 512 MB (Eco, Basic and
+  Standard-1X);
+* `ops:check` reports jobs waiting longer than 15 minutes.
+
+It is a second dyno of the app's type, all month: at most $7 a month on
+Basic, $25 on Standard-1X
+([Usage and billing](https://devcenter.heroku.com/articles/usage-and-billing)).
+It also takes database connections: up to 11 a process with the defaults, of
+the 20 that Essential-0 allows (section 14). Basic allows one dyno per
+process type, which is one web and one worker dyno
+([Dyno tiers](https://devcenter.heroku.com/articles/dyno-tiers)). Section 14
+says how to start it and how to go back.
+
 ## What is in the repository
 
 | File | Purpose |
@@ -32,8 +364,11 @@ Image processing: the import layer scales gallery images with libvips
 lists `libvips42t64`, libvips 8.15; the application needs 8.13 or newer), so
 no buildpack and no `Aptfile` are needed. This was read from Heroku's package
 list for the stack on 2026-12-07; the image code has run on macOS with libvips
-8.19 only. `heroku run bin/rails ai:benchmark` (without `CONFIRM`) sends
-nothing and says below its plan when images cannot be processed on the dyno.
+8.19 only. `heroku run bin/rails images:check PRODUCT=<supplier product ID>`
+does the content review's image work on the dyno, without a model, and
+measures it ("Switching on stage 1 of the scheduled run", step 4).
+`heroku run bin/rails ai:benchmark` (without `CONFIRM`) sends nothing and
+says below its plan when images cannot be processed on the dyno.
 
 **Ruby version note.** The application is locked to Ruby 4.0.10, the 4.0 patch
 Heroku's supported-runtime table listed on the day this was checked. To move to
@@ -169,8 +504,9 @@ Jobs are configured in the Scheduler dashboard (there is no CLI for it). Add:
 
 Scheduler runs each job in a one-off dyno, which is billed like any dyno for the
 time it runs. The scheduled run of the import (`bin/rails imports:automate`)
-has a line of its own, added when its stage is to be switched on (section 17,
-"The scheduled run").
+has a line of its own, added when its stage is to be switched on. Every
+entry, with its minute and its dyno size, is in step 5 of
+[Switching on stage 1 of the scheduled run](#switching-on-stage-1-of-the-scheduled-run).
 
 ### Changing the frequency
 
@@ -276,7 +612,10 @@ run), `sync.refused` (blocked / rate limited), `catalog.incomplete`,
 `product.failed`, `sync.skipped`, `sync.interrupted`. A run that ends `failed`
 or `blocked` exits with status 1. The scheduled run of the import logs
 `import.automation_started` and `import.automation_finished` (section 17), and
-exits with status 1 in the same cases.
+exits with status 1 in the same cases. The events of the scheduled run, the
+dry runs and the webhook, with where the admin interface shows each, are in
+step 8 of
+[Switching on stage 1 of the scheduled run](#switching-on-stage-1-of-the-scheduled-run).
 
 Also available: `GET /api/v1/sync_runs/latest` (for external monitoring), the
 admin dashboard and `GET /up` for uptime checks. Heroku keeps only recent log
@@ -335,7 +674,12 @@ several processes.
 ```bash
 heroku logs --tail --process-type worker      # when a worker dyno runs
 heroku run bin/jobs check                     # validates config/queue.yml
+heroku run bin/rails ops:check                # among the rest: job processes with a heartbeat, failed jobs, the oldest job waiting
 ```
+
+Whether one is worth it:
+[When a worker dyno is worth it](#when-a-worker-dyno-is-worth-it), in the
+checklist of stage 1.
 
 ## 15. Mail
 
@@ -420,12 +764,16 @@ and then reads in dry runs what a push would do for the ready products
 Seal. What it does is the stage set on the app; the default, `off`, does
 nothing. Only the owner sets it.
 
+**Switching it on** has a checklist of its own at the top of this guide:
+[Switching on stage 1 of the scheduled run](#switching-on-stage-1-of-the-scheduled-run).
+`heroku run bin/rails ops:check` says which of its steps are still open.
+
 **The Scheduler entry.** Nothing in the repository creates it. In the
-Scheduler dashboard (section 7), add:
+Scheduler dashboard (section 7), add (step 5 of the checklist):
 
 | Job command | Frequency |
 | --- | --- |
-| `bin/rails imports:automate` | Every hour |
+| `bin/rails imports:automate` | Every hour, at :30 |
 
 **What the one-off dyno needs** is what the app has: its config vars and one
 database connection. The run takes a PostgreSQL advisory lock, so two runs
@@ -434,47 +782,26 @@ gallery images for the content review in a temporary directory with libvips,
 part of the stack, and keeps nothing of them. It is time-boxed below the hour
 (`IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS`, 40 minutes) and safe to stop at any
 point: the next run takes up what was left. Its memory on a dyno has not been
-measured: watch the first runs for `R14` (memory quota exceeded) and give the
-job a larger dyno size in the dashboard if it appears. Where the dashboard
-lets you choose the minute, start it some time after `suppliers:sync` (for
-example the sync at :00, the import at :30), so that it finds what the sync
-has just read. What it uses, by config var:
+measured: `images:check` measures the image work there (step 4 of the
+checklist), and the first runs log `R14` (memory quota exceeded) if it needs
+more. A larger dyno size can be given to the job only on an app with Standard
+or Performance dynos: on Eco and Basic, every one-off dyno is of the app's
+type (step 5). Start it at :30, half an hour after `suppliers:sync` at :00,
+so that it finds what the sync has just read. What it uses, by config var
+(every variable: "Every variable the import needs", in the checklist):
 
 | Config var | For |
 | --- | --- |
-| `IMPORT_AUTOMATION`, `IMPORT_AUTOMATION_SINCE` | The stage and the start date (below). |
+| `IMPORT_AUTOMATION`, `IMPORT_AUTOMATION_SINCE` | The stage and the start date (step 6 of the checklist). |
 | `IMPORT_AI_ENABLED`, `OPENAI_API_KEY` | Model work (section 16); without them the steps that need a model wait. |
 | `SHOPIFY_SHOP_DOMAIN` and the shop's credentials (section 18) | The dry runs; without them the run makes none and says so. |
 | `SEAL_API_TOKEN` | The dry run of a pre-order, whose instalment plan belongs to Seal; without it such a product gets none. |
 
-**Switching it on**, in this order:
-
-1. Add the Scheduler entry. While the stage is off, each run logs
-   `import.automation_off` and does nothing else, and
-   `heroku run bin/rails imports:automate` prints
-   "IMPORT_AUTOMATION is off: nothing was done."
-2. Set the start date: a listing the feed first saw on or after this day
-   (in `BUSINESS_TIME_ZONE`, Europe/Berlin by default) is new to the run.
-   Without it, no new listing is taken in.
-   ```bash
-   heroku config:set IMPORT_AUTOMATION_SINCE=2026-12-11
-   ```
-3. Optionally, switch model work on (section 16; every call counts against
-   its budgets, the run has none of its own):
-   ```bash
-   heroku config:set IMPORT_AI_ENABLED=true
-   ```
-4. Set the stage:
-   ```bash
-   heroku config:set IMPORT_AUTOMATION=dry_run
-   ```
-5. Run it once by hand and read what it prints; the Scheduler runs the next:
-   ```bash
-   heroku run bin/rails imports:automate
-   ```
-
-After a `suppliers:initial_sync`, move the start date past it: the older
-listings it found count as first seen on the day of that sync.
+**While the stage is off**, each run logs `import.automation_off` and does
+nothing else, and `heroku run bin/rails imports:automate` prints
+"IMPORT_AUTOMATION is off: nothing was done." The start date, model work, the
+budgets and then the stage are step 6 of the checklist; after a
+`suppliers:initial_sync`, move the start date past it.
 
 **Switching it off**: `heroku config:set IMPORT_AUTOMATION=off` (or
 `heroku config:unset IMPORT_AUTOMATION`). A run reads the stage once, when it
@@ -486,14 +813,12 @@ included, counts as `off` in this version.
 **Watching it**: `heroku logs --tail --process-type scheduler`. Each run logs
 `import.automation_started` and `import.automation_finished` (its status,
 counts, model calls and cost, and `ai_stop` or `shop_stop` when model work or
-the dry runs stopped); also `import.automation_off`, `…_skipped`,
-`…_interrupted`, `…_refused` (the supplier refused access),
-`…_dry_runs_stopped` (the shop or Seal refused, throttled or answered
-something unusable) and `…_failed`. A run that ends `failed` or `blocked`
-exits with status 1. In the admin interface, `/admin/imports` shows the stage,
-the start date, the last run and what the latest dry runs say, and
-`/admin/import_runs` every run with its numbers. `heroku run bin/rails
-ai:costs` shows what the model work cost.
+the dry runs stopped). Step 8 of the checklist lists every event, what it
+means and where the admin interface shows the same. A run that ends `failed`
+or `blocked` exits with status 1. In the admin interface, `/admin/imports`
+shows the stage, the start date, the last run and what the latest dry runs
+say, and `/admin/import_runs` every run with its numbers. `heroku run
+bin/rails ai:costs` shows what the model work cost.
 
 ## 18. Shop connection (optional)
 
@@ -584,4 +909,6 @@ scheduled run of the import, once switched on, is a second hourly job and
 runs up to its time box when there is much to prepare). A worker dyno
 (section 14), an SMTP provider and the model API (sections 16 and 17, billed
 by the provider per request) cost extra if you use them.
-Check current prices at heroku.com/pricing before provisioning.
+What the scheduled run costs in dyno time, at Heroku's prices as read on
+2026-12-11: [What it costs in dyno time](#what-it-costs-in-dyno-time). Check
+current prices at https://www.heroku.com/pricing before provisioning.

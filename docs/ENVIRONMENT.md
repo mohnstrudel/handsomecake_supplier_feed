@@ -90,6 +90,9 @@ Links in mails use the first host name in `APP_HOST`.
 | --- | --- | --- |
 | `IMAGE_MAX_BYTES` | `25000000` | Largest gallery image that is downloaded for hashing and analysis. Larger files are refused. |
 
+Per-invocation options of `images:check`: `PRODUCT` (a supplier product ID),
+`LIMIT` (6, at most 9).
+
 ### Model API
 
 Used by the import layer only; see [`AI.md`](AI.md). `OPENAI_API_KEY` is a
