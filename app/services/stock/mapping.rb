@@ -137,7 +137,7 @@ module Stock
 
     # From the creation on, with the starting stock it was given.
     def manage!(shop_variant, sent, creation)
-      shop_variant.update!(location_id: sent["location"], managed_since: creation.at, managed_by: creation.by, purchases_count_from: creation.at.to_date)
+      shop_variant.update!(location_id: sent["location"], managed_since: creation.at, managed_by: creation.by, purchases_count_from: FeedSettings.business_day(creation.at))
       shop_variant.stock_entries.create!(
         reason: "starting_stock", quantity_before: 0, quantity_after: sent["quantity"], change: sent["quantity"], location_id: sent["location"],
         run_id: creation.run_id, recorded_by: creation.by, details: creation.push_id ? { "from_push" => creation.push_id } : {}, created_at: creation.at

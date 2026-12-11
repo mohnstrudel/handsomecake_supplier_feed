@@ -60,9 +60,23 @@ RSpec.describe Stock::Mapping do
 
       expect(row).to have_attributes(
         basis: "created", sku: sku, managed_by: by, location_id: "gid://shopify/Location/11", managed_since: push.finished_at,
-        purchases_count_from: push.finished_at.to_date, shopify_variant_id: shop.product["variants"]["nodes"].sole["id"]
+        purchases_count_from: FeedSettings.business_day(push.finished_at), shopify_variant_id: shop.product["variants"]["nodes"].sole["id"]
       )
       expect(row.stock_entries.sole).to have_attributes(reason: "starting_stock", quantity_before: 0, quantity_after: 2, run_id: nil, details: { "from_push" => push.id })
+    end
+
+    # A purchase is dated in the shop's time zone, whose day begins an hour
+    # (winter) or two (summer) before the UTC day.
+    it "is managed from the day of its creation in the shop's time zone" do
+      prepared = prepared_for
+      push = created(prepared)
+
+      { Time.utc(2026, 12, 10, 23, 30) => Date.new(2026, 12, 11), Time.utc(2026, 12, 10, 22, 30) => Date.new(2026, 12, 10) }.each do |at, day|
+        forget_rows(push)
+        ShopPush.where(id: push.id).update_all(finished_at: at)
+
+        expect(from_reading(prepared).sole).to have_attributes(managed_since: at, purchases_count_from: day)
+      end
     end
 
     it "is recorded once" do
