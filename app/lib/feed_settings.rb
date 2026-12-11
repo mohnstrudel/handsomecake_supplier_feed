@@ -136,10 +136,17 @@ module FeedSettings
   def ai_max_cost_per_product_usd = decimal("AI_MAX_COST_PER_PRODUCT_USD", "0.50")
   def ai_benchmark_max_cost_usd = decimal("AI_BENCHMARK_MAX_COST_USD", "5")
 
-  # The shop's time zone: where a budget day and a budget month begin.
+  # The shop's time zone: where a day of the business, a budget day and a
+  # budget month begin.
   def business_time_zone
     ActiveSupport::TimeZone[ENV["BUSINESS_TIME_ZONE"].to_s.strip] || ActiveSupport::TimeZone["Europe/Berlin"]
   end
+
+  # "Today" for a day the owner counts (a purchase's date, the day of the
+  # import), at a moment, now unless given. Times are UTC
+  # (config.time_zone): from midnight in the shop's time zone until midnight
+  # UTC, the UTC day is still the one before.
+  def business_day(at = Time.current) = at.in_time_zone(business_time_zone).to_date
 
   # The import layer's preparation of products (docs/IMPORT.md). The
   # deterministic steps need no setting. A model is asked during the

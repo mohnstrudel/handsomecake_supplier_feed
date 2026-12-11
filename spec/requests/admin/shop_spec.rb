@@ -651,6 +651,27 @@ RSpec.describe "Admin shop section", type: :request do
       expect(shopify_requests).to be_empty
     end
 
+    # The owner dates a purchase in the shop's time zone, whose day begins an
+    # hour (winter) or two (summer) before the UTC day.
+    it "offers and takes today in the shop's time zone as the purchase's date, also in the first hour of its day" do
+      prepared = sold_in_shop
+      variant = ShopVariant.sole
+
+      travel_to(Time.utc(2026, 12, 10, 23, 30)) do # 00:30 on 11 December in Berlin
+        get tab(prepared)
+        expect(html.at_css("input[name='purchased_on']").to_h.slice("value", "max")).to eq("value" => "2026-12-11", "max" => "2026-12-11")
+
+        post shop_path(prepared, "purchases"), params: { shop_variant: variant.id, quantity: "1", purchased_on: "2026-12-12", reference: "PO-8" }
+        follow_redirect!
+        expect(flash_text).to eq("A purchase is not dated in the future.")
+
+        post shop_path(prepared, "purchases"), params: { shop_variant: variant.id, quantity: "1", purchased_on: "2026-12-11", reference: "PO-8" }
+        follow_redirect!
+        expect(flash_text).to eq("The purchase was recorded. A dry run of keeping the stock shows what it changes.")
+      end
+      expect(variant.purchases.sole).to have_attributes(purchased_on: Date.new(2026, 12, 11), reference: "PO-8")
+    end
+
     it "takes no variant of another product, and no number that is not one" do
       prepared = sold_in_shop
       other = stocked_product(skus: [ "other-sku" ], origin: "created", managed: true).shop_variants.sole

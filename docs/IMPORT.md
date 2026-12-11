@@ -577,7 +577,7 @@ months.
 | --- | --- |
 | a day | that day plus three calendar months |
 | a month, a quarter, a half year, a year, a range | the end of the month three months after the last day of that period |
-| nothing | the day of the import plus one year, set once and kept (note `release_date_assumed`) |
+| nothing | the day of the import (in `BUSINESS_TIME_ZONE`) plus one year, set once and kept (note `release_date_assumed`) |
 | goods in stock | no date |
 
 **Where the goods are** (`Imports::WarehouseLocation`): a pre-order is

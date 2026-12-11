@@ -25,23 +25,21 @@ module Ai
       Array(YAML.safe_load_file(file).fetch("prices"))
     end
 
-    def price_for(provider, model, on: today)
+    def price_for(provider, model, on: FeedSettings.business_day)
       AiModelPrice.valid_on(provider: provider, model: model, date: on)
     end
 
     # Every model of the provider with a price for the day, each with that
     # price, by name: what a person may choose for the descriptions
     # (DescriptionInstruction).
-    def current(provider = PROVIDER, on: today)
+    def current(provider = PROVIDER, on: FeedSettings.business_day)
       AiModelPrice.where(provider: provider, valid_from: ..on).order(valid_from: :desc).to_a.uniq(&:model).sort_by(&:model)
     end
 
-    def price_for!(provider, model, on: today)
+    def price_for!(provider, model, on: FeedSettings.business_day)
       price_for(provider, model, on: on) or raise UnknownPriceError,
         "No price is known for #{provider} model #{model.inspect} on #{on}. Add it to config/ai_model_prices.yml and run bin/rails db:seed; " \
         "a model without a price is not called."
     end
-
-    def today = Time.current.in_time_zone(FeedSettings.business_time_zone).to_date
   end
 end

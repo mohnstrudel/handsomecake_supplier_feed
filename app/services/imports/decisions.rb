@@ -208,7 +208,7 @@ module Imports
       raise Error, "A purchase is a whole number of units above 0." unless quantity.positive?
 
       date = day(purchased_on)
-      raise Error, "A purchase is not dated in the future." if date > Date.current
+      raise Error, "A purchase is not dated in the future." if date > FeedSettings.business_day
 
       reference = reference.to_s.squish.truncate(100).presence
       change("record_purchase") do
@@ -259,14 +259,15 @@ module Imports
 
         location = Shopify::References.new.stock_location&.shop_id or raise Error, "The shop has no single location for the stock: nothing is taken over."
         observed.each { |variant| check_reading!(variant, units, seen, location, now) }
+        today = FeedSettings.business_day(now)
         taken = observed.map do |variant|
           own = whole(units[variant.id], "Say how many units the owner has of #{variant.sku || variant.shopify_variant_id}: a whole number, 0 or more.")
-          variant.update!(managed_since: now, managed_by: @by, purchases_count_from: now.to_date + 1, location_id: location)
+          variant.update!(managed_since: now, managed_by: @by, purchases_count_from: today + 1, location_id: location)
           variant.stock_entries.create!(
             reason: "take_over", quantity_before: nil, quantity_after: variant.shop_available, change: variant.shop_available, location_id: location,
             recorded_by: @by, details: { "read_at" => variant.shop_read_at.utc.iso8601(6) }, created_at: now
           )
-          variant.purchases.create!(quantity: own, purchased_on: now.to_date, source: "take_over", entered_by: @by) if own.positive?
+          variant.purchases.create!(quantity: own, purchased_on: today, source: "take_over", entered_by: @by) if own.positive?
           { "shop_variant" => variant.shopify_variant_id, "shop_had" => variant.shop_available, "own_units" => own }
         end
         { "location" => location, "variants" => taken }

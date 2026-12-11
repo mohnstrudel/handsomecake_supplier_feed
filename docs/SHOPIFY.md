@@ -845,6 +845,12 @@ those from the day after the take-over on, because the units the owner had
 until then were stated with it. One dated before a take-over is kept and
 not counted, and the page says so.
 
+A purchase is dated as the owner counts days, in the shop's time zone
+(`BUSINESS_TIME_ZONE`, `FeedSettings.business_day`): one dated after today
+there is refused, by hand and from a file, and the day of a take-over is its
+day there. In the first hour of a day in Berlin (two in summer) the UTC day
+is still the one before; it is not the one that counts.
+
 ### Taking the stock over
 
 The stock of a product the shop had stays the shop's until a person takes it

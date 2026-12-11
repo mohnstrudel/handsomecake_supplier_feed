@@ -93,7 +93,7 @@ module Stock
       reference = value(record, :reference)
       problem = if quantity.nil? || !quantity.match?(/\A\d+\z/) || quantity.to_i.zero? then "quantity #{quantity.inspect} is not a whole number above 0"
       elsif date.nil? || !(parsed = day(date)) then "date #{date.inspect} is not YYYY-MM-DD"
-      elsif parsed > Date.current then "date #{date} is in the future"
+      elsif parsed > FeedSettings.business_day then "date #{date} is in the future"
       elsif reference.nil? then "no reference: without one the same purchase could be recorded twice"
       end
       return row(line, nil, quantity, date, reference, "invalid", problem) if problem

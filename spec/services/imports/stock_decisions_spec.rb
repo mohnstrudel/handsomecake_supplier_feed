@@ -55,10 +55,26 @@ RSpec.describe Imports::Decisions do
     end
 
     it "is a whole number of units above 0, dated, and not in the future" do
-      [ [ 0, Date.current ], [ "1.5", Date.current ], [ -1, Date.current ], [ 1, "yesterday" ], [ 1, Date.tomorrow ] ].each do |quantity, date|
+      [ [ 0, Date.current ], [ "1.5", Date.current ], [ -1, Date.current ], [ 1, "yesterday" ], [ 1, FeedSettings.business_day + 1 ] ].each do |quantity, date|
         expect { decisions(prepared).record_purchase(variant, quantity: quantity, purchased_on: date) }.to raise_error(Imports::Error)
       end
       expect(Purchase.count).to eq(0)
+    end
+
+    # A purchase is dated as the owner counts days: in the shop's time zone,
+    # whose day begins an hour (winter) or two (summer) before the UTC day.
+    it "may be dated today in the shop's time zone, also in the first hour of its day, and not tomorrow" do
+      {
+        Time.utc(2026, 12, 10, 23, 30) => Date.new(2026, 12, 11), # 00:30 in Berlin
+        Time.utc(2027, 7, 10, 22, 30) => Date.new(2027, 7, 11),   # 00:30 in Berlin, summer time
+        Time.utc(2026, 12, 10, 22, 30) => Date.new(2026, 12, 10)  # 23:30 in Berlin
+      }.each do |now, today|
+        travel_to(now) do
+          expect(decisions(prepared).record_purchase(variant, quantity: 1, purchased_on: today.iso8601, reference: "PO-#{today}")).to be(true)
+          expect { decisions(prepared).record_purchase(variant, quantity: 1, purchased_on: (today + 1).iso8601) }.to raise_error(Imports::Error, "A purchase is not dated in the future.")
+        end
+      end
+      expect(variant.purchases.order(:id).pluck(:purchased_on)).to eq([ Date.new(2026, 12, 11), Date.new(2027, 7, 11), Date.new(2026, 12, 10) ])
     end
 
     it "is of a variant of this product" do
@@ -105,7 +121,7 @@ RSpec.describe Imports::Decisions do
       decisions(prepared).take_over_stock({ variants.first.id.to_s => "3", variants.last.id.to_s => "0" }, seen: seen)
 
       first, last = variants.map(&:reload)
-      expect(first).to have_attributes(managed_by: by, location_id: StockHelpers::STOCK_LOCATION, purchases_count_from: Date.current + 1)
+      expect(first).to have_attributes(managed_by: by, location_id: StockHelpers::STOCK_LOCATION, purchases_count_from: FeedSettings.business_day + 1)
       expect([ first.offered, first.purchased, last.offered, last.purchased ]).to eq([ 5, 3, 0, 0 ])
       expect(first.stock_entries.sole).to have_attributes(reason: "take_over", quantity_before: nil, quantity_after: 5)
       expect(first.purchases.sole).to have_attributes(source: "take_over", quantity: 3)
@@ -119,9 +135,28 @@ RSpec.describe Imports::Decisions do
       shop_stated(variants.first, 2)
       shop_stated(variants.last, 2)
       decisions(prepared).take_over_stock({ variants.first.id => 1, variants.last.id => 0 }, seen: seen)
-      decisions(prepared).record_purchase(variants.first.reload, quantity: 2, purchased_on: Date.current)
+      decisions(prepared).record_purchase(variants.first.reload, quantity: 2, purchased_on: FeedSettings.business_day)
 
       expect(variants.first.reload.purchased).to eq(1)
+    end
+
+    # The day of the take-over is the owner's day, in the shop's time zone:
+    # at 00:30 there it is the day the UTC clock has not reached yet.
+    it "takes the day of the take-over in the shop's time zone, also in the first hour of its day" do
+      { Time.utc(2026, 12, 10, 23, 30) => Date.new(2026, 12, 11), Time.utc(2026, 12, 10, 22, 30) => Date.new(2026, 12, 10) }.each do |now, day|
+        travel_to(now) do
+          taken = stocked_product(skus: [ "messmer-#{day}" ])
+          variant = taken.shop_variants.sole
+          shop_stated(variant, 2)
+          decisions(taken).take_over_stock({ variant.id => 1 }, seen: { variant.id => variant.shop_read_at.utc.iso8601(6) })
+          decisions(taken).record_purchase(variant.reload, quantity: 2, purchased_on: day)
+
+          expect(variant.purchases_count_from).to eq(day + 1)
+          expect(variant.purchases.map { |purchase| [ purchase.source, purchase.purchased_on ] }).to eq([ [ "take_over", day ], [ "manual", day ] ])
+          expect(variant.purchased).to eq(1)
+          expect([ variant.counts_from?(day), variant.counts_from?(day + 1) ]).to eq([ false, true ])
+        end
+      end
     end
 
     it "rests on the reading the person saw, of every variant, not older than 30 minutes" do
