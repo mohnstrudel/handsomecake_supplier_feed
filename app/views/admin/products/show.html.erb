@@ -12,7 +12,7 @@
   <%= render layout: "admin/products/header", locals: { product: product, tab: :supplier, busy: busy } do %>
     <%= external_link "Open supplier page ↗", product.source_url, class: secondary %>
     <%= button_to "Re-fetch details", refetch_admin_product_path(product), class: secondary, disabled: busy %>
-    <%= button_to "Re-run parser", reparse_admin_product_path(product), class: secondary, disabled: @snapshot.nil?, title: "Parses the stored snapshot again without contacting the supplier" %>
+    <%= button_to "Re-run parser", reparse_admin_product_path(product), class: secondary, disabled: @snapshot.nil?, title: "Parses the stored snapshot again without contacting the supplier. The time of the last reading stays." %>
     <%= button_to "Retry image extraction", retry_images_admin_product_path(product), class: secondary, disabled: busy %>
     <% if product.needs_review || product.reviewed_at.nil? %>
       <%= button_to "Mark reviewed", review_admin_product_path(product), method: :patch, class: "cursor-pointer rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700" %>
@@ -213,6 +213,7 @@
     <div class="space-y-2 px-4 py-3 text-sm">
       <% if @snapshot %>
         <p class="text-xs text-zinc-500">Stored snapshot: fetched <%= timestamp(@snapshot.fetched_at) %>, HTTP <%= @snapshot.http_status %>, <%= number_to_human_size(@snapshot.body_bytesize) %> (<%= number_to_human_size(@snapshot.body_gzip.bytesize) %> compressed), SHA-256 <code class="font-mono"><%= @snapshot.body_sha256.to_s.first(16) %>…</code></p>
+        <p class="text-xs text-zinc-500">"Re-run parser" parses this snapshot again: the extracted data, and the changes recorded for it, follow the parser. It does not read the supplier: "Last scraped", a failed fetch and a delisting stay as they are.</p>
       <% else %>
         <p class="text-xs text-zinc-500">No stored snapshot. "Re-run parser" becomes available after the next fetch.</p>
       <% end %>

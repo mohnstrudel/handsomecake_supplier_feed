@@ -2,6 +2,13 @@ module Synchronization
   # Writes parsed ProductData to the database in one transaction and records
   # what changed. Returns :created (details available for the first time),
   # :updated (meaningful content changed) or :unchanged.
+  #
+  # save! stores a reading of the supplier's page. reparse! stores the page
+  # an earlier reading stored, parsed again (ProductSync#reparse): what the
+  # parser says about it, with its changes, and nothing that says when or
+  # how the supplier was last read. That page is as old as that reading,
+  # and what happened at the supplier since (a failed reading, a listing
+  # that is gone) is not undone by parsing it again.
   class ProductPersister
     Result = Data.define(:outcome, :changes, :product)
 
@@ -12,15 +19,23 @@ module Synchronization
       @now = now
     end
 
-    def save!
+    def save! = write(reading: true)
+
+    def reparse! = write(reading: false)
+
+    private
+
+    def write(reading:)
       Product.transaction do
         @product.lock!
+        keep_closing unless reading
         first_publication = !@product.published?
         before = ContentState.from_product(@product)
         after = ContentState.from_data(@data)
         changes = first_publication ? [] : ChangeDetector.new(before, after).changes
 
         assign_attributes(after, first_publication: first_publication, changed: changes.any?)
+        assign_reading if reading
         @product.save!
         sync_variants
         sync_images
@@ -32,13 +47,27 @@ module Synchronization
       end
     end
 
-    private
+    # A delisted listing keeps the availability its delisting left
+    # ("discontinued", ProductSync#not_found): the older page does not open
+    # it again, and its availability is no change to record.
+    def keep_closing
+      @data = @data.dup.tap { |data| data.availability = @product.availability } if @product.delisted?
+    end
+
+    # The listing was read now and found: a run of failed or "not found"
+    # readings, a fetch a person asked for and a delisting end with it.
+    def assign_reading
+      @relisted = @product.delisted?
+      @product.assign_attributes(
+        last_scraped_at: @now, refetch_requested_at: nil,
+        consecutive_failures: 0, consecutive_not_found: 0, last_error: nil, delisted_at: nil
+      )
+    end
 
     def assign_attributes(state, first_publication:, changed:)
       warnings = @data.warnings.map(&:to_h)
       severities = warnings.map { |warning| warning["severity"] }
       prices = @data.variants.filter_map(&:full_price)
-      was_delisted = @product.delisted?
 
       @product.assign_attributes(
         original_title: @data.title, studio: @data.studio, character: @data.character, franchise: @data.franchise,
@@ -52,9 +81,7 @@ module Synchronization
         raw_data: @product.raw_data.slice("catalog", "previous_source_urls", "manual_import").merge("source_values" => @data.source_values, "page" => @data.raw),
         extraction_warnings: warnings,
         extraction_status: severities.include?("error") ? "partial" : "complete",
-        content_hash: ContentState.digest(state),
-        last_scraped_at: @now, refetch_requested_at: nil,
-        consecutive_failures: 0, consecutive_not_found: 0, last_error: nil, delisted_at: nil
+        content_hash: ContentState.digest(state)
       )
       @product.thumbnail_url = @data.images.find(&:primary)&.thumbnail_url || @product.thumbnail_url
       @product.published_at ||= @now
@@ -64,8 +91,6 @@ module Synchronization
       # A human review stays valid until the content changes again.
       @product.reviewed_at = nil if changed
       @product.needs_review = needs_review && @product.reviewed_at.nil?
-
-      @relisted = was_delisted
     end
 
     def sync_variants

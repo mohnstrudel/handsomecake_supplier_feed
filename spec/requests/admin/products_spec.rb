@@ -1121,6 +1121,46 @@ RSpec.describe "Admin products", type: :request do
       end
     end
 
+    # A re-parse is not a reading of the supplier: the page goes on saying
+    # when the listing was last read, and that its last reading failed.
+    context "after a reading that failed" do
+      def last_scraped = page.at_xpath("//dt[normalize-space()='Last scraped']/following-sibling::dd/time")&.[]("datetime")
+
+      let(:product) do
+        create_messmer.tap do |product|
+          product.update!(consecutive_failures: 2, last_error: { "class" => "Http::StatusError", "message" => "HTTP 503 from supplier", "at" => "2026-11-20T15:00:00Z", "status" => 503 })
+        end
+      end
+
+      it "keeps the time of the last reading and the failed fetch on the page" do
+        ProductSnapshot.store!(product, fnc_source("messmer"))
+
+        post "/admin/products/#{product.id}/reparse"
+        follow_redirect!
+
+        expect(notice_text).to start_with("Parser re-run on the stored snapshot: updated")
+        expect(last_scraped).to eq("2026-11-20T12:00:00Z")
+        expect(page_text).to include("Last fetch failed (2 consecutive failures, 2026-11-20T15:00:00Z): HTTP 503 from supplier")
+        expect(page_text).to include(%("Re-run parser" parses this snapshot again), %(It does not read the supplier: "Last scraped", a failed fetch and a delisting stay as they are.))
+        expect(page.at_css("form[action='/admin/products/#{product.id}/reparse'] button")["title"]).to include("The time of the last reading stays.")
+        expect_no_supplier_request
+      end
+
+      it "shows a parser that cannot read the snapshot as an error, and records nothing on the product" do
+        ProductSnapshot.store!(product, Suppliers::ProductSource.new(url: messmer_url, body: "<html><body>No product here</body></html>", status: 200, auxiliary: {}, fetched_at: t0))
+        before_attributes = product.reload.attributes.except("updated_at")
+
+        post "/admin/products/#{product.id}/reparse"
+
+        expect(flash[:alert]).to start_with("Parser run failed: ")
+        expect(changed_attributes(product, before_attributes)).to eq({})
+        follow_redirect!
+        expect(last_scraped).to eq("2026-11-20T12:00:00Z")
+        expect(page_text).to include("Last fetch failed (2 consecutive failures, 2026-11-20T15:00:00Z): HTTP 503 from supplier")
+        expect_no_supplier_request
+      end
+    end
+
     it "answers 404 for an unknown product" do
       post "/admin/products/#{(Product.maximum(:id) || 0) + 1}/reparse"
 

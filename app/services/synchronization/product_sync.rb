@@ -1,6 +1,6 @@
 module Synchronization
-  # Fetches, parses and persists one product. Failures are isolated to the
-  # product: they are recorded on its row and reported as :failed, leaving
+  # Fetches, parses and persists one product. A failed reading is isolated to
+  # the product: it is recorded on its row and reported as :failed, leaving
   # every other product untouched. Only supplier-wide refusals (blocked,
   # robots.txt, rate limiting) propagate, because continuing would be pointless
   # or impolite.
@@ -17,12 +17,16 @@ module Synchronization
       @sync_run = sync_run
     end
 
-    # recheck_images: ignore earlier image checks and verify the gallery again.
+    # Reads the supplier's page. recheck_images: ignore earlier image checks
+    # and verify the gallery again.
     def call(product, recheck_images: false)
       product.update_columns(last_attempted_at: Time.current)
       previous = recheck_images ? nil : product.snapshot&.auxiliary
       source = @adapter.fetch_product_source(product.source_url, previous: previous)
-      persist(product, source, store_snapshot: true)
+      persist(product, source, "product.synced") do |current, data|
+        ProductSnapshot.store!(current, source)
+        ProductPersister.new(current, data, sync_run: @sync_run).save!
+      end
     rescue *SUPPLIER_WIDE_ERRORS
       raise
     rescue Http::NotFoundError => e
@@ -31,30 +35,40 @@ module Synchronization
       failure(product, e)
     end
 
-    # Re-runs the parser on the stored snapshot. No request reaches the supplier.
+    # Re-runs the parser on the stored snapshot, the page the last reading
+    # stored. No request reaches the supplier, and it is not a reading
+    # (ProductPersister#reparse!).
+    #
+    # A re-parse that fails changes nothing on the product: a parser that
+    # cannot read the stored page says nothing about the supplier's listing,
+    # whose last reading stored that page because it could be read. Taken
+    # for a failed reading, it would stop the stock rule and say on the page
+    # that a fetch failed. The person who asked sees the error, the log has
+    # it, and a reading the parser cannot read is a failed reading.
     def reparse(product)
       snapshot = product.snapshot
-      # Nothing was attempted, so the product keeps its state: no error is recorded on it.
       return Result.new(outcome: :failed, product: product, changes: [], error: Synchronization::Error.new("No stored snapshot to parse")) unless snapshot
 
-      persist(product, snapshot.to_source, store_snapshot: false)
+      persist(product, snapshot.to_source, "product.reparsed") do |current, data|
+        ProductPersister.new(current, data, sync_run: @sync_run).reparse!
+      end
     rescue Suppliers::Error, Synchronization::Error, ActiveRecord::ActiveRecordError, JSON::ParserError => e
-      failure(product, e, count: false)
+      EventLog.warn("product.reparse_failed", supplier: @supplier.slug, product: product.id, error: e.class.name, message: e.message.truncate(300))
+      Result.new(outcome: :failed, product: product, changes: [], error: e)
     end
 
     private
 
-    def persist(product, source, store_snapshot:)
+    # Parses the page, settles which product it is, and writes in one
+    # transaction what the block writes, given that product and its data.
+    def persist(product, source, event)
       data = @adapter.parse_product(source)
       product = reconcile_identity(product, data)
 
-      result = Product.transaction do
-        ProductSnapshot.store!(product, source) if store_snapshot
-        ProductPersister.new(product, data, sync_run: @sync_run).save!
-      end
+      result = Product.transaction { yield product, data }
 
-      EventLog.info("product.synced", supplier: @supplier.slug, product: product.id, external_id: product.external_id,
-                                      outcome: result.outcome, changes: result.changes.size, warnings: data.warnings.size)
+      EventLog.info(event, supplier: @supplier.slug, product: product.id, external_id: product.external_id,
+                           outcome: result.outcome, changes: result.changes.size, warnings: data.warnings.size)
       Result.new(outcome: result.outcome, product: product, changes: result.changes, error: nil)
     end
 
@@ -113,10 +127,9 @@ module Synchronization
       Result.new(outcome: :failed, product: product, changes: [], error: error)
     end
 
-    def failure(product, error, count: true)
+    def failure(product, error)
       if product.persisted? && !product.destroyed?
-        attributes = { last_error: error_payload(error) }
-        attributes[:consecutive_failures] = product.consecutive_failures + 1 if count
+        attributes = { last_error: error_payload(error), consecutive_failures: product.consecutive_failures + 1 }
         # Existing good data is kept; only products that never had details become "failed".
         attributes[:extraction_status] = "failed" unless product.published?
         attributes[:needs_review] = true unless product.published?
