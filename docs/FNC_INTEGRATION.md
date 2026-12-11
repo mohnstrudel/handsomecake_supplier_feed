@@ -114,6 +114,46 @@ So FNC states a quantity for goods in stock and none for pre-orders.
 The quantity is stored on every fetch, is not a recorded change and is not in
 the API (`docs/ARCHITECTURE.md`, "Stock quantity").
 
+## Shipping costs
+
+The description of a product page carries a table headed "Estimated
+Shipping cost" (on some pages "Shipping cost"), with the columns *Region*,
+*Scale/Version* and *Shipping cost range*:
+
+| Product | Rows that state a number |
+| --- | --- |
+| 21615 Yagami Light | United States `$40/40-65USD` · CANADA/AU `$50/50-75USD` · EU `$50/50-75USD` |
+| 21624 Naruto Sage Mode (in stock) | United States `$40USD` · EU `$40USD` |
+| 21577 Messmer, 21632 Ruri & Hiyoko | none: every row says `$USD` |
+
+`PageDocument#shipping_costs` keeps those rows as a source value
+(`products.raw_data` → `source_values.shipping_costs`), each as
+`{ "region", "scale_version", "cost" }` in the supplier's words and in page
+order:
+
+* the table is recognised by its heading row (a *Region* and a *Shipping
+  cost* column), not by where it stands; it is read from the one copy of the
+  description the page is read from (the page carries it twice);
+* a row is kept only where its cost states a number: `$USD` states none and
+  is left out; a scale or version only where one is stated: `/` states none;
+* nothing is read as an amount, converted or normalised: `$40/40-65USD`
+  stays as written. No currency is assumed and no range is resolved.
+
+The rows are for a person who enters the shipping of a variant from 1000 USD
+on, where the price rules name none (owner, 2026-12-11; `docs/IMPORT.md`,
+"Prices"): the tab "Prepared data" shows them beside that field, as the
+supplier's statement. They are provenance, not a column and not content:
+`ContentState` leaves source values out, so a reading that differs only in
+them records no change. The API's full view and the MCP tool `get_product`,
+which deliver the other source values, leave this one out
+(`Product::IMPORT_ONLY_SOURCE_VALUES`), and the feeds carry no source value.
+A product gets the rows with its next reading or with "Re-run parser" on its
+page.
+
+The table's text is part of the description as well (its rows flattened to
+`Region | Scale/Version | Shipping cost range`), as it was before: a change of
+the table at FNC changes the description, and that is a change of content.
+
 ## Images: original resolution
 
 The gallery markup offers width renditions up to `2560w` and a "zoom" URL that
