@@ -183,6 +183,20 @@ RSpec.describe Shopify::Push, "reading the shop's references again" do
     expect(after.digest).to eq(before.digest)
   end
 
+  # What a plan built without a push says (bin/rails shopify:plan, the
+  # confirmation page's check): no task for what a push does itself.
+  it "says in a plan built without a push that a push reads them, and names no task" do
+    prepared = prepared_for(age: 30.hours)
+    outdated_at = read_at
+    outdated = Shopify::ProductPlan.call(prepared).problems.detect { |problem| problem.code == "references_outdated" }
+    ShopReference.delete_all
+    missing = Shopify::ProductPlan.call(prepared).problems.detect { |problem| problem.code == "references_missing" }
+
+    expect(outdated.detail).to eq("The shop's references were read at #{outdated_at}, more than 24 hours ago: a push reads them again before it builds its plan.")
+    expect(missing.detail).to eq("No reading of the shop's references is stored: a push reads them before it builds its plan.")
+    expect(readings).to eq(0)
+  end
+
   it "records the reading: a step with counts by kind and the reading's time, a line of the report and a log line, without a name of the shop's" do
     prepared = prepared_for(age: 30.hours)
     before = read_at
