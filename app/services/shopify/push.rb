@@ -363,7 +363,7 @@ module Shopify
       names = plan.variants.first.to_h["options"].to_h.keys
       ProductState::State.new(
         id: NEW_PRODUCT, title: product["title"], handle: nil, status: ProductPlan::STATUS, vendor: product["vendor"], product_type: product["productType"],
-        tags: product["tags"], template: product["templateSuffix"], description_html: product["descriptionHtml"], media_count: 0, media: [],
+        category: product["category"], tags: product["tags"], template: product["templateSuffix"], description_html: product["descriptionHtml"], media_count: 0, media: [],
         options: (names.presence || [ ProductState::DEFAULT_OPTION ]).map { |name| { "id" => "(the option #{name})", "name" => name } },
         variants: plan.variants.map do |row|
           row.slice("sku", "price", "cost", "tracked", "inventoryPolicy").merge(
@@ -594,7 +594,9 @@ module Shopify
         blocker("draft_incomplete", "The draft still lacks #{lacking.uniq.join(', ')}: push it first. A draft is activated once nothing is missing.")
       end
       if completion.kept.any?
-        differences = completion.kept.map { |kept| "#{kept.field} (the shop: #{kept.shop.truncate(60)}; the plan: #{kept.plan.truncate(60)})" }
+        # 80, as after a write: two of Shopify's categories under
+        # "Collectibles" share their first 49 characters.
+        differences = completion.kept.map { |kept| "#{kept.field} (the shop: #{kept.shop.truncate(80)}; the plan: #{kept.plan.truncate(80)})" }
         blocker("draft_differs", "The draft is not what the plan says in #{differences.join(', ')}. A person settles that, in the shop or in the prepared product, or activates the draft in the shop.")
       end
       return if completion.image_trouble.empty?

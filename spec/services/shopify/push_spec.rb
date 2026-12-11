@@ -294,6 +294,30 @@ RSpec.describe Shopify::Push do
       ])
     end
 
+    it "is created with Shopify's standard category, which is read back" do
+      prepared = prepared_for
+      push = write(prepared, seal: seal_with)
+
+      expect(shop.sent("CreateProduct").sole.dig("input", "category")).to eq("gid://shopify/TaxonomyCategory/ae-2-2")
+      expect(shop.product["category"]).to eq(ShopifyHelpers::STANDARD_CATEGORY)
+      expect(push.status).to eq("done")
+    end
+
+    it "is not done when the shop did not keep the standard category, and the category is not sent again" do
+      prepared = prepared_for
+      shop.lose_category!
+
+      push = write(prepared, seal: seal_with)
+
+      expect(push.status).to eq("incomplete")
+      expect(push.problems).to include({
+        "code" => "differs_after_write", "blocks" => false,
+        "detail" => "product.category: the shop has \"(none)\", the plan says \"Arts & Entertainment > Hobbies & Creative Arts > Collectibles\"."
+      })
+      expect(shop.mutations.map(&:first).count("CreateProduct")).to eq(1)
+      expect(JSON.generate(shop.mutations.drop(1))).not_to include("TaxonomyCategory")
+    end
+
     it "is not created where Shopify's taxonomy had no category with the owner's full name" do
       prepared = prepared_for
       ShopReference.where(kind: "taxonomy_category").update_all(
@@ -502,6 +526,32 @@ RSpec.describe Shopify::Push do
       expect(shop.product).to include("title" => "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio", "status" => "ACTIVE")
       expect(shop.product["variants"]["nodes"].sole).to include("price" => "600.00", "inventoryItem" => a_hash_including("unitCost" => { "amount" => "322.52" }))
       expect(JSON.generate(shop.mutations)).not_to include("inventoryQuantities", "\"price\"", "\"status\"", "\"title\"", "CreateProduct")
+    end
+
+    # Owner, 2026-12-11 (#58): the standard category is for new products only.
+    it "gets no standard category where it has none: none is sent, and none is listed" do
+      prepared = prepared_for
+      linked(prepared, existing)
+
+      push = write(prepared)
+
+      expect(push).to have_attributes(status: "done", action: "complete")
+      expect(JSON.generate(shop.mutations)).not_to include("TaxonomyCategory")
+      expect(JSON.generate(push.problems)).not_to include("product.category", "TaxonomyCategory")
+      expect(shop.product["category"]).to be_nil
+    end
+
+    it "keeps the category it has: none is sent, and no difference is listed" do
+      scale_models = taxonomy_category("ae-2-2-8", "Arts & Entertainment > Hobbies & Creative Arts > Collectibles > Scale Models")
+      prepared = prepared_for
+      linked(prepared, existing("category" => scale_models))
+
+      push = write(prepared)
+
+      expect(push).to have_attributes(status: "done", action: "complete")
+      expect(JSON.generate(shop.mutations)).not_to include("TaxonomyCategory")
+      expect(JSON.generate(push.problems)).not_to include("product.category", "TaxonomyCategory")
+      expect(shop.product["category"]).to eq(scale_models)
     end
 
     it "is not created again when it is gone from the shop" do
@@ -912,6 +962,21 @@ RSpec.describe Shopify::Push do
       expect(push.status).to eq("blocked")
       expect(push.problems.detect { |problem| problem["code"] == "draft_differs" }["detail"]).to start_with("The draft is not what the plan says in variant.price (the shop: #{(variant.price_eur - 10).to_i}.00; the plan: #{variant.price_eur.to_i}.00).")
       expect(shop.mutations).to be_empty
+    end
+
+    # A draft created before #58 has no category; one a person changed has another.
+    it "does not activate a draft without the standard category, or with another: a person settles that" do
+      prepared = draft_for
+      shop.product["category"] = nil
+
+      push = activation(prepared, write: true)
+
+      expect(push.status).to eq("blocked")
+      expect(push.problems.detect { |problem| problem["code"] == "draft_differs" }["detail"]).to start_with(
+        "The draft is not what the plan says in product.category (the shop: (none); the plan: Arts & Entertainment > Hobbies & Creative Arts > Collectibles)."
+      )
+      expect(shop.mutations).to be_empty
+      expect(shop.product["status"]).to eq("DRAFT")
     end
 
     it "does not activate a draft that shows an image the plan no longer has" do

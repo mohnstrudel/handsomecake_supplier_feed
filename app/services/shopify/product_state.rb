@@ -22,9 +22,13 @@ module Shopify
   # then has "available", the quantity at that location, or nil where the
   # shop keeps none there. It is compared once, right after a product was
   # created; later it is the shop's.
+  #
+  # category is Shopify's standard product category, { "id", "fullName" },
+  # or nil where the product has none. An answer without the field is an
+  # error: a category that was not read would look missing.
   class ProductState
     State = Data.define(
-      :id, :title, :handle, :status, :vendor, :product_type, :tags, :template, :description_html, :media_count, :media,
+      :id, :title, :handle, :status, :vendor, :product_type, :category, :tags, :template, :description_html, :media_count, :media,
       :options, :variants, :metafields, :publications, :published, :selling_plan_groups, :translations
     ) do
       def default_variant_only? = variants.size == 1 && variants.first["options"].keys == [ DEFAULT_OPTION ]
@@ -49,6 +53,7 @@ module Shopify
       query ProductState($id: ID!, $namespace: String!) {
         product(id: $id) {
           id title handle descriptionHtml status vendor productType tags templateSuffix
+          category { id fullName }
           options { id name }
           variants(first: #{VARIANTS}) {
             nodes { id sku price inventoryPolicy selectedOptions { name value } inventoryItem { id tracked unitCost { amount } } }
@@ -108,12 +113,15 @@ module Shopify
       LISTS.each do |list|
         raise Error, "The product #{id} has more #{list} than one answer holds: its state was not read." if product.dig(list, "pageInfo", "hasNextPage")
       end
+      raise Error, "The shop's answer for the product #{id} has no category field: its state was not read." unless product.key?("category")
+
       stock = stock_at ? stock(id, stock_at) : nil
       images = media(id)
 
       State.new(
         id: product["id"], title: product["title"], handle: product["handle"], status: product["status"], vendor: product["vendor"].presence,
-        product_type: product["productType"].presence, tags: Array(product["tags"]), template: product["templateSuffix"].presence,
+        product_type: product["productType"].presence, category: product["category"]&.slice("id", "fullName"), tags: Array(product["tags"]),
+        template: product["templateSuffix"].presence,
         description_html: product["descriptionHtml"].presence, media_count: images.size, media: images,
         options: product["options"].map { |option| option.slice("id", "name") },
         variants: product.dig("variants", "nodes").map { |node| variant(node, stock) },

@@ -99,6 +99,22 @@ module Shopify
       keep("product.template", @state.template || "(none)", product["templateSuffix"]) if @state.template != product["templateSuffix"]
       missing = product["tags"] - @state.tags
       keep("product.tags", @state.tags.join(", ").presence || "(none)", missing.join(", ")) if missing.any?
+      category
+    end
+
+    # Shopify's standard category is never added: the creating call sets it.
+    # Only a product the import created is compared with it, so that a
+    # write that lost it is not done and a draft that lacks it or has
+    # another is not activated; a product the shop had before keeps
+    # whatever it has, and its plan names none (ProductPlan#standard_category).
+    def category
+      planned = @plan.product["category"] or return
+      return unless @plan.target["origin"] == "created"
+
+      shop = @state.category
+      return if shop && shop["id"] == planned["id"]
+
+      keep("product.category", shop ? shop["fullName"] || shop["id"] : "(none)", planned["fullName"])
     end
 
     def text(html) = html.to_s.gsub(/<[^>]*>/, " ").squish
