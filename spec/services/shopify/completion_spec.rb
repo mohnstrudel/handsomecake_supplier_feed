@@ -156,7 +156,7 @@ RSpec.describe Shopify::Completion do
   it "does not add a release date that only stands in for one the supplier did not name" do
     plan = linked_plan(release_date: nil, release_date_precision: nil)
     date = plan.metafields.find { |field| field["key"] == "release_date" }
-    expect(date).to include("value" => (Date.current >> 12).iso8601, "assumed" => true)
+    expect(date).to include("value" => (FeedSettings.business_day >> 12).iso8601, "assumed" => true)
 
     completion = described_class.call(plan, state_of(complete_product(plan, metafields: stored(plan, except: %w[release_date]))))
 
