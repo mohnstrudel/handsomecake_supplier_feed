@@ -752,6 +752,11 @@ quality of the content review on real galleries.
 
 The image code has run with libvips 8.19 on macOS only. Heroku's heroku-24
 stack lists libvips 8.15; that combination has not been run.
+`bin/rails images:check PRODUCT=<supplier product ID>` runs that code on the
+approved images of one listing wherever it is started, without a model, and
+says how long it took and the memory it needed
+([`HEROKU_DEPLOYMENT.md`](HEROKU_DEPLOYMENT.md), "Switching on stage 1 of the
+scheduled run", step 4).
 
 The scheduled run has asked only the stand-in model of the test suite.
 

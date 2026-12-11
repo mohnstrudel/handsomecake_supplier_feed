@@ -14,6 +14,10 @@ module Images
   # The request goes through the supplier's Http::Client: allow-list, SSRF
   # guard and rate limit apply as for every other request, and a file larger
   # than IMAGE_MAX_BYTES is refused while it is still arriving.
+  #
+  # record: false leaves the row as it is. bin/rails images:check
+  # (Images::Check) hashes a file only to compare it with the one the
+  # content review approved, and writes nothing.
   class Download
     Result = Data.define(:image, :path, :sha256, :byte_size, :content_type)
 
@@ -21,10 +25,11 @@ module Images
       "image/jpeg" => ".jpg", "image/png" => ".png", "image/webp" => ".webp", "image/gif" => ".gif", "image/avif" => ".avif"
     }.freeze
 
-    def initialize(supplier, http: nil, max_bytes: FeedSettings.image_max_bytes)
+    def initialize(supplier, http: nil, max_bytes: FeedSettings.image_max_bytes, record: true)
       @supplier = supplier
       @http = http || Http::Client.for_supplier(supplier)
       @max_bytes = max_bytes
+      @record = record
     end
 
     def call(image)
@@ -36,7 +41,7 @@ module Images
       end
 
       sha256 = Digest::SHA256.hexdigest(body)
-      image.update_columns(sha256: sha256, sha256_at: Time.current)
+      image.update_columns(sha256: sha256, sha256_at: Time.current) if @record
       EventLog.info("image.downloaded", supplier: @supplier.slug, product: image.product_id, image: image.id, bytes: body.bytesize)
 
       result = Result.new(image: image, path: nil, sha256: sha256, byte_size: body.bytesize, content_type: type)
