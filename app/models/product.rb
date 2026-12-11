@@ -61,6 +61,16 @@ class Product < ApplicationRecord
     raw_data.fetch("source_values", {})
   end
 
+  # Source values the import layer reads and the feed does not deliver. The
+  # shipping costs a page states are for the person who prepares a product
+  # for the shop (owner, 2026-12-11); the API and the MCP endpoint deliver
+  # the source values they delivered before.
+  IMPORT_ONLY_SOURCE_VALUES = %w[shipping_costs].freeze
+
+  def delivered_source_values
+    source_values.except(*IMPORT_ONLY_SOURCE_VALUES)
+  end
+
   private
 
   def normalize_blank_external_id

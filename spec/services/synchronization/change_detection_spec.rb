@@ -168,6 +168,31 @@ RSpec.describe "Change detection" do
       expect(product.images.count).to eq(5)
     end
 
+    # The first reading after the parser learnt to keep them (#48) is one
+    # of these: the shipping costs a page states are source values, kept
+    # for the import layer, and no change of the product.
+    it "records no change for a reading that differs only in the shipping costs it states" do
+      reading = -> { parse_fnc_product("yagami").tap { |data| data.external_id = "21577" } }
+      before = reading.call
+      before.source_values = before.source_values.except("shipping_costs")
+      save(before, at: Time.zone.parse("2026-12-01 10:00"))
+      changed_at, digest = product.reload.values_at(:content_changed_at, :content_hash)
+      expect(product.source_values).not_to have_key("shipping_costs")
+
+      result = save(reading.call, at: Time.zone.parse("2026-12-02 10:00"))
+
+      expect(result.outcome).to eq(:unchanged)
+      expect(result.changes).to be_empty
+      expect(product.reload).to have_attributes(content_changed_at: changed_at, content_hash: digest)
+      expect(product.changes_log.count).to eq(1)
+      expect(product.source_values["shipping_costs"].map { |row| row["cost"] }).to eq([ "$40/40-65USD", "$50/50-75USD", "$50/50-75USD" ])
+
+      other = reading.call
+      other.source_values["shipping_costs"].first["cost"] = "$200-450USD"
+      expect(save(other, at: Time.zone.parse("2026-12-03 10:00")).outcome).to eq(:unchanged)
+      expect(product.reload.content_changed_at).to eq(changed_at)
+    end
+
     it "records every meaningful change and moves content_changed_at" do
       save(parse_fnc_product("messmer"), at: Time.zone.parse("2026-12-01 10:00"))
       data = parse_fnc_product("messmer")

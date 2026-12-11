@@ -1041,6 +1041,16 @@ RSpec.describe "API v1 products", type: :request do
       expect(json["data"]["source_values"]).to eq({})
     end
 
+    # They are for the person who prepares a product for the shop (#48).
+    it "does not deliver the shipping costs a page states" do
+      stated = published(t0, raw_data: { "source_values" => { "listed_price" => "$79.00", "shipping_costs" => [ { "region" => "EU", "cost" => "$50/50-75USD" } ] } })
+
+      api_get "/api/v1/products/#{stated.id}", params: { view: "full" }
+
+      expect(json["data"]["source_values"]).to eq("listed_price" => "$79.00")
+      expect(response.body).not_to include("50-75USD")
+    end
+
     it "applies the view to the listings" do
       product
 
