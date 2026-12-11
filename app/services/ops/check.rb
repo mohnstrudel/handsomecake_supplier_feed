@@ -1,0 +1,559 @@
+module Ops
+  # Where the app stands for stage 1 of the scheduled run (IMPORT_AUTOMATION
+  # =dry_run), from the environment and the database alone:
+  # bin/rails ops:check (docs/HEROKU_DEPLOYMENT.md, "Switching on stage 1").
+  #
+  # It sends no request: it builds no Shopify::Client, Seal::Client,
+  # Ai::Client or Http::Client, and asks libvips on this machine only. It
+  # changes nothing. It prints no secret: a credential is "set" or "not set",
+  # never its value, a part of it or its length (SECRETS, PERSONAL). It
+  # decides nothing either: the task ends with status 0 whatever it found.
+  #
+  # Every line starts with a mark: ok (in place), !! (missing, too old or
+  # failing) or -- (not needed for stage 1, or optional and not set). A !!
+  # line says whether stage 1 needs it; only those make the verdict "not
+  # ready", the others are listed as needing a look.
+  class Check
+    Line = Data.define(:mark, :label, :text, :need)
+
+    MARKS = { ok: "ok", missing: "!!", optional: "--" }.freeze
+
+    # The settings whose values are credentials, by what the code does with
+    # them. Their values are never read for anything but whether they are set.
+    SECRETS = {
+      "DATABASE_URL" => "carries the database's password (config/database.yml)",
+      "SECRET_KEY_BASE" => "signs the admin session cookie",
+      "API_TOKEN" => "a bearer token of the REST API and the feeds (FeedSettings.api_tokens)",
+      "API_TOKENS" => "further bearer tokens, for rotation",
+      "ADMIN_PASSWORD" => "the first administrator's password (db/seeds.rb)",
+      "OPENAI_API_KEY" => "sent in the Authorization header to the model API (Ai::Providers::OpenAi)",
+      "SHOPIFY_CLIENT_ID" => "half of the app's client credentials, which FeedSettings calls secrets",
+      "SHOPIFY_CLIENT_SECRET" => "asks the shop for an access token, and checks the app's webhooks",
+      "SHOPIFY_ADMIN_TOKEN" => "sent in the X-Shopify-Access-Token header",
+      "SHOPIFY_WEBHOOK_SECRET" => "the key the shop signs its webhooks with (Stock::Webhook)",
+      "SEAL_API_TOKEN" => "sent in the X-Seal-Token header (Seal::Client)",
+      "SMTP_USERNAME" => "the SMTP login; at some providers an API token",
+      "SMTP_PASSWORD" => "the SMTP password"
+    }.freeze
+
+    # Values about a person or an address: said to be set, never shown.
+    PERSONAL = {
+      "ADMIN_EMAIL" => "the first administrator's address (db/seeds.rb)",
+      "MAIL_FROM" => "the sender's address",
+      "SCRAPER_CONTACT" => "a contact URL or address in the User-Agent"
+    }.freeze
+
+    # A Scheduler entry is too old when its last run started longer ago than
+    # twice its interval and a quarter of an hour: Heroku runs a scheduled
+    # job "expected but not guaranteed" and may skip one on rare occasions,
+    # so one missed run is tolerated and the dyno's start is given time.
+    SLACK = 15.minutes
+
+    def self.too_old_after(interval) = (2 * interval) + SLACK
+
+    # A delivery a job should have recorded by now, a job that should have
+    # been taken by now.
+    UNRECORDED = 5.minutes
+    WAITING = 15.minutes
+
+    def initialize(now: Time.current)
+      @now = now
+      @sections = []
+    end
+
+    # The report, as text.
+    def call
+      section("The app") { app }
+      section("The shop") { shop }
+      section("Seal") { seal }
+      section("The model") { model }
+      section("Images") { images }
+      section("The scheduled run of the import") { scheduled_run }
+      section("Heroku Scheduler: the last run of each entry") { scheduler }
+      section("Stock") { stock }
+      section("The webhook (not needed for stage 1)") { webhook }
+      section("Jobs (not needed for stage 1)") { jobs }
+      section("Mail (not needed for stage 1)") { mail }
+      render
+    end
+
+    private
+
+    # --- the sections ------------------------------------------------------------
+
+    def app
+      ok("RAILS_ENV", Rails.env)
+      presence("DATABASE_URL", absent: "not set: config/database.yml names the database", need: (:health if production?))
+      presence("SECRET_KEY_BASE", absent: production? ? "not set: the admin sign-in cannot work" : "not set: not needed outside production",
+               need: (:health if production?))
+      presence("API_TOKEN", absent: "not set: the REST API and the feeds answer 503 (not needed for stage 1)")
+      presence("API_TOKENS", absent: "not set: optional, for changing the token without downtime")
+      presence("ADMIN_EMAIL", absent: "not set: db:seed uses it only to create the first administrator")
+      presence("ADMIN_PASSWORD", absent: "not set: db:seed uses it only to create the first administrator")
+      admins = AdminUser.count
+      if admins.positive? then ok("Administrators", admins.to_s)
+      else missing("Administrators", "none: nobody can sign in to the admin interface (bin/rails admin:create)", need: :health)
+      end
+      hosts = ENV["APP_HOST"].to_s.split(",").filter_map { |host| host.strip.presence }
+      hosts.any? ? ok("APP_HOST", hosts.join(", ")) : optional("APP_HOST", "not set: host authorization is off (recommended in production)")
+      presence("SCRAPER_CONTACT", absent: "not set: recommended, a contact in the User-Agent the supplier sees")
+      suppliers = Supplier.active.order(:id).pluck(:slug)
+      if suppliers.any? then ok("Active suppliers", suppliers.join(", "))
+      else missing("Active suppliers", "none: bin/rails db:seed creates the FNC row", need: :stage_one)
+      end
+    end
+
+    def shop
+      domain = FeedSettings.shopify_shop_domain
+      if domain then ok("SHOPIFY_SHOP_DOMAIN", domain)
+      elsif set?("SHOPIFY_SHOP_DOMAIN") then missing("SHOPIFY_SHOP_DOMAIN", "set, but not a <name>.myshopify.com domain: taken as not set", need: :stage_one)
+      else missing("SHOPIFY_SHOP_DOMAIN", "not set: the scheduled run makes no dry run", need: :stage_one)
+      end
+      shop_credentials
+      api_version
+      if FeedSettings.shopify_admin_push_enabled?
+        optional("SHOPIFY_ADMIN_PUSH_ENABLED", "on: a person may confirm a push of one product in the admin interface (not needed for stage 1)")
+      else
+        optional("SHOPIFY_ADMIN_PUSH_ENABLED", "off: the admin interface makes dry runs only (not needed for stage 1)")
+      end
+      references
+    end
+
+    def shop_credentials
+      clients = %w[SHOPIFY_CLIENT_ID SHOPIFY_CLIENT_SECRET]
+      if FeedSettings.shopify_admin_token
+        ok("SHOPIFY_ADMIN_TOKEN", "set: used instead of the client credentials")
+        clients.each { |name| optional(name, set?(name) ? "set, not used" : "not set: not needed") }
+      else
+        clients.each { |name| presence(name, absent: "not set: the dry runs need the client ID and secret of the shop's app", need: :stage_one) }
+        optional("SHOPIFY_ADMIN_TOKEN", "not set: only for an older custom app")
+      end
+    end
+
+    def api_version
+      pinned = FeedSettings::SHOPIFY_API_VERSION
+      effective = FeedSettings.shopify_api_version
+      if !set?("SHOPIFY_API_VERSION") then ok("SHOPIFY_API_VERSION", "#{pinned} (default: the pinned version)")
+      elsif effective != pinned
+        missing("SHOPIFY_API_VERSION", "#{effective} (set): every document was checked against #{pinned}; raising it is a change of its own (docs/SHOPIFY.md)",
+                need: :health)
+      elsif ENV["SHOPIFY_API_VERSION"].strip == pinned then ok("SHOPIFY_API_VERSION", "#{pinned} (set: the pinned version)")
+      else missing("SHOPIFY_API_VERSION", "set, but not a version (YYYY-MM): #{pinned} is used", need: :health)
+      end
+    end
+
+    def references
+      label = "The shop's references"
+      count = ShopReference.count
+      return optional(label, "never read: the first dry run reads them (or bin/rails shopify:references)") if count.zero?
+
+      read_at = ShopReference.minimum(:read_at)
+      text = "#{count} entries, read #{at(read_at)}"
+      max_age = Shopify::ProductPlan::MAX_AGE
+      if @now - read_at <= max_age then ok(label, text)
+      else optional(label, "#{text}: older than a plan takes (#{duration(max_age)}), so the next dry run reads them again first")
+      end
+    end
+
+    def seal
+      presence("SEAL_API_TOKEN", absent: "not set: a pre-order, whose instalment plan belongs to Seal, gets no dry run", need: :stage_one)
+    end
+
+    def model
+      presence("OPENAI_API_KEY", absent: "not set: no model can be asked", need: :stage_one)
+      if FeedSettings.import_ai_enabled? then ok("IMPORT_AI_ENABLED", "on")
+      else
+        missing("IMPORT_AI_ENABLED", "off#{origin('IMPORT_AI_ENABLED')}: the content review waits, so no product becomes ready for a dry run",
+                need: :stage_one)
+      end
+      priced("AI_VISION_MODEL", FeedSettings.ai_vision_model, "the content review and the analysis")
+      priced("AI_CONTENT_MODEL", FeedSettings.ai_content_model, "descriptions and translations")
+      chosen = DescriptionInstruction.latest&.model
+      priced("Description model", chosen, "descriptions and translations, chosen on the page of the description prompt") if chosen
+      priced("AI_CLASSIFICATION_MODEL", FeedSettings.ai_classification_model, "franchise names")
+      if (fallback = FeedSettings.ai_fallback_model)
+        priced("AI_FALLBACK_MODEL", fallback, "a second opinion on an image")
+      else
+        ok("AI_FALLBACK_MODEL", "none (set): an image the vision model stays unsure about goes to a person")
+      end
+      ok("AI_REASONING_EFFORT", "#{FeedSettings.ai_reasoning_effort}#{origin('AI_REASONING_EFFORT')}")
+      budgets
+      spent
+    end
+
+    def priced(label, model, purpose)
+      origin = label.start_with?("AI_") ? origin(label) : ""
+      if Ai::PriceList.price_for(Ai::PROVIDER, model, on: FeedSettings.business_day(@now))
+        ok(label, "#{model.truncate(60)}#{origin}, for #{purpose}; it has a price for today")
+      else
+        missing(label, "#{model.truncate(60)}#{origin} has no price for today, so it is not called (config/ai_model_prices.yml, then bin/rails db:seed)",
+                need: :stage_one)
+      end
+    end
+
+    def budgets
+      {
+        "AI_DAILY_BUDGET_USD" => FeedSettings.ai_daily_budget_usd,
+        "AI_MONTHLY_BUDGET_USD" => FeedSettings.ai_monthly_budget_usd,
+        "AI_MAX_COST_PER_PRODUCT_USD" => FeedSettings.ai_max_cost_per_product_usd
+      }.each do |name, amount|
+        text = "#{Ai::Cost.format(amount, 2)} USD"
+        if set?(name) && !ENV[name].strip.match?(/\A\d+(\.\d+)?\z/)
+          missing(name, "set, but not an amount: #{text} (the default) is used", need: :health)
+        elsif amount.zero?
+          missing(name, "#{text}#{origin(name)}: no paid call is allowed", need: :stage_one)
+        else
+          ok(name, "#{text}#{origin(name)}")
+        end
+      end
+    end
+
+    def spent
+      summary = Ai::Budget.new.summary(@now)
+      zone = FeedSettings.business_time_zone.tzinfo.name
+      { "Spent today" => [ :day, "tomorrow" ], "Spent this month" => [ :month, "next month" ] }.each do |label, (period, until_then)|
+        spent, limit = summary.fetch(period).values_at(:spent, :limit)
+        text = "#{Ai::Cost.format(spent)} of #{Ai::Cost.format(limit, 2)} USD (#{zone})"
+        if limit.positive? && spent >= limit then missing(label, "#{text}: used up, model work waits until #{until_then}", need: :health)
+        else ok(label, text)
+        end
+      end
+    end
+
+    def images
+      problem = Images::Processor.problem
+      if problem then missing("libvips", problem, need: :stage_one)
+      else ok("libvips", "#{Images::Processor.vips.version_string}: loads and reads an image here; images:check tries the review's image work")
+      end
+    end
+
+    def scheduled_run
+      stage
+      since
+      zone = FeedSettings.business_time_zone.tzinfo.name
+      if set?("BUSINESS_TIME_ZONE") && ActiveSupport::TimeZone[ENV["BUSINESS_TIME_ZONE"].strip].nil?
+        missing("BUSINESS_TIME_ZONE", "set, but not a time zone: #{zone} is used", need: :health)
+      else
+        ok("BUSINESS_TIME_ZONE", "#{zone}#{origin('BUSINESS_TIME_ZONE')}")
+      end
+      whole("IMPORT_AUTOMATION_LIMIT", FeedSettings.import_automation_limit, "1 to 100")
+      whole("IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS", FeedSettings.import_automation_max_runtime_seconds, "60 to 3300", "s")
+      whole("IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS", FeedSettings.import_automation_dry_run_after_hours, "1 to 336", "h")
+      exchange_rate
+      last_import_run
+    end
+
+    def stage
+      unknown = FeedSettings.import_automation_unknown
+      if stage_on? then ok("IMPORT_AUTOMATION", "dry_run: stage 1 is on")
+      elsif unknown
+        missing("IMPORT_AUTOMATION", "#{unknown}: not a stage of this version (#{FeedSettings::IMPORT_AUTOMATION_STAGES.join(', ')}), so it counts as off",
+                need: :health)
+      else optional("IMPORT_AUTOMATION", "off#{origin('IMPORT_AUTOMATION')}: the stage is set last, once the rest is in place (step 6)")
+      end
+    end
+
+    def since
+      date = FeedSettings.import_automation_since
+      if date
+        later = date > FeedSettings.business_day(@now) ? ": a day to come, nothing is new before it" : ""
+        ok("IMPORT_AUTOMATION_SINCE", "#{date.iso8601}#{later}")
+      elsif set?("IMPORT_AUTOMATION_SINCE")
+        missing("IMPORT_AUTOMATION_SINCE", "set, but not a day (YYYY-MM-DD): no new listing is taken in", need: :stage_one)
+      else
+        missing("IMPORT_AUTOMATION_SINCE", "not set: no new listing is taken in", need: :stage_one)
+      end
+    end
+
+    def exchange_rate
+      rate = Pricing::ExchangeRates.current(today: FeedSettings.business_day(@now))
+      if rate then ok("ECB rate", "1 #{rate.base_currency} = #{rate.rate.to_s('F')} #{rate.quote_currency}, of #{rate.rate_date.iso8601}")
+      else optional("ECB rate", "none of the last #{FeedSettings.exchange_rate_max_age_days} days stored: the next preparation reads it from the ECB")
+      end
+    end
+
+    def last_import_run
+      run = ImportRun.recent.first
+      return optional("Last run", "none recorded: a run records itself only while the stage is on") unless run
+
+      counts = {
+        "new" => run.number(:listings_new), "again" => run.number(:products_again),
+        "dry runs" => ImportRun::DRY_RUNS.sum { |name| run.number(name) }, "model calls" => run.number(:ai_requests)
+      }.map { |name, value| "#{name} #{value}" }.join(", ")
+      stops = { "model work stopped" => run.ai_stop, "dry runs stopped" => run.shop_stop }.filter_map { |what, code| "#{what}: #{code}" if code }
+      text = [ "#{run.trigger}, #{described(run)}: #{counts}, #{Ai::Cost.format(run.ai_cost_usd)} USD", *stops ].join("; ")
+      %w[failed blocked interrupted].include?(run.status) ? missing("Last run", text, need: :health) : ok("Last run", text)
+    end
+
+    # One line per entry the guide lists (docs/HEROKU_DEPLOYMENT.md, step 5).
+    # The tasks record trigger "scheduler" when Heroku Scheduler started them.
+    def scheduler
+      syncs = SyncRun.where(trigger: "scheduler")
+      refreshes = syncs.where(mode: "refresh")
+      entry("suppliers:sync", "every hour", 1.hour, syncs.where(mode: %w[incremental initial]), need: :stage_one)
+      if stage_on?
+        entry("imports:automate", "every hour", 1.hour, ImportRun.where(trigger: "scheduler"), need: :stage_one)
+      else
+        optional("imports:automate (every hour)", "cannot be seen from here while the stage is off: a run records nothing then. Add it before the stage (step 5)")
+      end
+      entry("suppliers:refresh_existing", "every day", 1.day, refreshes.where("options -> 'product_ids' IS NULL"), need: :health)
+      entry("stock:check_suppliers", "optional", 1.day, refreshes.where("options -> 'product_ids' IS NOT NULL"),
+            note: "; a run that finds nothing due records nothing")
+      entry("suppliers:retry_failed", "optional", 1.day, syncs.where(mode: "retry"))
+      optional("stock:reconcile (optional)", "records no run of its own: cannot be seen from here")
+      optional("stock:status (optional)", "records nothing: cannot be seen from here")
+    end
+
+    # need: nil for an optional entry, which is never missing.
+    def entry(command, every, interval, runs, need: nil, note: "")
+      label = "#{command} (#{every})"
+      last = runs.order(started_at: :desc, id: :desc).first
+      limit = self.class.too_old_after(interval)
+      if last.nil? && need then missing(label, "never run by the Scheduler: the entry is missing, or the app is new", need: need)
+      elsif last.nil? then optional(label, "never run by the Scheduler: not set up, or the app is new#{note}")
+      elsif @now - last.started_at > limit && need
+        missing(label, "last #{described(last)}: longer ago than #{duration(limit)}, so the entry is missing or failing", need: need)
+      elsif @now - last.started_at > limit then optional(label, "last #{described(last)}: not set up any more, it seems#{note}")
+      elsif %w[failed blocked].include?(last.status) then missing(label, "last #{described(last)}", need: :health)
+      else ok(label, "last #{described(last)}")
+      end
+    end
+
+    def stock
+      whole("STOCK_SUPPLIER_MAX_AGE_HOURS", FeedSettings.stock_supplier_max_age_hours, "1 to 336", "h")
+      whole("STOCK_REFILL_READING_MINUTES", FeedSettings.stock_refill_reading_minutes, "5 to 1440", "min")
+      whole("STOCK_CHECK_BATCH_SIZE", FeedSettings.stock_check_batch_size, "1 to 500")
+      whole("STOCK_CHECK_AFTER_HOURS", FeedSettings.stock_check_after_hours, "1 to 336", "h")
+    end
+
+    def webhook
+      if set?("SHOPIFY_WEBHOOK_SECRET") then ok("SHOPIFY_WEBHOOK_SECRET", "set")
+      elsif FeedSettings.shopify_client_secret
+        optional("SHOPIFY_WEBHOOK_SECRET", "not set: the client secret checks the deliveries, as a subscription in the app's configuration needs; " \
+                                           "one entered in the shop's admin needs the key its page shows")
+      else
+        optional("SHOPIFY_WEBHOOK_SECRET", "not set, and no client secret: no delivery is taken")
+      end
+      last = StockWebhookEvent.maximum(:received_at)
+      return optional("Last delivery", "none yet: no subscription, or nothing changed since it was entered (#30 needs one, stage 1 does not)") unless last
+
+      ok("Last delivery", at(last))
+      ok("Deliveries in 24 hours", StockWebhookEvent.where(received_at: (@now - 24.hours)..).count.to_s)
+      unrecorded = StockWebhookEvent.where(applied_at: nil, received_at: ...(@now - UNRECORDED)).count
+      if unrecorded.zero? then ok("Recorded by a job", "every delivery older than #{duration(UNRECORDED)}")
+      else missing("Recorded by a job", "#{unrecorded} taken more than #{duration(UNRECORDED)} ago are not recorded: are the jobs running?", need: :health)
+      end
+    end
+
+    def jobs
+      raw = ENV["SOLID_QUEUE_IN_PUMA"].to_s.strip
+      in_puma = %w[0 false no off].exclude?(raw.downcase)
+      if in_puma then ok("SOLID_QUEUE_IN_PUMA", "#{raw.presence || 'not set'}: the web dyno runs the jobs, in Puma (the default)")
+      else ok("SOLID_QUEUE_IN_PUMA", "#{raw}: the web dyno does not run them; a worker dyno does (bin/jobs)")
+      end
+      plain("JOB_THREADS", 3)
+      plain("WEB_CONCURRENCY", 0)
+      plain("RAILS_MAX_THREADS", 3)
+      ok("DB_POOL", "#{ActiveRecord::Base.connection_pool.size} connections a process#{set?('DB_POOL') ? ' (set)' : ': RAILS_MAX_THREADS + JOB_THREADS + 5'}")
+      processes(in_puma)
+      failed_jobs
+      waiting_jobs
+    end
+
+    def processes(in_puma)
+      threshold = SolidQueue.process_alive_threshold
+      alive = SolidQueue::Process.where(last_heartbeat_at: (@now - threshold)..)
+      count = alive.count
+      if count.zero?
+        where = in_puma ? "" : "; is the worker dyno running (heroku ps:scale worker=1)?"
+        return missing("Job processes", "none sent a heartbeat in the last #{duration(threshold)}: what the admin interface queues waits#{where}", need: :health)
+      end
+
+      kinds = alive.group(:kind).count.sort.map { |kind, number| "#{kind} #{number}" }.join(", ")
+      hosts = alive.distinct.count(:hostname)
+      ok("Job processes", "#{count} with a heartbeat in the last #{duration(threshold)} (#{kinds}) on #{hosts} #{hosts == 1 ? 'host' : 'hosts'}; " \
+                          "which dyno is not recorded, SOLID_QUEUE_IN_PUMA says where they should run")
+    end
+
+    def failed_jobs
+      recent = SolidQueue::FailedExecution.where(created_at: (@now - 24.hours)..)
+      count = recent.count
+      older = SolidQueue::FailedExecution.count - count
+      if count.zero?
+        ok("Failed jobs", "none in the last 24 hours#{" (#{older} older are kept)" if older.positive?}")
+      else
+        classes = recent.joins(:job).group("solid_queue_jobs.class_name").count.sort.map { |name, number| "#{name} #{number}" }.join(", ")
+        missing("Failed jobs", "#{count} in the last 24 hours: #{classes}", need: :health)
+      end
+    end
+
+    def waiting_jobs
+      oldest = SolidQueue::ReadyExecution.minimum(:created_at)
+      return ok("Jobs waiting", "none") unless oldest
+
+      count = SolidQueue::ReadyExecution.count
+      if @now - oldest > WAITING then missing("Jobs waiting", "#{count}, the oldest since #{at(oldest)}: no process takes them", need: :health)
+      else ok("Jobs waiting", "#{count}, the oldest for #{duration(@now - oldest)}")
+      end
+    end
+
+    def mail
+      address = ENV["SMTP_ADDRESS"].to_s.strip
+      if address.empty?
+        optional("SMTP_ADDRESS", "not set: no mail is sent (not needed for stage 1; the daily report will need it)")
+      else
+        ok("SMTP_ADDRESS", address.truncate(80))
+        port = FeedSettings.integer("SMTP_PORT", 587)
+        ok("SMTP_PORT", "#{port}, #{FeedSettings.smtp_encryption(port)}")
+      end
+      presence("SMTP_USERNAME")
+      presence("SMTP_PASSWORD")
+      presence("MAIL_FROM", absent: "not set: the default sender is used")
+    end
+
+    # --- the verdict ----------------------------------------------------------------
+
+    # [the verdict's lines, [the next steps, what comes later]]
+    def conclusion(lines)
+      blocking = lines.select { |line| line.mark == :missing && line.need == :stage_one }
+      others = lines.select { |line| line.mark == :missing && line.need != :stage_one }
+      stage = "Stage 1 (dry_run)"
+      verdict = [
+        if blocking.any? then Line.new(:missing, stage, "not ready. Missing: #{blocking.map(&:label).uniq.join(', ')}", :stage_one)
+        elsif stage_on? then Line.new(:ok, stage, "ready: it is on, and the Scheduler runs it", nil)
+        else Line.new(:ok, stage, "ready to be switched on: IMPORT_AUTOMATION is off", nil)
+        end,
+        Line.new(:optional, "Stage 2 (drafts)", "not a stage of this version (#28): IMPORT_AUTOMATION=drafts counts as off", nil),
+        Line.new(:optional, "Stage 3 (activate)", "not a stage of this version (#29): IMPORT_AUTOMATION=activate counts as off", nil)
+      ]
+      verdict << Line.new(:missing, "Needs a look", "#{others.map(&:label).uniq.join(', ')} (not needed for stage 1)", :health) if others.any?
+      [ verdict, next_steps(blocking.map(&:label).uniq) ]
+    end
+
+    # The checklist's steps (docs/HEROKU_DEPLOYMENT.md, "Switching on stage 1")
+    # that are still open, in its order.
+    def next_steps(open)
+      credentials = open & %w[SHOPIFY_SHOP_DOMAIN SHOPIFY_CLIENT_ID SHOPIFY_CLIENT_SECRET SEAL_API_TOKEN OPENAI_API_KEY]
+      entries = open.grep(/\A\w+:\w+ \(/)
+      models = open.grep(/MODEL\z|\ADescription model\z/)
+      settings = open - credentials - entries - models - [ "Active suppliers", "libvips" ]
+      steps = []
+      if credentials.any?
+        steps << "Set #{credentials.join(', ')}, each from where it is issued: heroku config:set #{credentials.map { |name| "#{name}=<value>" }.join(' ')} (step 1)."
+      end
+      if open.include?("Active suppliers") || models.any?
+        steps << "Run heroku run bin/rails db:seed: it creates the FNC supplier row and copies the model prices of config/ai_model_prices.yml " \
+                 "(the release phase runs it on every deploy).#{" A model that has no price there cannot be used: choose one that has (#{models.join(', ')})." if models.any?}"
+      end
+      steps << "Make libvips work on the dyno: the content review needs it (step 4)." if open.include?("libvips")
+      unless stage_on?
+        steps << "Run heroku run bin/rails images:check PRODUCT=<supplier product ID> once, on a dyno of the size the Scheduler uses, and record what it says (step 4)."
+      end
+      steps << "Add or repair the Scheduler entries #{entries.join(', ')} (step 5)." if entries.any?
+      if settings.any?
+        values = { "IMPORT_AUTOMATION_SINCE" => "<YYYY-MM-DD>", "IMPORT_AI_ENABLED" => "true" }
+        steps << "Set the settings of stage 1: heroku config:set #{settings.map { |name| "#{name}=#{values.fetch(name, '<amount>')}" }.join(' ')} (step 6)."
+      end
+      if open.empty? && !stage_on?
+        steps << "Add the Scheduler entry bin/rails imports:automate (every hour at :30) if it is not there, then set the stage: heroku config:set IMPORT_AUTOMATION=dry_run (steps 5 and 6)."
+        steps << "Run it once by hand and read what it prints: heroku run bin/rails imports:automate (step 7)."
+      end
+      steps << "Watch it: heroku logs --tail --process-type scheduler, and /admin/import_runs (step 8)." if open.empty? && stage_on?
+      later = []
+      later << "For #30, not for stage 1: the webhook subscription (step 9); no delivery has come in yet." unless StockWebhookEvent.exists?
+      later << "For the daily report (#23), not for stage 1: mail (SMTP_ADDRESS, MAIL_FROM; section 15)." unless FeedSettings.mail_configured?
+      [ steps, later ]
+    end
+
+    # --- the text -------------------------------------------------------------------
+
+    def render
+      lines = @sections.flat_map(&:last)
+      verdict, (steps, later) = conclusion(lines)
+      width = (lines + verdict).map { |line| line.label.length }.max
+      text = [
+        "ops:check, #{@now.utc.strftime('%Y-%m-%d %H:%M UTC')}, #{Rails.env}",
+        "It reads the environment and the database only: it sends no request, changes nothing and prints no secret (a credential is \"set\" or \"not set\").",
+        "Marks: ok in place; !! missing, too old or failing; -- not needed for stage 1, or optional and not set."
+      ]
+      @sections.each do |title, section|
+        text << "" << "== #{title}"
+        text.concat(section.map { |line| row(line, width) })
+      end
+      text << "" << "== Verdict"
+      text.concat(verdict.map { |line| row(line, width) })
+      text << "" << "== Next steps"
+      text << "Nothing is open for stage 1." if steps.empty?
+      text.concat(steps.each_with_index.map { |step, index| "#{index + 1}. #{step}" })
+      text.concat(later.map { |step| "#{MARKS[:optional]}  #{step}" })
+      text.join("\n")
+    end
+
+    def row(line, width) = "#{MARKS.fetch(line.mark)}  #{line.label.ljust(width)}  #{line.text}"
+
+    # A part that could not be read is said, and the rest is still checked.
+    # Only the error's class: its message could carry a part of a setting.
+    def section(title)
+      @lines = []
+      yield
+    rescue StandardError => e
+      missing("(this part)", "could not be read (#{e.class.name}); the rest was checked", need: :health)
+    ensure
+      @sections << [ title, @lines ]
+    end
+
+    def ok(label, text) = @lines << Line.new(:ok, label, text, nil)
+    def optional(label, text) = @lines << Line.new(:optional, label, text, nil)
+    def missing(label, text, need:) = @lines << Line.new(:missing, label, text, need)
+
+    # A secret or a personal value: whether it is set, nothing else.
+    def presence(name, absent: "not set", need: nil)
+      if set?(name) then ok(name, "set")
+      elsif need then missing(name, absent, need: need)
+      else optional(name, absent)
+      end
+    end
+
+    # A whole number with a default and a range.
+    def whole(name, effective, range, unit = nil)
+      shown = [ effective, unit ].compact.join(" ")
+      raw = ENV[name].to_s.strip
+      if raw.empty? then ok(name, "#{shown} (default)")
+      elsif raw.match?(/\A-?\d+\z/) && raw.to_i == effective then ok(name, "#{shown} (set)")
+      else missing(name, "set to #{raw.truncate(24)}: in effect #{shown} (#{range})", need: :health)
+      end
+    end
+
+    # A setting read by the configuration files, not by FeedSettings.
+    def plain(name, default)
+      raw = ENV[name].to_s.strip
+      ok(name, raw.empty? ? "#{default} (default)" : "#{raw.truncate(24)} (set)")
+    end
+
+    def set?(name) = ENV[name].to_s.strip.present?
+    def origin(name) = set?(name) ? " (set)" : " (default)"
+    def production? = Rails.env.production?
+    def stage_on? = FeedSettings.import_automation_stage == "dry_run"
+
+    def described(run)
+      took = run.finished_at && " in #{duration(run.finished_at - run.started_at)}"
+      "#{run.status}#{took}, started #{at(run.started_at)}"
+    end
+
+    def at(time) = "#{time.utc.strftime('%Y-%m-%d %H:%M UTC')} (#{ago(@now - time)})"
+
+    def ago(seconds)
+      seconds < 60 ? "less than a minute ago" : "#{duration(seconds)} ago"
+    end
+
+    def duration(seconds)
+      seconds = seconds.to_i
+      minutes, hours = seconds % 3600 / 60, seconds / 3600
+      return "#{seconds} s" if seconds < 60
+      return "#{seconds / 60} min#{" #{seconds % 60} s" if seconds < 600 && (seconds % 60).positive?}" if seconds < 3600
+      return "#{hours} h#{" #{minutes} min" if minutes.positive?}" if seconds < 3 * 86_400
+
+      "#{seconds / 86_400} days"
+    end
+  end
+end
