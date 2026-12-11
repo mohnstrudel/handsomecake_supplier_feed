@@ -28,14 +28,31 @@ module Imports
     # are too old for a plan. A refusal, a throttle the client could not
     # wait out, or an answer it could not use ends the dry runs of the run
     # (shop_stop); the preparation is done by then.
+    #
+    # A dry run of a product it would create reads the supplier's listing
+    # again where its reading is too old for the starting stock, as a
+    # person's does (Shopify::ListingReading), within the run's limit
+    # (listings_read: at most IMPORT_AUTOMATION_LIMIT). Once the supplier
+    # refused such a reading, or another synchronisation of it held its
+    # lock, the run reads no further listing; the dry runs go on, and say
+    # why the stock of the rest is undecided.
     class DryRuns
-      Result = Data.define(:stop, :out_of_time) do
+      # refused: the supplier refused a reading of a listing.
+      Result = Data.define(:stop, :out_of_time, :refused) do
         # A stop that means a host refused or failed, not a setting that is missing.
-        def blocked? = STOPS_THAT_BLOCK.include?(stop)
+        def blocked? = STOPS_THAT_BLOCK.include?(stop) || refused
       end
       STOPS_THAT_BLOCK = %w[shop_refused shop_throttled shop_unreadable seal_failed].freeze
       # A dry run blocked for one of these did not read the shop's product.
       NOT_READ = %w[product_busy references_missing references_outdated].freeze
+      # What a dry run says where the run read no further listing for it.
+      NO_FURTHER_READING = {
+        "reading_refused" => "The scheduled run reads no further listing in this run: the supplier refused a reading.",
+        "reading_busy" => "The scheduled run reads no further listing in this run: another synchronisation of the supplier was running. " \
+                          "The next run reads it, or a dry run a person asks for.",
+        "reading_limit" => "The scheduled run read as many listings as it may in one run (IMPORT_AUTOMATION_LIMIT): the next run reads it, " \
+                           "or a dry run a person asks for."
+      }.freeze
 
       # The client that is handed to the push: it notes the first error a
       # request of the run's ended in, which is how a refusal of the shop is
@@ -51,7 +68,8 @@ module Imports
         end
       end
 
-      def initialize(run:, now:, over_time:, client: Shopify::Client.new, seal: Seal::Client.new,
+      # reader: what reads a listing again (Shopify::Push's supplier_reader, the synchronisation).
+      def initialize(run:, now:, over_time:, client: Shopify::Client.new, seal: Seal::Client.new, reader: Shopify::Maintenance.method(:read_listings),
                      after: FeedSettings.import_automation_dry_run_after_hours.hours,
                      margin: FeedSettings.import_automation_max_runtime_seconds.seconds)
         @run = run
@@ -59,6 +77,7 @@ module Imports
         @over_time = over_time
         @client = client
         @seal = seal
+        @reader = reader
         @after = after
         @margin = margin
         @handled = 0
@@ -66,7 +85,7 @@ module Imports
 
       def call
         due = due_ids
-        return Result.new(stop: nil, out_of_time: false) if due.empty?
+        return Result.new(stop: nil, out_of_time: false, refused: false) if due.empty?
 
         if @client.configured?
           @watch = Watch.new(@client)
@@ -75,7 +94,7 @@ module Imports
           stop("shop_not_configured", "No dry run was made: #{SHOP_STOPS['shop_not_configured']}. The ready products wait for one.")
         end
         @run.bump(:dry_runs_waiting, due.size - @handled)
-        Result.new(stop: @stop, out_of_time: @out_of_time == true)
+        Result.new(stop: @stop, out_of_time: @out_of_time == true, refused: @reading_stop == "reading_refused")
       end
 
       # The IDs of the ready products whose dry run is due, in the order to make them.
@@ -123,7 +142,7 @@ module Imports
           next @handled += 1 if !prepared.ready? || prepared.held?
           next if needs_seal?(prepared)
 
-          count(Shopify::Push.new(by: BY, client: @watch, seal: @seal, now: @now).call(prepared))
+          count(Shopify::Push.new(by: BY, client: @watch, seal: @seal, now: @now, supplier_reader: @reader, may_read: method(:may_read)).call(prepared))
           @handled += 1
         end
       rescue Imports::Busy
@@ -161,11 +180,55 @@ module Imports
 
       def count(push)
         @run.bump(outcome(push))
+        listings_read(push)
         if (error = @watch.error)
           stop(code_of(error), "The dry runs stopped: #{SHOP_STOPS[code_of(error)]} (#{error.class.name}). The rest wait for the next run.", error)
         elsif push.steps.any? { |step| step["name"] == "selling_plan" && step["status"] == "failed" }
           stop("seal_failed", "The dry runs stopped: #{SHOP_STOPS['seal_failed']}. The rest wait for the next run.")
         end
+      end
+
+      # --- the supplier's listings --------------------------------------------------
+
+      # Whether the dry run of a product may read these listings again: a
+      # sentence why not, or nil. None after the supplier refused a reading
+      # or another synchronisation held its lock, and no more than the
+      # run's limit (Shopify::ListingReading, may_read).
+      def may_read(ids)
+        return NO_FURTHER_READING.fetch(@reading_stop) if @reading_stop
+        return nil if @run.number(:listings_read) + ids.size <= @run.batch_limit
+
+        unless @run.noted?("reading_limit")
+          @run.note("reading_limit", "The dry runs read as many listings again as a run may (IMPORT_AUTOMATION_LIMIT, #{@run.batch_limit}): the rest wait for the next run.")
+        end
+        NO_FURTHER_READING.fetch("reading_limit")
+      end
+
+      # What the dry run's reading of listings came to (the step
+      # Shopify::ListingReading::STEP): counted, and the end of the
+      # readings where the supplier refused or was busy.
+      def listings_read(push)
+        step = push.steps.detect { |entry| entry["name"] == Shopify::ListingReading::STEP } or return
+        listings = Array(step.dig("about", "listings"))
+        @run.bump(:listings_read, listings.count { |listing| listing["asked"] })
+        return if @reading_stop
+
+        outcomes = listings.map { |listing| listing["outcome"] }
+        if outcomes.include?("refused")
+          refusal = SyncRun.where(id: step.dig("about", "sync_runs")).filter_map(&:refusal).first.to_h
+          stop_reading("reading_refused", "The supplier refused the reading of a listing (#{refusal['status'] ? "HTTP #{refusal['status']}" : refusal['type'] || 'blocked'}): " \
+                                          "the dry runs read no further listing in this run, and no push asks the supplier again until a synchronisation goes through.")
+        elsif outcomes.include?("lock_held")
+          stop_reading("reading_busy", "Another synchronisation of the supplier was running: the dry runs read no further listing in this run. The next run reads them.")
+        elsif outcomes.include?("supplier_refused") && !@run.noted?("reading_held_back")
+          @run.note("reading_held_back", "No listing was read again: the supplier refused its last synchronisation, and no push asks it again until a synchronisation goes through.")
+        end
+      end
+
+      def stop_reading(code, detail)
+        @reading_stop ||= code
+        @run.note(code, detail)
+        EventLog.public_send(code == "reading_refused" ? :warn : :info, "import.automation_reading_stopped", run: @run.id, code: code)
       end
 
       # What a push would do, as the admin interface counts it (Admin::ShopLinks).

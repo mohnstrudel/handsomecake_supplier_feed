@@ -774,6 +774,18 @@ in the way, recorded with the reason), or nothing to send.
   shop's message, and counts as the product's reading: it is made again
   after `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` or after a change, not every
   hour.
+* **The supplier's listing is read again** where a dry run of a product it
+  would create needs it for the starting stock, as a person's dry run does
+  ([`SHOPIFY.md`](SHOPIFY.md), "The starting stock"; owner, 2026-12-11):
+  through the synchronisation, at most `IMPORT_AUTOMATION_LIMIT` listings a
+  run (`listings_read`). Where the limit is reached, the supplier refused a
+  reading (`reading_refused`; the run then ends as `blocked`) or another
+  synchronisation of the supplier held its lock (`reading_busy`), the run
+  reads no further listing: the dry runs go on, and the stock of a product
+  whose listing was not read stays undecided, with the run's reason in
+  `stock_undecided`. A supplier that refused its latest synchronisation is
+  not asked at all (`reading_held_back`). Its dry runs stay dry runs,
+  whatever they read: no write rests on them.
 
 What a dry run costs the shop, in queries (no mutation is ever sent):
 
@@ -785,6 +797,16 @@ What a dry run costs the shop, in queries (no mutation is ever sent):
 | A dry run of a new product | 1 (scopes) + up to 3 (its SKUs, its title, its studio and character) + 1 per entry it would create (a studio the shop lacks) |
 | A dry run of a product the shop has | the same, + its state: 2 (the product, the first page of its images), + 1 per further page of images, + 1 per language it is translated into |
 | A pre-order whose plan belongs to Seal | + Seal's rules, page by page until a page brings nothing new, and the rule: GET requests only |
+
+What the dry runs cost the supplier: nothing, unless a product they would
+create has a listing whose last reading is older than
+`STOCK_SUPPLIER_MAX_AGE_HOURS` (72 hours). Then one reading of the
+synchronisation per such listing, at most `IMPORT_AUTOMATION_LIMIT` a run:
+the listing's page and, at FNC, two option-price requests per variant (at
+most 24), each after the supplier's request interval (10 seconds at FNC),
+and the checks of gallery images it has not seen. The time box is checked
+before each dry run, so a run goes past it by at most one product's
+reading.
 
 ### The record
 
@@ -798,7 +820,7 @@ finished row has an end).
 | `running` | Not finished yet, or its process died (the next run closes it). |
 | `done` | It did what was due, as far as its limit reached. |
 | `time_box` | It stopped at its time box; the rest waits. |
-| `blocked` | The supplier refused access (the run ended), or the shop or Seal stopped its dry runs. |
+| `blocked` | The supplier refused access (the run ended) or the reading of a listing (no further listing was read), or the shop or Seal stopped its dry runs. |
 | `failed` | An error it did not expect; the record says which class. |
 | `skipped` | Another run was working; this one did nothing. |
 | `interrupted` | Its process was stopped, or died, before it finished. |
@@ -806,12 +828,17 @@ finished row has an end).
 The counts: new listings taken in and those waiting, products taken up again
 and those waiting, products left to a person, products that failed, steps
 run, model calls; dry runs that would create, complete, were blocked, had
-nothing to send, were left to a person or wait. `ai_stop` and `shop_stop`
-say why model work or the dry runs stopped, `ai_cost_usd` what the run's
-model calls cost (`BigDecimal`), and the notes say it in sentences. Nothing
-of a prompt, a supplier's text or a credential is in the row or the log.
-The events are `import.automation_started`, `…_finished`, `…_skipped`,
-`…_interrupted`, `…_refused`, `…_failed`, `…_dry_runs_stopped` and
+nothing to send, were left to a person or wait; listings its dry runs asked
+the supplier for again (`listings_read`, a refused or failed reading
+included). `ai_stop` and `shop_stop` say why model work or the dry runs
+stopped, `ai_cost_usd` what the run's model calls cost (`BigDecimal`), and
+the notes say it in sentences, also why no further listing was read
+(`reading_limit`, `reading_refused`, `reading_busy`, `reading_held_back`).
+The page of the scheduled runs (`/admin/import_runs`) shows the listings
+read and why the readings ended. Nothing of a prompt, a supplier's text or
+a credential is in the row or the log. The events are
+`import.automation_started`, `…_finished`, `…_skipped`, `…_interrupted`,
+`…_refused`, `…_failed`, `…_dry_runs_stopped`, `…_reading_stopped` and
 `…_off`. The task ends with status 1 when a run failed or was blocked.
 
 ### What it never does
@@ -820,12 +847,15 @@ Write to the shop or to Seal; build a client that may write (exactly two
 places do, `AGENTS.md`); push, activate or keep the stock; ask a model
 without `IMPORT_AI_ENABLED` or beyond a budget; work on a held product or
 one a person is at; read the supplier's catalog (the synchronisation does
-that); change its own stage.
+that), or more listings than its limit, or any after the supplier refused
+one; change its own stage.
 
 Whom a run contacts: the ECB for the exchange rate, as every preparation
 does; with model work on, the model API and the supplier's image host for
 the gallery images the content review looks at, as `imports:prepare` does;
-the shop with queries and Seal with GET requests, for the dry runs.
+the shop with queries and Seal with GET requests, for the dry runs; and the
+supplier, through the synchronisation, for a listing whose reading is too
+old for a starting stock.
 
 ## Commands
 
@@ -854,7 +884,7 @@ scheduled run"), which does nothing until the owner set its stage.
 | `EXCHANGE_RATE_MAX_AGE_DAYS` | `7` | How old the ECB rate may be for a calculation. |
 | `IMPORT_AUTOMATION` | `off` | The stage of the scheduled run: `off` or `dry_run`. Any other value counts as `off`. Set by the owner on the app only. |
 | `IMPORT_AUTOMATION_SINCE` | not set | The day (`YYYY-MM-DD`, business time zone) from which on a listing the feed first saw is new to the scheduled run. Without it no new listing is taken in. |
-| `IMPORT_AUTOMATION_LIMIT` | `10` | Products a scheduled run prepares, and dry runs it makes, at most (1 to 100). |
+| `IMPORT_AUTOMATION_LIMIT` | `10` | Products a scheduled run prepares, dry runs it makes, and listings its dry runs read again, at most (1 to 100). |
 | `IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS` | `2400` | Time box of a scheduled run (60 to 3300). Keep it below the scheduler's interval. |
 | `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` | `24` | Age after which a ready product's dry run is made again (1 to 336). |
 

@@ -2,8 +2,8 @@ module Stock
   # What the supplier says about prepared variants, as far as their stock is
   # concerned: read from the listings behind them (prepared_variant_sources,
   # product_variants, products), from the database alone. Nothing here
-  # fetches a page; Stock::SupplierCheck and a maintenance run do that,
-  # through the synchronisation.
+  # fetches a page; Stock::SupplierCheck, a maintenance run and a run that
+  # would create a product do that, through the synchronisation.
   #
   #   Stock::Supply.new.for(prepared.active_variants)   # => { variant ID => SupplierState }
   #
@@ -22,7 +22,10 @@ module Stock
   # A prepared variant made of several listings (a base and add-ons)
   # delivers only when every one of them does. The first of these that
   # applies to any of its listings decides: sold out, closed, unknown,
-  # delivers. Its units are the fewest any of them states.
+  # delivers. Its units are the fewest any of them states. Where it is
+  # unknown only because readings are too old, the state names those
+  # listings (SupplierState#stale): a run that would create the product
+  # reads them again (Shopify::ListingReading).
   #
   # Stated units that several prepared variants draw from are shared out:
   # each gets the stated number divided by how many active prepared variants
@@ -84,35 +87,39 @@ module Stock
       read_at = states.map(&:read_at).then { |times| times.any?(&:nil?) ? nil : times.min }
       quantity = kind == :can_deliver ? states.filter_map(&:quantity).min : nil
       detail = deciding.map(&:detail).uniq.join(" ")
+      listings = deciding.flat_map(&:listings).uniq
       if kind == :closed && (at, by = @said[variant.prepared_product_id])
-        return state(:sold_out, nil, read_at, "#{detail} #{by} said on #{at.to_date.iso8601} that it is sold out.")
+        return state(:sold_out, nil, read_at, "#{detail} #{by} said on #{at.to_date.iso8601} that it is sold out.", listings)
       end
 
-      state(kind, quantity, read_at, detail)
+      # Only where nothing but the age of readings leaves it unknown does a reading decide it.
+      stale = kind == :unknown && deciding.all? { |found| found.stale.any? } ? listings : []
+      state(kind, quantity, read_at, detail, listings, stale)
     end
 
     def listing(supplier_variant, shares)
       product = supplier_variant.product
       read_at = product.last_scraped_at
+      own = [ product.id ]
       if product.delisted?
-        return state(:closed, nil, read_at, "The listing is gone (since #{product.delisted_at.to_date.iso8601}).")
+        return state(:closed, nil, read_at, "The listing is gone (since #{product.delisted_at.to_date.iso8601}).", own)
       end
-      return state(:closed, nil, read_at, "The listing is closed.") if product.availability == "discontinued"
-      return state(:unknown, nil, read_at, "The last reading of the listing failed.") if product.last_error.present?
-      return state(:unknown, nil, nil, "The listing was never read.") if read_at.nil?
-      return state(:unknown, nil, read_at, "The listing was last read on #{read_at.utc.iso8601}.") if read_at < @now - @max_age
+      return state(:closed, nil, read_at, "The listing is closed.", own) if product.availability == "discontinued"
+      return state(:unknown, nil, read_at, "The last reading of the listing failed.", own) if product.last_error.present?
+      return state(:unknown, nil, nil, "The listing was never read.", own) if read_at.nil?
+      return state(:unknown, nil, read_at, "The listing was last read on #{read_at.utc.iso8601}.", own, own) if read_at < @now - @max_age
 
       stated, pool = stated(supplier_variant, product)
       if supplier_variant.availability == "out_of_stock" || product.availability == "out_of_stock" || stated&.zero?
-        return state(:sold_out, nil, read_at, "The supplier sold out.")
+        return state(:sold_out, nil, read_at, "The supplier sold out.", own)
       end
       unless DELIVERING.include?(product.availability)
-        return state(:unknown, nil, read_at, "The listing says nothing usable about its availability (#{product.availability}).")
+        return state(:unknown, nil, read_at, "The listing says nothing usable about its availability (#{product.availability}).", own)
       end
 
       share = stated && stated / shares.fetch(pool, 1)
       words = stated.nil? ? "states no number" : "states #{stated}#{" for #{shares.fetch(pool, 1)} variants" if shares.fetch(pool, 1) > 1}"
-      state(:can_deliver, share, read_at, "The supplier delivers (#{product.availability.tr('_', ' ')}) and #{words}.")
+      state(:can_deliver, share, read_at, "The supplier delivers (#{product.availability.tr('_', ' ')}) and #{words}.", own)
     end
 
     # The units the supplier states, and what they are stated for.
@@ -136,6 +143,8 @@ module Stock
       by_variant.merge(by_product).transform_values { |rows| [ rows.map(&:first).uniq.size, 1 ].max }
     end
 
-    def state(kind, quantity, read_at, detail) = SupplierState.new(kind: kind, quantity: quantity, read_at: read_at, detail: detail)
+    def state(kind, quantity, read_at, detail, listings = [], stale = [])
+      SupplierState.new(kind: kind, quantity: quantity, read_at: read_at, detail: detail, listings: listings, stale: stale)
+    end
   end
 end

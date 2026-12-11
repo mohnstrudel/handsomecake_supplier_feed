@@ -80,6 +80,35 @@ RSpec.describe "Admin shop section", type: :request do
     expect(operations_sent).to eq(%w[query])
   end
 
+  # Owner, 2026-12-11: the dry run of a product it would create reads the
+  # supplier's listing again where its reading is too old for the starting
+  # stock, in the job, through the synchronisation.
+  it "says that a dry run of a new product reads a stale listing again, and the job does so" do
+    prepared = prepared_in
+    prepared.supplier_product.update_columns(last_scraped_at: 4.days.ago)
+    read = []
+    allow(Shopify::Maintenance).to receive(:read_listings) do |ids|
+      read << ids
+      Product.where(id: ids).update_all(last_scraped_at: Time.current, last_attempted_at: Time.current)
+      []
+    end
+
+    get tab(prepared)
+    expect(page_text).to include("A dry run sends queries only, and reads the supplier's listing again where its last reading is older than 72 hours.")
+
+    post shop_path(prepared, "preview")
+    follow_redirect!
+    expect(flash_text).to eq("Reading the shop, and the supplier's listing where its last reading is too old for the starting stock… Nothing is written: this is a dry run.")
+    expect(read).to be_empty
+
+    read_shop
+    get tab(prepared)
+
+    expect(read).to eq([ [ prepared.supplier_product.id ] ])
+    expect(ShopPush.sole).to have_attributes(dry_run: true, status: "planned", action: "create")
+    expect(page_text).to include("listings: ok", "create product: planned")
+  end
+
   it "takes up a request once: a job that runs again reads nothing again" do
     prepared = prepared_in
     post shop_path(prepared, "preview")

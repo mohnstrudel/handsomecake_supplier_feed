@@ -57,7 +57,8 @@ module Admin
       ShopPreviewJob.perform_later(request.id)
       reading = if activate then "Reading the shop to see whether the draft can be activated…"
       elsif maintain then "Reading the shop's stock and prices, and the supplier's listing where a refill is due…"
-      else "Reading the shop…"
+      elsif @prepared.shop_product then "Reading the shop…"
+      else "Reading the shop, and the supplier's listing where its last reading is too old for the starting stock…"
       end
       back notice: "#{reading} Nothing is written: this is a dry run."
     end

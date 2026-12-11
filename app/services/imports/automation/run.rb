@@ -11,7 +11,9 @@ module Imports
     #   whose steps are due again, through Imports::Runner, with model work
     #   only under IMPORT_AI_ENABLED and within the budgets. Then it reads
     #   what a push would do for the ready products whose dry run is due
-    #   (DryRuns). It writes nothing to the shop.
+    #   (DryRuns), and the supplier's listing of a product it would create
+    #   where its reading is too old for the starting stock, within its
+    #   limit. It writes nothing to the shop.
     #
     # One run at a time (Lock): a run that finds another one working is
     # recorded as skipped and does nothing. A run is time-boxed

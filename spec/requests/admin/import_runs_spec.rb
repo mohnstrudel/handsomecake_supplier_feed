@@ -51,6 +51,21 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
       expect(rows.size).to eq(3)
     end
 
+    it "shows how many listings the dry runs read again, and why they read no further" do
+      detail = "The supplier refused the reading of a listing (HTTP 403): the dry runs read no further listing in this run, and no push asks the supplier again until a synchronisation goes through."
+      run("blocked", counts: ImportRun::COUNTS.index_with(0).merge("listings_read" => 3, "dry_runs_blocked" => 4), notes: [ { "code" => "reading_refused", "detail" => detail } ])
+      run("done", started_at: now - 2.hours, counts: ImportRun::COUNTS.index_with(0).merge("listings_read" => 1))
+
+      get admin_import_runs_path
+
+      expect(rows[0]).to include("3 listings read again", "reading refused", detail)
+      expect(rows[1]).to include("1 listing read again")
+      expect(rows[1]).not_to include("reading")
+
+      get admin_imports_path
+      expect(page.at_css("#last-run").text.squish).to include("4 dry runs, 0 model calls (0.0000 USD), 3 listings read again")
+    end
+
     it "offers nothing that starts a run or changes the stage" do
       run("done")
 

@@ -135,7 +135,7 @@ prepares by itself only in the stage the owner set (`IMPORT_AUTOMATION`).
 | `EXCHANGE_RATE_MAX_AGE_DAYS` | `7` | How old the stored ECB reference rate may be for a price calculation (1 to 31). Without a rate that recent, prices wait. |
 | `IMPORT_AUTOMATION` | `off` | The stage of the scheduled run (`bin/rails imports:automate`): `off` does nothing; `dry_run` prepares what is new or due again and makes dry runs of the push, queries only. Any other value, the stages of later versions included, counts as `off`. **Set by the owner on the app only**, never in code, a seed, CI or a development environment. |
 | `IMPORT_AUTOMATION_SINCE` | – | A day, `YYYY-MM-DD` in `BUSINESS_TIME_ZONE`: a listing the feed first saw on or after it is new to the scheduled run. Without it, or with anything that is not such a day, no new listing is taken in (what is due again still is). |
-| `IMPORT_AUTOMATION_LIMIT` | `10` | Products one scheduled run prepares, and dry runs it makes, at most (1 to 100). The rest waits for the next run. |
+| `IMPORT_AUTOMATION_LIMIT` | `10` | Products one scheduled run prepares, dry runs it makes, and supplier listings its dry runs read again for a starting stock, at most (1 to 100). The rest waits for the next run. |
 | `IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS` | `2400` | Time box of a scheduled run (60 to 3300). Keep it below the scheduler's interval. |
 | `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` | `24` | A ready product's dry run is made again when it is older than this (1 to 336), or older than the product's last preparation or decision. |
 
@@ -188,7 +188,7 @@ to be, and how much a check reads at a time.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `STOCK_REFILL_READING_MINUTES` | `30` | A refill rests on a reading of the supplier's listing at most this old; a maintenance run reads an older one again first, through the synchronisation. 5 to 1440. |
-| `STOCK_SUPPLIER_MAX_AGE_HOURS` | `72` | A listing not read within this time counts as unknown: no refill and no lowering rests on it, and a new product gets no starting stock from it. 1 to 336. |
+| `STOCK_SUPPLIER_MAX_AGE_HOURS` | `72` | A listing not read within this time counts as unknown: no refill and no lowering rests on it, and a new product gets no starting stock from it; a push that would create the product reads an older one again first, through the synchronisation. 1 to 336. |
 | `STOCK_CHECK_BATCH_SIZE` | `40` | How many listings `bin/rails stock:check_suppliers` reads in one run. 1 to 500. |
 | `STOCK_CHECK_AFTER_HOURS` | `24` | `stock:check_suppliers` reads a listing again once its last reading is older than this. 1 to 336. |
 

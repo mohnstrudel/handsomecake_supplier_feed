@@ -328,6 +328,118 @@ RSpec.describe Imports::Automation::DryRuns do
     end
   end
 
+  # A dry run of a product it would create reads the supplier's listing
+  # again where its reading is too old for the starting stock, as a
+  # person's does (owner, 2026-12-11): within the run's limit, and no
+  # further after the supplier refused or another synchronisation of it
+  # held its lock.
+  describe "the supplier's listings" do
+    let(:stale) { 4.days.ago }
+
+    def undecided(push) = push.problems.detect { |problem| problem["code"] == "stock_undecided" }&.dig("detail")
+
+    # The synchronisation as a reader would see it: the listings read, a
+    # refusal of the supplier, or the lock another synchronisation holds.
+    def supplier_answers(answer)
+      asked = []
+      allow(Shopify::Maintenance).to receive(:read_listings) do |ids|
+        asked << ids
+        at = Time.current
+        case answer
+        when :read
+          Product.where(id: ids).update_all(last_scraped_at: at, last_attempted_at: at)
+          []
+        when :refused
+          Product.where(id: ids.first).update_all(last_attempted_at: at)
+          [ supplier.sync_runs.create!(mode: "refresh", trigger: "shop_push", status: "blocked", started_at: at, finished_at: at,
+                                       error_summary: [ { "scope" => "product", "type" => "Http::BlockedError", "status" => 403, "message" => "refused", "product_id" => ids.first } ]) ]
+        when :locked
+          [ supplier.sync_runs.create!(mode: "refresh", trigger: "shop_push", status: "skipped", started_at: at, finished_at: at) ]
+        end
+      end
+      asked
+    end
+
+    it "reads a listing through the synchronisation for a product it would create, counts it, and stays a dry run" do
+      stub_fnc_robots
+      stub_fnc_catalog_pages([ %w[messmer] ])
+      stub_fnc_product("messmer")
+      Synchronization::Runner.new(supplier, mode: "incremental", trigger: "spec").call
+      prepared = prepare(supplier.products.sole).prepared
+      expect(prepared.state).to eq("ready")
+      supplier.products.update_all(last_scraped_at: stale)
+      open_shop
+      # The Messmer is a pre-order: its dry run asks Seal whether the rule lists it.
+      rule = { "id" => 4711, "name" => "Partial Payments", "selling_plans" => [], "product_variants" => [] }
+      seal = ->(payload) { { status: 200, body: JSON.generate({ "success" => true, "payload" => payload }), headers: ShopifyHelpers::JSON_HEADERS } }
+      stub_request(:get, /#{Regexp.escape(seal_base)}\/subscription-rules\?page=\d+/).to_return { seal.call({ "subscription_rules" => [ rule ] }) }
+      stub_request(:get, "#{seal_base}/subscription-rule?id=4711").to_return { seal.call(rule) }
+      WebMock::RequestRegistry.instance.reset!
+
+      run = automate("SEAL_API_TOKEN" => "seal_test_token")
+
+      expect(run).to have_attributes(status: "done")
+      expect(run.counts).to include("listings_read" => 1)
+      expect(a_request(:get, fnc_url("messmer"))).to have_been_made.once
+      expect(SyncRun.where(trigger: "shop_push").sole).to have_attributes(mode: "refresh", status: "succeeded")
+      push = scheduled.sole
+      expect(push.steps.first).to include("name" => "listings", "status" => "ok")
+      expect(undecided(push)).to be_nil
+      expect(Shopify::Preview.refusal(push, prepared)).to eq(Shopify::Preview::SCHEDULED)
+      expect(shop.mutations).to be_empty
+    end
+
+    it "reads at most as many listings as the run's limit" do
+      open_shop
+      first = ready(1, last_scraped_at: stale)
+      second = ready(2, last_scraped_at: stale)
+      head = supplier_listing(supplier: supplier, original_title: "Elden Ring Statue 2 Head", first_seen_at: midnight - 2.days, availability: "in_stock",
+                              last_scraped_at: stale, variants: [ { full_price: BigDecimal("40.00") } ])
+      second.variants.sole.sources.create!(product_variant: head.variants.sole, role: "addon")
+      expect(prepare(second).prepared.reload.state).to eq("ready")
+      asked = supplier_answers(:read)
+
+      run = automate("IMPORT_AUTOMATION_LIMIT" => "2")
+
+      expect(asked).to eq([ [ first.supplier_product.id ] ])
+      expect(run.counts).to include("listings_read" => 1, "dry_runs_create" => 1, "dry_runs_blocked" => 1)
+      expect(codes(run)).to include("reading_limit")
+      expect(undecided(scheduled.find_by!(prepared_product: second))).to end_with(Imports::Automation::DryRuns::NO_FURTHER_READING.fetch("reading_limit"))
+    end
+
+    it "reads no further listing once the supplier refused one, and says why on the run" do
+      open_shop
+      ready(1, last_scraped_at: stale)
+      second = ready(2, last_scraped_at: stale)
+      asked = supplier_answers(:refused)
+
+      run = automate
+
+      expect(asked.size).to eq(1)
+      expect(run).to have_attributes(status: "blocked", shop_stop: nil)
+      expect(run.counts).to include("listings_read" => 1, "dry_runs_blocked" => 2)
+      expect(run.notes.detect { |note| note["code"] == "reading_refused" }["detail"]).to eq(
+        "The supplier refused the reading of a listing (HTTP 403): the dry runs read no further listing in this run, and no push asks the supplier again until a synchronisation goes through."
+      )
+      expect(undecided(scheduled.find_by!(prepared_product: second))).to include("It is not read again now: the supplier refused the last synchronisation (HTTP 403")
+    end
+
+    it "reads no further listing once another synchronisation of the supplier held its lock, and is not blocked for it" do
+      open_shop
+      ready(1, last_scraped_at: stale)
+      second = ready(2, last_scraped_at: stale)
+      asked = supplier_answers(:locked)
+
+      run = automate
+
+      expect(asked.size).to eq(1)
+      expect(run).to have_attributes(status: "done")
+      expect(run.counts).to include("listings_read" => 0, "dry_runs_blocked" => 2)
+      expect(codes(run)).to include("reading_busy")
+      expect(undecided(scheduled.find_by!(prepared_product: second))).to end_with(Imports::Automation::DryRuns::NO_FURTHER_READING.fetch("reading_busy"))
+    end
+  end
+
   describe "Seal" do
     it "is needed for a pre-order: without its token the run makes no such dry run and says so" do
       open_shop

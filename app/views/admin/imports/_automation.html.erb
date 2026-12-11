@@ -17,7 +17,7 @@
       <div class="text-xs text-zinc-500">
         <% if unknown %>The setting says "<%= unknown %>", which is not a stage of this version: it counts as off.<% end %>
         New listings: <%= since ? "those the feed first saw on or after #{since.iso8601}" : "none, the start date is not set (IMPORT_AUTOMATION_SINCE)" %>.
-        At most <%= limit %> products and <%= limit %> dry runs a run. It writes nothing to the shop. The owner sets the stage on the app.
+        At most <%= limit %> products and <%= limit %> dry runs a run, and <%= limit %> listings of the supplier read again for a starting stock. It writes nothing to the shop. The owner sets the stage on the app.
       </div>
     </div>
     <%= link_to "All runs", admin_import_runs_path, class: "rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50" %>
@@ -29,7 +29,7 @@
       <% unless last_run.skipped? || last_run.running? %>
         <span class="text-xs text-zinc-500">
           <%= last_run.number(:listings_new) %> new, <%= last_run.number(:products_again) %> again, <%= last_run.dry_runs %> dry runs,
-          <%= last_run.number(:ai_requests) %> model calls (<%= usd(last_run.ai_cost_usd) %>)<% if last_run.ai_stop %>, model work stopped: <%= last_run.ai_stop.tr("_", " ") %><% end %><% if last_run.shop_stop %>, dry runs stopped: <%= last_run.shop_stop.tr("_", " ") %><% end %>
+          <%= last_run.number(:ai_requests) %> model calls (<%= usd(last_run.ai_cost_usd) %>)<% if last_run.number(:listings_read).positive? %>, <%= pluralize(last_run.number(:listings_read), "listing") %> read again<% end %><% if last_run.ai_stop %>, model work stopped: <%= last_run.ai_stop.tr("_", " ") %><% end %><% if last_run.shop_stop %>, dry runs stopped: <%= last_run.shop_stop.tr("_", " ") %><% end %>
         </span>
       <% end %>
     <% else %>

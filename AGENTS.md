@@ -96,7 +96,7 @@ it works.
 | `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), and its page and panel in the admin interface. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
-| `app/services/shopify/push.rb`, `maintenance.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, and for a product the import created its price, cost and warehouse location), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
+| `app/services/shopify/push.rb`, `maintenance.rb`, `listing_reading.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, and for a product the import created its price, cost and warehouse location), `ListingReading` (the supplier's listings a run that would create reads again for the starting stock), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
 | `app/services/stock/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `stock_webhook_event.rb`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`). |
 | `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
 | `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. |
@@ -384,7 +384,11 @@ Read `docs/IMPORT.md` first.
   version. In the stage `dry_run` it prepares what is new since
   `IMPORT_AUTOMATION_SINCE` and what is due again, and reads what a push
   would do: `Shopify::Push` without a write, with clients that read,
-  recorded in `shop_pushes` with `scheduled run` as who. It writes nothing
+  recorded in `shop_pushes` with `scheduled run` as who. Its dry runs may
+  read a listing again for a starting stock, as every run that would create
+  does, within its limit: at most `IMPORT_AUTOMATION_LIMIT` listings a run,
+  and none further after the supplier refused one or another
+  synchronisation held its lock. It writes nothing
   to the shop or to Seal, a write never rests on its dry runs
   (`Shopify::Preview`), and it leaves a product alone that a person is at:
   a waiting request, a push of theirs a preview may still be confirmed
@@ -537,6 +541,14 @@ Read `docs/SHOPIFY.md` first.
     reading of the supplier's listing of the last
     `STOCK_REFILL_READING_MINUTES` (an older one is read again first,
     through the synchronisation);
+  * give a starting stock on a reading older than
+    `STOCK_SUPPLIER_MAX_AGE_HOURS`: a starting stock, like a refill, rests
+    on a reading that is fresh, and a run that would create reads an older
+    one again through the synchronisation (owner, 2026-12-11;
+    `Shopify::ListingReading`), once a run, outside a transaction and
+    without a retry; not a listing whose last reading failed, nor one of a
+    supplier that refused, and a listing that changed what the preparation
+    made of it stops the run (`preparation_due`): a push prepares nothing;
   * take a listing that could not be read, or one that is closed or gone,
     for sold out: the first is unknown, the second keeps its stock and is
     not refilled until a person says it is sold out (owner, 2026-12-10);

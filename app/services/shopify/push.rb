@@ -12,14 +12,22 @@ module Shopify
   #
   # What happens, in this order:
   #
-  # 1. The plan. Whatever blocks it ends the push; nothing is sent.
-  # 2. An entry the shop lacks and the import may create (a studio).
-  # 3. A product the shop does not have is created as a draft, with its
+  # 1. For a product it would create: the supplier's listings whose last
+  #    reading is too old for the starting stock are read again, through
+  #    the synchronisation (Shopify::ListingReading). The plan is built
+  #    after it, from the database.
+  #    supplier_reader: what reads them (the synchronisation); may_read:
+  #    what may keep it from reading now (the scheduled run's limit).
+  # 2. The plan. Whatever blocks it ends the push; nothing is sent. Where
+  #    the listing was read again and the preparation is due again, that
+  #    blocks too (preparation_due): a push prepares nothing.
+  # 3. An entry the shop lacks and the import may create (a studio).
+  # 4. A product the shop does not have is created as a draft, with its
   #    variants, starting stock and metafields, and linked at once.
-  # 4. What the shop's product then lacks is added (Shopify::Completion):
+  # 5. What the shop's product then lacks is added (Shopify::Completion):
   #    images, translations, sales channels, the instalment plan, and for a
   #    product the shop already had whatever else is missing.
-  # 5. The product is read again. It is done when nothing is missing.
+  # 6. The product is read again. It is done when nothing is missing.
   #
   # Stock is written by the creating call and by nothing else, so a second
   # push can never add it again: by then the product is linked, and a linked
@@ -58,7 +66,7 @@ module Shopify
     IMAGE_WAITS = [ 2, 3, 5, 10, 20, 20 ].freeze
 
     def initialize(by:, client: Client.new, seal: Seal::Client.new, write: false, replace_own_skus: false, activate: false, maintain: false,
-                   now: -> { Time.current }, sleeper: Http::Client.default_sleeper, supplier_reader: Maintenance.method(:read_listings))
+                   now: -> { Time.current }, sleeper: Http::Client.default_sleeper, supplier_reader: Maintenance.method(:read_listings), may_read: nil)
       @by = by.to_s.strip.presence or raise ArgumentError, "A push needs a name."
       raise ReadOnlyError, "A write needs a client that was built to write. Nothing was sent." if write && client.read_only?
       raise ArgumentError, "A run activates a draft or replaces SKUs, not both." if activate && replace_own_skus
@@ -71,6 +79,7 @@ module Shopify
       @activate = activate
       @maintain = maintain
       @supplier_reader = supplier_reader
+      @may_read = may_read
       @now = now
       @sleeper = sleeper
     end
@@ -101,11 +110,13 @@ module Shopify
       @matches = @digest = @shop_status = nil
       @creation_mapped = false
       @sent_stock = nil
+      @reading = nil
       if @confirms && (refusal = Preview.refusal(@confirms, @prepared, now: @now.call) || other_kind)
         blocker("preview_outdated", refusal)
         return finish("blocked", nil)
       end
 
+      read_listings_for_stock
       plan = build_plan
       @action = (ACTIVATE if @activate) || (Maintenance::MAINTAIN if @maintain) || plan.action
       @matches = plan.matches
@@ -116,6 +127,8 @@ module Shopify
       check_scopes(plan)
       # Lowering the stock and the owner's own units need no plan that is ready.
       return maintenance(plan) if @maintain
+
+      check_preparation
       return finish("blocked", plan) if plan.blocked? || blocked?
       return activation(plan) if @activate
 
@@ -167,7 +180,44 @@ module Shopify
 
     def build_plan
       @prepared.reload
-      ProductPlan.call(@prepared, references: references, existing: ExistingProducts.new(client: @client), now: @now.call)
+      ProductPlan.call(@prepared, references: references, existing: ExistingProducts.new(client: @client), now: @now.call, readings: @reading&.told || {})
+    end
+
+    # --- the supplier's listings ---------------------------------------------------
+
+    # A run that would create the product reads the listings again whose
+    # reading is too old to decide the starting stock (owner, 2026-12-11),
+    # before the plan is built and outside a transaction. Not for a product
+    # the shop has, whose stock only a maintenance run writes, nor for one
+    # that cannot be planned at all (held, excluded, not ready): a reading
+    # would change nothing for it until a person acted.
+    def read_listings_for_stock
+      return if @activate || @maintain || @prepared.shop_product || !ProductPlan.plannable?(@prepared)
+
+      reading = ListingReading.new(reader: @supplier_reader, now: @now.call, may_read: @may_read).call(@prepared)
+      return if reading.none?
+
+      @reading = reading
+      step(ListingReading::STEP, reading.all_read? ? "ok" : "skipped", operation: ListingReading::OPERATION, variables: { "listings" => reading.listings },
+                                                                         errors: reading.errors, about: reading.about)
+      EventLog.info(
+        "shopify.listings_read", prepared_product: @prepared.id, listings: reading.listings.size, asked: reading.asked.size, read: reading.read.size,
+                                 outcomes: reading.tally, sync_runs: reading.runs.map(&:id)
+      )
+    end
+
+    # A listing that was read again may have changed in what the
+    # preparation made of it. A push prepares nothing and asks no model:
+    # where a step is due again it says so and creates nothing.
+    def check_preparation
+      return unless @reading&.read&.any?
+
+      due = Imports::Pipeline.new(@prepared, now: @now.call).due_step or return
+      blocker(
+        "preparation_due",
+        "The supplier's listing was read again for the starting stock, and the preparation is due again (step \"#{due}\"): what would be created may no longer " \
+        "be what the listing says. Prepare the product again (\"Prepare again\"), then read the shop again."
+      )
     end
 
     # A write the app has no scope for would be refused halfway.
