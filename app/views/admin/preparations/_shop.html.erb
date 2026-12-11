@@ -158,8 +158,8 @@
 
     <div class="flex flex-wrap items-center gap-3 border-t border-zinc-200 pt-3">
       <%= button_to "Read the shop (dry run)", preview_admin_product_shop_path(@product), class: secondary, disabled: shop.busy? || !shop.configured?,
-            title: "Asks the shop what it has for this product and works out what a push would send. Nothing is written." %>
-      <span class="text-xs text-zinc-500">A dry run sends queries only. It runs in the background; this page shows what it found.</span>
+            title: "Asks the shop what it has for this product and works out what a push would send#{', after reading the supplier\'s listing again where it is too old for the starting stock' unless link}. Nothing is written to the shop." %>
+      <span class="text-xs text-zinc-500">A dry run sends queries only<%= ", and reads the supplier's listing again where its last reading is older than #{FeedSettings.stock_supplier_max_age_hours} hours" unless link %>. It runs in the background; this page shows what it found.</span>
     </div>
 
     <% if link %>

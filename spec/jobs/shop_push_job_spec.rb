@@ -29,9 +29,11 @@ RSpec.describe ShopPushJob do
   end
 
   # A prepared product, the shop, and a dry run of the product a person
-  # confirmed: the request the admin action makes.
-  def confirmed_request(shop: ShopifyHelpers::SHOP, by: admin.email)
+  # confirmed: the request the admin action makes. listing_read: when the
+  # supplier's listing was last read before the dry run.
+  def confirmed_request(shop: ShopifyHelpers::SHOP, by: admin.email, listing_read: nil)
     prepared = prepare(supplier_listing(**attributes)).prepared
+    prepared.supplier_product.update_columns(last_scraped_at: listing_read) if listing_read
     @shop = WritableShop.new(self)
     Shopify::ReferenceSync.call(client: shopify_client)
     preview = Shopify::Push.new(by: by).call(prepared.reload)
@@ -59,6 +61,49 @@ RSpec.describe ShopPushJob do
     expect(request.reload).to have_attributes(shop_push: push, started_at: be_present, finished_at: be_present)
     expect(Shopify::Client).to have_received(:new).with(allow_mutations: true).once
     expect(Seal::Client).to have_received(:new).with(allow_writes: true).once
+  end
+
+  # Owner, 2026-12-11: a write runs the code of its dry run, which reads a
+  # listing again whose reading is too old for the starting stock.
+  describe "the supplier's listing" do
+    # The synchronisation, as a reader sees it: the listings read, with what the supplier states.
+    def supplier_reads(**listing)
+      read = []
+      allow(Shopify::Maintenance).to receive(:read_listings) do |ids|
+        read << ids
+        Product.where(id: ids).update_all(last_scraped_at: Time.current, last_attempted_at: Time.current, **listing)
+        []
+      end
+      read
+    end
+
+    it "is not read again by a write whose dry run read it" do
+      read = supplier_reads
+      request = confirmed_request(listing_read: 4.days.ago)
+      expect(read.size).to eq(1)
+
+      described_class.perform_now(request.id)
+
+      expect(read.size).to eq(1)
+      expect(write_of(request).steps.map { |step| step["name"] }).not_to include("listings")
+      expect(shop.sent("CreateProduct").sole.dig("input", "variants", 0, "inventoryQuantities", 0, "quantity")).to eq(2)
+    end
+
+    it "is read by a write when it went stale after the dry run, and nothing is sent where the plan is no longer the dry run's" do
+      request = confirmed_request
+      listing = request.prepared_product.supplier_product
+      listing.update_columns(last_scraped_at: 73.hours.ago)
+      read = supplier_reads(stock_quantity: 1)
+
+      described_class.perform_now(request.id)
+
+      push = write_of(request)
+      expect(read).to eq([ [ listing.id ] ])
+      expect(push).to have_attributes(dry_run: false, status: "blocked")
+      expect(push.problems.map { |problem| problem["code"] }).to include("preview_outdated")
+      expect(shop.mutations).to be_empty
+      expect(request.prepared_product.reload.shop_product).to be_nil
+    end
   end
 
   it "is taken up once: run again, as Solid Queue does after a worker stopped, it sends nothing" do

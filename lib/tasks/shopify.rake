@@ -182,7 +182,8 @@ namespace :shopify do
   end
 
   desc "Bring prepared products into the shop: create a draft, or add what a linked product lacks. A DRY RUN unless WRITE=yes: " \
-       "it says what would be sent and sends queries only. Options: PRODUCTS=12,15 (supplier product IDs; default for a dry run: " \
+       "it says what would be sent and sends queries only. For a product it would create, it first reads the supplier's listing again " \
+       "where its last reading is too old for the starting stock (STOCK_SUPPLIER_MAX_AGE_HOURS). Options: PRODUCTS=12,15 (supplier product IDs; default for a dry run: " \
        "every product that is ready) LIMIT=20 BY=<your name> WRITE=yes CONFIRM=<the shop's domain> (really writes to that shop) " \
        "REPLACE_OWN_SKUS=yes (a SKU the import wrote itself gives way to the planned one) " \
        "ACTIVATE=yes (the run activates drafts the import created and that lack nothing, and does nothing else) " \
