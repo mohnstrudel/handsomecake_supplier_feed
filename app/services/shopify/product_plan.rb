@@ -81,20 +81,24 @@ module Shopify
     # readings: what became of the supplier's listings a push read again
     # just now for the starting stock (Shopify::ListingReading#told), by
     # listing ID: what stock_undecided says where one is still not decided.
-    def self.call(prepared, references: References.new, existing: nil, now: Time.current, readings: {})
-      new(prepared, references, existing, now, readings).call
+    # reference_reading: what became of the shop's references a push set out
+    # to read again just now (Shopify::ReferenceReading::Outcome#sentence):
+    # what references_missing and references_outdated say where they still are.
+    def self.call(prepared, references: References.new, existing: nil, now: Time.current, readings: {}, reference_reading: nil)
+      new(prepared, references, existing, now, readings, reference_reading).call
     end
 
     # Whether nothing in the product itself stops a push: no hold, prepared
     # and eligible (#check_state says what stops it).
     def self.plannable?(prepared) = !prepared.held? && prepared.ready? && prepared.eligibility == "eligible"
 
-    def initialize(prepared, references, existing, now, readings = {})
+    def initialize(prepared, references, existing, now, readings = {}, reference_reading = nil)
       @prepared = prepared
       @references = references
       @existing = existing
       @now = now
       @readings = readings
+      @reference_reading = reference_reading
       @problems = []
       # Entries the shop lacks and the import may create: a studio, nothing else.
       @creates = []
@@ -141,13 +145,22 @@ module Shopify
       blocker("not_ready", "The prepared product is in state \"#{@prepared.state}\"#{": #{reasons.join(', ')}" if reasons.any?}.")
     end
 
+    # A push reads them again before it builds its plan (owner, 2026-12-11):
+    # these say what became of that reading, and name the task only where
+    # it did not go through.
     def check_references
       if @references.empty?
-        blocker("references_missing", "The shop's references were never read: run bin/rails shopify:references.")
+        blocker("references_missing", "No reading of the shop's references is stored#{unread || ': a push reads them before it builds its plan.'}")
       elsif @references.read_at < @now - MAX_AGE
-        blocker("references_outdated", "The shop's references were read at #{@references.read_at.utc.iso8601}: read them again (bin/rails shopify:references).")
+        blocker(
+          "references_outdated",
+          "The shop's references were read at #{@references.read_at.utc.iso8601}, more than #{MAX_AGE.in_hours.to_i} hours ago" \
+          "#{unread || ': a push reads them again before it builds its plan.'}"
+        )
       end
     end
+
+    def unread = (". #{@reference_reading}" if @reference_reading)
 
     # The product of the shop this one is, when that is known.
     def target
