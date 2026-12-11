@@ -285,14 +285,16 @@ RSpec.describe "Preparing a product for the shop" do
 
       prepared = priced("1000.00", external_id: "second", studio: "Other Studio")
       expect(prepared.variants.sole).to have_attributes(price_status: "manual_required", price_eur: nil, purchase_price_eur: be_present, sku: be_present)
-      expect(review_codes(prepared)).to eq(%w[manual_price_required])
+      # And the shipping: the rules name none from 1000 USD on (#48).
+      expect(review_codes(prepared)).to eq(%w[manual_price_required shipping_cost_required])
       expect(prepared.state).to eq("review")
     end
 
     it "are kept as a person set them, whatever the supplier does" do
       prepared = priced("1000.00")
       variant = prepared.variants.sole
-      variant.correct(price_eur: BigDecimal("2499"))
+      # From 1000 USD on a person sets the price and enters the shipping (#48).
+      variant.correct(price_eur: BigDecimal("2499"), manual_shipping_cost_eur: BigDecimal("400"))
       variant.save!
 
       prepare(prepared)

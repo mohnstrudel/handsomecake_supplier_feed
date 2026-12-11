@@ -13,7 +13,13 @@ class PreparedVariant < ApplicationRecord
   # manual_required: the rules do not apply; a person has to set the price
   # unavailable:     there is no basis for a price
   PRICE_STATUSES = %w[pending calculated manual manual_required unavailable].freeze
-  PREPARED_FIELDS = %w[name scale edition color dimensions sku price_eur].freeze
+  # manual_shipping_cost_eur: the shipping a person entered where the price
+  # rules name none (owner, 2026-12-11). No step sets it; the step "pricing"
+  # empties it once it was handed back.
+  PREPARED_FIELDS = %w[name scale edition color dimensions sku price_eur manual_shipping_cost_eur].freeze
+  # Which shipping the stored calculation rests on (shipping_cost_eur): a
+  # tier of the price rules, or what a person entered where they name none.
+  SHIPPING_BASES = %w[rules manual].freeze
 
   belongs_to :prepared_product, inverse_of: :variants
   has_many :sources, class_name: "PreparedVariantSource", dependent: :destroy, inverse_of: :prepared_variant
@@ -27,11 +33,20 @@ class PreparedVariant < ApplicationRecord
   validates :price_status, inclusion: { in: PRICE_STATUSES }
   validates :sku, uniqueness: { case_sensitive: false }, allow_nil: true
   validates :price_surcharge_eur, inclusion: { in: Pricing::Rules::SURCHARGES }, allow_nil: true
-  validates :price_eur, :cost_per_item_eur, :supplier_price_usd, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
+  validates :price_eur, :cost_per_item_eur, :supplier_price_usd, :manual_shipping_cost_eur, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
+  validates :shipping_cost_basis, inclusion: { in: SHIPPING_BASES }, allow_nil: true
 
   scope :active, -> { where(status: "active") }
 
   STATUSES.each { |name| define_method(:"#{name}?") { status == name } }
 
   def priced? = %w[calculated manual].include?(price_status) && price_eur.present?
+
+  # Whether the shipping is a person's to enter: the rules name none for the
+  # supplier's full price.
+  def manual_shipping? = Pricing::Calculator.manual_shipping?(supplier_price_usd)
+
+  # The shipping a person entered, while it is theirs. One handed back is
+  # gone with the next run of the step "pricing".
+  def entered_shipping = (manual_shipping_cost_eur if locked?("manual_shipping_cost_eur"))
 end

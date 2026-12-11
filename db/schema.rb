@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_11_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_11_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -445,13 +445,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_100000) do
     t.string "locked_fields", default: [], null: false, array: true
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.decimal "manual_shipping_cost_eur", precision: 10, scale: 2
+    t.string "shipping_cost_basis"
     t.index "lower((sku)::text)", name: "index_prepared_variants_on_lower_sku", unique: true, where: "(sku IS NOT NULL)"
     t.index ["prepared_product_id", "position"], name: "index_prepared_variants_on_prepared_product_id_and_position"
     t.index ["prepared_product_id", "variant_key"], name: "index_prepared_variants_on_product_and_key", unique: true
     t.index ["prepared_product_id"], name: "index_prepared_variants_on_prepared_product_id"
+    t.check_constraint "(shipping_cost_eur IS NULL) = (shipping_cost_basis IS NULL)", name: "prepared_variants_shipping_has_a_basis"
+    t.check_constraint "manual_shipping_cost_eur IS NULL OR manual_shipping_cost_eur >= 0::numeric", name: "prepared_variants_manual_shipping_not_negative"
     t.check_constraint "price_eur IS NULL OR price_eur >= 0::numeric", name: "prepared_variants_price_not_negative"
     t.check_constraint "price_status::text = ANY (ARRAY['pending'::character varying::text, 'calculated'::character varying::text, 'manual'::character varying::text, 'manual_required'::character varying::text, 'unavailable'::character varying::text])", name: "prepared_variants_price_status_known"
     t.check_constraint "price_surcharge_eur IS NULL OR (price_surcharge_eur = ANY (ARRAY[0, 5, 15, 20]))", name: "prepared_variants_surcharge_known"
+    t.check_constraint "shipping_cost_basis IS NULL OR (shipping_cost_basis::text = ANY (ARRAY['rules'::character varying, 'manual'::character varying]::text[]))", name: "prepared_variants_shipping_basis_known"
     t.check_constraint "status::text = ANY (ARRAY['active'::character varying::text, 'excluded'::character varying::text, 'withdrawn'::character varying::text])", name: "prepared_variants_status_known"
   end
 
