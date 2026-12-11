@@ -110,7 +110,7 @@ empty a field and it stays empty.
 | `variants` | `ReadVariants` | no | One prepared variant per supplier variant: edition, colour, scale, the full price in USD the calculation starts from. |
 | `pricing` | `CalculatePrices` | no | Price and cost per variant, with the ECB rate of the moment. |
 | `image_review` | `ReviewImages` | yes | Content review of the whole gallery; the verdict per image. |
-| `analysis` | `Analyze` | yes | What the approved images and the listing show: product type, franchise, characters, theme, features. |
+| `analysis` | `Analyze` | yes | What the approved images and the listing show: product type (what the object is: statue, bust, action figure; not the shop's product type, which the plan takes from the franchise's category), franchise, characters, theme, features. |
 | `franchise` | `FindFranchise` | sometimes | Which franchise of the shop it is. A model is asked only about a name the directory does not know. |
 | `identity` | `BuildIdentity` | no | Character, theme, studio, material, title, SKUs, release date, where the goods are, measurements. |
 | `copy` | `WriteDescription` | yes | The English description, with the instructions and the model in use and, where the text in use says so, the photos the analysis is shown (`AI.md`, "The description prompt"); its details name the version of the instructions (`instructions`) and how many photos were shown (`photos`). Code looks for a money amount in it (`copy_money_amount`). |
@@ -686,6 +686,16 @@ model next time. A franchise the shop does not have is stored as `proposed`;
 its products stay in `review` (`franchise_unconfirmed`) until a person
 confirms it. The directory starts empty: the shop's existing franchises come
 with the Shopify phase.
+
+The category the shop files a franchise under (`hsmc_meta.category` of its
+own products) gives a new product its product type in the shop, for "Books &
+Films" and "Other" `Collectibles > Figurines` (owner, 2026-12-11). Where the
+franchise's products disagree, or the franchise is new to the shop, the
+owner sets the category in Shopify and the next reading of the references
+takes it over; until then the product's category and type stay empty
+(`product_type_open`). Shopify's standard product category does not depend
+on the franchise: every product the import creates gets the same one
+([`SHOPIFY.md`](SHOPIFY.md), "The plan").
 
 ## The scheduled run
 
