@@ -1310,6 +1310,21 @@ RSpec.describe "Preparing a product for the shop" do
         expect(Imports::Steps::Analyze.new(context).fingerprint).to eq("3e2edb2877c764ec2fce0db90b9a6b166d4167074023aa55e5281748f1b96153")
       end
 
+      it "are not fetched, and nothing is asked, while model work is off" do
+        prepared = prepare(listing).prepared
+        save_wording(photos: true)
+        openai_requests.clear
+        workspaces = fake_workspaces
+
+        result = prepare(prepared, model: false, workspaces: workspaces, force: %w[copy])
+
+        expect(result.ran).to eq(%w[copy])
+        expect(copy_step(prepared)).to have_attributes(status: "blocked", blocked_reason: "ai_disabled")
+        expect(workspaces.opened.flat_map(&:downloads)).to be_empty
+        expect(openai_requests).to be_empty
+        expect(prepared.reload.copy).to eq(AiHelpers::SAMPLE_COPY)
+      end
+
       # AGENTS.md, rule 7.
       it "end the run when the image host refuses one, and the step is not tried again by itself" do
         prepared = prepare(listing).prepared
