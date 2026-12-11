@@ -247,7 +247,9 @@ module Suppliers
           "breadcrumbs" => @page.breadcrumbs.presence,
           "categories" => @page.categories.presence,
           "structured_availability" => @page.json_ld_product&.dig("offers", "availability"),
-          "title_tag" => title_tag
+          "title_tag" => title_tag,
+          # For the import layer only (Product::IMPORT_ONLY_SOURCE_VALUES).
+          "shipping_costs" => @page.shipping_costs.presence
         }.compact
       end
 

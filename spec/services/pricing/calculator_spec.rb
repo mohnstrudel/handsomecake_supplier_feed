@@ -124,6 +124,69 @@ RSpec.describe Pricing::Calculator do
     end
   end
 
+  # From 1000 USD on the rules name no shipping; a person enters it (owner, 2026-12-11, #48).
+  describe "a shipping a person entered" do
+    def entered(full_price, shipping, rate: "1.0865", surcharge: 5)
+      full_price = BigDecimal(full_price) if full_price.is_a?(String)
+      described_class.call(full_price_usd: full_price, usd_per_eur: rate.is_a?(String) ? BigDecimal(rate) : rate, surcharge_eur: surcharge, manual_shipping_cost_eur: shipping)
+    end
+
+    it "makes the cost the purchase price plus that shipping from 1000 USD on, and calculates no price" do
+      # 1395 / 1.0865 + 30 = 1313.939254...; + 400 = 1713.939254... -> 1713.94
+      result = entered("1395", BigDecimal("400"))
+
+      expect(result.status).to eq(:manual_price)
+      expect(result).not_to be_priced
+      expect(result).to have_attributes(
+        purchase_price_eur: BigDecimal("1313.9393"), shipping_cost_eur: BigDecimal("400"), shipping_cost_basis: "manual", cost_per_item_eur: BigDecimal("1713.94"),
+        price_eur: nil, gross_price_eur: nil, rounded_up: nil, surcharge_eur: nil, rules_version: Pricing::Rules::VERSION
+      )
+      expect(result.to_h.values_at(:purchase_price_eur, :shipping_cost_eur, :cost_per_item_eur)).to all(be_a(BigDecimal))
+    end
+
+    it "takes it from exactly 1000 USD on, and a shipping of 0 too" do
+      expect(entered("1000", BigDecimal("250.50"), rate: "1.10")).to have_attributes(cost_per_item_eur: BigDecimal("1189.59"), shipping_cost_eur: BigDecimal("250.5"))
+      expect(entered("1000", 0, rate: "1.10")).to have_attributes(cost_per_item_eur: BigDecimal("939.09"), shipping_cost_eur: BigDecimal("0"), shipping_cost_basis: "manual")
+    end
+
+    it "does not round on the way: the cost is rounded once, at the end" do
+      # 1970.0049501 / 1 + 30 = 2000.0049501, recorded as 2000.0050; + 100 = 2100.0049501 -> 2100.00, not 2100.01
+      result = entered(Rational(19_700_049_501, 10_000_000), BigDecimal("100"), rate: 1)
+
+      expect(result.purchase_price_eur).to eq(BigDecimal("2000.005"))
+      expect(result.cost_per_item_eur).to eq(BigDecimal("2100.00"))
+    end
+
+    it "counts nowhere a tier names the shipping: under 1000 USD the quote is what it is without it" do
+      [ "50", "220", "609", "999.99" ].each do |full_price|
+        without = quote(full_price, rate: "1.0865", surcharge: 5)
+        with = entered(full_price, BigDecimal("400"))
+
+        expect(with).to eq(without)
+        expect(with).to have_attributes(status: :priced, shipping_cost_basis: "rules")
+      end
+    end
+
+    it "gives no cost without a full price or under 50 USD" do
+      expect(entered(nil, BigDecimal("400"))).to have_attributes(status: :no_price, cost_per_item_eur: nil, shipping_cost_eur: nil, shipping_cost_basis: nil)
+      expect(entered("49.99", BigDecimal("400"))).to have_attributes(status: :below_minimum, cost_per_item_eur: nil, shipping_cost_eur: nil, shipping_cost_basis: nil)
+    end
+
+    it "refuses a float, a negative amount and a fraction of a cent" do
+      expect { entered("1395", 400.0) }.to raise_error(ArgumentError, /manual_shipping_cost_eur must be a BigDecimal/)
+      expect { entered("1395", BigDecimal("-1")) }.to raise_error(ArgumentError, /whole cents, 0 or more/)
+      expect { entered("1395", BigDecimal("400.005")) }.to raise_error(ArgumentError, /whole cents, 0 or more/)
+    end
+
+    it "says which shipping a quote rests on" do
+      expect(quote("609").shipping_cost_basis).to eq("rules")
+      expect(quote("1395").shipping_cost_basis).to be_nil
+      expect(described_class.manual_shipping?(BigDecimal("999.99"))).to be(false)
+      expect(described_class.manual_shipping?(BigDecimal("1000"))).to be(true)
+      expect(described_class.manual_shipping?(nil)).to be(false)
+    end
+  end
+
   describe "the final rounding" do
     it "rounds up to the next ten and adds the variant's surcharge" do
       expect(Pricing::Rules::SURCHARGES.map { |surcharge| described_class.final_price(Rational(602), surcharge).first }).to eq([ 610, 615, 625, 630 ])

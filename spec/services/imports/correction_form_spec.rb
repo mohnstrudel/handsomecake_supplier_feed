@@ -92,5 +92,35 @@ RSpec.describe Imports::CorrectionForm do
     it "takes name, edition, colour and SKU as text" do
       expect(variant_form("name" => "Regular", "edition" => " Deluxe ", "color" => "", "sku" => "DRA-MESS-DLX").attributes).to eq("edition" => "Deluxe", "sku" => "DRA-MESS-DLX")
     end
+
+    it "reads a shipping cost as an exact amount, spelt as a price is" do
+      %w[549 549.00 549,00].each do |text|
+        expect(variant_form("manual_shipping_cost_eur" => text).attributes["manual_shipping_cost_eur"]).to eq(BigDecimal("549")).and be_a(BigDecimal)
+      end
+      expect(variant_form("manual_shipping_cost_eur" => "0").attributes).to eq("manual_shipping_cost_eur" => BigDecimal("0"))
+      expect(variant_form("manual_shipping_cost_eur" => "250,5").attributes).to eq("manual_shipping_cost_eur" => BigDecimal("250.5"))
+    end
+
+    it "refuses a negative shipping cost or text, and changes nothing" do
+      %w[-5 -0.01 abc 1e3 5.999 250€].each do |text|
+        form = variant_form("manual_shipping_cost_eur" => text)
+        expect(form.errors).to eq([ "Shipping cost: an amount in EUR, 0 or more, such as 250 or 250.00." ]), text
+        expect(form.attributes).to eq({}), text
+      end
+    end
+
+    it "does not make an empty shipping field a shipping of 0" do
+      expect(variant_form("manual_shipping_cost_eur" => "").attributes).to eq({})
+      expect(variant_form("manual_shipping_cost_eur" => "  ").attributes).to eq({})
+
+      variant.correct(manual_shipping_cost_eur: BigDecimal("400"))
+      expect(variant_form("manual_shipping_cost_eur" => "").attributes).to eq("manual_shipping_cost_eur" => nil)
+      expect(variant_form("manual_shipping_cost_eur" => "400.00").attributes).to eq({})
+    end
+
+    it "names the shipping cost as a person reads it" do
+      expect(described_class.name_of("manual_shipping_cost_eur")).to eq("shipping cost")
+      expect(described_class.name_of("price_eur")).to eq("price eur")
+    end
   end
 end

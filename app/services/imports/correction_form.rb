@@ -16,11 +16,15 @@ module Imports
     PRICE = /\A\d{1,6}([.,]\d{1,2})?\z/
     NUMBER = /\A\d{1,4}([.,]\d{1,2})?\z/
     LIMIT = 255
+    # What a field is called where a person reads it, where its name says
+    # something else.
+    NAMES = { "manual_shipping_cost_eur" => "shipping cost" }.freeze
 
     attr_reader :attributes, :errors
 
     def self.for_product(prepared, input) = new(prepared, input).tap(&:read_product)
     def self.for_variant(variant, input) = new(variant, input).tap(&:read_variant)
+    def self.name_of(field) = NAMES.fetch(field.to_s) { field.to_s.humanize.downcase }
 
     def initialize(record, input)
       @record = record
@@ -54,6 +58,8 @@ module Imports
         end
       end
       take("price_eur", price(@input["price_eur"])) if @input.key?("price_eur")
+      # An empty field enters nothing: it is no shipping cost of 0.
+      take("manual_shipping_cost_eur", shipping(@input["manual_shipping_cost_eur"])) if @input.key?("manual_shipping_cost_eur")
     end
 
     private
@@ -99,6 +105,14 @@ module Imports
       return BigDecimal(value.tr(",", ".")) if value.match?(PRICE)
 
       @errors << "Price: an amount in EUR such as 549 or 549.00."
+      :invalid
+    end
+
+    def shipping(value)
+      value = text(value) or return nil
+      return BigDecimal(value.tr(",", ".")) if value.match?(PRICE)
+
+      @errors << "Shipping cost: an amount in EUR, 0 or more, such as 250 or 250.00."
       :invalid
     end
 

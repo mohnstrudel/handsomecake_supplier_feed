@@ -198,15 +198,34 @@
                 <td class="w-28 px-2 py-2">
                   <%= text_field_tag "variant[price_eur]", (variant.price_eur && number_with_precision(variant.price_eur, precision: 2)), form: form_id, class: "#{field} text-right tabular-nums", inputmode: "decimal", aria: { label: "Price in EUR" } %>
                   <span class="mt-1 inline-block"><%= badge variant.price_status %></span>
+                  <% if variant.manual_shipping? %>
+                    <%# From 1000 USD on the price rules name no shipping: a person enters it, and the cost is the purchase price plus it. %>
+                    <label for="<%= form_id %>-shipping" class="mt-3 block text-xs text-zinc-500">Shipping EUR</label>
+                    <%= text_field_tag "variant[manual_shipping_cost_eur]", (variant.manual_shipping_cost_eur && number_with_precision(variant.manual_shipping_cost_eur, precision: 2)), form: form_id, id: "#{form_id}-shipping", class: "#{field} text-right tabular-nums", inputmode: "decimal" %>
+                    <%= origin_note(variant, "manual_shipping_cost_eur") %>
+                  <% end %>
                 </td>
                 <td class="px-2 py-2 text-xs text-zinc-600">
                   <% if variant.supplier_price_usd %>
                     <%= number_with_precision(variant.supplier_price_usd, precision: 2, delimiter: ",") %> USD at the supplier
                     <% if variant.usd_per_eur %>
                       <br>1 EUR = <%= variant.usd_per_eur.to_s("F") %> USD (<%= variant.exchange_rate_source %>, <%= variant.exchange_rate_date&.iso8601 %>)
-                      <br>purchase <%= eur(variant.purchase_price_eur) %> · shipping <%= eur(variant.shipping_cost_eur) %>
+                      <br>purchase <%= eur(variant.purchase_price_eur) %> · shipping <%= eur(variant.shipping_cost_eur) %><%= " (entered by a person)" if variant.shipping_cost_basis == "manual" %>
                       <br>gross <%= eur(variant.gross_price_eur) %> · surcharge <%= variant.price_surcharge_eur %> EUR
                       <br>cost per item <%= eur(variant.cost_per_item_eur) %> · rules <%= variant.pricing_rules_version %>
+                    <% end %>
+                    <% if variant.entered_shipping && !variant.manual_shipping? %>
+                      <br><span class="text-amber-700">The shipping cost a person entered (<%= eur(variant.entered_shipping) %>) counts only from <%= Pricing::Rules::MANUAL_FROM_USD %> USD on: for this price the rules name the shipping.</span>
+                    <% end %>
+                    <% if variant.manual_shipping? && @shipping_stated.any? %>
+                      <div class="mt-2 rounded-md bg-zinc-50 px-2 py-1.5 ring-1 ring-inset ring-zinc-200">
+                        <p class="text-zinc-500">The supplier's page states for shipping to each region, in its words (not converted, not counted):</p>
+                        <ul class="mt-1 space-y-0.5 text-zinc-700">
+                          <% @shipping_stated.each do |row| %>
+                            <li><%= [ row["region"], row["scale_version"] ].compact.join(" · ") %>: <span class="font-medium"><%= row["cost"] %></span></li>
+                          <% end %>
+                        </ul>
+                      </div>
                     <% end %>
                   <% else %>
                     No full price at the supplier.
@@ -217,7 +236,7 @@
                     <%= submit_tag "Save", class: small, disabled: busy %>
                   <% end %>
                   <% (variant.locked_fields - Imports::Decisions::COMPANIONS.values).each do |name| %>
-                    <%= button_to "unlock #{name.humanize.downcase}", unlock_admin_product_preparation_path(@product, field: name, variant_id: variant.id), method: :patch, class: "mt-1 cursor-pointer text-xs text-sky-700 underline", disabled: busy %>
+                    <%= button_to "unlock #{Imports::CorrectionForm.name_of(name)}", unlock_admin_product_preparation_path(@product, field: name, variant_id: variant.id), method: :patch, class: "mt-1 cursor-pointer text-xs text-sky-700 underline", disabled: busy %>
                   <% end %>
                 </td>
               </tr>

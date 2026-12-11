@@ -169,7 +169,7 @@ module Shopify
         label = variant.name.presence || variant.variant_key
         blocker("sku_missing", "Variant \"#{label}\" has no SKU.") if variant.sku.blank?
         blocker("price_missing", "Variant \"#{label}\" has no price (#{variant.price_status}).") unless variant.priced?
-        blocker("cost_missing", "Variant \"#{label}\" has no cost per item.") if variant.priced? && variant.cost_per_item_eur.nil?
+        blocker("cost_missing", cost_missing(variant, label)) if variant.priced? && variant.cost_per_item_eur.nil?
         {
           "key" => variant.variant_key, "name" => label, "sku" => variant.sku.presence,
           "price" => (amount(variant.price_eur) if variant.priced?), "cost" => amount(variant.cost_per_item_eur),
@@ -185,6 +185,15 @@ module Shopify
       end
       blocker("variants_indistinct", "The variants cannot be told apart by edition, scale and colour.") if rows.size > 1 && rows.map { |row| row["options"] }.uniq.size < rows.size
       rows
+    end
+
+    # From 1000 USD on the price rules name no shipping: the cost is there
+    # once a person entered one (owner, 2026-12-11).
+    def cost_missing(variant, label)
+      return "Variant \"#{label}\" has no cost per item." unless variant.manual_shipping?
+
+      "Variant \"#{label}\" has no cost per item: from #{Pricing::Rules::MANUAL_FROM_USD} USD on the price rules name no shipping. " \
+        "Enter its shipping cost next to its price on the tab \"Prepared data\"."
     end
 
     # The starting stock of a variant of a new product, by the stock rule

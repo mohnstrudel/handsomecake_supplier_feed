@@ -31,6 +31,10 @@ module Suppliers
 
       SPEC_LINE = /\A[\s➤►▶•·*\-–—>]*([A-Za-z][A-Za-z0-9 .\/:&+-]{0,40}?)\s*[:：]\s*(\S.*)\z/
 
+      # The heading row of the shipping table: "Region | Scale/Version |
+      # Shipping cost range". Region and cost are what make it that table.
+      SHIPPING_COLUMNS = { "region" => /\Aregion\z/i, "scale_version" => %r{\Ascale\s*/\s*version\z}i, "cost" => /shipping\s*cost/i }.freeze
+
       attr_reader :doc, :url
 
       def initialize(html, url:)
@@ -172,7 +176,41 @@ module Suppliers
         end
       end
 
+      # The shipping costs the description states ("Estimated Shipping cost"),
+      # row by row as the supplier wrote them, in page order:
+      #   [{ "region" => "United States", "cost" => "$40/40-65USD" }, …]
+      # The table is recognised by its heading row, not by where it stands,
+      # and read from the one copy of the description the page is read from.
+      # A row is kept only where its cost states a number ("$USD" states
+      # none), and a scale or version only where one is stated ("/" states
+      # none). Nothing is read as an amount or converted: what a person sees
+      # beside the shipping cost they enter (owner, 2026-12-11), not a value.
+      def shipping_costs
+        @shipping_costs ||= description_node ? description_node.css("table").flat_map { |table| shipping_rows(table) } : []
+      end
+
       private
+
+      def shipping_rows(table)
+        rows = table.xpath("./tr | ./thead/tr | ./tbody/tr | ./tfoot/tr").map do |row|
+          row.xpath("./th | ./td").map { |cell| Normalization::Text.squish(cell.text) }
+        end
+        heading = rows.index { |cells| shipping_columns(cells) } or return []
+        columns = shipping_columns(rows[heading])
+
+        rows.drop(heading + 1).filter_map do |cells|
+          cost = cells[columns["cost"]].to_s
+          next unless cost.match?(/\d/)
+
+          scale = columns["scale_version"] && cells[columns["scale_version"]].to_s
+          { "region" => cells[columns["region"]].presence, "scale_version" => (scale unless scale.blank? || scale == "/"), "cost" => cost }.compact
+        end
+      end
+
+      def shipping_columns(cells)
+        columns = SHIPPING_COLUMNS.transform_values { |pattern| cells.index { |cell| cell.match?(pattern) } }
+        columns if columns["region"] && columns["cost"]
+      end
 
       def cart_form_product_id
         doc.at_css("form[data-cart-item-add] input[name='product_id']")&.[]("value")

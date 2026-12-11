@@ -47,7 +47,7 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 | --- | --- |
 | `prepared_products` | One product of the shop in preparation: state, eligibility, reasons, names, title, description, translations, release date, where the goods are, the model's analysis, the origin of each field and the locked fields. `import_key` is its identity and unique. |
 | `prepared_product_sources` | The supplier listings a prepared product is made from (N:M). Exactly one is `primary`: the listing that is read. Others are `alias`: former or parallel listings of the same product. |
-| `prepared_variants` | The variants the shop will offer: edition, colour, scale (with its basis), SKU, the whole price calculation, status (`active`, `excluded`, `withdrawn`). |
+| `prepared_variants` | The variants the shop will offer: edition, colour, scale (with its basis), SKU, the whole price calculation with what its shipping rests on (`shipping_cost_basis`), the shipping a person entered from 1000 USD on (`manual_shipping_cost_eur`), status (`active`, `excluded`, `withdrawn`). |
 | `prepared_variant_sources` | The supplier variants a prepared variant is made from: one `base`, and any number of `addon` variants whose full price is added. |
 | `prepared_images` | Per gallery image: what the content review found (`reviewed_status`), what counts (`status`: `approved`, `manual_review` or `excluded`), the reasons, and a person's decision if there is one. |
 | `import_decisions` | The log of what a person decided about a prepared product: who, when, what. Entries are never changed. |
@@ -232,6 +232,7 @@ Three kinds of findings are kept apart, each as a list of
 | `currency_not_usd` | variants | A price is not in USD. |
 | `variant_option_unresolved` | variants | An option value is neither a scale, an edition nor a colour. |
 | `manual_price_required` | pricing | A variant costs 1000 USD or more at the supplier. |
+| `shipping_cost_required` | pricing | A variant on offer costs 1000 USD or more at the supplier, where the price rules name no shipping, and no person entered one. Without it the variant has no cost per item and its plan is blocked (`cost_missing`). Only a shipping a person enters settles it; it cannot be accepted. See "Prices". |
 | `no_images` | image_review | The listing has no image. |
 | `no_approved_image` | image_review | No image is approved. |
 | `images_need_review` | image_review | A model could not decide about an image, and no person has yet. |
@@ -263,11 +264,13 @@ again.
 
 ### Notes
 
-`variants_below_minimum`, `price_kept`, `images_excluded`,
-`release_date_assumed`, `theme_in_sku`, `number_in_sku` (the product is
-numbered, in the SKU and the title, because a product of the shop a person
-said is another statue has its SKU or its title; see "Names, title and
-SKU").
+`variants_below_minimum`, `price_kept`, `manual_shipping_unused` (the
+supplier's price fell under 1000 USD: a tier names the shipping again, and
+the shipping a person entered is kept but does not count; see "Prices"),
+`images_excluded`, `release_date_assumed`, `theme_in_sku`, `number_in_sku`
+(the product is numbered, in the SKU and the title, because a product of the
+shop a person said is another statue has its SKU or its title; see "Names,
+title and SKU").
 
 ## What a person decides
 
@@ -280,8 +283,8 @@ runs inside a decision and no model is asked.
 
 | Decision | Effect |
 | --- | --- |
-| `correct`, `correct_variant` | Sets prepared fields and locks them. Only fields whose value differs are touched. Nothing but a prepared field can be set this way. |
-| `unlock` | Hands a field back. The step that writes it runs again on the next run, also when its input is what it was before the correction. `release_date` takes its basis with it. |
+| `correct`, `correct_variant` | Sets prepared fields and locks them. Only fields whose value differs are touched. Nothing but a prepared field can be set this way. A variant's shipping cost (`manual_shipping_cost_eur`) only where the price rules name none, from 1000 USD on: elsewhere, for a variant without a full price, and for a negative amount or a fraction of a cent it is refused with a sentence (see "Prices"). |
+| `unlock` | Hands a field back. The step that writes it runs again on the next run, also when its input is what it was before the correction. `release_date` takes its basis with it. A shipping cost a person handed back is emptied by the step "pricing", which owns it: nothing else fills it. |
 | `finish_review` | Accepts every open reason that can be accepted, and ends a request for a review. |
 | `flag` | Asks for a review (`manual_review`), with a note. |
 | `pause` | No run works on the product, whoever starts it, until it is released. |
@@ -324,7 +327,9 @@ A product's page (`/admin/products/:id`) has three tabs:
 * **Supplier data**: what the supplier states, as before.
 * **Prepared data** (`/admin/products/:id/preparation`): state and reasons
   with a hint how each is settled, every prepared field with its origin and
-  lock, variants with the whole price calculation, images with the outcome
+  lock, variants with the whole price calculation (from 1000 USD on with the
+  field for the shipping and what the supplier's page states about it; see
+  "Prices"), images with the outcome
   of their review, the section **Shop** (the link, what a dry run found in
   the shop and the decisions about it, the stock with the purchases, the
   pushes, and a push or a maintenance run of the product once the owner
@@ -422,6 +427,7 @@ shipping (EUR)       = by full price in USD:
                         300 to under 500   -> 150
                         500 to under 700   -> 250
                         700 to under 1000  -> 350
+                       from 1000 on: what a person enters for the variant
 gross price (EUR)    = (purchase price / 0.69 + shipping / 0.62) * 1.19
 price (EUR)          = the gross price, if it is exactly a multiple of 10;
                        otherwise rounded up to the next multiple of 10,
@@ -429,14 +435,37 @@ price (EUR)          = the gross price, if it is exactly a multiple of 10;
 cost per item (EUR)  = purchase price + shipping, rounded to cents at the end
 ```
 
-* Below 50 USD a variant is not imported. From 1000 USD on a person sets the
-  price; the calculation still stores purchase price and cost.
+* Below 50 USD a variant is not imported.
+* **From 1000 USD on** the rules name neither a price nor a shipping: a
+  person sets the price and enters the shipping cost in EUR, 0 or more,
+  next to the price on the tab "Prepared data" (owner, 2026-12-11). Gross
+  price and price are not calculated. The calculation stores the purchase
+  price, and once a person entered the shipping, the shipping and the cost
+  per item: purchase price plus that shipping, exact and rounded to cents at
+  the end. Until then the variant has no cost, it is reported
+  (`shipping_cost_required`, which cannot be accepted), and its plan is
+  blocked (`cost_missing`). Beside the field the page shows what the
+  supplier's page states about shipping, region by region and as written
+  ([`FNC_INTEGRATION.md`](FNC_INTEGRATION.md), "Shipping costs"); nothing is
+  filled in from it. A person's shipping is a field of its own
+  (`manual_shipping_cost_eur`, origin `manual`, locked), so no run and no
+  tier overwrites it. It is handed back like a price, and the next run takes
+  it out of the cost. A variant without a full price stays without a cost.
+* **Under 1000 USD a tier is the shipping**, whatever a person entered: the
+  field is not offered there and an entry is refused. When the supplier's
+  price falls under 1000 USD after a person entered a shipping, the tier
+  counts for the cost (and for the price, where it is calculated), the
+  entry is kept, a note says so (`manual_shipping_unused`), and it counts
+  again from 1000 USD on. The rules give no way to replace a tier.
 * **The surcharge** is drawn once per variant with equal chances and stored
   (`price_surcharge_eur`). Every later calculation for that variant uses the
   stored value, so a price decision can be repeated and explained.
 * Every calculated variant stores the whole calculation: full price, rate,
-  day and source of the rate, purchase price, shipping, gross price,
-  surcharge, price, cost, rule version and time.
+  day and source of the rate, purchase price, shipping and what it rests on
+  (`shipping_cost_basis`: `rules` for a tier, `manual` for a person's
+  shipping), gross price, surcharge, price, cost, rule version and time. A
+  calculated price always rests on a tier. A person's shipping changes no
+  number of the rules, so `Pricing::Rules::VERSION` stayed as it was.
 
 Example, 609 USD at 1 EUR = 1.0865 USD:
 
@@ -451,12 +480,21 @@ cost per item  = 590.52 + 250                = 840.52 EUR
 `bin/rails pricing:quote USD=609` prints this for any full price.
 
 **Repricing.** The step runs again only when a basis changes (the supplier's
-price, an addon, a person's price). Then:
+price, an addon, a person's price, a person's shipping). Then:
 
 * the price only goes **up**; a lower result leaves the price as it is and is
   noted (`price_kept`);
 * the cost per item follows the supplier's price in both directions;
-* a price a person set (`price_status: manual`) is never touched.
+* a price a person set (`price_status: manual`) is never touched, and
+  neither is a shipping a person entered.
+
+A person's shipping is part of the step's input only where one was entered:
+every other variant has the input, and the fingerprint, it had before, so
+that nothing is priced again with today's rate because the shipping became
+a field. A product of 1000 USD or more prepared before that is therefore
+reported (`shipping_cost_required`) only when its pricing runs again; until
+then the field is offered on its page and its plan's `cost_missing` says what
+to do.
 
 ### The exchange rate
 

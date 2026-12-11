@@ -241,6 +241,113 @@ RSpec.describe "Admin prepared product", type: :request do
       expect(other.images.first.reload.status).to eq("approved")
     end
 
+    # From 1000 USD on the rules name no shipping: a person enters it next to the price (#48).
+    describe "the shipping cost of a variant" do
+      let(:stated) do
+        [ { "region" => "United States", "cost" => "$40/40-65USD" }, { "region" => "EU", "scale_version" => "1/4", "cost" => "$50/50-75USD" } ]
+      end
+      let(:product) do
+        listing(
+          variants: [
+            { variant_key: "big", name: "Regular", options: { "Edition" => "Regular" }, full_price: BigDecimal("1395") },
+            { variant_key: "small", name: "Deluxe", options: { "Edition" => "Deluxe" }, full_price: BigDecimal("609") }
+          ],
+          raw_data: { "source_values" => { "shipping_costs" => stated } }
+        )
+      end
+      let(:big) { prepared.variants.find_by!(variant_key: "big") }
+      let(:small) { prepared.variants.find_by!(variant_key: "small") }
+
+      def shipping_field(variant) = page.at_css("input[name='variant[manual_shipping_cost_eur]'][form='variant-#{variant.id}']")
+
+      it "is asked for next to the price where the rules name none, beside what the supplier's page states" do
+        prepared
+
+        get tab(product)
+
+        expect(shipping_field(big)).to be_present
+        expect(shipping_field(big)["value"]).to be_nil
+        expect(page.at_css("label[for='variant-#{big.id}-shipping']").text).to eq("Shipping EUR")
+        expect(shipping_field(small)).to be_nil
+        expect(page_text).to include(
+          "shipping_cost_required", "Enter the shipping cost of the variant below, next to its price.",
+          "manual_price_required", "Set the price of the variant below.",
+          "The supplier's page states for shipping to each region, in its words (not converted, not counted): United States: $40/40-65USD EU · 1/4: $50/50-75USD"
+        )
+        expect(page_text.scan("The supplier's page states for shipping").size).to eq(1)
+        expect(page.css("[style]")).to be_empty
+      end
+
+      it "shows no statement where the supplier's page states nothing" do
+        product.update!(raw_data: {})
+        prepared
+
+        get tab(product)
+
+        expect(shipping_field(big)).to be_present
+        expect(page_text).not_to include("The supplier's page states for shipping")
+      end
+
+      it "takes a price and a shipping in one save: the cost is the purchase price plus it" do
+        patch variant_admin_product_preparation_path(product, big), params: { variant: { price_eur: "3290", manual_shipping_cost_eur: "400,00" } }
+
+        follow_redirect!
+        expect(notice_text).to eq("Saved and locked: price eur, shipping cost. Preparing again…")
+        expect(big.reload).to have_attributes(manual_shipping_cost_eur: BigDecimal("400"), locked_fields: %w[price_eur manual_shipping_cost_eur])
+
+        run_queued
+        expect(big.reload).to have_attributes(cost_per_item_eur: BigDecimal("1713.94"), shipping_cost_basis: "manual", price_status: "manual")
+
+        get tab(product)
+        expect(shipping_field(big)["value"]).to eq("400.00")
+        expect(page_text).to include("shipping 400.00 EUR (entered by a person)", "cost per item 1,713.94 EUR", "unlock shipping cost")
+        expect(page_text).not_to include("shipping_cost_required")
+      end
+
+      it "refuses a shipping that is no amount, and one where a tier names it" do
+        patch variant_admin_product_preparation_path(product, big), params: { variant: { manual_shipping_cost_eur: "-5" } }
+        follow_redirect!
+        expect(alert_text).to eq("Shipping cost: an amount in EUR, 0 or more, such as 250 or 250.00.")
+
+        patch variant_admin_product_preparation_path(product, small), params: { variant: { manual_shipping_cost_eur: "400" } }
+        follow_redirect!
+        expect(alert_text).to eq("Deluxe / 1:6: 609.0 USD at the supplier, and for that the price rules name the shipping. A person enters the shipping cost only from 1000 USD on.")
+
+        expect([ big.reload.locked_fields, small.reload.locked_fields ]).to eq([ [], [] ])
+        expect(prepared.decisions.where(action: "correct_variant")).to be_empty
+      end
+
+      it "says that a person's shipping does not count once a tier names the shipping, and offers to hand it back" do
+        patch variant_admin_product_preparation_path(product, big), params: { variant: { price_eur: "3290", manual_shipping_cost_eur: "400" } }
+        run_queued
+        product.variants.find_by!(variant_key: "big").update!(full_price: BigDecimal("900"))
+        prepare(prepared)
+
+        get tab(product)
+
+        expect(shipping_field(big)).to be_nil
+        expect(page_text).to include(
+          "manual_shipping_unused",
+          "The shipping cost a person entered (400.00 EUR) counts only from 1000 USD on: for this price the rules name the shipping.",
+          "unlock shipping cost"
+        )
+        expect(page_text).not_to include("The supplier's page states for shipping")
+      end
+
+      it "is handed back: from the next run on it no longer counts" do
+        patch variant_admin_product_preparation_path(product, big), params: { variant: { price_eur: "3290", manual_shipping_cost_eur: "400" } }
+        run_queued
+
+        expect { patch unlock_admin_product_preparation_path(product, field: "manual_shipping_cost_eur", variant_id: big.id) }.to have_enqueued_job(ProductPreparationJob)
+        follow_redirect!
+        expect(notice_text).to eq("Shipping cost handed back: from the next run on it no longer counts.")
+
+        run_queued
+        expect(big.reload).to have_attributes(manual_shipping_cost_eur: nil, cost_per_item_eur: nil, locked_fields: %w[price_eur])
+        expect(codes(prepared.reload.review_reasons)).to include("shipping_cost_required")
+      end
+    end
+
     it "hands a field back" do
       prepared
       patch tab(product), params: { prepared: { character: "Someone Else" } }

@@ -378,6 +378,19 @@ RSpec.describe "Feeds", type: :request do
       expect(json["items"]).to eq([])
       expect(json["version"]).to eq("https://jsonfeed.org/version/1.1")
     end
+
+    # They are for the person who prepares a product for the shop (#48).
+    it "carries none of the shipping costs a page states, as RSS does not" do
+      messmer.update!(raw_data: { "source_values" => { "shipping_costs" => [ { "region" => "EU", "cost" => "$50/50-75USD" } ] } })
+
+      get "/feed.json", headers: api_headers
+      expect(json["items"].size).to eq(1)
+      expect(response.body).not_to include("50-75USD")
+
+      get "/feed.xml", headers: api_headers
+      expect(rss_items.size).to eq(1)
+      expect(response.body).not_to include("50-75USD")
+    end
   end
 
   describe "contents" do

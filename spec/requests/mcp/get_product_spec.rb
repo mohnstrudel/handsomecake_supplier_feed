@@ -123,6 +123,16 @@ RSpec.describe "MCP tool get_product", type: :request do
 
       expect(product_data(product.id)["product"]).to eq(from_rest)
     end
+
+    # They are for the person who prepares a product for the shop (#48).
+    it "does not hand on the shipping costs a page states" do
+      product.update!(raw_data: product.raw_data.deep_merge("source_values" => { "shipping_costs" => [ { "region" => "EU", "cost" => "$50/50-75USD" } ] }))
+
+      data = product_data(product.id)["product"]
+
+      expect(data["source_values"]).to eq("specifications" => { "Scale" => "1/6 & 1/4" })
+      expect(data.to_json).not_to include("50-75USD")
+    end
   end
 
   describe "values the supplier did not state" do

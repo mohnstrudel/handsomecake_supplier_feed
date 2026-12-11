@@ -216,4 +216,68 @@ RSpec.describe Suppliers::Fnc::ProductParser do
       expect(data.source_values.to_json).to include("very large")
     end
   end
+
+  # The "Estimated Shipping cost" table of the description, for the person
+  # who enters the shipping of a variant from 1000 USD on (#48).
+  describe "the shipping costs the description states" do
+    def shipping_costs(html) = parse_fnc_html(html, "yagami", auxiliary: fnc_auxiliary("yagami")).source_values["shipping_costs"]
+
+    # Every copy of the table on the page: the description is on it twice.
+    def shipping_tables(doc) = doc.css("table").select { |table| table.text.include?("Shipping cost range") }
+    def shipping_row(table, region) = table.css("tr").find { |row| row.css("td").first.text.include?(region) }
+
+    it "keeps the rows that state a number, as written, in page order, once" do
+      expect(fnc_page("yagami").doc.css("table").size).to eq(2)
+      expect(parse_fnc_product("yagami").source_values["shipping_costs"]).to eq([
+        { "region" => "United States", "cost" => "$40/40-65USD" },
+        { "region" => "CANADA/AU", "cost" => "$50/50-75USD" },
+        { "region" => "EU", "cost" => "$50/50-75USD" }
+      ])
+      expect(parse_fnc_product("naruto_in_stock").source_values["shipping_costs"]).to eq([
+        { "region" => "United States", "cost" => "$40USD" },
+        { "region" => "EU", "cost" => "$40USD" }
+      ])
+    end
+
+    it "keeps nothing where the page states no number" do
+      %w[messmer ruri].each do |name|
+        expect(fnc_page(name).description_lines).to include("United States | / | $USD")
+        expect(parse_fnc_product(name).source_values).not_to have_key("shipping_costs")
+      end
+    end
+
+    it "converts nothing and reads a scale or version where one is stated" do
+      html = mutated_fnc_html("yagami") do |doc|
+        shipping_tables(doc).each do |table|
+          shipping_row(table, "United States").css("td")[2].content = "$200-450USD"
+          shipping_row(table, "EU").css("td")[1].content = "1/4"
+        end
+      end
+
+      expect(shipping_costs(html)).to eq([
+        { "region" => "United States", "cost" => "$200-450USD" },
+        { "region" => "CANADA/AU", "cost" => "$50/50-75USD" },
+        { "region" => "EU", "scale_version" => "1/4", "cost" => "$50/50-75USD" }
+      ])
+    end
+
+    it "recognises the table by its heading row, not by where it stands or the order of its columns" do
+      html = mutated_fnc_html("yagami") do |doc|
+        shipping_tables(doc).each do |table|
+          table.css("tr").each { |row| row.css("td").reverse_each { |cell| row.add_child(cell) } }
+          table.add_previous_sibling("<table><tbody><tr><td>Deposit</td><td>79USD</td></tr><tr><td>Region</td><td>EU 50USD</td></tr></tbody></table>")
+        end
+      end
+
+      expect(shipping_costs(html)).to eq(parse_fnc_product("yagami").source_values["shipping_costs"])
+    end
+
+    it "reads no other table" do
+      html = mutated_fnc_html("yagami") do |doc|
+        shipping_tables(doc).each { |table| table.css("tr").first.css("td")[2].content = "Price range" }
+      end
+
+      expect(shipping_costs(html)).to be_nil
+    end
+  end
 end

@@ -14,7 +14,10 @@ module Imports
     COMPANIONS = { "release_date" => "release_date_basis" }.freeze
     # The step that writes a field, for the fields another step than
     # "identity" (a product's) or "variants" (a variant's) writes.
-    STEP_OF = { "franchise_id" => "franchise", "copy" => "copy", "translations" => "translation", "sku" => "identity", "price_eur" => "pricing" }.freeze
+    STEP_OF = {
+      "franchise_id" => "franchise", "copy" => "copy", "translations" => "translation", "sku" => "identity", "price_eur" => "pricing",
+      "manual_shipping_cost_eur" => "pricing"
+    }.freeze
 
     def initialize(prepared, by:)
       @prepared = prepared
@@ -36,6 +39,7 @@ module Imports
       own!(variant, @prepared.variants)
       change("correct_variant") do
         changed = differing(variant, attributes)
+        check_shipping!(variant, changed["manual_shipping_cost_eur"]) if changed.key?("manual_shipping_cost_eur")
         variant.correct(changed)
         variant.save!
         changed.empty? ? nil : { "variant" => variant.variant_key, "fields" => changed.keys }
@@ -304,6 +308,24 @@ module Imports
       raise ArgumentError, "does not belong to this prepared product" unless shop_variant.prepared_variant.prepared_product_id == @prepared.id
 
       shop_variant
+    end
+
+    # A person enters the shipping only where the price rules name none
+    # (owner, 2026-12-11): from Pricing::Rules::MANUAL_FROM_USD on. Below
+    # it a tier is the owner's rule, and an entry would never count.
+    def check_shipping!(variant, amount)
+      raise ArgumentError, "manual_shipping_cost_eur must be a BigDecimal, an Integer or nil, not #{amount.class}" unless amount.nil? || amount.is_a?(BigDecimal) || amount.is_a?(Integer)
+
+      if variant.supplier_price_usd.nil?
+        raise Error, "#{variant.name}: the supplier states no full price, so there is no cost a shipping cost could be part of."
+      end
+      unless variant.manual_shipping?
+        raise Error, "#{variant.name}: #{variant.supplier_price_usd.to_s('F')} USD at the supplier, and for that the price rules name the shipping. " \
+                     "A person enters the shipping cost only from #{Pricing::Rules::MANUAL_FROM_USD} USD on."
+      end
+      return if amount.nil?
+      raise Error, "Shipping cost: an amount in EUR, 0 or more." if amount.negative?
+      raise Error, "Shipping cost: an amount in EUR with at most two decimals." unless (amount.to_r * 100).denominator == 1
     end
 
     def check_reading!(variant, units, seen, location, now)

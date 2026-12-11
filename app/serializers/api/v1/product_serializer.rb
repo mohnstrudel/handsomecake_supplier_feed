@@ -98,7 +98,7 @@ module Api
           last_scraped_at: @product.last_scraped_at&.utc&.iso8601,
           delisted_at: @product.delisted_at&.utc&.iso8601
         }
-        data[:source_values] = @product.source_values if @view == "full"
+        data[:source_values] = @product.delivered_source_values if @view == "full"
         data
       end
 
