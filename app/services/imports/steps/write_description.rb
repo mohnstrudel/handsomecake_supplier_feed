@@ -4,7 +4,9 @@ module Imports
     # as they were prepared and from what the analysis saw, with the text in
     # use (DescriptionInstruction). The franchise is given with its full
     # title, so that the text keeps it where the title of the product uses a
-    # short form. The material is given where the text in use says so.
+    # short form. The material and the product's photos are given where the
+    # text in use says so; the photos are those the analysis is shown,
+    # approved images only (Ai::Photos).
     class WriteDescription < Base
       step "copy"
       requires "identity"
@@ -12,19 +14,19 @@ module Imports
       # How many of the money amounts found a person is shown.
       MONEY_SHOWN = 3
 
-      # What the step reads: the material only while the text in use sends
-      # it. The text and the model are not part of the input, so that saving
-      # them writes no description again (docs/AI.md, "The description
-      # prompt").
-      def input = in_use.wording.material_in_data ? data.merge("material" => material) : data
+      # What the step reads: the material and the photos each only while
+      # the text in use sends them. The text and the model are not part of
+      # the input, so that saving them writes no description again
+      # (docs/AI.md, "The description prompt").
+      def input = shape(in_use.wording.material_in_data, in_use.wording.photos_in_data)
 
-      # Whether the material is sent is part of the text, so the input with
-      # the material and the input without it are the same input: a record
-      # taken in either holds while the values are the same. Switching the
-      # material on or off makes no step due, and neither did the deploy
-      # that added it; a change of the material makes the step due where
-      # the description was written with it.
-      def alternate_fingerprints = [ data, data.merge("material" => material) ].map { |shape| Fingerprint.digest(shape) }
+      # Whether the material and the photos are sent is part of the text, so
+      # the input in each of its four shapes is the same input: a record
+      # taken in any of them holds while the values are the same. Switching
+      # either on or off makes no step due, and neither did the deploys that
+      # added them; a change of the material, or of the approved photos,
+      # makes the step due where the description was written with it.
+      def alternate_fingerprints = [ false, true ].product([ false, true ]).map { |with_material, with_photos| Fingerprint.digest(shape(with_material, with_photos)) }
 
       def call
         return outcome(details: { "locked" => true }) if prepared.locked?("copy")
@@ -32,9 +34,10 @@ module Imports
         return store(nil, details: { "written" => false }) if prepared.analysis.blank?
 
         context.require_model!
-        result = Ai::Tasks::WriteCopy.new(client: context.client, wording: in_use.wording, model: in_use.model).call(product, analysis: facts, material: material)
+        result = Ai::Tasks::WriteCopy.new(client: context.client, workspace: context.workspace, wording: in_use.wording, model: in_use.model)
+                                     .call(product, analysis: facts, material: material, verdicts: prepared.images.map(&:verdict))
         # Which instructions were refused matters as much as which were answered.
-        refused = { "written" => false, "instructions" => result.wording.version }
+        refused = { "written" => false, "instructions" => result.wording.version, **photos_shown(result) }
         return store(nil, details: refused, review: [ reason("copy_refused", result.refusal.to_s.truncate(200)) ]) if result.refused?
 
         # The length the instructions asked for, not one the model claims.
@@ -44,7 +47,7 @@ module Imports
         # wording say: the shop shows it elsewhere, and a description is not
         # written again when it changes.
         review << reason("copy_money_amount", money(result.money_amounts)) if result.money_amounts.any?
-        store(result.copy, details: { "written" => true, "words" => result.word_count, "instructions" => result.wording.version }, review: review)
+        store(result.copy, details: { "written" => true, "words" => result.word_count, "instructions" => result.wording.version, **photos_shown(result) }, review: review)
       end
 
       private
@@ -62,8 +65,23 @@ module Imports
         }
       end
 
+      # The input with the material and the photos, each where it is sent.
+      def shape(with_material, with_photos)
+        input = data
+        input = input.merge("material" => material) if with_material
+        input = input.merge("photos" => photos) if with_photos
+        input
+      end
+
       # The material the title names (Imports::Title).
       def material = prepared.material.presence || Material::DEFAULT
+
+      # The photos the description is shown, named as the analysis names
+      # its images: by the files the content review approved.
+      def photos = @photos ||= Ai::Photos.chosen(prepared.images).map(&:sha256)
+
+      # How many photos the model was shown, where it was shown any.
+      def photos_shown(result) = result.photos.positive? ? { "photos" => result.photos } : {}
 
       # What a person is shown, in the order of the description. The same
       # text gives the same sentence, so that an acceptance holds for it.

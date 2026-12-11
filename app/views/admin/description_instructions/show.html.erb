@@ -7,6 +7,9 @@
   secondary = "cursor-pointer rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
   small = "cursor-pointer rounded border border-zinc-300 bg-white px-2 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
   prompt = Ai::Prompts::ProductCopy
+  photo_count = Ai::Prompts::ProductAnalysis::MAX_IMAGES
+  photo_side = Ai::Prompts::ProductAnalysis::IMAGE_SIDE
+  photos_sent = "the approved images only, the first #{photo_count} in the order of the gallery, at most #{photo_side} px on the longer side"
   number_labels = {
     heading_max_characters: "Most characters of the heading", paragraph_min_words: "Fewest words of the paragraph",
     paragraph_max_words: "Most words of the paragraph", max_features: "Most features"
@@ -19,8 +22,9 @@
 <p class="mt-1 max-w-3xl text-sm text-zinc-500">
   What the model is told when it writes the English description of a product. The grey text is the frame: it is sent with every text as it stands,
   so that the product's data is taken as data and a description keeps to its three parts. The fields are yours: who the text is for and how it sounds,
-  what the heading, the paragraph and the features are about, how long they are, and the rules: what the text may draw on, chosen from two sentences,
-  and further rules of your own. The German and French translations follow the English text; their instructions are not edited here.
+  what the heading, the paragraph and the features are about, how long they are, the rules: what the text may draw on, chosen from two sentences,
+  and further rules of your own, and what the model is given besides: the material, and the product's photos. The German and French translations
+  follow the English text; their instructions are not edited here, and they are written without photos.
 </p>
 
 <section class="mt-4 <%= card %>" id="in-use">
@@ -62,6 +66,10 @@
     <p class="px-4 pb-3 text-xs text-zinc-500" id="in-use-data">
       What is known about the product follows in a message of its own, between &lt;product&gt; tags, as data:
       <%= prompt.data_labels(@wording_in_use).join(", ") %>; a value that is not known is left out.<% if @wording_in_use.material_in_data %> The material is added because the text in use says so.<% end %>
+      <% if @wording_in_use.photos_in_data %>
+        The product's photos follow the block in the same message, because the text in use says so: <%= photos_sent %>.
+        A product without an approved photo is written from the block alone, and its instructions are sent without the paragraph about photos.
+      <% end %>
     </p>
   </details>
   <% unless @wording_in_use.built_in? %>
@@ -76,7 +84,7 @@
   <h2 class="<%= heading %>">What saving does, and what it does not</h2>
   <ul class="list-disc space-y-1.5 py-3 pl-9 pr-4 text-sm text-zinc-700">
     <li><strong class="font-semibold text-zinc-900">Saving asks no model and writes no description again.</strong> It adds the text to the history below; from then on it is the text a description is written with.</li>
-    <li>A description is written when a product is prepared for the first time, when what it is written from changes (the supplier's title or text, what the photos show, the franchise or the character, and the material where the text in use adds it), or when a person runs the step again. A new text or another model alone starts nothing.</li>
+    <li>A description is written when a product is prepared for the first time, when what it is written from changes (the supplier's title or text, what the photos show, the franchise or the character, the material where the text in use adds it, and the approved photos where it shows them), or when a person runs the step again. A new text or another model alone starts nothing, and neither does switching the material or the photos on or off.</li>
     <li>To write the description of one product again: on its "Prepared data" tab, tick <strong class="font-semibold">copy</strong> under "Steps" and click "Run selected steps again". The German and French translations are written again after it.</li>
     <li>A description a person corrected is locked and stays as it is, also when the step runs again; so do its translations. To have it written with the text in use, click "unlock" next to it under "Locked fields" on the product's page: that queues a run which writes it again, and its translations after it unless a person corrected them too.</li>
     <li>
@@ -110,6 +118,9 @@
       <% if part.is_a?(String) %>
         <span class="whitespace-pre-wrap"><%= after_field ? part.delete_prefix("\n") : part %></span>
         <% after_field = false %>
+      <% elsif part == :photos_paragraph %>
+        <span class="whitespace-pre-wrap" id="photos-paragraph"><%= "\n\n" %><%= prompt::PHOTOS %></span>
+        <span class="text-xs text-zinc-400">(sent only while the photos are shown: see "The data" below)</span>
       <% elsif prompt::NUMBERS.include?(part) %>
         <%= number_field_tag "description_instruction[#{part}]", @form.public_send(part), in: prompt::NUMBER_BOUNDS.fetch(part), step: 1, required: true,
               class: "inline-block w-20 rounded-md border border-zinc-300 px-2 py-0.5 text-sm text-zinc-900 tabular-nums focus:border-zinc-900 focus:outline-none",
@@ -156,6 +167,18 @@
       <span>
         <span class="font-medium text-zinc-900">Add the material</span>, after the studio: the material the product's title names, "Resin" unless the supplier's listing
         names another or a person set one. Off in the built-in text.
+      </span>
+    </label>
+    <label class="mt-2 flex items-start gap-2 text-zinc-700">
+      <%= hidden_field_tag "description_instruction[photos_in_data]", "0", id: nil %>
+      <%= check_box_tag "description_instruction[photos_in_data]", "1", @form.photos_in_data == true, id: "description_instruction_photos_in_data", class: "mt-1" %>
+      <span id="photos-in-data">
+        <span class="font-medium text-zinc-900">Show the photos</span>, after the product block: the photos the analysis is shown, <%= photos_sent %>.
+        An image the content review left out or could not decide about, and one a person left out, is never sent, and neither is a file that changed at
+        the supplier since its review. While photos are shown, the frame says so in the paragraph above; a product without an approved photo is written
+        from the text alone, as before. A call with photos costs more: every photo is input the model is billed for. The budgets reserve an estimate of
+        up to <%= Ai::Estimate.image_tokens(width: photo_side, height: photo_side).to_fs(:delimited) %> input tokens for each photo; what is recorded is
+        what the provider counted. Off in the built-in text.
       </span>
     </label>
   </div>
@@ -208,6 +231,7 @@
                   <summary class="cursor-pointer text-xs text-sky-700 underline">Show the text</summary>
                   <pre class="mt-1 max-w-3xl whitespace-pre-wrap rounded bg-zinc-50 p-2 font-mono text-xs leading-5 text-zinc-700"><%= row.wording.instructions %></pre>
                   <% if row.wording.material_in_data %><p class="mt-1 text-xs text-zinc-500">The material is added to the data.</p><% end %>
+                  <% if row.wording.photos_in_data %><p class="mt-1 text-xs text-zinc-500">The photos are shown after the data.</p><% end %>
                 </details>
               <% end %>
             </td>

@@ -132,6 +132,137 @@ RSpec.describe Ai::Tasks do
       expect(write(analysis.merge("visual_summary" => "Another view.")).money_amounts).to eq([])
     end
 
+    # Owner, 2026-12-11 (#44): the model that writes the description may see the product's photos.
+    describe "with the photos" do
+      let(:showing) { Ai::Prompts::ProductCopy::BUILT_IN.with(photos_in_data: true) }
+      let(:workspace) { FakeWorkspace.new }
+
+      # The gallery as the content review left it. FakeWorkspace serves "bytes of image <id>" for each image.
+      def gallery(statuses)
+        statuses.each_with_index.map do |status, index|
+          image = create(:product_image, product: product, position: index)
+          Ai::Tasks::ReviewGallery::Verdict.new(
+            image: image, sha256: Digest::SHA256.hexdigest("bytes of image #{image.id}"), status: status, reasons: [], note: nil,
+            basis: "contact_sheet", decided_by: "gpt-6-luna", source: :cache
+          )
+        end
+      end
+
+      def write_showing(verdicts, wording: showing, workspace: self.workspace)
+        described_class.new(client: client, model: "gpt-6-luna", wording: wording, workspace: workspace).call(product, analysis: analysis, verdicts: verdicts)
+      end
+
+      # What each image of a request is: FakeWorkspace writes "rendition <side> of <sha256>" into a rendition's file.
+      def photos_in(body) = openai_images(body).map { |part| Base64.decode64(part["image_url"].delete_prefix("data:image/jpeg;base64,")) }
+
+      it "shows the approved images after the product block, the first five in gallery order, and never another" do
+        stub_openai(openai_http(openai_answer(copy)))
+        verdicts = gallery(%w[excluded approved manual_review approved approved excluded approved approved approved])
+        shown = verdicts.select(&:approved?).first(5)
+
+        result = write_showing(verdicts)
+        write_showing([], wording: Ai::Prompts::ProductCopy::BUILT_IN)
+
+        body, text_alone = openai_requests
+        expect(body.dig("input", 0, "content").map { |part| part["type"] }).to eq([ "input_text" ] + [ "input_image" ] * 5)
+        expect(photos_in(body)).to eq(shown.map { |verdict| "rendition 768 of #{verdict.sha256}" })
+        expect(openai_images(body).map { |part| part["detail"] }).to all(eq("high"))
+        expect(workspace.downloads).to eq(shown.map { |verdict| verdict.image.id })
+        expect(workspace.renditions).to eq(shown.map { |verdict| [ verdict.image.id, 768 ] })
+        expect(openai_text(body)).to eq(openai_text(text_alone))
+        expect(body["instructions"]).to eq(showing.instructions).and include(Ai::Prompts::ProductCopy::PHOTOS)
+        expect(result).to have_attributes(photos: 5, wording: showing, word_count: 60)
+        expect(AiRequest.order(:id).first).to have_attributes(purpose: "product_copy", prompt_version: showing.version)
+      end
+
+      # Computed with the code on main (97be05b), as the pin above: a text that does not show photos asks what it asked.
+      it "shows none with a text that does not send them, whatever the gallery: the request of before" do
+        allow(FeedSettings).to receive(:ai_reasoning_effort).and_return("low")
+        stub_openai(openai_http(openai_answer(copy)))
+
+        result = write_showing(gallery(%w[approved approved]), wording: Ai::Prompts::ProductCopy::BUILT_IN)
+
+        expect(openai_images(openai_requests.sole)).to be_empty
+        expect(workspace.downloads).to be_empty
+        expect(result.photos).to eq(0)
+        expect(AiRequest.sole).to have_attributes(fingerprint: "38ea5d3e0ae684f9f802ac40d91be1f88bfb8bdb6bd36eb71b52fd52a4a67ced", prompt_version: "1")
+      end
+
+      it "sends the text alone without an approved image: the request of the text without photos, with its cache key" do
+        stub_openai(openai_http(openai_answer(copy)))
+
+        result = write_showing(gallery(%w[excluded manual_review]))
+        again = write_showing([], wording: Ai::Prompts::ProductCopy::BUILT_IN)
+
+        body = openai_requests.sole
+        expect(openai_images(body)).to be_empty
+        expect(body["instructions"]).to eq(Ai::Prompts::ProductCopy::BUILT_IN.instructions)
+        expect(result).to have_attributes(photos: 0, wording: Ai::Prompts::ProductCopy::BUILT_IN)
+        expect(again.cached).to be(true)
+        expect(AiRequest.order(:id).pluck(:status, :prompt_version)).to eq([ %w[succeeded 1], %w[cached 1] ])
+        expect(workspace.downloads).to be_empty
+      end
+
+      it "fetches no file for a question answered before" do
+        stub_openai(openai_http(openai_answer(copy)))
+        verdicts = gallery(%w[approved approved])
+        write_showing(verdicts)
+
+        again = FakeWorkspace.new
+        result = write_showing(verdicts, workspace: again)
+
+        expect(result).to have_attributes(cached: true, photos: 2)
+        expect(again.downloads).to be_empty
+        expect(openai_requests.size).to eq(1)
+      end
+
+      it "asks again when the approved photos are other files" do
+        stub_openai(openai_http(openai_answer(copy)))
+        write_showing(gallery(%w[approved]))
+        product.images.destroy_all
+
+        write_showing(gallery(%w[approved]))
+
+        expect(openai_requests.size).to eq(2)
+      end
+
+      it "does not show a file that changed at the supplier after its review, and asks nothing" do
+        stub_openai(openai_http(openai_answer(copy)))
+        verdicts = gallery(%w[approved])
+        changed = FakeWorkspace.new(files: { verdicts.first.image.id => "other bytes" })
+
+        expect { write_showing(verdicts, workspace: changed) }.to raise_error(Images::Error, /changed at the supplier after its content review/)
+        expect(a_request(:post, AiHelpers::OPENAI_URL)).not_to have_been_made
+        expect(AiRequest.count).to eq(0)
+      end
+
+      it "lets a refusal of the image host through, and asks nothing" do
+        stub_openai(openai_http(openai_answer(copy)))
+        verdicts = gallery(%w[approved approved])
+        refusing = FakeWorkspace.new(failures: { verdicts.first.image.id => Http::BlockedError.new("cdn answered HTTP 403", status: 403) })
+
+        expect { write_showing(verdicts, workspace: refusing) }.to raise_error(Http::BlockedError, "cdn answered HTTP 403")
+        expect(a_request(:post, AiHelpers::OPENAI_URL)).not_to have_been_made
+        expect(AiRequest.count).to eq(0)
+      end
+
+      it "reserves for every photo as for the analysis' photos, and records what the provider counted" do
+        stub_openai(openai_http(openai_answer(copy, usage: openai_usage(input: 4_321, output: 456))))
+        sent = nil
+        allow(client).to receive(:call).and_wrap_original { |call, request, **options| call.call(sent = request, **options) }
+
+        write_showing(gallery(%w[approved approved approved]))
+
+        price = Ai::PriceList.price_for!("openai", "gpt-6-luna")
+        tokens = Ai::Estimate.input_tokens(sent)
+        expect(tokens - Ai::Estimate.input_tokens(sent.with(parts: sent.texts))).to eq(3 * Ai::Estimate.image_tokens(width: 768, height: 768))
+        expect(AiRequest.sole).to have_attributes(
+          reserved_cost: Ai::Cost.worst_case(price, input_tokens: tokens, max_output_tokens: 2_500), input_tokens: 4_321, output_tokens: 456,
+          estimated_cost: Ai::Cost.for_usage(price, Ai::Usage.from_counts(input: 4_321, output: 456)), cost_basis: "usage"
+        )
+      end
+    end
+
     describe "with another wording" do
       let(:wording) do
         Ai::Prompts::ProductCopy::BUILT_IN.with(paragraph_guidance: "in 5 to 7 sentences. Tell what the scene shows.", paragraph_min_words: 100, paragraph_max_words: 140, max_features: 2)
@@ -227,6 +358,17 @@ RSpec.describe Ai::Tasks do
         translate_in_use({ "heading" => "Messmer the Impaler", "paragraph" => "A tall figure.", "features" => [ "LED flame", "Rocky base" ] })
 
         expect(openai_requests.sole["model"]).to eq("gpt-6-luna")
+        expect(AiRequest.sole).to have_attributes(model: "gpt-6-luna", prompt_version: "1", fingerprint: "a60ccdc35c36e8d5829d3359824848ff549dca93ce3f699c3cc84a6a8c6f6722")
+      end
+
+      # Owner, 2026-12-11 (#44): the photos are the English description's; the translation is asked what it was asked.
+      it "is shown no photo where the text in use shows them to the description" do
+        allow(FeedSettings).to receive(:ai_reasoning_effort).and_return("low")
+        DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(photos_in_data: true, action: "saved", saved_by: "owner@example.com"))
+
+        translate_in_use({ "heading" => "Messmer the Impaler", "paragraph" => "A tall figure.", "features" => [ "LED flame", "Rocky base" ] })
+
+        expect(openai_images(openai_requests.sole)).to be_empty
         expect(AiRequest.sole).to have_attributes(model: "gpt-6-luna", prompt_version: "1", fingerprint: "a60ccdc35c36e8d5829d3359824848ff549dca93ce3f699c3cc84a6a8c6f6722")
       end
 

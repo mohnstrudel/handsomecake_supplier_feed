@@ -1159,6 +1159,219 @@ RSpec.describe "Preparing a product for the shop" do
       end
     end
 
+    # Owner, 2026-12-11 (#44): the model that writes the description may see the product's photos.
+    describe "and the photos" do
+      def save_wording(photos:, material: false)
+        DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(photos_in_data: photos, material_in_data: material, action: "saved", saved_by: "owner@example.com"))
+      end
+
+      def requests_for(schema) = openai_requests.select { |body| openai_schema(body) == schema }
+      def due(prepared) = Imports::Pipeline.new(prepared.reload, ai_blocker: nil).due_step
+      def copy_step(prepared) = prepared.steps.reload.find_by!(name: "copy")
+      def decide(prepared, position, decision) = Imports::Decisions.new(prepared.reload, by: "owner@example.com").decide_image(image_at(prepared, position), decision)
+      def image_at(prepared, position) = prepared.images.reload.detect { |image| image.product_image.position == position }
+
+      # The gallery positions of the photos a request carries: FakeWorkspace serves "bytes of image <id>" as the file
+      # of an image and writes "rendition <side> of <sha256>" into its rendition.
+      def photo_positions(body, product)
+        positions = product.images.reload.to_h { |image| [ Digest::SHA256.hexdigest("bytes of image #{image.id}"), image.position ] }
+        openai_images(body).map { |part| positions.fetch(Base64.decode64(part["image_url"].delete_prefix("data:image/jpeg;base64,")).delete_prefix("rendition 768 of ")) }
+      end
+
+      # The rule of this change that matters most: what is not approved is never sent.
+      it "are the approved images the analysis is shown, the first five in gallery order, and never one that is not approved" do
+        stub_openai_pipeline(
+          "content_review" => openai_review(
+            1 => "approved", 2 => [ "excluded", "exposed_genitals", "Uncovered." ], 3 => [ "uncertain", "unclear_image", "Too dark." ], 4 => "approved",
+            5 => "approved", 6 => "approved", 7 => [ "uncertain", "possible_minor", "Hard to say." ], 8 => "approved", 9 => "approved", 10 => "approved"
+          )
+        )
+        save_wording(photos: true)
+        product = listing(images: 10)
+
+        prepared = prepare(product).prepared
+
+        expect(prepared.images.map(&:status)).to eq(%w[approved excluded manual_review approved approved approved manual_review approved approved approved])
+        first = requests_for("product_copy").sole
+        expect(photo_positions(first, product)).to eq([ 0, 3, 4, 5, 7 ])
+        expect(photo_positions(requests_for("product_analysis").sole, product)).to eq([ 0, 3, 4, 5, 7 ])
+        expect(first["instructions"]).to include(Ai::Prompts::ProductCopy::PHOTOS)
+        expect(copy_step(prepared).details).to include("written" => true, "photos" => 5, "instructions" => Ai::Prompts::ProductCopy::BUILT_IN.with(photos_in_data: true).version)
+
+        # A person approves the image the review could not decide about and leaves out one it approved.
+        decide(prepared, 2, "approved")
+        decide(prepared, 3, "excluded")
+        expect { decide(prepared, 6, "approved") }.to raise_error(Imports::Error, /can only be left out/)
+        openai_requests.clear
+
+        expect(prepare(prepared).ran).to eq(%w[analysis copy])
+
+        expect(photo_positions(requests_for("product_copy").sole, product)).to eq([ 0, 2, 4, 5, 7 ])
+        expect(photo_positions(requests_for("product_analysis").sole, product)).to eq([ 0, 2, 4, 5, 7 ])
+        expect(prepared.reload.images.select(&:approved?).map { |image| image.product_image.position }).to eq([ 0, 2, 4, 5, 7, 8, 9 ])
+      end
+
+      it "are not sent for a product without an approved image: nobody has seen it, and nothing is written" do
+        stub_openai_pipeline("content_review" => openai_review(1 => [ "excluded", "exposed_genitals" ], 2 => [ "uncertain", "possible_minor" ]))
+        save_wording(photos: true)
+
+        prepared = prepare(listing).prepared
+
+        expect(asked.uniq).to eq(%w[content_review])
+        expect(prepared.reload).to have_attributes(analysis: nil, copy: nil)
+        expect(copy_step(prepared).details).to eq("written" => false)
+      end
+
+      it "write no description again by being switched on or off; a change of them writes again only a description written with them" do
+        product = listing(images: 3)
+        prepared = prepare(product).prepared
+        expect(openai_images(requests_for("product_copy").sole)).to be_empty
+        openai_requests.clear
+
+        save_wording(photos: true)
+        expect(due(prepared)).to be_nil
+        expect(prepare(prepared).ran).to eq([])
+        expect(openai_requests).to be_empty
+
+        # Written without photos: another set of approved images changes what the analysis is shown, not what this
+        # description was written from.
+        decide(prepared, 2, "excluded")
+        expect(prepare(prepared).ran).to eq(%w[analysis])
+        expect(asked).to eq(%w[product_analysis])
+
+        # Written again by a person's word, now with them.
+        expect(prepare(prepared, force: %w[copy]).ran).to eq(%w[copy])
+        expect(photo_positions(requests_for("product_copy").sole, product)).to eq([ 0, 1 ])
+        expect(due(prepared)).to be_nil
+
+        # Written with the photos: a change of them is a change of what the description was written from.
+        decide(prepared, 0, "excluded")
+        expect(prepare(prepared).ran).to eq(%w[analysis copy])
+        expect(photo_positions(requests_for("product_copy").last, product)).to eq([ 1 ])
+
+        DescriptionInstruction.create!(action: "built_in", saved_by: "owner@example.com")
+        expect(due(prepared)).to be_nil
+        expect(prepare(prepared).ran).to eq([])
+        expect(requests_for("product_copy").size).to eq(2)
+      end
+
+      it "hold a record taken in any of the four shapes of the input under every text, and a run records the shape of its text" do
+        prepared = prepare(listing).prepared
+        settings = [ false, true ].product([ false, true ])
+        step = -> { Imports::Steps::WriteDescription.new(Imports::Context.new(prepared: prepared.reload, product: prepared.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)) }
+
+        recorded = settings.map do |material, photos|
+          save_wording(material: material, photos: photos)
+          expect(prepare(prepared, force: %w[copy]).ran).to eq(%w[copy])
+          expect(copy_step(prepared).input_fingerprint).to eq(step.call.fingerprint)
+
+          settings.each do |other_material, other_photos|
+            save_wording(material: other_material, photos: other_photos)
+            expect(due(prepared)).to be_nil, "a record taken with material #{material}, photos #{photos} is due with material #{other_material}, photos #{other_photos}"
+          end
+          copy_step(prepared).input_fingerprint
+        end
+
+        expect(recorded.uniq.size).to eq(4)
+        expect(step.call.alternate_fingerprints).to match_array(recorded)
+      end
+
+      # The deploy that let the photos be sent changed no step's input: the fingerprints below were computed with the
+      # code on main (0662886) for these products, and the scheduled run takes up a product only where one changed.
+      it "left the input of every description written before as it was, and the analysis' input too" do
+        product = create(:product, :published, supplier: supplier, external_id: "pin-1", original_title: "Elden Ring Messmer the Impaler 1/6 Scale Statue",
+                                               studio: "Dragon Studio", description: "Messmer stands on a rocky base.", material: "Polystone")
+        prepared = create(:prepared_product, supplier_product: product, franchise: Franchise.find_by!(name: "Elden Ring"), character: "Messmer", material: "Resin",
+                                             analysis: AiHelpers::SAMPLE_ANALYSIS.merge("visual_summary" => "A tall figure.", "features" => [ "LED flame", "Rocky base" ]))
+        step = lambda do
+          context = Imports::Context.new(prepared: prepared.reload, product: product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
+          Imports::Steps::WriteDescription.new(context)
+        end
+        plain, with_material = "d7092e5acb333d3ff336bc13152747f2cbbf6fa21877f26d8803015232e13550", "c78efa1a6cfeab41a8ce340dbd979854600a0a1485bb2e8de1d76721bd0c5909"
+
+        expect(step.call.fingerprint).to eq(plain)
+        save_wording(photos: false, material: true)
+        expect(step.call.fingerprint).to eq(with_material)
+        save_wording(photos: true)
+        expect(step.call.fingerprint).not_to eq(plain)
+        expect(step.call.alternate_fingerprints).to include(plain, with_material)
+
+        analysed = create(:product, :published, supplier: supplier, external_id: "pin-analysis", original_title: "【PRE-ORDER】Singularity Studio Messmer with LED",
+                                                studio: "Singularity Studio", franchise: "Elden Ring", character: "Messmer", material: "PU+Resin", scale: "1/6",
+                                                description: "Messmer the Impaler with LED flame.")
+        create(:product_variant, product: analysed, name: "Deluxe")
+        statuses = %w[approved excluded approved manual_review approved approved approved approved]
+        other = create(:prepared_product, supplier_product: analysed)
+        statuses.each_with_index do |status, index|
+          create(:prepared_image, prepared_product: other, product_image: create(:product_image, product: analysed, position: index), position: index,
+                                  sha256: Digest::SHA256.hexdigest("pinned file #{index}"), status: status, reviewed_status: status)
+        end
+        context = Imports::Context.new(prepared: other.reload, product: analysed, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
+        expect(Imports::Steps::Analyze.new(context).fingerprint).to eq("3e2edb2877c764ec2fce0db90b9a6b166d4167074023aa55e5281748f1b96153")
+      end
+
+      it "are sent outside a database transaction, as every model call is" do
+        levels = []
+        stub_openai_pipeline("product_copy" => -> { levels << ActiveRecord::Base.connection.open_transactions; openai_http(openai_answer(AiHelpers::SAMPLE_COPY)) })
+        save_wording(photos: true)
+        outside = ActiveRecord::Base.connection.open_transactions # the transaction of the example itself
+
+        prepared = prepare(listing).prepared
+
+        expect(levels).to eq([ outside ])
+        expect(copy_step(prepared).details).to include("photos" => 2)
+      end
+
+      it "are not fetched, and nothing is asked, while model work is off" do
+        prepared = prepare(listing).prepared
+        save_wording(photos: true)
+        openai_requests.clear
+        workspaces = fake_workspaces
+
+        result = prepare(prepared, model: false, workspaces: workspaces, force: %w[copy])
+
+        expect(result.ran).to eq(%w[copy])
+        expect(copy_step(prepared)).to have_attributes(status: "blocked", blocked_reason: "ai_disabled")
+        expect(workspaces.opened.flat_map(&:downloads)).to be_empty
+        expect(openai_requests).to be_empty
+        expect(prepared.reload.copy).to eq(AiHelpers::SAMPLE_COPY)
+      end
+
+      # AGENTS.md, rule 7.
+      it "end the run when the image host refuses one, and the step is not tried again by itself" do
+        prepared = prepare(listing).prepared
+        save_wording(photos: true)
+        refusing = workspaces_with(failures: ProductImage.pluck(:id).index_with { Http::BlockedError.new("cdn answered HTTP 403", status: 403) })
+        openai_requests.clear
+
+        result = prepare(prepared, workspaces: refusing, force: %w[copy])
+
+        expect(result).to have_attributes(supplier_refused: true, ran: %w[copy])
+        expect(copy_step(prepared)).to have_attributes(status: "failed", attempts: 3, error: include("class" => "Http::BlockedError"))
+        expect(openai_requests).to be_empty
+        expect(AiRequest.where(purpose: "product_copy").count).to eq(1)
+        expect(prepared.reload).to have_attributes(state: "failed", copy: AiHelpers::SAMPLE_COPY)
+        expect(prepare(prepared, workspaces: refusing).ran).to be_empty
+      end
+
+      it "do not include a file that changed at the supplier after its review: the step fails, and nothing is asked" do
+        product = listing
+        prepared = prepare(product).prepared
+        save_wording(photos: true)
+        changed = workspaces_with(files: { product.images.first.id => "other bytes" })
+        openai_requests.clear
+
+        result = prepare(prepared, workspaces: changed, force: %w[copy])
+
+        expect(result).to have_attributes(supplier_refused: false, ran: %w[copy])
+        expect(copy_step(prepared)).to have_attributes(
+          status: "failed", attempts: 1, error: include("class" => "Images::Error", "message" => a_string_including("changed at the supplier after its content review"))
+        )
+        expect(openai_requests).to be_empty
+        expect(prepared.reload.state).to eq("failed")
+      end
+    end
+
     # Owner, 2026-12-10 (#42): a person may choose the model of the descriptions and their translations.
     describe "and the model chosen" do
       def choose(model) = DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(model: model, action: "saved", saved_by: "owner@example.com"))

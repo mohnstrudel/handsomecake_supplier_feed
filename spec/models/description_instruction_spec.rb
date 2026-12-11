@@ -212,6 +212,49 @@ RSpec.describe DescriptionInstruction do
     end
   end
 
+  # Owner, 2026-12-11 (#44): the model that writes the description may see the product's photos.
+  describe "the photos" do
+    before { seed_ai_prices }
+
+    # A text saved with the parts of #42, before the photos were one of them. Its version and instructions on
+    # main (0662886) are pinned in spec/services/ai/prompts/product_copy_spec.rb.
+    it "are not shown by a row saved before them, which keeps its instructions and its version" do
+      earlier = built_in.with(
+        audience: "for collectors who know every edition. Warm, never pushy.", paragraph_guidance: "in 4 to 6 sentences. Tell what the scene shows.",
+        heading_max_characters: 40, paragraph_min_words: 100, paragraph_max_words: 140, max_features: 3,
+        draws_on: "data_and_character", rules: "No prices.\nMention the sculptor.", material_in_data: true
+      )
+      values = earlier.to_h.except(:photos_in_data)
+      described_class.new(values.merge(action: "saved", saved_by: "owner@example.com", model: "gpt-6.1-terra", created_at: 1.day.ago)).save!(validate: false)
+      row = described_class.sole
+
+      expect(row.photos_in_data).to be_nil
+      expect(row.wording).to eq(earlier).and(have_attributes(photos_in_data: false))
+      expect(row.version).to eq("1+0917adc62f09")
+      expect(Digest::SHA256.hexdigest(row.wording.instructions)).to eq("9924c67dc6c3fbce785e7b0ae326b158dde63c0208443f83ebe28f7a3f5e16f3")
+    end
+
+    it "are stored as chosen, make another version, and add the paragraph about them to the instructions" do
+      row = save_text(wording.with(photos_in_data: true))
+
+      expect(row.reload.photos_in_data).to be(true)
+      expect(row.wording).to eq(wording.with(photos_in_data: true))
+      expect(row.version).not_to eq(wording.version)
+      expect(row.wording.instructions).to include(Ai::Prompts::ProductCopy::PHOTOS)
+      expect(described_class.in_use.wording.photos_in_data).to be(true)
+      expect(save_text(wording.with(photos_in_data: false)).wording.instructions).to eq(wording.instructions)
+    end
+
+    it "are never carried by the way back to the built-in text" do
+      expect(described_class.new(action: "built_in", saved_by: "owner@example.com", photos_in_data: false)).not_to be_valid
+      [ false, true ].each do |value|
+        expect { described_class.new(action: "built_in", saved_by: "owner@example.com", created_at: Time.current, photos_in_data: value).save!(validate: false) }
+          .to raise_error(ActiveRecord::StatementInvalid, /check constraint/), "accepted a way back with photos_in_data #{value}"
+      end
+      expect(described_class.count).to eq(0)
+    end
+  end
+
   describe "the model" do
     before { seed_ai_prices }
 

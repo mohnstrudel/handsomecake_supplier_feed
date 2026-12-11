@@ -62,6 +62,29 @@ RSpec.describe Ai::Tasks::AnalyzeProduct do
     expect(workspace.renditions).to eq(approved.map { |image| [ image.id, 768 ] })
   end
 
+  # The photos are chosen and fetched by Ai::Photos since the description may be shown them too (#44); the
+  # analysis asks what it asked. The fingerprint was computed with the code on main (0662886).
+  it "asks what it asked before the description could be shown the photos" do
+    allow(FeedSettings).to receive(:ai_reasoning_effort).and_return("low")
+    stub_openai(openai_http(openai_answer(analysis)))
+    pinned = create(:product, :published, supplier: supplier, external_id: "pin-analysis", original_title: "【PRE-ORDER】Singularity Studio Messmer with LED",
+                                          studio: "Singularity Studio", franchise: "Elden Ring", character: "Messmer", material: "PU+Resin", scale: "1/6",
+                                          description: "Messmer the Impaler with LED flame.")
+    create(:product_variant, product: pinned, name: "Deluxe")
+    statuses = %w[approved excluded approved manual_review approved approved approved approved]
+    gallery = statuses.each_with_index.map do |status, index|
+      image = create(:product_image, product: pinned, position: index)
+      Ai::Tasks::ReviewGallery::Verdict.new(image: image, sha256: Digest::SHA256.hexdigest("pinned file #{index}"), status: status, reasons: [], note: nil,
+                                            basis: "contact_sheet", decided_by: "gpt-6-luna", source: :cache)
+    end
+    files = gallery.each_with_index.to_h { |verdict, index| [ verdict.image.id, "pinned file #{index}" ] }
+
+    described_class.new(client: client, workspace: FakeWorkspace.new(files: files), model: "gpt-6-luna").call(pinned.reload, verdicts: gallery)
+
+    expect(AiRequest.sole.fingerprint).to eq("1b6fd4a2159a68dcefba762caca286d389833221eb981c9f917f065bbda963d3")
+    expect(openai_images(openai_requests.sole).size).to eq(5)
+  end
+
   it "has nothing to analyse when no image may be shown" do
     expect(analyze(verdicts(%w[excluded manual_review]))).to be_nil
     expect(a_request(:post, AiHelpers::OPENAI_URL)).not_to have_been_made

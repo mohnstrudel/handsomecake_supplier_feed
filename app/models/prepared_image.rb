@@ -57,6 +57,15 @@ class PreparedImage < ApplicationRecord
     self
   end
 
+  # The image as the content review and a person left it, for a task that
+  # shows a model the approved images (Ai::Photos): the analysis, and the
+  # description where its text sends photos.
+  def verdict
+    Ai::Tasks::ReviewGallery::Verdict.new(
+      image: product_image, sha256: sha256, status: status, reasons: reasons, note: note, basis: nil, decided_by: nil, source: :stored
+    )
+  end
+
   # A person's decision; nil takes it back.
   def decide(decision, by:, at: Time.current)
     raise ArgumentError, (approval_refusal || "Unknown decision.") unless decision_allowed?(decision)
