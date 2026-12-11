@@ -105,6 +105,41 @@ RSpec.describe Stock::Supply do
     end
   end
 
+  # What a run that would create the product reads again before it decides
+  # the starting stock (Shopify::ListingReading): the listings that leave a
+  # variant unknown only by the age of their reading.
+  describe "the listings a reading would decide" do
+    let(:old) { now - 73.hours }
+
+    it "are those read longer ago than the maximum age, and only those" do
+      stale = listing(last_scraped_at: old)
+      expect(state(drawing(offer(stale)))).to have_attributes(kind: :unknown, listings: [ stale.id ], stale: [ stale.id ])
+
+      failed = listing(last_scraped_at: old, last_error: { "class" => "Http::StatusError" })
+      never = listing(last_scraped_at: nil)
+      unusable = listing(availability: "unknown")
+      [ failed, never, unusable ].each do |product|
+        expect(state(drawing(offer(product)))).to have_attributes(kind: :unknown, listings: [ product.id ], stale: [])
+      end
+    end
+
+    it "are not those of a listing that is closed, sold out or delivers, however old" do
+      closed = listing(availability: "discontinued", last_scraped_at: old)
+      expect(state(drawing(offer(closed)))).to have_attributes(kind: :closed, listings: [ closed.id ], stale: [])
+      expect(state(drawing(offer(listing)))).to have_attributes(kind: :can_deliver, stale: [])
+    end
+
+    it "decide a variant of several listings only where nothing else leaves it unknown" do
+      first = listing(last_scraped_at: old)
+      second = listing(last_scraped_at: old)
+      expect(state(drawing(offer(first), offer(second), offer(listing)))).to have_attributes(kind: :unknown, stale: contain_exactly(first.id, second.id))
+
+      expect(state(drawing(offer(listing(last_scraped_at: old)), offer(listing(last_error: { "class" => "Http::StatusError" }))))).to have_attributes(kind: :unknown, stale: [])
+      expect(state(drawing(offer(listing(last_scraped_at: old)), offer(listing(availability: "out_of_stock"))))).to have_attributes(kind: :sold_out, stale: [])
+      expect(state(drawing(offer(listing(last_scraped_at: old)), offer(listing(availability: "discontinued"))))).to have_attributes(kind: :closed, stale: [])
+    end
+  end
+
   describe "units that several variants draw from" do
     it "are shared out, rounded down, so that together they are never more than the supplier states" do
       one_left = offer(listing(availability: "in_stock"), stock_quantity: 1)

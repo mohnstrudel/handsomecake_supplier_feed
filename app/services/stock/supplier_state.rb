@@ -15,7 +15,17 @@ module Stock
   # read_at: when the oldest of the listings behind the variant was read
   #   successfully, nil when one never was.
   # detail: a sentence for a person.
-  SupplierState = Data.define(:kind, :quantity, :read_at, :detail) do
+  # listings: the IDs of the listings (products) whose state decided the
+  #   kind.
+  # stale: the IDs of the listings that leave the kind unknown only because
+  #   their last reading is older than the maximum age: a reading of them
+  #   decides the variant. Empty where anything else leaves it unknown, or
+  #   it is not unknown.
+  SupplierState = Data.define(:kind, :quantity, :read_at, :detail, :listings, :stale) do
+    def initialize(kind:, quantity:, read_at:, detail:, listings: [], stale: [])
+      super
+    end
+
     def can_deliver? = kind == :can_deliver
     def sold_out? = kind == :sold_out
     def closed? = kind == :closed
