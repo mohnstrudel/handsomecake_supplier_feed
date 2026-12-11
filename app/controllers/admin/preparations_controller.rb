@@ -12,7 +12,7 @@ module Admin
         translations: Ai::Prompts::Translation::LANGUAGES.keys.to_h { |language| [ language.to_sym, TEXT_PARTS ] }
       }
     ].freeze
-    VARIANT_FIELDS = [ *Imports::CorrectionForm::VARIANT_TEXT.map(&:to_sym), :scale, :price_eur ].freeze
+    VARIANT_FIELDS = [ *Imports::CorrectionForm::VARIANT_TEXT.map(&:to_sym), :scale, :price_eur, :manual_shipping_cost_eur ].freeze
 
     before_action :set_product
     before_action :set_prepared, except: :create
@@ -28,6 +28,8 @@ module Admin
 
       @steps = @prepared.steps.to_a
       @variants = @prepared.variants.to_a
+      # What the supplier's page states about shipping, beside the shipping cost a person enters.
+      @shipping_stated = Array(@prepared.supplier_product&.source_values&.dig("shipping_costs"))
       @images = @prepared.images.includes(:product_image).to_a
       @franchises = Franchise.order(Arel.sql("lower(name)")).to_a
       @ai_blocker = Imports::Pipeline.ai_blocker
@@ -65,7 +67,9 @@ module Admin
 
       decisions.unlock(field, variant: variant)
       queue(@prepared)
-      redirect_to admin_product_preparation_path(@product), notice: "#{field.humanize} is prepared automatically again."
+      # Nothing but a person fills the shipping cost: handed back, it is gone.
+      notice = field == "manual_shipping_cost_eur" ? "Shipping cost handed back: from the next run on it no longer counts." : "#{field.humanize} is prepared automatically again."
+      redirect_to admin_product_preparation_path(@product), notice: notice
     end
 
     def image
@@ -139,7 +143,7 @@ module Admin
       return redirect_to(admin_product_preparation_path(@product), notice: "Nothing was changed.") unless changed && fields.any?
 
       queue(@prepared)
-      named = (fields.map(&:to_s) - Imports::Decisions::COMPANIONS.values).map { |field| field.humanize.downcase }
+      named = (fields.map(&:to_s) - Imports::Decisions::COMPANIONS.values).map { |field| Imports::CorrectionForm.name_of(field) }
       redirect_to admin_product_preparation_path(@product), notice: "Saved and locked: #{named.join(', ')}.#{' Preparing again…' unless @prepared.held?}"
     end
 

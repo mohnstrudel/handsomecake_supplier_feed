@@ -6,6 +6,7 @@ module Admin
       "full_price_unknown" => "The supplier states no full price. Nothing is priced from a deposit.",
       "currency_not_usd" => "The supplier's price is not in USD.",
       "manual_price_required" => "Set the price of the variant below.",
+      "shipping_cost_required" => "Enter the shipping cost of the variant below, next to its price.",
       "no_images" => "The listing has no image.",
       "no_approved_image" => "No image may be used. Decide about the images below.",
       "images_need_review" => "Decide about the images below: approve them or leave them out.",
