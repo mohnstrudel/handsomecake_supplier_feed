@@ -43,10 +43,13 @@ module Shopify
     end
 
     # A run without a step found nothing to add, or nothing to activate.
+    # The readings before the plan (ShopPush::READINGS) are no such step.
     def verdict(push)
       return maintenance_verdict(push) if push.maintenance?
-      return ACTIVATED if push.activation? && push.done? && push.steps.any?
-      return VERDICTS.fetch(push.status) unless push.steps.empty?
+
+      steps = push.steps_after_readings
+      return ACTIVATED if push.activation? && push.done? && steps.any?
+      return VERDICTS.fetch(push.status) unless steps.empty?
       return NOTHING_TO_MAINTAIN if push.planned? && push.maintenance?
       return push.activation? ? NOTHING_TO_ACTIVATE : NOTHING_MISSING if push.planned?
       return WAS_ACTIVE if push.done? && push.activation?
@@ -55,8 +58,8 @@ module Shopify
     end
 
     def maintenance_verdict(push)
-      return NOTHING_TO_MAINTAIN if push.planned? && push.steps.empty?
-      return MAINTENANCE.fetch("nothing") if push.done? && push.steps.empty?
+      return NOTHING_TO_MAINTAIN if push.planned? && push.steps_after_readings.empty?
+      return MAINTENANCE.fetch("nothing") if push.done? && push.steps_after_readings.empty?
 
       MAINTENANCE.fetch(push.status) { VERDICTS.fetch(push.status) }
     end
@@ -68,6 +71,7 @@ module Shopify
       when ListingReading::STEP
         listings = Array(entry.dig("about", "listings"))
         "#{listings.count { |listing| listing['outcome'] == 'read' }} of #{listings.size} read again (listing #{listings.map { |listing| listing['id'] }.join(', ')})"
+      when ReferenceReading::STEP then reference_reading(entry["about"].to_h)
       when "create_entry" then "#{variables.dig('metaobject', 'type')} \"#{variables.dig('metaobject', 'fields', 0, 'value')}\""
       when "create_product"
         input = variables["input"].to_h
@@ -86,6 +90,16 @@ module Shopify
         Array(entry.dig("about", "variants")).map { |variant| [ variant["sku"], ("price #{variant['price']}" if variant["price"]), ("cost #{variant.dig('inventoryItem', 'cost')}" if variant["inventoryItem"]) ].compact.join(" ") }.join(" | ")
       when "warehouse_location" then "#{entry.dig('about', 'shows')} (the shop had #{entry.dig('about', 'from') || 'none'})"
       end
+    end
+
+    # The reading of the shop's references a run made before its plan:
+    # when, and how many of each kind (an entry of any type is an entry).
+    def reference_reading(about)
+      before = "the reading before: #{about['before'] || 'none'}"
+      return "not read again (#{about['outcome']}); #{before}" unless about["read_at"]
+
+      kinds = about["counts"].to_h.each_with_object(Hash.new(0)) { |(kind, count), sums| sums[kind.split(":").first] += count }
+      "read again at #{about['read_at']}, #{kinds.values.sum} rows#{" (#{kinds.sort.map { |kind, count| "#{kind} #{count}" }.join(', ')})" if kinds.any?}; #{before}"
     end
 
     def write(pushes, directory: Rails.root.join(DIRECTORY), now: Time.current)

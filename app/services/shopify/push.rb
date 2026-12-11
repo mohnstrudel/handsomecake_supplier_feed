@@ -12,6 +12,13 @@ module Shopify
   #
   # What happens, in this order:
   #
+  # 0. The shop's references, where they are missing or too old for a plan
+  #    (ProductPlan::MAX_AGE), are read again (Shopify::ReferenceReading),
+  #    for every kind of run: with the run's client, queries only, once.
+  #    Where they still are afterwards, the run ends there, blocked, and
+  #    nothing else is read or sent: a maintenance run writes nothing either.
+  #    may_read_references: what may keep it from reading them now (the
+  #    scheduled run, which reads them once, before its dry runs).
   # 1. For a product it would create: the supplier's listings whose last
   #    reading is too old for the starting stock are read again, through
   #    the synchronisation (Shopify::ListingReading). The plan is built
@@ -66,7 +73,8 @@ module Shopify
     IMAGE_WAITS = [ 2, 3, 5, 10, 20, 20 ].freeze
 
     def initialize(by:, client: Client.new, seal: Seal::Client.new, write: false, replace_own_skus: false, activate: false, maintain: false,
-                   now: -> { Time.current }, sleeper: Http::Client.default_sleeper, supplier_reader: Maintenance.method(:read_listings), may_read: nil)
+                   now: -> { Time.current }, sleeper: Http::Client.default_sleeper, supplier_reader: Maintenance.method(:read_listings), may_read: nil,
+                   may_read_references: nil)
       @by = by.to_s.strip.presence or raise ArgumentError, "A push needs a name."
       raise ReadOnlyError, "A write needs a client that was built to write. Nothing was sent." if write && client.read_only?
       raise ArgumentError, "A run activates a draft or replaces SKUs, not both." if activate && replace_own_skus
@@ -80,6 +88,7 @@ module Shopify
       @maintain = maintain
       @supplier_reader = supplier_reader
       @may_read = may_read
+      @may_read_references = may_read_references
       @now = now
       @sleeper = sleeper
     end
@@ -110,15 +119,18 @@ module Shopify
       @matches = @digest = @shop_status = nil
       @creation_mapped = false
       @sent_stock = nil
-      @reading = nil
+      @reading = @references_reading = nil
       if @confirms && (refusal = Preview.refusal(@confirms, @prepared, now: @now.call) || other_kind)
         blocker("preview_outdated", refusal)
         return finish("blocked", nil)
       end
 
+      read_references
+      return unread_references if @references_reading && ReferenceReading.due?(now: @now.call)
+
       read_listings_for_stock
       plan = build_plan
-      @action = (ACTIVATE if @activate) || (Maintenance::MAINTAIN if @maintain) || plan.action
+      @action = kind_of(plan)
       @matches = plan.matches
       @digest = plan.digest
       blocker("preview_outdated", Preview::CHANGED) if @confirms && Preview.changed?(@confirms, plan)
@@ -178,9 +190,52 @@ module Shopify
     def blocker(code, detail) = @problems << ProductPlan::Problem.new(code: code, detail: detail, blocks: true)
     def note(code, detail) = @problems << ProductPlan::Problem.new(code: code, detail: detail, blocks: false)
 
-    def build_plan
+    def kind_of(plan) = (ACTIVATE if @activate) || (Maintenance::MAINTAIN if @maintain) || plan.action
+
+    # existing: what asks the shop for products it has already (nil: it is not asked).
+    def build_plan(existing: ExistingProducts.new(client: @client))
       @prepared.reload
-      ProductPlan.call(@prepared, references: references, existing: ExistingProducts.new(client: @client), now: @now.call, readings: @reading&.told || {})
+      ProductPlan.call(
+        @prepared, references: references, existing: existing, now: @now.call, readings: @reading&.told || {}, reference_reading: @references_reading&.sentence
+      )
+    end
+
+    # --- the shop's references -----------------------------------------------------
+
+    # References that are missing, or too old for a plan, are read again
+    # first, before anything else is read or planned (owner, 2026-12-11):
+    # once in a run, with the run's client, which sends queries only for
+    # it, and outside a database transaction. It takes no lock of its own:
+    # where another run stores a reading at that moment, its rows wait for
+    # that one transaction, which writes rows and sends nothing. What the
+    # reading sets off (the shop's franchises in the directory, the
+    # products that waited for one looked at again) may include this
+    # product: it is loaded again afterwards, and the plan is built from
+    # what the reading left.
+    def read_references
+      now = @now.call
+      return unless ReferenceReading.due?(now: now)
+
+      reading = @references_reading = ReferenceReading.new(client: @client, now: now, may_read: @may_read_references).call
+      step(ReferenceReading::STEP, reading.read? ? "ok" : "skipped", operation: ReferenceReading::OPERATION, errors: reading.errors, about: reading.about)
+      EventLog.public_send(
+        reading.error ? :warn : :info, "shopify.references_read",
+        prepared_product: @prepared.id, outcome: reading.code, rows: reading.counts.values.sum, counts: reading.counts.presence,
+        franchises_linked: reading.sync&.franchises&.linked, products_refreshed: reading.sync&.products_refreshed, error: reading.error&.class&.name
+      )
+      @prepared.reload
+    end
+
+    # References that are still missing or too old after the run set out to
+    # read them block every kind of run, a maintenance run too: nothing else
+    # is read, and nothing is sent. The plan is built from the database
+    # alone, without asking the shop again, so that it says what else
+    # stands in the way.
+    def unread_references
+      plan = build_plan(existing: nil)
+      @action = kind_of(plan)
+      @digest = plan.digest
+      finish("blocked", plan)
     end
 
     # --- the supplier's listings ---------------------------------------------------

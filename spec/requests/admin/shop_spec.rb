@@ -109,6 +109,43 @@ RSpec.describe "Admin shop section", type: :request do
     expect(page_text).to include("listings: ok", "create product: planned")
   end
 
+  # Owner, 2026-12-11: the job reads the shop's references again where they
+  # are too old for a plan, or missing; the announcement stays true, it
+  # reads the shop.
+  {
+    "were read 30 hours ago" => [ "references_outdated", -> { ShopReference.update_all(read_at: 30.hours.ago) } ],
+    "were never read" => [ "references_missing", -> { ShopReference.delete_all } ]
+  }.each do |situation, (code, arrange)|
+    it "reads the shop's references in the job where they #{situation}, and is not blocked by #{code}" do
+      prepared = prepared_in
+      arrange.call
+
+      post shop_path(prepared, "preview")
+      follow_redirect!
+      expect(flash_text).to eq("Reading the shop, and the supplier's listing where its last reading is too old for the starting stock… Nothing is written: this is a dry run.")
+      read_shop
+      get tab(prepared)
+
+      expect(ShopPush.sole).to have_attributes(dry_run: true, status: "planned", action: "create")
+      expect(ShopPush.sole.problems.map { |problem| problem["code"] }).not_to include(code)
+      expect(page_text).to include("references: ok", "create product: planned")
+      expect(page_text).not_to include(code)
+      expect(shopify_operations.count("ReferenceLocations")).to eq(1)
+      expect(ShopReference.minimum(:read_at)).to be > 1.minute.ago
+      expect(operations_sent).to eq(%w[query])
+    end
+  end
+
+  it "says that a dry run whose only step read the shop's references had nothing to send" do
+    prepared = prepared_in
+    reading = { "name" => "references", "status" => "ok", "operation" => "shop: references", "about" => { "outcome" => "read", "read_at" => Time.current.utc.iso8601 } }
+    prepared.shop_pushes.create!(action: "complete", dry_run: true, status: "planned", started_by: admin.email, steps: [ reading ], problems: [], finished_at: Time.current)
+
+    get tab(prepared)
+
+    expect(page_text).to include("references: ok", "Nothing to send: the shop's product lacks nothing.")
+  end
+
   it "takes up a request once: a job that runs again reads nothing again" do
     prepared = prepared_in
     post shop_path(prepared, "preview")
@@ -292,6 +329,28 @@ RSpec.describe "Admin shop section", type: :request do
         expect(ShopPush.recent.first).to have_attributes(dry_run: false, started_by: "anna@example.com", status: "incomplete", action: "create")
         expect(page_text).to include("created by the import", "Write", "create product: ok")
         expect(html.at_css("a[href^='#{shop_path(prepared, 'push')}']")).to be_nil
+      end
+    end
+
+    # Owner, 2026-12-11: references that went out of date after the dry run
+    # do not change what it would write; the job reads them before it writes.
+    it "is still offered once the shop's references went out of date after the dry run, and the job reads them first" do
+      released do
+        prepared = prepared_in
+        preview(prepared)
+        dry_run = ShopPush.sole
+        ShopReference.update_all(read_at: 25.hours.ago)
+
+        get confirmation_path(prepared, dry_run)
+        expect(html.at_css("form[action='#{shop_path(prepared, 'push')}'][method='post']")).to be_present
+
+        expect { confirm(prepared, dry_run) }.to have_enqueued_job(ShopPushJob)
+        perform_enqueued_jobs(only: ShopPushJob)
+        get tab(prepared)
+
+        expect(ShopPush.recent.first).to have_attributes(dry_run: false, status: "incomplete", action: "create", plan_digest: dry_run.plan_digest)
+        expect(page_text).to include("references: ok", "create product: ok")
+        expect(ShopReference.minimum(:read_at)).to be > 1.minute.ago
       end
     end
 

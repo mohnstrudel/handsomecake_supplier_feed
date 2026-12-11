@@ -30,12 +30,14 @@ RSpec.describe ShopPushJob do
 
   # A prepared product, the shop, and a dry run of the product a person
   # confirmed: the request the admin action makes. listing_read: when the
-  # supplier's listing was last read before the dry run.
-  def confirmed_request(shop: ShopifyHelpers::SHOP, by: admin.email, listing_read: nil)
+  # supplier's listing was last read before the dry run; references_read:
+  # when the shop's references it rests on were read (default: just before).
+  def confirmed_request(shop: ShopifyHelpers::SHOP, by: admin.email, listing_read: nil, references_read: nil)
     prepared = prepare(supplier_listing(**attributes)).prepared
     prepared.supplier_product.update_columns(last_scraped_at: listing_read) if listing_read
     @shop = WritableShop.new(self)
     Shopify::ReferenceSync.call(client: shopify_client)
+    ShopReference.update_all(read_at: references_read) if references_read
     preview = Shopify::Push.new(by: by).call(prepared.reload)
     expect(preview).to have_attributes(dry_run: true, status: "planned")
     shopify_requests.clear
@@ -103,6 +105,52 @@ RSpec.describe ShopPushJob do
       expect(push.problems.map { |problem| problem["code"] }).to include("preview_outdated")
       expect(shop.mutations).to be_empty
       expect(request.prepared_product.reload.shop_product).to be_nil
+    end
+  end
+
+  # Owner, 2026-12-11: a write reads the shop's references again where they
+  # went out of date after its dry run, with the client it was built with,
+  # and goes on only with the dry run's plan.
+  describe "the shop's references" do
+    def reference_requests = shopify_requests.select { |body| Shopify::Document.name(body["query"]).start_with?("Reference") }
+
+    it "are read by a write when they went out of date after the dry run, and the unchanged plan goes through" do
+      request = confirmed_request(references_read: 23.hours.ago)
+      ShopReference.update_all(read_at: 25.hours.ago)
+      spy_on_clients
+
+      described_class.perform_now(request.id)
+
+      push = write_of(request)
+      expect(push).to have_attributes(dry_run: false, action: "create", status: "incomplete")
+      expect(push.steps.first).to include("name" => "references", "status" => "ok")
+      # The reading's time is not part of the plan's digest: the plan is the dry run's.
+      expect(push.plan_digest).to eq(request.confirms.plan_digest)
+      expect(shop.sent("CreateProduct").size).to eq(1)
+      expect(ShopReference.minimum(:read_at)).to be > 1.minute.ago
+      expect(reference_requests.flat_map { |body| Shopify::Document.operations(body["query"]) }.uniq).to eq(%w[query])
+      expect(Shopify::Client).to have_received(:new).once
+    end
+
+    it "refuse a write whose plan the reading changed: preview_outdated, and nothing is written" do
+      request = confirmed_request
+      ShopReference.update_all(read_at: 25.hours.ago)
+      # The shop keeps its stock at another location since the dry run.
+      shop.define_singleton_method(:reference_locations) do |_variables|
+        { "locations" => { "nodes" => [
+          { "id" => "gid://shopify/Location/12", "name" => "New Warehouse", "isActive" => true, "fulfillsOnlineOrders" => true, "isFulfillmentService" => false }
+        ] } }
+      end
+
+      described_class.perform_now(request.id)
+
+      push = write_of(request)
+      expect(push).to have_attributes(dry_run: false, status: "blocked")
+      expect(push.problems.map { |problem| problem["code"] }).to include("preview_outdated")
+      expect(push.steps.map { |step| step.values_at("name", "status") }).to eq([ %w[references ok] ])
+      expect(shop.mutations).to be_empty
+      expect(request.prepared_product.reload.shop_product).to be_nil
+      expect(ShopReference.where(kind: "location").pluck(:shop_id)).to eq([ "gid://shopify/Location/12" ])
     end
   end
 

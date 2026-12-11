@@ -25,7 +25,9 @@ module Imports
     # The run makes no dry run without the shop's credentials, nor one that
     # needs Seal without Seal's. The first request is one query that says
     # whether the shop answers at all; the references are read before they
-    # are too old for a plan. A refusal, a throttle the client could not
+    # could become too old for a plan during the run, once
+    # (Shopify::ReferenceReading), and the dry runs do not read them again
+    # (NO_REFERENCE_READING). A refusal, a throttle the client could not
     # wait out, or an answer it could not use ends the dry runs of the run
     # (shop_stop); the preparation is done by then.
     #
@@ -53,6 +55,10 @@ module Imports
         "reading_limit" => "The scheduled run read as many listings as it may in one run (IMPORT_AUTOMATION_LIMIT): the next run reads it, " \
                            "or a dry run a person asks for."
       }.freeze
+      # What a dry run says where the shop's references became too old
+      # during the run: it reads them once, before its dry runs.
+      NO_REFERENCE_READING = "The scheduled run reads them once, before its dry runs, and not again in the same run: the next run reads them, " \
+                             "or a dry run a person asks for.".freeze
 
       # The client that is handed to the push: it notes the first error a
       # request of the run's ended in, which is how a refusal of the shop is
@@ -142,7 +148,8 @@ module Imports
           next @handled += 1 if !prepared.ready? || prepared.held?
           next if needs_seal?(prepared)
 
-          count(Shopify::Push.new(by: BY, client: @watch, seal: @seal, now: @now, supplier_reader: @reader, may_read: method(:may_read)).call(prepared))
+          count(Shopify::Push.new(by: BY, client: @watch, seal: @seal, now: @now, supplier_reader: @reader, may_read: method(:may_read),
+                                  may_read_references: -> { NO_REFERENCE_READING }).call(prepared))
           @handled += 1
         end
       rescue Imports::Busy
@@ -249,16 +256,23 @@ module Imports
       end
 
       # A plan refuses references older than Shopify::ProductPlan::MAX_AGE;
-      # they are read again before they could become that during the run.
+      # they are read again before they could become that during the run,
+      # the way a push reads them. What is not the shop's answer (the
+      # database) fails the run, as before.
       def references_read?
-        references = Shopify::References.new
-        return true unless references.empty? || references.read_at < @now.call - (Shopify::ProductPlan::MAX_AGE - @margin)
+        now = @now.call
+        return true unless Shopify::ReferenceReading.due?(now: now, margin: @margin)
 
-        Shopify::ReferenceSync.call(client: @watch)
-        @run.note("references_read", "The shop's references were read: a plan needs them younger than #{Shopify::ProductPlan::MAX_AGE.in_hours.to_i} hours.")
-        true
-      rescue Shopify::Error => e
-        stop(code_of(e), "No dry run was made: the shop's references could not be read, #{SHOP_STOPS[code_of(e)]} (#{e.class.name}). What was stored is unchanged.", e)
+        reading = Shopify::ReferenceReading.new(client: @watch, now: now).call
+        raise reading.error if reading.code == "broke"
+
+        if reading.read?
+          @run.note("references_read", "The shop's references were read: a plan needs them younger than #{Shopify::ProductPlan::MAX_AGE.in_hours.to_i} hours.")
+          return true
+        end
+
+        code = code_of(reading.error)
+        stop(code, "No dry run was made: the shop's references could not be read, #{SHOP_STOPS[code]} (#{reading.error.class.name}). What was stored is unchanged.", reading.error)
         false
       end
 

@@ -14,6 +14,11 @@ class ShopPush < ApplicationRecord
   # maintain: the stock the stock rule wants, and for a product the import
   #           created its price, cost and warehouse location
   ACTIONS = %w[create complete activate maintain].freeze
+  # The steps a run takes before its plan, to read what the plan rests on:
+  # the supplier's listings (Shopify::ListingReading) and the shop's
+  # references (Shopify::ReferenceReading). They change nothing in the
+  # shop: a run with no other step had nothing to send.
+  READINGS = [ Shopify::ListingReading::STEP, Shopify::ReferenceReading::STEP ].freeze
 
   belongs_to :prepared_product
 
@@ -76,6 +81,10 @@ class ShopPush < ApplicationRecord
 
   def blockers = problems.select { |problem| problem["blocks"] }
   def notes = problems.reject { |problem| problem["blocks"] }
+
+  # The steps other than the readings (READINGS): what the run sent, or
+  # would send, or could not.
+  def steps_after_readings = steps.reject { |step| READINGS.include?(step["name"]) }
 
   # The SKUs the import itself put on a product of the shop: with the call
   # that created it, or with a later one that set a variant's SKU.

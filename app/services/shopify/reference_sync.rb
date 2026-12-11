@@ -3,12 +3,14 @@ module Shopify
   # import layer: the shop's franchises enter the directory, and prepared
   # products that waited for a franchise to be confirmed are looked at again.
   #
-  # The shop is only read.
+  # The shop is only read. Callers: the task shopify:references, and
+  # Shopify::ReferenceReading for a push and for the scheduled run.
+  # now: the time the reading is stored with (the caller's clock).
   class ReferenceSync
     Result = Data.define(:reading, :franchises, :products_refreshed)
 
-    def self.call(client: Client.new)
-      reading = References.refresh!(client: client)
+    def self.call(client: Client.new, now: Time.current)
+      reading = References.refresh!(client: client, now: now)
       references = References.new
       type = references.definition("franchise")&.data&.dig("points_to")
       franchises = type ? Franchises::ShopSync.new.call(references.entries(type)) : nil
