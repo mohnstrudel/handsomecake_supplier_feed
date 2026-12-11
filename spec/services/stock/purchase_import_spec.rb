@@ -35,10 +35,24 @@ RSpec.describe Stock::PurchaseImport do
 
   it "leaves out what it cannot read: units, dates, a missing reference" do
     rows = csv("#{regular.number},,0,#{today},SM-1", "#{regular.number},,1.5,#{today},SM-2", "#{regular.number},,1,10.12.2026,SM-3",
-               "#{regular.number},,1,#{Date.tomorrow.iso8601},SM-4", "#{regular.number},,1,#{today},").rows
+               "#{regular.number},,1,#{(FeedSettings.business_day + 1).iso8601},SM-4", "#{regular.number},,1,#{today},").rows
 
     expect(rows.map(&:status).uniq).to eq([ "invalid" ])
     expect(rows.last.detail).to start_with("no reference")
+  end
+
+  # The file's dates are the owner's days, in the shop's time zone, whose
+  # day begins an hour (winter) or two (summer) before the UTC day.
+  it "takes today as the day in the shop's time zone, also in the first hour of its day" do
+    { Time.utc(2026, 12, 10, 23, 30) => Date.new(2026, 12, 11), Time.utc(2027, 7, 10, 22, 30) => Date.new(2027, 7, 11) }.each do |now, today|
+      travel_to(now) do
+        file = csv("#{regular.number},,1,#{today},SM-#{today}", "#{regular.number},,1,#{today + 1},SM-later")
+
+        expect(file.rows.map { |row| [ row.status, row.detail ] }).to eq([ [ "new", nil ], [ "invalid", "date #{today + 1} is in the future" ] ])
+        expect(file.write!(by: by).map(&:status)).to eq(%w[written invalid])
+      end
+    end
+    expect(regular.purchases.order(:id).pluck(:purchased_on)).to eq([ Date.new(2026, 12, 11), Date.new(2027, 7, 11) ])
   end
 
   it "says what is recorded already, and what is under the same reference with other numbers" do

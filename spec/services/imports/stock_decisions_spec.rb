@@ -55,10 +55,26 @@ RSpec.describe Imports::Decisions do
     end
 
     it "is a whole number of units above 0, dated, and not in the future" do
-      [ [ 0, Date.current ], [ "1.5", Date.current ], [ -1, Date.current ], [ 1, "yesterday" ], [ 1, Date.tomorrow ] ].each do |quantity, date|
+      [ [ 0, Date.current ], [ "1.5", Date.current ], [ -1, Date.current ], [ 1, "yesterday" ], [ 1, FeedSettings.business_day + 1 ] ].each do |quantity, date|
         expect { decisions(prepared).record_purchase(variant, quantity: quantity, purchased_on: date) }.to raise_error(Imports::Error)
       end
       expect(Purchase.count).to eq(0)
+    end
+
+    # A purchase is dated as the owner counts days: in the shop's time zone,
+    # whose day begins an hour (winter) or two (summer) before the UTC day.
+    it "may be dated today in the shop's time zone, also in the first hour of its day, and not tomorrow" do
+      {
+        Time.utc(2026, 12, 10, 23, 30) => Date.new(2026, 12, 11), # 00:30 in Berlin
+        Time.utc(2027, 7, 10, 22, 30) => Date.new(2027, 7, 11),   # 00:30 in Berlin, summer time
+        Time.utc(2026, 12, 10, 22, 30) => Date.new(2026, 12, 10)  # 23:30 in Berlin
+      }.each do |now, today|
+        travel_to(now) do
+          expect(decisions(prepared).record_purchase(variant, quantity: 1, purchased_on: today.iso8601, reference: "PO-#{today}")).to be(true)
+          expect { decisions(prepared).record_purchase(variant, quantity: 1, purchased_on: (today + 1).iso8601) }.to raise_error(Imports::Error, "A purchase is not dated in the future.")
+        end
+      end
+      expect(variant.purchases.order(:id).pluck(:purchased_on)).to eq([ Date.new(2026, 12, 11), Date.new(2027, 7, 11), Date.new(2026, 12, 10) ])
     end
 
     it "is of a variant of this product" do

@@ -208,7 +208,7 @@ module Imports
       raise Error, "A purchase is a whole number of units above 0." unless quantity.positive?
 
       date = day(purchased_on)
-      raise Error, "A purchase is not dated in the future." if date > Date.current
+      raise Error, "A purchase is not dated in the future." if date > FeedSettings.business_day
 
       reference = reference.to_s.squish.truncate(100).presence
       change("record_purchase") do

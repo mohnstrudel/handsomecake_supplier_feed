@@ -109,7 +109,8 @@
         <label class="text-xs text-zinc-600">Units
           <%= number_field_tag :quantity, nil, min: 1, step: 1, required: true, class: "block w-20 rounded-md border border-zinc-300 px-2 py-1 text-sm" %></label>
         <label class="text-xs text-zinc-600">Bought on
-          <%= date_field_tag :purchased_on, Date.current, max: Date.current, required: true, class: "block rounded-md border border-zinc-300 px-2 py-1 text-sm" %></label>
+          <% today = FeedSettings.business_day %>
+          <%= date_field_tag :purchased_on, today, max: today, required: true, class: "block rounded-md border border-zinc-300 px-2 py-1 text-sm" %></label>
         <label class="text-xs text-zinc-600">Reference
           <%= text_field_tag :reference, nil, maxlength: 100, class: "block rounded-md border border-zinc-300 px-2 py-1 text-sm" %></label>
         <%= form.submit "Record the purchase", class: small, disabled: shop.busy? %>
