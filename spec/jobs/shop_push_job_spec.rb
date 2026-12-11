@@ -30,12 +30,14 @@ RSpec.describe ShopPushJob do
 
   # A prepared product, the shop, and a dry run of the product a person
   # confirmed: the request the admin action makes. listing_read: when the
-  # supplier's listing was last read before the dry run.
-  def confirmed_request(shop: ShopifyHelpers::SHOP, by: admin.email, listing_read: nil)
+  # supplier's listing was last read before the dry run; references_read:
+  # when the shop's references it rests on were read (default: just before).
+  def confirmed_request(shop: ShopifyHelpers::SHOP, by: admin.email, listing_read: nil, references_read: nil)
     prepared = prepare(supplier_listing(**attributes)).prepared
     prepared.supplier_product.update_columns(last_scraped_at: listing_read) if listing_read
     @shop = WritableShop.new(self)
     Shopify::ReferenceSync.call(client: shopify_client)
+    ShopReference.update_all(read_at: references_read) if references_read
     preview = Shopify::Push.new(by: by).call(prepared.reload)
     expect(preview).to have_attributes(dry_run: true, status: "planned")
     shopify_requests.clear
@@ -113,7 +115,7 @@ RSpec.describe ShopPushJob do
     def reference_requests = shopify_requests.select { |body| Shopify::Document.name(body["query"]).start_with?("Reference") }
 
     it "are read by a write when they went out of date after the dry run, and the unchanged plan goes through" do
-      request = confirmed_request
+      request = confirmed_request(references_read: 23.hours.ago)
       ShopReference.update_all(read_at: 25.hours.ago)
       spy_on_clients
 
