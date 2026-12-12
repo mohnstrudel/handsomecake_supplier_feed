@@ -521,6 +521,29 @@ RSpec.describe "Admin prepared product", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
     end
 
+    # Owner, 2026-12-11 (#57): a product the review left few images of waits for a person.
+    it "say when the review left only one of them, and finishing the review accepts that" do
+      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "excluded", "exposed_genitals" ]))
+      prepared = prepare(product).prepared
+
+      get tab(product)
+
+      expect(page_text).to include(
+        "few_images_left (image_review) The content review excluded 1 of 2 images; 1 is approved. " \
+        "Look at the images, then accept the finding or exclude the product. A doubt: \"Finish review\" accepts it.",
+        "1 of 2 approved",
+        "If the review excluded an image and fewer than half of the images, or only one, are approved, the product waits for \"Finish review\"; " \
+        "leaving out another one makes it wait again."
+      )
+
+      patch review_admin_product_preparation_path(product)
+      follow_redirect!
+
+      expect(notice_text).to eq("Review finished.")
+      expect(page_text).to include("Accepted by #{admin.email}")
+      expect(prepared.reload).to have_attributes(state: "ready", eligibility: "eligible")
+    end
+
     it "keep a product that was excluded for its content excluded, whatever is clicked" do
       stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "excluded", "sexualised_minor" ]))
       prepared = prepare(product).prepared

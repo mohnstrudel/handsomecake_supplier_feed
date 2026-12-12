@@ -268,6 +268,15 @@ An answer that contradicts itself counts as doubt: "approved" with a rule code,
 or "excluded" without a rule that excludes. An image the model left out of its
 answer gets a closer look. A refusal is never taken for an approval.
 
+What follows for the product is decided by the import, in code
+([`IMPORT.md`](IMPORT.md), "Images"). An explicit act, a tentacle act or a
+possibly sexualised minor on any image excludes the whole product. Any other
+excluded image is left out, and the product goes on with the others; but
+where the review excluded at least one image and fewer than half of the
+product's images, or only one, are approved, a person looks at the images
+before the product goes on (`few_images_left`; owner, 2026-12-11). With none
+approved, there is nothing to analyse (below).
+
 ### The content rules
 
 Version `2026-12-07.1`. The wording the model receives is `Ai::ContentRules::TEXT`.

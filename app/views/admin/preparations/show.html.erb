@@ -288,7 +288,7 @@
             </li>
           <% end %>
         </ul>
-        <p class="border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500">An image the content review excluded stays excluded. You can approve an image the review could not decide about, and leave out any image. An image that may show a minor in a sexualised way can only be left out.</p>
+        <p class="border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500">An image the content review excluded stays excluded. You can approve an image the review could not decide about, and leave out any image. An image that may show a minor in a sexualised way can only be left out. If the review excluded an image and fewer than half of the images, or only one, are approved, the product waits for "Finish review"; leaving out another one makes it wait again.</p>
       <% else %>
         <p class="px-4 py-8 text-center text-sm text-zinc-500">No image has been reviewed yet<%= @ai_blocker ? ": the content review needs a model" : "" %>.</p>
       <% end %>

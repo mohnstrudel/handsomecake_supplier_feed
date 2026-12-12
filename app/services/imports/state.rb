@@ -6,9 +6,10 @@ module Imports
     # Reasons a person can accept as they are: a doubt, not a gap. Every
     # other reason names something that is missing or undecided, and goes
     # away only when that is settled (a price, a character, a franchise, a
-    # decision about an image).
+    # decision about an image). Few images left is a doubt: the product is
+    # complete with the approved images it has.
     ACKNOWLEDGEABLE = %w[
-      variant_option_unresolved analysis_refused product_type_unclear model_concerns franchise_conflict franchise_uncertain
+      variant_option_unresolved few_images_left analysis_refused product_type_unclear model_concerns franchise_conflict franchise_uncertain
       character_unconfirmed many_characters copy_length copy_money_amount translation_refused translation_incomplete possible_duplicate
     ].freeze
 
@@ -66,15 +67,36 @@ module Imports
       images = prepared.images.reload.to_a
       return [] if images.empty?
 
+      approved = images.count(&:approved?)
       undecided = images.count(&:manual_review?)
       reasons = []
-      if images.none?(&:approved?)
+      if approved.zero?
         reasons << { "code" => "no_approved_image", "detail" => "None of the #{images.size} images is approved.", "step" => "image_review" }
+      elsif (few = few_images_left(images, approved))
+        reasons << few
       end
       if undecided.positive?
         reasons << { "code" => "images_need_review", "detail" => "#{undecided} of #{images.size} images need a person's decision.", "step" => "image_review" }
       end
       reasons
+    end
+
+    # The content review took most of the gallery (owner, 2026-12-11; #26,
+    # question 6): it excluded at least one image, and fewer than half of
+    # all images, or only one, are approved. An undecided image is not
+    # approved, nor is one a person left out; what a person left out raises
+    # nothing where the review excluded nothing. The detail names the
+    # numbers, so an acceptance holds while they stay the same (#mark).
+    def few_images_left(images, approved)
+      excluded = images.count { |image| image.reviewed_status == "excluded" }
+      return nil if excluded.zero? || (approved > 1 && approved * 2 >= images.size)
+
+      {
+        "code" => "few_images_left",
+        "detail" => "The content review excluded #{excluded} of #{images.size} images; #{approved} #{approved == 1 ? 'is' : 'are'} approved. " \
+                    "Look at the images, then accept the finding or exclude the product.",
+        "step" => "image_review"
+      }
     end
 
     # A reason a person accepted keeps its place in the list and is marked.

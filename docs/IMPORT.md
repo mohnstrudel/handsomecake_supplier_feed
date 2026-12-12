@@ -235,6 +235,7 @@ Three kinds of findings are kept apart, each as a list of
 | `shipping_cost_required` | pricing | A variant on offer costs 1000 USD or more at the supplier, where the price rules name no shipping, and no person entered one. Without it the variant has no cost per item and its plan is blocked (`cost_missing`). Only a shipping a person enters settles it; it cannot be accepted. See "Prices". |
 | `no_images` | image_review | The listing has no image. |
 | `no_approved_image` | image_review | No image is approved. |
+| `few_images_left` | image_review | The content review excluded at least one image, and fewer than half of the product's images, or only one, are approved (owner, 2026-12-11; see "Images"). The detail names the numbers: "The content review excluded 5 of 7 images; 2 are approved." A person looks at the images, then accepts the finding (the product goes on with the images it has) or excludes the product. Not together with `no_approved_image`, and never where only a person left images out. |
 | `images_need_review` | image_review | A model could not decide about an image, and no person has yet. |
 | `analysis_refused` | analysis | The model refused to answer. |
 | `product_type_unclear` | analysis | The model is unsure, or sees a bust. |
@@ -257,10 +258,10 @@ Three kinds of findings are kept apart, each as a list of
 | `manual_review` | – | A person asked for a review. It ends when a review is finished. |
 
 `franchise_unknown`, `franchise_unconfirmed`, `no_approved_image`,
-`images_need_review`, `supplier_listing_gone` and `manual_review` are derived
-from how things stand, not stored with a step: confirming a franchise or
-deciding about an image changes the state at once, without any step running
-again.
+`few_images_left`, `images_need_review`, `supplier_listing_gone` and
+`manual_review` are derived from how things stand, not stored with a step:
+confirming a franchise or deciding about an image changes the state at once,
+without any step running again.
 
 ### Notes
 
@@ -298,15 +299,15 @@ runs inside a decision and no model is asked.
 | `declare_listing_sold_out`, `withdraw_listing_sold_out` | Says that the closed or gone listing behind the product is sold out, or takes that back. The stock rule then treats it as sold out at the supplier: the owner's own units stay on offer, nothing else (owner, 2026-12-10). For a listing that is open it is refused: what the supplier says counts. The word holds for the closing it was said about; once the listing changed since, it is spent and can be said again. |
 
 **Accepting a reason.** Some reasons are doubts: the model named a concern,
-was unsure about the product type or the character, a paragraph is too long,
-a description may name a price, a translation is missing, a statue may be
-listed twice. A person can accept those
-(`Imports::State::ACKNOWLEDGEABLE`); the reason stays in the list, marked
-with who accepted it, and no longer keeps the product in `review`. An
-acceptance is of the reason as it was worded: when a later run words it
-differently, it is a new finding and counts again. Every other reason names
-something that is missing or undecided (a price, a character, a franchise, a
-SKU, an image) and goes away only when that is settled.
+was unsure about the product type or the character, the content review left
+few images, a paragraph is too long, a description may name a price, a
+translation is missing, a statue may be listed twice. A person can accept
+those (`Imports::State::ACKNOWLEDGEABLE`); the reason stays in the list,
+marked with who accepted it, and no longer keeps the product in `review`. An
+acceptance is of the reason as it was worded: when a later run or a decision
+words it differently, it is a new finding and counts again. Every other
+reason names something that is missing or undecided (a price, a character, a
+franchise, a SKU, an image) and goes away only when that is settled.
 
 **A hold** is kept apart from the state the steps produce: `hold` is
 `paused` or `excluded`, with a note. `Imports::Pipeline` does not work on a
@@ -632,6 +633,32 @@ to the model that writes the description where the text in use says so
 
 * An image that shows too much (for example uncovered genitals) is left out;
   the product goes on with the others.
+* **A product the review left few images of waits for a person** (owner,
+  2026-12-11; [issue #26](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/26),
+  question 6): the review excluded at least one image, and fewer than half
+  of the product's images, or only one, are approved (`few_images_left`). It
+  is prepared all the same, from the approved images, and is not `ready`
+  until a person looked at them and accepted the finding, or excluded the
+  product. Of 7 images with 5 excluded the product waits (2 are approved);
+  of 4 with 2 excluded it does not (half are); of 3 with 2 excluded, or 2
+  with 1, it does (one is left). Where none is approved, the reason is
+  `no_approved_image` instead.
+* **How it counts.** All of the product's images; excluded by the review
+  (`reviewed_status`), whatever a person decided since; approved now, a
+  person's decisions included. An undecided image is not approved (it keeps
+  the product waiting by itself as well, `images_need_review`), nor is one a
+  person left out. What a person left out raises nothing where the review
+  excluded nothing (six images, four of them left out, is no case), and
+  counts once the review excluded one (one excluded and three left out of
+  six leaves two approved: the product waits).
+* **An acceptance holds while the numbers stay the same.** The detail names
+  how many images there are, how many the review excluded and how many are
+  approved, and an acceptance is of the reason as worded: a person who later
+  leaves out another approved image, or a new review that counts otherwise,
+  makes the product wait again, until the new numbers are accepted; numbers
+  that were accepted before, as after a decision taken back, are accepted
+  still. Approving an undecided image changes the numbers too; once at least
+  half of the images, and more than one, are approved, the reason is gone.
 * An image a model could not decide about waits for a person; so does the
   product. The person approves it or leaves it out (`decide_image`).
 * A person can leave out any image, also an approved one.
