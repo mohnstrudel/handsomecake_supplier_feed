@@ -106,6 +106,19 @@ RSpec.describe "Admin shop import", type: :request do
       expect(page_text).to include("No prepared product matches.")
     end
 
+    # Owner, 2026-12-11 (#57): a product the review left few images of waits for a person.
+    it "counts a product the review left few images of under review, with what is open" do
+      stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "excluded", "exposed_genitals" ]))
+      held = prepare(listing).prepared
+
+      get admin_imports_path
+
+      expect(page_text).to include("Review 1", "Ready 0")
+      expect(rows.sole).to include(held.import_key, "review", "few images left")
+      get admin_imports_path(state: "review")
+      expect(rows.sole).to include(held.import_key)
+    end
+
     it "filters by whether a product is in the shop, together with the other filters" do
       world = shop_in_every_state
 
