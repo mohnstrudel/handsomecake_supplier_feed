@@ -186,7 +186,9 @@ concepts, and the inspection shows both.
 A product in the shop refers to things the shop already has: the location
 its stock lies in, the sales channels, the languages, and the entries of its
 own metafields (franchise, manufacturer, scale, edition, colour, warehouse
-location). None of their IDs is written into the code.
+location). None of their IDs is written into the code. The same reading
+looks for one thing that is Shopify's and not the shop's: the standard
+product category every new product gets (owner, 2026-12-11).
 
 ```bash
 bin/rails shopify:references
@@ -203,6 +205,7 @@ the time of the reading (`Shopify::References.refresh!`):
 | `metafield_definition` | The product metafields of the shop's own namespace (`hsmc_meta`): type, choices, and the kind of entry a reference takes |
 | `entry` | Every entry of every kind a metafield of that namespace points to, all pages. A franchise entry also carries the category the shop's own products of that franchise have (`hsmc_meta.category`), when more than half of them agree |
 | `selling_plan_group` | The groups of all apps, and which of them this app created |
+| `taxonomy_category` | Shopify's standard category of a new product (`Shopify::ProductPlan::STANDARD_CATEGORY`): Shopify's taxonomy searched for the last part of its full name, all pages, and one row that records the search, with the category's ID where exactly one category has the full name, and with how many were found where none or several were |
 
 Rules of a reading:
 
@@ -221,6 +224,21 @@ Rules of a reading:
   in stock at the supplier are "Warehouse China" in the import layer and the
   entry with the handle `warehouse-china` in the shop, which the shop shows as
   "Released in China" (`Shopify::ProductPlan::WAREHOUSE_HANDLES`).
+* **The standard category is found by its whole full name, and by nothing
+  else.** The owner chose it by its name in Shopify's taxonomy,
+  `Arts & Entertainment > Hobbies & Creative Arts > Collectibles`; the code
+  names that and no ID. The reading asks the taxonomy
+  (`taxonomy { categories(search: "Collectibles") }`, API version 2026-10,
+  which needs no access scope) and takes only the category whose `fullName`
+  is exactly that text: not one below it
+  (`… > Collectibles > Scale Models`), not another with the word, not the
+  same words written otherwise, and none where several have it. How Shopify
+  matches a search is not documented, so nothing rests on it but the
+  answer's full names. Version 2026-10 of the taxonomy has the category once,
+  as `gid://shopify/TaxonomyCategory/ae-2-2` (`Shopify/product-taxonomy`,
+  `dist/en/categories.txt`, read 2026-12-11). The row is Shopify's: it gives
+  the references no age, and alone it is no reading of the shop.
+  `bin/rails shopify:references` says which category it found, or why none.
 
 The same task takes the shop's franchises into the directory
 (`Franchises::ShopSync`): a franchise of the shop is confirmed by being
@@ -232,7 +250,8 @@ spelling of a name; the shop's spelling is added as another one.
 ### Read again by a push
 
 **A push reads the shop's references again where they are missing or older
-than 24 hours** (owner, 2026-12-11), before it reads anything else or builds
+than 24 hours** (owner, 2026-12-11), or were read before the standard
+category was looked for (below), before it reads anything else or builds
 its plan (`Shopify::ReferenceReading`, the step `references`). Every kind of
 run does: a push that creates or completes, an activation, a maintenance run
 (the location its stock is kept at is one of the references), as a dry run
@@ -260,8 +279,9 @@ write that confirms it too old: the write reads them too.
 * **The same shop gives the same plan.** The time of a reading is no part of
   the plan's digest (`Plan#digest`), so a write whose dry run found the
   references fresh goes on after reading them again. Where the reading
-  changed what would be written (another location, an entry with another
-  ID), the write is refused (`preview_outdated`) and nothing is sent.
+  changed what would be written (another location, an entry or the
+  standard category with another ID), the write is refused
+  (`preview_outdated`) and nothing is sent.
 * **Nothing is retried.** A refusal (HTTP 401 or 403, a scope the app lacks),
   a throttle the client could not wait out, an answer it could not use or a
   list that does not end leaves the stored rows as they were. The run then
@@ -281,6 +301,14 @@ write that confirms it too old: the write reads them too.
   last, which may be the older one, or rows of both: as if the shop had
   been read a few seconds earlier.
 * **A second push right after reads nothing:** they are fresh.
+* **A reading stored before the standard category was looked for** (before
+  #58) has no `taxonomy_category` row, and counts as too old however young
+  it is (`ReferenceReading.due?`): the next push of any kind reads the
+  references again, once. A plan built on it says `references_outdated`. A
+  reading that looked and found no such category, or several, is not read
+  again by every push: it would find the same, and the plan says
+  `product_category_missing`. Where the owner names another full name, the
+  stored row no longer names it, and the references are read again once.
 
 The push records the reading as its step `references` (`ok` when it went
 through, `skipped` otherwise, never `failed`): the outcome, the time of the
@@ -341,7 +369,7 @@ then reads that product and prints the additions instead of the plan.
 | Part | Rule |
 | --- | --- |
 | Product | Title and description as prepared (`Imports::DescriptionHtml` builds the HTML and escapes every text), vendor in the shop's spelling of the studio, tag `SMM`, template `free-shipping-product`, status `DRAFT`. |
-| Product type, category | The category is the one the shop's other products of the franchise carry. The product type follows from it and says what the object is: "Anime and Manga" gives `Collectibles > Comics > Figurines`, "Computer Games" gives `Collectibles > Video Games > Figurines` (`PRODUCT_TYPES`). Without a clear category, or for a category without a rule, the field stays empty with a note. |
+| Product type, category | The category is the one the shop's other products of the franchise carry. The product type follows from it and says what the object is: "Anime and Manga" gives `Collectibles > Comics > Figurines`, "Computer Games" gives `Collectibles > Video Games > Figurines`, "Books & Films" and "Other" give `Collectibles > Figurines` (`PRODUCT_TYPES`; the last two: owner, 2026-12-11). Without a clear category, or for a category without a rule, the field stays empty with a note. Apart from both, a product the import creates gets Shopify's standard product category `Arts & Entertainment > Hobbies & Creative Arts > Collectibles` (owner, 2026-12-11; `STANDARD_CATEGORY`), whatever its franchise and its category: the ID the references found for it, sent as `productSet`'s `category`. Without exactly one such category in Shopify's taxonomy a new product is not created (`product_category_missing`). A product the shop had before gets none, and its own stays. |
 | Variants | The active variants in order. SKU, price and cost per item as decimals in text. Stock is tracked, cannot be oversold, weight 0. Edition, scale and colour are options only where the variants differ in them; one variant has no option. |
 | Starting stock | The stock rule's number per variant (`Stock::Policy`, see [Stock](#stock)) at the shop's one active location of its own: 2, fewer where the supplier states fewer, 0 where it sold out. With several such locations nothing is chosen. A product the shop has gets no starting stock: its stock is kept by the maintenance run. |
 | Metafields | `hsmc_meta.franchise`, `manufacturer`, `scale`, `edition`, `color`, `warehouse_location` as references to the shop's entries; `release_date`, `dimensions` (written as the shop's products have it: "H30 W19 D16 cm"), `edition_size` and `category` as values. A field the shop does not define, or defines with another type, is left out with a note. A product without a scale has no scale field. A release date that only stands in for one the supplier did not name is marked `assumed`. |
@@ -355,7 +383,8 @@ A problem either blocks or is a note:
 | Code | Blocks | Meaning |
 | --- | --- | --- |
 | `on_hold`, `not_ready` | yes | A person paused or excluded the product, or it is not in state `ready`. An excluded or unprepared product has no plan at all. |
-| `references_missing`, `references_outdated` | yes | No reading of the shop's references is stored, or the last is more than 24 hours old. A push reads them again before its plan; these remain where that reading did not go through, and say why (see [Read again by a push](#read-again-by-a-push)). |
+| `references_missing`, `references_outdated` | yes | No reading of the shop's references is stored, or the last is more than 24 hours old, or was stored before a reading looked for Shopify's standard category. A push reads them again before its plan; these remain where that reading did not go through, and say why (see [Read again by a push](#read-again-by-a-push)). |
+| `product_category_missing` | yes | The last reading found no category in Shopify's taxonomy whose full name is exactly the standard category's, or several. The detail names the full name, the time of the reading and what was searched for. A new product is created with this category or not at all; where Shopify renamed it, the owner names the new full name (`Shopify::ProductPlan::STANDARD_CATEGORY`). It stops no product the shop has. |
 | `title_missing`, `description_missing`, `no_variant`, `sku_missing`, `price_missing`, `cost_missing`, `no_image` | yes | The prepared product lacks something. A variant from 1000 USD on has a cost per item once a person entered its shipping, where the price rules name none (owner, 2026-12-11): until then `cost_missing` says so and what to do ([`IMPORT.md`](IMPORT.md), "Prices"). |
 | `option_value_missing`, `variants_indistinct` | yes | A variant has no value for an option another variant has, or two variants have the same values. |
 | `franchise_not_in_shop`, `studio_missing`, `scale_not_in_shop`, `edition_not_in_shop`, `color_not_in_shop`, `warehouse_location_not_in_shop` | yes | The shop has no entry for the value. **No entry is created automatically**, an edition least of all. |
@@ -456,6 +485,7 @@ missing). `Shopify::Completion` compares it with the plan:
 | Part | Added when | Otherwise |
 | --- | --- | --- |
 | Description, vendor, product type | the shop's field is empty | left; a different vendor or type is listed |
+| Standard category | never: the creating call sets it | in a product the import created, another category or none is listed as a difference, so that a write that lost it is not `done` and a draft without it is not activated; a product the shop had before is not compared and keeps its own |
 | SKU, cost per item | the variant has none | left; a different value is listed. One exception, below: a SKU the import wrote itself. |
 | Metafields | the product has no value for the key | left; a different value is listed. A text that differs only in spacing or capitals counts as the same. An **assumed** release date is not added (`assumption_not_added`): it is good enough for a draft a person looks at, and no fact about a product that is on sale. |
 | Images | the product has no image at all | left. Each image is read with the status the shop gives it: one the shop gave up on (`image_failed`) or is not finished with (`images_processing`) is reported, and none is sent a second time or removed. In a product the import created, another number of images than the plan has is listed as a difference; the gallery of a product the shop had before is the shop's own. |
@@ -464,10 +494,10 @@ missing). `Shopify::Completion` compares it with the plan:
 | Sales channels | the product is not selected for a channel. A draft is published nowhere: a channel it is staged for counts as there. | |
 | Selling plan | a pre-order is not in the group, and there is a way into it | |
 
-**Never touched**: title, status, tags, template, price, stock, stock
-tracking. A price that differs is listed and left; what a changed supplier
-price does to a product in the shop is a later phase. The status has one
-way of its own, and only for a draft the import created: see
+**Never touched**: title, status, tags, template, standard category, price,
+stock, stock tracking. A price that differs is listed and left; what a
+changed supplier price does to a product in the shop is a later phase. The
+status has one way of its own, and only for a draft the import created: see
 [Activating a draft](#activating-a-draft).
 
 **Variants** are paired before anything is added: by the same SKU; one
@@ -532,11 +562,7 @@ Read on 2026-12-08, with queries only.
 
 | Question | Until it is decided |
 | --- | --- |
-| The product type for the categories "Books & Films" (23 franchises) and "Other" (15). | The type stays empty, the category is set. |
-| The 14 franchises whose products do not agree on a category or that have no product with one, and a franchise that is new to the shop. | Both stay empty. |
-| For a product the shop already has: should the tag `SMM` and the template be added where they are missing? | They are left as they are. |
 | How old may the dry run be that a push from the admin interface rests on? | 30 minutes (`Shopify::Preview::MAX_AGE`); then the shop is read again. |
-| May every administrator push, or only named ones? | Every signed-in administrator, once `SHOPIFY_ADMIN_PUSH_ENABLED` is on; the push records who. |
 
 Decided by the owner on 2026-12-08:
 
@@ -575,6 +601,16 @@ Decided by the owner on 2026-12-10:
 | The owner enters the webhook subscription himself; the app registers none. | The receiver `POST /webhooks/shopify` (see [What the shop has](#what-the-shop-has)). |
 | No StoreMate connector now: a person keeps the purchases up (admin interface, file import) until StoreMate is connected. | Table `purchases`, `bin/rails stock:purchases` (see [Purchases](#purchases)). |
 | A discount on a product's price is made in this application, not by hand in the shop; the shop's discount codes and automatic discounts are not meant and stay untouched. | Not built: [issue #14](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/14). Until then a maintenance run raises a price a person lowered in the shop to the plan's again (the dry run shows it before anyone confirms), and a price lowered in the application does not reach the shop. |
+
+Decided by the owner on 2026-12-11 (the questions of [issue #26](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/26)):
+
+| Decision | State |
+| --- | --- |
+| The product type for the categories "Books & Films" and "Other" is `Collectibles > Figurines`. | `Shopify::ProductPlan::PRODUCT_TYPES`. |
+| Every product the import creates gets Shopify's standard product category `Arts & Entertainment > Hobbies & Creative Arts > Collectibles`, whatever its franchise and its category. | `Shopify::ProductPlan::STANDARD_CATEGORY`, its ID read with the references (see [The shop's references](#the-shops-references)); without exactly one such category a new product is not created (`product_category_missing`). A product the shop had before keeps its own. Not run against the live shop yet. |
+| The franchises whose products do not agree on a category, or that have no product with one (14 in the reading of 2026-12-10, named in #26), get no code: the owner makes the shop's own products of such a franchise agree on `hsmc_meta.category` in Shopify. A franchise new to the shop gets it on its first product, which the owner sets after the push. | The import takes the category over at the next reading of the references, as before; until then category and type stay empty (`product_type_open`). The standard category does not depend on either. |
+| For a product the shop already has, the tag `SMM` and the template are not added where they are missing. | `Shopify::Completion` leaves them as they are, as before. |
+| Every signed-in administrator may push, activate and keep the stock from the admin interface, not only named ones. | As before, once `SHOPIFY_ADMIN_PUSH_ENABLED` is on; the push records who. |
 
 ## The push
 
@@ -638,7 +674,7 @@ What a push does, in this order:
 | `listings` | the supplier's listing, through the synchronisation | For a product the push would create: the listings whose last reading is too old for the starting stock are read again first, each once, a dry run included (see [The starting stock](#the-starting-stock)). Not a request to the shop. |
 | The plan | queries | Whatever blocks the plan ends the push (`blocked`); nothing is sent. The app's scopes are checked first, so that no write begins that would be refused halfway. A listing read again that leaves the preparation due ends it too (`preparation_due`). |
 | `create_entry` | `metaobjectCreate` | A studio the shop lacks: its name and nothing else, visible. Not created when the shop's entries need more than a name. |
-| `create_product` | `productSet` without an identifier | A new product only: a **draft** with options, variants (SKU, price, cost, tracked, not oversold), the starting stock and the metafields. The row in `shop_products` is written at once. |
+| `create_product` | `productSet` without an identifier | A new product only: a **draft** with Shopify's standard category, options, variants (SKU, price, cost, tracked, not oversold), the starting stock and the metafields. The row in `shop_products` is written at once. The step records the category's full name (`about`), which its line shows with the product type. |
 | What the product lacks | | `Shopify::Completion` against the product as it is now; for a product the shop already had, this is the whole push. |
 | `product_fields`, `images` | `productUpdate` | An empty description, vendor or type; the approved images for a product without any. Shopify fetches the images from the supplier's URLs. |
 | `variants` | `productVariantsBulkUpdate` | A missing SKU or cost. |
@@ -646,7 +682,7 @@ What a push does, in this order:
 | `translations` | `translationsRegister` | Per product and per option, against the digest of the text that is translated, read just before. |
 | `sales_channels` | `publishablePublish` | The channels the product is not on. |
 | `selling_plan` | Seal's `append-product-variants` | For a pre-order. Seal is asked first whether its rule lists the product; then nothing is sent. Without a token, or without exactly one rule of the group's name, the step is `skipped` and the product stays incomplete. |
-| Reading back | queries | The product is read again and compared with the plan. `done` only when nothing is missing; for a new product also when nothing differs from what was sent, the starting stock included; and for a run that sent images, when the shop has processed every one of them. |
+| Reading back | queries | The product is read again and compared with the plan. `done` only when nothing is missing; for a new product also when nothing differs from what was sent, the starting stock and the standard category included; and for a run that sent images, when the shop has processed every one of them. |
 
 **The starting stock is written by the creating call and by no other step of
 a push.** A second push finds the product linked and only completes it, and a
@@ -728,7 +764,7 @@ of this holds:
 | The shop still has it. | `shop_product_missing` |
 | It is a draft. An active product needs nothing (`already_active`, a note); an archived or unlisted one was made so by a person and stays. | `not_a_draft` |
 | It lacks nothing the plan names: no field, SKU, cost, metafield, translation, sales channel, no instalment plan a pre-order needs, no variant. | `draft_incomplete`: it is pushed first. An activating run adds nothing. |
-| It differs in nothing from the plan: title, vendor, type, tags, template, SKU, price, cost, metafields, and the number of images. | `draft_differs`, with each difference. |
+| It differs in nothing from the plan: title, vendor, type, tags, template, standard category, SKU, price, cost, metafields, and the number of images. | `draft_differs`, with each difference. A draft the import created before #58 has no standard category: a person sets it in the shop, or activates the draft there. |
 | Every image is processed. | `images_not_ready` |
 
 The rule behind the last three: **the import activates what it planned and
@@ -1387,7 +1423,7 @@ page shows what the job recorded, with its time.
 | Other statues | The products of the shop a person said are other statues, with what they were found by and their SKUs. Taken back here while the product has no link. |
 | What the shop has | The products the latest reading found, what each was found by, its SKUs, and what was decided about it: this product, another statue, linked to another prepared product, or nothing yet (then it stands in the way). |
 | Stock | For a linked product, per variant: what the supplier says and when it was read, bought, offered, sold, what the shop has (and when, and how it was learned), the rule's number and why, and who keeps the stock since when (`Stock::Status`). The purchases, with "Record the purchase" and "Void"; for a product the shop had, "Take the stock over"; for a closed or gone listing, "It is sold out" and its taking back (see [Stock](#stock)). |
-| Pushes | The latest five rows of `shop_pushes`, dry runs and writes, with status, time, who (a person's address, or `scheduled run`), the steps and what stood in the way; the notes of the latest. |
+| Pushes | The latest five rows of `shop_pushes`, dry runs and writes, with status, time, who (a person's address, or `scheduled run`), the steps and what stood in the way; the notes of the latest. Under a push that creates the product, one line with the product type and Shopify's standard category it gets. |
 
 **Reading the shop** ("Read the shop (dry run)") is a dry run of the push in a
 job (`ShopPreviewJob`): queries only, recorded in `shop_pushes` with what it

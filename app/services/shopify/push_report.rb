@@ -76,7 +76,7 @@ module Shopify
       when "create_product"
         input = variables["input"].to_h
         variants = Array(input["variants"]).map { |variant| "#{variant['sku']} #{variant['price']} EUR, stock #{variant.dig('inventoryQuantities', 0, 'quantity')}" }
-        "\"#{input['title']}\" as #{input['status']}; #{variants.join(' | ')}; #{Array(input['metafields']).size} metafields"
+        "\"#{input['title']}\" as #{input['status']}; #{variants.join(' | ')}; #{Array(input['metafields']).size} metafields; #{filed_as(entry)}"
       when "images" then "#{Array(variables['media']).size} images#{", #{(variables['product'].to_h.keys - [ 'id' ]).join(', ')}" if variables['product'].to_h.size > 1}"
       when "product_fields" then (variables["product"].to_h.keys - [ "id" ]).join(", ")
       when "variants" then Array(variables["variants"]).map { |variant| variant["inventoryItem"].to_h.map { |key, value| "#{key} #{value}" }.join(", ") }.join(" | ")
@@ -90,6 +90,14 @@ module Shopify
         Array(entry.dig("about", "variants")).map { |variant| [ variant["sku"], ("price #{variant['price']}" if variant["price"]), ("cost #{variant.dig('inventoryItem', 'cost')}" if variant["inventoryItem"]) ].compact.join(" ") }.join(" | ")
       when "warehouse_location" then "#{entry.dig('about', 'shows')} (the shop had #{entry.dig('about', 'from') || 'none'})"
       end
+    end
+
+    # The product type and Shopify's standard category the creating call
+    # gives a new product: the category by the full name the push recorded
+    # with the step, by its ID where it recorded none.
+    def filed_as(entry)
+      input = entry.dig("variables", "input").to_h
+      "type #{input['productType'] || '(none)'}, category #{entry.dig('about', 'category') || input['category'] || '(none)'}"
     end
 
     # The reading of the shop's references a run made before its plan:

@@ -487,6 +487,11 @@ Read `docs/SHOPIFY.md` first.
   least of all, and do not pick one of several locations for the stock. The
   one exception is the owner's: a studio the shop lacks is created with its
   name (`ProductPlan#creates`). Do not widen it to another kind of entry.
+  The standard category of a new product is Shopify's, chosen by the owner
+  by its full name (`ProductPlan::STANDARD_CATEGORY`, 2026-12-11), and read
+  like an entry: its ID comes from the reading of the references, matched on
+  that whole name only, and without exactly one such category no product is
+  created.
 * **A plan only reads.** `Shopify::ProductPlan` reads the database;
   `Shopify::ExistingProducts` sends queries. What blocks a plan blocks every
   later write: do not add a path that writes a product whose plan is blocked,

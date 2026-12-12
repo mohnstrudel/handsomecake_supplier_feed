@@ -4,7 +4,7 @@ module Shopify
   # Every push reads them so before it builds its plan, and the scheduled
   # run once, before its dry runs.
   #
-  #   Shopify::ReferenceReading.due?(now: Time.current)   # missing, or older than ProductPlan::MAX_AGE
+  #   Shopify::ReferenceReading.due?(now: Time.current)   # missing, older than ProductPlan::MAX_AGE, or read before the standard category was
   #   reading = Shopify::ReferenceReading.new(client: client).call
   #   reading.read?
   #
@@ -56,10 +56,13 @@ module Shopify
     end
 
     # Whether a plan would refuse the references now (ProductPlan::MAX_AGE),
-    # or will have once margin has passed.
+    # or will have once margin has passed. A reading stored before the
+    # standard category was looked for (#58) is refused as well, and so read
+    # again once; a reading that looked and found nothing is not: it would
+    # find nothing the next time either (ProductPlan#standard_category).
     def self.due?(now:, margin: 0.seconds)
-      read_at = ShopReference.minimum(:read_at)
-      read_at.nil? || read_at < now - (ProductPlan::MAX_AGE - margin)
+      read_at = References.read_at
+      read_at.nil? || read_at < now - (ProductPlan::MAX_AGE - margin) || !References.standard_category_searched?
     end
 
     # may_read: what may keep the caller from reading now (the scheduled
@@ -71,7 +74,7 @@ module Shopify
     end
 
     def call
-      before = ShopReference.minimum(:read_at)
+      before = References.read_at
       sentence = @may_read&.call
       return outcome("not_permitted", sentence, before: before) if sentence
 
@@ -100,7 +103,7 @@ module Shopify
     # broke: the plan then rests on what is stored now.
     def not_read(code, reason, error, before)
       unless self.class.due?(now: @now)
-        return outcome(code, "#{reason} The references stored now were read at #{ShopReference.minimum(:read_at).utc.iso8601}: the plan rests on them.", error: error, before: before)
+        return outcome(code, "#{reason} The references stored now were read at #{References.read_at.utc.iso8601}: the plan rests on them.", error: error, before: before)
       end
 
       outcome(code, "#{reason} #{AGAIN}", error: error, before: before)

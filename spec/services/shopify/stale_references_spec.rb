@@ -99,7 +99,7 @@ RSpec.describe Shopify::Push, "reading the shop's references again" do
     expect(reading(push)["about"]).to include("outcome" => "read")
     expect(reading(push)["about"]).not_to have_key("before")
     expect(readings).to eq(1)
-    expect(ShopReference.count).to eq(33)
+    expect(ShopReference.count).to eq(34)
     expect(kinds_sent).to eq(%w[query])
   end
 
@@ -113,6 +113,60 @@ RSpec.describe Shopify::Push, "reading the shop's references again" do
     expect(second).to have_attributes(status: "planned", action: "create")
     expect(reading(second)).to be_nil
     expect(readings).to eq(0)
+  end
+
+  # References stored before #58 have no row of Shopify's standard category.
+  # They are read again once, however young they are, and not again after.
+  describe "a reading from before the standard category was looked for" do
+    def from_before(prepared)
+      ShopReference.where(kind: "taxonomy_category").delete_all
+      prepared
+    end
+
+    it "is read again by the next push, once, and the plan has the category" do
+      prepared = from_before(prepared_for(age: 1.hour))
+
+      push = dry_run(prepared)
+
+      expect(steps(push).first).to eq(%w[references ok])
+      expect(push).to have_attributes(status: "planned", action: "create")
+      expect(push.steps.detect { |entry| entry["name"] == "create_product" }.dig("variables", "input", "category")).to eq("gid://shopify/TaxonomyCategory/ae-2-2")
+      expect(readings).to eq(1)
+      expect(kinds_sent).to eq(%w[query])
+
+      shopify_requests.clear
+      expect(reading(dry_run(prepared))).to be_nil
+      expect(readings).to eq(0)
+    end
+
+    it "blocks the run where it cannot be read again, and says what became of the reading" do
+      prepared = from_before(prepared_for(age: 1.hour))
+      answer_references_with { refusal }
+
+      push = dry_run(prepared)
+
+      expect(push.status).to eq("blocked")
+      expect(detail(push, "references_outdated")).to eq(
+        "The shop's references were read at #{read_at}, before a reading looked for Shopify's standard category. " \
+        "Reading them just now failed: Shopify rejected the access token (HTTP 401) (Shopify::AuthenticationError). #{again}"
+      )
+      expect(steps(push)).to eq([ %w[references skipped] ])
+      expect(ShopReference.where(kind: "taxonomy_category")).to be_empty
+    end
+
+    it "is not a reading that looked and found nothing: that one is not read again by every push" do
+      prepared = prepared_for(age: 1.hour)
+      ShopReference.where(kind: "taxonomy_category").update_all(
+        shop_id: "taxonomy_category/#{Shopify::ProductPlan::STANDARD_CATEGORY}", data: { "search" => "Collectibles", "found" => 0, "ids" => [] }
+      )
+
+      push = dry_run(prepared)
+
+      expect(reading(push)).to be_nil
+      expect(readings).to eq(0)
+      expect(codes(push)).to include("product_category_missing")
+      expect(Shopify::ReferenceReading.due?(now: Time.current)).to be(false)
+    end
   end
 
   it "reads outside a database transaction, before the plan asks the shop anything" do
@@ -212,11 +266,11 @@ RSpec.describe Shopify::Push, "reading the shop's references again" do
     )
     expect(JSON.generate(push.reload.steps.first)).not_to include("Main Warehouse", "Elden Ring", "Online Store", "Dragon Studio", "gid://")
     expect(Shopify::PushReport.text(push, prepared)).to include(
-      "ok       references      shop: references: read again at #{read_at}, 33 rows " \
-      "(entry 15, locale 4, location 1, metafield_definition 10, publication 2, selling_plan_group 1); the reading before: #{before}"
+      "ok       references      shop: references: read again at #{read_at}, 34 rows " \
+      "(entry 15, locale 4, location 1, metafield_definition 10, publication 2, selling_plan_group 1, taxonomy_category 1); the reading before: #{before}"
     )
     expect(EventLog).to have_received(:info).with(
-      "shopify.references_read", prepared_product: prepared.id, outcome: "read", rows: 33, counts: counts, franchises_linked: 0, products_refreshed: 0, error: nil
+      "shopify.references_read", prepared_product: prepared.id, outcome: "read", rows: 34, counts: counts, franchises_linked: 0, products_refreshed: 0, error: nil
     )
   end
 
@@ -384,7 +438,9 @@ RSpec.describe Shopify::Push, "reading the shop's references again" do
     end
 
     # A shop that answers every list empty: the reading goes through and
-    # replaces the rows with none (References.refresh!, as the task does).
+    # replaces the rows with none of the shop's (References.refresh!, as the
+    # task does). Shopify's taxonomy is Shopify's, and answers as always:
+    # its row alone is no reading of the shop.
     it "says references_missing where the reading went through and found none" do
       prepared = prepared_for(age: 30.hours)
       empty = {
@@ -392,13 +448,14 @@ RSpec.describe Shopify::Push, "reading the shop's references again" do
         "ReferenceLocales" => { "shopLocales" => [] }, "ReferenceMetafieldDefinitions" => { "metafieldDefinitions" => page([]) },
         "ReferenceMetaobjectDefinitions" => { "metaobjectDefinitions" => page([]) }, "ReferenceSellingPlanGroups" => { "sellingPlanGroups" => { "nodes" => [] } }
       }
-      answer_references_with { |name| shopify_ok(empty.fetch(name)) }
+      answer_references_with { |name| shopify_ok(empty.fetch(name)) unless name == "ReferenceStandardCategory" }
 
       push = dry_run(prepared)
 
       expect(push).to have_attributes(status: "blocked")
       expect(steps(push)).to eq([ %w[references ok] ])
       expect(detail(push, "references_missing")).to eq("No reading of the shop's references is stored. #{Shopify::ReferenceReading::FOUND_NONE}")
+      expect(ShopReference.pluck(:kind)).to eq(%w[taxonomy_category])
     end
 
     it "writes nothing in a write" do

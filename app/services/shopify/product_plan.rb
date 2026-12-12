@@ -40,10 +40,19 @@ module Shopify
     # The product type says what the object is, not where its character
     # comes from: a statue of a game character is a figurine, not a video
     # game. The category the shop files the franchise under decides which.
+    # "Books & Films" and "Other": owner, 2026-12-11 (#26, question 1).
     PRODUCT_TYPES = {
       "Anime and Manga" => "Collectibles > Comics > Figurines",
-      "Computer Games" => "Collectibles > Video Games > Figurines"
+      "Computer Games" => "Collectibles > Video Games > Figurines",
+      "Books & Films" => "Collectibles > Figurines",
+      "Other" => "Collectibles > Figurines"
     }.freeze
+    # Shopify's standard product category of every product the import
+    # creates (owner, 2026-12-11; #26, question 1), by its full name in
+    # Shopify's taxonomy. Its ID is read with the references
+    # (References#standard_category), never written here. It does not
+    # depend on the franchise or the category the shop files it under.
+    STANDARD_CATEGORY = "Arts & Entertainment > Hobbies & Creative Arts > Collectibles".freeze
     # References older than this are read again before a plan counts.
     MAX_AGE = 24.hours
 
@@ -91,6 +100,22 @@ module Shopify
     # Whether nothing in the product itself stops a push: no hold, prepared
     # and eligible (#check_state says what stops it).
     def self.plannable?(prepared) = !prepared.held? && prepared.ready? && prepared.eligibility == "eligible"
+
+    # What product_category_missing says of a search for the standard
+    # category (References#standard_category_search) that found none, or
+    # several: no category is guessed. The task that reads the references
+    # says the same.
+    def self.category_missing(search)
+      found = search.data["found"].to_i
+      read = "(the references read at #{search.read_at.utc.iso8601}, searched for \"#{search.data['search']}\")"
+      if found.zero?
+        "Shopify's taxonomy has no category with the full name \"#{STANDARD_CATEGORY}\" #{read}: a new product is created with this category " \
+          "or not at all. Where Shopify renamed it, the owner names the new full name (Shopify::ProductPlan::STANDARD_CATEGORY)."
+      else
+        "Shopify's taxonomy has #{found} categories with the full name \"#{STANDARD_CATEGORY}\" #{read}: which one is meant is not guessed, " \
+          "and a new product is created with this category or not at all."
+      end
+    end
 
     def initialize(prepared, references, existing, now, readings = {}, reference_reading = nil)
       @prepared = prepared
@@ -147,7 +172,8 @@ module Shopify
 
     # A push reads them again before it builds its plan (owner, 2026-12-11):
     # these say what became of that reading, and name the task only where
-    # it did not go through.
+    # it did not go through. A reading stored before Shopify's standard
+    # category was looked for is too old as well (ReferenceReading.due?).
     def check_references
       if @references.empty?
         blocker("references_missing", "No reading of the shop's references is stored#{unread || ': a push reads them before it builds its plan.'}")
@@ -155,6 +181,12 @@ module Shopify
         blocker(
           "references_outdated",
           "The shop's references were read at #{@references.read_at.utc.iso8601}, more than #{MAX_AGE.in_hours.to_i} hours ago" \
+          "#{unread || ': a push reads them again before it builds its plan.'}"
+        )
+      elsif @references.standard_category_search.nil?
+        blocker(
+          "references_outdated",
+          "The shop's references were read at #{@references.read_at.utc.iso8601}, before a reading looked for Shopify's standard category" \
           "#{unread || ': a push reads them again before it builds its plan.'}"
         )
       end
@@ -300,8 +332,26 @@ module Shopify
       blocker("description_missing", "The prepared product has no description.") if html.nil?
       {
         "title" => @prepared.title.presence, "descriptionHtml" => html, "vendor" => studio_entry&.name || @prepared.studio.presence,
-        "productType" => product_type, "tags" => [ TAG ], "templateSuffix" => TEMPLATE, "status" => STATUS
+        "productType" => product_type, "category" => standard_category, "tags" => [ TAG ], "templateSuffix" => TEMPLATE, "status" => STATUS
       }
+    end
+
+    # Shopify's standard category (STANDARD_CATEGORY) of a product the
+    # import creates or created: { "id", "fullName" } as the references
+    # found it. A product the shop had before gets none and is compared with
+    # none (owner, 2026-12-11: as for the tag and the template). A new
+    # product is created with it or not at all.
+    def standard_category
+      link = target
+      return nil if link && link["origin"] != "created"
+
+      found = @references.standard_category
+      return { "id" => found.shop_id, "fullName" => found.name } if found
+
+      search = @references.standard_category_search
+      # No reading, or one from before the search: check_references says so.
+      blocker("product_category_missing", self.class.category_missing(search)) if search && link.nil?
+      nil
     end
 
     # The category the shop's other products of the franchise carry.

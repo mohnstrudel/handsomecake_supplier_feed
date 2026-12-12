@@ -7,6 +7,7 @@
 #   shop.forget("Publish")               # accepted, and not kept
 #   shop.images_arrive("PROCESSING", become: "READY", after: 2)   # as the shop processes what it took
 #   shop.lose_stock!                     # the creating call is accepted, and no stock is kept
+#   shop.lose_category!                  # the creating call is accepted, and no category is kept
 #   shop.hold_back("gid://shopify/Publication/22")   # a channel that does not show an active product yet
 #   shop.stock!("dragon-studio-messmer", 5)          # the stock of a variant, as a person set it in the shop
 #   shop.sell("dragon-studio-messmer")               # a sale
@@ -30,6 +31,7 @@ class WritableShop
     @forgotten = []
     @arriving = { status: "READY" }
     @stock_lost = false
+    @category_lost = false
     @held_back = []
     @sales_before_write = []
     @clock = Time.utc(2026, 12, 2, 9)
@@ -42,6 +44,7 @@ class WritableShop
   def forget(operation) = @forgotten << operation
 
   def lose_stock! = @stock_lost = true
+  def lose_category! = @category_lost = true
   def hold_back(channel) = @held_back << channel
 
   # The status an image has when the shop took it, what it becomes, and
@@ -133,7 +136,8 @@ class WritableShop
     id = "gid://shopify/Product/#{next_id}"
     created = {
       "id" => id, "title" => input["title"], "handle" => input["title"].parameterize, "descriptionHtml" => input["descriptionHtml"], "status" => input["status"],
-      "vendor" => input["vendor"], "productType" => input["productType"], "tags" => input["tags"], "templateSuffix" => input["templateSuffix"],
+      "vendor" => input["vendor"], "productType" => input["productType"], "category" => (taxonomy_node(input["category"]) unless @category_lost),
+      "tags" => input["tags"], "templateSuffix" => input["templateSuffix"],
       "mediaCount" => { "count" => 0 }, "options" => input["productOptions"].map { |entry| { "id" => "gid://shopify/ProductOption/#{next_id}", "name" => entry["name"] } },
       "variants" => page(input["variants"].map { |variant| variant_node(variant) }),
       "metafields" => page(input["metafields"].map { |field| field.slice("key", "type", "value") }),
@@ -262,6 +266,9 @@ class WritableShop
       image["mediaErrors"] = [ { "code" => "IMAGE_PROCESSING_FAILURE", "message" => "The image could not be processed." } ] if @arriving[:become] == "FAILED"
     end
   end
+
+  # The category an ID of the input names, as the shop reads it back.
+  def taxonomy_node(id) = id && (ShopifyHelpers::TAXONOMY_SEARCH.detect { |node| node["id"] == id } || { "id" => id, "fullName" => nil })
 
   def next_id = (@sequence += 1)
   def tick = (@clock += 60).iso8601

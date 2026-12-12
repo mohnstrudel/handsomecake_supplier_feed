@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_11_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_11_141500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -707,7 +707,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_120000) do
     t.datetime "updated_at", null: false
     t.index ["kind", "reference_type", "name_key"], name: "index_shop_references_on_kind_and_reference_type_and_name_key"
     t.index ["shop_id"], name: "index_shop_references_on_shop_id", unique: true
-    t.check_constraint "kind::text = ANY (ARRAY['location'::character varying::text, 'publication'::character varying::text, 'locale'::character varying::text, 'metafield_definition'::character varying::text, 'entry'::character varying::text, 'selling_plan_group'::character varying::text])", name: "shop_references_kind_known"
+    t.check_constraint "kind::text = ANY (ARRAY['location'::character varying::text, 'publication'::character varying::text, 'locale'::character varying::text, 'metafield_definition'::character varying::text, 'entry'::character varying::text, 'selling_plan_group'::character varying::text, 'taxonomy_category'::character varying::text])", name: "shop_references_kind_known"
   end
 
   create_table "shop_variants", force: :cascade do |t|

@@ -48,6 +48,21 @@ RSpec.describe Shopify::ProductState do
     expect(state).not_to be_default_variant_only
   end
 
+  # The standard category a push that created the product compares (#58).
+  describe "Shopify's standard category" do
+    it "is read with its ID and full name, and is none where the product has none" do
+      expect(read(shop_product("category" => ShopifyHelpers::STANDARD_CATEGORY.merge("name" => "Collectibles"))).category).to eq(
+        "id" => "gid://shopify/TaxonomyCategory/ae-2-2", "fullName" => "Arts & Entertainment > Hobbies & Creative Arts > Collectibles"
+      )
+      expect(read(shop_product).category).to be_nil
+      expect(shopify_requests.detect { |body| Shopify::Document.name(body["query"]) == "ProductState" }["query"]).to include("category { id fullName }")
+    end
+
+    it "is an error where the answer does not have the field: a category that was not read would look missing" do
+      expect { read(shop_product.except("category")) }.to raise_error(Shopify::Error, /has no category field: its state was not read/)
+    end
+  end
+
   it "tells a published channel from a staged one: an active product is shown where it is selected" do
     expect(read(shop_product(channels: %w[gid://shopify/Publication/21 gid://shopify/Publication/22]))).to have_attributes(
       publications: %w[gid://shopify/Publication/21 gid://shopify/Publication/22], published: %w[gid://shopify/Publication/21 gid://shopify/Publication/22]

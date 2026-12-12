@@ -248,6 +248,47 @@ RSpec.describe Shopify::Completion do
     end
   end
 
+  # Owner, 2026-12-11 (#58): new products get Shopify's standard category;
+  # a product the shop had before keeps whatever it has.
+  describe "Shopify's standard category" do
+    let(:full_name) { "Arts & Entertainment > Hobbies & Creative Arts > Collectibles" }
+    let(:scale_models) { taxonomy_category("ae-2-2-8", "#{full_name} > Scale Models") }
+
+    # The plan of a product the import created, read like any other.
+    def created_plan
+      prepared = prepare(supplier_listing(**attributes)).prepared
+      read_shop_references
+      prepared.create_shop_product!(shopify_product_id: ShopifyHelpers::SHOP_PRODUCT_ID, origin: "created", linked_by: "owner@example.com")
+      Shopify::ProductPlan.call(prepared.reload)
+    end
+
+    def draft(plan, category) = complete_product(plan, "mediaCount" => { "count" => plan.media.size }, "category" => category)
+
+    it "is neither added to nor listed for a product the shop had before, whether it has none or another" do
+      plan = linked_plan
+
+      [ nil, scale_models ].each do |category|
+        completion = described_class.call(plan, state_of(complete_product(plan, "category" => category)))
+        expect(completion).to have_attributes(additions: [], kept: [])
+      end
+    end
+
+    it "is compared in a product the import created: another one, or none, is a difference, and nothing is added" do
+      plan = created_plan
+      expect(plan.product["category"]).to eq(ShopifyHelpers::STANDARD_CATEGORY)
+
+      expect(described_class.call(plan, state_of(draft(plan, ShopifyHelpers::STANDARD_CATEGORY)))).to have_attributes(additions: [], kept: [])
+
+      other = described_class.call(plan, state_of(draft(plan, scale_models)))
+      expect(kept(other)).to eq([ [ "product.category", "#{full_name} > Scale Models", full_name ] ])
+      expect(other.additions).to be_empty
+
+      none = described_class.call(plan, state_of(draft(plan, nil)))
+      expect(kept(none)).to eq([ [ "product.category", "(none)", full_name ] ])
+      expect(none.additions).to be_empty
+    end
+  end
+
   describe "translations" do
     it "translate the title the product has in the shop, not the prepared one" do
       plan = linked_plan

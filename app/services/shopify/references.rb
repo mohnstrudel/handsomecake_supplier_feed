@@ -2,7 +2,9 @@ module Shopify
   # What a product in the shop refers to: the location its stock lies in,
   # the sales channels, the languages, the shop's own metafield definitions
   # and the entries they point to (franchise, studio, scale, edition, colour,
-  # warehouse location), and the selling plan groups.
+  # warehouse location), and the selling plan groups. With them, Shopify's
+  # standard product category the owner chose for a new product
+  # (ProductPlan::STANDARD_CATEGORY), which is Shopify's and not the shop's.
   #
   #   Shopify::References.refresh!          # reads the shop, replaces the rows
   #   references = Shopify::References.new  # what was read last
@@ -24,6 +26,10 @@ module Shopify
     PRODUCT_PAGE = 100
     PRODUCT_PAGE_LIMIT = 500
     ALL_APPS = "app_id:ALL".freeze
+    # The kind of the row that records the search for the standard category.
+    TAXONOMY_CATEGORY = "taxonomy_category".freeze
+    # How Shopify writes the path of a category in its full name.
+    CATEGORY_PATH = " > ".freeze
 
     Reading = Data.define(:read_at, :counts)
 
@@ -75,9 +81,22 @@ module Shopify
           }
         }
       GRAPHQL
-      selling_plan_groups: <<~GRAPHQL
+      selling_plan_groups: <<~GRAPHQL,
         query ReferenceSellingPlanGroups($query: String) {
           sellingPlanGroups(first: 50, query: $query) { nodes { id name merchantCode appId } }
+        }
+      GRAPHQL
+      # Shopify's product taxonomy, searched by a category's name (API
+      # version 2026-10: QueryRoot.taxonomy, Taxonomy.categories). It needs
+      # no access scope.
+      standard_category: <<~GRAPHQL
+        query ReferenceStandardCategory($search: String!, $first: Int!, $after: String) {
+          taxonomy {
+            categories(search: $search, first: $first, after: $after) {
+              nodes { id fullName }
+              pageInfo { hasNextPage endCursor }
+            }
+          }
         }
       GRAPHQL
     }.freeze
@@ -99,6 +118,15 @@ module Shopify
 
       def key(name) = Imports::Names.title_key(name)
 
+      # When the shop's own references were read (nil: never), from the
+      # database alone. The row of the standard category is no reference of
+      # the shop's: a reading that found nothing of the shop is none.
+      def read_at = ShopReference.where.not(kind: TAXONOMY_CATEGORY).minimum(:read_at)
+
+      # Whether the stored reading looked for the standard category the code
+      # names, found or not. A reading stored before it did has no such row.
+      def standard_category_searched? = ShopReference.exists?(kind: TAXONOMY_CATEGORY, name: ProductPlan::STANDARD_CATEGORY)
+
       # An entry the import has just created in the shop. The next reading
       # brings it anyway; until then a plan has to know it.
       def add_entry(type:, shop_id:, handle:, name:, now: Time.current)
@@ -110,8 +138,18 @@ module Shopify
       @rows = rows
     end
 
-    def empty? = @rows.empty?
-    def read_at = @rows.map(&:read_at).min
+    # Whether nothing of the shop is stored, and since when what is.
+    def empty? = shop_rows.empty?
+    def read_at = shop_rows.map(&:read_at).min
+
+    # The row that records the search for the standard category the code
+    # names (ProductPlan::STANDARD_CATEGORY), found or not; nil where the
+    # references were read before the search existed.
+    def standard_category_search = of(TAXONOMY_CATEGORY).detect { |row| row.name == ProductPlan::STANDARD_CATEGORY }
+
+    # The category itself: only where exactly one of Shopify's categories
+    # has the full name. Its ID is the row's shop_id.
+    def standard_category = standard_category_search&.then { |row| row if row.data["found"] == 1 }
 
     def locations = of("location")
     def publications = of("publication")
@@ -154,6 +192,7 @@ module Shopify
     private
 
     def of(kind) = @rows.select { |row| row.kind == kind }
+    def shop_rows = @rows.reject { |row| row.kind == TAXONOMY_CATEGORY }
 
     # Turns the shop's answers into rows.
     class Reader
@@ -174,7 +213,7 @@ module Shopify
         franchise_type = definitions.detect { |definition| definition[:handle] == "#{NAMESPACE}.franchise" }&.dig(:data, "points_to")
         add_conventions(rows.select { |row| row[:reference_type] == franchise_type }) if franchise_type && definitions.any? { |definition| definition[:handle] == "#{NAMESPACE}.category" }
 
-        locations + publications + locales + definitions + rows + selling_plan_groups
+        locations + publications + locales + definitions + rows + selling_plan_groups + [ standard_category ]
       end
 
       private
@@ -253,6 +292,24 @@ module Shopify
         end
       end
 
+      # Shopify's standard category of a new product, searched by its own
+      # name. Only a category whose full name is exactly the owner's counts:
+      # not a child of it, not another with the word in its name, not the
+      # same words written otherwise. One row records the search either way:
+      # with the category's ID where exactly one was found, without one where
+      # none or several were. So a reading that found nothing is told apart
+      # from one made before the search existed (ReferenceReading.due?), and
+      # the plan says which (ProductPlan#standard_category).
+      def standard_category
+        wanted = ProductPlan::STANDARD_CATEGORY
+        search = wanted.split(CATEGORY_PATH).last
+        ids = pages(:standard_category, %w[taxonomy categories], { "search" => search }).select { |node| node["fullName"] == wanted }.map { |node| node["id"] }.uniq
+        data = { "search" => search, "found" => ids.size }
+        return row(TAXONOMY_CATEGORY, ids.sole, wanted, data: data) if ids.one?
+
+        row(TAXONOMY_CATEGORY, "#{TAXONOMY_CATEGORY}/#{wanted}", wanted, data: data.merge("ids" => ids))
+      end
+
       def row(kind, shop_id, name, handle: nil, reference_type: nil, data: {})
         { kind: kind, reference_type: reference_type, shop_id: shop_id, handle: handle, name: name.to_s.squish, name_key: References.key(name).presence || shop_id, data: data }
       end
@@ -270,17 +327,20 @@ module Shopify
 
       # Every page of a list. A list that does not end is an error, not a
       # truncated reading: half a list of studios would create duplicates.
+      # field: the list's name in the answer, or its path (["taxonomy", "categories"]).
       def pages(query, field, variables = {}, size: PAGE, limit: PAGE_LIMIT)
+        path = Array(field)
         found = []
         cursor = nil
         limit.times do
-          connection = @client.query(QUERIES.fetch(query), variables.merge("first" => size, "after" => cursor)).data.fetch(field)
+          data = @client.query(QUERIES.fetch(query), variables.merge("first" => size, "after" => cursor)).data
+          connection = path.reduce(data) { |node, key| node.fetch(key) }
           found.concat(Array(connection["nodes"]))
           return found unless connection.dig("pageInfo", "hasNextPage")
 
           cursor = connection.dig("pageInfo", "endCursor")
         end
-        raise Error, "The shop's list #{field} did not end after #{limit} pages."
+        raise Error, "The shop's list #{path.join('.')} did not end after #{limit} pages."
       end
     end
   end

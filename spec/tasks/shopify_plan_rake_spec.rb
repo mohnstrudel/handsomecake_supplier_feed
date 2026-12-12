@@ -59,6 +59,24 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
       expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])
     end
 
+    # Owner, 2026-12-11 (#58).
+    it "says which of Shopify's categories a new product gets, and why none where it found none" do
+      stub_shop_references
+
+      expect(invoke("shopify:references", configured)).to include(
+        "Shopify's standard category of a new product: Arts & Entertainment > Hobbies & Creative Arts > Collectibles (gid://shopify/TaxonomyCategory/ae-2-2)."
+      )
+
+      stub_shop_references("ReferenceStandardCategory" => shopify_ok({ "taxonomy" => { "categories" => page([]) } }))
+      output = invoke("shopify:references", configured)
+
+      expect(output).to include(
+        "Shopify's taxonomy has no category with the full name \"Arts & Entertainment > Hobbies & Creative Arts > Collectibles\" " \
+        "(the references read at #{ShopReference.minimum(:read_at).utc.iso8601}, searched for \"Collectibles\"): a new product is created with this category or not at all."
+      )
+      expect(output).not_to include("Shopify's standard category of a new product:")
+    end
+
     it "leaves what was stored when the shop cannot be read" do
       stub_shop_references("ReferenceLocations" => shopify_denied("locations", "read_locations"))
 
@@ -96,6 +114,19 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
       end
       expect(shopify_operations.uniq).to eq(%w[ExistingVariants ExistingProducts])
       expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])
+    end
+
+    # Owner, 2026-12-11 (#58).
+    it "prints Shopify's standard category of a new product under its type" do
+      ready_product
+      read_shop_references
+
+      in_directory do
+        expect(invoke("shopify:plan", configured)).to include(
+          "  Type:         Collectibles > Video Games > Figurines   tags: SMM",
+          "  Category:     Arts & Entertainment > Hobbies & Creative Arts > Collectibles (Shopify's standard category)"
+        )
+      end
     end
 
     it "says what stands in the way" do
@@ -369,8 +400,8 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
 
         expect(output).to include(
           "written, and the shop's product still lacks something (create #{shop.product['id']})",
-          "ok       references      shop: references: read again at #{ShopReference.minimum(:read_at).utc.iso8601}, 33 rows " \
-          "(entry 15, locale 4, location 1, metafield_definition 10, publication 2, selling_plan_group 1); the reading before: #{before}"
+          "ok       references      shop: references: read again at #{ShopReference.minimum(:read_at).utc.iso8601}, 34 rows " \
+          "(entry 15, locale 4, location 1, metafield_definition 10, publication 2, selling_plan_group 1, taxonomy_category 1); the reading before: #{before}"
         )
         expect(output).not_to include("references_outdated")
       end
