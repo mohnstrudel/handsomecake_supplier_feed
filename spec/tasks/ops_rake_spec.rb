@@ -34,14 +34,25 @@ RSpec.describe "rake ops:check" do
 
   def line(output, label) = output.lines.find { |row| row.match?(/\A(ok|!!|--)  #{Regexp.escape(label)}\s/) }&.chomp
 
-  # A scheduled run of every entry stage 1 needs, recent enough.
+  # A scheduled run of every entry the guide lists, recent enough: the
+  # daily run is seen by its jobs' rows.
   def scheduled_runs(supplier, sync_started: 20.minutes.ago)
     create(:sync_run, supplier: supplier, trigger: "scheduler", mode: "incremental", started_at: sync_started, finished_at: sync_started + 48.seconds)
-    create(:sync_run, supplier: supplier, trigger: "scheduler", mode: "refresh", started_at: 5.hours.ago, finished_at: 5.hours.ago + 3.minutes)
+    daily_jobs
     ImportRun.create!(
       stage: "dry_run", status: "done", trigger: "scheduler", started_at: 30.minutes.ago, finished_at: 25.minutes.ago, batch_limit: 10,
       counts: { "listings_new" => 3, "products_again" => 1, "dry_runs_create" => 2, "ai_requests" => 7 }, ai_cost_usd: BigDecimal("0.0421")
     )
+  end
+
+  # The daily run's jobs of a day, each done: begun at its time, or a few
+  # minutes ago where that is still ahead, unless started says when.
+  def daily_jobs(day: FeedSettings.business_day, started: nil)
+    schedule = Daily::Schedule.new(day: day)
+    Daily::Schedule::JOBS.each do |job|
+      begun = started || [ schedule.due_at(job), 5.minutes.ago ].min
+      DailyJobRun.create!(day: day, job: job, status: "done", attempts: 1, due_at: schedule.due_at(job), started_at: begun, finished_at: begun + 1.minute)
+    end
   end
 
   describe "the verdict" do
@@ -136,29 +147,40 @@ RSpec.describe "rake ops:check" do
       expect(output).to include("1. Add or repair the Scheduler entries suppliers:sync (every hour) (step 5).")
     end
 
-    it "takes one missed hourly run for chance, and a daily entry by its own interval" do
+    it "takes one missed hourly run for chance, and the daily run by a day's interval" do
       create(:sync_run, supplier: supplier, trigger: "scheduler", mode: "incremental", started_at: 2.hours.ago - 10.minutes)
       create(:sync_run, supplier: supplier, trigger: "scheduler", mode: "refresh", started_at: 49.hours.ago)
       create(:sync_run, supplier: supplier, trigger: "cli", mode: "refresh", started_at: 1.hour.ago)
+      daily_jobs(started: 49.hours.ago, day: FeedSettings.business_day - 2)
 
       output = check
 
       expect(line(output, "suppliers:sync (every hour)")).to start_with("ok")
-      expect(line(output, "suppliers:refresh_existing (every day)")).to match(/\A!!  .*\(49 h ago\): longer ago than 48 h 15 min, so the entry is missing or failing\z/)
+      expect(line(output, "daily:run (every hour)")).to match(/\A!!  daily:run \(every hour\)\s+last job begun .*\(49 h ago\): longer ago than 48 h 15 min, so the entry is missing or failing\z/)
+      expect(line(output, "Old daily entries")).to be_nil
       expect(Ops::Check.too_old_after(1.hour)).to eq(2.hours + 15.minutes)
+
+      daily_jobs(started: 3.hours.ago)
+      expect(line(check, "daily:run (every hour)")).to match(/\Aok  daily:run \(every hour\)\s+last job begun .*\(3 h ago\); the day's jobs are under Daily run\z/)
     end
 
-    it "tells the entries apart by what their runs record" do
+    it "names the entries the daily run replaced that still run from the Scheduler, told apart by what their runs record" do
       create(:sync_run, supplier: supplier, trigger: "scheduler", mode: "refresh", options: { "product_ids" => [ 1 ], "detail_limit" => 1 }, started_at: 3.hours.ago)
       create(:sync_run, supplier: supplier, trigger: "scheduler", mode: "retry", status: "blocked", started_at: 2.hours.ago)
+      create(:sync_run, supplier: supplier, trigger: "scheduler", mode: "refresh", started_at: 26.hours.ago)
+      create(:sync_run, supplier: supplier, trigger: "daily", mode: "refresh", started_at: 1.hour.ago)
       create(:sync_run, supplier: supplier, trigger: "admin", mode: "incremental", started_at: 5.minutes.ago)
 
       output = check
 
-      expect(line(output, "stock:check_suppliers (optional)")).to match(/\Aok  .*\(3 h ago\)\z/)
-      expect(line(output, "suppliers:refresh_existing (every day)")).to match(/never run by the Scheduler/)
-      expect(line(output, "suppliers:retry_failed (optional)")).to match(/\A!!  .*last blocked/)
+      expect(line(output, "Old daily entries")).to match(
+        /\A!!  Old daily entries\s+suppliers:retry_failed \(last .*\(2 h ago\)\), stock:check_suppliers \(last .*\(3 h ago\)\), suppliers:refresh_existing \(last .*\(26 h ago\)\): started by the Scheduler, although the daily run does this now; remove it \(step 5\)\z/
+      )
+      expect(line(output, "Needs a look")).to include("Old daily entries")
       expect(line(output, "suppliers:sync (every hour)")).to match(/\A!!  .*never run by the Scheduler: the entry is missing, or the app is new\z/)
+      %w[suppliers:refresh_existing stock:check_suppliers suppliers:retry_failed stock:reconcile stock:status report:send].each do |command|
+        expect(output).not_to match(/^(ok|!!|--)  #{command} \(/)
+      end
     end
   end
 
@@ -176,11 +198,11 @@ RSpec.describe "rake ops:check" do
       expect(line(output, "REPORT_TO")).to match(/\A--  REPORT_TO\s+not set\z/)
       expect(line(output, "Report recipients")).to match(/\A--  Report recipients\s+none: the daily report is stored, not sent\z/)
       expect(line(output, "Last daily report")).to match(/\A--  Last daily report\s+none stored yet: bin\/rails report:send builds and stores one, also without mail\z/)
-      expect(line(output, "report:send (every day)")).to match(/\A--  .*no daily report stored yet: the entry is missing, or the app is new \(not needed for stage 1\)\z/)
+      expect(line(output, "daily:run (every hour)")).to match(/\A!!  daily:run \(every hour\)\s+no job begun yet: the entry is missing, or the app is new\z/)
       expect(line(output, "APP_HOST")).to match(/not set: host authorization is off \(recommended in production\), and links in mails point to localhost\z/)
       expect(output).to include(
         "--  For the daily report (#23), not for stage 1: the SMTP settings (SMTP_ADDRESS, SMTP_USERNAME, SMTP_PASSWORD), MAIL_FROM, REPORT_TO, " \
-        "and the Scheduler entry bin/rails report:send (every day) (section 15)."
+        "and the Scheduler entry bin/rails daily:run (every hour at :30) (section 15)."
       )
       expect(line(output, "Needs a look").to_s).not_to include("report")
     end
@@ -193,7 +215,6 @@ RSpec.describe "rake ops:check" do
       expect(line(output, "REPORT_TO")).to match(/\Aok  REPORT_TO\s+set\z/)
       expect(line(output, "Report recipients")).to match(/\Aok  Report recipients\s+2 valid addresses\z/)
       expect(line(output, "Last daily report")).to match(/\Aok  Last daily report\s+#{Date.current.iso8601}: sent at .* \(1 h ago\) to 2 recipients\z/)
-      expect(line(output, "report:send (every day)")).to match(/\Aok  .*last report built .*; whether it was sent is under Mail\z/)
       expect(output).not_to match(/owner|shop@|no address/i)
       expect(output).not_to include("For the daily report")
     end
@@ -231,16 +252,110 @@ RSpec.describe "rake ops:check" do
       without = check
       expect(line(without, "Last daily report")).to match(/\A--|\Aok/)
       expect(line(without, "Last daily report")).to match(/#{(Date.current - 3).iso8601}: stored, not sent: no recipient\z/)
-      expect(line(without, "report:send (every day)")).to match(/\A--  .*\(3 days ago\): longer ago than 48 h 15 min, so the entry is missing or failing \(not needed for stage 1\)\z/)
 
       output = check(mail_on)
       expect(line(output, "Last daily report")).to match(
         /\A!!  Last daily report\s+#{(Date.current - 3).iso8601}: stored, not sent: no recipient; none since, although mail and its recipients are set: is the Scheduler entry there\?\z/
       )
-      expect(output).to include("--  For the daily report (#23), not for stage 1: the Scheduler entry bin/rails report:send (every day) (section 15).")
+      expect(output).to include("--  For the daily report (#23), not for stage 1: the Scheduler entry bin/rails daily:run (every hour at :30) (section 15).")
 
       report(Date.current - 1, status: "sent", attempts: 1, sent_at: 1.day.ago, recipients: 2)
       expect(line(check(mail_on), "Last daily report")).to start_with("ok")
+    end
+  end
+
+  describe "the daily run" do
+    let(:berlin) { ActiveSupport::TimeZone["Europe/Berlin"] }
+    let(:day) { Date.new(2027, 1, 15) }
+
+    def at(local, on: day) = berlin.parse("#{on.iso8601} #{local}")
+
+    def job(name, status, due:, begun: nil, ended: nil, on: day, **attributes)
+      DailyJobRun.create!(day: on, job: name, status: status, due_at: at(due, on: on), attempts: begun ? 1 : 0, started_at: begun && at(begun, on: on),
+                          finished_at: ended && at(ended, on: on), **attributes)
+    end
+
+    it "shows the report's time in the shop's zone and in UTC today, and each job of the day with its time, state and counts" do
+      job("stock_listings", "done", due: "03:30", begun: "03:30", ended: "03:52",
+          summary: { "runs" => 1, "read" => 38, "updated" => 2, "unchanged" => 35, "failed" => 1, "requests" => 120, "deferred" => 0, "skipped" => 0 })
+      job("listings", "waiting", due: "03:30", begun: "03:52", attempts: 0,
+          summary: { "runs" => 1, "read" => 4, "updated" => 0, "unchanged" => 4, "failed" => 0, "requests" => 12, "deferred" => 11, "skipped" => 0 })
+      job("shop_stock", "not_configured", due: "05:30", begun: "05:30", ended: "05:30")
+
+      output = travel_to(at("06:00")) { check }
+
+      expect(line(output, "REPORT_TIME")).to match(/\Aok  REPORT_TIME\s+06:30 Europe\/Berlin, 05:30 UTC today \(default\)\z/)
+      expect(line(output, "DAILY_MAX_RUNTIME_SECONDS")).to match(/\Aok  DAILY_MAX_RUNTIME_SECONDS\s+1500 s \(default\)\z/)
+      expect(line(output, "stock_listings")).to match(
+        /\Aok  stock_listings\s+due 03:30 \(02:30 UTC\): done, began 2027-01-15 02:30 UTC \(2 h 30 min ago\), read=38 updated=2 unchanged=35 failed=1 requests=120\z/
+      )
+      expect(line(output, "listings")).to match(
+        /\Aok  listings\s+due 03:30 \(02:30 UTC\): waiting, began 2027-01-15 02:52 UTC \(2 h 8 min ago\), read=4 updated=0 unchanged=4 failed=0 requests=12; 11 left for the next tick\z/
+      )
+      expect(line(output, "shop_stock")).to match(/\A--  shop_stock\s+due 05:30 \(04:30 UTC\): not configured, began .*, the shop's settings are missing \(docs\/SHOPIFY.md\)\z/)
+      expect(line(output, "report")).to match(/\Aok  report\s+due 06:30 \(05:30 UTC\): not yet\z/)
+      expect(line(output, "Stage 1 (dry_run)").to_s).not_to include("listings")
+    end
+
+    it "says what REPORT_TIME is in UTC today, summer and winter, and that 06:30 is used for one that is not a time" do
+      travel_to(at("12:00", on: Date.new(2027, 7, 15))) do
+        expect(line(check, "REPORT_TIME")).to match(/\Aok  REPORT_TIME\s+06:30 Europe\/Berlin, 04:30 UTC today \(default\)\z/)
+        expect(line(check("REPORT_TIME" => "7:15"), "REPORT_TIME")).to match(/\Aok  REPORT_TIME\s+07:15 Europe\/Berlin, 05:15 UTC today \(set\)\z/)
+        expect(line(check("REPORT_TIME" => "02:30"), "REPORT_TIME")).to match(
+          /\A!!  REPORT_TIME\s+set to 02:30: not a time from 03:00 to 23:59, so 06:30 Europe\/Berlin, 04:30 UTC today is used\z/
+        )
+        expect(line(check("DAILY_MAX_RUNTIME_SECONDS" => "9000"), "DAILY_MAX_RUNTIME_SECONDS")).to match(/\A!!  .*set to 9000: in effect 3000 s \(60 to 3000\)\z/)
+      end
+    end
+
+    it "says when the report began more than five minutes after its time" do
+      job("report", "done", due: "06:30", begun: "06:41", ended: "06:41", summary: { "outcome" => "sent", "recipients" => 2 })
+
+      output = travel_to(at("08:00")) { check }
+
+      expect(line(output, "report")).to match(
+        /\A!!  report\s+due 06:30 \(05:30 UTC\): done, began 2027-01-15 05:41 UTC \(1 h 19 min ago\), sent to 2 recipients; it began 11 min after its time: the Scheduler entry runs at another minute than :30, or a tick was skipped\z/
+      )
+      expect(line(output, "Needs a look")).to include("report")
+
+      DailyJobRun.where(job: "report").update_all(started_at: at("06:34"), finished_at: at("06:34"))
+      expect(line(travel_to(at("08:00")) { check }, "report")).to start_with("ok  report")
+    end
+
+    it "marks a job that failed or was refused, never as a need of stage 1" do
+      job("listings", "blocked", due: "03:30", begun: "03:30", ended: "03:31",
+          error: { "class" => "Http::BlockedError", "message" => "The supplier refused (HTTP 403): the daily run reads nothing more today." })
+      job("shop_stock", "failed", due: "05:30", begun: "05:30", ended: "05:30", error: { "class" => "Shopify::Error", "message" => "The shop did not answer." })
+
+      output = travel_to(at("06:00")) { check }
+
+      expect(line(output, "listings")).to match(/\A!!  listings\s+due 03:30 .*: blocked, began .*, Http::BlockedError: The supplier refused \(HTTP 403\): the daily run reads nothing more today\.\z/)
+      expect(line(output, "shop_stock")).to match(/\A!!  shop_stock\s+due 05:30 .*: failed, began .*, attempt 1 of 3, the next tick tries again: Shopify::Error: The shop did not answer\.\z/)
+      expect(line(output, "Stage 1 (dry_run)").to_s).not_to include("shop_stock")
+      expect(line(output, "Needs a look")).to include("listings, shop_stock")
+    end
+
+    it "shows a job that is running with when it began" do
+      job("listings", "running", due: "03:30", begun: "03:30", summary: { "runs" => 1, "read" => 4, "requests" => 12 })
+
+      output = travel_to(at("03:45")) { check }
+
+      expect(line(output, "listings")).to match(/\Aok  listings\s+due 03:30 \(02:30 UTC\): running, began 2027-01-15 02:30 UTC \(15 min ago\)\z/)
+      expect(line(output, "stock_listings")).to match(/\Aok  stock_listings\s+due 03:30 \(02:30 UTC\): the next tick begins it\z/)
+      expect(line(output, "daily:run (every hour)")).to match(/\Aok  .*\(15 min ago\)/)
+    end
+
+    it "names a job no tick began although it is due, once the daily run ran on this app before" do
+      travel_to(at("09:00")) do
+        expect(line(check, "listings")).to match(/\A--  listings\s+due 03:30 \(02:30 UTC\): not begun, and the daily run has begun no job on this app before\z/)
+
+        job("listings", "done", due: "03:30", begun: "03:30", ended: "03:40", on: day - 1)
+        output = check
+
+        expect(line(output, "listings")).to match(/\A!!  listings\s+due 03:30 \(02:30 UTC\): no tick has begun it since: is the Scheduler entry bin\/rails daily:run there\?\z/)
+        expect(line(output, "report")).to match(/\A!!  report\s+due 06:30 \(05:30 UTC\): no tick has begun it since/)
+      end
+      travel_to(at("04:00")) { expect(line(check, "listings")).to match(/\Aok  listings\s+due 03:30 \(02:30 UTC\): the next tick begins it\z/) }
     end
   end
 
