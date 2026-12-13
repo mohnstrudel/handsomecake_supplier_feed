@@ -925,6 +925,13 @@ prepared variant, in this order:
   where it states some;
 * anything else: unknown.
 
+A refusal by the supplier (401, 403, 451, robots.txt, a challenge) stops
+the run before anything is recorded on the listing, so the listing stays as
+it was last read. One last read as closed stays closed and is due for the
+owner's own units, otherwise 0; one that delivered goes on delivering until
+its reading is older than `STOCK_SUPPLIER_MAX_AGE_HOURS` and it is unknown.
+A refusal never makes a listing closed (rules 2 and 7).
+
 A prepared variant made of several listings delivers only when every one of
 them does: of their answers the first of sold out, closed, unknown, delivers
 decides. A number several prepared variants draw from is shared out (the

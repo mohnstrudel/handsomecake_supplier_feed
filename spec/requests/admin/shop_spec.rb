@@ -855,6 +855,7 @@ RSpec.describe "Admin shop section", type: :request do
       get tab(prepared)
 
       expect(page_text).to include("The supplier's listing is closed or gone. Like a listing that sold out, the shop offers the owner's own units, otherwise 0: the next run of keeping the stock writes it.")
+      expect(page_text).to include("Where the shop had the product, its stock stays the shop's until a person takes it over.")
       expect(page_text).not_to include("That is not sold out", "It is sold out", "Said to be sold out")
       expect(stock_row(ShopVariant.sole)).to include("listing closed or gone", "2 → 0", "the listing closed or is gone: like sold out")
       expect(html.css("form[action$='/shop/sold_out']")).to be_empty
