@@ -89,23 +89,36 @@ module Imports
         (name - words).empty? || runs(words, Names.compact(character)).any?
       end
 
-      # Steps 6 to 9.
+      # Steps 6 to 9. A word of the names is taken out as often as the names
+      # hold it, less what a run took out already, and no more: the second
+      # "D" of "Monkey D. Luffy Ver.D" and the second "Dragon" of "Dragon
+      # Studio Messmer Dragon" stay, since a letter or a word that comes
+      # again may tell two statues apart.
       def left(words, studio, character)
-        kept = words.each_index.to_a - [ Names.studio_key(studio), Names.compact(studio), Names.compact(character) ].flat_map { |key| runs(words, key) }
-        name = Names.slug(studio).split("-") + Names::STUDIO_WORDS + Names.slug(character).split("-")
-        kept.map { |index| words[index] }.reject { |word| name.include?(word) || GLUE.include?(word) }
-            .map { |word| EQUAL.fetch(word, word) }.uniq.sort
+        taken = [ Names.studio_key(studio), Names.compact(studio), Names.compact(character) ].flat_map { |key| runs(words, key) }.uniq
+        budget = (Names.slug(studio).split("-") + Names.slug(character).split("-")).tally
+        taken.each { |index| budget[words[index]] -= 1 if budget[words[index]].to_i.positive? }
+        (words.each_index.to_a - taken).filter_map do |index|
+          word = words[index]
+          if budget[word].to_i.positive?
+            budget[word] -= 1
+            next
+          end
+          EQUAL.fetch(word, word) unless Names::STUDIO_WORDS.include?(word) || GLUE.include?(word)
+        end.uniq.sort
       end
 
-      # The positions of the words that, one after another, spell the key:
-      # "ling", "yue" for "lingyue".
+      # The positions of the first words that, one after another, spell the
+      # key: "ling", "yue" for "lingyue". Only the first such run: a name
+      # that comes again in a title is a word of its own.
       def runs(words, key)
         return [] if key.blank?
 
-        words.each_index.flat_map do |start|
+        words.each_index.each do |start|
           stop = (start...words.size).find { |index| words[start..index].join.length >= key.length }
-          stop && words[start..stop].join == key ? (start..stop).to_a : []
-        end.uniq
+          return (start..stop).to_a if stop && words[start..stop].join == key
+        end
+        []
       end
     end
   end

@@ -60,6 +60,10 @@ RSpec.describe Imports::Successors::Titles do
       "an edition: Deluxe" => [ "Singularity Studio Messmer Deluxe", "Singularity Studio Messmer" ],
       "a grade: Elite" => [ "Singularity Studio Messmer Elite", "Singularity Studio Messmer" ],
       "EX" => [ "Singularity Studio Messmer EX", "Singularity Studio Messmer" ],
+      "Elite against EX" => [ "Singularity Studio Messmer Elite", "Singularity Studio Messmer EX" ],
+      "a colour against another" => [ "Singularity Studio Messmer Black", "Singularity Studio Messmer White" ],
+      "a colour on one side" => [ "Singularity Studio Messmer Black", "Singularity Studio Messmer" ],
+      "a word of the studio's name again" => [ "Singularity Studio Messmer Singularity", "Singularity Studio Messmer" ],
       "Exclusive against Deluxe" => [ "Singularity Studio Messmer Exclusive", "Singularity Studio Messmer DX" ],
       "Limited" => [ "Singularity Studio Messmer Limited Edition", "Singularity Studio Messmer" ],
       "an edition's name" => [ "Singularity Studio Messmer Flame of the Impaler Edition", "Singularity Studio Messmer Edition" ],
@@ -95,6 +99,14 @@ RSpec.describe Imports::Successors::Titles do
         "carries" => false,
         "left" => { "old" => %w[1:6 action exclusive figure led licensed mode sage], "new" => %w[1:6 licensed] }, "named" => { "old" => true, "new" => true }
       )
+    end
+
+    it "keeps a letter or a word of a name that comes again" do
+      expect(compare("DREAM Studio Monkey D. Luffy Ver.D", "DREAM Studio Monkey D. Luffy", studio: "DREAM Studio", character: "Monkey D. Luffy").left)
+        .to eq("old" => [ "d" ], "new" => [])
+      expect(compare("DREAM Studio Luffy Monkey D. Ver.D", "DREAM Studio Monkey D. Luffy", studio: "DREAM Studio", character: "Monkey D. Luffy")).not_to be_carries
+      expect(compare("Dragon Studio Messmer Dragon", "Dragon Studio Messmer", studio: "Dragon Studio")).to have_attributes(carries?: false, differs?: true)
+      expect(carries?("DREAM Studio Luffy Monkey D.", "DREAM Studio Monkey D. Luffy", studio: "DREAM Studio", character: "Monkey D. Luffy")).to be(true)
     end
 
     it "keeps a word only the old listing's own names have" do
