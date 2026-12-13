@@ -54,6 +54,16 @@ RSpec.describe Images::Download do
     expect(ProductImage.columns.map(&:type)).not_to include(:binary)
   end
 
+  it "leaves the row as it is when told not to record, and still says the file's hash" do
+    stub_image
+
+    seen = nil
+    download(record: false) { |result| seen = [ result.sha256, File.binread(result.path) ] }
+
+    expect(seen).to eq([ sha256, bytes ])
+    expect(image.reload).to have_attributes(sha256: nil, sha256_at: nil)
+  end
+
   it "records the hash without a block and creates no file" do
     stub_image
 

@@ -729,7 +729,9 @@ on the franchise: every product the import creates gets the same one
 `bin/rails imports:automate` is the entry point for Heroku Scheduler, every
 hour, in a one-off dyno of its own like `suppliers:sync`
 ([`HEROKU_DEPLOYMENT.md`](HEROKU_DEPLOYMENT.md), section 17, "The scheduled
-run"). Nothing in the repository creates that entry. What a run does is the stage the owner set on
+run", and the checklist "Switching on stage 1 of the scheduled run"). Nothing
+in the repository creates that entry. `bin/rails ops:check` says, from the
+environment and the database alone, what stage 1 still lacks. What a run does is the stage the owner set on
 the app (owner, 2026-12-10):
 
 | `IMPORT_AUTOMATION` | What a run does |
