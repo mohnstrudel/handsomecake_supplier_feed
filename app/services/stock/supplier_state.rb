@@ -24,8 +24,9 @@ module Stock
   #   decides the variant. Empty where anything else leaves it unknown, or
   #   it is not unknown.
   # successor_proposed: a successor listing is proposed for the variant's
-  #   product (an open row of successor_candidates) while it is sold out or
-  #   closed; false otherwise, and always false for a state that delivers or
+  #   product (an open row of successor_candidates that holds the stock,
+  #   SuccessorCandidate#holds_stock?) while it is sold out or closed;
+  #   false otherwise, and always false for a state that delivers or
   #   is unknown. Stock::Policy leaves such a stock alone.
   SupplierState = Data.define(:kind, :quantity, :read_at, :detail, :listings, :stale, :successor_proposed) do
     def initialize(kind:, quantity:, read_at:, detail:, listings: [], stale: [], successor_proposed: false)

@@ -93,7 +93,7 @@ it works.
 | `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `MoneyAmounts` (a money amount in a description, found by code), `Photos` (the approved photos a model is shown), `Prompts::*`, `Tasks::*`, `Benchmark`. |
 | `app/models/description_instruction.rb`, `app/controllers/admin/description_instructions_controller.rb`, `app/views/admin/description_instructions/` | The wording of the description prompt an administrator saves, with the model of the descriptions and their translations (table `description_instructions`: rows only added, the latest in use), and its page under "Shop import". |
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
-| `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb` | A successor listing (a pre-order that returns in stock under a new URL): `Rule` (the candidates, from the database), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `Join` (what a join changes and its undo puts back), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
+| `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb` | A successor listing (a pre-order that closed, or a listing that is gone or discontinued, that returns in stock under a new URL): `Rule` (the candidates, from the database), `Titles` (what two titles say beyond state, studio and character), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `Join` (what a join changes and its undo puts back), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
 | `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), and its page and panel in the admin interface. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
@@ -394,33 +394,69 @@ Read `docs/IMPORT.md` first.
   anything being done about it.
 * **A hold is obeyed by the pipeline**, not by its callers: whatever starts a
   run later must not have to remember it.
-* **A pre-order that returns in stock under a new URL joins its product of
+* **A listing that returns in stock under a new URL joins its product of
   the shop by itself only where everything agrees** (owner, 2026-12-13:
   the application decides by itself as far as it can and asks him only in
-  exceptional cases; and the same day: our own image fingerprints first,
-  the model only as the fallback; `docs/IMPORT.md`, "A successor
-  listing"). Candidates come from a rule (`Imports::Successors::Rule`):
-  studio, character, and variants of the same scale, edition and colour;
-  a new listing in stock, a closed pre-order of a product of the shop. The
-  evidence comes in its order (`Evidence`, `Verdict`): identical files
+  exceptional cases; and the same day, on #68: the title first, compared
+  by its parts ("first compare the title, and where there is doubt, the
+  photos in a second step; mostly the title will be enough"), then our own
+  image fingerprints, the model only as the fallback; `docs/IMPORT.md`, "A
+  successor listing"). Candidates come from a rule
+  (`Imports::Successors::Rule`): studio, character, and variants of the
+  same scale, edition and colour; a new listing in stock; on the other
+  side a product of the shop whose listing is a closed pre-order, or is
+  gone (`NOT_FOUND_THRESHOLD`) or shown as discontinued, whatever it was
+  before (owner, 2026-12-13, decision 5 of #51; #68). A listing that is
+  only sold out counts only where it was a pre-order: the supplier refills
+  it under its own URL. Studios are compared without their generic words
+  (`Imports::Names::STUDIO_WORDS`) and without spaces, hyphens,
+  punctuation, case and accents, characters by their words in any order
+  or by their letters without spaces (owner, 2026-12-13, on #68). The
+  evidence comes in its order (`Titles`, `Evidence`, `Verdict`): the titles
+  of both listings without the markers of their state, the studio and the
+  character, where nothing or the same words are left (`Titles`; DX is
+  Deluxe and EX is Exclusive, `Titles::EQUAL`); then identical files
   (`SAME_FILES`, two), then identical and similar photos by their visual
   fingerprints (`ALIKE`, three), then one question per pair to the model,
   whose "yes" carries only with a likelihood of at least 90 and no
-  difference named. The import joins by itself only where the rule's
-  fields agree completely, there is exactly one candidate on each side,
-  one kind of evidence carries, and the owner switched it on
-  (`IMPORT_JOIN_SUCCESSORS`, off by default; only the owner sets it, on
-  the app: never in code, a seed, CI or a development environment). The
-  90 is a further hurdle and never enough on its own. No model work, an
-  error, a refusal, a photo that could not be had or a missing fingerprint
-  is a person's case, never a join. A join is a decision
+  difference named. A model's "no", "unsure" or named difference keeps the
+  title from carrying. The owner's answers of 2026-12-13 on #68: a word
+  left on one title only (Deluxe, a scale, 2.0, …) makes the pair a
+  person's case, never a join by itself, whatever the photos or the model
+  say (`title_differs`); the title alone may join a pre-order, while a
+  listing that was no pre-order needs the title and at least one agreeing
+  photo, identical or similar (`title_and_photo_needed`). The import joins
+  by itself only where the rule's fields agree completely, there is
+  exactly one candidate on each side, one kind of evidence carries, and
+  the owner switched it on (`IMPORT_JOIN_SUCCESSORS`, off by default; only
+  the owner sets it, on the app: never in code, a seed, CI or a
+  development environment). The 90 is a further hurdle and never enough on
+  its own. No model work, an error, a refusal, a photo that could not be
+  had or a missing fingerprint is a person's case, never a join. A join is a decision
   (`Imports::Decisions#join_successor`, under the locks of both products,
   logged on both with what carried it), leaves a product of the shop alone
   that a person is at (`successor_busy`), writes import tables only, and
   only a person undoes it (`undo_join`), exactly. A stopped or a joined
   product is never `ready`. Do not add
-  * a model that finds candidates, or a question where the fingerprints
-    carry;
+  * a model that finds candidates, or a question where the title or the
+    fingerprints carry;
+  * a model that compares titles;
+  * a word taken out of a title that is not a marker of the listing's
+    state, a word of the studio or the character both listings name, a
+    generic word of a studio's name, or glue (`Titles::STATE`,
+    `Names::STUDIO_WORDS`, `Titles::GLUE`), and never a letter, a number, an
+    edition, a version or a size; an entry of `Titles::EQUAL` or of these
+    lists without an example in the spec;
+  * a title that carries without the variants pairing completely, a join
+    by itself where a title leaves a word the other lacks, or a join by
+    itself of a listing that was no pre-order without the same title and
+    an agreeing photo;
+  * a sold-out listing that was in stock as an old side, or a time window
+    that takes a gone listing out;
+  * a change of the pre-order wording of the listing comparison
+    (`Ai::Prompts::ListingComparison::INSTRUCTIONS`) without a bump of its
+    version, or anything added to the input of the step `successor` (how
+    the old listing is known and the titles are named there already);
   * a join on one photo, or on a photo other listings have;
   * a threshold as a setting, or one that joins on its own;
   * a fingerprint on a supplier table, or a stored picture;
@@ -631,8 +667,13 @@ Read `docs/SHOPIFY.md` first.
     decision of 2026-12-10). Gone is `NOT_FOUND_THRESHOLD` "not found"
     answers and nothing less (rule 9). While a successor listing is
     proposed for the product (`successor_candidates`, `open`), nothing is
-    lowered until that is decided; the owner's own units come first all the
-    same;
+    lowered until that is decided: for a pre-order that closed; for a
+    listing that was no pre-order, only where at least one photo of the two
+    listings agrees, identical or similar, as the step stored it on the row
+    (owner, 2026-12-13, on #68: "if a photo matches, it is the same
+    figure"; `SuccessorCandidate#holds_stock?`). A title alone holds no
+    stock. The owner's own units come first all the same. The stock code
+    never compares photos or titles itself;
   * add a 0 after a reading that failed; a way for a person to keep the
     stock of a closed listing on offer other than a purchase; or a starting
     stock, and so a new product, for a closed listing

@@ -297,8 +297,9 @@ size, from another photo, where the SHA-256 no longer agrees. The content
 review makes it from the file it fetched anyway, and
 `bin/rails imports:fingerprints` for photos reviewed before; it is no
 picture and is never written to a supplier table. It is how a pre-order
-that returns in stock under a new URL is recognised by its photos
-([`IMPORT.md`](IMPORT.md), "A successor listing").
+that returns in stock under a new URL, or a listing in stock the supplier
+replaces with a new one, is recognised by its photos once the title leaves
+the pair to them ([`IMPORT.md`](IMPORT.md), "A successor listing").
 
 ### API clients
 
@@ -416,8 +417,10 @@ rather than repaired.
   rule is in `PreparedImage`, in `Imports::Decisions` and, as a check
   constraint, in the database.
 * **A successor listing** (a pre-order that returns in stock under a new
-  URL) is found by a rule, weighed by the photos' fingerprints and, only
-  where they do not carry, by a model's comparison
+  URL, or a listing that is gone or shown as discontinued and returns in
+  stock under a new one) is found by a rule, weighed first by its title
+  (compared by code, by its parts), then by the photos' fingerprints and,
+  only where they do not carry, by a model's comparison
   (`app/services/imports/successors/`, the step `successor`). A pair is a
   row of `successor_candidates`; a join moves the new listing into the
   product of the shop (its sources and its variants' base sources, in the
@@ -442,7 +445,8 @@ What the API, the feeds and the MCP endpoint deliver must stay what the
 supplier stated; a model's reading of a character name or a calculated price
 in the same row would end that guarantee the first time a serializer is
 extended. The separation is also what lets one prepared product be made from
-several listings (a pre-order that returns as goods in stock).
+several listings (a pre-order that returns as goods in stock, or a listing
+the supplier replaced with a new one).
 
 ## Shop connection
 

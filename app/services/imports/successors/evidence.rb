@@ -1,8 +1,9 @@
 module Imports
   module Successors
     # What the photos of a product of the shop and of a new listing say
-    # (owner, 2026-12-13, second decision: our own fingerprints first). It
-    # reads the database; it sends no request and asks no model.
+    # (owner, 2026-12-13, on #20: our own fingerprints first; on #68: after
+    # the title, Titles). It reads the database; it sends no request and
+    # asks no model.
     #
     # The photos of a side are the approved images of its prepared product
     # that have a SHA-256: all of them, not only the first few. A photo that

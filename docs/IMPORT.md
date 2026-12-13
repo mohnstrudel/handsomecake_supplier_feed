@@ -16,8 +16,9 @@ it writes to no shop either (see "The scheduled run"). Its stock is kept afterwa
 in a maintenance run, written in the same two places as a push
 ([`SHOPIFY.md`](SHOPIFY.md), "Stock"). A mail once a day says what the
 import did and what waits for a person (see "The daily report"). A
-pre-order that returns in stock under a new URL joins the product of the
-shop it was (see "A successor listing").
+pre-order that returns in stock under a new URL, and a listing in stock the
+supplier replaces with a new one, joins the product of the shop it was (see
+"A successor listing").
 Availability beyond the stock is a later phase (see "Not built yet").
 
 Related documents: [`ARCHITECTURE.md`](ARCHITECTURE.md) for the supplier feed
@@ -55,7 +56,7 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 | `prepared_variants` | The variants the shop will offer: edition, colour, scale (with its basis), SKU, the whole price calculation with what its shipping rests on (`shipping_cost_basis`), the shipping a person entered from 1000 USD on (`manual_shipping_cost_eur`), status (`active`, `excluded`, `withdrawn`). |
 | `prepared_variant_sources` | The supplier variants a prepared variant is made from: one `base`, and any number of `addon` variants whose full price is added. |
 | `prepared_images` | Per gallery image: what the content review found (`reviewed_status`), what counts (`status`: `approved`, `manual_review` or `excluded`), the reasons, a person's decision if there is one, and the visual fingerprint of its file (`visual_hash`, see "A successor listing"). |
-| `successor_candidates` | A new listing that may be the successor of a product of the shop whose pre-order closed: the two prepared products and the two listings, what the rule matched (`basis`), what the photos say (`evidence`), the model's comparison where it was asked (`answer`), why the code did not join (`reasons`), and the outcome: `open`, `joined` (with what it rests on, `carried_by`, who and when), `refused` or `lapsed` (see "A successor listing"). |
+| `successor_candidates` | A new listing that may be the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued: the two prepared products and the two listings, what the rule matched and how the old listing is known (`basis`), what the photos and, under `title`, the titles say (`evidence`), the model's comparison where it was asked (`answer`), why the code did not join (`reasons`), and the outcome: `open`, `joined` (with what it rests on, `carried_by`, who and when), `refused` or `lapsed` (see "A successor listing"). |
 | `import_decisions` | The log of what a person decided about a prepared product: who, when, what. Entries are never changed. |
 | `import_steps` | One row per prepared product and step: status, input fingerprint, attempts, why it waits, the error, and what it reported. |
 | `franchises`, `franchise_aliases`, `franchise_characters` | The shop's franchises under all their spellings, and the characters known to belong to them. A franchise the shop has carries the shop's entry (`shopify_metaobject_id`). |
@@ -77,7 +78,8 @@ once. The import key is `<supplier>:<supplier's product id>`, for example
 Asking again returns the same prepared product, and two processes asking at
 once cannot create two: the unique index decides.
 
-A pre-order that reappears as goods in stock under a new listing is found by
+A pre-order that reappears as goods in stock under a new listing, or a
+listing in stock that the supplier replaces with a new one, is found by
 the step `successor`, right after the new listing's content review, and joins
 the product of the shop it was (see "A successor listing"). Any other statue
 listed twice under different IDs (a second listing by mistake, a pre-order
@@ -119,7 +121,7 @@ empty a field and it stays empty.
 | `variants` | `ReadVariants` | no | One prepared variant per supplier variant: edition, colour, scale, the full price in USD the calculation starts from. |
 | `pricing` | `CalculatePrices` | no | Price and cost per variant, with the ECB rate of the moment. |
 | `image_review` | `ReviewImages` | yes | Content review of the whole gallery; the verdict per image, and the visual fingerprint of every file it fetched. |
-| `successor` | `CompareSuccessor` | sometimes | Whether the new listing is the successor of a closed pre-order of a product of the shop: the rule, the photos' fingerprints, and a model only where they do not carry. Joins by itself where everything agrees and the owner switched it on, else stops for a person (see "A successor listing"). For a listing without a candidate it reads nothing and costs nothing. |
+| `successor` | `CompareSuccessor` | sometimes | Whether the new listing is the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued: the rule, the title, the photos' fingerprints, and a model only where they do not carry. Joins by itself where everything agrees and the owner switched it on, else stops for a person (see "A successor listing"). For a listing without a candidate it reads nothing and costs nothing. |
 | `analysis` | `Analyze` | yes | What the approved images and the listing show: product type (what the object is: statue, bust, action figure; not the shop's product type, which the plan takes from the franchise's category), franchise, characters, theme, features. |
 | `franchise` | `FindFranchise` | sometimes | Which franchise of the shop it is. A model is asked only about a name the directory does not know. |
 | `identity` | `BuildIdentity` | no | Character, theme, studio, material, title, SKUs, release date, where the goods are, measurements. |
@@ -266,7 +268,7 @@ Three kinds of findings are kept apart, each as a list of
 | `character_unconfirmed` | identity | The model was not sure; the supplier's wording is used. |
 | `many_characters` | identity | More than three characters were recognised. |
 | `studio_missing` | identity | The listing names no studio. |
-| `successor_undecided` | successor | The new listing may be the successor of a closed pre-order of a product of the shop, and the code does not join by itself: the detail names the product and why (the photos do not carry, the model doubts or was not asked, two candidates, the switch is off, …). A person joins the two or says they are different statues; it cannot be accepted. Until then the preparation ends at the step. |
+| `successor_undecided` | successor | The new listing may be the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued, and the code does not join by itself: the detail names the product, how its listing is known, what the titles say and why (a title leaves a word the other lacks, the photos do not carry, a listing that was no pre-order lacks the same title and an agreeing photo, the model doubts or was not asked, two candidates, the switch is off, …). A person joins the two or says they are different statues; it cannot be accepted. Until then the preparation ends at the step. |
 | `possible_duplicate` | identity | Another prepared product already has the SKU, and no theme tells the two apart: the same statue listed twice, or another statue of the character. A numbered SKU is proposed; accepting the reason says it is another statue. Also when the number that follows from a product of the shop a person said is another statue is passed over because another prepared product has it. |
 | `sku_not_unique` | identity | Two variants of the product would share a SKU. |
 | `sku_incomplete` | identity | A SKU cannot be built without studio and character, or for a variant whose edition is not known while other variants have one. |
@@ -370,8 +372,12 @@ A product's page (`/admin/products/:id`) has three tabs:
   [`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"), the steps, and the
   decisions above. A listing that was never prepared is taken in from here.
   Where a successor listing is proposed or was joined, the pages of both
-  listings show a panel **A successor listing**: the other product, what the
-  rule matched, the photos' evidence with the pairs of photos that agreed
+  listings show a panel **A successor listing**: the other product, how its
+  old listing is known (a pre-order, gone, shown as discontinued), what the
+  rule matched, what the titles say ("The title": the same, they differ
+  with the words each says beyond the other, a title does not name the
+  character, or not compared yet), the photos' evidence with the pairs of
+  photos that agreed
   side by side (approved images only, at the supplier's URLs), the model's
   answer, why the code did not join, and the buttons "The same statue:
   join", "Another statue" or, once joined, "Undo" (see "A successor
@@ -751,13 +757,26 @@ fingerprint with its verdict. Only approved photos are ever compared (see
 
 FNC often lists a statue twice: first as a pre-order, later, once the goods
 arrived, as a new listing in stock under a new URL, while the pre-order
-listing closes. Where the pre-order's product is in the shop, the new
-listing is its successor: the product of the shop reads the new listing
-from then on (its variants, prices, stock and warehouse location), and no
-second product is made (#20). The owner decided on 2026-12-13 that the
-application joins the two by itself where everything agrees and asks him
-only otherwise, and the same day that our own image fingerprints come
-first and a model only where they do not tell.
+listing closes. FNC also takes down a listing that was in stock and puts
+the same statue up again under a new URL, in stock as well (#68). Where the
+old listing's product is in the shop, the new listing is its successor: the
+product of the shop reads the new listing from then on (its variants,
+prices, stock and warehouse location), and no second product is made (#20).
+
+The owner decided on 2026-12-13 that the application joins the two by
+itself where everything agrees and asks him only otherwise; the same day
+that our own image fingerprints come first and a model only where they do
+not tell; and later the same day, on #68, that a listing that is gone or
+shown as discontinued counts as well, whatever it was before (decision 5
+of #51: a ticket of its own, before #30), and that the title comes first,
+compared by its parts: "first compare the title, and where there is doubt,
+the photos in a second step; mostly the title will be enough". His answers
+on the plan's open choices, also 2026-12-13: a word left on one title only
+makes the pair a person's case, whatever the photos say; the title alone
+joins a pre-order, while a listing that was no pre-order needs the title
+and at least one agreeing photo ("if a photo matches, it is the same
+figure"); studios are compared without their generic words and spaces, and
+DX is Deluxe.
 
 ### The rule
 
@@ -769,12 +788,29 @@ no model finds one. A pair is a candidate when
   no product of the shop;
 * the old listing is another listing of the same supplier, the primary
   listing of a prepared product that has a product of the shop and no
-  hold, and a pre-order that closed: delisted (after `NOT_FOUND_THRESHOLD`
-  answers "not found", one missing page proves nothing), or shown as
-  discontinued or sold out. A pre-order is a listing whose title says so,
-  or whose last availability the feed recorded before it closed was
-  "pre-order";
-* studio and character agree (the character in any word order);
+  hold, and closed, known as one of three (`Rule#closing`, in this order):
+
+  | The old listing, as the feed stores it | A pre-order (its title says so, or the last open availability recorded is `preorder`) | Known as |
+  | --- | --- | --- |
+  | delisted (gone) | yes | `pre_order` |
+  | delisted (gone) | no | `gone` |
+  | not delisted, shown as discontinued | yes | `pre_order` |
+  | not delisted, shown as discontinued | no | `discontinued` |
+  | not delisted, sold out | yes | `pre_order` |
+  | not delisted, sold out | no | no candidate: the supplier refills it under its own URL |
+  | pre-order, in stock, unknown | | no candidate |
+
+  Gone is `products.delisted_at`: `NOT_FOUND_THRESHOLD` answers "not found",
+  one missing page proves nothing. A delisted listing is shown as
+  discontinued too, so gone is read first, and a pre-order first of all: a
+  pre-order that is gone stays a pre-order, with its sentences and its
+  question to the model. There is no time window: a statue gone for long
+  stays an old side;
+* studio and character agree: the studio without its generic words
+  (`Imports::Names::STUDIO_WORDS`: Studio, Studios, Toy, Toys), spaces,
+  hyphens, punctuation, case and accents ("Ling Yue Studio" and "LingYue"
+  are one); the character by its words in any order, or by its letters
+  without spaces and hyphens ("Hu Tao" and "HuTao" are one);
 * at least one variant of the product (active, or one the shop has) and
   one active variant of the new listing agree in scale, edition and
   colour, one to one;
@@ -785,8 +821,44 @@ The pair is **complete** when every such variant on both sides is in
 exactly one pair and every pair states a scale and an edition: a scale or
 an edition neither listing states is never taken as agreeing.
 
+How the old listing is known is stored with the pair
+(`basis["former_listing"]["known_as"]`); a row written before #68 has no
+such key, and every one of them was a pre-order
+(`Imports::Successors.known_as`).
+
 ### The evidence, in its order
 
+0. **The title** (`Imports::Successors::Titles`): code, no model. Each
+   title is read in its parts. Taken out: the markers of the listing's
+   state (`Titles::STATE`: pre-order, in stock, sold out, out of stock, in
+   any bracket or none); the new listing's studio and character, in any
+   order and in either spelling (words, or letters without spaces), with
+   the generic words of a studio's name; and glue (`Titles::GLUE`: statue,
+   statues, scale, ver, version, edition, with, the, and, of). Every scale
+   is one word ("1/6" and "1:6" are one, "1/4" is another), "2.0" is the
+   words "2" and "0", and two spellings of one word are one
+   (`Titles::EQUAL`: DX is Deluxe, EX is Exclusive). What is left of each
+   title is compared:
+   * **the same words, or none, on both sides, and both titles name the
+     character**: the title carries. "(PRE-ORDER) Singularity Studio
+     Messmer" and "(IN STOCK) Messmer Singularity" are one statue;
+   * **a word left on one side only** (an edition or a grade, a scale, a
+     version or a number, a theme, a part or a kind, a feature, a franchise
+     only one title names, a tag in brackets that is no state): the pair is
+     a person's case, never a join by itself, whatever the photos or the
+     model say (`title_differs`). They are still weighed and shown;
+   * **the same words, but a title does not name the character** (or has
+     no Latin letters): the title says nothing, and the photos decide.
+
+   Nothing that tells two statues apart is taken out: a state says nothing
+   about the statue; the names are one set of words, the new listing's,
+   taken out of both titles alike (a word only the old listing's own
+   "Product name" has stays); glue holds no letter, number, edition,
+   version, size, part or kind ("figure" is no glue, nor is "a": "Version
+   A" stays). `STATE`, `GLUE` and `EQUAL` grow only by a change of the code
+   with an example in the spec. The result is stored with the pair
+   (`evidence["title"]`: what is left of each title, whether each names the
+   character, whether it carries).
 1. **Identical files** (`Imports::Successors::Evidence`): a SHA-256 the
    approved photos of both sides have. The content review hashed them;
    neither the old photos nor a model is needed, so this works also when
@@ -806,8 +878,10 @@ an edition neither listing states is never taken as agreeing.
    identical file.
 3. **The model's comparison, as the fallback** (`Ai::Tasks::CompareListings`;
    [`AI.md`](AI.md), "The listing comparison"): only for a complete pair
-   whose photos do not carry, where both sides have approved photos, and
-   only behind `IMPORT_AI_ENABLED` and the budgets. It is shown the two
+   whose title and photos do not carry, where both sides have approved
+   photos, and only behind `IMPORT_AI_ENABLED` and the budgets. A pair
+   whose old listing was no pre-order is asked in a second wording, which
+   says nothing of pre-orders, renders or prototypes. It is shown the two
    titles and up to three approved photos a side (`Ai::Photos`) and answers
    the same statue `yes`, `no` or `unsure`, a likelihood from 0 to 100 and
    the differences it sees. It carries a join only with `yes`, a likelihood
@@ -830,9 +904,17 @@ names what fails:
 * exactly one candidate for the new listing, and exactly one successor for
   the product of the shop;
 * the pair is complete;
-* one kind of evidence carries, in the order above. The likelihood of 90 is
-  a further hurdle, never enough on its own; a `no` or a difference the
-  model named also keeps similar photos from carrying.
+* no title leaves a word the other lacks (`title_differs`);
+* where the old listing was no pre-order (gone or discontinued), the title
+  carries and at least one photo agrees, identical or similar
+  (`title_and_photo_needed`): neither the title alone, nor the photos or
+  the model without the title, join such a pair by itself;
+* one kind of evidence carries, in the order above: `same_title` first,
+  then `identical_photos`, `similar_photos`, `model`. The likelihood of 90
+  is a further hurdle, never enough on its own; a `no`, an `unsure` or a
+  difference the model named on the row (from an earlier run) keeps the
+  title and similar photos from carrying, while two identical files still
+  carry.
 
 Then, and only where `IMPORT_JOIN_SUCCESSORS` is on, the step joins
 (`Imports::Decisions#join_successor`, who: `the import itself`), under the
@@ -861,8 +943,9 @@ which a person confirms, writes what follows ([`SHOPIFY.md`](SHOPIFY.md),
 "What the supplier says").
 
 Every join is logged on both products with what the rule matched, the
-evidence, the model's answer and what carried it (`identical_photos`,
-`similar_photos`, `model` or `person`); the panel and the daily report show
+evidence, the model's answer and what carried it (`same_title`,
+`identical_photos`, `similar_photos`, `model` or `person`); the panel and
+the daily report show
 it, and a person can undo it (`undo_join`): the sources, keys, base sources
 and the new listing's prepared product are put back exactly, and the pair
 is refused. Nothing is deleted.
@@ -872,25 +955,60 @@ is refused. Nothing is deleted.
 A listing that closed or is gone gives the owner's own units, otherwise 0
 (part 1 of #51; [`SHOPIFY.md`](SHOPIFY.md), "The rule"). While a successor
 listing is proposed for the product of the shop (an `open` row of
-`successor_candidates`), its stock is not lowered and not refilled until the
-proposal is decided (`successor_proposed`); the owner's own units are
-offered all the same. That holds for a closed, a gone and a sold-out
-listing alike. Refused or lapsed, the rule applies; joined, each paired
-variant reads the new listing, and a variant without a pair, or a product
-whose join was undone, reads the closed listing again. The cases are in
-[`SHOPIFY.md`](SHOPIFY.md), "What the supplier says". The daily report lists
-an open proposal under "Waiting" every day.
+`successor_candidates`) and the proposal holds the stock
+(`SuccessorCandidate#holds_stock?`), its stock is not lowered and not
+refilled until the proposal is decided (`successor_proposed`); the owner's
+own units are offered all the same:
 
-**A known limit** (decision 5 of #51, the default): the rule proposes a
-successor only for a pre-order that closed, and only a listing in stock as
-its successor. An in-stock listing the supplier rebuilds under a new URL,
-or a pre-order rebuilt as a pre-order, gets no proposal: its product goes
-to the owner's own units, otherwise 0, although the statue is still on
-offer, and the new listing is prepared as a product of its own and stops
-as a possible duplicate (`possible_duplicate`, `sku_in_shop`,
-`title_in_shop`). Nothing joins the two (joining any two listings is #25).
-While a person confirms every lowering the duplicate report stands beside
-it; it should be settled before #30 writes the stock without a person.
+| The old listing | The open proposal | The stock |
+| --- | --- | --- |
+| A closed pre-order (also sold out or gone) | any, also a row from before #68 | stays (`successor_proposed`) |
+| Gone or discontinued, no pre-order | at least one identical or similar photo stored on the row | stays (`successor_proposed`) |
+| Gone or discontinued, no pre-order | no photo agrees, also where the title carries | the rule: the own units, else 0 (`listing_closed`); the detail says that a proposal holds nothing |
+
+The owner's words for the second and third rows (2026-12-13, on #68): "if a
+photo matches, it is the same figure". A title alone holds no stock. The
+stock code reads what the step stored on the row and compares nothing
+itself. Refused or lapsed, the rule applies; joined, each paired variant
+reads the new listing (the refill follows from 0), and a variant without a
+pair, or a product whose join was undone, reads the closed listing again.
+The cases are in [`SHOPIFY.md`](SHOPIFY.md), "What the supplier says". The
+daily report lists an open proposal under "Waiting" every day.
+
+### False candidates
+
+* Two editions as two variants of one listing are one product. Two
+  listings that state different editions, scales or colours in their
+  options do not pair: no candidate.
+* Two listings **without options** both read as `Regular` with the
+  listing's scale, so two different statues of a studio and character can
+  be a complete candidate. Their titles tell most of them apart (a form, a
+  version, a number, an edition, a size): a word left on one side makes the
+  pair a person's case. Two different statues under the same title (a new
+  sculpt sold under the old name) join by themselves on the title where the
+  variants pair completely, there is one candidate on each side and the
+  switch is on (for a listing that was no pre-order only with an agreeing
+  photo). That is the price of "the title comes first"; the join is logged,
+  in the daily report, and undone exactly by a person.
+* Two listings both in stock, none closed: no candidate.
+* A statue gone for long stays an old side for every later in-stock
+  listing of its studio and character; a character with two gone statues
+  in the shop gives a new listing two candidates, always a person's case
+  (`several_candidates`).
+* A listing that is gone and comes back at the same URL is no old side any
+  more once it is read again (`relisted`): an open proposal lapses at the
+  new listing's next run. A join made meanwhile stays until a person
+  undoes it.
+* The candidate is found by the pages' fields (studio and character), not
+  by the title: a page that names no studio is no candidate, and no title
+  is compared.
+
+**A known limit:** a pre-order rebuilt as a pre-order, and any pair whose
+new listing is not in stock, gets no proposal: its product goes to the
+owner's own units, otherwise 0, and the new listing stops as a possible
+duplicate (`possible_duplicate`, `sku_in_shop`, `title_in_shop`). Nothing
+joins the two (joining any two listings is #25). Proposals that stay open
+for ever are #71.
 
 ### Photos reviewed before fingerprints existed
 
@@ -1211,12 +1329,12 @@ never filled in.
 | --- | --- | --- |
 | Header | The stage of the scheduled run; each active supplier's last successful synchronisation. | `FeedSettings`, `suppliers` |
 | New products | The listings the import took in during the period, newest first: title, state, the reasons a person has to look at (an excluded product's reasons for the exclusion), the first approved image, the supplier's page, the variants with SKU, the supplier's full price in USD and the shop's price where it is calculated, whether the shop has the product and its status as a push last read it, and what the latest dry run says. Also how many listings first seen since `IMPORT_AUTOMATION_SINCE` were not taken in yet. | `prepared_*`, `PreparedImage.first_approved_urls`, `Admin::ShopLinks`, `ShopPush.latest_states`, `Imports::Automation::Selection` |
-| Joined listings | Each join of a successor listing in the period and each undo, from the log of the product of the shop: the listing it reads now and the one it read before, whether the code joined by itself or a person did, and what it rested on (identical or similar photos with their numbers, the model's likelihood, a person's decision). Who decided is not part of it. | `import_decisions` (`join_successor`, `undo_join`) |
+| Joined listings | Each join of a successor listing in the period and each undo, from the log of the product of the shop: the listing it reads now and the one it read before, whether the code joined by itself or a person did, and what it rested on (the same title, identical or similar photos with their numbers, the model's likelihood, a person's decision). Who decided is not part of it. | `import_decisions` (`join_successor`, `undo_join`) |
 | Numbers | Listings first seen; listings changed, by kind of change; products taken in, and products taken up again; the scheduled runs by status, with their counts summed; the writes to the shop by action and status; the stock ledger's entries by reason. | `products.first_seen_at`, `product_changes`, `prepared_products`, `import_steps`, `import_runs`, `shop_pushes`, `stock_entries` |
 | Problems | Scheduled runs that failed, were blocked or were interrupted, and why model work or the dry runs stopped; synchronisations that did not succeed; active suppliers without a successful synchronisation for 2 h 15 min (what `ops:check` allows an hourly entry); writes to the shop that failed or are incomplete; requests of the admin interface that never finished; failed jobs; a previous report whose delivery failed, is unknown or never ended; the daily run's jobs of the day that were not finished when the report was built (not finished yet, still running, failed, or stopped because the supplier refused), with an error's class. A run, a synchronisation or a write counts in the period in which it ended. | `import_runs`, `sync_runs`, `shop_pushes`, `shop_push_requests`, Solid Queue's failed executions, `daily_reports`, `daily_job_runs` (`Daily::Status`) |
 | Review cases | The products in state `review` with their open reasons; those in state `failed` with the step that failed and its error's class. | `prepared_products`, `import_steps` |
 | Missing metadata | From each product's latest push that creates or completes it, the problems that name something the shop lacks (an entry for the franchise, scale, edition, colour or warehouse location; the studio, the category, a metafield definition, a translation), by code; and how many products carry an assumed release date. Excluded products are left out. | `shop_pushes.problems` (the codes of `Shopify::ProductPlan`), `prepared_products.notes` |
-| Waiting | Products waiting, by step and reason; products not prepared yet; ready products the shop does not have, with what their dry runs say, those that would be created and those blocked, with what blocks them; drafts the import created that a push read as a draft, with what a dry run of their activation found; paused products; open proposals of a successor listing, with both products, the photos' numbers, the model's answer and why the code did not join. | `import_steps`, `Admin::ShopNumbers`, `Admin::ShopLinks`, `shop_products`, `shop_pushes`, `successor_candidates` |
+| Waiting | Products waiting, by step and reason; products not prepared yet; ready products the shop does not have, with what their dry runs say, those that would be created and those blocked, with what blocks them; drafts the import created that a push read as a draft, with what a dry run of their activation found; paused products; open proposals of a successor listing, with both products, what the titles say (the same, they differ, a title does not name the character; not on a row the step has not weighed since #68), the photos' numbers, the model's answer and why the code did not join. | `import_steps`, `Admin::ShopNumbers`, `Admin::ShopLinks`, `shop_products`, `shop_pushes`, `successor_candidates` |
 | Instalment plan | Products of the shop whose latest push left the instalment plan open (its step planned, skipped or failed, or a note that a person has to do it), and products a maintenance run found still in the plan. | `shop_pushes`: the step `selling_plan`, the notes `selling_plan_by_hand`, `selling_plan_group_missing` and `still_in_instalment_plan` |
 | Stock | The counts of the stock status, when the shop's levels were last read, the variants whose stock is due to be written (a closed or gone listing among them, with the reason `listing_closed`), and the products with a closed or gone listing that are still on offer: the shop does not state 0 for a variant of theirs. At 0 a product leaves that list by itself. | `Stock::Status`, `shop_variants` |
 | Model work | Images reviewed, by status; paid requests by purpose, and cache hits; the period's cost; what the business day before cost against the day's budget; the month's spending against its budget; why model work stops, if it does. | `image_reviews`, `ai_requests`, `Ai::Budget` (`#summary`, `#spent_on`), `Imports::Pipeline.ai_blocker` |
@@ -1392,9 +1510,14 @@ in the code and has tests; a different decision is a small change.
 | The daily report's new products are the listings the import took in, whether or not the shop has them. | `Reports::Daily::Content#new_products` |
 | A refused delivery of the daily report is tried again on the same day, three attempts at most; one that broke off after it began is sent again only with `AGAIN=yes`. | `Reports::Daily::Delivery` (`MAX_ATTEMPTS`, `REFUSED`) |
 | The import joins a successor listing by itself only once the owner set `IMPORT_JOIN_SUCCESSORS`. | `FeedSettings.import_join_successors?` |
-| Two identical photos, or three identical and similar ones together, carry a join; similar is at most 4 of 64 bits and 16 of 255 per colour value apart. The fingerprint keeps colour. | `Imports::Successors::Evidence` (`SAME_FILES`, `ALIKE`), `Images::Fingerprint` |
+| The title comes first: what is left once the state, the studio, the character and glue are taken out carries a join where it is the same on both sides and both name the character (owner, 2026-12-13). | `Imports::Successors::Titles` (`STATE`, `GLUE`, `EQUAL`) |
+| A word left on one title only makes the pair a person's case, whatever the photos or the model say (owner, 2026-12-13). | `Imports::Successors::Verdict` (`title_differs`) |
+| The title alone joins a pre-order; a listing that was no pre-order joins by itself only on the title and at least one identical or similar photo (owner, 2026-12-13). | `Imports::Successors::Verdict` (`title_and_photo_needed`) |
+| Where neither title carries nor differs (a title does not name the character), two identical photos, or three identical and similar ones together, carry a join of a pre-order; similar is at most 4 of 64 bits and 16 of 255 per colour value apart. The fingerprint keeps colour. | `Imports::Successors::Evidence` (`SAME_FILES`, `ALIKE`), `Images::Fingerprint` |
+| An open proposal for a listing that was no pre-order holds the stock only with an identical or similar photo stored on the row; a pre-order's always (owner, 2026-12-13). | `SuccessorCandidate#holds_stock?` |
+| Studios are compared without Studio, Studios, Toy and Toys; DX is Deluxe and EX is Exclusive (owner, 2026-12-13). | `Imports::Names::STUDIO_WORDS`, `Imports::Successors::Titles::EQUAL` |
 | A joined product is prepared again from the new listing by the existing rules (names, texts and images included). | `Imports::Successors::Join` |
-| An old listing counts as closed once delisted (`NOT_FOUND_THRESHOLD`) or shown as discontinued or sold out; only a pre-order has a successor. | `Imports::Successors::Rule` |
+| An old listing counts once it is gone (`NOT_FOUND_THRESHOLD`) or shown as discontinued, whatever it was before; a listing that is only sold out counts only where it was a pre-order; no time window (owner, 2026-12-13, #68). | `Imports::Successors::Rule#closing` |
 | A scale or an edition neither listing states is not taken as agreeing: a person decides. | `Imports::Successors::Rule` (`complete`) |
 | Refusing a successor says only "not joined"; whether the shop's product is another statue is still asked (`declare_other_statue`). | `Imports::Decisions#refuse_successor` |
 
@@ -1404,13 +1527,18 @@ in the code and has tests; a different decision is a small change.
   `addon`; there is no screen for it yet. If the supplier removes the addon's
   variant, the link goes with it and the basis is the variant's own price
   again.
-* A pre-order that reappears in stock under a new listing joins its product
-  of the shop (see "A successor listing"). Any other listing that
-  reappears under a new supplier ID (a pre-order whose product is not in
-  the shop, an in-stock listing replaced by another, a second listing by
-  mistake) is reported as a `possible_duplicate`, with a numbered SKU
+* A pre-order that reappears in stock under a new listing, and a listing in
+  stock that is gone or discontinued and reappears in stock under a new
+  one, joins its product of the shop (see "A successor listing"). Any other
+  listing that reappears under a new supplier ID (a pre-order whose product
+  is not in the shop, a pre-order rebuilt as a pre-order, a second listing
+  by mistake) is reported as a `possible_duplicate`, with a numbered SKU
   proposed in case it is another statue; joining two such listings has no
   screen yet (#25). Until then one of the two is excluded by hand.
+* The comparison of titles has met few real titles: the panel shows what
+  was left of each, so that the first proposals can be read before the
+  owner switches `IMPORT_JOIN_SUCCESSORS` on. A candidate is found by the
+  pages' studio and character, not by the title.
 * The listing comparison and the thresholds of the visual fingerprints have
   met no real photo: the specs make their pictures. The panel shows the
   pairs of photos that agreed, so that the first proposals can be read
