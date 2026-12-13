@@ -1,14 +1,18 @@
 module Imports
-  # A pre-order that returns in stock under a new URL joins its product
-  # (owner, 2026-12-13; docs/IMPORT.md, "A successor listing").
+  # A pre-order that closed, or a listing that is gone or shown as
+  # discontinued, that returns in stock under a new URL joins its product
+  # (owner, 2026-12-13, on #20 and #68; docs/IMPORT.md, "A successor
+  # listing").
   #
   # * Rule: which new listing may be the successor of which product of the
   #   shop. From the database alone: no model finds a candidate.
+  # * Titles: what the two titles say beyond the listing's state, the
+  #   studio and the character. Code, no model; the first evidence.
   # * Evidence: what the photos say, identical files first, then similar
   #   photos by their visual fingerprint. Code, no model.
   # * Verdict: whether the code joins by itself. The model's comparison
-  #   (Ai::Tasks::CompareListings) is the fallback where the photos do not
-  #   carry, and its likelihood is never enough on its own.
+  #   (Ai::Tasks::CompareListings) is the fallback where the title and the
+  #   photos do not carry, and its likelihood is never enough on its own.
   #
   # The step that applies them is Steps::CompareSuccessor; a join, a refusal
   # and an undo are decisions (Imports::Decisions).
@@ -16,9 +20,12 @@ module Imports
     # Who a join made by itself is recorded as: a fixed text, not an address.
     AUTOMATIC = "the import itself".freeze
 
+    # How the old listing of a pair is known (Rule::Closing).
+    KNOWN_AS = %w[pre_order gone discontinued].freeze
+
     # What a join rests on (successor_candidates.carried_by), as a person reads it.
     CARRIED_BY = {
-      "identical_photos" => "identical photos", "similar_photos" => "similar photos", "model" => "the model's comparison",
+      "same_title" => "the same title", "identical_photos" => "identical photos", "similar_photos" => "similar photos", "model" => "the model's comparison",
       "person" => "a person's decision"
     }.freeze
 
@@ -34,6 +41,8 @@ module Imports
       "comparison_refused" => "the model refused to compare them",
       "photos_unavailable" => "a photo of a listing could not be had",
       "comparison_doubts" => "the model's comparison does not carry a join (\"yes\", a likelihood of at least 90 and no difference are needed)",
+      "title_differs" => "one title says a word the other lacks: a person decides, whatever the photos or the model say",
+      "title_and_photo_needed" => "the former listing was no pre-order: a join by itself needs the same title and at least one identical or similar photo",
       "switch_off" => "the import does not join by itself (IMPORT_JOIN_SUCCESSORS is off)"
     }.freeze
 
@@ -41,5 +50,33 @@ module Imports
 
     def carried_by_text(code) = CARRIED_BY.fetch(code.to_s, code.to_s.tr("_", " "))
     def not_joined_text(code) = NOT_JOINED.fetch(code.to_s, code.to_s.tr("_", " "))
+
+    # How the old listing of a row is known (basis["former_listing"]
+    # ["known_as"]). A row written before #68 has no such key, and every one
+    # of them was a pre-order.
+    def known_as(basis)
+      value = basis.to_h.dig("former_listing", "known_as")
+      KNOWN_AS.include?(value) ? value : "pre_order"
+    end
+
+    # What a row's stored title says (evidence["title"], Titles::Result#to_h):
+    # "same", "differs" (a word on one side only), "unnamed" (a title does
+    # not name the character), or nil where the row has none yet.
+    def title_state(evidence)
+      title = evidence.to_h["title"]
+      return nil unless title.is_a?(Hash)
+      return "same" if title["carries"] == true
+      return "differs" if title.dig("left", "old") != title.dig("left", "new")
+
+      "unnamed"
+    end
+
+    # Whether the row's stored evidence has at least one identical or
+    # similar pair of photos (Evidence, which leaves out what other listings
+    # have).
+    def photo_agrees?(evidence)
+      evidence = evidence.to_h
+      Array(evidence["identical"]).any? || Array(evidence["similar"]).any?
+    end
   end
 end
