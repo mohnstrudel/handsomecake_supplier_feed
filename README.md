@@ -34,9 +34,13 @@ imports:automate`, hourly) prepares new listings and what is due again, asking
 a model only where model work is switched on and within the budgets, and reads
 in dry runs what a push would do; it does nothing until the owner sets its
 stage on the app (`IMPORT_AUTOMATION`), and it writes to no shop. A daily
-report (`bin/rails report:send`, once a day) mails what the import did and
-what waits for a person, built from the database and sent at most once a
-day ([`docs/IMPORT.md`](docs/IMPORT.md), "The daily report").
+run (`bin/rails daily:run`, hourly) does each daily job once a business day
+at a time of the shop's day, summer and winter: it reads the known listings
+and the shop's stock again, and at 06:30 it sends the daily report, which
+mails what the import did and what waits for a person, built from the
+database and sent at most once a day
+([`docs/IMPORT.md`](docs/IMPORT.md), "The daily report"). It writes to no
+shop either.
 
 First supplier: **Fanatic Anime Store (FNC)**,
 `https://www.fanaticanimestore.com/shop-all/?sort=newest`.
@@ -154,6 +158,7 @@ bin/rails "suppliers:initial_sync[fnc]" PAGES=3    # explicit initial import: 3 
 bin/rails "suppliers:initial_sync[fnc]" UNTIL=21500  # ... or back to a product ID / URL
 bin/rails suppliers:refresh_existing               # re-check a batch of known products
 bin/rails suppliers:retry_failed                   # retry failed extractions
+bin/rails daily:run                                # the daily jobs that are due: listings, the shop's stock, the daily report
 bin/rails "suppliers:import[https://www.fanaticanimestore.com/pre-order-singularity-studio-messmer-with-led/]"
 bin/rails suppliers:status
 ```
@@ -390,8 +395,7 @@ repository deploys nothing by itself.
 
 ## Not built yet
 
-The rest of the import engine: availability beyond the stock, sending the
-daily report at 06:30 in Berlin all year (#31), a connection to StoreMate (purchases are a person's entries until
+The rest of the import engine: availability beyond the stock, a connection to StoreMate (purchases are a person's entries until
 then) and everything that writes to the shop by itself. The preparation of
 products exists with its admin views (`docs/IMPORT.md`) and uses the model
 work (`docs/AI.md`); the scheduled run prepares and makes dry runs once the

@@ -952,9 +952,12 @@ old for a starting stock.
 
 One mail a day says what the import did since the previous report and what
 waits for a person (#23). It is built from the database alone, stored
-whether or not it can be sent, and a day never gets two.
-`bin/rails report:send` builds and sends it; Heroku Scheduler starts it once
-a day ([`HEROKU_DEPLOYMENT.md`](HEROKU_DEPLOYMENT.md), section 15).
+whether or not it can be sent, and a day never gets two. The daily run
+(`bin/rails daily:run`, which Heroku Scheduler starts every hour) sends it
+at `REPORT_TIME`, 06:30 in `BUSINESS_TIME_ZONE` by default, summer and
+winter (see "Who sends it, and when";
+[`HEROKU_DEPLOYMENT.md`](HEROKU_DEPLOYMENT.md), step 5 and section 15).
+`bin/rails report:send` builds and sends it by hand, and
 `bin/rails report:show` prints it.
 
 ### What a report covers
@@ -986,7 +989,7 @@ never filled in.
 | Header | The stage of the scheduled run; each active supplier's last successful synchronisation. | `FeedSettings`, `suppliers` |
 | New products | The listings the import took in during the period, newest first: title, state, the reasons a person has to look at (an excluded product's reasons for the exclusion), the first approved image, the supplier's page, the variants with SKU, the supplier's full price in USD and the shop's price where it is calculated, whether the shop has the product and its status as a push last read it, and what the latest dry run says. Also how many listings first seen since `IMPORT_AUTOMATION_SINCE` were not taken in yet. | `prepared_*`, `PreparedImage.first_approved_urls`, `Admin::ShopLinks`, `ShopPush.latest_states`, `Imports::Automation::Selection` |
 | Numbers | Listings first seen; listings changed, by kind of change; products taken in, and products taken up again; the scheduled runs by status, with their counts summed; the writes to the shop by action and status; the stock ledger's entries by reason. | `products.first_seen_at`, `product_changes`, `prepared_products`, `import_steps`, `import_runs`, `shop_pushes`, `stock_entries` |
-| Problems | Scheduled runs that failed, were blocked or were interrupted, and why model work or the dry runs stopped; synchronisations that did not succeed; active suppliers without a successful synchronisation for 2 h 15 min (what `ops:check` allows an hourly entry); writes to the shop that failed or are incomplete; requests of the admin interface that never finished; failed jobs; a previous report whose delivery failed, is unknown or never ended. A run, a synchronisation or a write counts in the period in which it ended. | `import_runs`, `sync_runs`, `shop_pushes`, `shop_push_requests`, Solid Queue's failed executions, `daily_reports` |
+| Problems | Scheduled runs that failed, were blocked or were interrupted, and why model work or the dry runs stopped; synchronisations that did not succeed; active suppliers without a successful synchronisation for 2 h 15 min (what `ops:check` allows an hourly entry); writes to the shop that failed or are incomplete; requests of the admin interface that never finished; failed jobs; a previous report whose delivery failed, is unknown or never ended; the daily run's jobs of the day that were not finished when the report was built (not finished yet, still running, failed, or stopped because the supplier refused), with an error's class. A run, a synchronisation or a write counts in the period in which it ended. | `import_runs`, `sync_runs`, `shop_pushes`, `shop_push_requests`, Solid Queue's failed executions, `daily_reports`, `daily_job_runs` (`Daily::Status`) |
 | Review cases | The products in state `review` with their open reasons; those in state `failed` with the step that failed and its error's class. | `prepared_products`, `import_steps` |
 | Missing metadata | From each product's latest push that creates or completes it, the problems that name something the shop lacks (an entry for the franchise, scale, edition, colour or warehouse location; the studio, the category, a metafield definition, a translation), by code; and how many products carry an assumed release date. Excluded products are left out. | `shop_pushes.problems` (the codes of `Shopify::ProductPlan`), `prepared_products.notes` |
 | Waiting | Products waiting, by step and reason; products not prepared yet; ready products the shop does not have, with what their dry runs say, those that would be created and those blocked, with what blocks them; drafts the import created that a push read as a draft, with what a dry run of their activation found; paused products. | `import_steps`, `Admin::ShopNumbers`, `Admin::ShopLinks`, `shop_products`, `shop_pushes` |
@@ -1005,10 +1008,36 @@ the supplier's https URL (`AGENTS.md`, rule 5); an excluded product shows
 none. There is no page for the stored reports in the admin interface: the
 task prints them, and a page would be a ticket of its own.
 
+### Who sends it, and when
+
+The daily run (`Daily::Run`) sends it, at its first tick at or after
+`REPORT_TIME` (06:30 by default) in `BUSINESS_TIME_ZONE`: the time is worked
+out for each day, so it is the same in summer and winter. Its other jobs
+come before it on the same business day: from three hours before, the
+listings behind the stock and then the known listings read longest ago;
+an hour before, the shop's stock. The report does not wait for them. At the
+tick where it is due, the shop's stock is read first if that is still open,
+then the report is sent, and the reading of listings goes on after it. What
+was not finished when the report was built, it names under "Problems".
+
+| What the delivery says | The report's job |
+| --- | --- |
+| Sent, already sent, or stored without a recipient or without mail | Done for the day. |
+| Refused, or the server was not reached (`failed`) | Tried again at the next tick; the delivery keeps its own limit of three attempts a day. |
+| Refused three times today (`gave_up`), or a delivery broke off after it began (`unknown`, `not_again`) | Ended for the day: only a person's `report:send AGAIN=yes` sends a report again whose delivery is unknown. |
+| Another delivery was running (`locked`) | Waiting: the next tick tries again. |
+
+A tick that did not happen is made up by the next one of the same day; a
+day without a tick gets no report, and the next report's period covers it.
+`report:send` by hand calls the same delivery; called before `REPORT_TIME`,
+it sends the day's report then, and the daily run finds it sent. On an app
+without the daily run's entry the report finds no jobs of it and names none.
+
 ### Sending it once
 
-`Reports::Daily::Delivery` is the only way the report is sent;
-`bin/rails report:send` calls it. Under an advisory lock of its own, it
+`Reports::Daily::Delivery` is the only way the report is sent; the daily
+run's job `report` and `bin/rails report:send` call it. Under an advisory
+lock of its own, it
 
 1. takes the row of today's business day. A row left in `sending` belonged
    to a process that died during its delivery and becomes `unknown`;
@@ -1064,8 +1093,17 @@ bin/rails report:send AGAIN=yes         # send it again when the outcome of its 
 ("sent to 2 recipients", "built and stored; not sent: REPORT_TO is not
 set", "already sent at …"), never an address. It ends with status 1 when
 the report was refused or the outcome of its delivery is unknown. It is
-safe to call at any time and more than once. Sending at 06:30 in Berlin all
-year is #31.
+safe to call at any time and more than once.
+
+```bash
+bin/rails daily:run                     # the daily run's jobs that are due and open: the listings, the shop's stock, the report
+```
+
+`daily:run` does by hand what the Scheduler's call does, nothing more:
+the jobs of today that are due and not finished. It prints one line per
+job of the day, with its time in `BUSINESS_TIME_ZONE`, its state and its
+counts, and ends with status 1 when a job failed or the supplier refused in
+this tick. No option forces a job: the single tasks are for that.
 
 ## Commands
 
@@ -1079,6 +1117,7 @@ bin/rails pricing:rates                    # read and store the ECB rate
 bin/rails pricing:quote USD=609            # show a calculation (RATE=1.0865 to give the rate)
 bin/rails report:show                      # the daily report: today's stored one, or a preview (see "The daily report")
 bin/rails report:send                      # build, store and send today's daily report, at most once
+bin/rails daily:run                        # the daily jobs that are due: the listings, the shop's stock, the report (see "The daily report")
 ```
 
 `imports:prepare` writes no shop and contacts the supplier only for images,
@@ -1160,9 +1199,8 @@ in the code and has tests; a different decision is a small change.
 ## Not built yet
 
 Availability of a product after it was written beyond its stock, splitting
-and joining listings, sending the daily report at 06:30 in Berlin all year
-(#31), and anything that runs a push, an activation or a maintenance run on
-a schedule: the scheduled run prepares
+and joining listings, and anything that runs a push, an activation or a
+maintenance run on a schedule: the scheduled run prepares
 and makes dry runs only (stage `dry_run`). Pushing drafts and activating
 them on a schedule are the later stages of the scheduled run, each the
 owner's to release.

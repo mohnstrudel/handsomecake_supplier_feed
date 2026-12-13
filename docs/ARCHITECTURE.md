@@ -113,8 +113,10 @@ error, and the log has it (`product.reparse_failed`).
    `SYNC_DETAIL_LIMIT` products and `SYNC_MAX_RUNTIME_SECONDS`.
 
 Known products are **not** refetched by the incremental sync unless their
-catalog card (title or listed price) changes. `suppliers:refresh_existing`
-re-checks a rotating batch of existing products.
+catalog card (title or listed price) changes. The refresh (mode `refresh`)
+re-checks a rotating batch of existing products, read longest ago first: the
+daily run every morning (see [Background work](#background-work)), or
+`suppliers:refresh_existing` by hand.
 
 ### Incremental scan and checkpoint
 
@@ -531,14 +533,42 @@ application database.
   Heroku Scheduler in a one-off dyno. A job and the task share the per-supplier
   advisory lock. The scheduled run of the import is one too
   (`imports:automate`), with a lock of its own; it queues no job. So is the
-  daily report (`report:send`): it sends the mail in the task's dyno, under
-  a lock of its own, and queues no job.
+  daily report (the daily run below, or `report:send` by hand): it sends the
+  mail in the task's dyno, under a lock of its own, and queues no job.
+* **The daily run** (`bin/rails daily:run`, `Daily::Run`) is such a task as
+  well, started by Heroku Scheduler every hour at :30. It does each daily
+  job once a business day, from a time of the shop's day
+  (`Daily::Schedule`: `REPORT_TIME` in `BUSINESS_TIME_ZONE`, worked out per
+  day, so that summer and winter come out the same): from three hours
+  before the report it reads known listings again, those behind the stock
+  first (`Stock::SupplierCheck`, then the refresh of
+  `Synchronization::Runner`, through the per-supplier lock); an hour before,
+  the shop's stock by queries (`Stock::Reconciliation`); at `REPORT_TIME`
+  the daily report (`Reports::Daily::Delivery`, in the task's dyno). One row
+  per day and job (`daily_job_runs`) says what was done. What an hour could
+  not do (the supplier's lock was taken, the time box of the tick's supplier
+  reads ran out, an attempt failed) the next hour takes up; a refusal by the
+  supplier ends the day's reading; a job of an earlier day is never made up.
+  The report does not wait for the listings: it names what was not
+  finished. One tick at a time (`Daily::Lock`, an advisory lock of its own).
+  It reads and reports: it writes nothing to a shop or to Seal, prepares
+  nothing, asks no model and queues no job.
 * **Recurring tasks** (`config/recurring.yml`): finished jobs are cleared
-  hourly in production.
+  hourly in production. Nothing of the daily run is one.
 
 Why Solid Queue: the application needs jobs that outlive a dyno restart, and
 PostgreSQL is already there. Redis would be one more service to run for a few
 jobs an hour.
+
+Why the daily run is an hourly Scheduler entry and not a recurring task of
+Solid Queue, which knows time zones: the recurring tasks run in the web dyno,
+and a tick that falls into a restart (about once a day, at every deploy and
+at every `config:set`) is not made up; an Eco dyno that sleeps has no ticks at
+all. So the run needs "once a day, made up later" anyway, and with it an
+hourly entry is enough. The report is deliberately no job (a job can run
+twice), and half an hour or more of supplier reads a day does not belong in
+the web process. The price is 24 one-off dynos a day, most of which find
+nothing due.
 
 ## Mail
 
@@ -575,4 +605,4 @@ Lograge for requests). Domain events use `EventLog` with an `event` key, e.g.
 `mcp.tool_call`, `mcp.error`, `oauth.client_created`, `oauth.client_updated`,
 `oauth.access_revoked`, `oauth.client_deleted`, `report.built`,
 `report.sent`, `report.not_sent`, `report.failed`, `report.unknown`,
-`report.skipped`.
+`report.skipped`, `daily.tick`, `daily.job`, `daily.crashed`.

@@ -50,7 +50,7 @@ Secrets must never be committed.
 | `SYNC_BOUNDARY_RUN_LENGTH` | `3` | Consecutive known products that make a boundary. |
 | `SYNC_DETAIL_LIMIT` | `60` | Product pages fetched per run. |
 | `SYNC_MAX_RUNTIME_SECONDS` | `2400` | Time budget per run. Keep it below the scheduler interval. |
-| `REFRESH_BATCH_SIZE` | `15` | Products re-checked per `suppliers:refresh_existing` run. |
+| `REFRESH_BATCH_SIZE` | `15` | Products re-checked per `suppliers:refresh_existing` run, and per supplier and day by the daily run's job `listings`. |
 | `RETRY_BATCH_SIZE` | `20` | Products retried per `suppliers:retry_failed` run. |
 | `PRODUCT_MAX_FAILURES` | `5` | Consecutive failures after which a product is no longer retried automatically. |
 | `NOT_FOUND_THRESHOLD` | `3` | Consecutive "not found" answers before a product is flagged as delisted. |
@@ -66,6 +66,18 @@ Per-invocation overrides for the rake tasks: `PAGES`, `UNTIL`, `MAX_PAGES`,
 | `SOLID_QUEUE_IN_PUMA` | `true` | Run the background jobs inside the web process. Set `false` when a separate job process runs them (`heroku ps:scale worker=1`). |
 | `JOB_THREADS` | `3` | Jobs a process works on at the same time. |
 | `DB_POOL` | `RAILS_MAX_THREADS` + `JOB_THREADS` + 5 | Database connections per process. Set it only to override the calculation. |
+
+### The daily run
+
+The hourly entry `bin/rails daily:run` (Heroku Scheduler) does each daily
+job once a business day, from a time of the shop's day: see
+[`HEROKU_DEPLOYMENT.md`](HEROKU_DEPLOYMENT.md), step 5. Neither value is a
+secret; the Scheduler entry is the switch.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `REPORT_TIME` | `06:30` | The local time (`BUSINESS_TIME_ZONE`) from which the daily run sends the daily report; the listings are due three hours before it and the shop's stock one hour before. `HH:MM` from `03:00` to `23:59`; anything else counts as `06:30`, and `ops:check` says so. The report goes at the first tick at or after it: with the entry at :30, a time at another minute is up to 59 minutes late, and a time after 23:30 has no tick left that day. |
+| `DAILY_MAX_RUNTIME_SECONDS` | `1500` | How long the supplier reads of one tick may take, both jobs together (60 to 3000). With less than a minute left no job is begun; what is left is read at the next tick. Keep it below the minutes between the entry and the next hourly sync (:30 to :00). |
 
 ### Mail
 
@@ -126,7 +138,7 @@ app, within the budgets below.
 | `AI_MONTHLY_BUDGET_USD` | `30` | Estimated cost allowed per calendar month. |
 | `AI_MAX_COST_PER_PRODUCT_USD` | `0.50` | Estimated cost allowed per product within 30 days. |
 | `AI_BENCHMARK_MAX_COST_USD` | `5` | Cost cap of one `ai:benchmark` invocation (`MAX_COST` overrides it per invocation). |
-| `BUSINESS_TIME_ZONE` | `Europe/Berlin` | Where a day of the business begins: "today" for a purchase's date and the day after a take-over of the stock, the day of the import an assumed release date counts from, the day a model price is valid on, and the budget day and month. Times stay UTC. |
+| `BUSINESS_TIME_ZONE` | `Europe/Berlin` | Where a day of the business begins: "today" for a purchase's date and the day after a take-over of the stock, the day of the import an assumed release date counts from, the day a model price is valid on, and the budget day and month, and the daily run's day and times (`REPORT_TIME`). Times stay UTC. |
 
 A model can be configured only if `config/ai_model_prices.yml` has a price for
 it. Per-invocation options of `ai:benchmark`: `LIMIT`, `PRODUCTS`, `MODELS`,
@@ -201,8 +213,8 @@ to be, and how much a check reads at a time.
 | --- | --- | --- |
 | `STOCK_REFILL_READING_MINUTES` | `30` | A refill rests on a reading of the supplier's listing at most this old; a maintenance run reads an older one again first, through the synchronisation. 5 to 1440. |
 | `STOCK_SUPPLIER_MAX_AGE_HOURS` | `72` | A listing not read within this time counts as unknown: no refill and no lowering rests on it, and a new product gets no starting stock from it; a push that would create the product reads an older one again first, through the synchronisation. 1 to 336. |
-| `STOCK_CHECK_BATCH_SIZE` | `40` | How many listings `bin/rails stock:check_suppliers` reads in one run. 1 to 500. |
-| `STOCK_CHECK_AFTER_HOURS` | `24` | `stock:check_suppliers` reads a listing again once its last reading is older than this. 1 to 336. |
+| `STOCK_CHECK_BATCH_SIZE` | `40` | How many listings `bin/rails stock:check_suppliers` reads in one run, and the daily run's job `stock_listings` in a day. 1 to 500. |
+| `STOCK_CHECK_AFTER_HOURS` | `24` | `stock:check_suppliers` reads a listing again once its last reading is older than this. 1 to 336. The daily run takes 20 hours where this is more, so that a listing read yesterday morning is read again this morning. |
 
 ### API, feeds, admin
 

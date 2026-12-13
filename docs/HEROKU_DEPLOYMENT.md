@@ -91,15 +91,17 @@ order. Run it again after each step.
 
 **Too old.** A Scheduler entry counts as too old when its last run started
 more than twice its interval and a quarter of an hour ago: 2 h 15 min for an
-hourly entry, 48 h 15 min for a daily one. Heroku runs a scheduled job
+hourly entry. Heroku runs a scheduled job
 "expected but not guaranteed" and may skip one on rare occasions
 ([Scheduler](https://devcenter.heroku.com/articles/scheduler)), so one missed
 run is not reported. `ops:check` counts the runs the Scheduler started (its
-dynos are named `scheduler.<n>`), not runs by hand. It cannot see
-`stock:reconcile` and `stock:status`, which record no run, nor
-`stock:check_suppliers` when it found nothing due. `imports:automate`
-records nothing while the stage is off. `report:send` is seen by the last
-daily report stored, which a call by hand stores as well.
+dynos are named `scheduler.<n>`), not runs by hand. `imports:automate`
+records nothing while the stage is off. `daily:run` starts every hour but
+begins the day's jobs once a day, so it is seen by the last job it began
+and counts as too old after 48 h 15 min; a call by hand begins jobs as
+well. Its section "Daily run" shows today's jobs. A refresh or a retry of
+listings that the Scheduler started in the last two days is named under
+"Old daily entries": an entry the daily run replaced is still there (step 5).
 
 ### Step 4. images:check
 
@@ -153,21 +155,38 @@ In the Scheduler dashboard (section 7; there is no CLI for it):
 | --- | --- | --- | --- | --- |
 | `bin/rails suppliers:sync` | Every hour | :00 | The smallest | Reads what is new at the supplier; stage 1 takes it in. Needed. |
 | `bin/rails imports:automate` | Every hour | :30 | What step 4 showed | Stage 1 itself. Half an hour after the sync, so that it finds what the sync has just read. It scales images (step 4). Needed. |
-| `bin/rails suppliers:refresh_existing` | Every day | A time in UTC | The smallest | Reads 15 known listings again for changes of price, availability and gallery (section 7). Not needed for stage 1. |
-| `bin/rails suppliers:retry_failed` | Every day | A time in UTC | The smallest | Optional: retries failed extractions. |
-| `bin/rails stock:check_suppliers` | Every hour or every day | – | The smallest | Optional, for #30: reads the listings behind the stock again (section 18). |
-| `bin/rails stock:reconcile` | Every day | – | The smallest | Optional, for #30: reads the shop's stock, queries only (section 18). |
-| `bin/rails stock:status` | Every day | – | The smallest | Optional: prints from the database what a maintenance run would write. |
-| `bin/rails report:send` | Every day | 05:30 UTC: 06:30 in Berlin in winter, 07:30 in summer, until #31 | The smallest | The daily report (section 15). Without mail it builds and stores the report and sends nothing. Not needed for stage 1. |
+| `bin/rails daily:run` | Every hour | :30 | The smallest | The daily jobs, each once a business day from a time of the shop's day, summer and winter: from 03:30 it reads known listings again, those behind the stock first (sections 7 and 18); at 05:30 the shop's stock, by queries; at 06:30 it sends the daily report (section 15). The times follow `REPORT_TIME` in `BUSINESS_TIME_ZONE`. What an hour could not do, the next hour does. It writes nothing to the shop. Not needed for stage 1. |
+
+**Moving from the daily entries.** An app set up before the daily run has up
+to six daily entries: `suppliers:refresh_existing`, `suppliers:retry_failed`,
+`stock:check_suppliers`, `stock:reconcile`, `stock:status` and
+`report:send`. Add `daily:run` first, then remove the six. One left in place
+breaks nothing: an entry that reads listings reads some a second time,
+`stock:reconcile` reads the shop's stock a second time, `stock:status`
+prints, and `report:send` finds the report sent ("already sent"), or sends
+it first, and then the daily run says "already sent". `ops:check` names the
+three that read listings under "Old daily entries"; `stock:reconcile`,
+`stock:status` and `report:send` record nothing that tells their entry from
+a call by hand, so look for them in the dashboard. The tasks stay for a call
+by hand. `suppliers:retry_failed` and `stock:status` have no place in the
+daily run: the hourly sync retries a failed listing with back-off, and the
+report's section "Stock" says what `stock:status` prints.
 
 * **The minute.** The dashboard's next run time sets the minute of an hourly
-  job and the time of a daily one, which is in UTC
-  ([Scheduler](https://devcenter.heroku.com/articles/scheduler)). Both
-  hourly runs are time-boxed to 40 minutes (`SYNC_MAX_RUNTIME_SECONDS`,
-  `IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS`), within the hour after which the
-  Scheduler stops its dyno. When they overlap, nothing breaks: the dry runs
-  read no listing again while the sync holds its lock, and the requests to
-  the supplier keep their spacing across dynos.
+  job, in UTC ([Scheduler](https://devcenter.heroku.com/articles/scheduler)).
+  `suppliers:sync` and `imports:automate` are time-boxed to 40 minutes
+  (`SYNC_MAX_RUNTIME_SECONDS`, `IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS`),
+  within the hour after which the Scheduler stops its dyno. `daily:run`
+  sends the report at its first tick at or after `REPORT_TIME`, so :30 gives
+  06:30 sharp; `ops:check` says when a report began more than five minutes
+  after its time. Its reads of the supplier end about 25 minutes after the tick
+  began (`DAILY_MAX_RUNTIME_SECONDS`), at :55, before the next sync at :00.
+  When runs overlap, nothing breaks: a run that finds the supplier's lock
+  taken reads nothing (the sync catches up the next hour, the daily run's
+  job goes on at its next tick); the dry runs of `imports:automate` read no
+  listing again while the sync or the daily run holds that lock, which the
+  daily run does on up to three early hours a day; and the requests to the
+  supplier keep their spacing across dynos.
 * **The dyno size.** On an app with Eco or Basic dynos, every one-off dyno,
   the Scheduler's included, is of that type: "Other dyno types are not
   available." On an app with Standard or Performance dynos, a one-off dyno
@@ -252,7 +271,10 @@ The log is JSON lines (section 11). What to look for:
 | `sync.finished` | A synchronisation ended: `status` (`succeeded`, `partial`, `failed`, `blocked`, …) and its counts. `failed` and `blocked` exit with status 1. | `/admin`: the last successful synchronisation and the failures of 7 days. `/admin/sync_runs`. |
 | `sync.refused` | The supplier refused access (HTTP 401, 403 or 451, a CAPTCHA or bot challenge, robots.txt): the run is `blocked` (section 11). | `/admin/sync_runs`: `blocked`. `/admin`: the last failure. |
 | `sync.skipped` | Another synchronisation of the supplier was running. | `/admin/sync_runs`: `skipped`. |
-| `report.built` | `report:send` built and stored the day's report: the day, and how many new products, review cases, waiting products, products lacking metadata and stock writes due it lists. | `bin/rails report:show` prints it (section 15). `ops:check`: the last daily report. |
+| `daily.tick` | A tick of the daily run began: the business day, the jobs due and those open. With `"skipped":"locked"` another tick was running, and this one did nothing. | Nowhere. `ops:check`: the section "Daily run". |
+| `daily.job` | A job of the daily run ended its part of a tick: `status` `done`, `waiting` (the supplier's lock was taken, or the tick's time ran out: the next tick goes on), `failed` (tried again at the next tick, three attempts a day), `blocked` (the supplier refused: nothing is read from it again that day) or `not_configured` (the shop's settings are missing), with the attempt, the counts and an error's class. The task exits with status 1 when a job ended `failed` or `blocked`. | Nowhere. `ops:check`: the section "Daily run", one line per job. The daily report lists the jobs not finished when it was built. |
+| `daily.crashed` | A job of the daily run broke off with an error; the line names its class, and the job is `failed`. | As `daily.job`. |
+| `report.built` | The daily run, or `report:send` by hand, built and stored the day's report: the day, and how many new products, review cases, waiting products, products lacking metadata and stock writes due it lists. | `bin/rails report:show` prints it (section 15). `ops:check`: the last daily report. |
 | `report.sent` | The SMTP server accepted the report: the day, the attempt and the number of recipients. | `ops:check`: the last daily report, "sent". |
 | `report.not_sent` | Stored, not sent: `reason` is `no_recipient` (no valid address in `REPORT_TO`) or `mail_not_configured`. | `ops:check`: the last daily report and the line for #23 under "Next steps". |
 | `report.failed` | The server refused the report or was not reached; the line names the error's class and the attempt. A later call of the same day tries again, three attempts at most; the task exits with status 1. | `ops:check`: the last daily report, `!!`. |
@@ -320,6 +342,16 @@ recorded. The time box, 40 minutes, is the upper bound.
 | 1 minute | 12 | about $0.12 | about $0.36 | about $0.72 |
 | 10 minutes | 120 | about $1.20 | about $3.60 | about $7.20 |
 | 40 minutes, the time box | 480 | about $4.80 | about $14.40 | about $28.80 |
+
+The daily run adds a third hourly job, `daily:run`: 24 starts a day, most
+of which boot the app, find nothing due and end, and on the early ticks the
+reading time. Neither has been measured. If a start that finds nothing due
+takes half a minute, the 24 starts make 12 minutes a day, 6 dyno hours a
+month: about $0.06 on Basic, $0.18 on Standard-1X. The reading takes what
+it takes by hand: the day's 55 listings (`STOCK_CHECK_BATCH_SIZE` 40,
+`REFRESH_BATCH_SIZE` 15) at 30 to 60 seconds each, 30 to 55 minutes a day,
+15 to 28 dyno hours a month: about $0.15 to $0.28 on Basic, $0.45 to $0.83
+on Standard-1X.
 
 On Eco, one-off dynos draw on the shared pool of 1,000 dyno hours a month
 ($5); when it is used up, the app's Eco dynos sleep
@@ -507,8 +539,7 @@ Jobs are configured in the Scheduler dashboard (there is no CLI for it). Add:
 | Job command | Frequency | Purpose |
 | --- | --- | --- |
 | `bin/rails suppliers:sync` | Every hour | Incremental sync of all active suppliers (the default) |
-| `bin/rails suppliers:refresh_existing` | Every day | Re-check 15 existing products for price/availability/gallery changes |
-| `bin/rails suppliers:retry_failed` | Every day (optional) | Retry failed extractions (they are also retried automatically with back-off) |
+| `bin/rails daily:run` | Every hour, at :30 | The daily jobs: every morning it re-checks 15 existing products for price/availability/gallery changes and the listings behind the stock, then reads the shop's stock and sends the daily report |
 
 Scheduler runs each job in a one-off dyno, which is billed like any dyno for the
 time it runs. The scheduled run of the import (`bin/rails imports:automate`)
@@ -529,9 +560,10 @@ in the dashboard. Two rules:
   per supplier proceed; the other is recorded as `skipped`. Scheduler may also
   occasionally skip or repeat a job; the sync is idempotent and catches up.
 
-To check the whole catalog for changes faster, raise `REFRESH_BATCH_SIZE` or run
-`suppliers:refresh_existing` hourly. Mind the supplier: every refreshed product
-is at least one page request.
+To check the whole catalog for changes faster, raise `REFRESH_BATCH_SIZE`: the
+daily run reads that many existing products a day, per supplier, over as many
+of its ticks as it takes. Mind the supplier: every refreshed product is at least
+one page request.
 
 Heroku recommends a worker dyno for jobs longer than a few minutes. This
 application stays on Scheduler on purpose (no extra dynos): runs are time-boxed
@@ -545,6 +577,7 @@ heroku run bin/rails "suppliers:sync[fnc]"                # one supplier
 heroku run bin/rails suppliers:refresh_existing
 heroku run -e FORCE=1 -- bin/rails suppliers:retry_failed # also products that exceeded the failure limit
 heroku run bin/rails suppliers:status
+heroku run bin/rails daily:run                            # the daily jobs that are due and open, as the Scheduler's call does
 ```
 
 Or use **Synchronisation → Sync now** in the admin interface (runs inside the
@@ -620,7 +653,9 @@ run), `sync.refused` (blocked / rate limited), `catalog.incomplete`,
 `product.failed`, `sync.skipped`, `sync.interrupted`. A run that ends `failed`
 or `blocked` exits with status 1. The scheduled run of the import logs
 `import.automation_started` and `import.automation_finished` (section 17), and
-exits with status 1 in the same cases. The events of the scheduled run, the
+exits with status 1 in the same cases. The daily run logs `daily.tick` and
+`daily.job`, and exits with status 1 when a job failed or the supplier
+refused. The events of the scheduled run, the
 dry runs and the webhook, with where the admin interface shows each, are in
 step 8 of
 [Switching on stage 1 of the scheduled run](#switching-on-stage-1-of-the-scheduled-run).
@@ -740,36 +775,39 @@ heroku run -e DAY=2026-12-13 -- bin/rails report:show   # the report stored for 
 
 `report:show` writes nothing; `FORMAT=html` prints the HTML part.
 
-**The Scheduler entry.** In the Scheduler dashboard (section 7):
-
-| Job command | Frequency | When | Dyno size |
-| --- | --- | --- | --- |
-| `bin/rails report:send` | Every day | 05:30 UTC | The smallest |
-
-The Scheduler's time is in UTC (step 5, "The minute"): 05:30 UTC is 06:30 in
-Berlin in winter and 07:30 in summer. #31 replaces this entry with one that
-sends at 06:30 all year. Before mail and `REPORT_TO` are set, the entry
-builds and stores the report and sends nothing, so it can be added first.
-`report:send` prints one line, for example
-`Daily report of 13.12.2026 (12.12.2026 06:30 to 13.12.2026 06:30 Europe/Berlin): sent to 2 recipients.`,
-and exits with status 1 when the report was refused or the outcome of its
-delivery is unknown. A refused report is sent again by a later call of the
-same day, three attempts at most; with one entry a day, that is a call by
-hand (`heroku run bin/rails report:send`), and otherwise the next day's
-report covers its period. One whose delivery broke off may have arrived and
-is sent again only when you say so:
+**Who sends it.** The daily run (`bin/rails daily:run`, the hourly entry of
+step 5) sends it at `REPORT_TIME`, 06:30 in `BUSINESS_TIME_ZONE` by default,
+summer and winter: at its first tick at or after that time, which the
+entry's minute, :30, makes 06:30 sharp. It does not wait for the listings:
+the jobs not finished by then are named under "Problems". Before mail and
+`REPORT_TO` are set, it builds and stores the report and sends nothing, so
+the entry can be added first. A refused report is sent again by the next
+tick, three attempts a day at most; after that, the next day's report covers
+its period. One whose delivery broke off may have arrived and is sent again
+only when you say so:
 
 ```bash
 heroku run -e AGAIN=yes -- bin/rails report:send
 ```
 
+`report:send` stays for a call by hand. It builds, stores and sends the
+day's report at once, at most once a day like the daily run (called before
+`REPORT_TIME`, it sends the day's report then, and the daily run finds it
+sent), prints one line, for example
+`Daily report of 13.12.2026 (12.12.2026 06:30 to 13.12.2026 06:30 Europe/Berlin): sent to 2 recipients.`,
+and exits with status 1 when the report was refused or the outcome of its
+delivery is unknown.
+
 **What `ops:check` shows.** Under "Mail": `REPORT_TO` as set or not set,
 how many valid addresses it holds, and the last daily report with its day
 and status, marked `!!` when it was refused or its delivery is unknown, or
 when mail and recipients are set and no report has been stored since the
-day before yesterday. Under "Next steps", the line for #23 names what the
-report still needs: the SMTP settings, `MAIL_FROM`, `REPORT_TO` and the
-Scheduler entry. None of it holds stage 1 back.
+day before yesterday. Under "Daily run": the report's time, in the shop's
+zone and in UTC today, and the report's job of the day, marked `!!` when it
+began more than five minutes after its time. Under "Next steps", the line
+for #23 names what the report still needs: the SMTP settings, `MAIL_FROM`,
+`REPORT_TO` and the Scheduler entry of the daily run. None of it holds
+stage 1 back.
 
 ## 16. Model API (optional)
 
@@ -947,19 +985,22 @@ The import keeps the stock of its products by the owner's rule
   ```
 
   Without a subscription the shop's numbers come in only when they are read
-  (`stock:reconcile`, or a dry run of keeping the stock).
+  (by the daily run every morning, `stock:reconcile`, or a dry run of keeping
+  the stock).
 * **Optional settings**: `STOCK_REFILL_READING_MINUTES`,
   `STOCK_SUPPLIER_MAX_AGE_HOURS`, `STOCK_CHECK_BATCH_SIZE`,
   `STOCK_CHECK_AFTER_HOURS` (`docs/ENVIRONMENT.md`, "Stock").
 
-A scheduler may call these, once the owner set one up: none of them writes
-to the shop.
+The daily run (`bin/rails daily:run`, the hourly entry of step 5) reads the
+listings behind the stock from 03:30 and the shop's stock at 05:30, every
+morning before the daily report; none of it writes to the shop. The tasks
+stay for a call by hand, and none of them writes to the shop either:
 
-| Job command | Frequency | Purpose |
-| --- | --- | --- |
-| `bin/rails stock:check_suppliers` | Every hour or every day | Reads the supplier listings behind the stock again, a batch at a time, through the synchronisation (supplier requests, like `suppliers:refresh_existing`) |
-| `bin/rails stock:reconcile` | Every day | Reads the shop's stock of every variant the import knows (queries only) and records it |
-| `bin/rails stock:status` | Every day (optional) | Prints, from the database, which variants a maintenance run would write |
+| Command | What it does |
+| --- | --- |
+| `bin/rails stock:check_suppliers` | Reads the supplier listings behind the stock again, a batch at a time, through the synchronisation (supplier requests, like `suppliers:refresh_existing`) |
+| `bin/rails stock:reconcile` | Reads the shop's stock of every variant the import knows (queries only) and records it |
+| `bin/rails stock:status` | Prints, from the database, which variants a maintenance run would write |
 
 **No scheduler runs `shopify:push`**, with `MAINTAIN=yes` or without:
 writing the stock is a maintenance run that a person starts with the task,
@@ -978,7 +1019,9 @@ heroku run bin/rails stock:purchases FILE=<a file the dyno can read>   # purchas
 A web dyno plan, Heroku Postgres Essential-0 and the one-off dyno time of the
 scheduled jobs (an hourly run with nothing new takes well under a minute; the
 scheduled run of the import, once switched on, is a second hourly job and
-runs up to its time box when there is much to prepare). A worker dyno
+runs up to its time box when there is much to prepare; the daily run is a
+third, which reads the supplier's listings for half an hour to an hour each
+morning). A worker dyno
 (section 14), an SMTP provider and the model API (sections 16 and 17, billed
 by the provider per request) cost extra if you use them.
 What the scheduled run costs in dyno time, at Heroku's prices as read on
