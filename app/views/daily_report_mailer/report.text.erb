@@ -1,0 +1,260 @@
+<%# The daily report as plain text, from the content stored with it (Reports::Daily::Content) and from nothing else. A section the content does not have is not rendered. %>
+<% zone = @content["time_zone"] %>
+FNC DAILY REPORT, <%= report_day(@report.day) %>
+<% if (period = @content["period"]) %>
+From <%= report_time(period["start"], zone) %> to <%= report_time(period["end"], zone) %> (<%= report_value(zone) %>).
+<% end %>
+<% if (header = @content["header"]) %>
+Scheduled run: <%= report_value(header["stage"]) %>.
+<% header["suppliers"].to_a.each do |supplier| %>
+Last successful synchronisation of <%= supplier["name"] %>: <%= report_time(supplier["last_successful_sync_at"], zone) %>.
+<% end %>
+<% end %>
+<% if (news = @content["new_products"]) %>
+
+<% if news["total"].to_i.zero? %>
+Nothing new since the last report.
+<% else %>
+NEW PRODUCTS (<%= news["total"] %>)
+<% news["items"].to_a.each do |item| %>
+
+* <%= report_value(item["title"]) %> (<%= report_state(item) %>)
+<% if item["codes"].present? %>
+  <%= report_codes(item["codes"]) %>
+<% end %>
+<% if (url = report_admin_url(item)) %>
+  Prepared data: <%= url %>
+<% end %>
+<% if item["supplier_url"] %>
+  Supplier: <%= item["supplier_url"] %>
+<% end %>
+<% if item.dig("shop", "url") %>
+  Shop: <%= item["shop"]["url"] %>
+<% end %>
+<% if item["image_url"] %>
+  Image: <%= item["image_url"] %>
+<% end %>
+  <%= report_shop(item["shop"], zone).upcase_first %>.
+  Dry run: <%= report_dry_run(item["dry_run"]) %>.
+<% item["variants"].to_a.each do |variant| %>
+  - <%= report_value(variant["name"]) %>, SKU <%= report_value(variant["sku"]) %>: supplier <%= report_usd(variant["supplier_price_usd"]) %> (full price), retail <%= report_price(variant) %>
+<% end %>
+<% end %>
+<% if (more = report_more(news)) %>
+<%= more %>.
+<% end %>
+<% end %>
+New listings not taken in yet: <%= news["not_taken_in"].nil? ? "#{Reports::Daily::Format::UNKNOWN} (IMPORT_AUTOMATION_SINCE is not set)" : "#{news['not_taken_in']} since #{news['since']}" %>.
+<% end %>
+<% if (numbers = @content["numbers"]) %>
+
+NUMBERS OF THE PERIOD
+Listings first seen: <%= numbers["listings_first_seen"] %>
+Listings the supplier changed: <%= numbers["listings_changed"] %> (<%= report_counts(numbers["changes_by_kind"]) %>)
+Prepared products taken in: <%= numbers["prepared_taken_in"] %>
+Prepared products prepared again: <%= numbers["prepared_again"] %>
+Scheduled runs: <%= report_counts(numbers["scheduled_runs"]) %><%= "; #{report_counts(numbers['scheduled_run_counts'])}" if numbers["scheduled_run_counts"].present? %>
+Writes to the shop: <%= numbers["shop_writes"].blank? ? "none" : numbers["shop_writes"].map { |action, outcomes| "#{action == 'none' ? 'refused before they began' : action}: #{report_counts(outcomes)}" }.join("; ") %>
+Stock entries: <%= report_counts(numbers["stock_entries"]) %>
+<% end %>
+<% if (problems = @content["problems"]) %>
+
+PROBLEMS
+<% previous = problems["previous_report"] %>
+<% if previous %>
+The report of <%= previous["day"] %> was not sent: <%= previous["status"] %> after <%= previous["attempts"] %> <%= previous["attempts"] == 1 ? "attempt" : "attempts" %><%= " (#{previous['error_class']})" if previous["error_class"] %>.
+<% end %>
+<% feeds = problems["feeds_out_of_date"].to_a %>
+<% feeds.each do |feed| %>
+The feed of <%= feed["name"] %> is out of date: last successful synchronisation <%= report_time(feed["last_successful_sync_at"], zone) %>.
+<% end %>
+<% runs = problems["runs"] %>
+<% if runs && runs["total"].to_i.positive? %>
+Scheduled runs that ended with a problem:
+<% runs["items"].each do |run| %>
+* Run <%= run["id"] %>, <%= report_time(run["started_at"], zone) %>: <%= run["status"] %><% run["notes"].to_a.each do |note| %>; <%= report_code(note["code"]) %>: <%= note["detail"] %><% end %>
+<% end %>
+<% if (more = report_more(runs)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% stops = problems["stops"].to_h %>
+<% (stops["model"].to_a.map { |stop| [ "Model work stopped", stop ] } + stops["shop"].to_a.map { |stop| [ "Dry runs stopped", stop ] }).each do |what, stop| %>
+<%= what %>: <%= stop["text"] || report_code(stop["code"]) %> (<%= stop["runs"] %> <%= stop["runs"] == 1 ? "run" : "runs" %>).
+<% end %>
+<% syncs = problems["syncs"] %>
+<% if syncs && syncs["total"].to_i.positive? %>
+Synchronisations that did not succeed:
+<% syncs["items"].each do |sync| %>
+* <%= sync["supplier"] %>, <%= sync["mode"] %>, <%= report_time(sync["started_at"], zone) %>: <%= sync["status"] %>, <%= sync["errors"] %> errors<%= " (#{sync['error']})" if sync["error"] %>
+<% end %>
+<% if (more = report_more(syncs)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% writes = problems["writes"] %>
+<% if writes && writes["total"].to_i.positive? %>
+Writes to the shop that failed or stayed incomplete:
+<% writes["items"].each do |write| %>
+* <%= report_line(write, "#{report_value(write['action'])} #{write['status']}; #{report_codes(write['codes'])}") %>
+<% end %>
+<% if (more = report_more(writes)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% requests = problems["requests"] %>
+<% if requests && requests["total"].to_i.positive? %>
+Requests of the admin interface that started and never finished (look at the shop):
+<% requests["items"].each do |request| %>
+* <%= report_line(request, "#{request['write'] ? 'a write' : 'a dry run'}, started #{report_time(request['started_at'], zone)}") %>
+<% end %>
+<% if (more = report_more(requests)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% if problems["failed_jobs"].present? %>
+Failed jobs: <%= report_counts(problems["failed_jobs"]) %>.
+<% end %>
+<% if previous.nil? && feeds.empty? && [ runs, syncs, writes, requests ].all? { |list| list.nil? || list["total"].to_i.zero? } && stops.values.all?(&:blank?) && problems["failed_jobs"].blank? %>
+None in the period.
+<% end %>
+<% end %>
+<% if (review = @content["review"]) %>
+
+REVIEW CASES (<%= review["count"] %>)
+<% if review["by_reason"].present? %>
+<%= report_counts(review["by_reason"]) %>
+<% end %>
+<% review.dig("products", "items").to_a.each do |item| %>
+* <%= report_line(item, report_codes(item["codes"])) %>
+<% end %>
+<% if review["products"] && (more = report_more(review["products"])) %>
+<%= more %>.
+<% end %>
+<% failed = review["failed"] %>
+<% if failed && failed["total"].to_i.positive? %>
+Failed (<%= failed["total"] %>):
+<% failed["items"].each do |item| %>
+* <%= report_line(item, item["steps"].to_a.map { |step| "#{step['step']} (#{report_value(step['error_class'])})" }.join(", ")) %>
+<% end %>
+<% if (more = report_more(failed)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% end %>
+<% if (metadata = @content["missing_metadata"]) %>
+
+MISSING METADATA (<%= metadata["products"] %> products)
+<% metadata["codes"].to_a.each do |entry| %>
+<%= report_code(entry["code"]) %> (<%= entry.dig("products", "total") %>):
+<% entry.dig("products", "items").to_a.each do |item| %>
+* <%= report_line(item) %>
+<% end %>
+<% if (more = report_more(entry["products"])) %>
+<%= more %>.
+<% end %>
+<% end %>
+Products whose release date is assumed: <%= metadata["release_date_assumed"] %>.
+<% end %>
+<% if (waiting = @content["waiting"]) %>
+
+WAITING
+<% if (steps = waiting["waiting"]) %>
+Waiting for something: <%= steps["total"] %><%= " (#{steps['by_reason'].map { |entry| "#{entry['step']}: #{report_code(entry['reason'])} #{entry['count']}" }.join(', ')})" if steps["by_reason"].present? %>.
+<% steps.dig("products", "items").to_a.each do |item| %>
+* <%= report_line(item, report_codes(item["codes"])) %>
+<% end %>
+<% if steps["products"] && (more = report_more(steps["products"])) %>
+<%= more %>.
+<% end %>
+<% end %>
+Taken in, nothing prepared yet: <%= report_value(waiting["new"]) %>. Paused by a person: <%= report_value(waiting["paused"]) %>.
+<% if (ready = waiting["ready_not_in_shop"]) %>
+Ready and not in the shop: <%= ready["total"] %> (latest dry run: <%= report_counts(ready["dry_runs"]) %>).
+<% [ [ "Would be created", ready["would_create"] ], [ "Blocked", ready["blocked"] ] ].each do |label, list| %>
+<% next if list.nil? || list["total"].to_i.zero? %>
+<%= label %> (<%= list["total"] %>):
+<% list["items"].each do |item| %>
+* <%= report_line(item, (report_codes(item["blockers"]) if item.key?("blockers"))) %>
+<% end %>
+<% if (more = report_more(list)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% end %>
+<% drafts = waiting["drafts"] %>
+<% if drafts && drafts["total"].to_i.positive? %>
+Drafts the import created (<%= drafts["total"] %>):
+<% drafts["items"].each do |item| %>
+* <%= report_line(item, "DRAFT as read #{report_time(item['read_at'], zone)}; activation: #{item['activation'] ? "#{item['activation']['status']} #{report_codes(item['activation']['blockers'])}" : 'no dry run yet'}") %><%= " Shop: #{item['url']}" if item["url"] %>
+<% end %>
+<% if (more = report_more(drafts)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% end %>
+<% if (plan = @content["instalment_plan"]) %>
+
+INSTALMENT PLAN
+<% open = plan["open"] %>
+Open: <%= open ? open["total"] : Reports::Daily::Format::UNKNOWN %>.
+<% if open && open["total"].to_i.positive? %>
+<% open["items"].each do |item| %>
+* <%= report_line(item, [ ("#{item['step']}#{": #{item['sentence']}" if item['sentence']}" if item["step"]), *item["notes"].to_a.map { |note| "#{report_code(note['code'])}: #{note['detail']}" } ].compact.join("; ")) %>
+<% end %>
+<% if (more = report_more(open)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% still = plan["still_in_it"] %>
+<% if still && still["total"].to_i.positive? %>
+In stock and still in the instalment plan (<%= still["total"] %>):
+<% still["items"].each do |item| %>
+* <%= report_line(item, item["detail"]) %>
+<% end %>
+<% if (more = report_more(still)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% end %>
+<% if (stock = @content["stock"]) %>
+
+STOCK
+<% counts = stock["counts"].to_h %>
+<%= counts["not_at_target"] %> variants not at the rule's number, <%= counts["listings_closed"] %> products with a closed or gone listing; <%= counts["managed"] %> of <%= counts["variants"] %> variants kept by the import<%= ", #{counts['not_read']} of them not read" if counts["not_read"].to_i.positive? %>.
+As the shop stated it last (latest reading <%= report_time(stock["read_at"], zone) %>).
+<% due = stock["due"] %>
+<% if due && due["total"].to_i.positive? %>
+<% due["items"].each do |row| %>
+* <%= report_value(row["sku"]) %>: shop <%= report_value(row["available"]) %>, rule <%= report_value(row["target"]) %> (<%= report_code(row["reason"]) %>), <%= report_line(row) %>
+<% end %>
+<% if (more = report_more(due)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% closed = stock["closed"] %>
+<% if closed && closed["total"].to_i.positive? %>
+Listing closed or gone:
+<% closed["items"].each do |item| %>
+* <%= report_line(item) %>
+<% end %>
+<% if (more = report_more(closed)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% end %>
+<% if (work = @content["model_work"]) %>
+
+MODEL WORK
+Images analysed: <%= work["images_analysed"] %><%= " (#{report_counts(work['images_by_status'])})" if work["images_by_status"].present? %>
+Model requests: <%= work["requests"] %><%= " (#{report_counts(work['requests_by_purpose'])})" if work["requests_by_purpose"].present? %>
+Cache hits: <%= work["cache_hits"] %>
+Cost in the period: <%= report_usd(work["cost_usd"], 4) %>
+<% if (day = work["day_before"]) %>
+Cost of <%= day["day"] %>: <%= report_usd(day["spent_usd"], 4) %> of <%= report_usd(day["limit_usd"]) %>
+<% end %>
+<% if (month = work["month"]) %>
+Cost of the month so far: <%= report_usd(month["spent_usd"], 4) %> of <%= report_usd(month["limit_usd"]) %>
+<% end %>
+Model work: <%= work["blocker"] ? "off: #{work['blocker_text'] || report_code(work['blocker'])}" : "on" %>
+<% end %>
