@@ -1,18 +1,41 @@
 # Stands in for Images::Workspace in specs of the model tasks: no download and
 # no image library. It keeps count of what a real workspace would have fetched.
 class FakeWorkspace
-  attr_reader :downloads, :sheets, :renditions
+  attr_reader :downloads, :sheets, :renditions, :fingerprinted
 
   # files: image id => bytes; failures: image id => error raised on fetch;
-  # unreadable: ids whose file is not an image.
-  def initialize(files: {}, failures: {}, unreadable: [])
+  # unreadable: ids whose file is not an image; fingerprints: image id =>
+  # the visual fingerprint of its file (an Images::Fingerprint or its text),
+  # otherwise one worked out from the file's hash (FakeWorkspace.fingerprint).
+  def initialize(files: {}, failures: {}, unreadable: [], fingerprints: {})
     @files = files
     @failures = failures
     @unreadable = unreadable
+    @fingerprints = fingerprints
     @entries = {}
     @downloads = []
     @sheets = []
     @renditions = []
+    @fingerprinted = []
+  end
+
+  # A visual fingerprint that says enough (12 bits always set, 12 never),
+  # the same for the same bytes, and alike to no other file's but by chance
+  # (about one in ten million).
+  def self.fingerprint(sha256)
+    bytes = [ sha256 ].pack("H*").bytes
+    bits = (sha256[0, 16].to_i(16) | 0xFFF) & ~(0xFFF << 52)
+    Images::Fingerprint.new(version: Images::Fingerprint::VERSION, bits: bits, tone: (bytes * 2).first(Images::Fingerprint::TONES))
+  end
+
+  def fetched(image) = @entries[image.id]
+
+  def fingerprint(entry)
+    @fingerprinted << entry.image.id
+    return nil if @unreadable.include?(entry.image.id)
+
+    stated = @fingerprints[entry.image.id]
+    stated.is_a?(String) ? Images::Fingerprint.parse(stated) : (stated || self.class.fingerprint(entry.sha256))
   end
 
   def fetch(image)

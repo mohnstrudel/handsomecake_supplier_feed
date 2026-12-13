@@ -10,6 +10,7 @@ module Images
   #   Images::Workspace.open(supplier) do |workspace|
   #     entry = workspace.fetch(image)                      # original + SHA-256
   #     small = workspace.rendition(entry, max_side: 768)   # JPEG for a model
+  #     print = workspace.fingerprint(entry)                # Images::Fingerprint
   #   end
   class Workspace
     Entry = Data.define(:image, :path, :sha256, :byte_size)
@@ -29,6 +30,7 @@ module Images
       @entries = {}
       @renditions = {}
       @readable = {}
+      @fingerprints = {}
       @sheets = 0
       @downloads = []
     end
@@ -42,6 +44,21 @@ module Images
         end
         @downloads << image.id
         Entry.new(image: image, path: path, sha256: result.sha256, byte_size: result.byte_size)
+      end
+    end
+
+    # The entry of an image this workspace has fetched, or nil. Never a request.
+    def fetched(image) = @entries[image.id]
+
+    # The visual fingerprint of a fetched file (Images::Fingerprint), or nil
+    # for a file libvips cannot read: such a file has none.
+    def fingerprint(entry)
+      @fingerprints.fetch(entry.sha256) do
+        @fingerprints[entry.sha256] = begin
+          @processor.fingerprint(entry.path)
+        rescue Error
+          nil
+        end
       end
     end
 
