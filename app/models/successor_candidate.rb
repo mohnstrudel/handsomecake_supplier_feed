@@ -22,6 +22,8 @@ class SuccessorCandidate < ApplicationRecord
   validates :successor_id, uniqueness: { scope: :prepared_product_id }
 
   scope :open, -> { where(status: "open") }
+  # The rows the prepared product is a side of.
+  scope :of, ->(prepared) { where(prepared_product_id: prepared.id).or(where(successor_id: prepared.id)) }
 
   STATUSES.each { |name| define_method(:"#{name}?") { status == name } }
 

@@ -31,25 +31,6 @@ module Imports
       # them, so that the step is not due again.
       NONE = { "candidates" => [] }.freeze
 
-      CARRIERS = {
-        "identical_photos" => "identical photos", "similar_photos" => "similar photos", "model" => "the model's comparison",
-        "person" => "a person's decision"
-      }.freeze
-      REASONS = {
-        "several_candidates" => "the new listing may succeed more than one product of the shop",
-        "several_successors" => "more than one new listing may succeed the product",
-        "incomplete" => "the variants do not pair completely, or a pair states no scale or edition",
-        "photos_do_not_carry" => "the photos do not carry a join (#{Successors::Evidence::SAME_FILES} identical files, " \
-                                 "or #{Successors::Evidence::ALIKE} identical and similar photos, are needed)",
-        "no_photos" => "a side has no approved photo",
-        "not_compared" => "the model did not compare them",
-        "comparison_refused" => "the model refused to compare them",
-        "photos_unavailable" => "a photo of a listing could not be had",
-        "comparison_doubts" => "the model's comparison does not carry a join (\"yes\", a likelihood of at least " \
-                               "#{Successors::Verdict::MIN_LIKELIHOOD} and no difference are needed)",
-        "switch_off" => "the import does not join by itself (IMPORT_JOIN_SUCCESSORS is off)"
-      }.freeze
-
       # What the step reads: the new listing, its variants and photos, and for
       # each candidate the product of the shop, its variants and photos, what
       # the photos say (which of them other listings have included), its old
@@ -177,9 +158,9 @@ module Imports
           photo_sentence(evidence(candidate)),
           answer_sentence(row.answer),
           if verdict.join?
-            "It would have been joined by itself on #{CARRIERS.fetch(verdict.carrier)}, but IMPORT_JOIN_SUCCESSORS is off."
+            "It would have been joined by itself on #{Successors.carried_by_text(verdict.carrier)}, but IMPORT_JOIN_SUCCESSORS is off."
           else
-            "Not joined by itself: #{verdict.reasons.map { |code| REASONS.fetch(code) }.join('; ')}."
+            "Not joined by itself: #{verdict.reasons.map { |code| Successors.not_joined_text(code) }.join('; ')}."
           end,
           "A person decides whether it is the same statue."
         ].compact.join(" ")

@@ -67,6 +67,12 @@ Rails.application.routes.draw do
         patch :unlock
         patch "variants/:variant_id", action: :variant, as: :variant
         patch "images/:image_id", action: :image, as: :image
+        # A successor listing (docs/IMPORT.md, "A successor listing"): the
+        # page of either listing shows the proposal; joined, refused and
+        # undone on the product of the shop.
+        post "successors/:candidate_id/join", action: :join_successor, as: :join_successor
+        delete "successors/:candidate_id/join", action: :undo_join, as: :undo_join
+        post "successors/:candidate_id/refusal", action: :refuse_successor, as: :refuse_successor
       end
       # The prepared product and the shop: a dry run read in a job, and the
       # decisions about what it found (docs/SHOPIFY.md).

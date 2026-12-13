@@ -19,6 +19,14 @@ RSpec.describe Imports::Successors::Verdict do
     described_class.call(candidates: candidates, successors: successors, complete: complete, evidence: evidence, answer: answer)
   end
 
+  it "words the hurdles a person reads with the thresholds in force" do
+    texts = Imports::Successors::NOT_JOINED
+
+    expect(texts["photos_do_not_carry"]).to include("#{Imports::Successors::Evidence::SAME_FILES} identical files", "#{Imports::Successors::Evidence::ALIKE} identical and similar")
+    expect(texts["comparison_doubts"]).to include("at least #{described_class::MIN_LIKELIHOOD}")
+    expect(texts.keys).to include(*%w[several_candidates several_successors incomplete no_photos not_compared comparison_refused photos_unavailable switch_off])
+  end
+
   it "joins on each kind of evidence alone, and says which" do
     expect(verdict(evidence: evidence(identical: 2))).to have_attributes(join?: true, carrier: "identical_photos", reasons: [])
     expect(verdict(evidence: evidence(similar: 3))).to have_attributes(join?: true, carrier: "similar_photos")

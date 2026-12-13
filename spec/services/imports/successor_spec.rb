@@ -164,6 +164,9 @@ RSpec.describe "A successor listing" do
       expect(candidate).to have_attributes(status: "joined", carried_by: "similar_photos")
       expect(candidate.evidence).to include("identical" => [], "similar" => have_attributes(size: 3))
       expect(old.reload.supplier_product).to eq(new_listing)
+      # The joined product has no plan for the shop.
+      expect(Shopify::ProductPlan.call(fresh.reload).blockers.map { |problem| [ problem.code, problem.detail ] })
+        .to include([ "on_hold", "The listing was joined into another product of the shop, which reads it now." ])
     end
 
     it "keeps the same rows for a product with several variants" do

@@ -56,6 +56,8 @@ class PreparedProduct < ApplicationRecord
   validates :hold, inclusion: { in: HOLDS }, allow_nil: true
 
   scope :in_state, ->(state) { where(state: state) }
+  # Either side of an open proposal of a successor listing.
+  scope :successor_proposed, -> { where(id: SuccessorCandidate.open.select(:prepared_product_id)).or(where(id: SuccessorCandidate.open.select(:successor_id))) }
 
   STATES.each { |name| define_method(:"#{name}?") { state == name } }
 

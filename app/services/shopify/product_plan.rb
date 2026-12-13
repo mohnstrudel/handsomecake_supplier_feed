@@ -22,6 +22,11 @@ module Shopify
     # The most a new variant starts with (owner, 2026-12-08): the cap of the
     # stock rule, which gives the starting stock (Stock::Policy.starting).
     STARTING_STOCK = Stock::Policy::CAP
+    # What blocks the plan of a product a hold keeps every run off (PreparedProduct::HOLDS).
+    HOLD_WORDING = {
+      "paused" => "A person paused the product.", "excluded" => "A person excluded the product.",
+      "joined" => "The listing was joined into another product of the shop, which reads it now."
+    }.freeze
     # The prepared attribute of a variant and the name of its option in the shop.
     OPTIONS = { "edition" => "Edition", "scale" => "Scale", "color" => "Color" }.freeze
     OPTION_NAMES = {
@@ -172,7 +177,7 @@ module Shopify
     def check_state
       return if self.class.plannable?(@prepared)
 
-      blocker("on_hold", @prepared.paused? ? "A person paused the product." : "A person excluded the product.") if @prepared.held?
+      blocker("on_hold", HOLD_WORDING.fetch(@prepared.hold)) if @prepared.held?
       return if @prepared.ready? && @prepared.eligibility == "eligible"
 
       reasons = (@prepared.exclusion_reasons + @prepared.open_review_reasons).map { |reason| reason["code"] }.uniq

@@ -34,6 +34,12 @@ module Admin
       @franchises = Franchise.order(Arel.sql("lower(name)")).to_a
       @ai_blocker = Imports::Pipeline.ai_blocker
       @shop = Shopify::Overview.new(@prepared)
+      # Open proposals of a successor listing on either side, and the joins
+      # the product of the shop rests on (docs/IMPORT.md, "A successor listing").
+      @successors = SuccessorCandidate.of(@prepared).where(status: %w[open joined]).includes(
+        prepared_product: [ :shop_product, { images: :product_image }, { primary_source: :product } ],
+        successor: [ { images: :product_image }, { primary_source: :product } ]
+      ).order(:id).to_a
     end
 
     # Takes the listing in and prepares it for the first time.
@@ -114,7 +120,38 @@ module Admin
       end
     end
 
+    # The new listing is the same statue: it becomes the listing the product
+    # of the shop reads (Imports::Decisions#join_successor).
+    def join_successor
+      candidate = successor_candidate
+      Imports::Decisions.new(candidate.prepared_product, by: current_admin.email).join_successor(candidate)
+      queue(candidate.prepared_product.reload)
+      redirect_to admin_product_preparation_path(@product),
+                  notice: "Joined: prepared product #{candidate.prepared_product_id} reads listing #{candidate.product_id} now and is prepared again from it."
+    end
+
+    # Another statue: the new listing is prepared as a product of its own, and
+    # the pair is not proposed again.
+    def refuse_successor
+      candidate = successor_candidate
+      Imports::Decisions.new(candidate.prepared_product, by: current_admin.email).refuse_successor(candidate)
+      queue(candidate.successor.reload)
+      redirect_to admin_product_preparation_path(@product), notice: "Not joined: the new listing is prepared as a product of its own."
+    end
+
+    # Puts both products back as they were before the join.
+    def undo_join
+      candidate = successor_candidate
+      Imports::Decisions.new(candidate.prepared_product, by: current_admin.email).undo_join(candidate)
+      [ candidate.prepared_product, candidate.successor ].each { |prepared| queue(prepared.reload) }
+      redirect_to admin_product_preparation_path(@product),
+                  notice: "Join undone: prepared product #{candidate.prepared_product_id} reads its former listing again, and the new listing has its own product."
+    end
+
     private
+
+    # Only a proposal the page's prepared product is a side of.
+    def successor_candidate = SuccessorCandidate.of(@prepared).find(params[:candidate_id])
 
     def set_product
       @product = Product.includes(:supplier).find(params[:product_id])
