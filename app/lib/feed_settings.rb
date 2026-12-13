@@ -104,6 +104,15 @@ module FeedSettings
   # Host for links in mails: the first name in APP_HOST.
   def app_host = ENV["APP_HOST"].to_s.split(",").filter_map { |host| host.strip.presence }.first
 
+  # The recipients of the daily report (REPORT_TO, comma separated): the
+  # entries that are addresses, each once. Anything else is dropped; with
+  # none left nothing is sent. There is no fallback to another address. A
+  # personal value: it appears in no log, no row and no output.
+  def report_recipients
+    ENV["REPORT_TO"].to_s.split(",").filter_map { |entry| entry.strip.presence }
+                    .select { |entry| entry.match?(URI::MailTo::EMAIL_REGEXP) }.uniq(&:downcase)
+  end
+
   # The import layer's model API (docs/AI.md). Without OPENAI_API_KEY no model
   # is called. The cheapest model is the default for every kind of work; the
   # fallback model is asked only where the first answer stays uncertain.
