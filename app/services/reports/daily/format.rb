@@ -84,6 +84,7 @@ module Reports
 
       def report_carried_by(item)
         case item["carried_by"]
+        when "same_title" then "the same title"
         when "identical_photos" then "#{item['identical']} identical photos"
         when "similar_photos" then "#{item['identical']} identical and #{item['similar']} similar photos"
         when "model" then "the model's comparison (likelihood #{report_value(item['likelihood'])})"
@@ -91,6 +92,9 @@ module Reports
         else report_value(item["carried_by"] && report_code(item["carried_by"]))
         end
       end
+
+      # What an open proposal's titles say; a row of version 3 has none.
+      REPORT_TITLES = { "same" => "title the same", "differs" => "title differs", "unnamed" => "a title does not name the character" }.freeze
 
       # An open proposal of a successor listing: the new listing's product
       # and what the evidence says so far.
@@ -101,6 +105,7 @@ module Reports
         else "the model: #{report_code(answer['result'])}"
         end
         text = "photos #{item['identical']} identical, #{item['similar']} similar; #{model}"
+        text = "#{REPORT_TITLES.fetch(item['titles'], report_code(item['titles']))}; #{text}" if item["titles"]
         item["reasons"].present? ? "#{text}; not joined by itself: #{report_codes(item['reasons'])}" : text
       end
 

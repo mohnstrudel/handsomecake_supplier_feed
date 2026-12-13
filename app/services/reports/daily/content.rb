@@ -23,7 +23,8 @@ module Reports
     class Content
       # 2: problems.daily_jobs, the daily run's unfinished jobs (#31).
       # 3: "joined_listings", and "successors" under "waiting" (#20).
-      VERSION = 3
+      # 4: "titles" on each item of "successors" (#68).
+      VERSION = 4
       # The most rows a list holds: the new products, and every other list.
       NEW_PRODUCTS = 50
       LIST = 30
@@ -266,14 +267,19 @@ module Reports
       end
 
       # The open proposals of a successor listing, both products and what the
-      # evidence says so far (docs/IMPORT.md, "A successor listing").
+      # evidence says so far (docs/IMPORT.md, "A successor listing"): the
+      # titles ("same", "differs", "unnamed"; Successors.title_state, absent
+      # where the row has none yet; "title" is the product's), the photos,
+      # the model.
       def successors
         rows = SuccessorCandidate.open.order(:id).pluck(:prepared_product_id, :successor_id, :evidence, :answer, :reasons)
         ids = rows.first(LIST).flat_map { |row| row.first(2) }.uniq - @named.keys
         load_names(ids) if ids.any?
         capped(rows) do |id, successor_id, evidence, answer, reasons|
+          title = Imports::Successors.title_state(evidence)
           named(id).merge(
-            "successor" => named(successor_id), "identical" => Array(evidence.to_h["identical"]).size, "similar" => Array(evidence.to_h["similar"]).size,
+            "successor" => named(successor_id), **({ "titles" => title } if title),
+            "identical" => Array(evidence.to_h["identical"]).size, "similar" => Array(evidence.to_h["similar"]).size,
             "answer" => (answer.to_h.slice("result", "same_statue", "likelihood") if answer), "reasons" => Array(reasons)
           )
         end
