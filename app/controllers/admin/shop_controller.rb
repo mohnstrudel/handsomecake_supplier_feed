@@ -11,12 +11,14 @@ module Admin
   #
   # A dry run is one of a push, (activate) one of activating the draft the
   # import created, or (maintain) one of keeping the stock and, for a
-  # product the import created, its price, cost and warehouse location:
-  # the kinds are never mixed, and a write is of the kind its dry run was.
+  # product the import created, its price, cost and warehouse location, and
+  # the discounts a person entered, which lower a price (also of a product
+  # the shop had): the kinds are never mixed, and a write is of the kind its
+  # dry run was.
   #
   # The stock's decisions (purchases, taking the stock of a product the shop
-  # had over, a closed listing that is sold out) go through
-  # Imports::Decisions like every other.
+  # had over, a closed listing that is sold out) and the discounts go
+  # through Imports::Decisions like every other.
   #
   # A write rests on the dry run a person looked at: it is confirmed on a
   # page of its own (GET push), which names the product, the shop and what
@@ -164,6 +166,23 @@ module Admin
     def withdraw_sold_out
       changed = decisions.withdraw_listing_sold_out
       back notice: changed ? "Taken back: the listing counts as closed again, and the stock stays as it is." : "Nothing was said about the listing."
+    end
+
+    # A fixed amount off a variant's price (owner, 2026-12-10). Nothing is
+    # sent: a confirmed dry run of keeping the stock and prices writes it.
+    def set_discount
+      variant = shop_variant or return back(alert: "That is not a variant of this product's shop product.")
+      changed = decisions.set_discount(variant, amount: text_param(:amount).to_s, ends_on: text_param(:ends_on))
+      back notice: changed ? "The discount was saved. A dry run of keeping the stock and prices shows what the shop would get." : "The discount was saved like this already."
+    end
+
+    def end_discount
+      variant = shop_variant or return back(alert: "That is not a variant of this product's shop product.")
+      changed = decisions.end_discount(variant)
+      return back(notice: "There is no discount to end.") unless changed
+
+      ended = variant.discounts.last
+      back notice: ended.closed? ? "The discount was ended: no run had written it, so the shop has nothing of it." : "The discount was ended. A dry run of keeping the stock and prices puts the regular price back."
     end
 
     private

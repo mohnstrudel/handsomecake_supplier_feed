@@ -23,7 +23,7 @@ RSpec.describe "Admin authentication", type: :request do
   let!(:prepared_image) do
     create(:prepared_image, prepared_product: prepared, product_image: create(:product_image, product: product), status: "manual_review", reviewed_status: "manual_review")
   end
-  # The product in the shop, a variant whose stock the import keeps, and a purchase of the owner's.
+  # The product in the shop, a variant whose stock the import keeps, a purchase of the owner's, and a discount.
   let!(:shop_link) { prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7001", origin: "created", linked_by: "owner@example.com") }
   let!(:shop_variant) do
     shop_link.shop_variants.create!(
@@ -32,6 +32,7 @@ RSpec.describe "Admin authentication", type: :request do
     )
   end
   let!(:purchase) { shop_variant.purchases.create!(quantity: 1, purchased_on: Date.current, reference: "CONFIDENTIAL-PO", source: "manual", entered_by: "owner@example.com") }
+  let!(:discount) { shop_variant.discounts.create!(amount_eur: BigDecimal("5"), entered_by: "owner@example.com") }
   # Two wordings of the description instructions: one to use again, and the one in use to go back from.
   let!(:description_text) do
     DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(audience: "for confidential collectors.", action: "saved", saved_by: "owner@example.com"))
@@ -85,6 +86,8 @@ RSpec.describe "Admin authentication", type: :request do
     [ :post, "/admin/products/:listing_id/shop/take_over" ],
     [ :post, "/admin/products/:listing_id/shop/sold_out" ],
     [ :delete, "/admin/products/:listing_id/shop/sold_out" ],
+    [ :post, "/admin/products/:listing_id/shop/discount" ],
+    [ :delete, "/admin/products/:listing_id/shop/discount" ],
     [ :post, "/admin/imports/reconcile_stock" ],
     [ :patch, "/admin/franchises/:franchise_id" ],
     [ :put, "/admin/franchises/:franchise_id" ],
@@ -123,6 +126,7 @@ RSpec.describe "Admin authentication", type: :request do
     when %r{/shop/push\z} then { preview_id: "1", shop: "test-shop.myshopify.com" }
     when %r{/shop/purchases\z} then { shop_variant: shop_variant.id, quantity: "2", purchased_on: Date.current.iso8601, reference: "PO-2" }
     when %r{/shop/take_over\z} then { units: { shop_variant.id.to_s => "0" }, seen: { shop_variant.id.to_s => Time.current.iso8601 } }
+    when %r{/shop/discount\z} then { shop_variant: shop_variant.id, amount: "10", ends_on: Date.current.iso8601 }
     when %r{/preparation\z} then { prepared: { title: "Changed", character: "Changed" } }
     when %r{/admin/franchises/:franchise_id/merge\z} then { target_id: other_franchise.id }
     when %r{\A/admin/franchises} then { franchise: { name: "Changed" } }
@@ -141,7 +145,7 @@ RSpec.describe "Admin authentication", type: :request do
       prepared: [ PreparedProduct, PreparedVariant, PreparedImage, Franchise, FranchiseAlias ].map { |model| model.order(:id).map(&:attributes) },
       decisions: ImportDecision.count,
       shop: [ ShopProduct, OtherStatue, ShopPush, ShopPushRequest ].map { |model| model.order(:id).map(&:attributes) },
-      stock: [ ShopVariant, StockEntry, Purchase, StockWebhookEvent ].map { |model| model.order(:id).map(&:attributes) },
+      stock: [ ShopVariant, StockEntry, Purchase, Discount, StockWebhookEvent ].map { |model| model.order(:id).map(&:attributes) },
       description_instructions: DescriptionInstruction.order(:id).map(&:attributes),
       import_runs: ImportRun.order(:id).map(&:attributes),
       oauth_clients: Doorkeeper::Application.order(:id).map(&:attributes),

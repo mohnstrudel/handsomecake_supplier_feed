@@ -86,6 +86,10 @@ Rails.application.routes.draw do
         post :take_over
         post :sold_out
         delete :sold_out, action: :withdraw_sold_out
+        # A discount on a variant of the shop (docs/SHOPIFY.md, "Discounts"):
+        # entered, changed and ended here, written by a maintenance run.
+        post :discount, action: :set_discount
+        delete :discount, action: :end_discount
       end
     end
     resources :imports, only: :index do

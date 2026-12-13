@@ -27,7 +27,8 @@ module Shopify
     # Keeping the stock (Shopify::Maintenance, docs/SHOPIFY.md, "Stock"):
     # reading the levels and receiving inventory_levels/update
     # (read_inventory), writing them (write_inventory), and for a product the
-    # import created its price, cost and warehouse location (write_products).
+    # import created its price, cost and warehouse location, and a discount
+    # a person entered, for a product of either origin (write_products).
     # Sales are followed through the levels, not through orders: no
     # read_orders, and no customer data (owner, 2026-12-10).
     STOCK = %w[read_inventory write_inventory write_products].freeze
