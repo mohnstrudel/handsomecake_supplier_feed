@@ -1,0 +1,211 @@
+module Imports
+  module Steps
+    # Whether the new listing is the successor of a closed pre-order of a
+    # product of the shop (owner, 2026-12-13, both decisions; docs/IMPORT.md,
+    # "A successor listing"). Right after the content review and before the
+    # analysis, so that nothing is spent on describing a statue that is
+    # joined.
+    #
+    # 1. The rule finds the candidates (Successors::Rule); their rows are
+    #    created or opened again, and an open row the rule no longer names
+    #    lapses.
+    # 2. The photos' evidence is worked out for each (Successors::Evidence):
+    #    no request, no model.
+    # 3. For at most MAX_QUESTIONS pairs that are complete, whose photos do
+    #    not carry and where both sides have approved photos, the model
+    #    compares the listings (Ai::Tasks::CompareListings). Not inside a
+    #    transaction, and only after context.require_model!.
+    # 4. Where the verdict joins (Successors::Verdict), IMPORT_JOIN_SUCCESSORS
+    #    is on and no person is at the product of the shop, the import joins
+    #    by itself (Imports::Decisions#join_successor): the product is held
+    #    "joined" and the walk ends.
+    # 5. Otherwise the step reports a stop (successor_undecided): the
+    #    preparation ends here until a person decided.
+    class CompareSuccessor < Base
+      step "successor"
+      requires "variants", "image_review"
+
+      # Pairs the model compares in one run, at most.
+      MAX_QUESTIONS = 3
+      # The input of a product that has no candidate: the same for all of
+      # them, so that the step is not due again.
+      NONE = { "candidates" => [] }.freeze
+
+      CARRIERS = {
+        "identical_photos" => "identical photos", "similar_photos" => "similar photos", "model" => "the model's comparison",
+        "person" => "a person's decision"
+      }.freeze
+      REASONS = {
+        "several_candidates" => "the new listing may succeed more than one product of the shop",
+        "several_successors" => "more than one new listing may succeed the product",
+        "incomplete" => "the variants do not pair completely, or a pair states no scale or edition",
+        "photos_do_not_carry" => "the photos do not carry a join (#{Successors::Evidence::SAME_FILES} identical files, " \
+                                 "or #{Successors::Evidence::ALIKE} identical and similar photos, are needed)",
+        "no_photos" => "a side has no approved photo",
+        "not_compared" => "the model did not compare them",
+        "comparison_refused" => "the model refused to compare them",
+        "photos_unavailable" => "a photo of a listing could not be had",
+        "comparison_doubts" => "the model's comparison does not carry a join (\"yes\", a likelihood of at least " \
+                               "#{Successors::Verdict::MIN_LIKELIHOOD} and no difference are needed)",
+        "switch_off" => "the import does not join by itself (IMPORT_JOIN_SUCCESSORS is off)"
+      }.freeze
+
+      # What the step reads: the new listing, its variants and photos, and for
+      # each candidate the product of the shop, its variants and photos, what
+      # the photos say (which of them other listings have included), its old
+      # listing and its other successors; the pairs a person refused; and,
+      # where there is a candidate, the switch. Nothing the step writes. A
+      # product that cannot be a new side gets NONE without a query.
+      def input
+        return NONE if candidates.empty?
+
+        {
+          "listing" => [ product.id, product.supplier_id, product.availability, product.delisted?, product.studio, product.character, product.original_title ],
+          "in_shop" => prepared.shop_product.present?,
+          "variants" => prepared.variants.select(&:active?).map { |variant| [ variant.variant_key, variant.scale, variant.edition, variant.color ] },
+          "photos" => photos(prepared),
+          "candidates" => candidates.map { |candidate| candidate_input(candidate) },
+          "refused" => SuccessorCandidate.where(successor_id: prepared.id, status: "refused").order(:prepared_product_id).pluck(:prepared_product_id),
+          "join" => FeedSettings.import_join_successors?
+        }
+      end
+
+      def call
+        rows = record
+        return outcome(details: { "candidates" => 0 }) if candidates.empty?
+
+        asked = ask(rows)
+        verdicts = candidates.to_h { |candidate| [ candidate, verdict(candidate, rows[candidate]) ] }
+        if candidates.one? && verdicts.values.first.join? && FeedSettings.import_join_successors?
+          candidate = candidates.first
+          join(candidate, rows[candidate], verdicts[candidate].carrier)
+          return outcome(details: { "candidates" => 1, "asked" => asked, "joined" => rows[candidate].id, "carried_by" => verdicts[candidate].carrier })
+        end
+
+        verdicts.each { |candidate, verdict| rows[candidate].update!(reasons: reasons(verdict)) }
+        outcome(
+          details: { "candidates" => candidates.size, "asked" => asked, "carriers" => verdicts.values.map(&:carrier) },
+          stop: candidates.map { |candidate| reason("successor_undecided", sentence(candidate, rows[candidate], verdicts[candidate])) }
+        )
+      end
+
+      private
+
+      def candidates = @candidates ||= Successors::Rule.predecessors(prepared)
+
+      def evidence(candidate)
+        @evidence ||= {}
+        @evidence[candidate.product.id] ||= Successors::Evidence.call(candidate.product, prepared)
+      end
+
+      def successors(candidate)
+        @successors ||= {}
+        @successors[candidate.product.id] ||= Successors::Rule.successors(candidate.product)
+      end
+
+      def photos(side) = side.images.select { |image| image.approved? && image.sha256.present? }.map { |image| [ image.sha256, image.visual_hash ] }
+
+      def candidate_input(candidate)
+        old = candidate.product
+        {
+          "product" => [ old.id, old.studio, old.character ],
+          "variants" => old.variants.map { |variant| [ variant.id, variant.variant_key, variant.status, variant.scale, variant.edition, variant.color, variant.shop_variant.present? ] },
+          "photos" => photos(old),
+          "evidence" => evidence(candidate).to_h,
+          "listing" => [ candidate.listing.id, candidate.listing.availability, candidate.listing.delisted?, candidate.listing.original_title ],
+          "successors" => successors(candidate).map { |other| other.successor.id }
+        }
+      end
+
+      # The candidates' rows: created or opened again, with what the rule
+      # matched and what the photos say. An open row of this listing the rule
+      # no longer names lapses.
+      def record
+        SuccessorCandidate.transaction do
+          rows = candidates.to_h do |candidate|
+            row = SuccessorCandidate.find_or_initialize_by(prepared_product_id: candidate.product.id, successor_id: prepared.id)
+            row.status = "open" if row.new_record? || row.lapsed?
+            row.update!(product_id: candidate.new_listing.id, former_product_id: candidate.listing.id, basis: candidate.basis, evidence: evidence(candidate).to_h)
+            [ candidate, row ]
+          end
+          SuccessorCandidate.open.where(successor_id: prepared.id).where.not(id: rows.values.map(&:id)).update_all(status: "lapsed", updated_at: Time.current)
+          rows
+        end
+      end
+
+      # The model compares the pairs the photos do not decide: complete,
+      # with approved photos on both sides, at most MAX_QUESTIONS. Returns
+      # how many it was asked about.
+      def ask(rows)
+        due = candidates.select { |candidate| candidate.complete? && evidence(candidate).carries.nil? && evidence(candidate).photos? }.first(MAX_QUESTIONS)
+        return 0 if due.empty?
+
+        context.require_model!
+        task = Ai::Tasks::CompareListings.new(client: context.client, workspace: context.workspace)
+        due.each { |candidate| rows[candidate].update!(answer: task.call(candidate.product, prepared)&.to_h) }
+        due.size
+      end
+
+      def verdict(candidate, row)
+        Successors::Verdict.call(
+          candidates: candidates.size, successors: successors(candidate).size, complete: candidate.complete?,
+          evidence: evidence(candidate), answer: row.answer
+        )
+      end
+
+      def reasons(verdict) = verdict.join? ? [ "switch_off" ] : verdict.reasons
+
+      # A person is at the product of the shop, or another process works on
+      # it: the next run tries again.
+      def join(candidate, row, carrier)
+        if Automation.person_at?(candidate.product, now: context.now)
+          raise Blocked.new("successor_busy", "A person is at prepared product #{candidate.product.id}.")
+        end
+
+        Decisions.new(candidate.product, by: Successors::AUTOMATIC).join_successor(row, carried_by: carrier, run_key: context.run_key)
+      rescue Busy
+        raise Blocked.new("successor_busy", "Prepared product #{candidate.product.id} is being worked on.")
+      end
+
+      # What a person reads: the product, the evidence in its order, and
+      # what kept the join from being made.
+      def sentence(candidate, row, verdict)
+        old = candidate.product
+        [
+          "May be the successor of prepared product #{old.id} (\"#{(old.title.presence || candidate.listing.original_title).to_s.truncate(120)}\"), " \
+          "whose pre-order listing #{candidate.listing.id} closed.",
+          photo_sentence(evidence(candidate)),
+          answer_sentence(row.answer),
+          if verdict.join?
+            "It would have been joined by itself on #{CARRIERS.fetch(verdict.carrier)}, but IMPORT_JOIN_SUCCESSORS is off."
+          else
+            "Not joined by itself: #{verdict.reasons.map { |code| REASONS.fetch(code) }.join('; ')}."
+          end,
+          "A person decides whether it is the same statue."
+        ].compact.join(" ")
+      end
+
+      def photo_sentence(evidence)
+        counts = evidence.to_h
+        text = "Photos: #{evidence.identical_count} identical, #{evidence.similar_count} similar " \
+               "(of #{counts.dig('photos', 'old')} approved of the product and #{counts.dig('photos', 'new')} of the new listing)"
+        text += "; #{counts['shared']} left out because other listings have them" if counts["shared"].positive?
+        text += "; #{counts['shared_similar']} similar left out because other listings have one alike" if counts["shared_similar"].positive?
+        text += "; the product's photos have no visual fingerprint yet" if counts.dig("photos", "old").positive? && counts.dig("fingerprinted", "old").zero?
+        "#{text}."
+      end
+
+      def answer_sentence(answer)
+        case answer && answer["result"]
+        when nil then nil
+        when "refused" then "The model refused to compare the listings."
+        when "unavailable" then "The model could not compare them: a photo could not be had (#{answer['detail']})."
+        else
+          differences = Array(answer["differences"]).map { |difference| "#{difference['aspect']} (#{difference['detail']})" }
+          "The model's comparison: #{answer['same_statue'] || 'no answer'}, likelihood #{answer['likelihood'] || 'none'}, " \
+            "#{differences.any? ? "differences: #{differences.join(', ')}" : 'no difference'}."
+        end
+      end
+    end
+  end
+end
