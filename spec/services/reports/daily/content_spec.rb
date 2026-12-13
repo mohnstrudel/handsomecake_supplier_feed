@@ -151,6 +151,55 @@ RSpec.describe Reports::Daily::Content do
     end
   end
 
+  describe "the joined listings" do
+    let(:supplier) { create(:fnc_supplier) }
+
+    def proposal(old, fresh) = SuccessorCandidate.create!(
+      prepared_product: old, successor: fresh, product: fresh.supplier_product, former_product: old.supplier_product,
+      evidence: Imports::Successors::Evidence.call(old, fresh).to_h, basis: Imports::Successors::Rule.predecessors(fresh).sole.basis
+    )
+
+    # A decision is logged at the time it is made; the period ends before now.
+    def logged_at(time, **where) = ImportDecision.where(where).update_all(created_at: time)
+
+    it "are the joins and undos of the period, from the log, with what each rested on and never who made it" do
+      old = closed_preorder(supplier: supplier)
+      fresh = new_listing(supplier: supplier)
+      former = old.supplier_product
+      joined = fresh.supplier_product
+      Imports::Decisions.new(old, by: Imports::Successors::AUTOMATIC).join_successor(proposal(old, fresh), carried_by: "identical_photos")
+      logged_at(now - 3.hours, action: "join_successor")
+      Imports::Decisions.new(old.reload, by: "owner@example.com").undo_join(SuccessorCandidate.sole)
+      logged_at(now - 1.hour, action: "undo_join")
+      before = closed_preorder(supplier: supplier, character: "Reze")
+      Imports::Decisions.new(before, by: "owner@example.com").join_successor(proposal(before, new_listing(supplier: supplier, character: "Reze")))
+      logged_at(start - 1.hour, prepared_product_id: before.id)
+
+      listings = content["joined_listings"]
+
+      expect(listings["total"]).to eq(2)
+      expect(listings["items"]).to match([
+        hash_including("id" => old.id, "action" => "join_successor", "at" => (now - 3.hours).iso8601, "listing_id_joined" => joined.id,
+                       "former_listing_id" => former.id, "automatic" => true, "carried_by" => "identical_photos", "identical" => 3, "similar" => 0),
+        hash_including("id" => old.id, "action" => "undo_join", "at" => (now - 1.hour).iso8601, "listing_id_joined" => joined.id,
+                       "former_listing_id" => former.id, "automatic" => false)
+      ])
+      expect(listings["items"].last).not_to include("identical", "similar")
+      expect(listings.to_json).not_to include("@")
+    end
+
+    it "say on which model answer a join by itself rested" do
+      old = closed_preorder(supplier: supplier)
+      fresh = new_listing(supplier: supplier, files: %w[one two three])
+      candidate = proposal(old, fresh)
+      candidate.update!(answer: { "result" => "answered", "photos" => { "old" => 3, "new" => 3 }, "same_statue" => "yes", "likelihood" => 96, "differences" => [] })
+      Imports::Decisions.new(old, by: Imports::Successors::AUTOMATIC).join_successor(candidate, carried_by: "model")
+      logged_at(now - 1.hour)
+
+      expect(content["joined_listings"]["items"].sole).to include("carried_by" => "model", "likelihood" => 96, "automatic" => true)
+    end
+  end
+
   describe "the numbers of the period" do
     it "count what happened from the start of the period, and not at its end" do
       seen = [ start, now - 1.hour, now ].map { |at| listing(first_seen_at: at) }
@@ -378,6 +427,29 @@ RSpec.describe Reports::Daily::Content do
       expect(paused.reload.hold).to eq("paused")
     end
 
+    it "lists the open proposals of a successor listing with both products and what the evidence says" do
+      supplier = create(:fnc_supplier)
+      old = closed_preorder(supplier: supplier)
+      fresh = new_listing(supplier: supplier, files: %w[front back other])
+      SuccessorCandidate.create!(
+        prepared_product: old, successor: fresh, product: fresh.supplier_product, former_product: old.supplier_product, basis: {},
+        evidence: { "identical" => [ %w[a b], %w[c d] ], "similar" => [] }, reasons: %w[switch_off],
+        answer: { "result" => "answered", "same_statue" => "yes", "likelihood" => 93, "differences" => [ { "aspect" => "base", "detail" => "A rock." } ] }
+      )
+      other = new_listing(supplier: supplier, character: "Reze")
+      SuccessorCandidate.create!(prepared_product: old, successor: other, product: other.supplier_product, basis: {}, status: "refused",
+                                 decided_by: "owner@example.com", decided_at: now - 1.hour)
+
+      successors = content["waiting"]["successors"]
+
+      expect(successors["total"]).to eq(1)
+      expect(successors["items"].sole).to include(
+        "id" => old.id, "title" => old.title, "listing_id" => old.supplier_product.id, "identical" => 2, "similar" => 0,
+        "answer" => { "result" => "answered", "same_statue" => "yes", "likelihood" => 93 }, "reasons" => [ "switch_off" ],
+        "successor" => hash_including("id" => fresh.id, "listing_id" => fresh.supplier_product.id)
+      )
+    end
+
     it "lists the products whose instalment plan is open, and those still in it, with the sentences stored" do
       skipped = link(prepare(title: "Skipped"), 7101)
       push(skipped, status: "planned", action: "complete", steps: [
@@ -467,7 +539,7 @@ RSpec.describe Reports::Daily::Content do
     report = with_env("IMPORT_AUTOMATION" => "dry_run") { content }
 
     expect(report.slice("version", "day", "period", "time_zone")).to eq(
-      "version" => 2, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
+      "version" => 3, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
     )
     expect(report["header"]).to eq("stage" => "dry_run", "suppliers" => [ { "name" => "FNC", "last_successful_sync_at" => (now - 40.minutes).iso8601 } ])
   end

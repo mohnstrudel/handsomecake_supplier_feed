@@ -54,6 +54,17 @@
   <p>New listings not taken in yet: <%= news["not_taken_in"].nil? ? "#{Reports::Daily::Format::UNKNOWN} (IMPORT_AUTOMATION_SINCE is not set)" : "#{news['not_taken_in']} since #{news['since']}" %>.</p>
 <% end %>
 
+<% joined = @content["joined_listings"] %>
+<% if joined && joined["total"].to_i.positive? %>
+  <h2>Joined listings (<%= joined["total"] %>)</h2>
+  <ul>
+    <% joined["items"].each do |item| %>
+      <li><%= render "product", item: item, extra: report_join(item, zone) %></li>
+    <% end %>
+  </ul>
+  <% if (more = report_more(joined)) %><p><%= more %>.</p><% end %>
+<% end %>
+
 <% if (numbers = @content["numbers"]) %>
   <h2>Numbers of the period</h2>
   <table class="rows">
@@ -210,6 +221,16 @@
       <% end %>
     </ul>
     <% if (more = report_more(drafts)) %><p><%= more %>.</p><% end %>
+  <% end %>
+  <% successors = waiting["successors"] %>
+  <% if successors && successors["total"].to_i.positive? %>
+    <p>Successor listings proposed (<%= successors["total"] %>):</p>
+    <ul>
+      <% successors["items"].each do |item| %>
+        <li><%= render "product", item: item, extra: report_successor(item) %>; new listing: <%= render "product", item: item["successor"].to_h %></li>
+      <% end %>
+    </ul>
+    <% if (more = report_more(successors)) %><p><%= more %>.</p><% end %>
   <% end %>
 <% end %>
 
