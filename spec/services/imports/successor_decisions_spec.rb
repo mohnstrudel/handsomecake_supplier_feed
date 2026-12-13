@@ -157,6 +157,36 @@ RSpec.describe "Successor decisions" do
       expect(fresh.reload.hold).to be_nil
     end
 
+    # #68: the title, the first evidence.
+    it "rests on the same title where the titles still carry it, and is refused where they no longer do" do
+      fresh.supplier_product.update!(original_title: "【IN STOCK】Messmer Singularity with LED")
+      fresh.images.each { |image| image.update!(sha256: format("%064x", image.id), visual_hash: nil) }
+      expect { decisions(by: automatic).join_successor(candidate, carried_by: "identical_photos") }.to raise_error(Imports::Error, /no longer carry/)
+
+      fresh.supplier_product.update!(original_title: "【IN STOCK】Messmer Singularity Deluxe with LED")
+      expect { decisions(by: automatic).join_successor(candidate, carried_by: "same_title") }.to raise_error(Imports::Error, /no longer carry.*title_differs/)
+
+      fresh.supplier_product.update!(original_title: "【IN STOCK】Messmer Singularity with LED")
+      decisions(by: automatic).join_successor(candidate, carried_by: "same_title")
+
+      expect(candidate.reload).to have_attributes(status: "joined", carried_by: "same_title", decided_by: automatic)
+      expect(old.decisions.sole.details).to include("automatic" => true, "carried_by" => "same_title")
+    end
+
+    it "is refused for a listing that was no pre-order on the same title without an agreeing photo" do
+      old.supplier_product.update!(original_title: "【IN STOCK】Singularity Studio Messmer with LED")
+      fresh.supplier_product.update!(original_title: "【IN STOCK】Messmer Singularity with LED")
+      photos = fresh.images.map { |image| [ image, image.sha256, image.visual_hash ] }
+      fresh.images.each { |image| image.update!(sha256: format("%064x", image.id), visual_hash: nil) }
+
+      expect { decisions(by: automatic).join_successor(candidate, carried_by: "same_title") }.to raise_error(Imports::Error, /title_and_photo_needed/)
+
+      image, sha256, print = photos.first
+      image.update!(sha256: sha256, visual_hash: print)
+      decisions(by: automatic).join_successor(candidate, carried_by: "same_title")
+      expect(candidate.reload).to have_attributes(status: "joined", carried_by: "same_title")
+    end
+
     it "is refused while a second product of the shop is a candidate" do
       closed_preorder(supplier: supplier)
 

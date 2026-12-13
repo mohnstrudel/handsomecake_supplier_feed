@@ -100,6 +100,32 @@ RSpec.describe "A successor listing" do
     run(old)
   end
 
+  # Titles that name the studio and the character and leave the same words
+  # as the pre-order's ("1:6"), in another order.
+  let(:same_title) { "【IN STOCK】Messmer the Impaler Dragon Studio 1/6" }
+  let(:in_stock_title) { "【IN STOCK】Dragon Studio Messmer the Impaler 1/6 Statue" }
+
+  # The listing of a product of the shop closes after it was in stock (#68):
+  # :gone (three "not found" answers), :discontinued or :out_of_stock, as the
+  # synchronisation records it.
+  def replace(listing, closed = :gone)
+    if closed == :gone
+      listing.update!(availability: "discontinued", delisted_at: Time.current)
+      create(:product_change, product: listing, change_type: "delisted", field_name: "delisted_at", previous_value: { "availability" => "in_stock" }, new_value: {})
+    else
+      listing.update!(availability: closed.to_s)
+      create(:product_change, product: listing, change_type: "availability_change", field_name: "availability", previous_value: "in_stock", new_value: closed.to_s)
+    end
+  end
+
+  # The product of the shop whose listing in stock closed, as the hourly run left it.
+  def replaced_in_shop(closed = :gone, **options)
+    listing = in_stock(original_title: in_stock_title, **options)
+    old = linked_to_shop(listing)
+    replace(listing, closed)
+    run(old)
+  end
+
   def candidate = SuccessorCandidate.sole
   def due(prepared, join: true) = with_env("IMPORT_JOIN_SUCCESSORS" => join.to_s) { Imports::Pipeline.new(prepared.reload).due_step }
   def stop_codes(prepared) = prepared.steps.find_by(name: "successor").reasons("stop").map { |entry| entry["code"] }
@@ -383,6 +409,222 @@ RSpec.describe "A successor listing" do
     end
   end
 
+  # #68 (owner, 2026-12-13): "first compare the title, and where there is
+  # doubt, the photos in a second step; mostly the title will be enough".
+  describe "the title" do
+    it "joins a pre-order by itself on the same title, with no photo in common and no question to the model" do
+      old = closed_in_shop
+      openai_requests.clear
+
+      fresh = run(in_stock(original_title: same_title, photos: %w[shop-1 shop-2 shop-3]))
+
+      expect(asked).to eq(%w[content_review])
+      expect(fresh.hold).to eq("joined")
+      expect(candidate).to have_attributes(status: "joined", carried_by: "same_title", decided_by: automatic, answer: nil)
+      expect(candidate.evidence).to include("identical" => [], "similar" => [], "title" => include("carries" => true, "left" => { "old" => [ "1:6" ], "new" => [ "1:6" ] }))
+      expect(old.reload.decisions.sole.details).to include("automatic" => true, "carried_by" => "same_title")
+      expect(old.supplier_product).to eq(candidate.product)
+    end
+
+    it "only proposes while the switch is off, and says it would have joined on the same title" do
+      old = closed_in_shop
+
+      fresh = run(in_stock(original_title: same_title, photos: %w[shop-1 shop-2]), join: false)
+
+      expect(candidate).to have_attributes(status: "open", reasons: %w[switch_off])
+      expect(fresh.steps.find_by(name: "successor").reasons("stop").sole["detail"]).to include(
+        "prepared product #{old.id}", "whose pre-order listing #{old.supplier_product.id} closed.",
+        "Titles: the same apart from the listing's state, the studio and the character.", "would have been joined by itself on the same title"
+      )
+    end
+
+    it "joins nothing on a title that carries where the variants do not pair completely, and asks nothing" do
+      closed_in_shop(variants: [ { full_price: BigDecimal("609.00"), options: { "Edition" => "Regular" } }, { full_price: BigDecimal("709.00"), options: { "Edition" => "Deluxe" } } ])
+      openai_requests.clear
+
+      fresh = run(in_stock(original_title: same_title, photos: %w[shop-1 shop-2], variants: [ { full_price: BigDecimal("650.00"), options: { "Edition" => "Regular" } } ]))
+
+      expect(asked).to eq(%w[content_review])
+      expect(fresh).to have_attributes(hold: nil, state: "review")
+      expect(candidate).to have_attributes(status: "open", answer: nil, reasons: %w[incomplete])
+    end
+
+    it "lets a model's no from an earlier run keep the title from carrying" do
+      closed_in_shop
+      stub_openai_pipeline("listing_comparison" => openai_http(openai_answer({ "same_statue" => "no", "likelihood" => 5, "differences" => [] })))
+      fresh = run(in_stock(photos: %w[shop-1 shop-2 shop-3]))
+      expect(candidate).to have_attributes(status: "open", answer: include("same_statue" => "no"))
+      openai_requests.clear
+
+      fresh.supplier_product.update!(original_title: same_title)
+      fresh = run(fresh)
+
+      expect(openai_requests.map { |body| openai_schema(body) }).not_to include("listing_comparison")
+      expect(fresh.hold).to be_nil
+      expect(candidate.reload).to have_attributes(status: "open", answer: include("same_statue" => "no"), evidence: include("title" => include("carries" => true)))
+      expect(candidate.reasons).to eq(%w[photos_do_not_carry comparison_doubts])
+    end
+
+    it "leaves a pair whose titles leave a word on one side to a person, whatever the photos say" do
+      old = closed_in_shop
+      openai_requests.clear
+
+      fresh = run(in_stock(original_title: "#{in_stock_title} with LED"))
+
+      expect(asked).to eq([])
+      expect(fresh).to have_attributes(hold: nil, state: "review")
+      expect(candidate).to have_attributes(status: "open", reasons: %w[title_differs], evidence: include("carries" => "identical_photos", "title" => include("carries" => false)))
+      expect(fresh.steps.find_by(name: "successor").reasons("stop").sole["detail"]).to include(
+        "prepared product #{old.id}", "Titles: they differ (the new listing also says led).", "Photos: 3 identical", "one title says a word the other lacks"
+      )
+    end
+  end
+
+  # #68 (owner, 2026-12-13, decision 5 of #51): a listing in stock that the
+  # supplier takes down and offers again under a new URL.
+  describe "an in-stock listing the supplier replaces with a new one" do
+    it "joins by itself on the same title and an agreeing photo, and the product goes on with the new listing" do
+      old_listing = in_stock(original_title: in_stock_title)
+      old = created_in_shop(old_listing)
+      variant = ShopVariant.sole
+      sku = variant.sku
+      ledger = StockEntry.order(:id).map(&:attributes)
+      replace(old_listing)
+      expect(run(old).state).to eq("excluded")
+      new_listing = in_stock(original_title: same_title, photos: %w[front shop-2 shop-3])
+      openai_requests.clear
+
+      fresh = run(new_listing)
+
+      expect(asked).to eq(%w[content_review])
+      expect(fresh.hold).to eq("joined")
+      expect(candidate).to have_attributes(status: "joined", carried_by: "same_title", decided_by: automatic)
+      expect(candidate.basis["former_listing"]).to include("id" => old_listing.id, "delisted" => true, "known_as" => "gone", "pre_order" => nil)
+      expect(candidate.evidence["identical"].size).to eq(1)
+      old.reload
+      expect(old.supplier_product).to eq(new_listing)
+      expect(ShopVariant.sole.attributes).to eq(variant.reload.attributes)
+      old = run(old)
+      expect(old.variants.sole.sku).to eq(sku)
+      expect(StockEntry.order(:id).map(&:attributes)).to eq(ledger)
+      expect(ShopProduct.count).to eq(1)
+    end
+
+    it "leaves it to a person where the titles leave a word on one side, also with identical photos" do
+      replaced_in_shop
+
+      fresh = run(in_stock(original_title: "#{in_stock_title} Deluxe"))
+
+      expect(fresh).to have_attributes(hold: nil, state: "review")
+      expect(candidate).to have_attributes(status: "open", reasons: %w[title_differs], evidence: include("carries" => "identical_photos"))
+    end
+
+    it "leaves it to a person where the title carries and no photo agrees, and asks no model" do
+      old = replaced_in_shop
+      openai_requests.clear
+
+      fresh = run(in_stock(original_title: same_title, photos: %w[shop-1 shop-2 shop-3]))
+
+      expect(asked).to eq(%w[content_review])
+      expect(fresh).to have_attributes(hold: nil, state: "review")
+      expect(candidate).to have_attributes(status: "open", answer: nil, reasons: %w[photos_do_not_carry not_compared title_and_photo_needed])
+      expect(fresh.steps.find_by(name: "successor").reasons("stop").sole["detail"]).to include(
+        "whose listing #{old.supplier_product.id} is gone.", "Titles: the same apart from", "needs the same title and at least one identical or similar photo"
+      )
+    end
+
+    it "makes no candidate of a listing that is only sold out: the new listing goes on as before" do
+      replaced_in_shop(:out_of_stock)
+
+      fresh = run(in_stock(original_title: same_title))
+
+      expect(SuccessorCandidate.count).to eq(0)
+      expect(fresh.steps.find_by(name: "successor")).to have_attributes(status: "succeeded", result: include("details" => { "candidates" => 0 }))
+      expect(codes(fresh.review_reasons)).to include("possible_duplicate")
+    end
+
+    it "proposes for a listing shown as discontinued and not gone" do
+      old = replaced_in_shop(:discontinued)
+
+      fresh = run(in_stock(original_title: same_title, photos: %w[front shop-2]), join: false)
+
+      expect(old.supplier_product).not_to be_delisted
+      expect(candidate).to have_attributes(status: "open", reasons: %w[switch_off])
+      expect(candidate.basis["former_listing"]).to include("known_as" => "discontinued", "delisted" => false)
+      expect(fresh.steps.find_by(name: "successor").reasons("stop").sole["detail"]).to include("whose listing #{old.supplier_product.id} is shown as discontinued.")
+    end
+
+    it "asks the model in the second wording where neither the title nor a photo agrees, and never joins on its answer" do
+      replaced_in_shop
+      stub_openai_pipeline("listing_comparison" => openai_http(openai_answer({ "same_statue" => "yes", "likelihood" => 100, "differences" => [] })))
+      openai_requests.clear
+
+      fresh = run(in_stock(photos: %w[shop-1 shop-2 shop-3]))
+
+      expect(asked).to eq(%w[content_review listing_comparison])
+      body = openai_requests.last
+      expect(body["instructions"]).to eq(Ai::Prompts::ListingComparison::REPLACED_INSTRUCTIONS)
+      expect(openai_text(body)).to include("The first listing, which is closed or gone.")
+      expect(openai_text(body)).not_to match(/pre-?order/i)
+      expect(fresh.hold).to be_nil
+      expect(candidate).to have_attributes(status: "open", answer: include("prompt_version" => "replaced-1", "same_statue" => "yes", "likelihood" => 100))
+      expect(candidate.reasons).to eq(%w[title_and_photo_needed])
+    end
+
+    it "prepares the new listing on after a person said it is another statue, and does not propose it again" do
+      old = replaced_in_shop
+      fresh = run(in_stock(original_title: same_title, photos: %w[shop-1 shop-2]))
+      expect(candidate.status).to eq("open")
+
+      Imports::Decisions.new(old, by: by).refuse_successor(candidate)
+      fresh = run(fresh)
+
+      expect(Imports::Successors::Rule.predecessors(fresh)).to be_empty
+      expect(later_steps(fresh)).to eq(%w[succeeded])
+      expect(codes(fresh.review_reasons)).to include("possible_duplicate")
+      expect(SuccessorCandidate.sole.status).to eq("refused")
+    end
+
+    it "lets the proposal lapse once the old listing comes back, and prepares the new listing on" do
+      old = replaced_in_shop
+      fresh = run(in_stock(original_title: same_title, photos: %w[shop-1 shop-2]))
+      expect(candidate.status).to eq("open")
+
+      old.supplier_product.update!(availability: "in_stock", delisted_at: nil)
+      expect(due(fresh)).to eq("successor")
+      fresh = run(fresh)
+
+      expect(candidate.reload.status).to eq("lapsed")
+      expect(later_steps(fresh)).to eq(%w[succeeded])
+    end
+
+    it "takes up a new listing prepared before the old one was gone once it is gone, and not before" do
+      listing = in_stock(original_title: in_stock_title)
+      old = linked_to_shop(listing)
+      fresh = run(in_stock(original_title: same_title, photos: %w[front shop-2]))
+      expect(codes(fresh.review_reasons)).to include("possible_duplicate")
+      expect(due(fresh)).to be_nil
+
+      replace(listing)
+      run(old)
+      expect(due(fresh)).to eq("successor")
+      expect(run(fresh).hold).to eq("joined")
+    end
+
+    it "names in the step's input nothing it did not name before (#68): neither how the old listing is known nor the titles" do
+      replaced_in_shop
+      fresh = run(in_stock(original_title: same_title, photos: %w[shop-1 shop-2]), join: false)
+      prepared = PreparedProduct.find(fresh.id)
+      context = Imports::Context.new(prepared: prepared, product: prepared.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
+
+      input = Imports::Steps::CompareSuccessor.new(context).input
+
+      expect(input.keys).to eq(%w[listing in_shop variants photos candidates refused join])
+      expect(input["candidates"].sole.keys).to eq(%w[product variants photos evidence listing successors])
+      expect(input["candidates"].sole["evidence"].keys).to eq(%w[version photos fingerprinted identical similar shared shared_similar carries])
+    end
+  end
+
   describe "the scheduled run" do
     it "takes up neither a stopped nor a joined product, and makes a dry run of neither" do
       released = {
@@ -496,6 +738,68 @@ RSpec.describe "A successor listing" do
       # 2 offered and 1 sold; minus 1 to 0; plus 2.
       expect(ledger(variant)).to eq([ [ "starting_stock", 2 ], [ "listing_closed", -1 ], [ "refill", 2 ] ])
       expect(shop.stock_of(sku)).to eq(2)
+    end
+
+    # #68 (owner, 2026-12-13: "if a photo matches, it is the same figure").
+    it "stays for a replaced listing whose proposal has an agreeing photo, the own units all the same, and goes to 0 once it is refused" do
+      old_listing = in_stock(original_title: in_stock_title)
+      old = created_in_shop(old_listing)
+      variant = ShopVariant.sole
+      sku = variant.sku
+      replace(old_listing)
+      old = run(old)
+      run(in_stock(original_title: "#{in_stock_title} Deluxe", photos: %w[front shop-2]), join: false)
+      expect(candidate).to have_attributes(status: "open", reasons: %w[title_differs])
+
+      preview = maintain(old)
+      expect(stock_steps(preview)).to eq([])
+      expect(preview.problems.detect { |problem| problem["code"] == "successor_proposed" }["detail"]).to include(sku, "The listing is gone", "A successor listing is proposed")
+
+      Imports::Decisions.new(old, by: by).record_purchase(variant, quantity: 3, purchased_on: Date.current, reference: "PO-3")
+      expect(stock_steps(maintain(old))).to eq([ { "sku" => sku, "rule" => "own_goods", "from" => 2, "to" => 3 } ])
+      variant.purchases.sole.update_columns(voided_at: Time.current, voided_by: by)
+
+      Imports::Decisions.new(old, by: by).refuse_successor(candidate)
+      expect(stock_steps(maintain(old))).to eq([ { "sku" => sku, "rule" => "listing_closed", "from" => 2, "to" => 0 } ])
+    end
+
+    it "goes to 0 for a replaced listing whose proposal has the same title and no photo in common, and the refill follows once a person joins" do
+      old_listing = in_stock(original_title: in_stock_title)
+      old = created_in_shop(old_listing)
+      variant = ShopVariant.sole
+      sku = variant.sku
+      replace(old_listing)
+      old = run(old)
+      run(in_stock(original_title: same_title, photos: %w[shop-1 shop-2]))
+      expect(candidate).to have_attributes(status: "open", reasons: %w[photos_do_not_carry not_compared title_and_photo_needed])
+      expect(Stock::Supply.new.of(old.variants.sole)).to have_attributes(kind: :closed, successor_proposed: false, detail: include("no photo of the two agrees"))
+
+      preview, push = maintained(old)
+      expect(stock_steps(preview)).to eq([ { "sku" => sku, "rule" => "listing_closed", "from" => 2, "to" => 0 } ])
+      expect(push.status).to eq("done")
+      expect(ledger(variant)).to eq([ [ "starting_stock", 2 ], [ "listing_closed", -2 ] ])
+      ShopPush.update_all(created_at: 1.hour.ago)
+
+      Imports::Decisions.new(old, by: by).join_successor(candidate)
+      old = run(old)
+      expect(Stock::Supply.new.of(old.variants.sole)).to have_attributes(kind: :can_deliver, successor_proposed: false)
+      preview, push = maintained(old)
+
+      expect(stock_steps(preview)).to eq([ { "sku" => sku, "rule" => "refill", "from" => 0, "to" => 2 } ])
+      expect(push.status).to eq("done")
+      expect(ledger(variant)).to eq([ [ "starting_stock", 2 ], [ "listing_closed", -2 ], [ "refill", 2 ] ])
+    end
+
+    it "stays for a closed pre-order whose proposal has no photo in common, as before #68" do
+      old_listing = pre_order
+      old = created_in_shop(old_listing)
+      close(old_listing)
+      old = run(old)
+      run(in_stock(photos: %w[shop-1 shop-2]), join: false)
+      expect(candidate.evidence).to include("identical" => [], "similar" => [])
+
+      expect(stock_steps(maintain(old))).to eq([])
+      expect(Stock::Supply.new.of(old.variants.sole)).to have_attributes(kind: :closed, successor_proposed: true)
     end
 
     it "gives a variant without a pair after a join its closed listing: the own units, otherwise 0" do
