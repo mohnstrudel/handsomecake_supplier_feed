@@ -843,38 +843,38 @@ RSpec.describe "Admin shop section", type: :request do
       end
     end
 
-    it "keeps the stock of a closed listing until a person says it is sold out, and that can be taken back" do
+    # The owner's rule changed (2026-12-11, confirmed 2026-12-13): a closed
+    # listing gives the owner's own units, otherwise 0, without a person's
+    # word. These two examples replace the two about that word and its button.
+    it "says that a closed listing goes to the owner's own units, otherwise 0, and offers no button for it" do
       prepared = sold_in_shop
       prepared.supplier_product.update_columns(availability: "discontinued")
+      # As a reading of the shop recorded it: two on offer.
+      ShopVariant.sole.record_shop_quantity!(2, at: Time.current, via: "reading")
 
       get tab(prepared)
-      expect(page_text).to include("The supplier's listing is closed or gone. That is not sold out")
-      expect(stock_row(ShopVariant.sole)).to include("listing closed or gone", "left as it is")
 
-      post shop_path(prepared, "sold_out")
-      follow_redirect!
-      expect(flash_text).to eq("The listing is said to be sold out: keeping the stock takes the offer to 0, except the owner's own units.")
-      expect(prepared.reload.listing_sold_out_by).to eq("anna@example.com")
-      expect(page_text).to include("Said to be sold out by anna@example.com")
-      expect(page_text).not_to include("That is not sold out")
-
-      delete shop_path(prepared, "sold_out")
-      follow_redirect!
-      expect(flash_text).to eq("Taken back: the listing counts as closed again, and the stock stays as it is.")
-      expect(prepared.reload.listing_sold_out_at).to be_nil
+      expect(page_text).to include("The supplier's listing is closed or gone. Like a listing that sold out, the shop offers the owner's own units, otherwise 0: the next run of keeping the stock writes it.")
+      expect(page_text).to include("Where the shop had the product, its stock stays the shop's until a person takes it over.")
+      expect(page_text).not_to include("That is not sold out", "It is sold out", "Said to be sold out")
+      expect(stock_row(ShopVariant.sole)).to include("listing closed or gone", "2 → 0", "the listing closed or is gone: like sold out")
+      expect(html.css("form[action$='/shop/sold_out']")).to be_empty
       expect(shopify_requests).to be_empty
     end
 
-    it "shows that the word no longer holds once the listing changed, and offers it again when the listing is closed" do
+    it "says that the stock stays while a successor listing is proposed, with a link to the proposal" do
       prepared = sold_in_shop
       prepared.supplier_product.update_columns(availability: "discontinued")
-      prepared.update_columns(listing_sold_out_at: 2.days.ago, listing_sold_out_by: "anna@example.com")
-      ProductChange.create!(product: prepared.supplier_product, change_type: "availability_change", field_name: "availability", detected_at: 1.day.ago)
+      # As a reading of the shop recorded it: two on offer.
+      ShopVariant.sole.record_shop_quantity!(2, at: Time.current, via: "reading")
+      candidate = SuccessorCandidate.create!(prepared_product: prepared, successor: create(:prepared_product))
 
       get tab(prepared)
 
-      expect(page_text).to include("The listing changed since: that word no longer holds.", "The supplier's listing is closed or gone. That is not sold out")
-      expect(stock_row(ShopVariant.sole)).to include("listing closed or gone")
+      expect(page_text).to include("A successor listing is proposed for this product: the stock stays as it is and is not refilled until that is decided")
+      expect(page_text).not_to include("Like a listing that sold out")
+      expect(html.at_css("#stock a[href='#successor-#{candidate.id}']")).to be_present
+      expect(stock_row(ShopVariant.sole)).to include("left as it is", "a successor listing is proposed")
     end
 
     # A fixed amount off a variant's price (owner, 2026-12-10; #14).

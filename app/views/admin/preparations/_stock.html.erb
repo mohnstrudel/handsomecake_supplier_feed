@@ -43,18 +43,16 @@
     </div>
   <% end %>
 
-  <% if shop.listing_closed? %>
-    <div class="mt-2 flex flex-wrap items-center gap-3 rounded-md bg-amber-50 px-3 py-2 text-amber-900 ring-1 ring-inset ring-amber-200">
-      <span>The supplier's listing is closed or gone. That is not sold out: the stock stays as it is and is not refilled, until a person says it is sold out or the supplier shows it again.</span>
-      <%= button_to "It is sold out", sold_out_admin_product_shop_path(@product), class: small, disabled: shop.busy?,
-            form: { data: { turbo_confirm: "Say that the supplier's listing is sold out? The next run of keeping the stock takes what is on offer to 0, except the owner's own units." } } %>
-    </div>
-  <% end %>
-  <% if @prepared.listing_sold_out_at %>
-    <div class="mt-2 flex flex-wrap items-center gap-3">
-      <span class="text-zinc-600">Said to be sold out by <%= @prepared.listing_sold_out_by %>, <%= timestamp(@prepared.listing_sold_out_at) %>.<% if shop.sold_out_word_spent? %> The listing changed since: that word no longer holds.<% end %></span>
-      <%= button_to "Take back", sold_out_admin_product_shop_path(@product), method: :delete, class: small, disabled: shop.busy? %>
-    </div>
+  <% if (holds = shop.successor_holds).any? %>
+    <p class="mt-2 rounded-md bg-sky-50 px-3 py-2 text-sky-900 ring-1 ring-inset ring-sky-200">
+      A successor listing is proposed for this product: the stock stays as it is and is not refilled until that is decided
+      (<%= safe_join(holds.map { |candidate| link_to("the proposal", "#successor-#{candidate.id}", class: "underline") }, ", ") %>). The owner's own units are offered all the same.
+    </p>
+  <% elsif shop.listing_closed? %>
+    <p class="mt-2 rounded-md bg-amber-50 px-3 py-2 text-amber-900 ring-1 ring-inset ring-amber-200">
+      The supplier's listing is closed or gone. Like a listing that sold out, the shop offers the owner's own units, otherwise 0: the next run of keeping the stock writes it.
+      Where the shop had the product, its stock stays the shop's until a person takes it over.
+    </p>
   <% end %>
 
   <% if shop.take_over_rows.any? %>

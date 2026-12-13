@@ -29,7 +29,11 @@ module Shopify
   # through the synchronisation, and a listing that cannot be read gets no
   # refill. A refill also needs a plan nothing blocks. Lowering and the
   # owner's own units need neither: the import is the authority for the
-  # stock (owner, 2026-12-08).
+  # stock (owner, 2026-12-08). A lowering for a listing that sold out, closed
+  # or is gone rests on the last reading, and reads nothing (owner,
+  # 2026-12-11, confirmed 2026-12-13: closed and gone are like sold out). It
+  # works from the shop's variants, so it reaches an excluded product too:
+  # one whose listing is gone is excluded (supplier_delisted).
   #
   # Like every push it is a dry run unless it was built to write, and a
   # write sends exactly what the dry run it confirms showed. What was sent
@@ -37,7 +41,13 @@ module Shopify
   module Maintenance
     MAINTAIN = "maintain".freeze
     # What the ledger calls the write the stock rule asked for.
-    ENTRY_REASONS = { "own_goods" => "own_goods", "refill" => "refill", "cut_back" => "cut_back", "nothing_to_offer" => "cut_back", "sold_out" => "sold_out" }.freeze
+    # Every reason Stock::Policy writes for needs its entry here and in the
+    # check constraint stock_entries_reason_known: a missing one fails after
+    # the shop accepted the write.
+    ENTRY_REASONS = {
+      "own_goods" => "own_goods", "refill" => "refill", "cut_back" => "cut_back", "nothing_to_offer" => "cut_back", "sold_out" => "sold_out",
+      "listing_closed" => "listing_closed"
+    }.freeze
     # The shop's answer when the number changed after it was read.
     STALE = "CHANGE_FROM_QUANTITY_STALE".freeze
     # The namespace of the idempotency keys of stock writes: one key per run and inventory item.
@@ -191,8 +201,8 @@ module Shopify
       when "refill_waits"
         reason = ready ? "the listing could not be read just now (#{supplier.detail})" : "something blocks the plan"
         note("refill_waits", "#{label(variant)}: a refill is due, and #{reason}: none is written.")
-      when "listing_closed"
-        note("listing_closed", "#{label(variant)}: #{supplier.detail} The stock stays as it is and is not refilled until a person says the listing is sold out or the supplier shows it again.")
+      when "successor_proposed"
+        note("successor_proposed", "#{label(variant)}: #{supplier.detail} Nothing is lowered or refilled until the proposal is decided.")
       when "supplier_unknown"
         note("supplier_unknown", "#{label(variant)}: #{supplier.detail} The stock stays as it is.")
       end

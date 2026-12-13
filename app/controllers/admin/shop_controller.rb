@@ -17,8 +17,9 @@ module Admin
   # dry run was.
   #
   # The stock's decisions (purchases, taking the stock of a product the shop
-  # had over, a closed listing that is sold out) and the discounts go
-  # through Imports::Decisions like every other.
+  # had over) and the discounts go through Imports::Decisions like every
+  # other. A closed or gone listing needs no word: the stock rule gives the
+  # owner's own units, otherwise 0 (owner, 2026-12-11, confirmed 2026-12-13).
   #
   # A write rests on the dry run a person looked at: it is confirmed on a
   # page of its own (GET push), which names the product, the shop and what
@@ -155,17 +156,6 @@ module Admin
       ids = @prepared.shop_variants.map { |variant| variant.id.to_s }
       decisions.take_over_stock(keyed(:units, ids), seen: keyed(:seen, ids))
       back notice: "The stock is the import's now. A dry run of keeping the stock shows what the rule wants."
-    end
-
-    # The supplier's closed or gone listing is sold out: a person's word (owner, 2026-12-08).
-    def sold_out
-      changed = decisions.declare_listing_sold_out
-      back notice: changed ? "The listing is said to be sold out: keeping the stock takes the offer to 0, except the owner's own units." : "That was said already."
-    end
-
-    def withdraw_sold_out
-      changed = decisions.withdraw_listing_sold_out
-      back notice: changed ? "Taken back: the listing counts as closed again, and the stock stays as it is." : "Nothing was said about the listing."
     end
 
     # A fixed amount off a variant's price (owner, 2026-12-10). Nothing is

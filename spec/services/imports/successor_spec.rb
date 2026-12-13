@@ -404,6 +404,141 @@ RSpec.describe "A successor listing" do
     end
   end
 
+  # Part 1 of #51 (owner, 2026-12-11, confirmed 2026-12-13): a listing that
+  # closed or is gone gives the owner's own units, otherwise 0, and nothing
+  # is lowered while a successor is proposed. No code of #20 changes; these
+  # are the cases of the plan's section 6.
+  describe "the stock of the product of the shop" do
+    let(:reader) { ->(ids) { Product.where(id: ids).update_all(last_scraped_at: Time.current) } }
+
+    def maintain(prepared, write: false, confirms: nil)
+      Shopify::Push.new(by: by, client: shopify_client(allow_mutations: write), seal: Seal::Client.new(token: nil), write: write, maintain: true, supplier_reader: reader)
+                   .call(prepared.reload, confirms: confirms)
+    end
+
+    # A dry run of keeping the stock, and the write that confirms it.
+    def maintained(prepared)
+      preview = maintain(prepared)
+      [ preview, maintain(prepared, write: true, confirms: preview) ]
+    end
+
+    def stock_steps(push) = push.steps.select { |entry| entry["name"] == "stock" }.map { |entry| entry["about"] }
+    def ledger(variant) = variant.stock_entries.reload.order(:id).pluck(:reason, :change)
+
+    # The variants of the shop as rows the import keeps the stock of, two on offer each.
+    def keep_stock(prepared)
+      prepared.shop_product.shop_variants.map do |variant|
+        variant.update!(location_id: StockHelpers::STOCK_LOCATION, managed_since: 1.day.ago, managed_by: by, purchases_count_from: 1.day.ago.to_date)
+        started_with(variant)
+        shop_stated(variant, 2)
+      end
+    end
+
+    it "stays while a successor is proposed, the own units all the same, and goes to 0 once the proposal is refused" do
+      old_listing = pre_order
+      old = created_in_shop(old_listing)
+      variant = ShopVariant.sole
+      sku = variant.sku
+      close(old_listing)
+      old = run(old)
+      expect(old.state).to eq("excluded")
+      run(in_stock, join: false)
+      expect(candidate.status).to eq("open")
+
+      preview = maintain(old)
+      expect(stock_steps(preview)).to eq([])
+      expect(preview.problems.detect { |problem| problem["code"] == "successor_proposed" }["detail"]).to include(sku, "The listing is gone", "A successor listing is proposed")
+
+      # The owner's own units come first, whatever is proposed.
+      Imports::Decisions.new(old, by: by).record_purchase(variant, quantity: 3, purchased_on: Date.current, reference: "PO-1")
+      expect(stock_steps(maintain(old))).to eq([ { "sku" => sku, "rule" => "own_goods", "from" => 2, "to" => 3 } ])
+      variant.purchases.sole.update_columns(voided_at: Time.current, voided_by: by)
+
+      Imports::Decisions.new(old, by: by).refuse_successor(candidate)
+      preview, push = maintained(old)
+
+      expect(stock_steps(preview)).to eq([ { "sku" => sku, "rule" => "listing_closed", "from" => 2, "to" => 0 } ])
+      expect(push.status).to eq("done")
+      expect(shop.stock_of(sku)).to eq(0)
+      expect(ledger(variant)).to eq([ [ "starting_stock", 2 ], [ "listing_closed", -2 ] ])
+    end
+
+    it "goes to 0 at a closed pre-order, and the 0 does not linger once the successor is joined: the refill goes on from the same ledger" do
+      old_listing = pre_order
+      old = created_in_shop(old_listing)
+      variant = ShopVariant.sole
+      sku = variant.sku
+      shop.sell(sku, 1)
+      close(old_listing)
+      old = run(old)
+
+      _, push = maintained(old)
+      expect(push.status).to eq("done")
+      expect(ledger(variant)).to eq([ [ "starting_stock", 2 ], [ "listing_closed", -1 ] ])
+      expect(shop.stock_of(sku)).to eq(0)
+      # Time passes: the run is no preview a person may be about to confirm.
+      ShopPush.update_all(created_at: 1.hour.ago)
+
+      fresh = run(in_stock)
+      expect(fresh.hold).to eq("joined")
+      old = run(old)
+      expect(Stock::Supply.new.of(old.variants.sole)).to have_attributes(kind: :can_deliver, successor_proposed: false)
+
+      preview, push = maintained(old)
+
+      expect(stock_steps(preview)).to eq([ { "sku" => sku, "rule" => "refill", "from" => 0, "to" => 2 } ])
+      expect(push.status).to eq("done")
+      # 2 offered and 1 sold; minus 1 to 0; plus 2.
+      expect(ledger(variant)).to eq([ [ "starting_stock", 2 ], [ "listing_closed", -1 ], [ "refill", 2 ] ])
+      expect(shop.stock_of(sku)).to eq(2)
+    end
+
+    it "gives a variant without a pair after a join its closed listing: the own units, otherwise 0" do
+      regular = { full_price: BigDecimal("609.00"), options: { "Edition" => "Regular" } }
+      deluxe = { full_price: BigDecimal("709.00"), options: { "Edition" => "Deluxe" } }
+      old = closed_in_shop(variants: [ regular, deluxe ])
+      run(in_stock(photos: %w[shop-1 shop-2], variants: [ regular.merge(full_price: BigDecimal("650.00")) ]), join: false)
+      shop_variants = keep_stock(old)
+      Imports::Decisions.new(old, by: by).join_successor(candidate)
+
+      by_edition = old.reload.variants.index_by(&:edition)
+      supply = Stock::Supply.new.for(by_edition.values)
+      expect(supply.fetch(by_edition["Regular"].id)).to have_attributes(kind: :can_deliver, successor_proposed: false)
+      expect(supply.fetch(by_edition["Deluxe"].id)).to have_attributes(kind: :closed, successor_proposed: false)
+      paired, unpaired = shop_variants.partition { |variant| variant.prepared_variant_id == by_edition["Regular"].id }
+      expect(paired.sole.decision(supply.fetch(by_edition["Regular"].id))).to have_attributes(reason: "on_offer")
+      expect(unpaired.sole.decision(supply.fetch(by_edition["Deluxe"].id))).to have_attributes(target: 0, reason: "listing_closed")
+
+      Imports::Decisions.new(old, by: by).record_purchase(unpaired.sole, quantity: 1, purchased_on: Date.current, reference: "PO-2")
+      expect(unpaired.sole.reload.decision(supply.fetch(by_edition["Deluxe"].id))).to have_attributes(target: 1, reason: "own_goods")
+    end
+
+    it "goes back to the closed listing after an undo: what a run wrote stays in the ledger, and the stock is due for 0" do
+      old_listing = pre_order
+      old = created_in_shop(old_listing)
+      variant = ShopVariant.sole
+      sku = variant.sku
+      close(old_listing)
+      old = run(old)
+      run(in_stock, join: false)
+      Imports::Decisions.new(old, by: by).join_successor(candidate)
+      old = run(old)
+      shop.sell(sku, 2)
+      _, push = maintained(old)
+      expect(push.status).to eq("done")
+      expect(ledger(variant)).to eq([ [ "starting_stock", 2 ], [ "refill", 2 ] ])
+
+      Imports::Decisions.new(old, by: by).undo_join(candidate)
+
+      expect(candidate.reload.status).to eq("refused")
+      row = Stock::Status.rows(ShopVariant.where(id: variant.id)).sole
+      expect(row.supplier).to have_attributes(kind: :closed, successor_proposed: false)
+      expect(row.decision).to have_attributes(target: 0, reason: "listing_closed")
+      expect(row).to be_due
+      expect(ledger(variant)).to eq([ [ "starting_stock", 2 ], [ "refill", 2 ] ])
+    end
+  end
+
   describe "an undo" do
     # What a join changes and an undo puts back.
     def snapshot(*products)

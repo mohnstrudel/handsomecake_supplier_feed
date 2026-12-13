@@ -78,8 +78,6 @@ RSpec.describe Synchronization::ProductSync, "#reparse" do
     expect(product).to have_attributes(availability: "discontinued", consecutive_not_found: FeedSettings.not_found_threshold)
     expect(product.delisted_at).to be_present
     variant = drawing_from(product)
-    # A person said the listing is sold out; a reopening of it would spend that word.
-    variant.prepared_product.update_columns(listing_sold_out_at: 1.minute.ago, listing_sold_out_by: "anna@example.com")
     before = [ reading_fields(product), product.content_changed_at, product.changes_log.count ]
 
     result = reparse(product)
@@ -89,8 +87,8 @@ RSpec.describe Synchronization::ProductSync, "#reparse" do
     expect(product.availability).to eq("discontinued")
     expect(product.changes_log.pluck(:change_type)).not_to include("relisted")
     expect(Product.not_delisted).not_to include(product)
-    expect(Stock::Supply.word_spent?(variant.prepared_product)).to be(false)
-    expect(Stock::Supply.new.of(variant)).to have_attributes(kind: :sold_out, detail: include("anna@example.com said on"))
+    # A relisting would take the stock rule's 0 back: the listing stays gone.
+    expect(Stock::Supply.new.of(variant)).to have_attributes(kind: :closed, detail: include("The listing is gone"))
   end
 
   it "keeps the error of a last reading that failed, and its count" do

@@ -23,14 +23,25 @@ module Stock
   # * None left, the supplier delivers: up to the cap (2, or fewer where the
   #   supplier states fewer). A refill only once nothing is on offer, and
   #   more than the cap is cut back.
+  # * None left, a successor listing is proposed for the product while its
+  #   listing is sold out or closed (Stock::SupplierState#successor_proposed):
+  #   the stock stays and is not refilled until the proposal is decided
+  #   (owner, 2026-12-13: nothing is lowered while a successor is proposed).
   # * None left, the supplier sold out: 0.
-  # * A listing that closed or is gone is not sold out: the stock stays and
-  #   is not refilled until a person says it is sold out or the listing
-  #   shows again. An unknown supplier state changes nothing either.
+  # * None left, the listing closed or is gone: 0, like sold out (owner,
+  #   2026-12-11, confirmed 2026-12-13; it replaces the decision of
+  #   2026-12-10, under which such a listing kept its stock until a person
+  #   said it was sold out). Nobody has to say so.
+  # * An unknown supplier state (a reading that failed among them) changes
+  #   nothing.
   #
   # target nil: leave the shop's number alone.
   module Policy
     CAP = 2
+    # Which states a proposed successor holds: a listing sold out or closed
+    # (decision 1 of #51's plan, 2026-12-13). One that delivers or is not
+    # known is never held: the rule for it lowers nothing anyway.
+    HELD = %i[sold_out closed].freeze
 
     Decision = Data.define(:target, :reason, :own, :sold) do
       def leaves? = target.nil?
@@ -49,7 +60,8 @@ module Stock
       "cut_back" => "more on offer than the supplier's units allow",
       "nothing_to_offer" => "the supplier's units are not enough to offer this variant",
       "sold_out" => "the supplier sold out",
-      "listing_closed" => "the listing closed or is gone: the stock stays and is not refilled",
+      "listing_closed" => "the listing closed or is gone: like sold out",
+      "successor_proposed" => "a successor listing is proposed: the stock stays and is not refilled until that is decided",
       "supplier_unknown" => "what the supplier has is not known",
       "not_read" => "what the shop has is not known"
     }.freeze
@@ -65,9 +77,11 @@ module Stock
       own = purchased - sold
       return decision(own, "own_goods", own, sold) if own.positive?
 
+      return decision(nil, "successor_proposed", own, sold) if held?(supplier)
+
       case supplier.kind
       when :sold_out then decision(available.positive? ? 0 : available, "sold_out", own, sold)
-      when :closed then decision(nil, "listing_closed", own, sold)
+      when :closed then decision(available.positive? ? 0 : available, "listing_closed", own, sold)
       when :can_deliver then delivering(available, limit(cap, supplier.quantity), may_refill, own, sold)
       else decision(nil, "supplier_unknown", own, sold)
       end
@@ -75,7 +89,17 @@ module Stock
 
     # The starting stock of a variant the shop does not have yet: what the
     # same rule gives for nothing bought, nothing offered and nothing there.
-    def starting(supplier, cap: CAP) = call(purchased: 0, offered: 0, available: 0, supplier: supplier, cap: cap)
+    # Not for a listing that closed or is gone: the rule would give 0 there,
+    # and no product is created for a listing that closed (decision 4 of
+    # #51's plan, 2026-12-13): there is no starting stock, and the plan stops
+    # (stock_undecided).
+    def starting(supplier, cap: CAP)
+      return decision(nil, "listing_closed") if supplier.closed?
+
+      call(purchased: 0, offered: 0, available: 0, supplier: supplier, cap: cap)
+    end
+
+    def held?(supplier) = supplier.successor_proposed && HELD.include?(supplier.kind)
 
     def delivering(available, limit, may_refill, own, sold)
       if available > limit then decision(limit, "cut_back", own, sold)

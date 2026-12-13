@@ -1064,6 +1064,26 @@ heroku run bin/rails shopify:push MAINTAIN=yes      # DRY RUN of keeping the sto
 heroku run bin/rails stock:purchases FILE=<a file the dyno can read>   # purchases are usually entered in the admin interface
 ```
 
+**A closed or gone listing** (owner, 2026-12-11, confirmed 2026-12-13;
+issue #51) gives the owner's own units, otherwise 0, like one that sold
+out. Nothing to provide: the release phase runs the migration (one more
+reason in the ledger's check). After the deploy every variant the import
+keeps whose listing is closed or gone and that still has units on offer is
+due for the own units, otherwise 0: `bin/rails stock:status`, the page "Shop
+import" and the next daily report list them. **Enter the purchases first.**
+Own units are what was bought (entered in the admin interface or read from
+the file) less what was sold; units in the warehouse that were never entered
+count as 0, and the shop would stop offering them. Nothing is written by
+itself: per product a dry run of keeping the stock, then the confirmation,
+as before. A deleted listing counts as gone on about the third morning;
+until then its stock stays.
+
+The two columns of the person's word that such a listing is sold out
+(`prepared_products.listing_sold_out_at`, `listing_sold_out_by`) are no
+longer read: the model ignores them, so that the code still serving
+requests during the release phase never misses them. A later release drops
+them.
+
 ## Costs to expect
 
 A web dyno plan, Heroku Postgres Essential-0 and the one-off dyno time of the

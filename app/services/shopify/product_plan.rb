@@ -258,9 +258,10 @@ module Shopify
     # The starting stock of a variant of a new product, by the stock rule
     # (docs/SHOPIFY.md, "Stock"): up to 2 while the supplier delivers, fewer
     # where it states fewer, 0 when it sold out. Where what the supplier has
-    # is not known, or its listing closed, there is none, and the product is
-    # not created. A product the shop has keeps its stock: only a
-    # maintenance run writes that.
+    # is not known, or its listing closed or is gone, there is none, and the
+    # product is not created (Stock::Policy.starting: the 0 a closed listing
+    # gives a product the shop has is not a starting stock). A product the
+    # shop has keeps its stock: only a maintenance run writes that.
     def starting_stock(variant, label)
       return nil if target
 
