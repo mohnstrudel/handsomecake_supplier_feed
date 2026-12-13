@@ -1,0 +1,202 @@
+module Imports
+  module Successors
+    # Which new listing may be the successor of which product of the shop
+    # (owner, 2026-12-13; docs/IMPORT.md, "A successor listing"). It reads the
+    # database, asks nobody and changes nothing; no model finds a candidate.
+    #
+    # A pair is a candidate when all of this holds:
+    # * new side: no hold, no product of the shop; its listing is extracted,
+    #   not delisted, in stock, and states a studio and a character; at least
+    #   one active variant;
+    # * old side: another prepared product with a product of the shop and no
+    #   hold, whose primary listing is another listing of the same supplier
+    #   and a pre-order that closed (CLOSED, or delisted). A pre-order: its
+    #   title says so (WarehouseLocation::PREORDER_TITLE), or the last
+    #   availability the feed recorded for it before it closed was
+    #   "preorder" (product_changes);
+    # * the studio of the new listing is the product's or its listing's
+    #   (Names.slug), and so is the character (Names.person_key, any word
+    #   order);
+    # * at least one pair of variants: a variant of the product (active, or
+    #   one the shop has) and an active variant of the new listing with the
+    #   same scale, edition and colour, one to one;
+    # * no word against it: no refusal of the pair, and no word of a person
+    #   that the product of the shop is another statue (other_statues).
+    #
+    # complete, what "the rule's fields agree" means for a join by itself:
+    # every such variant of the product and every active variant of the new
+    # listing is in exactly one pair, and every pair states a scale and an
+    # edition. A missing scale or edition is never taken as agreeing.
+    class Rule
+      CLOSED = %w[discontinued out_of_stock].freeze
+      # What a listing showed that says nothing about what it was before it closed.
+      SILENT = (CLOSED + %w[unknown]).freeze
+      PRELOAD = [ :shop_product, :other_statues, :images, { variants: :shop_variant }, :supplier_product ].freeze
+
+      # old: the variant of the product of the shop; new: the new listing's.
+      Pair = Data.define(:old, :new) do
+        def stated? = [ old.scale, old.edition, new.scale, new.edition ].all?(&:present?)
+
+        def to_h
+          { "old" => old.id, "new" => new.id, "old_key" => old.variant_key, "new_key" => new.variant_key, "scale" => new.scale, "edition" => new.edition, "color" => new.color }
+        end
+      end
+
+      # product: the prepared product of the shop; listing: its primary
+      # listing, the pre-order that closed; successor: the prepared product
+      # of the new listing; new_listing: its listing; pre_order: how the old
+      # listing is known for one ("title" or "recorded").
+      Candidate = Data.define(:product, :listing, :successor, :new_listing, :pairs, :unpaired, :complete, :pre_order) do
+        def complete? = complete
+
+        # What the rule matched (successor_candidates.basis).
+        def basis
+          {
+            "studio" => new_listing.studio, "character" => new_listing.character,
+            "product" => { "id" => product.id, "title" => product.title, "studio" => product.studio, "character" => product.character },
+            "former_listing" => listing_basis(listing).merge("pre_order" => pre_order),
+            "listing" => listing_basis(new_listing),
+            "pairs" => pairs.map(&:to_h), "unpaired" => unpaired, "complete" => complete
+          }
+        end
+
+        private
+
+        def listing_basis(listing)
+          { "id" => listing.id, "title" => listing.original_title, "availability" => listing.availability, "delisted" => listing.delisted? }
+        end
+      end
+
+      def self.predecessors(prepared) = new.predecessors(prepared)
+      def self.successors(prepared) = new.successors(prepared)
+
+      # Whether the prepared product can be the new side of a pair at all,
+      # from what is loaded: no query where its listing and its product of
+      # the shop are loaded (Automation::Selection::PRELOAD).
+      def self.new_side?(prepared)
+        listing = prepared.supplier_product
+        return false if prepared.held? || listing.nil? || prepared.shop_product.present?
+
+        listing.published? && !listing.delisted? && listing.availability == "in_stock" &&
+          Names.slug(listing.studio).present? && Names.person_key(listing.character).present?
+      end
+
+      # The candidates for the prepared product of a new listing: products
+      # of the shop whose closed pre-order it may succeed.
+      def predecessors(prepared)
+        return [] unless self.class.new_side?(prepared) && prepared.variants.any?(&:active?)
+
+        listing = prepared.supplier_product
+        refused = SuccessorCandidate.where(successor_id: prepared.id, status: "refused").pluck(:prepared_product_id)
+        ids = old_side_rows(listing).filter_map { |id, studios, characters| id if names_agree?(listing.studio, listing.character, studios, characters) }
+        ids -= refused + [ prepared.id ]
+        return [] if ids.empty?
+
+        PreparedProduct.where(id: ids).includes(*PRELOAD).order(:id).filter_map do |old|
+          pre_order = closed_pre_order(old.supplier_product)
+          pairing(old, prepared, pre_order) if pre_order && !other_statue?(prepared, old)
+        end
+      end
+
+      # The new listings that are candidates for a product of the shop.
+      def successors(prepared)
+        listing = prepared.supplier_product
+        return [] if prepared.held? || listing.nil? || prepared.shop_product.nil?
+
+        pre_order = closed_pre_order(listing) or return []
+        refused = SuccessorCandidate.where(prepared_product_id: prepared.id, status: "refused").pluck(:successor_id)
+        ids = new_side_rows(listing).filter_map do |id, studio, character|
+          id if names_agree?(studio, character, [ prepared.studio, listing.studio ], [ prepared.character, listing.character ])
+        end
+        ids -= refused + [ prepared.id ]
+        return [] if ids.empty?
+
+        PreparedProduct.where(id: ids).includes(*PRELOAD).order(:id).filter_map do |successor|
+          next unless self.class.new_side?(successor) && successor.variants.any?(&:active?) && !other_statue?(successor, prepared)
+
+          pairing(prepared, successor, pre_order)
+        end
+      end
+
+      # "title" or "recorded" where the listing is a pre-order that closed, nil otherwise.
+      def closed_pre_order(listing)
+        return nil unless listing && (listing.delisted? || CLOSED.include?(listing.availability))
+        return "title" if listing.original_title.to_s.match?(WarehouseLocation::PREORDER_TITLE)
+
+        "recorded" if last_open_availability(listing) == "preorder"
+      end
+
+      # The variants of a product of the shop and of a new listing paired by
+      # the rule, as a candidate, whatever else the rule says (a person's
+      # join checks the rest itself); nil where no variant pairs.
+      def pairing(old, successor, pre_order = closed_pre_order(old.supplier_product))
+        old_variants = old.variants.select { |variant| variant.active? || variant.shop_variant }
+        new_variants = successor.variants.select(&:active?)
+        old_by = old_variants.group_by { |variant| key(variant) }
+        new_by = new_variants.group_by { |variant| key(variant) }
+        # One to one: a key two variants of one side share pairs nothing.
+        pairs = (old_by.keys & new_by.keys).filter_map do |key|
+          Pair.new(old: old_by[key].first, new: new_by[key].first) if old_by[key].one? && new_by[key].one?
+        end
+        return nil if pairs.empty?
+
+        unpaired = {
+          "product" => (old_variants - pairs.map(&:old)).map(&:variant_key), "listing" => (new_variants - pairs.map(&:new)).map(&:variant_key)
+        }
+        complete = unpaired.values.all?(&:empty?) && pairs.all?(&:stated?)
+        Candidate.new(
+          product: old, listing: old.supplier_product, successor: successor, new_listing: successor.supplier_product, pairs: pairs,
+          unpaired: unpaired, complete: complete, pre_order: pre_order
+        )
+      end
+
+      private
+
+      # [prepared product ID, [its studio, its listing's], [its character, its listing's]]
+      # of every product of the shop without a hold whose primary listing is
+      # another closed listing of the supplier.
+      def old_side_rows(listing)
+        PreparedProduct.where(hold: nil).joins(:shop_product).joins(primary_source: :product)
+                       .where(products: { supplier_id: listing.supplier_id }).where.not(products: { id: listing.id })
+                       .where("products.delisted_at IS NOT NULL OR products.availability IN (?)", CLOSED)
+                       .pluck(:id, :studio, "products.studio", :character, "products.character")
+                       .map { |id, studio, listing_studio, character, listing_character| [ id, [ studio, listing_studio ], [ character, listing_character ] ] }
+      end
+
+      # [prepared product ID, studio, character] of the new listings of the
+      # supplier in stock whose prepared product is not in the shop.
+      def new_side_rows(listing)
+        PreparedProduct.where(hold: nil).where.missing(:shop_product).joins(primary_source: :product)
+                       .where(products: { supplier_id: listing.supplier_id, availability: "in_stock", delisted_at: nil })
+                       .where.not(products: { published_at: nil }).where.not(products: { id: listing.id })
+                       .pluck(:id, "products.studio", "products.character")
+      end
+
+      # studio and character: the new listing's; studios and characters: the
+      # product's and its listing's.
+      def names_agree?(studio, character, studios, characters)
+        studio = Names.slug(studio)
+        character = Names.person_key(character)
+        studio.present? && character.present? &&
+          studios.any? { |name| Names.slug(name) == studio } && characters.any? { |name| Names.person_key(name) == character }
+      end
+
+      # The last availability the feed recorded for the listing that was not
+      # a closed one: what it was before it closed.
+      def last_open_availability(listing)
+        ProductChange.where(product_id: listing.id)
+                     .where("(change_type = 'availability_change' AND field_name = 'availability') OR change_type = 'delisted'")
+                     .order(detected_at: :desc, id: :desc).pluck(:change_type, :previous_value)
+                     .map { |type, value| type == "delisted" ? (value["availability"] if value.is_a?(Hash)) : value }
+                     .find { |value| value.is_a?(String) && !SILENT.include?(value) }
+      end
+
+      def other_statue?(successor, product)
+        shop_id = product.shop_product&.shopify_product_id
+        successor.other_statues.any? { |row| row.shopify_product_id == shop_id }
+      end
+
+      def key(variant) = [ variant.scale, variant.edition, variant.color ].map { |value| Names.slug(value) }
+    end
+  end
+end

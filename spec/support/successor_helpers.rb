@@ -1,0 +1,74 @@
+# Products of the shop whose pre-order closed, and new listings in stock,
+# as the import keeps them (docs/IMPORT.md, "A successor listing"). Built
+# from rows, without a preparation: for the specs of the rule, the evidence
+# and the decisions. A photo is a file's name: its SHA-256 is that of the
+# name, its visual fingerprint the stand-in's (FakeWorkspace.fingerprint)
+# unless one is stated.
+module SuccessorHelpers
+  VARIANT = { key: "default", scale: "1:6", edition: "Regular" }.freeze
+
+  # closed: :delisted, :discontinued or :out_of_stock; in_shop: whether the
+  # prepared product has a product of the shop.
+  def closed_preorder(supplier:, studio: "Singularity Studio", character: "Messmer", title: "【PRE-ORDER】Singularity Studio Messmer with LED",
+                      variants: [ VARIANT ], files: %w[front back side], prints: {}, closed: :delisted, in_shop: true, **attributes)
+    listing = create(
+      :product, :published, supplier: supplier, original_title: title, studio: studio, character: character,
+      availability: closed == :delisted ? "discontinued" : closed.to_s, delisted_at: (2.days.ago if closed == :delisted)
+    )
+    prepared = create(:prepared_product, supplier_product: listing, studio: studio, character: character, title: "#{character} | 1:6 Resin Statue | by #{studio}", **attributes)
+    shop = prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{70_000 + prepared.id}", origin: "created", linked_by: "owner@example.com") if in_shop
+    variants.each_with_index do |spec, index|
+      variant = listing_variant(prepared, listing, spec, index)
+      next unless shop
+
+      shop.shop_variants.create!(
+        prepared_variant: variant, shopify_variant_id: "gid://shopify/ProductVariant/#{80_000 + variant.id}",
+        inventory_item_id: "gid://shopify/InventoryItem/#{90_000 + variant.id}", basis: "created", sku: variant.sku
+      )
+    end
+    gallery(prepared, listing, files, prints)
+    prepared.reload
+  end
+
+  # A new listing in stock and its prepared product, with active variants
+  # and approved photos.
+  def new_listing(supplier:, studio: "Singularity Studio", character: "Messmer", title: "【IN STOCK】Singularity Studio Messmer with LED",
+                  variants: [ VARIANT ], files: %w[front back side], prints: {}, availability: "in_stock", **attributes)
+    listing = create(:product, :published, supplier: supplier, original_title: title, studio: studio, character: character, availability: availability)
+    prepared = create(:prepared_product, supplier_product: listing, **attributes)
+    variants.each_with_index { |spec, index| listing_variant(prepared, listing, spec, index) }
+    gallery(prepared, listing, files, prints)
+    prepared.reload
+  end
+
+  def listing_variant(prepared, listing, spec, index)
+    supplier_variant = create(:product_variant, product: listing, variant_key: spec[:key], position: index, scale: spec[:scale], name: spec[:edition].to_s)
+    variant = create(
+      :prepared_variant, prepared_product: prepared, variant_key: spec[:key], scale: spec[:scale], edition: spec[:edition], color: spec[:color],
+      position: index, status: spec.fetch(:status, "active"), sku: spec[:sku]
+    )
+    variant.sources.create!(product_variant: supplier_variant, role: "base")
+    variant
+  end
+
+  def gallery(prepared, listing, files, prints = {})
+    files.each_with_index do |file, index|
+      sha256 = photo_sha(file)
+      image = create(:product_image, product: listing, position: index, sha256: sha256, sha256_at: Time.current)
+      print = prints.fetch(file) { FakeWorkspace.fingerprint(sha256) }
+      create(:prepared_image, prepared_product: prepared, product_image: image, position: index, sha256: sha256, visual_hash: print&.to_s)
+    end
+  end
+
+  def photo_sha(file) = Digest::SHA256.hexdigest(file.to_s)
+
+  # A fingerprint alike to the stand-in's of the file, as of a photo saved
+  # again: a few bits and colour values apart.
+  def saved_again(file, bits: 2)
+    print = FakeWorkspace.fingerprint(photo_sha(file))
+    flipped = (0...bits).reduce(print.bits) { |value, bit| value ^ (1 << (20 + bit)) }
+    Images::Fingerprint.new(version: print.version, bits: flipped, tone: print.tone.map { |value| [ value + 3, 255 ].min })
+  end
+end
+
+RSpec.configure { |config| config.include SuccessorHelpers }
