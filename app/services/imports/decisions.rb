@@ -19,6 +19,9 @@ module Imports
       "manual_shipping_cost_eur" => "pricing"
     }.freeze
 
+    # What a join the import makes by itself may rest on (Successors::Verdict).
+    AUTOMATIC_CARRIERS = %w[identical_photos similar_photos model].freeze
+
     def initialize(prepared, by:)
       @prepared = prepared
       @by = by.to_s.presence or raise ArgumentError, "A decision needs a name."
@@ -103,9 +106,11 @@ module Imports
     def pause(note = nil) = hold("paused", note)
     def exclude(note = nil) = hold("excluded", note)
 
-    # Ends a pause or a person's exclusion.
+    # Ends a pause or a person's exclusion. A joined product is released by
+    # the undo on the product it went into, and only so.
     def release
       change("release") do
+        not_joined!
         next nil unless @prepared.held?
 
         was = @prepared.hold
@@ -357,7 +362,134 @@ module Imports
       end
     end
 
+    # The new listing of a successor candidate becomes the listing this
+    # product of the shop reads (docs/IMPORT.md, "A successor listing";
+    # Successors::Join says what changes). carried_by: what the join rests
+    # on; a person's join rests on their decision ("person"), a join the
+    # import makes by itself (by: Successors::AUTOMATIC) on one of the three
+    # kinds of evidence, checked again here: the rule, the photos and the
+    # model's answer as they are now must still carry it.
+    def join_successor(candidate, carried_by: "person", run_key: nil)
+      automatic = @by == Successors::AUTOMATIC
+      if automatic ? !AUTOMATIC_CARRIERS.include?(carried_by) : carried_by != "person"
+        raise Error, automatic ? "A join by itself rests on the photos or the model's comparison." : "A person's join rests on their decision."
+      end
+
+      successor = side!(candidate)
+      change_both("join_successor", successor) do
+        candidate.reload
+        raise Error, "The proposal is #{candidate.status} already." unless candidate.open?
+
+        pairs = joinable!(candidate, successor, automatic: automatic, carried_by: carried_by)
+        Successors::Join.new(@prepared, successor).join(candidate, pairs: pairs, carried_by: carried_by, by: @by, automatic: automatic, run_key: run_key)
+      end
+    end
+
+    # A person says the new listing is not this product's successor. The
+    # rule does not propose the pair again.
+    def refuse_successor(candidate)
+      successor = side!(candidate)
+      change_both("refuse_successor", successor) do
+        candidate.reload
+        raise Error, "The proposal is #{candidate.status} already." unless candidate.open?
+
+        candidate.update!(status: "refused", decided_by: @by, decided_at: Time.current)
+        shared = { "candidate" => candidate.id, "listing" => candidate.product_id, "former_listing" => candidate.former_product_id }.compact
+        [ shared.merge("successor" => successor.id), shared.merge("product" => @prepared.id) ]
+      end
+    end
+
+    # Takes a join back, a person's decision only: the new listing becomes
+    # the listing of its own prepared product again, and the pair is refused.
+    # What a maintenance run wrote meanwhile stays.
+    def undo_join(candidate)
+      raise Error, "Only a person undoes a join." if @by == Successors::AUTOMATIC
+
+      successor = side!(candidate)
+      change_both("undo_join", successor) do
+        candidate.reload
+        raise Error, "The proposal is #{candidate.status}, not joined." unless candidate.joined?
+
+        log = @prepared.decisions.where(action: "join_successor").where("details->>'candidate' = ?", candidate.id.to_s).order(:id).last or
+          raise Error, "The join is not in the log of this product."
+        unless @prepared.primary_source&.product_id == log.details["listing"]
+          raise Error, "The product reads another listing than the one it was joined with; the join cannot be undone."
+        end
+
+        Successors::Join.new(@prepared, successor).undo(candidate, log, by: @by)
+      end
+    end
+
     private
+
+    # The other side of a successor candidate of this product of the shop.
+    def side!(candidate)
+      raise ArgumentError, "the candidate is not one of this product's" unless candidate.prepared_product_id == @prepared.id
+
+      candidate.successor
+    end
+
+    def not_joined!
+      raise Error, "The product was joined into another product of the shop; only the undo on that product ends it." if @prepared.joined?
+    end
+
+    # What must hold, under both locks, for a join; returns the pairs of
+    # variants, worked out again from the rows.
+    def joinable!(candidate, successor, automatic:, carried_by:)
+      raise Error, "The product of the shop is on hold. Release it first." if @prepared.held?
+      raise Error, "This product is not in the shop: only a product of the shop takes a successor." if @prepared.shop_product.nil?
+      raise Error, "The new listing's product is in the shop itself: two products of the shop are a person's work there." if successor.shop_product
+      raise Error, "The new listing was joined already." if successor.joined?
+      if successor.other_statues.any? { |row| row.shopify_product_id == @prepared.shop_product.shopify_product_id }
+        raise Error, "A person said the product of the shop is another statue than the new listing."
+      end
+      raise Error, "The new listing is no longer the one proposed." unless successor.supplier_product&.id == candidate.product_id
+      raise Error, "The product reads another listing than the one proposed." unless @prepared.supplier_product&.id == candidate.former_product_id
+
+      rule = Successors::Rule.new
+      pairing = rule.pairing(@prepared, successor) or raise Error, "No variant of the new listing pairs with one of the product's."
+      return pairing.pairs unless automatic
+
+      raise Error, "The new listing's product is on hold." if successor.held?
+
+      candidates = rule.predecessors(successor)
+      candidate_now = candidates.find { |found| found.product.id == @prepared.id }
+      verdict = Successors::Verdict.call(
+        candidates: candidates.size, successors: rule.successors(@prepared).size, complete: candidate_now&.complete? || false,
+        evidence: Successors::Evidence.call(@prepared, successor), answer: candidate.answer
+      )
+      raise Error, "The rule and the evidence no longer carry a join by itself (#{verdict.reasons.join(', ')})." unless candidate_now && verdict.join? && verdict.carrier == carried_by
+
+      candidate_now.pairs
+    end
+
+    # Like #change, for a decision about two prepared products: under the
+    # locks of both, in one transaction, with a log entry on each (the same
+    # action) and both states worked out again. The block returns the
+    # details of the two entries, this product's first.
+    def change_both(action, other)
+      Lock.with_prepared_product(@prepared) do |acquired|
+        raise Busy, "The product is being prepared right now. Try again in a moment." unless acquired
+
+        Lock.with_prepared_product(other) do |acquired_other|
+          raise Busy, "The other product is being prepared right now. Try again in a moment." unless acquired_other
+
+          PreparedProduct.transaction do
+            @prepared.reload
+            other.reload
+            mine, theirs = yield
+            now = Time.current
+            @prepared.decisions.create!(action: action, decided_by: @by, details: mine, created_at: now)
+            other.decisions.create!(action: action, decided_by: @by, details: theirs, created_at: now)
+            State.refresh!(@prepared.reload)
+            State.refresh!(other.reload)
+            EventLog.info("import.decision", prepared_product: @prepared.id, action: action, other: other.id)
+            EventLog.info("import.decision", prepared_product: other.id, action: action, other: @prepared.id)
+            true
+          end
+        end
+      end
+    end
 
     # Money is BigDecimal (rule 3): a Float is refused, a text is read as
     # the correction form reads a price.
@@ -433,6 +565,7 @@ module Imports
 
     def hold(kind, note)
       change(kind == "paused" ? "pause" : "exclude") do
+        not_joined!
         @prepared.update!(hold: kind, hold_note: note.to_s.squish.truncate(500).presence)
         { "note" => @prepared.hold_note }.compact
       end

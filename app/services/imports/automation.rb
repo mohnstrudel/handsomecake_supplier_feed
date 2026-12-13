@@ -34,5 +34,19 @@ module Imports
     module_function
 
     def scheduled?(push) = push&.started_by == BY
+
+    # Whether a person is at the prepared product, so that the code leaves
+    # it alone: a preparation a person queued, a dry run or a write a person
+    # asked for that waits, or a push of theirs a preview may still be
+    # confirmed from. The scheduled run makes no dry run of such a product
+    # (DryRuns), and a step joins no listing into it
+    # (Steps::CompareSuccessor).
+    def person_at?(prepared, now:)
+      return true if prepared.run_pending?(now)
+      return true if prepared.shop_push_requests.where(finished_at: nil).any? { |request| request.pending?(now) }
+
+      latest = prepared.shop_pushes.order(:id).last
+      latest.present? && !scheduled?(latest) && latest.created_at >= now - Shopify::Preview::MAX_AGE
+    end
   end
 end

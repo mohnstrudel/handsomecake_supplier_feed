@@ -19,14 +19,19 @@ module Imports
       steps = prepared.steps.reload.to_a
       done = steps.select(&:succeeded?)
       exclusions = collect(done, "exclusion") + ruled_out(prepared)
-      reviews = mark(prepared, collect(done, "review") + standing(prepared, steps))
+      # A step's stop (Steps::CompareSuccessor) is a review reason no person
+      # can accept: only their decision ends it, and until then the product
+      # is neither ready nor prepared.
+      stops = collect(done, "stop")
+      reviews = mark(prepared, collect(done, "review") + stops + standing(prepared, steps))
       open = reviews.reject { |entry| entry["acknowledged"] }
       notes = collect(done, "notes")
+      finished = steps.any? && steps.all? { |step| step.succeeded? || step.skipped? } && stops.empty?
 
       prepared.update!(
-        state: state(prepared, steps, exclusions, open), eligibility: eligibility(steps, exclusions, open),
+        state: state(prepared, steps, exclusions, open, stops), eligibility: eligibility(steps, exclusions, open),
         review_reasons: reviews, exclusion_reasons: exclusions, notes: notes,
-        prepared_at: steps.any? && steps.all? { |step| step.succeeded? || step.skipped? } ? (prepared.prepared_at || Time.current) : nil
+        prepared_at: finished ? (prepared.prepared_at || Time.current) : nil
       )
       prepared
     end
@@ -36,16 +41,21 @@ module Imports
     end
 
     def ruled_out(prepared)
-      return [] unless prepared.ruled_out?
-
-      [ { "code" => "manual_exclusion", "detail" => prepared.hold_note.presence || "Excluded by a person." } ]
+      if prepared.joined?
+        [ { "code" => "joined", "detail" => prepared.hold_note.presence || "The listing went into another product of the shop." } ]
+      elsif prepared.ruled_out?
+        [ { "code" => "manual_exclusion", "detail" => prepared.hold_note.presence || "Excluded by a person." } ]
+      else
+        []
+      end
     end
 
     # Reasons that follow from how things stand now, not from what a step
     # once found: they go away by themselves when the cause does.
     def standing(prepared, steps)
       reasons = []
-      if prepared.primary_source.nil?
+      # A joined product gave its listing to the product it went into.
+      if prepared.primary_source.nil? && !prepared.joined?
         reasons << { "code" => "supplier_listing_gone", "detail" => "The supplier's listing this product was made from no longer exists." }
       end
       reasons.concat(images(prepared)) if succeeded?(steps, "image_review")
@@ -111,12 +121,14 @@ module Imports
 
     def same?(known, entry) = %w[code step detail].all? { |key| known[key] == entry[key] }
 
-    def state(prepared, steps, exclusions, open)
+    def state(prepared, steps, exclusions, open, stops)
       return "excluded" if exclusions.any?
       return "review" if prepared.primary_source.nil?
       return "new" if steps.empty?
       return "failed" if steps.any?(&:failed?)
       return "waiting" unless steps.all? { |step| step.succeeded? || step.skipped? }
+      # Never ready while a step stopped the preparation, whatever was accepted.
+      return "review" if stops.any?
 
       open.any? ? "review" : "ready"
     end
