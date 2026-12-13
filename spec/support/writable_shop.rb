@@ -165,6 +165,7 @@ class WritableShop
       variant = found["variants"]["nodes"].detect { |node| node["id"] == input["id"] }
       item = input["inventoryItem"].to_h
       variant["price"] = input["price"] if input.key?("price")
+      variant["compareAtPrice"] = input["compareAtPrice"] if input.key?("compareAtPrice")
       variant["sku"] = item["sku"] if item.key?("sku")
       variant["inventoryItem"]["unitCost"] = { "amount" => item["cost"] } if item.key?("cost")
     end
@@ -290,7 +291,7 @@ class WritableShop
 
   def variant_node(input)
     {
-      "id" => "gid://shopify/ProductVariant/#{next_id}", "sku" => input["sku"], "price" => input["price"], "inventoryPolicy" => input["inventoryPolicy"],
+      "id" => "gid://shopify/ProductVariant/#{next_id}", "sku" => input["sku"], "price" => input["price"], "compareAtPrice" => nil, "inventoryPolicy" => input["inventoryPolicy"],
       "selectedOptions" => input["optionValues"].map { |value| { "name" => value["optionName"], "value" => value["name"] } },
       "inventoryItem" => { "id" => "gid://shopify/InventoryItem/#{next_id}", "tracked" => input.dig("inventoryItem", "tracked"), "unitCost" => { "amount" => input.dig("inventoryItem", "cost") } },
       "stock" => @stock_lost ? [] : input["inventoryQuantities"]

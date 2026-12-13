@@ -26,6 +26,11 @@ module Shopify
   # category is Shopify's standard product category, { "id", "fullName" },
   # or nil where the product has none. An answer without the field is an
   # error: a category that was not read would look missing.
+  #
+  # A variant's compareAtPrice is the price the shop shows crossed out, nil
+  # where it has none. An answer without the field is an error too: a
+  # compare-at price that was not read would look absent, and absent is
+  # what lets a discount start (Discounts::Policy).
   class ProductState
     State = Data.define(
       :id, :title, :handle, :status, :vendor, :product_type, :category, :tags, :template, :description_html, :media_count, :media,
@@ -56,7 +61,7 @@ module Shopify
           category { id fullName }
           options { id name }
           variants(first: #{VARIANTS}) {
-            nodes { id sku price inventoryPolicy selectedOptions { name value } inventoryItem { id tracked unitCost { amount } } }
+            nodes { id sku price compareAtPrice inventoryPolicy selectedOptions { name value } inventoryItem { id tracked unitCost { amount } } }
             pageInfo { hasNextPage }
           }
           metafields(first: 50, namespace: $namespace) { nodes { key type value } pageInfo { hasNextPage } }
@@ -114,6 +119,9 @@ module Shopify
         raise Error, "The product #{id} has more #{list} than one answer holds: its state was not read." if product.dig(list, "pageInfo", "hasNextPage")
       end
       raise Error, "The shop's answer for the product #{id} has no category field: its state was not read." unless product.key?("category")
+      if product.dig("variants", "nodes").any? { |node| !node.key?("compareAtPrice") }
+        raise Error, "The shop's answer for the product #{id} has a variant without a compareAtPrice field: its state was not read."
+      end
 
       stock = stock_at ? stock(id, stock_at) : nil
       images = media(id)
@@ -150,7 +158,7 @@ module Shopify
 
     def variant(node, stock)
       {
-        "id" => node["id"], "sku" => node["sku"].presence, "price" => node["price"], "cost" => node.dig("inventoryItem", "unitCost", "amount"),
+        "id" => node["id"], "sku" => node["sku"].presence, "price" => node["price"], "compareAtPrice" => node["compareAtPrice"], "cost" => node.dig("inventoryItem", "unitCost", "amount"),
         "tracked" => node.dig("inventoryItem", "tracked"), "inventoryPolicy" => node["inventoryPolicy"],
         "inventory_item_id" => node.dig("inventoryItem", "id"), "options" => node["selectedOptions"].to_h { |option| option.values_at("name", "value") }
       }.merge(stock ? { "available" => stock[node["id"]] } : {})
