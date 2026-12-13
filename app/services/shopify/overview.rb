@@ -86,16 +86,21 @@ module Shopify
       take_over_rows.all? { |row| !row.available.nil? && row.variant.location_id == location && row.variant.shop_read_at && row.variant.shop_read_at >= now - Preview::MAX_AGE }
     end
 
-    # The supplier's listing is closed or gone, and nobody said it is sold out.
-    def listing_closed?
-      return @listing_closed if defined?(@listing_closed)
+    # The supplier's listing is closed or gone: the stock rule gives the
+    # owner's own units, otherwise 0, and the next run of keeping the stock
+    # writes it (owner, 2026-12-11, confirmed 2026-12-13).
+    def listing_closed? = link.present? && supply_states.any?(&:closed?)
 
-      @listing_closed = link.present? && Stock::Supply.new(now: now).for(prepared.active_variants).values.any?(&:closed?)
+    # The open proposals of a successor listing that hold the stock of a
+    # listing that closed or sold out (Stock::SupplierState#successor_proposed),
+    # for a link to their panels.
+    def successor_holds
+      return [] unless link.present? && supply_states.any?(&:successor_proposed)
+
+      @successor_holds ||= SuccessorCandidate.open.where(prepared_product_id: prepared.id).order(:id).to_a
     end
 
-    # A person said the listing is sold out, and it changed since: the word
-    # no longer holds (Stock::Supply.word_spent?).
-    def sold_out_word_spent? = Stock::Supply.word_spent?(prepared)
+    def supply_states = @supply_states ||= Stock::Supply.new(now: now).for(prepared.active_variants).values
 
     # The discounts (docs/SHOPIFY.md, "Discounts"), from the database: one
     # row per paired variant of the shop's product, whoever keeps its stock,

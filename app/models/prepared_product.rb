@@ -21,6 +21,12 @@ class PreparedProduct < ApplicationRecord
     franchise_id character theme studio material title copy translations
     warehouse_location release_date release_date_basis dimensions packed_size edition_size
   ].freeze
+  # A person's word that a closed listing is sold out, no longer needed:
+  # such a listing gives the owner's own units, otherwise 0, by itself
+  # (owner, 2026-12-11, confirmed 2026-12-13). The words given stay in
+  # import_decisions. The columns are dropped by a later release, so that
+  # the code that serves requests while it migrates never misses them.
+  self.ignored_columns += %w[listing_sold_out_at listing_sold_out_by]
 
   belongs_to :franchise, optional: true
   has_many :sources, -> { order(:id) }, class_name: "PreparedProductSource", dependent: :destroy, inverse_of: :prepared_product

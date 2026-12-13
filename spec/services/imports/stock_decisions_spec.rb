@@ -191,46 +191,19 @@ RSpec.describe Imports::Decisions do
     end
   end
 
+  # The owner's rule changed (2026-12-11, confirmed 2026-12-13): a closed
+  # or gone listing gives the owner's own units, otherwise 0, and nobody has
+  # to say it is sold out. The examples of the person's word went with it.
   describe "a closed listing" do
-    it "can be said to be sold out, and the stock rule then takes the offer to 0" do
+    it "needs no word: the stock rule takes the offer to 0, and there is no decision for it" do
       prepared = stocked_product(origin: "created", managed: true, listing: { availability: "discontinued" })
       variant = prepared.shop_variants.sole
       started_with(variant)
       shop_stated(variant, 2)
-      supply = -> { Stock::Supply.new.of(variant.prepared_variant) }
 
-      expect(variant.decision(supply.call).reason).to eq("listing_closed")
-      decisions(prepared).declare_listing_sold_out
-
-      expect(prepared.reload).to have_attributes(listing_sold_out_by: by, listing_sold_out_at: be_present)
-      expect(variant.decision(supply.call)).to have_attributes(target: 0, reason: "sold_out")
-
-      decisions(prepared).withdraw_listing_sold_out
-      expect(variant.decision(supply.call).reason).to eq("listing_closed")
-      expect(logged(prepared)).to eq(%w[declare_listing_sold_out withdraw_listing_sold_out])
-    end
-
-    it "is said once for a closing, and can be said again when the listing closed once more" do
-      prepared = stocked_product(origin: "created", managed: true, listing: { availability: "discontinued" })
-      decisions(prepared).declare_listing_sold_out
-      first = prepared.reload.listing_sold_out_at
-
-      expect(decisions(prepared).declare_listing_sold_out).to be(false)
-      expect(prepared.reload.listing_sold_out_at).to eq(first)
-
-      ProductChange.create!(product: prepared.supplier_product, change_type: "availability_change", field_name: "availability", detected_at: first + 1.minute)
-      travel 2.minutes do
-        decisions(prepared).declare_listing_sold_out
-      end
-
-      expect(prepared.reload.listing_sold_out_at).to be > first
-      expect(logged(prepared)).to eq(%w[declare_listing_sold_out declare_listing_sold_out])
-      expect(prepared.decisions.order(:id).last.details).to include("spent_word_of" => first.utc.iso8601)
-    end
-
-    it "is the only listing that can be said to be sold out" do
-      prepared = stocked_product(origin: "created", managed: true)
-      expect { decisions(prepared).declare_listing_sold_out }.to raise_error(Imports::Error, /not closed/)
+      expect(variant.decision(Stock::Supply.new.of(variant.prepared_variant))).to have_attributes(target: 0, reason: "listing_closed")
+      expect(decisions(prepared)).not_to respond_to(:declare_listing_sold_out)
+      expect(decisions(prepared)).not_to respond_to(:withdraw_listing_sold_out)
     end
   end
 end

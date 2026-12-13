@@ -85,13 +85,11 @@ Rails.application.routes.draw do
         # The confirmation of a write is a page of its own; only its POST writes.
         get :push, action: :confirm
         post :push
-        # The stock (docs/SHOPIFY.md, "Stock"): purchases, taking the stock
-        # of a product the shop had over, and a closed listing that is sold out.
+        # The stock (docs/SHOPIFY.md, "Stock"): purchases, and taking the
+        # stock of a product the shop had over.
         post :purchases, action: :record_purchase
         delete "purchases/:purchase_id", action: :void_purchase, as: :purchase
         post :take_over
-        post :sold_out
-        delete :sold_out, action: :withdraw_sold_out
         # A discount on a variant of the shop (docs/SHOPIFY.md, "Discounts"):
         # entered, changed and ended here, written by a maintenance run.
         post :discount, action: :set_discount

@@ -285,30 +285,6 @@ module Imports
       end
     end
 
-    # Says that the supplier's closed or gone listing is sold out: the
-    # stock rule takes the offer to 0 (owner, 2026-12-08). Only for a listing
-    # that is closed; one that delivers again needs no word.
-    def declare_listing_sold_out
-      change("declare_listing_sold_out") do
-        # Said already, and still about this closing.
-        next nil if @prepared.listing_sold_out_at && !Stock::Supply.word_spent?(@prepared)
-        raise Error, "The supplier's listing is not closed: what it says counts." unless Stock::Supply.new.for(@prepared.active_variants).values.any?(&:closed?)
-
-        earlier = @prepared.listing_sold_out_at
-        @prepared.update!(listing_sold_out_at: Time.current, listing_sold_out_by: @by)
-        { "listing" => "sold_out", "spent_word_of" => earlier&.utc&.iso8601 }.compact
-      end
-    end
-
-    def withdraw_listing_sold_out
-      change("withdraw_listing_sold_out") do
-        next nil unless @prepared.listing_sold_out_at
-
-        @prepared.update!(listing_sold_out_at: nil, listing_sold_out_by: nil)
-        { "listing" => "sold_out", "was_by" => @prepared.listing_sold_out_by_before_last_save }
-      end
-    end
-
     # --- discounts (docs/SHOPIFY.md, "Discounts") -----------------------------------
 
     # A fixed amount in euros off the price of a variant of the shop (owner,
