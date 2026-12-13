@@ -6,9 +6,10 @@
 #   bin/rails stock:reconcile           # read the shop's stock (queries only) and record it
 #   bin/rails stock:status              # what the database knows, and what a maintenance run would write
 #
-# Nothing schedules any of these. A scheduler may call stock:check_suppliers,
-# stock:reconcile and stock:status once the owner set one up
-# (docs/HEROKU_DEPLOYMENT.md): none of them writes to the shop.
+# The daily run (bin/rails daily:run, docs/HEROKU_DEPLOYMENT.md, step 5)
+# reads the listings behind the stock and the shop's stock every morning, as
+# stock:check_suppliers and stock:reconcile do by hand. None of these writes
+# to the shop.
 namespace :stock do
   desc "Read the supplier listings behind the shop's stock again (STOCK_CHECK_BATCH_SIZE, STOCK_CHECK_AFTER_HOURS)"
   task check_suppliers: :environment do

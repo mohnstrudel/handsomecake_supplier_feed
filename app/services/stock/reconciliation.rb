@@ -4,9 +4,10 @@ module Stock
   # "Stock"). Queries only: nothing is written to the shop, and what a
   # maintenance run would write follows from the records (Stock::Status).
   #
-  # Nothing schedules it: bin/rails stock:reconcile and the admin interface
-  # (StockReconciliationJob) start it. It catches up with what webhooks did
-  # not bring, and is the only reading where no webhook was entered.
+  # The daily run (Daily::Run, job shop_stock) starts it every morning, and
+  # bin/rails stock:reconcile and the admin interface (StockReconciliationJob)
+  # by hand. It catches up with what webhooks did not bring, and is the only
+  # reading where no webhook was entered.
   class Reconciliation
     Result = Data.define(:read, :recorded, :unknown, :not_stocked)
 
