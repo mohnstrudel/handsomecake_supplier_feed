@@ -117,6 +117,15 @@ module Shopify
       end
     end
 
+    # A decimal as the API takes it: "630.00". No Float is involved. The
+    # maintenance run writes the prices of a discount with it too.
+    def self.amount(value)
+      return nil if value.nil?
+
+      whole, fraction = value.round(2).to_s("F").split(".")
+      "#{whole}.#{fraction.to_s.ljust(2, '0')}"
+    end
+
     def initialize(prepared, references, existing, now, readings = {}, reference_reading = nil)
       @prepared = prepared
       @references = references
@@ -571,12 +580,6 @@ module Shopify
       { "id" => group.shop_id, "name" => group.name, "app" => owner, "assignable" => group.data["own"] == true, "via" => via }
     end
 
-    # A decimal as the API takes it: "630.00". No Float is involved.
-    def amount(value)
-      return nil if value.nil?
-
-      whole, fraction = value.round(2).to_s("F").split(".")
-      "#{whole}.#{fraction.to_s.ljust(2, '0')}"
-    end
+    def amount(value) = self.class.amount(value)
   end
 end
