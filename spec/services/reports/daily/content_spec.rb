@@ -1,0 +1,489 @@
+require "rails_helper"
+
+# What the daily report shows, from the database alone: what happened in its
+# period and how things stand when it is built.
+RSpec.describe Reports::Daily::Content do
+  # 06:30 in Berlin.
+  let(:now) { Time.utc(2026, 12, 13, 5, 30) }
+  let(:start) { now - 24.hours }
+
+  around { |example| travel_to(now) { with_env("SHOPIFY_SHOP_DOMAIN" => "handsomecake.myshopify.com") { example.run } } }
+
+  def content(from: start, to: now) = described_class.new(period_start: from, period_end: to).call
+
+  def listing(**attributes) = create(:product, :published, **attributes)
+
+  def prepare(product = listing, **attributes) = create(:prepared_product, supplier_product: product, **attributes)
+
+  def image(prepared, status, position:, thumbnail: nil, original: nil)
+    product_image = create(:product_image, product: prepared.supplier_product, thumbnail_url: thumbnail, original_url: original || "https://cdn.example.com/#{position}.jpg")
+    create(:prepared_image, prepared_product: prepared, product_image: product_image, position: position, status: status,
+                            reviewed_status: status == "approved" ? "approved" : status)
+  end
+
+  def push(prepared, status:, action: "create", dry_run: true, steps: [], problems: [], at: now - 1.hour, product_status: nil, shop_id: prepared.shop_product&.shopify_product_id)
+    prepared.shop_pushes.create!(dry_run: dry_run, status: status, action: action, started_by: "owner@example.com", steps: steps, problems: problems,
+                                 shopify_product_id: shop_id, product_status: product_status, finished_at: at, created_at: at)
+  end
+
+  def link(prepared, number, origin: "created")
+    prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{number}", origin: origin, linked_by: "owner@example.com")
+    prepared
+  end
+
+  def blocker(code) = { "code" => code, "detail" => "#{code} stands in the way.", "blocks" => true }
+  def note(code, detail = "#{code}.") = { "code" => code, "detail" => detail, "blocks" => false }
+  def sends = [ { "name" => "create_product", "status" => "planned" } ]
+
+  # Every Float and every key that is not a string in a value.
+  def unsafe(value, path = "content")
+    case value
+    when Hash then value.flat_map { |key, inner| key.is_a?(String) ? unsafe(inner, "#{path}.#{key}") : [ "#{path}: key #{key.inspect}" ] }
+    when Array then value.each_with_index.flat_map { |inner, index| unsafe(inner, "#{path}[#{index}]") }
+    when String, Integer, true, false, nil then []
+    else [ "#{path}: #{value.class}" ]
+    end
+  end
+
+  describe "the new products" do
+    it "are the listings the import took in during the period, newest first, each with what a person needs to judge it" do
+      ready = prepare(listing(original_title: "Supplier's Messmer"), title: "Elden Ring - Messmer | 1:6 Statue", state: "ready", created_at: now - 2.hours)
+      link(ready, 7001)
+      image(ready, "manual_review", position: 1, thumbnail: "https://cdn.example.com/thumb-1.jpg")
+      image(ready, "excluded", position: 2, thumbnail: "https://cdn.example.com/thumb-2.jpg")
+      image(ready, "approved", position: 3, thumbnail: "https://cdn.example.com/thumb-3.jpg", original: "https://cdn.example.com/3.jpg")
+      image(ready, "approved", position: 4, thumbnail: "https://cdn.example.com/thumb-4.jpg")
+      create(:prepared_variant, prepared_product: ready, name: "Regular / 1:6", sku: "dragon-messmer", position: 0, supplier_price_usd: "609.00",
+                                price_eur: "649.00", price_status: "calculated")
+      create(:prepared_variant, prepared_product: ready, name: "Deluxe / 1:6", sku: "dragon-messmer-dx", position: 1, supplier_price_usd: nil,
+                                price_eur: "699.00", price_status: "manual_required")
+      create(:prepared_variant, prepared_product: ready, name: "Withdrawn", position: 2, status: "withdrawn")
+      push(ready, status: "planned", action: "create", steps: sends, at: now - 90.minutes, product_status: nil)
+      push(ready, status: "planned", action: "complete", steps: sends, at: now - 80.minutes, product_status: "DRAFT")
+
+      reviewed = prepare(listing(original_title: "Supplier's <b>Reze</b>"), state: "review", created_at: now - 3.hours, review_reasons: [
+        { "code" => "franchise_unknown", "detail" => "No franchise could be determined." },
+        { "code" => "few_images_left", "detail" => "Few left.", "acknowledged" => true, "acknowledged_by" => "owner@example.com" }
+      ])
+      image(reviewed, "manual_review", position: 1)
+      reviewed.steps.create!(name: "analysis", status: "blocked", blocked_reason: "ai_budget")
+      reviewed.steps.create!(name: "description", status: "blocked", blocked_reason: "waiting_for_analysis")
+      push(reviewed, status: "blocked", problems: [ blocker("franchise_not_in_shop"), note("release_date_assumed") ])
+
+      excluded = prepare(state: "excluded", exclusion_reasons: [ { "code" => "explicit_content", "detail" => "Not for the shop." } ], created_at: now - 4.hours)
+      image(excluded, "approved", position: 1, thumbnail: "https://cdn.example.com/excluded.jpg")
+
+      gone = create(:prepared_product, import_key: "fnc:31337", state: "review", created_at: now - 5.hours)
+      written = prepare(title: "Written", created_at: now - 6.hours)
+      push(written, status: "done", dry_run: false, steps: [ { "name" => "create_product", "status" => "ok" } ])
+      prepare(title: "Taken in the day before", created_at: start - 1.second)
+
+      news = content["new_products"]
+
+      expect(news["total"]).to eq(5)
+      expect(news["items"].map { |item| item["id"] }).to eq([ ready.id, reviewed.id, excluded.id, gone.id, written.id ])
+      first, second, third, fourth, fifth = news["items"]
+
+      expect(first).to eq(
+        "id" => ready.id, "title" => "Elden Ring - Messmer | 1:6 Statue", "state" => "ready", "hold" => nil, "listing_id" => ready.supplier_product.id,
+        "codes" => [], "image_url" => "https://cdn.example.com/thumb-3.jpg", "supplier_url" => ready.supplier_product.source_url,
+        "shop" => { "origin" => "created", "url" => "https://handsomecake.myshopify.com/admin/products/7001", "status" => "DRAFT", "read_at" => (now - 80.minutes).iso8601 },
+        "dry_run" => { "verdict" => "would_complete", "blockers" => [], "pushed" => true },
+        "variants" => [
+          { "name" => "Regular / 1:6", "sku" => "dragon-messmer", "supplier_price_usd" => "609.0", "price_eur" => "649.0", "price_status" => "calculated" },
+          # No price is shown where the variant is not priced, and no supplier's price is filled in.
+          { "name" => "Deluxe / 1:6", "sku" => "dragon-messmer-dx", "supplier_price_usd" => nil, "price_eur" => nil, "price_status" => "manual_required" }
+        ]
+      )
+      # The supplier's title where nothing was prepared, the open reasons and those its steps wait for.
+      expect(second).to include(
+        "title" => "Supplier's <b>Reze</b>", "state" => "review", "codes" => %w[franchise_unknown ai_budget], "image_url" => nil, "shop" => nil,
+        "dry_run" => { "verdict" => "dry_run_blocked", "blockers" => [ "franchise_not_in_shop" ], "pushed" => true }, "variants" => []
+      )
+      # An excluded product shows why, and no image.
+      expect(third).to include("state" => "excluded", "codes" => [ "explicit_content" ], "image_url" => nil, "dry_run" => { "verdict" => nil, "blockers" => [], "pushed" => false })
+      # Without a listing: no page in the admin interface and no supplier's link.
+      expect(fourth).to include("title" => "fnc:31337", "listing_id" => nil, "supplier_url" => nil)
+      # The latest push is a write: no dry run says anything.
+      expect(fifth).to include("dry_run" => { "verdict" => nil, "blockers" => [], "pushed" => true })
+    end
+
+    it "say how many new listings the scheduled run has not taken in, counted as it counts them" do
+      prepare(listing(first_seen_at: now - 1.day))
+      listing(first_seen_at: now - 1.day)
+      listing(first_seen_at: now - 2.days)
+      listing(first_seen_at: Time.utc(2026, 11, 30, 12))
+
+      expect(content["new_products"]).to include("not_taken_in" => nil, "since" => nil)
+      with_env("IMPORT_AUTOMATION_SINCE" => "2026-12-01") do
+        expect(content["new_products"]).to include("not_taken_in" => 2, "since" => "2026-12-01")
+        expect(content["new_products"]["not_taken_in"]).to eq(Imports::Automation::Selection.new.new_listings.count)
+      end
+    end
+
+    it "is an empty list, not an invented one, when nothing is new" do
+      prepare(title: "Older", created_at: start - 1.hour)
+
+      expect(content["new_products"]).to include("items" => [], "total" => 0)
+    end
+
+    it "shows the first approved image only, at an https URL, and none of a product without one" do
+      original = prepare(created_at: now - 1.hour)
+      image(original, "approved", position: 1, original: "https://cdn.example.com/only-original.jpg")
+      plain = prepare(created_at: now - 2.hours)
+      image(plain, "approved", position: 1, thumbnail: "http://cdn.example.com/plain.jpg")
+      undecided = prepare(created_at: now - 3.hours)
+      image(undecided, "manual_review", position: 1, thumbnail: "https://cdn.example.com/undecided.jpg")
+      left_out = prepare(created_at: now - 4.hours)
+      image(left_out, "excluded", position: 1, thumbnail: "https://cdn.example.com/left-out.jpg")
+
+      urls = content["new_products"]["items"].to_h { |item| [ item["id"], item["image_url"] ] }
+
+      expect(urls).to eq(original.id => "https://cdn.example.com/only-original.jpg", plain.id => nil, undecided.id => nil, left_out.id => nil)
+    end
+
+    it "holds at most NEW_PRODUCTS rows and says how many there are" do
+      stub_const("#{described_class}::NEW_PRODUCTS", 2)
+      3.times { |index| prepare(created_at: now - (index + 1).hours) }
+
+      expect(content["new_products"]).to include("total" => 3)
+      expect(content["new_products"]["items"].size).to eq(2)
+    end
+  end
+
+  describe "the numbers of the period" do
+    it "count what happened from the start of the period, and not at its end" do
+      seen = [ start, now - 1.hour, now ].map { |at| listing(first_seen_at: at) }
+      create(:product_change, product: seen[0], change_type: "created", detected_at: now - 1.hour)
+      2.times { create(:product_change, product: seen[0], change_type: "price_change", detected_at: now - 1.hour) }
+      create(:product_change, product: seen[1], change_type: "price_change", detected_at: start)
+      create(:product_change, product: seen[1], change_type: "availability_change", detected_at: now)
+      create(:product_change, product: seen[2], change_type: "availability_change", detected_at: start - 1.second)
+
+      again = prepare(created_at: start - 1.day)
+      again.steps.create!(name: "analysis", status: "succeeded", finished_at: now - 2.hours)
+      idle = prepare(created_at: start - 1.day)
+      idle.steps.create!(name: "analysis", status: "succeeded", finished_at: start - 1.minute)
+      fresh = prepare(created_at: now - 1.hour)
+      fresh.steps.create!(name: "analysis", status: "succeeded", finished_at: now - 30.minutes)
+
+      ImportRun.create!(stage: "dry_run", status: "done", trigger: "scheduler", started_at: now - 2.hours, finished_at: now - 2.hours, batch_limit: 10,
+                        counts: { "listings_new" => 2, "steps_run" => 5 })
+      ImportRun.create!(stage: "dry_run", status: "failed", trigger: "scheduler", started_at: now - 1.hour, finished_at: now - 1.hour, batch_limit: 10,
+                        counts: { "steps_run" => 1, "dry_runs_blocked" => 1 })
+      ImportRun.create!(stage: "dry_run", status: "done", trigger: "scheduler", started_at: start - 1.hour, finished_at: start - 1.hour, batch_limit: 10,
+                        counts: { "steps_run" => 100 })
+
+      push(again, status: "done", dry_run: false, at: now - 3.hours)
+      push(again, status: "incomplete", action: "complete", dry_run: false, at: now - 2.hours)
+      push(fresh, status: "blocked", action: nil, dry_run: false, at: now - 1.hour)
+      push(fresh, status: "planned", at: now - 1.hour)
+      push(idle, status: "done", dry_run: false, at: start - 1.minute)
+
+      stocked = stocked_product(skus: %w[a-1 a-2], origin: "created", managed: true, now: now)
+      stocked.shop_variants.each { |variant| started_with(variant, at: now - 1.hour) }
+      started_with(stocked.shop_variants.first, at: start - 1.minute)
+
+      expect(content["numbers"]).to eq(
+        "listings_first_seen" => 2,
+        "listings_changed" => 2, "changes_by_kind" => { "price_change" => 2 },
+        # The stocked product was taken in at the end of the period, which is not part of it.
+        "prepared_taken_in" => 1,
+        "prepared_again" => 1,
+        "scheduled_runs" => { "done" => 1, "failed" => 1 },
+        "scheduled_run_counts" => { "listings_new" => 2, "steps_run" => 6, "dry_runs_blocked" => 1 },
+        "shop_writes" => { "complete" => { "incomplete" => 1 }, "create" => { "done" => 1 }, "none" => { "blocked" => 1 } },
+        "stock_entries" => { "starting_stock" => 2 }
+      )
+    end
+
+    it "show each row once when one report follows the other" do
+      middle = now - 12.hours
+      [ start, middle - 1.second, middle, now - 1.second ].each { |at| create(:product_change, detected_at: at) }
+
+      first = content(from: start, to: middle)
+      second = content(from: middle, to: now)
+
+      expect(first["numbers"]["listings_changed"]).to eq(2)
+      expect(second["numbers"]["listings_changed"]).to eq(2)
+      expect(content(from: start, to: now)["numbers"]["listings_changed"]).to eq(4)
+    end
+  end
+
+  describe "the problems" do
+    it "name what went wrong in the period, each once, without who asked" do
+      ImportRun.create!(stage: "dry_run", status: "failed", trigger: "scheduler", started_at: now - 3.hours, finished_at: now - 3.hours, batch_limit: 10,
+                        updated_at: now - 3.hours, notes: [ { "code" => "error", "detail" => "RuntimeError: #{'x' * 300}" } ])
+      ImportRun.create!(stage: "dry_run", status: "done", trigger: "scheduler", started_at: now - 2.hours, finished_at: now - 2.hours, batch_limit: 10,
+                        updated_at: now - 2.hours, ai_stop: "ai_budget", shop_stop: "shop_refused")
+      # Started before the period, found broken off in it.
+      broken = ImportRun.create!(stage: "dry_run", status: "running", trigger: "scheduler", started_at: start - 30.minutes, batch_limit: 10)
+      broken.update!(status: "interrupted", finished_at: start - 20.minutes, updated_at: start + 30.minutes)
+      ImportRun.create!(stage: "dry_run", status: "failed", trigger: "scheduler", started_at: start - 2.hours, finished_at: start - 1.hour, batch_limit: 10,
+                        updated_at: start - 1.hour)
+
+      fnc = create(:supplier, name: "FNC", last_successful_sync_at: now - 3.hours)
+      create(:supplier, name: "Current", last_successful_sync_at: now - 30.minutes)
+      create(:supplier, name: "Off", active: false, last_successful_sync_at: nil)
+      create(:sync_run, supplier: fnc, status: "failed", started_at: now - 2.hours, finished_at: now - 2.hours, updated_at: now - 2.hours,
+                        error_summary: [ { "scope" => "run", "message" => "Http::StatusError: 503", "at" => (now - 2.hours).iso8601 } ], errors_count: 1)
+      create(:sync_run, supplier: fnc, status: "succeeded", started_at: now - 1.hour)
+
+      written = prepare(listing(supplier: fnc), title: "Written")
+      push(written, status: "failed", dry_run: false, problems: [ blocker("shop_throttled") ], at: now - 2.hours)
+      push(written, status: "incomplete", action: "complete", dry_run: false, problems: [ note("media_failed") ], at: now - 1.hour)
+      push(written, status: "done", action: "complete", dry_run: false, at: now - 30.minutes)
+
+      asked = prepare(listing(supplier: fnc), title: "Asked")
+      broken_off = asked.shop_push_requests.create!(dry_run: true, requested_by: "owner@example.com", started_at: now - 30.minutes)
+      asked.shop_push_requests.create!(dry_run: true, requested_by: "owner@example.com", started_at: now - 5.minutes)
+      asked.shop_push_requests.create!(dry_run: true, requested_by: "owner@example.com", started_at: start - 15.minutes)
+      asked.shop_push_requests.create!(dry_run: true, requested_by: "owner@example.com", started_at: now - 2.hours, finished_at: now - 2.hours)
+
+      job = SolidQueue::Job.create!(queue_name: "default", class_name: "ShopPushJob", arguments: {})
+      SolidQueue::FailedExecution.create!(job: job, error: { "exception_class" => "Net::ReadTimeout", "message" => "owner@example.com" }, created_at: now - 1.hour)
+
+      DailyReport.create!(day: Date.new(2026, 12, 12), period_start: start - 24.hours, period_end: start, content: { "version" => 1 },
+                          status: "failed", attempts: 3, error: { "class" => "Net::SMTPAuthenticationError", "message" => "535" })
+
+      problems = content["problems"]
+
+      expect(problems["runs"]["total"]).to eq(2)
+      interrupted, failed = problems["runs"]["items"]
+      expect(interrupted).to include("id" => broken.id, "status" => "interrupted")
+      expect(failed).to include("status" => "failed", "trigger" => "scheduler", "started_at" => (now - 3.hours).iso8601)
+      expect(failed["notes"].first["detail"].length).to eq(described_class::TEXT)
+      expect(problems["stops"]).to eq(
+        "model" => [ { "code" => "ai_budget", "text" => Imports::Automation::MODEL_STOPS["ai_budget"], "runs" => 1 } ],
+        "shop" => [ { "code" => "shop_refused", "text" => Imports::Automation::SHOP_STOPS["shop_refused"], "runs" => 1 } ]
+      )
+      expect(problems["syncs"]).to eq("items" => [
+        { "supplier" => "FNC", "mode" => "incremental", "status" => "failed", "started_at" => (now - 2.hours).iso8601, "errors" => 1, "error" => "Http::StatusError: 503" }
+      ], "total" => 1)
+      expect(problems["feeds_out_of_date"]).to eq([ { "name" => "FNC", "last_successful_sync_at" => (now - 3.hours).iso8601 } ])
+      expect(problems["writes"]["items"].map { |item| item.slice("id", "title", "action", "status", "codes") }).to eq([
+        { "id" => written.id, "title" => "Written", "action" => "create", "status" => "failed", "codes" => [ "shop_throttled" ] },
+        { "id" => written.id, "title" => "Written", "action" => "complete", "status" => "incomplete", "codes" => [ "media_failed" ] }
+      ])
+      expect(problems["requests"]).to eq("items" => [
+        { "id" => asked.id, "title" => "Asked", "state" => "new", "hold" => nil, "listing_id" => asked.supplier_product.id,
+          "write" => false, "started_at" => broken_off.started_at.iso8601 }
+      ], "total" => 1)
+      expect(problems["failed_jobs"]).to eq("ShopPushJob" => 1)
+      expect(problems["previous_report"]).to eq("day" => "2026-12-12", "status" => "failed", "attempts" => 3, "error_class" => "Net::SMTPAuthenticationError")
+      expect(problems.to_json).not_to include("@")
+    end
+
+    it "say nothing of a previous report that was sent, or not tried" do
+      DailyReport.create!(day: Date.new(2026, 12, 12), period_start: start - 24.hours, period_end: start, content: { "version" => 1 },
+                          not_sent_reason: "no_recipient")
+
+      expect(content["problems"]["previous_report"]).to be_nil
+    end
+  end
+
+  describe "how things stand" do
+    it "lists the review cases with their open reasons, and the failed products with the step and the error's class" do
+      first = prepare(state: "review", review_reasons: [ { "code" => "franchise_unknown" }, { "code" => "price_missing" } ])
+      second = prepare(state: "review", review_reasons: [ { "code" => "franchise_unknown" }, { "code" => "copy_length", "acknowledged" => true } ])
+      failing = prepare(state: "failed")
+      failing.steps.create!(name: "analysis", status: "failed", error: { "class" => "Ai::ResponseError", "message" => "secret answer" })
+      failing.steps.create!(name: "franchise", status: "succeeded")
+
+      review = content["review"]
+
+      expect(review["count"]).to eq(2)
+      expect(review["by_reason"]).to eq("franchise_unknown" => 2, "price_missing" => 1)
+      expect(review["products"]["items"].map { |item| [ item["id"], item["codes"] ] }).to eq([ [ first.id, %w[franchise_unknown price_missing] ], [ second.id, [ "franchise_unknown" ] ] ])
+      expect(review["failed"]["items"]).to eq([
+        { "id" => failing.id, "title" => failing.supplier_product.original_title, "state" => "failed", "hold" => nil, "listing_id" => failing.supplier_product.id,
+          "steps" => [ { "step" => "analysis", "error_class" => "Ai::ResponseError" } ] }
+      ])
+      expect(review.to_json).not_to include("secret answer")
+    end
+
+    it "lists what the shop's products lack, from each product's latest push that creates or completes it" do
+      lacking = prepare(state: "ready")
+      push(lacking, status: "blocked", problems: [ blocker("franchise_not_in_shop"), note("translation_missing"), blocker("shop_throttled") ])
+      push(lacking, status: "planned", action: "activate", problems: [ blocker("edition_not_in_shop") ], at: now - 30.minutes)
+      settled = prepare(state: "ready")
+      push(settled, status: "blocked", problems: [ blocker("franchise_not_in_shop") ], at: now - 2.hours)
+      push(settled, status: "planned", steps: sends)
+      written = prepare(state: "review")
+      push(written, status: "incomplete", action: "complete", dry_run: false, problems: [ note("translation_missing") ])
+      excluded = prepare(state: "excluded")
+      push(excluded, status: "blocked", problems: [ blocker("franchise_not_in_shop") ])
+      prepare(notes: [ { "code" => "release_date_assumed", "detail" => "2027-03-31 stands in for it." } ])
+      prepare(state: "excluded", notes: [ { "code" => "release_date_assumed" } ])
+
+      metadata = content["missing_metadata"]
+
+      expect(metadata["products"]).to eq(2)
+      expect(metadata["codes"].map { |entry| [ entry["code"], entry["products"]["items"].map { |item| item["id"] } ] }).to eq([
+        [ "franchise_not_in_shop", [ lacking.id ] ], [ "translation_missing", [ lacking.id, written.id ] ]
+      ])
+      expect(metadata["release_date_assumed"]).to eq(1)
+    end
+
+    it "says what waits, as the dashboard and the lists count it" do
+      world = shop_in_every_state(now: now)
+      world[:waiting].steps.create!(name: "analysis", status: "blocked", blocked_reason: "ai_disabled")
+      world[:waiting].steps.create!(name: "description", status: "blocked", blocked_reason: "waiting_for_analysis")
+      paused = prepare(state: "review", hold: "paused")
+      # A draft whose activation was tried in a dry run.
+      push(world[:refused], status: "blocked", action: "activate", problems: [ blocker("images_not_ready") ], at: now - 10.minutes, product_status: "DRAFT")
+
+      waiting = content["waiting"]
+
+      expect(waiting["waiting"]).to match(
+        "total" => 1, "by_reason" => [ { "step" => "analysis", "reason" => "ai_disabled", "count" => 1 } ],
+        "products" => { "items" => [ hash_including("id" => world[:waiting].id, "codes" => [ "ai_disabled" ]) ], "total" => 1 }
+      )
+      expect(waiting["new"]).to eq(1)
+      expect(waiting["paused"]).to eq(1)
+      ready = waiting["ready_not_in_shop"]
+      expect(ready["total"]).to eq(Admin::ShopNumbers.new.ready_not_in_shop)
+      expect(ready["dry_runs"]).to eq(Admin::ShopLinks.dry_run_counts(Admin::ShopLinks.prepared(PreparedProduct.in_state("ready"), "no")))
+      expect(ready["would_create"]["items"].map { |item| item["id"] }).to eq([])
+      expect(ready["blocked"]["items"].map { |item| item.slice("id", "blockers") }).to eq([ { "id" => world[:ready_blocked].id, "blockers" => [] } ])
+      expect(waiting["drafts"]).to match("items" => [
+        hash_including("id" => world[:refused].id, "url" => "https://handsomecake.myshopify.com/admin/products/7008", "read_at" => (now - 10.minutes).iso8601,
+                       "activation" => { "status" => "blocked", "blockers" => [ "images_not_ready" ] })
+      ], "total" => 1)
+      expect(paused.reload.hold).to eq("paused")
+    end
+
+    it "lists the products whose instalment plan is open, and those still in it, with the sentences stored" do
+      skipped = link(prepare(title: "Skipped"), 7101)
+      push(skipped, status: "planned", action: "complete", steps: [
+        { "name" => "selling_plan", "status" => "skipped", "errors" => [ { "message" => "Seal is not configured (SEAL_API_TOKEN): \"Pre-order\" has to be assigned by hand." } ] }
+      ])
+      planned = link(prepare(title: "Planned"), 7102)
+      push(planned, status: "planned", steps: [ { "name" => "selling_plan", "status" => "planned", "operation" => "seal: append-product-variants",
+                                                  "variables" => { "rule" => 99, "product" => "gid://shopify/Product/7102" } } ])
+      by_hand = link(prepare(title: "By hand"), 7103)
+      push(by_hand, status: "planned", action: "complete", problems: [ note("selling_plan_by_hand", "\"Pre-order\" belongs to another app.") ])
+      done = link(prepare(title: "Done"), 7104)
+      push(done, status: "planned", action: "complete", steps: [ { "name" => "selling_plan", "status" => "skipped", "errors" => [ { "message" => "old" } ] } ], at: now - 2.hours)
+      push(done, status: "done", action: "complete", dry_run: false, steps: [ { "name" => "selling_plan", "status" => "ok", "result" => "Seal's rule lists the product already." } ])
+      unlinked = prepare(title: "Not in the shop")
+      push(unlinked, status: "planned", steps: [ { "name" => "selling_plan", "status" => "planned" } ])
+      still = link(prepare(title: "Still"), 7105)
+      push(still, status: "planned", action: "maintain", problems: [ note("still_in_instalment_plan", "The goods are in stock now.") ])
+      out = link(prepare(title: "Out"), 7106)
+      push(out, status: "planned", action: "maintain", problems: [ note("still_in_instalment_plan") ], at: now - 2.hours)
+      push(out, status: "done", action: "maintain", dry_run: false)
+
+      plan = content["instalment_plan"]
+
+      expect(plan["open"]["items"].map { |item| item.slice("title", "step", "sentence", "notes") }).to eq([
+        { "title" => "Skipped", "step" => "skipped", "sentence" => "Seal is not configured (SEAL_API_TOKEN): \"Pre-order\" has to be assigned by hand.", "notes" => [] },
+        { "title" => "Planned", "step" => "planned", "sentence" => nil, "notes" => [] },
+        { "title" => "By hand", "step" => nil, "sentence" => nil, "notes" => [ { "code" => "selling_plan_by_hand", "detail" => "\"Pre-order\" belongs to another app." } ] }
+      ])
+      expect(plan["still_in_it"]["items"].map { |item| item.slice("title", "detail") }).to eq([ { "title" => "Still", "detail" => "The goods are in stock now." } ])
+      expect(plan.to_json).not_to include("rule")
+    end
+
+    it "shows the stock as Stock::Status reads it, with the time of the latest reading" do
+      due = stocked_product(skus: %w[due-1 due-2], origin: "created", managed: true, now: now)
+      due.shop_variants.each { |variant| started_with(variant) }
+      shop_stated(due.shop_variants.first, 5, at: now - 20.minutes)
+      shop_stated(due.shop_variants.second, 2, at: now - 25.minutes)
+      closed = stocked_product(skus: %w[closed-1], origin: "created", managed: true, listing: { availability: "discontinued" }, now: now)
+      closed.shop_variants.each { |variant| started_with(variant) && shop_stated(variant, 1, at: now - 30.minutes) }
+      stocked_product(skus: %w[observed-1], now: now)
+
+      stock = content["stock"]
+      rows = Stock::Status.rows(now: now)
+
+      expect(stock["counts"]).to eq(Stock::Status.counts(rows))
+      expect(stock["read_at"]).to eq((now - 20.minutes).iso8601)
+      expect(stock["due"]["items"].map { |item| item.slice("id", "sku", "available", "target", "reason") }).to eq(
+        rows.select(&:due?).map { |row| { "id" => due.id, "sku" => row.sku, "available" => row.available, "target" => row.decision.target, "reason" => row.decision.reason } }
+      )
+      expect(stock["due"]["items"].map { |item| item["sku"] }).to eq([ "due-1" ])
+      expect(stock["closed"]["items"].map { |item| item["id"] }).to eq([ closed.id ])
+    end
+
+    it "says what the model work did and cost, against the budgets, and whether it is on" do
+      create(:ai_request, purpose: "content_review", estimated_cost: "0.012", started_at: now - 1.hour)
+      create(:ai_request, purpose: "analysis", status: "refused", estimated_cost: "0.003", started_at: now - 2.hours)
+      create(:ai_request, :reserved, purpose: "analysis", reserved_cost: "0.05", started_at: now - 3.minutes)
+      create(:ai_request, purpose: "analysis", status: "cached", estimated_cost: nil, cost_basis: "none", started_at: now - 3.hours)
+      create(:ai_request, estimated_cost: "1.00", started_at: start - 1.minute)
+      # The business day before (Berlin) began at 23:00 UTC two days ago.
+      create(:ai_request, estimated_cost: "0.20", started_at: Time.utc(2026, 12, 11, 23, 0))
+      create(:ai_request, estimated_cost: "0.40", started_at: Time.utc(2026, 12, 2, 12, 0))
+      ImageReview.create!(sha256: "a" * 64, provider: "openai", model: "gpt-6-luna", prompt_version: "1", rules_version: "1", status: "approved", basis: "single_image",
+                          created_at: now - 1.hour)
+      ImageReview.create!(sha256: "b" * 64, provider: "openai", model: "gpt-6-luna", prompt_version: "1", rules_version: "1", status: "excluded", basis: "contact_sheet",
+                          created_at: now - 2.hours)
+
+      work = with_env("AI_DAILY_BUDGET_USD" => "4", "AI_MONTHLY_BUDGET_USD" => "40") { content["model_work"] }
+
+      expect(work).to eq(
+        "images_analysed" => 2, "images_by_status" => { "approved" => 1, "excluded" => 1 },
+        "requests" => 2, "requests_by_purpose" => { "analysis" => 1, "content_review" => 1 }, "cache_hits" => 1,
+        "cost_usd" => "0.065",
+        "day_before" => { "day" => "2026-12-12", "spent_usd" => "1.2", "limit_usd" => "4.0" },
+        "month" => { "spent_usd" => "1.665", "limit_usd" => "40.0" },
+        "blocker" => "ai_disabled", "blocker_text" => Imports::Automation::MODEL_STOPS["ai_disabled"]
+      )
+      with_env("IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => "sk-test") do
+        expect(content["model_work"]).to include("blocker" => nil, "blocker_text" => nil)
+      end
+    end
+  end
+
+  it "has a header with the period, the stage and the last successful synchronisation" do
+    create(:supplier, name: "FNC", last_successful_sync_at: now - 40.minutes)
+
+    report = with_env("IMPORT_AUTOMATION" => "dry_run") { content }
+
+    expect(report.slice("version", "day", "period", "time_zone")).to eq(
+      "version" => 1, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
+    )
+    expect(report["header"]).to eq("stage" => "dry_run", "suppliers" => [ { "name" => "FNC", "last_successful_sync_at" => (now - 40.minutes).iso8601 } ])
+  end
+
+  it "takes the day of the report in the business time zone" do
+    expect(content(from: Time.utc(2026, 12, 13, 22, 0), to: Time.utc(2026, 12, 13, 23, 0))["day"]).to eq("2026-12-14")
+    expect(content(from: Time.utc(2026, 12, 13, 21, 0), to: Time.utc(2026, 12, 13, 22, 59))["day"]).to eq("2026-12-13")
+  end
+
+  it "caps every list and says how many rows it has" do
+    stub_const("#{described_class}::LIST", 2)
+    3.times { prepare(state: "review", review_reasons: [ { "code" => "franchise_unknown" } ]) }
+
+    expect(content["review"]["products"]["items"].size).to eq(2)
+    expect(content["review"]["products"]["total"]).to eq(3)
+  end
+
+  it "is the same after JSON and back, and holds no Float, no symbol and no address" do
+    shop_in_every_state(now: now)
+    prepared = prepare(created_at: now - 1.hour, title: "Messmer")
+    create(:prepared_variant, prepared_product: prepared, supplier_price_usd: "609.00", price_eur: "649.00", price_status: "calculated")
+    create(:ai_request, estimated_cost: "0.0125", started_at: now - 1.hour)
+    stocked_product(skus: %w[s-1], origin: "created", managed: true, now: now).shop_variants.each { |variant| started_with(variant) && shop_stated(variant, 3) }
+
+    report = content
+
+    expect(unsafe(report)).to eq([])
+    expect(JSON.parse(report.to_json)).to eq(report)
+    expect(report.to_json).not_to include("@")
+  end
+
+  it "reads only: no request, no client that could send one, no row written" do
+    shop_in_every_state(now: now)
+    prepare(created_at: now - 1.hour)
+    [ Shopify::Client, Seal::Client, Ai::Client, Http::Client ].each { |client| expect(client).not_to receive(:new) }
+    written = []
+    collect = ->(*, payload) { written << payload[:sql] if payload[:sql].match?(/\A\s*(INSERT|UPDATE|DELETE)\b/i) }
+
+    ActiveSupport::Notifications.subscribed(collect, "sql.active_record") { content }
+
+    expect(written).to eq([])
+    expect(a_request(:any, //)).not_to have_been_made
+  end
+end
