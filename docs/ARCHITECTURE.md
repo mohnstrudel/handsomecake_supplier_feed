@@ -56,7 +56,7 @@ what exists. (The diagram leaves out the shop: its receiver of webhooks,
 | Images | `app/services/images/` | Downloads a gallery image to a temporary file and records its SHA-256; scales images and builds numbered contact sheets for a model. Nothing but the hash is kept. |
 | Model work | `app/services/ai/`, `config/ai_model_prices.yml` | The import layer's calls to a model API: prompts with strict answer schemas, result cache, cost record, budgets, content review of images, product analysis, descriptions, translations. Writes only its own tables (`ai_*`, `image_reviews`). See [`AI.md`](AI.md). |
 | Preparation | `app/services/imports/`, `app/services/pricing/`, `app/services/franchises/` | The import layer's deterministic part: prepared products and variants, the steps of a preparation and their state, prices with the ECB rate, titles, SKUs, the franchise directory. Writes only its own tables (`prepared_*`, `import_steps`, `franchise*`, `exchange_rates`). See [`IMPORT.md`](IMPORT.md). |
-| Shop | `app/services/shopify/`, `app/services/stock/`, `app/services/seal/` | The shop's GraphQL Admin API and Seal's Merchant API: client, access token, inspection of the shop's setup, the shop's references, what a prepared product would be in the shop (the plan), the push that writes it, and the stock of the shop's products. Reads only, unless who, which products and which shop were said for that run (`Shopify::WriteConfirmation`). Writes only its own tables (`shop_references`, `shop_products`, `other_statues`, `shop_pushes`, `shop_push_requests`, `shop_variants`, `stock_entries`, `purchases`, `stock_webhook_events`). See [`SHOPIFY.md`](SHOPIFY.md). |
+| Shop | `app/services/shopify/`, `app/services/stock/`, `app/services/seal/` | The shop's GraphQL Admin API and Seal's Merchant API: client, access token, inspection of the shop's setup, the shop's references, what a prepared product would be in the shop (the plan), the push that writes it, and the stock of the shop's products. Reads only, unless who, which products and which shop were said for that run (`Shopify::WriteConfirmation`). Writes only its own tables (`shop_references`, `shop_products`, `other_statues`, `shop_pushes`, `shop_push_requests`, `shop_variants`, `stock_entries`, `purchases`, `discounts`, `stock_webhook_events`). See [`SHOPIFY.md`](SHOPIFY.md). |
 | Synchronisation | `app/services/synchronization/` | Supplier-independent orchestration: scanning, checkpoints, identity, persistence, change detection, locking. |
 | Delivery | `app/controllers/api/v1`, `app/serializers`, `app/services/api`, `app/services/feeds`, `app/controllers/admin`, `app/services/admin` | Read-only JSON API, feeds and the admin interface. |
 | MCP | `app/controllers/mcp_controller.rb`, `app/services/feed_mcp`, `app/controllers/oauth`, `app/services/oauth` | Read-only MCP endpoint for AI clients and the OAuth authorization server that protects it. |
@@ -486,7 +486,15 @@ several listings (a pre-order that returns as goods in stock).
   infrastructure: a route, a table and a job. Purchases are a table a person
   keeps up until StoreMate can be read; a file of them is read with the `csv`
   gem, which is no longer a default gem since Ruby 3.4 and so is named in
-  the `Gemfile`.
+  the `Gemfile`. A discount (`SHOPIFY.md`, "Discounts") is a fixed amount a
+  person enters per variant of the shop (table `discounts`, beside
+  `shop_variants`); `Discounts::Policy` is the owner's rule for it as a
+  function of numbers, and the same maintenance run writes the lower price
+  with the regular one as the compare-at price, records on the row what the
+  shop accepted, reads it back, and puts the regular price back when the
+  discount is over. It is the one way a price is lowered, and uses the
+  mutation the run sends for prices already: no discount of the shop's own
+  (codes, automatic discounts), no new scope.
 
 * `Seal::Client` reaches Seal Subscriptions' Merchant API, a second service
   behind `Http::Client.for_service`. The shop's instalment plan is a selling

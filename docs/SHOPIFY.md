@@ -13,8 +13,9 @@ would be in the shop (`bin/rails shopify:plan`), the link to a product the
 shop already has (`bin/rails shopify:link`), the push that creates a draft or
 completes a product and the run that activates a draft
 (`bin/rails shopify:push`), the maintenance run that keeps the stock by the
-owner's rule and, for a product the import created, raises its price and
-sets its cost and warehouse location (`MAINTAIN=yes`, see [Stock](#stock)),
+owner's rule, for a product the import created raises its price and sets
+its cost and warehouse location, and writes the discounts a person entered
+(`MAINTAIN=yes`, see [Stock](#stock)),
 the receiver of the shop's stock webhooks and the reading of its stock
 levels, and the section "Shop" of a prepared product in the admin interface,
 which reads the shop in a dry run, takes the decisions about what it found
@@ -79,7 +80,7 @@ are ignored.
 | The inspection | `read_products`, `read_inventory`, `read_locations`, `read_publications`, `read_translations`, `read_locales`, `read_metaobjects`, `read_metaobject_definitions`, `read_purchase_options` |
 | Creating and maintaining products | `write_products`, `write_inventory`, `write_publications`, `write_translations`, `write_purchase_options` |
 | Optional: creating a franchise or studio entry the shop does not have | `write_metaobjects` |
-| Keeping the stock: reading the levels and the webhook `inventory_levels/update`, writing stock, price and cost | `read_inventory`, `write_inventory`, `write_products` (all in the rows above) |
+| Keeping the stock: reading the levels and the webhook `inventory_levels/update`, writing stock, price, compare-at price and cost | `read_inventory`, `write_inventory`, `write_products` (all in the rows above) |
 
 A write scope includes reading the same resource. The lists are
 `Shopify::Scopes`; the inspection compares them with what the shop granted and
@@ -563,6 +564,10 @@ Read on 2026-12-08, with queries only.
 | Question | Until it is decided |
 | --- | --- |
 | How old may the dry run be that a push from the admin interface rests on? | 30 minutes (`Shopify::Preview::MAX_AGE`); then the shop is read again. |
+| What does a stop of a discount stop? ([#14](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/14), open decision 2) | That variant's price and nothing else: a note, and the stock and the other variants go on (`Shopify::Maintenance#discount_write`). |
+| A product the import created whose discounted price or compare-at price a person changed in the shop? (3) | The run stops for that variant, as for a product the shop had, and overwrites nothing (`discount_changed_in_shop`, `Discounts::Policy`). |
+| On which day does a discount end? (4) | The last day entered is the last day it holds; it is over from the next day, Europe/Berlin (`Discount#on?`). |
+| The way out of a stop? (5) | The two values the run names are set in the shop again; then the next run goes on. No code. |
 
 Decided by the owner on 2026-12-08:
 
@@ -596,11 +601,11 @@ Decided by the owner on 2026-12-10:
 | Sales are followed through the shop's stock levels, not through orders: no `read_orders`, no customer data. A number a person changed in the shop counts like a sale or a return, except that a pre-order offer above the rule's number is cut back. | `Stock::Policy` (`sold`, `cut_back`), `Shopify::Scopes::STOCK`. |
 | The stock of a product the shop had is written only after a person took it over and stated the owner's own units per variant. | `Imports::Decisions#take_over_stock`, the section "Shop" (see [Taking the stock over](#taking-the-stock-over)). |
 | A closed pre-order or a listing that is gone keeps its stock and gets no refill, until a person says it is sold out or the supplier shows it again. | `Stock::Supply` (`closed`), `Imports::Decisions#declare_listing_sold_out`. |
-| Price (upward only), cost (both ways) and warehouse location are kept only for products the import created. | The maintenance run (`prices`, `warehouse_location`). |
+| Price (upward only), cost (both ways) and warehouse location are kept only for products the import created. | The maintenance run (`prices`, `warehouse_location`). A discount a person entered is the one way a price is lowered, for both origins (see [Discounts](#discounts)). |
 | Nothing runs by itself; the maintenance run is written only in the two places that write, with their confirmations. | `MAINTAIN=yes`, `ShopPushJob`; no entry in `config/recurring.yml`. |
 | The owner enters the webhook subscription himself; the app registers none. | The receiver `POST /webhooks/shopify` (see [What the shop has](#what-the-shop-has)). |
 | No StoreMate connector now: a person keeps the purchases up (admin interface, file import) until StoreMate is connected. | Table `purchases`, `bin/rails stock:purchases` (see [Purchases](#purchases)). |
-| A discount on a product's price is made in this application, not by hand in the shop; the shop's discount codes and automatic discounts are not meant and stay untouched. | Not built: [issue #14](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/14). Until then a maintenance run raises a price a person lowered in the shop to the plan's again (the dry run shows it before anyone confirms), and a price lowered in the application does not reach the shop. |
+| A discount on a product's price is made in this application, not by hand in the shop; the shop's discount codes and automatic discounts are not meant and stay untouched. | A fixed amount off a variant's price, entered in the section "Shop" (`Imports::Decisions#set_discount`, table `discounts`) and written by the maintenance run (`Discounts::Policy`, the step `prices`), for both origins; see [Discounts](#discounts). No discount scope and no discount mutation. Not run against the live shop yet; the questions still open, with the defaults built, are under [Decisions that are open](#decisions-that-are-open). A price a person lowered in the shop without a discount is still raised to the plan's again by a maintenance run of a product the import created (the dry run shows it before anyone confirms). |
 
 Decided by the owner on 2026-12-11 (the questions of [issue #26](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/26)):
 
@@ -611,6 +616,12 @@ Decided by the owner on 2026-12-11 (the questions of [issue #26](https://github.
 | The franchises whose products do not agree on a category, or that have no product with one (14 in the reading of 2026-12-10, named in #26), get no code: the owner makes the shop's own products of such a franchise agree on `hsmc_meta.category` in Shopify. A franchise new to the shop gets it on its first product, which the owner sets after the push. | The import takes the category over at the next reading of the references, as before; until then category and type stay empty (`product_type_open`). The standard category does not depend on either. |
 | For a product the shop already has, the tag `SMM` and the template are not added where they are missing. | `Shopify::Completion` leaves them as they are, as before. |
 | Every signed-in administrator may push, activate and keep the stock from the admin interface, not only named ones. | As before, once `SHOPIFY_ADMIN_PUSH_ENABLED` is on; the push records who. |
+
+Decided by the owner on 2026-12-13 (open decision 1 of [issue #14](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/14)):
+
+| Decision | State |
+| --- | --- |
+| The end of a discount is always written; for a product the shop had, the plan plays no part for discounts. | `Shopify::Maintenance#discount_moves?`: while something blocks the plan of a product the import created, a discount is not started or followed (its regular price is the plan's) and its end is written all the same; a discount of a product the shop had starts, follows and ends whatever blocks its plan (see [Discounts](#discounts)). Not run against the live shop yet. |
 
 ## The push
 
@@ -769,11 +780,11 @@ of this holds:
 
 The rule behind the last three: **the import activates what it planned and
 nothing else.** A draft a person changed in the shop, a price that rose
-since the draft was written, an image that was left out after it was sent:
-each is a difference, and a difference is for a person, who changes the
-prepared product, or the draft, or activates the draft in the shop
-themselves. The stock is not compared: from the moment the draft exists it
-is the maintenance run's.
+since the draft was written, a discount a run wrote to it, an image that
+was left out after it was sent: each is a difference, and a difference is
+for a person, who changes the prepared product, or the draft, or activates
+the draft in the shop themselves. The stock is not compared: from the
+moment the draft exists it is the maintenance run's.
 
 After the write the status is read back like everything else: `done` only
 when the shop says `ACTIVE` (`shopify.product_activated` in the log). A
@@ -1058,7 +1069,8 @@ variant (0 where everything on offer is the supplier's pre-order). The
 decision rests on exactly the reading the page showed: what the shop had then
 counts as offered, the stated units as bought, and purchases from the next
 day on count as well. From then on the rule keeps the variant's stock. Its
-price, cost and everything else stay the shop's.
+price, but for a discount a person enters (see [Discounts](#discounts)), its
+cost and everything else stay the shop's.
 
 ### The maintenance run
 
@@ -1076,11 +1088,12 @@ recorded), and sends:
 | Step | What is sent | When |
 | --- | --- | --- |
 | `stock` | `inventorySetQuantities`, name `available`, reason `correction`, with `changeFromQuantity` and an idempotency key | For a variant the import keeps, where the rule wants another number than the shop has: one call per variant. |
-| `prices` | `productVariantsBulkUpdate` | For a product the import created, while nothing blocks its plan: the plan's price where it is higher than the shop's (never a lower one: `price_kept`, a note), the cost where it differs, in either direction (owner, 2026-12-10). |
+| `prices` | `productVariantsBulkUpdate` | For a product the import created, while nothing blocks its plan: the plan's price where it is higher than the shop's (never a lower one: `price_kept`, a note), the cost where it differs, in either direction (owner, 2026-12-10). For a variant with a discount, of either origin: price and compare-at price as [Discounts](#discounts) says, in place of the upward-only price; of a product the shop had nothing else. |
 | `warehouse_location` | `metafieldsSet` | For a product the import created, while nothing blocks its plan: the warehouse location the plan names, where the shop has another (goods in stock at the supplier: "Warehouse China", the entry `warehouse-china`). |
 
 Never title, status, tags, template, images, description or translations,
-and nothing of a product the shop had beyond its stock.
+and nothing of a product the shop had beyond its stock and the discounts a
+person entered for it.
 
 **A stock write is a compare-and-set.** `changeFromQuantity` is the number the
 run read moments before; when a sale came in between, the shop refuses the
@@ -1092,7 +1105,11 @@ API since 2026-04) makes a repeated request of the same run harmless.
 **A refill needs a fresh reading of the supplier** and a plan nothing blocks.
 Lowering the stock and offering the owner's own units need neither: the shop
 must not go on selling what the supplier no longer delivers, whatever else
-the prepared product waits for. All of them need the shop's references,
+the prepared product waits for. A price, a cost and a warehouse location
+wait for a plan nothing blocks, and so does the start of a discount of a
+product the import created, but not its end (owner, 2026-12-13: the end of
+a discount is always written; for a product the shop had, the plan plays
+no part for discounts). All of them need the shop's references,
 which name the location the stock is kept at: a run that found them missing
 or too old and could not read them again writes nothing (see
 [Read again by a push](#read-again-by-a-push)).
@@ -1105,8 +1122,8 @@ A write from the admin interface rests on its dry run, like every write
 from there: the run reads again and sends nothing when what it would send is
 not what the dry run showed (`preview_outdated`: a sale, a purchase, a new
 reading). A write of the task reads and decides in the same run. Either way
-the numbers it wrote, and the prices and the warehouse location, are read
-back afterwards (`differs_after_write`).
+the numbers it wrote, and the prices, compare-at prices and the warehouse
+location, are read back afterwards (`differs_after_write`).
 
 | Code | Blocks | Meaning |
 | --- | --- | --- |
@@ -1114,17 +1131,125 @@ back afterwards (`differs_after_write`).
 | `stock_location_unclear` | yes | The shop has not exactly one active location of its own. |
 | `shop_product_missing` | yes | The shop no longer has the linked product. Nothing is created again. |
 | `preview_outdated` | yes | What the run would send is not what the confirmed dry run showed. |
-| `plan_blocked` | no | Something blocks the plan: no refill, no price, cost or warehouse location. |
+| `plan_blocked` | no | Something blocks the plan: no refill, no price, cost or warehouse location, and for a product the import created no discount is started or followed. The end of a discount is written all the same, and a discount of a product the shop had does not wait (owner, 2026-12-13). |
 | `stock_not_taken_over` | no | The shop had the product, and no person took its stock over. |
 | `stock_not_recorded` | no | A variant the import created whose starting stock is not known: it is not kept. |
 | `stock_location_changed` | no | The import keeps the variant's stock at another location than the shop's one location now. |
 | `stock_item_missing`, `stock_not_at_location` | no | The shop no longer knows the variant's inventory item, or keeps no stock of it at the location. |
 | `refill_waits`, `listing_closed`, `supplier_unknown` | no | See [The rule](#the-rule); nothing is written for the variant. |
-| `price_kept` | no | The shop's price is above the plan's and stays. |
+| `price_kept` | no | The shop's price is above the plan's and stays (not noted for a variant with a discount). |
+| `compare_at_in_shop`, `discount_changed_in_shop`, `discount_not_below_price`, `discount_variant_missing` | no | See [Discounts](#discounts); nothing of that variant's price is written. |
 | `still_in_instalment_plan` | no | Goods in stock, and the product is still in the instalment plan. |
 | `stock_changed_meanwhile` | no | A write was refused because the shop's number changed; the run is `incomplete`. |
 | `differs_after_write` | no | The shop does not show what the run wrote; the run is `incomplete`. |
 | `scopes_missing` | yes (a write) | The shop has not granted `read_inventory`, `write_inventory` or `write_products`. |
+
+### Discounts
+
+A discount is a fixed amount in euros off the price of one variant of the
+shop, which a person enters in this application (owner, 2026-12-10;
+[issue #14](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/14)).
+The maintenance run writes the lower price with the regular price as the
+compare-at price, which the theme shows crossed out, follows the regular
+price while the discount is on, and puts the regular price back when it is
+over. Nothing else lowers a price. The shop's discount codes and automatic
+discounts are not meant and stay untouched: no discount scope, no discount
+mutation.
+
+**A person enters it per variant of the shop the import has paired**
+(`shop_variants`): a product the import created has them from its
+creation, a product the shop had from its first dry run of keeping the
+stock. In the section "Shop" (`Imports::Decisions#set_discount`) a person
+enters the amount, such as `50` or `49,90`, and optionally the last day; a
+second entry changes the open discount in place, and "End the discount"
+(`end_discount`) takes it back. Where the regular price is known (the
+prepared price of a product the import created, or the regular price a run
+recorded), the amount must be below it; otherwise the run checks it. Each
+is a decision like the others: under the product's lock, logged, and a dry
+run made before it no longer holds. The table `discounts` keeps one row per
+variant and discount, at most one open per variant; a row is never deleted
+and a closed one is not changed. The prepared price (`price_eur`) is never
+touched: the amount stands beside it.
+
+**The rule** is `Discounts::Policy`, numbers in and a decision out:
+
+| The discount | The shop has | The run |
+| --- | --- | --- |
+| never written, not on | anything | nothing |
+| never written, on | a compare-at price | nothing: `compare_at_in_shop`. A compare-at price the import did not write is not replaced (owner). |
+| never written, on | no compare-at price | The regular price is the higher of the plan's price and the shop's; for a product the shop had, the shop's price. An amount not below it: `discount_not_below_price`. Otherwise it **starts**: the price is the regular price less the amount, the compare-at price the regular price. |
+| written | a price or compare-at price other than the run wrote | nothing: `discount_changed_in_shop`, which names what the run wrote and what the shop has. Nothing is overwritten (owner). |
+| written, on | what the run wrote | The regular price is the higher of the plan's price and the recorded one; for a product the shop had, the recorded one. An amount not below it: `discount_not_below_price`. The same regular price and amount: nothing. Otherwise it **follows**: both are written again. |
+| written, not on | what the run wrote | It **ends**: the price is the recorded regular price, the compare-at price is removed. |
+
+So the regular price of a product the import created rises as it does
+without a discount, never falls, and the same amount comes off it. The
+regular price of a product the shop had is the shop's price when the
+discount starts, recorded and put back when it ends, and nothing else of
+its price is ever written. A plan's price counts only for a product the
+import created whose plan has a row for the variant.
+
+**While something blocks the plan** (owner, 2026-12-13: the end of a
+discount is always written; for a product the shop had, the plan plays no
+part for discounts): a discount of a product the import created is not
+started or followed, since its regular price is the plan's, and a stop of
+it is not reported; its end is written all the same, so that a discount
+that is over does not stay in the shop. A discount of a product the shop
+had starts, follows and ends whatever blocks its plan. `plan_blocked` says
+which of the two applies (`Shopify::Maintenance#discount_moves?`).
+
+**What a discount is** follows from the database alone, with the business
+day in Europe/Berlin (`Discount#state`, `#run_due?`):
+
+| State | Meaning | A run is due |
+| --- | --- | --- |
+| `waiting` | on, and no run wrote it yet | yes |
+| `in_shop` | on, and written | where its amount was changed since |
+| `over_in_shop` | over (its last day passed, or a person ended it) and still in the shop | yes |
+| `lapsed` | over before any run wrote it | no |
+| `closed` | out of the shop: a run put the regular price back, or a person ended it before anything was written | no |
+
+**In the run.** The step stays `prices`, one `productVariantsBulkUpdate` per
+product. A variant whose discount starts, follows or ends carries `price`
+and `compareAtPrice` (a decimal in text, or `null` to remove it), and for a
+product the import created whose plan nothing blocks its cost as before; a
+variant of a product the shop had carries nothing else, no cost and no
+warehouse location ever, and neither does the end of a discount written
+while a plan is blocked. A variant without a discount is handled as
+before. A stop is a note for that variant's price: the stock and the other
+variants go on. When the shop has accepted the call, each row records at
+once what the run wrote (`regular_price_eur`, `sale_price_eur`,
+`written_at` the first time, `written_run_id`) or that the discount is out
+of the shop (`closed_at`, `closed_run_id`), and `shopify.discount` is
+logged (the prepared product, the shop's variant, `started`, `followed` or
+`ended`). Then it is read back, the compare-at price included: a
+difference makes the run `incomplete` (`differs_after_write`), the row
+keeps what the run wrote, and the next run stops at
+`discount_changed_in_shop` for a person to look. A discount entered,
+changed or ended after the dry run, or one whose last day passed since,
+changes what would be sent: the write sends nothing (`preview_outdated`).
+
+**Nothing writes a discount by itself**, also not when its last day has
+passed: its start and its end wait for a maintenance run a person confirms
+in the admin interface or starts with `shopify:push MAINTAIN=yes`, which
+needs no option for it. There is no task that enters a discount.
+
+**A stop is a person's to settle.** The two values the run names are set
+in the shop again, and the next run goes on. A variant whose compare-at
+price comes from a discount made by hand in the shop gets no discount
+until a person removed it there.
+
+| Code | Blocks | Meaning |
+| --- | --- | --- |
+| `compare_at_in_shop` | no | The shop has a compare-at price the import did not write: the discount does not start. |
+| `discount_changed_in_shop` | no | The shop's price or compare-at price is not what the run wrote: nothing of the variant's price is written. |
+| `discount_not_below_price` | no | The amount is not below the regular price: nothing of the variant's price is written. |
+| `discount_variant_missing` | no | The shop no longer has the variant the discount is for: nothing of it is written. |
+
+`compareAtPrice` as a field of `ProductVariantsBulkInput`, and `null` as
+the way to remove it, are taken from Shopify's reference and were not read
+from the schema of `2026-10` (see
+[Checked against the live shop](#checked-against-the-live-shop)).
 
 ### What the shop has
 
@@ -1202,7 +1327,7 @@ is a small change.
 | A new product whose listing is unknown or closed for a variant is not created (`stock_undecided`); a variant sold out at the supplier is created with 0. | `Shopify::ProductPlan` |
 | A push that would create reads again only the listings that are unknown by their age alone, once each, and none of a supplier that refused its latest synchronisation; a listing whose last reading failed waits for "Re-fetch details". | `Shopify::ListingReading` |
 | A listing read again for the starting stock while a step of the preparation is due stops the push (`preparation_due`), whatever the step: the push does not tell a change that matters from one that does not. | `Shopify::Push#check_preparation` |
-| Lowering and the owner's own units are written also while something blocks the plan; a refill, a price, a cost and a warehouse location are not. | `Shopify::Maintenance` |
+| Lowering and the owner's own units are written also while something blocks the plan; a refill, a price, a cost and a warehouse location are not. For a discount the owner decided (2026-12-13; see [Discounts](#discounts)). | `Shopify::Maintenance` |
 | Taking the stock over rests on a reading of at most 30 minutes, the one the page showed, of every variant the import does not keep yet. | `Imports::Decisions#take_over_stock` |
 | A person's word that a closed listing is sold out holds for that closing: until it is taken back or the listing changed. | `Stock::Supply.word_spent?` |
 | The stock is written with the reason `correction`, without a reference document, and with one idempotency key per run and inventory item. | `Shopify::Maintenance` |
@@ -1210,6 +1335,12 @@ is a small change.
 | The reconciliation and the webhook's job are not retried: the next reading or delivery brings the number. | `StockReconciliationJob`, `StockWebhookJob` |
 | The admin interface takes a purchase only for a variant whose stock the import keeps. | The section "Shop" |
 | A variant the import created whose SKU it replaced itself is identified by the option values it was created with. | `Stock::Mapping::Creation#sent_for` |
+| The last day of a discount is the last day it holds (Europe/Berlin); it is over from the next day. | `Discount#on?` |
+| Where the shop's price of a product the import created is above the plan's, that price is the regular price a discount starts from. | `Discounts::Policy` |
+| A new amount or last day changes the open discount in place; one a person ended that a run has not put back yet is wanted again. A closed discount is not opened again: a new entry is a new row. | `Imports::Decisions#set_discount` |
+| A discount may be entered for a draft; the activation then refuses the draft, as it refuses every difference (`draft_differs`). | `Shopify::Push` |
+| A variant the import has not paired gets no discount. | `Imports::Decisions#set_discount` |
+| A link stays once a variant had a discount, open or closed, as it stays once purchases were recorded. | `Imports::Decisions#unlink_shop_product` |
 
 ### Checked against the live shop
 
@@ -1237,6 +1368,16 @@ database (nothing was written to the shop, to Seal or anywhere else):
   has not asked for one), the webhook receiver (no subscription exists), the
   take-over, a purchase and a refill. The specs cover them against the
   stand-in shop.
+* **Discounts are not checked live**: nothing was sent to the shop for them.
+  `compareAtPrice` as a field of `ProductVariantsBulkInput`, and `null` as
+  the way to remove it, are taken from Shopify's reference and not read
+  from the schema of `2026-10`. A field the schema does not have fails the
+  whole request before anything is written (the step is `failed`); a
+  `null` that removed nothing shows in the read-back (`differs_after_write`).
+  Reading a variant's `compareAtPrice` ran against the live shop in the
+  inspection. How the theme and Seal's instalment plan show a compare-at
+  price, and whether the shop has markets with prices of their own, is not
+  known: the run writes the variant's base price and nothing else.
 
 ## Reading only
 
@@ -1422,7 +1563,7 @@ page shows what the job recorded, with its time.
 | The link | Which product of the shop this one is, how it was found, who said so, and the status it had in the shop when a push last read it (`shop_pushes.product_status`), with the time. A link the shop had can be removed; the link of a product the import created stays. |
 | Other statues | The products of the shop a person said are other statues, with what they were found by and their SKUs. Taken back here while the product has no link. |
 | What the shop has | The products the latest reading found, what each was found by, its SKUs, and what was decided about it: this product, another statue, linked to another prepared product, or nothing yet (then it stands in the way). |
-| Stock | For a linked product, per variant: what the supplier says and when it was read, bought, offered, sold, what the shop has (and when, and how it was learned), the rule's number and why, and who keeps the stock since when (`Stock::Status`). The purchases, with "Record the purchase" and "Void"; for a product the shop had, "Take the stock over"; for a closed or gone listing, "It is sold out" and its taking back (see [Stock](#stock)). |
+| Stock | For a linked product, per variant: what the supplier says and when it was read, bought, offered, sold, what the shop has (and when, and how it was learned), the rule's number and why, and who keeps the stock since when (`Stock::Status`). The purchases, with "Record the purchase" and "Void"; for a product the shop had, "Take the stock over"; for a closed or gone listing, "It is sold out" and its taking back (see [Stock](#stock)). The discounts, for both origins once variants are paired: per variant the regular price as far as the database knows it and the open discount (amount, the price it leaves, last day, who entered it, its state and whether a run is due), with "Save the discount" and "End the discount", and the latest five closed ones (see [Discounts](#discounts)). |
 | Pushes | The latest five rows of `shop_pushes`, dry runs and writes, with status, time, who (a person's address, or `scheduled run`), the steps and what stood in the way; the notes of the latest. Under a push that creates the product, one line with the product type and Shopify's standard category it gets. |
 
 **Reading the shop** ("Read the shop (dry run)") is a dry run of the push in a
@@ -1589,10 +1730,11 @@ the stock and prices…" opens the confirmation page, which says what each
 number becomes and that a sale in between stops it, and its button queues
 `ShopPushJob`, which writes a maintenance run and nothing else. The
 decisions about the stock (purchases, taking it over, a listing that is sold
-out) are decisions of `Imports::Decisions` like the others. The page "Shop
-import" counts the variants not at the rule's number and the products with a
-closed or gone listing, and "Read the shop's stock" queues the
-reconciliation (`StockReconciliationJob`, queries only).
+out) and the discounts are decisions of `Imports::Decisions` like the
+others. The page "Shop import" counts the variants not at the rule's
+number and the products with a closed or gone listing, and "Read the
+shop's stock" queues the reconciliation (`StockReconciliationJob`, queries
+only).
 
 Not in the interface: a write on a schedule, several products at once, and
 `REPLACE_OWN_SKUS`, which stays an option of the task.

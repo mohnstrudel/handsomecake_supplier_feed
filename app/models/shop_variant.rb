@@ -24,6 +24,7 @@ class ShopVariant < ApplicationRecord
   belongs_to :shop_product
   has_many :stock_entries, -> { order(:id) }, dependent: :restrict_with_exception, inverse_of: :shop_variant
   has_many :purchases, -> { order(:id) }, dependent: :restrict_with_exception, inverse_of: :shop_variant
+  has_many :discounts, -> { order(:id) }, dependent: :restrict_with_exception, inverse_of: :shop_variant
 
   validates :shopify_variant_id, format: { with: ID }, uniqueness: true
   validates :inventory_item_id, format: { with: ITEM }, uniqueness: true

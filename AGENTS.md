@@ -96,8 +96,8 @@ it works.
 | `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), and its page and panel in the admin interface. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
-| `app/services/shopify/push.rb`, `maintenance.rb`, `listing_reading.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, and for a product the import created its price, cost and warehouse location), `ListingReading` (the supplier's listings a run that would create reads again for the starting stock), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
-| `app/services/stock/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `stock_webhook_event.rb`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`). |
+| `app/services/shopify/push.rb`, `maintenance.rb`, `listing_reading.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, the discounts, and for a product the import created its price, cost and warehouse location), `ListingReading` (the supplier's listings a run that would create reads again for the starting stock), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
+| `app/services/stock/`, `app/services/discounts/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `discount.rb`, `stock_webhook_event.rb`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), discounts (table `discounts`, `Discounts::Policy`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`). |
 | `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, `ReferenceReading`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
 | `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. |
 | `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
@@ -341,7 +341,9 @@ Read `docs/IMPORT.md` first.
   the ECB or missing, never estimated (rule 2).
 * **A price goes up only, a surcharge is drawn once.** Do not recalculate a
   price because time passed or a rate changed, and do not draw a new
-  surcharge for a variant that has one.
+  surcharge for a variant that has one. A discount is not a price: it
+  stands beside `price_eur` and never changes it (see "Changing the Shopify
+  integration").
 * **Titles, SKUs, dates and scales are rules, not model output.** A model may
   name a character or a theme; what is built from the names is code
   (`Imports::Title`, `Imports::Sku`, …) with a spec per boundary. Two variants
@@ -505,18 +507,25 @@ Read `docs/SHOPIFY.md` first.
   is a person's word that the shop's product is another statue
   (`Imports::Decisions#declare_other_statue`, owner, 2026-12-09), for that
   pair only; do not add another, and do not let a theme, a numbered SKU or a
-  model answer stand in for it. The stock of a product the shop has is the
-  one exception, read from the stock rule below and not a word of its own
-  of the owner's: a maintenance run lowers it, and offers the owner's own
+  model answer stand in for it. The stock of a product the shop has is one
+  exception, read from the stock rule below and not a word of its own of
+  the owner's: a maintenance run lowers it, and offers the owner's own
   units, also while the plan is blocked, because the shop must not go on
   selling what the supplier no longer delivers and the owner's units are
   his whatever the supplier does. A refill, a price, a cost and a warehouse
-  location wait for a plan nothing blocks.
+  location wait for a plan nothing blocks, and so do the start and the
+  follow of a discount of a product the import created. A discount is the
+  other exception (owner, 2026-12-13: the end of a discount is always
+  written; for a product the shop had, the plan plays no part for
+  discounts): its end is written also while the plan is blocked, and a
+  discount of a product the shop had starts, follows and ends whatever
+  blocks its plan (`Shopify::Maintenance#discount_moves?`).
 * **A product the shop has is completed, never replaced.**
   `Shopify::Completion` adds what is missing and leaves every value the shop
   has, also where the plan says something else. A push does not touch title,
   status, tags, template, price and stock of an existing product; the
-  maintenance run writes its stock once the import keeps it, and for a
+  maintenance run writes its stock once the import keeps it, a discount a
+  person entered (owner, 2026-12-10: the discount below), and for a
   product the import created a higher price, its cost and its warehouse
   location (owner, 2026-12-08 and 2026-12-10: the stock rule below). Do not
   turn a difference into an overwrite, and do not add an assumed value (a
@@ -568,9 +577,10 @@ Read `docs/SHOPIFY.md` first.
     for sold out: the first is unknown, the second keeps its stock and is
     not refilled until a person says it is sold out (owner, 2026-12-10);
   * write the stock of a product the shop had before a person took it over
-    and stated the owner's own units per variant, or ever write its price,
-    cost or warehouse location (owner, 2026-12-10); or lower a price
-    (owner, 2026-12-07);
+    and stated the owner's own units per variant, or ever write its cost or
+    warehouse location, or its price but for a discount (owner,
+    2026-12-10); or lower a price other than by a discount a person
+    entered (owner, 2026-12-07 and 2026-12-10);
   * follow sales through orders: no `read_orders`, no order webhooks, no
     customer data; the stock levels say what was sold (owner, 2026-12-10);
   * let anything write stock by itself: no schedule, no webhook, no job but
@@ -579,6 +589,34 @@ Read `docs/SHOPIFY.md` first.
   Purchases are a person's entries (the admin interface,
   `bin/rails stock:purchases`) until StoreMate is connected (owner,
   2026-12-10); a purchase is voided, never deleted.
+* **A discount is a person's amount, and only the maintenance run writes
+  it** (owner, 2026-12-10; `Discounts::Policy`, docs/SHOPIFY.md,
+  "Discounts"): a fixed amount in euros off one variant of the shop the
+  import has paired, entered beside the regular price through
+  `Imports::Decisions` (`set_discount`, `end_discount`). While it is on,
+  the run writes the regular price less the amount as the price and the
+  regular price as the compare-at price, follows a regular price that
+  rose, and writes the regular price back without a compare-at price once
+  it is over. The regular price of a product the import created is the
+  higher of the plan's and the shop's at the start, and then the higher of
+  the plan's and the recorded one; that of a product the shop had is its
+  price at the start, recorded and put back. What the shop accepted is
+  recorded on the discount at once and read back. Its end is always
+  written; for a product the import created its start and its follow wait
+  for a plan nothing blocks, and for a product the shop had the plan plays
+  no part (owner, 2026-12-13: the end of a discount is always written; for
+  a product the shop had, the plan plays no part for discounts). Do not
+  * lower a price any other way;
+  * write a discount outside a maintenance run, or by itself, also not when
+    its last day has passed;
+  * replace a compare-at price the shop had before (`compare_at_in_shop`);
+  * overwrite a price or compare-at price that is not what the run wrote
+    (`discount_changed_in_shop`): a person sets them in the shop again;
+  * change `price_eur` for a discount, or add a percentage;
+  * touch the shop's discount codes or automatic discounts: no discount
+    scope, no discount mutation.
+
+  A discount is ended, never deleted.
 * **The webhook receiver takes, it never acts** (rule 11). It verifies the
   HMAC of the raw body before anything else, takes `inventory_levels/update`
   of the configured shop only, keeps of it the inventory item, the location,

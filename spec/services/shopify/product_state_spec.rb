@@ -39,7 +39,7 @@ RSpec.describe Shopify::ProductState do
       options: [ { "id" => "gid://shopify/ProductOption/7101", "name" => "Scale" } ]
     )
     expect(state.variants).to eq([ {
-      "id" => "gid://shopify/ProductVariant/7201", "sku" => "old-sku", "price" => "600.00", "cost" => "322.52", "tracked" => true,
+      "id" => "gid://shopify/ProductVariant/7201", "sku" => "old-sku", "price" => "600.00", "compareAtPrice" => nil, "cost" => "322.52", "tracked" => true,
       "inventoryPolicy" => "DENY", "inventory_item_id" => "gid://shopify/InventoryItem/7301", "options" => { "Scale" => "1:6" }
     } ])
     expect(state.translations).to eq(
@@ -60,6 +60,22 @@ RSpec.describe Shopify::ProductState do
 
     it "is an error where the answer does not have the field: a category that was not read would look missing" do
       expect { read(shop_product.except("category")) }.to raise_error(Shopify::Error, /has no category field: its state was not read/)
+    end
+  end
+
+  # What a discount starts from, and what lets it start (#14).
+  describe "the compare-at price" do
+    it "is read per variant, and is none where the variant has none" do
+      state = read(shop_product(variants: [ shop_variant("compareAtPrice" => "650.00"), shop_variant("id" => "gid://shopify/ProductVariant/7202") ]))
+
+      expect(state.variants.map { |variant| variant["compareAtPrice"] }).to eq([ "650.00", nil ])
+      expect(shopify_requests.detect { |body| Shopify::Document.name(body["query"]) == "ProductState" }["query"]).to include("price compareAtPrice")
+    end
+
+    it "is an error where a variant of the answer does not have the field: a compare-at price that was not read would look absent" do
+      product = shop_product(variants: [ shop_variant, shop_variant("id" => "gid://shopify/ProductVariant/7202").except("compareAtPrice") ])
+
+      expect { read(product) }.to raise_error(Shopify::Error, /variant without a compareAtPrice field: its state was not read/)
     end
   end
 

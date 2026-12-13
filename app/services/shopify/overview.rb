@@ -97,6 +97,37 @@ module Shopify
     # no longer holds (Stock::Supply.word_spent?).
     def sold_out_word_spent? = Stock::Supply.word_spent?(prepared)
 
+    # The discounts (docs/SHOPIFY.md, "Discounts"), from the database: one
+    # row per paired variant of the shop's product, whoever keeps its stock,
+    # with its open discount and the regular price as far as the database
+    # knows it: the one a run recorded once it wrote the discount, else the
+    # prepared price of a product the import created. A product the shop
+    # had has none before a run read the shop's price.
+    DiscountRow = Data.define(:variant, :discount, :regular) do
+      def sku = variant.sku || variant.shopify_variant_id
+      # The price the discount leaves, where the regular price is known.
+      def sale = (regular - discount.amount_eur if discount && regular)
+    end
+
+    def discount_day = FeedSettings.business_day(now)
+
+    def discount_rows
+      @discount_rows ||= begin
+        variants = stock_rows.map(&:variant)
+        open = Discount.not_closed.where(shop_variant_id: variants.map(&:id)).index_by(&:shop_variant_id)
+        variants.map do |variant|
+          discount = open[variant.id]
+          regular = discount&.written? ? discount.regular_price_eur : (variant.prepared_variant.price_eur if link&.created?)
+          DiscountRow.new(variant: variant, discount: discount, regular: regular)
+        end
+      end
+    end
+
+    # The product's latest closed discounts.
+    def closed_discounts
+      @closed_discounts ||= Discount.closed.where(shop_variant_id: stock_rows.map { |row| row.variant.id }).includes(:shop_variant).order(closed_at: :desc, id: :desc).limit(5).to_a
+    end
+
     def admin_url(product_id) = self.class.admin_url(product_id, domain)
 
     # The page of a product in the shop's admin, for a person to look at:

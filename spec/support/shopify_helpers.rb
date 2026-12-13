@@ -271,7 +271,7 @@ module ShopifyHelpers
 
   def shop_variant(changes = {})
     {
-      "id" => "gid://shopify/ProductVariant/7201", "sku" => nil, "price" => "600.00", "inventoryPolicy" => "DENY",
+      "id" => "gid://shopify/ProductVariant/7201", "sku" => nil, "price" => "600.00", "compareAtPrice" => nil, "inventoryPolicy" => "DENY",
       "selectedOptions" => [ { "name" => "Title", "value" => "Default Title" } ],
       "inventoryItem" => { "id" => "gid://shopify/InventoryItem/7301", "tracked" => true, "unitCost" => { "amount" => "322.52" } }
     }.merge(changes)

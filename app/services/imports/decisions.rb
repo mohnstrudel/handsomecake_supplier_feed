@@ -147,6 +147,8 @@ module Imports
         if link.shop_variants.any? { |variant| variant.managed? || variant.stock_entries.exists? || variant.purchases.exists? }
           raise Error, "The stock of this product was taken over, or purchases were recorded for it: the link stays."
         end
+        # A discount rests on the variant it is for, and so does the price a run put back.
+        raise Error, "A discount was entered for a variant of this product: the link stays." if link.shop_variants.any? { |variant| variant.discounts.exists? }
 
         link.shop_variants.each(&:destroy!)
         link.shop_variants.reset
@@ -302,7 +304,78 @@ module Imports
       end
     end
 
+    # --- discounts (docs/SHOPIFY.md, "Discounts") -----------------------------------
+
+    # A fixed amount in euros off the price of a variant of the shop (owner,
+    # 2026-12-10). It stands beside the regular price and changes nothing of
+    # the prepared product; the maintenance run alone writes it to the shop.
+    # amount: a BigDecimal, an Integer, or a text such as "50" or "49,90".
+    # ends_on: the last day it holds, or nothing.
+    #
+    # The variant's open discount is changed in place, and is wanted again
+    # where a person had taken it back. Where the regular price is known
+    # here, the amount is below it: the prepared price of a product the
+    # import created, and the regular price a run recorded once it wrote
+    # the discount. For a product the shop had that no run wrote yet, the
+    # run checks it against the shop's price.
+    def set_discount(shop_variant, amount:, ends_on: nil)
+      amount = discount_amount(amount)
+      last_day = ends_on.to_s.strip.empty? ? nil : day(ends_on)
+      raise Error, "The last day of a discount is today or later." if last_day && last_day < FeedSettings.business_day
+
+      change("set_discount") do
+        variant = own_variant!(shop_variant)
+        discount = variant.discounts.not_closed.first
+        regular = discount&.written? ? discount.regular_price_eur : (variant.prepared_variant.price_eur if variant.shop_product.created?)
+        if regular && amount >= regular
+          raise Error, "#{variant.sku || variant.shopify_variant_id}: a discount of #{Shopify::ProductPlan.amount(amount)} is not below the regular price #{Shopify::ProductPlan.amount(regular)}."
+        end
+        next nil if discount && !discount.ended? && discount.amount_eur == amount && discount.ends_on == last_day
+
+        before = discount && { "amount_before" => Shopify::ProductPlan.amount(discount.amount_eur), "ends_on_before" => discount.ends_on&.iso8601, "ended_before" => discount.ended_at&.utc&.iso8601 }
+        if discount
+          discount.update!(amount_eur: amount, ends_on: last_day, ended_at: nil, ended_by: nil)
+        else
+          discount = variant.discounts.create!(amount_eur: amount, ends_on: last_day, entered_by: @by)
+        end
+        { "discount" => discount.id, "shop_variant" => variant.shopify_variant_id, **before.to_h, "amount" => Shopify::ProductPlan.amount(amount), "ends_on" => last_day&.iso8601 }.compact
+      end
+    end
+
+    # Takes a discount back. One no run wrote is closed at once: nothing of
+    # it is in the shop. One a run wrote stays open until a maintenance run
+    # put the regular price back.
+    def end_discount(shop_variant)
+      change("end_discount") do
+        variant = own_variant!(shop_variant)
+        discount = variant.discounts.not_closed.first or next nil
+        next nil if discount.ended?
+
+        now = Time.current
+        discount.update!(ended_at: now, ended_by: @by, closed_at: (now unless discount.written?))
+        { "discount" => discount.id, "shop_variant" => variant.shopify_variant_id, "amount" => Shopify::ProductPlan.amount(discount.amount_eur), "closed" => discount.closed? }
+      end
+    end
+
     private
+
+    # Money is BigDecimal (rule 3): a Float is refused, a text is read as
+    # the correction form reads a price.
+    def discount_amount(value)
+      raise ArgumentError, "a discount must be a BigDecimal, an Integer or a text, not #{value.class}" unless [ BigDecimal, Integer, String ].any? { |kind| value.is_a?(kind) }
+
+      if value.is_a?(String)
+        text = value.strip
+        raise Error, "A discount is an amount in EUR such as 50 or 49,90." unless text.match?(CorrectionForm::PRICE)
+
+        value = BigDecimal(text.tr(",", "."))
+      end
+      amount = BigDecimal(value)
+      raise Error, "A discount is an amount in EUR above 0." unless amount.positive?
+      raise Error, "A discount is an amount in EUR with at most two decimals." unless (amount * 100).frac.zero?
+
+      amount
+    end
 
     def own_variant!(shop_variant)
       raise ArgumentError, "does not belong to this prepared product" unless shop_variant.prepared_variant.prepared_product_id == @prepared.id

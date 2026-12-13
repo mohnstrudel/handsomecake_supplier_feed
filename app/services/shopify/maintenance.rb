@@ -11,7 +11,18 @@ module Shopify
   # * for a product the import created, and only while nothing blocks its
   #   plan: the plan's price where it is higher than the shop's (never a
   #   lower one), the cost where it differs, and the warehouse location
-  #   where the plan says another.
+  #   where the plan says another;
+  # * a discount a person entered (Discount), for a product of either
+  #   origin: the regular price less the amount as the price and the
+  #   regular price as the compare-at price, followed while the discount is
+  #   on, and the regular price back without a compare-at price once it is
+  #   over (Discounts::Policy). It is the one way a run lowers a price, and
+  #   the one price it writes of a product the shop had. Its end is always
+  #   written; for a product the import created its start and its follow
+  #   wait for a plan nothing blocks, and for one the shop had the plan
+  #   plays no part (owner, 2026-12-13). What the run wrote is recorded on
+  #   the discount at once; a price or compare-at price the run did not
+  #   write is never overwritten.
   #
   # A refill rests on a reading of the supplier's listing that is at most
   # STOCK_REFILL_READING_MINUTES old; an older one is read again first,
@@ -36,6 +47,13 @@ module Shopify
     Intent = Data.define(:name, :document, :variables, :payload, :about, :after) do
       def comparable = [ name, Document.name(document), JSON.parse(JSON.generate(variables.except("key"))) ]
     end
+
+    # What a discount makes of one variant's input: its price and compare-at
+    # price (nil removes it), or nothing where it waits, stops or wants
+    # nothing (Discounts::Policy). In words, for a dry run, and for the log.
+    DiscountWrite = Data.define(:discount, :decision, :input, :about)
+    DISCOUNT_CHANGES = { "start" => "starts", "follow" => "follows", "end" => "ends" }.freeze
+    DISCOUNTS_DONE = { "start" => "started", "follow" => "followed", "end" => "ended" }.freeze
 
     # Reads the listings again, through the synchronisation: its lock, its
     # throttle, the robots policy. Returns the SyncRun of each supplier, a
@@ -62,9 +80,7 @@ module Shopify
       return refuse_alone("shop_product_missing", "The shop no longer has #{link.shopify_product_id}: nothing is written, and nothing is created again.") if state.nil?
 
       ready = !plan.blocked?
-      unless ready
-        note("plan_blocked", "Something blocks the plan (#{plan.blockers.map(&:code).uniq.join(', ')}): there is no refill, and no price, cost or warehouse location is written. Lowering and the owner's own units are.")
-      end
+      note("plan_blocked", plan_blocked(plan, link)) unless ready
       pairs = plan.variants.any? ? Completion.call(plan, state, references: references).variants : {}
       Stock::Mapping.from_reading!(@prepared, plan, state, pairs) if pairs.any?
 
@@ -81,6 +97,18 @@ module Shopify
       end
       intents.each { |intent| (answer = mutate(intent.name, intent.document, intent.variables, intent.payload, about: intent.about)) && intent.after&.call(answer) }
       finish(maintained(state.id, location), nil)
+    end
+
+    # What waits for a plan nothing blocks, and what does not: the price of
+    # a product the shop had is never written but for a discount, and a
+    # discount does not wait for its plan (#discount_moves?).
+    def plan_blocked(plan, link)
+      codes = plan.blockers.map(&:code).uniq.join(", ")
+      if link.created?
+        "Something blocks the plan (#{codes}): there is no refill, no price, cost or warehouse location is written, and no discount is started or followed. Lowering, the owner's own units and the end of a discount are."
+      else
+        "Something blocks the plan (#{codes}): there is no refill. Lowering, the owner's own units and the discounts a person entered are written."
+      end
     end
 
     def refuse_alone(code, detail)
@@ -184,25 +212,33 @@ module Shopify
 
     # --- price, cost, warehouse location ------------------------------------------
 
+    # A variant with a discount gets its price from Discounts::Policy alone;
+    # every other variant of a product the import created is raised to the
+    # plan's price as before, and never lowered. A product the shop had gets
+    # nothing but the price and compare-at price of its discounted variants.
     def value_intents(link, plan, state, pairs, ready)
-      return [] unless link.created? && ready
-
-      variants = plan.variants.filter_map do |row|
-        shop = state.variants.detect { |variant| variant["id"] == pairs[row["key"]] } or next
-        change = {}
-        if decimal(row["price"]) && decimal(shop["price"]) && decimal(row["price"]) > decimal(shop["price"])
-          change["price"] = row["price"]
-        elsif decimal(row["price"]) && decimal(shop["price"]) && decimal(row["price"]) < decimal(shop["price"])
-          note("price_kept", "#{row['sku']}: the shop's price #{shop['price']} is above the plan's #{row['price']}, and stays: a price goes up only.")
+      discounts = discount_writes(link, plan, state, pairs, ready)
+      variants = []
+      if link.created? && ready
+        variants = plan.variants.filter_map do |row|
+          shop = state.variants.detect { |variant| variant["id"] == pairs[row["key"]] } or next
+          change = discounts.key?(shop["id"]) ? discounts[shop["id"]].input.dup : price_change(row, shop)
+          change["inventoryItem"] = { "cost" => row["cost"] } if row["cost"] && decimal(row["cost"]) != decimal(shop["cost"])
+          { "id" => shop["id"] }.merge(change) if change.any?
         end
-        change["inventoryItem"] = { "cost" => row["cost"] } if row["cost"] && decimal(row["cost"]) != decimal(shop["cost"])
-        { "id" => shop["id"] }.merge(change) if change.any?
+      end
+      discounts.each do |id, write|
+        variants << { "id" => id }.merge(write.input) if write.input.any? && variants.none? { |variant| variant["id"] == id }
       end
       intents = []
       if variants.any?
-        about = { "variants" => variants.map { |variant| variant.except("id").merge("sku" => state.variants.detect { |shop| shop["id"] == variant["id"] }&.dig("sku")) } }
-        intents << Intent.new(name: "prices", document: Mutations::UPDATE_VARIANTS, variables: { "productId" => state.id, "variants" => variants }, payload: "productVariantsBulkUpdate", about: about, after: nil)
+        about = { "variants" => variants.map { |variant| variant.except("id").merge("sku" => state.variants.detect { |shop| shop["id"] == variant["id"] }&.dig("sku")).merge(discounts[variant["id"]]&.about.to_h) } }
+        written = discounts.values.select { |write| write.input.any? }
+        intents << Intent.new(name: "prices", document: Mutations::UPDATE_VARIANTS, variables: { "productId" => state.id, "variants" => variants }, payload: "productVariantsBulkUpdate", about: about,
+                              after: (->(_answer) { record_discounts(written) } if written.any?))
       end
+      return intents unless link.created? && ready
+
       field = plan.metafields.detect { |entry| entry["key"] == "warehouse_location" }
       return intents if field.nil? || field["pending"] || field["value"].blank?
 
@@ -212,6 +248,95 @@ module Shopify
 
       variables = { "metafields" => [ field.slice("namespace", "key", "type").merge("ownerId" => state.id, "value" => value) ] }
       intents << Intent.new(name: "warehouse_location", document: Mutations::SET_METAFIELDS, variables: variables, payload: "metafieldsSet", about: { "from" => had, "to" => value, "shows" => field["shows"] }, after: nil)
+    end
+
+    # The plan's price where it is above the shop's: a price goes up only.
+    def price_change(row, shop)
+      plan, had = decimal(row["price"]), decimal(shop["price"])
+      return {} if plan.nil? || had.nil?
+      return { "price" => row["price"] } if plan > had
+
+      note("price_kept", "#{row['sku']}: the shop's price #{shop['price']} is above the plan's #{row['price']}, and stays: a price goes up only.") if plan < had
+      {}
+    end
+
+    # --- discounts ------------------------------------------------------------------
+
+    # Open decision 1 of #14, answered by the owner on 2026-12-13: the end
+    # of a discount is always written; for a product the shop had, the plan
+    # plays no part for discounts. While something blocks the plan of a
+    # product the import created, whose regular price is the plan's, a
+    # discount is not started or followed and a stop of it is not reported
+    # (plan_blocked says so); its end is written all the same, so that a
+    # discount that is over does not stay in the shop. One the shop had
+    # starts, follows and ends whatever blocks its plan: its price was never
+    # the plan's.
+    def discount_moves?(decision, link, ready) = ready || !link.created? || decision.intent == "end"
+
+    # { the shop's variant ID => DiscountWrite } for each open discount of
+    # the product that a run wrote or that is on today, where the shop still
+    # has its variant. An entry with an empty input still takes the variant
+    # out of the upward-only rule: its price is the discount's.
+    def discount_writes(link, plan, state, pairs, ready)
+      today = FeedSettings.business_day(@now.call)
+      rows = Discount.not_closed.where(shop_variant_id: link.shop_variants.select(:id)).includes(:shop_variant).order(:id)
+      rows.select { |discount| discount.written? || discount.on?(today) }.each_with_object({}) do |discount, writes|
+        variant = discount.shop_variant
+        shop = state.variants.detect { |found| found["id"] == variant.shopify_variant_id }
+        if shop.nil?
+          note("discount_variant_missing", "#{label(variant)}: the shop no longer has the variant #{variant.shopify_variant_id} the discount of #{ProductPlan.amount(discount.amount_eur)} is for: nothing of it is written.")
+          next
+        end
+        # The plan's price counts only for a product the import created: the
+        # regular price of one the shop had is its own.
+        row = plan.variants.detect { |entry| pairs[entry["key"]] == shop["id"] } if link.created?
+        decision = Discounts::Policy.call(
+          amount: discount.amount_eur, on: discount.on?(today), shop_price: decimal(shop["price"]), shop_compare_at: decimal(shop["compareAtPrice"]),
+          written_regular: discount.regular_price_eur, written_sale: discount.sale_price_eur, plan_price: decimal(row&.dig("price"))
+        )
+        writes[shop["id"]] = discount_write(discount, decision, link, ready, label(variant), shop)
+      end
+    end
+
+    def discount_write(discount, decision, link, ready, sku, shop)
+      nothing = DiscountWrite.new(discount: discount, decision: decision, input: {}, about: {})
+      return nothing unless discount_moves?(decision, link, ready)
+
+      note(decision.stop, discount_stop(decision, discount, sku, shop)) if decision.stop
+      return nothing unless decision.write?
+
+      input = { "price" => ProductPlan.amount(decision.price), "compareAtPrice" => ProductPlan.amount(decision.compare_at) }
+      about = { "discount" => { "change" => DISCOUNT_CHANGES.fetch(decision.intent), "amount" => ProductPlan.amount(discount.amount_eur), "regular" => ProductPlan.amount(decision.regular), "last_day" => discount.ends_on&.iso8601 }.compact }
+      DiscountWrite.new(discount: discount, decision: decision, input: input, about: about)
+    end
+
+    def discount_stop(decision, discount, sku, shop)
+      amount = ProductPlan.amount(discount.amount_eur)
+      case decision.stop
+      when "compare_at_in_shop"
+        "#{sku}: the shop has the compare-at price #{shop['compareAtPrice']} (a discount made by hand?): the discount of #{amount} does not start, and nothing of the variant's price is written, until it is removed in the shop."
+      when "discount_not_below_price"
+        "#{sku}: the discount of #{amount} is not below the regular price #{ProductPlan.amount(decision.regular)}: nothing of the variant's price is written."
+      when "discount_changed_in_shop"
+        "#{sku}: the run wrote the price #{ProductPlan.amount(discount.sale_price_eur)} and the compare-at price #{ProductPlan.amount(discount.regular_price_eur)}, " \
+          "and the shop has #{shop['price']} and #{shop['compareAtPrice'] || 'no compare-at price'}: nothing is overwritten. Set the two in the shop as the run wrote them, and the run goes on."
+      end
+    end
+
+    # Right after the shop accepted the call, before it is read back, as
+    # the ledger of the stock is: the row keeps what the run wrote, so that
+    # a shop that does not show it stops the next run (discount_changed_in_shop).
+    def record_discounts(writes)
+      now = @now.call
+      writes.each do |write|
+        discount, decision = write.discount, write.decision
+        if decision.intent == "end"
+          discount.update!(closed_at: now, closed_run_id: @run_id)
+        else
+          discount.update!(regular_price_eur: decision.regular, sale_price_eur: decision.price, written_at: discount.written_at || now, written_run_id: @run_id)
+        end
+        EventLog.info("shopify.discount", prepared_product: @prepared.id, shop_variant: discount.shop_variant.shopify_variant_id, change: DISCOUNTS_DONE.fetch(decision.intent))
+      end
     end
 
     # A pre-order that is in stock now stays in Seal's group: a person takes it out there.
@@ -258,9 +383,12 @@ module Shopify
         if entry["name"] == "prices"
           entry.dig("variables", "variants").filter_map do |variant|
             shop = state.variants.detect { |found| found["id"] == variant["id"] }
+            # A compare-at price the run removed is compared too: none is a value.
             wrong = (variant.key?("price") && decimal(shop&.dig("price")) != decimal(variant["price"])) ||
+                    (variant.key?("compareAtPrice") && (shop.nil? || decimal(shop["compareAtPrice"]) != decimal(variant["compareAtPrice"]))) ||
                     (variant.key?("inventoryItem") && decimal(shop&.dig("cost")) != decimal(variant.dig("inventoryItem", "cost")))
-            "price or cost (#{shop&.dig('sku') || variant['id']}) is not what the run wrote." if wrong
+            what = variant.key?("compareAtPrice") ? "price, compare-at price or cost" : "price or cost"
+            "#{what} (#{shop&.dig('sku') || variant['id']}) is not what the run wrote." if wrong
           end
         else
           value = entry.dig("variables", "metafields", 0, "value")

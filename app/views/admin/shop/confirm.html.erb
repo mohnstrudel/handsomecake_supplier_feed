@@ -29,7 +29,8 @@
       <% elsif maintenance %>
         Keeps the stock of the shop's product <span class="font-mono text-xs"><%= link&.shopify_product_id %></span><% if link&.title %> "<%= link.title %>"<% end %>:
         each number is written only if the shop still has the number the run reads just before (a sale in between stops it).
-        <%= link&.created? ? "Raises a price to the plan's, never lowers one, and sets cost and warehouse location where they differ." : "Its price and everything else stay as they are." %>
+        <%= link&.created? ? "Raises a price to the plan's, and sets cost and warehouse location where they differ." : "Its price stays as it is but for a discount, and its cost and everything else stay as they are." %>
+        A price is lowered only by a discount a person entered: the regular price less the amount, with the regular price as the compare-at price, and the regular price back without one once the discount is over.
         Nothing else is sent.
       <% elsif link %>
         Completes the shop's product <span class="font-mono text-xs"><%= link.shopify_product_id %></span><% if link.title %> "<%= link.title %>"<% end %>:
@@ -76,7 +77,7 @@
       <%# The shop this page named: the write is refused when another one is configured by then. %>
       <%= form.hidden_field :shop, value: @domain %>
       <% if maintenance %>
-        <p>This writes the stock<%= " and prices" if link&.created? %> of the product in the live shop <span class="font-mono font-medium"><%= @domain %></span>. The stock is read again first, and the write goes ahead only if it would send what the dry run showed; what was written is read back afterwards. It runs in the background and is not repeated when it fails.</p>
+        <p>This writes the stock<%= " and prices" if link&.created? || preview.steps.any? { |step| step["name"] == "prices" } %> of the product in the live shop <span class="font-mono font-medium"><%= @domain %></span>. The stock is read again first, and the write goes ahead only if it would send what the dry run showed; what was written is read back afterwards. It runs in the background and is not repeated when it fails.</p>
         <%= form.submit "Write to #{@domain}", class: primary %>
       <% elsif activation %>
         <p>This makes the product visible to customers in the live shop <span class="font-mono font-medium"><%= @domain %></span>. The draft is read again first, and is activated only if it is still what the plan says; its status is read back afterwards. It runs in the background and is not repeated when it fails.</p>

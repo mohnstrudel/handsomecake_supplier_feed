@@ -50,9 +50,11 @@ module Shopify
   # completes nothing; a draft that lacks something is pushed first.
   #
   # `maintain: true` makes the run a maintenance run (Shopify::Maintenance):
-  # the stock the stock rule wants for the variants the import manages, and
-  # for a product the import created its price, cost and warehouse location.
-  # It creates and completes nothing either. supplier_reader: what reads the
+  # the stock the stock rule wants for the variants the import manages, for
+  # a product the import created its price, cost and warehouse location, and
+  # for a product of either origin the discounts a person entered: the one
+  # way a run lowers a price, and the one price it writes of a product the
+  # shop had. It creates and completes nothing either. supplier_reader: what reads the
   # supplier's listings again before a refill (the synchronisation).
   #
   # Every push, dry runs included, is a row of shop_pushes with its steps.

@@ -876,5 +876,133 @@ RSpec.describe "Admin shop section", type: :request do
       expect(page_text).to include("The listing changed since: that word no longer holds.", "The supplier's listing is closed or gone. That is not sold out")
       expect(stock_row(ShopVariant.sole)).to include("listing closed or gone")
     end
+
+    # A fixed amount off a variant's price (owner, 2026-12-10; #14).
+    describe "discounts" do
+      def discount_row(variant) = html.at_css("##{ActionView::RecordIdentifier.dom_id(variant, :discount)}").text.squish
+      def discount_form(prepared, variant) = html.css("form[action='#{shop_path(prepared, 'discount')}'][method='post']").detect { |form| form.at_css("input[name='shop_variant'][value='#{variant.id}']") }
+      def end_button(prepared, variant) = html.css("form[action='#{shop_path(prepared, 'discount')}']").detect { |form| form.at_css("input[name='_method'][value='delete']") && form.at_css("input[name='shop_variant'][value='#{variant.id}']") }
+      def money(value) = ActiveSupport::NumberHelper.number_to_delimited(Shopify::ProductPlan.amount(value))
+
+      it "are entered, changed and ended per variant, show what they are, and send nothing" do
+        prepared = sold_in_shop
+        variant = ShopVariant.sole
+        regular = prepared.variants.sole.price_eur
+
+        get tab(prepared)
+        expect(discount_row(variant)).to include(sku, "regular price #{money(regular)} EUR", "no discount")
+        expect(discount_form(prepared, variant).css("input[name='amount'], input[name='ends_on']").size).to eq(2)
+        expect(end_button(prepared, variant)).to be_nil
+
+        last_day = FeedSettings.business_day + 10
+        expect { post shop_path(prepared, "discount"), params: { shop_variant: variant.id, amount: "49,90", ends_on: last_day.iso8601 } }.not_to have_enqueued_job
+        follow_redirect!
+        expect(flash_text).to eq("The discount was saved. A dry run of keeping the stock and prices shows what the shop would get.")
+        expect(variant.discounts.sole).to have_attributes(amount_eur: BigDecimal("49.90"), ends_on: last_day, entered_by: "anna@example.com")
+        expect(discount_row(variant)).to include("49.90 EUR off, #{money(regular - BigDecimal('49.90'))} EUR, last day #{last_day.iso8601}", "waiting for a run", "a run is due", "entered by anna@example.com")
+        expect(discount_form(prepared, variant).at_css("input[name='amount']")["value"]).to eq("49.90")
+
+        post shop_path(prepared, "discount"), params: { shop_variant: variant.id, amount: "49.90", ends_on: last_day.iso8601 }
+        follow_redirect!
+        expect(flash_text).to eq("The discount was saved like this already.")
+
+        expect { delete shop_path(prepared, "discount"), params: { shop_variant: variant.id } }.not_to have_enqueued_job
+        follow_redirect!
+        expect(flash_text).to eq("The discount was ended: no run had written it, so the shop has nothing of it.")
+        expect(variant.discounts.sole).to be_closed
+        expect(discount_row(variant)).to include("no discount")
+        expect(page_text).to include("Closed", "49.90 EUR off, entered by anna@example.com, taken back by anna@example.com", "no run wrote it")
+        expect(prepared.decisions.order(:id).map(&:action)).to eq(%w[set_discount end_discount])
+        expect(shopify_requests).to be_empty
+        expect(shop.mutations).to be_empty
+      end
+
+      it "is written by a confirmed run of keeping the stock and prices, and put back by another" do
+        prepared = sold_in_shop
+        variant = ShopVariant.sole
+        regular = prepared.variants.sole.price_eur
+        post shop_path(prepared, "discount"), params: { shop_variant: variant.id, amount: "50" }
+
+        released do
+          check_stock(prepared)
+          dry_run = latest
+          get confirmation_path(prepared, dry_run)
+          expect(page_text).to include(
+            "A price is lowered only by a discount a person entered",
+            "UpdateVariants: #{sku} price #{Shopify::ProductPlan.amount(regular - 50)} compare-at price #{Shopify::ProductPlan.amount(regular)} " \
+            "(the discount of 50.00 off #{Shopify::ProductPlan.amount(regular)} starts)",
+            "This writes the stock and prices of the product"
+          )
+          confirm(prepared, dry_run)
+          perform_enqueued_jobs(only: ShopPushJob)
+        end
+
+        expect(latest).to have_attributes(dry_run: false, action: "maintain", status: "done")
+        expect(shop.product["variants"]["nodes"].sole).to include("price" => Shopify::ProductPlan.amount(regular - 50), "compareAtPrice" => Shopify::ProductPlan.amount(regular))
+        get tab(prepared)
+        expect(discount_row(variant)).to include("in the shop since", "50.00 EUR off")
+        expect(discount_row(variant)).not_to include("a run is due")
+
+        delete shop_path(prepared, "discount"), params: { shop_variant: variant.id }
+        follow_redirect!
+        expect(flash_text).to eq("The discount was ended. A dry run of keeping the stock and prices puts the regular price back.")
+        expect(discount_row(variant)).to include("over, still in the shop", "a run is due", "taken back by anna@example.com")
+
+        released do
+          check_stock(prepared)
+          confirm(prepared, latest)
+          perform_enqueued_jobs(only: ShopPushJob)
+        end
+
+        expect(shop.product["variants"]["nodes"].sole).to include("price" => Shopify::ProductPlan.amount(regular), "compareAtPrice" => nil)
+        get tab(prepared)
+        expect(page_text).to include("the regular price was put back")
+        expect(discount_row(variant)).to include("no discount")
+      end
+
+      it "is offered for a product the shop had once its variants are paired, with the shop's price as the regular one" do
+        prepared = prepared_in(products: [ shop_product(variants: [ shop_variant("sku" => sku) ]) ])
+        Imports::Decisions.new(prepared, by: "anna@example.com").link_shop_product(ShopifyHelpers::SHOP_PRODUCT_ID, basis: "title")
+        get tab(prepared)
+        expect(html.at_css("#discounts")).to be_nil
+
+        check_stock(prepared)
+        variant = ShopVariant.sole
+        expect(discount_row(variant)).to include("regular price the shop's price when the discount starts", "no discount")
+
+        post shop_path(prepared, "discount"), params: { shop_variant: variant.id, amount: "55" }
+        follow_redirect!
+        expect(discount_row(variant)).to include("55.00 EUR off, no last day", "waiting for a run")
+      end
+
+      it "takes no variant of another product, and no amount that is not one" do
+        prepared = sold_in_shop
+        variant = ShopVariant.sole
+        other = stocked_product(skus: [ "other-sku" ], origin: "created", managed: true).shop_variants.sole
+
+        post shop_path(prepared, "discount"), params: { shop_variant: other.id, amount: "10" }
+        follow_redirect!
+        expect(flash_text).to eq("That is not a variant of this product's shop product.")
+
+        delete shop_path(prepared, "discount"), params: { shop_variant: other.id }
+        follow_redirect!
+        expect(flash_text).to eq("That is not a variant of this product's shop product.")
+
+        { "0" => "A discount is an amount in EUR above 0.", "ten" => "A discount is an amount in EUR such as 50 or 49,90.", "" => "A discount is an amount in EUR such as 50 or 49,90." }.each do |amount, message|
+          post shop_path(prepared, "discount"), params: { shop_variant: variant.id, amount: amount }
+          follow_redirect!
+          expect(flash_text).to eq(message)
+        end
+
+        post shop_path(prepared, "discount"), params: { shop_variant: variant.id, amount: "10", ends_on: (FeedSettings.business_day - 1).iso8601 }
+        follow_redirect!
+        expect(flash_text).to eq("The last day of a discount is today or later.")
+
+        delete shop_path(prepared, "discount"), params: { shop_variant: variant.id }
+        follow_redirect!
+        expect(flash_text).to eq("There is no discount to end.")
+        expect(Discount.count).to eq(0)
+      end
+    end
   end
 end

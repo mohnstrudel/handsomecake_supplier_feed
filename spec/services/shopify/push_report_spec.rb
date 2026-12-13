@@ -48,6 +48,29 @@ RSpec.describe Shopify::PushReport do
     end
   end
 
+  # A discount a person entered (#14): what the run writes, in words.
+  describe "the prices of a maintenance run" do
+    def prices(*variants) = { "name" => "prices", "status" => "planned", "operation" => "UpdateVariants", "about" => { "variants" => variants } }
+
+    it "says the price, the compare-at price and the discount, and the cost where it follows" do
+      starts = { "price" => "1470.00", "compareAtPrice" => "1520.00", "inventoryItem" => { "cost" => "840.52" }, "sku" => "messmer-regular",
+                 "discount" => { "change" => "starts", "amount" => "50.00", "regular" => "1520.00", "last_day" => "2026-12-31" } }
+      ends = { "price" => "600.00", "compareAtPrice" => nil, "sku" => "messmer-deluxe", "discount" => { "change" => "ends", "amount" => "55.00", "regular" => "600.00" } }
+      raised = { "price" => "1505.00", "sku" => "messmer-other" }
+
+      expect(described_class.summary(prices(starts, ends, raised))).to eq(
+        "messmer-regular price 1470.00 compare-at price 1520.00 cost 840.52 (the discount of 50.00 off 1520.00 starts, last day 2026-12-31) | " \
+        "messmer-deluxe price 600.00 compare-at price removed (the discount of 55.00 ends) | messmer-other price 1505.00"
+      )
+    end
+
+    it "says that a discount follows a regular price that rose" do
+      follows = { "price" => "1550.00", "compareAtPrice" => "1600.00", "sku" => "messmer-regular", "discount" => { "change" => "follows", "amount" => "50.00", "regular" => "1600.00" } }
+
+      expect(described_class.summary(prices(follows))).to eq("messmer-regular price 1550.00 compare-at price 1600.00 (the discount of 50.00 off 1600.00 follows)")
+    end
+  end
+
   # Owner, 2026-12-11 (#58): a person sees in a dry run what a new product is filed as.
   describe "the creating call" do
     def creating(input, about: nil)

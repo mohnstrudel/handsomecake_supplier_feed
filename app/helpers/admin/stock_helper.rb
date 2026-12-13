@@ -11,6 +11,22 @@ module Admin
       ])
     end
 
+    DISCOUNT_STATES = {
+      "waiting" => [ "waiting for a run", :info ], "in_shop" => [ "in the shop", :good ], "over_in_shop" => [ "over, still in the shop", :warn ],
+      "lapsed" => [ "over before a run wrote it", :neutral ], "closed" => [ "closed", :neutral ]
+    }.freeze
+
+    # What a discount is on that day (Discount#state), with since when.
+    def discount_state_text(discount, day)
+      state = discount.state(day)
+      text, tone = DISCOUNT_STATES.fetch(state)
+      since = case state
+      when "in_shop" then timestamp(discount.written_at)
+      when "over_in_shop" then discount.over_from&.iso8601
+      end
+      safe_join([ badge(text, tone), (tag.span(safe_join([ "since", since ], " "), class: "text-xs text-zinc-500") if since) ].compact, " ")
+    end
+
     def stock_rule_text(row)
       decision = row.decision
       return tag.span("the shop's: not taken over", class: "text-zinc-500") if decision.nil?

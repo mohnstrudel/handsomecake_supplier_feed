@@ -298,6 +298,7 @@ runs inside a decision and no model is asked.
 | `record_purchase`, `void_purchase` | Records a purchase of the owner's own units for a variant of the shop, with units, date, reference and source (`manual`, or `file` from `bin/rails stock:purchases`), or voids one; a purchase is never deleted ([`SHOPIFY.md`](SHOPIFY.md), "Purchases"). |
 | `take_over_stock` | The import keeps the stock of the variants of a linked product the shop had, from the reading of the shop a person saw, with the owner's own units per variant (owner, 2026-12-10; "Taking the stock over"). Not for a product the import created: its stock is the import's from the start. |
 | `declare_listing_sold_out`, `withdraw_listing_sold_out` | Says that the closed or gone listing behind the product is sold out, or takes that back. The stock rule then treats it as sold out at the supplier: the owner's own units stay on offer, nothing else (owner, 2026-12-10). For a listing that is open it is refused: what the supplier says counts. The word holds for the closing it was said about; once the listing changed since, it is spent and can be said again. |
+| `set_discount`, `end_discount` | Enters a fixed amount in EUR off a variant of the shop the import has paired, with an optional last day, or takes it back ([`SHOPIFY.md`](SHOPIFY.md), "Discounts"; owner, 2026-12-10). The amount is above 0 with at most two decimals, a `Float` is refused, and the last day is not before today in Europe/Berlin; where the regular price is known (the prepared price of a product the import created, or the regular price a run recorded) the amount is below it. A second entry changes the open discount in place; an unchanged one logs nothing. A discount no run wrote is closed at once when it is taken back; one that was written stays open until a maintenance run put the regular price back. Neither contacts the shop: the maintenance run writes it. A product with a discount, open or closed, keeps its link. |
 
 **Accepting a reason.** Some reasons are doubts: the model named a concern,
 was unsure about the product type or the character, the content review left
@@ -481,6 +482,11 @@ cost per item  = 590.52 + 250                = 840.52 EUR
 
 `bin/rails pricing:quote USD=609` prints this for any full price.
 
+A discount does not touch any of this: it is an amount a person enters for
+a variant of the shop, beside the prepared price, which the maintenance
+run takes off the shop's price for a while ([`SHOPIFY.md`](SHOPIFY.md),
+"Discounts"); `price_eur` stays what the rules made of it.
+
 **Repricing.** The step runs again only when a basis changes (the supplier's
 price, an addon, a person's price, a person's shipping). Then:
 
@@ -488,7 +494,10 @@ price, an addon, a person's price, a person's shipping). Then:
   noted (`price_kept`);
 * the cost per item follows the supplier's price in both directions;
 * a price a person set (`price_status: manual`) is never touched, and
-  neither is a shipping a person entered.
+  neither is a shipping a person entered;
+* a discount is not a price and takes no part: for a product the import
+  created, the regular price it is taken off rises with the prepared price
+  while it runs, and never falls.
 
 A person's shipping is part of the step's input only where one was entered:
 every other variant has the input, and the fingerprint, it had before, so

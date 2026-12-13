@@ -117,4 +117,57 @@
       <% end %>
     </div>
   <% end %>
+
+  <% if shop.discount_rows.any? %>
+    <% day = shop.discount_day %>
+    <div class="mt-3" id="discounts">
+      <h4 class="text-xs font-medium uppercase tracking-wide text-zinc-500">Discounts <span class="normal-case tracking-normal text-zinc-400">(a fixed amount off a variant's price: the shop shows the regular price crossed out. Only a confirmed run of keeping the stock and prices writes it, and puts the regular price back once it is over.)</span></h4>
+      <ul class="mt-1 divide-y divide-zinc-100 text-sm">
+        <% shop.discount_rows.each do |row| %>
+          <% discount = row.discount %>
+          <li class="py-2" id="<%= dom_id(row.variant, :discount) %>">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-mono text-xs"><%= row.sku %></span>
+              <span class="text-xs text-zinc-500">regular price <%= row.regular ? eur(row.regular) : "the shop's price when the discount starts" %></span>
+              <% if discount %>
+                <span><%= eur(discount.amount_eur) %> off<%= ", #{eur(row.sale)}" if row.sale %><%= discount.ends_on ? ", last day #{discount.ends_on.iso8601}" : ", no last day" %></span>
+                <%= discount_state_text(discount, day) %>
+                <% if discount.run_due?(day) %><%= badge "a run is due", :warn %><% end %>
+                <span class="text-xs text-zinc-500">entered by <%= discount.entered_by %><%= "; taken back by #{discount.ended_by}" if discount.ended? %></span>
+              <% else %>
+                <span class="text-zinc-600">no discount</span>
+              <% end %>
+            </div>
+            <div class="mt-1 flex flex-wrap items-end gap-2">
+              <%= form_with url: discount_admin_product_shop_path(@product), method: :post, class: "flex flex-wrap items-end gap-2" do |form| %>
+                <%= hidden_field_tag :shop_variant, row.variant.id, id: nil %>
+                <label class="text-xs text-zinc-600">Amount in EUR
+                  <%= text_field_tag :amount, (Shopify::ProductPlan.amount(discount.amount_eur) if discount), required: true, inputmode: "decimal", pattern: "\\d{1,6}([.,]\\d{1,2})?", id: nil,
+                        class: "block w-28 rounded-md border border-zinc-300 px-2 py-1 text-sm" %></label>
+                <label class="text-xs text-zinc-600">Last day (optional)
+                  <%= date_field_tag :ends_on, discount&.ends_on, min: day, id: nil, class: "block rounded-md border border-zinc-300 px-2 py-1 text-sm" %></label>
+                <%= form.submit "Save the discount", class: small, disabled: shop.busy? %>
+              <% end %>
+              <% if discount && !discount.ended? %>
+                <%= button_to "End the discount", discount_admin_product_shop_path(@product), method: :delete, params: { shop_variant: row.variant.id }, class: small, disabled: shop.busy?,
+                      form: { data: { turbo_confirm: discount.written? ? "End the discount? The next confirmed run of keeping the stock and prices puts the regular price back." : "End the discount? No run wrote it: the shop has nothing of it." } } %>
+              <% end %>
+            </div>
+          </li>
+        <% end %>
+      </ul>
+      <% if shop.closed_discounts.any? %>
+        <p class="mt-2 text-xs font-medium text-zinc-500">Closed</p>
+        <ul class="divide-y divide-zinc-100 text-xs text-zinc-600">
+          <% shop.closed_discounts.each do |closed| %>
+            <li class="flex flex-wrap items-center gap-2 py-1">
+              <span class="font-mono"><%= closed.shop_variant.sku || closed.shop_variant.shopify_variant_id %></span>
+              <span><%= eur(closed.amount_eur) %> off, entered by <%= closed.entered_by %><%= ", taken back by #{closed.ended_by}" if closed.ended? %></span>
+              <span><%= closed.closed_run_id ? "the regular price was put back" : "no run wrote it" %>, <%= timestamp(closed.closed_at) %></span>
+            </li>
+          <% end %>
+        </ul>
+      <% end %>
+    </div>
+  <% end %>
 </div>

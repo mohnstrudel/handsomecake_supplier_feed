@@ -87,9 +87,25 @@ module Shopify
       when "activate" then "status #{variables.dig('product', 'status')}: the draft becomes visible to customers"
       when "stock" then "#{entry.dig('about', 'sku')}: #{entry.dig('about', 'from')} -> #{entry.dig('about', 'to')} (#{entry.dig('about', 'rule')})"
       when "prices"
-        Array(entry.dig("about", "variants")).map { |variant| [ variant["sku"], ("price #{variant['price']}" if variant["price"]), ("cost #{variant.dig('inventoryItem', 'cost')}" if variant["inventoryItem"]) ].compact.join(" ") }.join(" | ")
+        Array(entry.dig("about", "variants")).map do |variant|
+          [
+            variant["sku"], ("price #{variant['price']}" if variant["price"]),
+            ("compare-at price #{variant['compareAtPrice'] || 'removed'}" if variant.key?("compareAtPrice")),
+            ("cost #{variant.dig('inventoryItem', 'cost')}" if variant["inventoryItem"]), discount_words(variant["discount"])
+          ].compact.join(" ")
+        end.join(" | ")
       when "warehouse_location" then "#{entry.dig('about', 'shows')} (the shop had #{entry.dig('about', 'from') || 'none'})"
       end
+    end
+
+    # What a discount does to a variant's price (Shopify::Maintenance), in
+    # words: "(the discount of 50.00 off 1520.00 starts, last day 2026-12-31)".
+    def discount_words(discount)
+      return nil if discount.blank?
+
+      off = discount["change"] == "ends" ? "" : " off #{discount['regular']}"
+      last_day = discount["last_day"] && discount["change"] != "ends" ? ", last day #{discount['last_day']}" : ""
+      "(the discount of #{discount['amount']}#{off} #{discount['change']}#{last_day})"
     end
 
     # The product type and Shopify's standard category the creating call

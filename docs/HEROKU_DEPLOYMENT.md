@@ -963,7 +963,10 @@ to the shop.
 
 **No scheduler runs `shopify:push`**, with `MAINTAIN=yes` or without:
 writing the stock is a maintenance run that a person starts with the task,
-with the owner's word for that run, or confirms in the admin interface.
+with the owner's word for that run, or confirms in the admin interface. A
+discount needs no setting: a person enters it in the section "Shop", and it
+reaches the shop, and leaves it after its last day, only with such a run
+(`docs/SHOPIFY.md`, "Discounts").
 
 ```bash
 heroku run bin/rails shopify:push MAINTAIN=yes      # DRY RUN of keeping the stock of every product the shop has

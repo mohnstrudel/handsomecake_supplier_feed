@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_13_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_13_110000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -153,6 +153,30 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_100000) do
     t.check_constraint "max_features >= 1 AND max_features <= 10", name: "description_instructions_features_fit"
     t.check_constraint "model::text ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$'::text", name: "description_instructions_model_named"
     t.check_constraint "paragraph_min_words >= 20 AND paragraph_min_words <= 200 AND paragraph_max_words >= 20 AND paragraph_max_words <= 200 AND (paragraph_max_words - paragraph_min_words) >= 10", name: "description_instructions_words_fit"
+  end
+
+  create_table "discounts", force: :cascade do |t|
+    t.bigint "shop_variant_id", null: false
+    t.decimal "amount_eur", precision: 10, scale: 2, null: false
+    t.date "ends_on"
+    t.string "entered_by", null: false
+    t.datetime "ended_at"
+    t.string "ended_by"
+    t.decimal "regular_price_eur", precision: 10, scale: 2
+    t.decimal "sale_price_eur", precision: 10, scale: 2
+    t.datetime "written_at"
+    t.uuid "written_run_id"
+    t.datetime "closed_at"
+    t.uuid "closed_run_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["shop_variant_id"], name: "index_discounts_on_shop_variant_id"
+    t.index ["shop_variant_id"], name: "index_discounts_one_open_per_variant", unique: true, where: "(closed_at IS NULL)"
+    t.check_constraint "(ended_at IS NULL) = (ended_by IS NULL)", name: "discounts_ended_says_who"
+    t.check_constraint "(regular_price_eur IS NULL) = (sale_price_eur IS NULL) AND (regular_price_eur IS NULL) = (written_at IS NULL) AND (regular_price_eur IS NULL) = (written_run_id IS NULL)", name: "discounts_written_together"
+    t.check_constraint "amount_eur > 0::numeric", name: "discounts_amount_positive"
+    t.check_constraint "closed_run_id IS NULL OR closed_at IS NOT NULL", name: "discounts_closed_by_a_run_is_closed"
+    t.check_constraint "sale_price_eur IS NULL OR sale_price_eur > 0::numeric AND sale_price_eur < regular_price_eur", name: "discounts_sale_below_regular"
   end
 
   create_table "exchange_rates", force: :cascade do |t|
@@ -1003,6 +1027,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_100000) do
   add_foreign_key "ai_requests", "products", on_delete: :nullify
   add_foreign_key "ai_results", "ai_requests", on_delete: :nullify
   add_foreign_key "description_instructions", "description_instructions", column: "reused_from_id"
+  add_foreign_key "discounts", "shop_variants", on_delete: :restrict
   add_foreign_key "franchise_aliases", "franchises", on_delete: :cascade
   add_foreign_key "franchise_characters", "franchises", on_delete: :cascade
   add_foreign_key "image_reviews", "ai_requests", on_delete: :nullify
