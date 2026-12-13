@@ -46,9 +46,14 @@ RSpec.describe "A successor listing" do
     serve(listing, photos)
   end
 
+  # Its title does not name the character, and leaves no word the
+  # pre-order's lacks: the title says nothing, and the photos and the model
+  # decide as in #20 (#68: a title that names it carries a join of a
+  # pre-order by itself, and one that leaves a word on one side makes it a
+  # person's case). "The title" below gives the titles a word.
   def in_stock(variants: [ { full_price: BigDecimal("650.00") } ], photos: %w[front back side], **changes)
     listing = supplier_listing(
-      **attributes, original_title: "【IN STOCK】Dragon Studio Messmer the Impaler 1/6 Statue", availability: "in_stock", stock_quantity: 3,
+      **attributes, original_title: "【IN STOCK】Dragon Studio 1/6 Statue", availability: "in_stock", stock_quantity: 3,
       last_scraped_at: 10.minutes.ago, variants: variants, images: photos.size, **changes
     )
     serve(listing, photos)

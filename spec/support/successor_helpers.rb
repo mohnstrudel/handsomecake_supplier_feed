@@ -31,8 +31,10 @@ module SuccessorHelpers
   end
 
   # A new listing in stock and its prepared product, with active variants
-  # and approved photos.
-  def new_listing(supplier:, studio: "Singularity Studio", character: "Messmer", title: "【IN STOCK】Singularity Studio Messmer with LED",
+  # and approved photos. Its default title does not name the character and
+  # leaves the same words as closed_preorder's: the title says nothing, and
+  # the photos and the model decide as in #20.
+  def new_listing(supplier:, studio: "Singularity Studio", character: "Messmer", title: "【IN STOCK】Singularity Studio with LED",
                   variants: [ VARIANT ], files: %w[front back side], prints: {}, availability: "in_stock", **attributes)
     listing = create(:product, :published, supplier: supplier, original_title: title, studio: studio, character: character, availability: availability)
     prepared = create(:prepared_product, supplier_product: listing, **attributes)
