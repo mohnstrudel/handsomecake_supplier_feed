@@ -453,7 +453,10 @@ RSpec.describe "A successor listing" do
       closed_in_shop
       stub_openai_pipeline("listing_comparison" => openai_http(openai_answer({ "same_statue" => "no", "likelihood" => 5, "differences" => [] })))
       fresh = run(in_stock(photos: %w[shop-1 shop-2 shop-3]))
-      expect(candidate).to have_attributes(status: "open", answer: include("same_statue" => "no"))
+      expect(candidate).to have_attributes(status: "open", answer: include("same_statue" => "no", "prompt_version" => "1"))
+      # A pre-order is asked in the wording of #20.
+      expect(openai_requests.last["instructions"]).to eq(Ai::Prompts::ListingComparison::INSTRUCTIONS)
+      expect(openai_text(openai_requests.last)).to include("The first listing, which took pre-orders.")
       openai_requests.clear
 
       fresh.supplier_product.update!(original_title: same_title)

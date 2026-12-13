@@ -76,7 +76,8 @@ RSpec.describe Imports::Successors::Titles do
       "a kind: figure" => [ "Singularity Studio Messmer action figure", "Singularity Studio Messmer" ],
       "a franchise" => [ "Singularity Studio Elden Ring Messmer", "Singularity Studio Messmer" ],
       "a tag in brackets that is no state" => [ "【Licensed】Singularity Studio Messmer", "【IN STOCK】Singularity Studio Messmer" ],
-      "a number" => [ "Singularity Studio Messmer 2", "Singularity Studio Messmer 3" ]
+      "a number" => [ "Singularity Studio Messmer 2", "Singularity Studio Messmer 3" ],
+      "a number on one side" => [ "Singularity Studio Messmer 2", "Singularity Studio Messmer" ]
     }.each do |what, (old, new)|
       it "is #{what}, on either side" do
         expect(compare(old, new)).to have_attributes(carries?: false, differs?: true)
@@ -98,7 +99,11 @@ RSpec.describe Imports::Successors::Titles do
 
     it "keeps a word only the old listing's own names have" do
       # The old listing's "Product name" was "Messmer Deluxe"; the new listing's is "Messmer".
-      expect(compare("Singularity Studio Messmer Deluxe", "Singularity Studio Messmer").left).to eq("old" => [ "deluxe" ], "new" => [])
+      old = listing("Singularity Studio Messmer Deluxe", "Singularity Studio", "Messmer Deluxe")
+      result = described_class.call(old, listing("Singularity Studio Messmer", "Singularity Studio", "Messmer"))
+
+      expect(result.left).to eq("old" => [ "deluxe" ], "new" => [])
+      expect(result).not_to be_carries
     end
   end
 
