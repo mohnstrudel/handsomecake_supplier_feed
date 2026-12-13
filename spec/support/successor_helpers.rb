@@ -1,4 +1,5 @@
-# Products of the shop whose pre-order closed, and new listings in stock,
+# Products of the shop whose pre-order closed, or whose listing in stock is
+# gone or discontinued (#68), and new listings in stock,
 # as the import keeps them (docs/IMPORT.md, "A successor listing"). Built
 # from rows, without a preparation: for the specs of the rule, the evidence
 # and the decisions. A photo is a file's name: its SHA-256 is that of the
@@ -28,6 +29,21 @@ module SuccessorHelpers
     end
     gallery(prepared, listing, files, prints)
     prepared.reload
+  end
+
+  # A product of the shop whose listing was in stock and closed (#68):
+  # closed is :delisted (gone), :discontinued or :out_of_stock, with the
+  # change the synchronisation records (a "delisted" change, or one of the
+  # availability, from "in_stock").
+  def closed_in_stock(supplier:, title: "【IN STOCK】Singularity Studio Messmer with LED", closed: :delisted, **options)
+    prepared = closed_preorder(supplier: supplier, title: title, closed: closed, **options)
+    listing = prepared.supplier_product
+    if closed == :delisted
+      create(:product_change, product: listing, change_type: "delisted", field_name: "delisted_at", previous_value: { "availability" => "in_stock" }, new_value: {})
+    else
+      create(:product_change, product: listing, change_type: "availability_change", field_name: "availability", previous_value: "in_stock", new_value: closed.to_s)
+    end
+    prepared
   end
 
   # A new listing in stock and its prepared product, with active variants
