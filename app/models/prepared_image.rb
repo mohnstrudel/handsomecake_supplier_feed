@@ -62,9 +62,11 @@ class PreparedImage < ApplicationRecord
 
   # Takes over what the content review found for the file with this hash. A
   # person's decision stays while it is about the same file and the review
-  # still leaves room for it.
+  # still leaves room for it, and so does the visual fingerprint
+  # (visual_hash, Images::Fingerprint): it is of the file, and goes with it.
   def record_review(sha256:, status:, reasons:, note:, image_review:)
     kept = decision if decision && self.sha256.present? && self.sha256 == sha256 && self.class.decision_allowed?(decision, status, reasons)
+    self.visual_hash = nil unless self.sha256.present? && self.sha256 == sha256
     assign_attributes(sha256: sha256, reviewed_status: status, reasons: reasons, note: note, image_review: image_review)
     assign_attributes(decision: nil, decided_by: nil, decided_at: nil) unless kept
     self.status = effective_status
