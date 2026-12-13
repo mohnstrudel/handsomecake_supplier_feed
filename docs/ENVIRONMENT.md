@@ -162,9 +162,11 @@ prepares by itself only in the stage the owner set (`IMPORT_AUTOMATION`).
 | `IMPORT_AUTOMATION_LIMIT` | `10` | Products one scheduled run prepares, dry runs it makes, and supplier listings its dry runs read again for a starting stock, at most (1 to 100). The rest waits for the next run. |
 | `IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS` | `2400` | Time box of a scheduled run (60 to 3300). Keep it below the scheduler's interval. |
 | `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` | `24` | A ready product's dry run is made again when it is older than this (1 to 336), or older than the product's last preparation or decision. |
+| `IMPORT_JOIN_SUCCESSORS` | `false` | Whether a preparation joins a successor listing (a pre-order that returns in stock under a new URL) into its product of the shop by itself, where the rule, the variants and the photos' evidence, or the model's comparison, agree ([`IMPORT.md`](IMPORT.md), "A successor listing"). Off, every such pair is proposed and a person joins it. Only `true` switches it on. **Set by the owner on the app only**, never in code, a seed, CI or a development environment. No secret. |
 
 Per-invocation options of `imports:prepare`: `LIMIT`, `PRODUCTS`; of
-`pricing:quote`: `USD`, `RATE`. `imports:automate` takes none.
+`imports:fingerprints`: `LIMIT` (100, at most 500), `AFTER` (a prepared
+image ID); of `pricing:quote`: `USD`, `RATE`. `imports:automate` takes none.
 
 The application requests `www.ecb.europa.eu` for the reference rate. No key is
 needed.

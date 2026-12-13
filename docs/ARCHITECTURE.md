@@ -53,7 +53,7 @@ what exists. (The diagram leaves out the shop: its receiver of webhooks,
 | HTTP | `app/services/http/` | The only code that opens network connections, to suppliers and to the APIs the application uses. SSRF guard, robots.txt policy, per-host rate limit, timeouts, retries, size limit. |
 | Supplier adapters | `app/services/suppliers/` | Everything supplier-specific. Turn pages into plain value objects (`CatalogPage`, `ProductData`, …). No database access. |
 | Normalisation | `app/services/normalization/` | Pure functions: dimensions, scale, release date, availability, currency, quantity. |
-| Images | `app/services/images/` | Downloads a gallery image to a temporary file and records its SHA-256; scales images and builds numbered contact sheets for a model. Nothing but the hash is kept. |
+| Images | `app/services/images/` | Downloads a gallery image to a temporary file and records its SHA-256; scales images and builds numbered contact sheets for a model; makes the visual fingerprint of a photo (`Images::Fingerprint`). Nothing but the hashes is kept. |
 | Model work | `app/services/ai/`, `config/ai_model_prices.yml` | The import layer's calls to a model API: prompts with strict answer schemas, result cache, cost record, budgets, content review of images, product analysis, descriptions, translations. Writes only its own tables (`ai_*`, `image_reviews`). See [`AI.md`](AI.md). |
 | Preparation | `app/services/imports/`, `app/services/pricing/`, `app/services/franchises/` | The import layer's deterministic part: prepared products and variants, the steps of a preparation and their state, prices with the ECB rate, titles, SKUs, the franchise directory. Writes only its own tables (`prepared_*`, `import_steps`, `franchise*`, `exchange_rates`). See [`IMPORT.md`](IMPORT.md). |
 | Shop | `app/services/shopify/`, `app/services/stock/`, `app/services/seal/` | The shop's GraphQL Admin API and Seal's Merchant API: client, access token, inspection of the shop's setup, the shop's references, what a prepared product would be in the shop (the plan), the push that writes it, and the stock of the shop's products. Reads only, unless who, which products and which shop were said for that run (`Shopify::WriteConfirmation`). Writes only its own tables (`shop_references`, `shop_products`, `other_statues`, `shop_pushes`, `shop_push_requests`, `shop_variants`, `stock_entries`, `purchases`, `discounts`, `stock_webhook_events`). See [`SHOPIFY.md`](SHOPIFY.md). |
@@ -289,6 +289,17 @@ request, which identifies a file at the CDN but is not a hash of it. The hash
 is discarded when the image gets another URL or the CDN reports a different
 ETag for it.
 
+Beside it, in the import layer, `prepared_images.visual_hash` keeps the
+visual fingerprint of the same file (`Images::Fingerprint`: a dHash of 64
+bits and 48 colour values, made by libvips from the pixels): what tells a
+photo the supplier saved again, with another compression or at another
+size, from another photo, where the SHA-256 no longer agrees. The content
+review makes it from the file it fetched anyway, and
+`bin/rails imports:fingerprints` for photos reviewed before; it is no
+picture and is never written to a supplier table. It is how a pre-order
+that returns in stock under a new URL is recognised by its photos
+([`IMPORT.md`](IMPORT.md), "A successor listing").
+
 ### API clients
 
 `Http::Client.for_service(hosts: [...])` is for the APIs the application will
@@ -375,7 +386,7 @@ rather than repaired.
   (`prepared_product_sources`, `prepared_variant_sources`). Their foreign keys
   cascade: the synchronisation replaces and removes supplier rows as before
   and needs no knowledge of this layer; the prepared rows stay.
-* `Imports::Pipeline` runs nine **steps** per product and records each in
+* `Imports::Pipeline` runs ten **steps** per product and records each in
   `import_steps` with a fingerprint of its input. A step that succeeded for
   the same input is not run again, so a run over unchanged products does
   nothing, and an interrupted run is continued by the next one. A step that
@@ -404,6 +415,16 @@ rather than repaired.
 * **What the content review excluded cannot be approved by a person.** The
   rule is in `PreparedImage`, in `Imports::Decisions` and, as a check
   constraint, in the database.
+* **A successor listing** (a pre-order that returns in stock under a new
+  URL) is found by a rule, weighed by the photos' fingerprints and, only
+  where they do not carry, by a model's comparison
+  (`app/services/imports/successors/`, the step `successor`). A pair is a
+  row of `successor_candidates`; a join moves the new listing into the
+  product of the shop (its sources and its variants' base sources, in the
+  import tables only) and holds the new listing's prepared product
+  `joined`. The import joins by itself only where everything agrees and the
+  owner switched it on (`IMPORT_JOIN_SUCCESSORS`); otherwise, and for an
+  undo, a person decides through `Imports::Decisions`.
 * **The scheduled run** (`bin/rails imports:automate`, Heroku Scheduler,
   hourly) does in the stage `dry_run` what a person could do by hand: it
   prepares what is new since a start date and what is due again

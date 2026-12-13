@@ -907,6 +907,20 @@ product changed its availability or came back after the word
 again until a person says so again. The section "Shop" shows a spent word as
 such.
 
+**After a successor listing was joined** ([`IMPORT.md`](IMPORT.md), "A
+successor listing"; owner, 2026-12-13): a pre-order that returns in stock
+under a new URL becomes the product's primary listing, and each paired
+variant reads the new listing's variant as its base source (replaced, not
+added). The shop's variants, the ledger, prices and surcharges stay with
+the same rows, so the stock follows the new listing: it delivers, with the
+number it states, shared with nobody, and the next maintenance run (which
+a person confirms) plans the refill from the same sums of the ledger. A
+variant of the product without a pair keeps its closed source and follows
+the rule for a closed listing. The join writes import tables only: nothing
+is sent to the shop, no `shop_products` or `shop_variants` row changes, and
+the new listing's prepared product, held `joined`, is never planned
+(`on_hold`), so it cannot become a second product of the shop.
+
 The supplier's listings are read by the synchronisation, never here.
 `Stock::SupplierCheck` reads the listings behind the stock again, a batch at
 a time (`STOCK_CHECK_BATCH_SIZE`, those not read within
@@ -1788,18 +1802,6 @@ For the stock:
 
 * **A connection to StoreMate.** It has no interface yet; purchases are a
   person's entries until it has one.
-* **A pre-order that returns in stock under a new URL.** The supplier's new
-  listing is taken in as a new prepared product (its import key is the new
-  listing's), so the variants the shop sells are not fed by it. What guards
-  the shop: the new prepared product has the SKU of the old one
-  (`possible_duplicate`, a reason for a person, so it is not ready) and its
-  plan finds the shop's product by SKU and title (`sku_in_shop`,
-  `title_in_shop`), so it is not created a second time; the old listing is
-  delisted after `NOT_FOUND_THRESHOLD` answers and then counts as closed,
-  which keeps the stock and refills nothing. What is missing is a decision
-  that makes the new listing a source of the existing prepared product and
-  retires the new one; until then a person settles it (this rests on reading
-  the code, not on a run).
 * **Taking a pre-order out of the instalment plan** when its goods are in
   stock: the maintenance run says so (`still_in_instalment_plan`), a person
   does it in Seal. The daily report lists these products, and those whose

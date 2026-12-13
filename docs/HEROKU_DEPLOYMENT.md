@@ -320,6 +320,7 @@ when a delivery waits for it.
 | `IMPORT_STEP_MAX_ATTEMPTS`, `IMPORT_EDITIONS`, `EXCHANGE_RATE_MAX_AGE_DAYS`, `IMAGE_MAX_BYTES`, `AI_REQUEST_TIMEOUT`, `AI_MAX_RETRIES` | `docs/ENVIRONMENT.md` | The defaults are fine. |
 | `SHOPIFY_API_VERSION` | `2026-10` | Nobody: raising it is a change of its own (`docs/SHOPIFY.md`, "API version"). |
 | `SHOPIFY_ADMIN_PUSH_ENABLED` | off | Not for stage 1: with it on, a person may confirm a write of one product in the admin interface (section 18). |
+| `IMPORT_JOIN_SUCCESSORS` | off | Not for stage 1: with it on, a preparation joins a successor listing into its product of the shop by itself where everything agrees (section 17, "Successor listings"). Switch it on after reading the first proposals. |
 | `SHOPIFY_ADMIN_TOKEN` | – | Not needed: only for an older custom app. |
 
 ### What it costs in dyno time
@@ -861,6 +862,55 @@ The same work is available in the admin interface: every product has a
 "Prepared data" tab, and `/admin/imports` shows where the prepared products
 stand and what the model work cost (`docs/IMPORT.md`, "The admin interface").
 A run started there is a background job (section 14).
+
+### Successor listings
+
+A pre-order that returns in stock under a new URL joins the product of the
+shop it was (`docs/IMPORT.md`, "A successor listing"). The evidence is
+first our own: identical files by their SHA-256, then photos the supplier
+saved again by their visual fingerprint; a model compares the two listings
+only where those do not carry. Nothing to provide: no scope, no credential,
+no Scheduler entry. The release phase runs the migration. After the deploy
+the scheduled run takes every prepared product up once for the new step,
+up to `IMPORT_AUTOMATION_LIMIT` an hour, and makes a new dry run of each
+ready one (queries only).
+
+**The fingerprints of photos reviewed before the deploy.** The content
+review makes the visual fingerprint of every file it fetches from now on.
+For the photos it reviewed before, run once after the deploy, and soon,
+because a visual fingerprint can only be made while the photo is online:
+
+```bash
+heroku run bin/rails imports:fingerprints                  # 100 photos
+heroku run bin/rails imports:fingerprints LIMIT=500 AFTER=<the last ID it printed>
+```
+
+Again with `AFTER` until it prints that no photo is left without one. It
+takes the approved photos of products in the shop, by ID: a photo whose file
+another row has takes that row's fingerprint without a request; any other
+is downloaded from the supplier's image host into a temporary file, at the
+host's rate (two requests a second at most, plus the download), and nothing
+of it is kept. It prints what it made, what it took from another row, and
+what it could not do: gone at the supplier (the listing's photos were taken
+down), changed since the review (nothing is stored; the next review makes
+it), unreadable, or the download failed. A refusal by the image host ends
+it with status 1; do not run it again until you know why. It asks no model
+and changes nothing but the fingerprints. Identical files are found without
+them. `heroku run bin/rails ops:check` says how many photos have one.
+
+**The switch.** `IMPORT_JOIN_SUCCESSORS` is off by default: every pair is a
+proposal on both listings' pages ("A successor listing", with the pairs of
+photos that agreed) and in the daily report, and a person joins it. Switch
+it on once the first proposals were read and are right:
+
+```bash
+heroku config:set IMPORT_JOIN_SUCCESSORS=true
+```
+
+A comparison by the model needs `IMPORT_AI_ENABLED=true` and counts against
+the budgets of section 16; one costs about what a product analysis costs.
+After a join, confirm the product's maintenance run in its section "Shop":
+nothing is sent to the shop before.
 
 ### The scheduled run
 
