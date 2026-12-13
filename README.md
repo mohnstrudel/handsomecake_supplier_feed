@@ -32,7 +32,10 @@ owner has entered the subscription). A scheduled run (`bin/rails
 imports:automate`, hourly) prepares new listings and what is due again, asking
 a model only where model work is switched on and within the budgets, and reads
 in dry runs what a push would do; it does nothing until the owner sets its
-stage on the app (`IMPORT_AUTOMATION`), and it writes to no shop.
+stage on the app (`IMPORT_AUTOMATION`), and it writes to no shop. A daily
+report (`bin/rails report:send`, once a day) mails what the import did and
+what waits for a person, built from the database and sent at most once a
+day ([`docs/IMPORT.md`](docs/IMPORT.md), "The daily report").
 
 First supplier: **Fanatic Anime Store (FNC)**,
 `https://www.fanaticanimestore.com/shop-all/?sort=newest`.
@@ -386,8 +389,8 @@ repository deploys nothing by itself.
 
 ## Not built yet
 
-The rest of the import engine: the daily report, availability beyond the
-stock, a connection to StoreMate (purchases are a person's entries until
+The rest of the import engine: availability beyond the stock, sending the
+daily report at 06:30 in Berlin all year (#31), a connection to StoreMate (purchases are a person's entries until
 then) and everything that writes to the shop by itself. The preparation of
 products exists with its admin views (`docs/IMPORT.md`) and uses the model
 work (`docs/AI.md`); the scheduled run prepares and makes dry runs once the

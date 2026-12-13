@@ -28,6 +28,20 @@ class PreparedImage < ApplicationRecord
 
   STATUSES.each { |name| define_method(:"#{name}?") { status == name } }
 
+  # The small image of each of these prepared products: { prepared product
+  # ID => URL } of its first approved image, as the "Prepared data" tab
+  # shows it, the supplier's thumbnail where there is one, else the
+  # original file. An image that is not approved is never chosen, so a
+  # product without an approved one is not in the answer. One query,
+  # whatever the number of products: the list of prepared products in the
+  # admin interface and the daily report read it.
+  def self.first_approved_urls(prepared_ids)
+    approved.where(prepared_product_id: prepared_ids).joins(:product_image)
+            .order(:prepared_product_id, :position, :id)
+            .pluck(:prepared_product_id, "product_images.thumbnail_url", "product_images.original_url")
+            .each_with_object({}) { |(id, thumbnail, original), urls| urls[id] ||= thumbnail.presence || original }
+  end
+
   def self.decision_allowed?(decision, reviewed_status, reasons = [])
     case decision
     when nil, "excluded" then true

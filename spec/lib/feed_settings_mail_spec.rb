@@ -58,4 +58,31 @@ RSpec.describe FeedSettings do
       expect(described_class.app_host).to be_nil
     end
   end
+
+  describe ".report_recipients" do
+    it "is none without REPORT_TO: the daily report is then stored, not sent" do
+      expect(described_class.report_recipients).to eq([])
+    end
+
+    it "takes the entries that are addresses, each once" do
+      with_env("REPORT_TO" => " owner@example.com, shop@example.com ,,OWNER@example.com, owner@example.com") do
+        expect(described_class.report_recipients).to eq(%w[owner@example.com shop@example.com])
+      end
+    end
+
+    it "drops what is not an address, and counts as not set when nothing is left" do
+      with_env("REPORT_TO" => "Owner <owner@example.com>, owner, @example.com, owner@, owner@example.com") do
+        expect(described_class.report_recipients).to eq(%w[owner@example.com])
+      end
+      with_env("REPORT_TO" => "not an address; nor@this one") do
+        expect(described_class.report_recipients).to eq([])
+      end
+    end
+
+    it "falls back to no other address" do
+      with_env("ADMIN_EMAIL" => "admin@example.com", "MAIL_FROM" => "feed@example.com", "REPORT_TO" => " ") do
+        expect(described_class.report_recipients).to eq([])
+      end
+    end
+  end
 end

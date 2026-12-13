@@ -60,7 +60,7 @@ what exists. (The diagram leaves out the shop: its receiver of webhooks,
 | Synchronisation | `app/services/synchronization/` | Supplier-independent orchestration: scanning, checkpoints, identity, persistence, change detection, locking. |
 | Delivery | `app/controllers/api/v1`, `app/serializers`, `app/services/api`, `app/services/feeds`, `app/controllers/admin`, `app/services/admin` | Read-only JSON API, feeds and the admin interface. |
 | MCP | `app/controllers/mcp_controller.rb`, `app/services/feed_mcp`, `app/controllers/oauth`, `app/services/oauth` | Read-only MCP endpoint for AI clients and the OAuth authorization server that protects it. |
-| Jobs and mail | `app/jobs`, `config/queue.yml`, `app/mailers`, `config/initializers/mail.rb` | Background jobs (Solid Queue) and outgoing mail (SMTP). |
+| Jobs and mail | `app/jobs`, `config/queue.yml`, `app/mailers`, `config/initializers/mail.rb`, `app/services/reports/` | Background jobs (Solid Queue) and outgoing mail (SMTP), the daily report among it: built from the database, stored in `daily_reports`, sent at most once a day. Writes only its own table. |
 
 Adding a supplier touches only the adapter layer (see `AGENTS.md`).
 
@@ -522,7 +522,9 @@ application database.
 * **What does not.** The scheduled synchronisation is a rake task started by
   Heroku Scheduler in a one-off dyno. A job and the task share the per-supplier
   advisory lock. The scheduled run of the import is one too
-  (`imports:automate`), with a lock of its own; it queues no job.
+  (`imports:automate`), with a lock of its own; it queues no job. So is the
+  daily report (`report:send`): it sends the mail in the task's dyno, under
+  a lock of its own, and queues no job.
 * **Recurring tasks** (`config/recurring.yml`): finished jobs are cleared
   hourly in production.
 
@@ -536,7 +538,21 @@ Action Mailer sends through the SMTP server named in the environment
 (`SMTP_ADDRESS`, `docs/ENVIRONMENT.md`), with STARTTLS or TLS and timeouts.
 Without `SMTP_ADDRESS` nothing leaves the application: development writes
 messages to `tmp/mails`, production skips the delivery. `bin/rails mail:test
-TO=<address>` sends a test message.
+TO=<address>` sends a test message. Action Mailer's own log lines are off in
+production: they print the server's reply, which often quotes an address,
+and at debug level the whole mail.
+
+**The daily report** ([`IMPORT.md`](IMPORT.md), "The daily report") is the
+one mail the application sends by itself. `Reports::Daily::Content` builds
+it from the database alone, through the readers the admin interface uses;
+it asks no model, the shop, Seal or the supplier. Each business day has one
+row of `daily_reports`, with the content as it was built and the outcome of
+its delivery; the mail is rendered from that content. It is sent at most
+once a day (`Reports::Daily::Delivery`): the mark `sending` and the attempt
+are committed before the mail leaves, and a delivery whose outcome is not
+known is never repeated by itself, because the mail may have arrived.
+Without `REPORT_TO` or SMTP settings the report is stored and not sent. The
+row keeps no address, only how many recipients there were.
 
 ## Logging
 
@@ -549,4 +565,6 @@ Lograge for requests). Domain events use `EventLog` with an `event` key, e.g.
 `sync.finished`, `http.request`, `http.retry`, `robots.refreshed`,
 `image.downloaded`, `ai.request`, `ai.retry`,
 `mcp.tool_call`, `mcp.error`, `oauth.client_created`, `oauth.client_updated`,
-`oauth.access_revoked`, `oauth.client_deleted`.
+`oauth.access_revoked`, `oauth.client_deleted`, `report.built`,
+`report.sent`, `report.not_sent`, `report.failed`, `report.unknown`,
+`report.skipped`.

@@ -40,7 +40,8 @@ module Ops
     PERSONAL = {
       "ADMIN_EMAIL" => "the first administrator's address (db/seeds.rb)",
       "MAIL_FROM" => "the sender's address",
-      "SCRAPER_CONTACT" => "a contact URL or address in the User-Agent"
+      "SCRAPER_CONTACT" => "a contact URL or address in the User-Agent",
+      "REPORT_TO" => "the daily report's recipients (FeedSettings.report_recipients)"
     }.freeze
 
     # A Scheduler entry is too old when its last run started longer ago than
@@ -55,6 +56,8 @@ module Ops
     # been taken by now.
     UNRECORDED = 5.minutes
     WAITING = 15.minutes
+    # A daily report still being sent after this long: its process died.
+    SENDING = 10.minutes
 
     def initialize(now: Time.current)
       @now = now
@@ -95,7 +98,9 @@ module Ops
       else missing("Administrators", "none: nobody can sign in to the admin interface (bin/rails admin:create)", need: :health)
       end
       hosts = ENV["APP_HOST"].to_s.split(",").filter_map { |host| host.strip.presence }
-      hosts.any? ? ok("APP_HOST", hosts.join(", ")) : optional("APP_HOST", "not set: host authorization is off (recommended in production)")
+      if hosts.any? then ok("APP_HOST", hosts.join(", "))
+      else optional("APP_HOST", "not set: host authorization is off (recommended in production), and links in mails point to localhost")
+      end
       presence("SCRAPER_CONTACT", absent: "not set: recommended, a contact in the User-Agent the supplier sees")
       suppliers = Supplier.active.order(:id).pluck(:slug)
       if suppliers.any? then ok("Active suppliers", suppliers.join(", "))
@@ -302,6 +307,20 @@ module Ops
       entry("suppliers:retry_failed", "optional", 1.day, syncs.where(mode: "retry"))
       optional("stock:reconcile (optional)", "records no run of its own: cannot be seen from here")
       optional("stock:status (optional)", "records nothing: cannot be seen from here")
+      report_entry
+    end
+
+    # The daily report records no run, only its report, which a call by hand
+    # builds as well; whether it was sent is said under "Mail".
+    def report_entry
+      label = "report:send (every day)"
+      last = DailyReport.order(:created_at).last
+      too_old = self.class.too_old_after(1.day)
+      if last.nil? then optional(label, "no daily report stored yet: the entry is missing, or the app is new (not needed for stage 1)")
+      elsif @now - last.created_at > too_old
+        optional(label, "last report built #{at(last.created_at)}: longer ago than #{duration(too_old)}, so the entry is missing or failing (not needed for stage 1)")
+      else ok(label, "last report built #{at(last.created_at)}; whether it was sent is under Mail")
+      end
     end
 
     # need: nil for an optional entry, which is never missing.
@@ -400,7 +419,7 @@ module Ops
     def mail
       address = ENV["SMTP_ADDRESS"].to_s.strip
       if address.empty?
-        optional("SMTP_ADDRESS", "not set: no mail is sent (not needed for stage 1; the daily report will need it)")
+        optional("SMTP_ADDRESS", "not set: no mail is sent (not needed for stage 1; the daily report is stored, not sent)")
       else
         ok("SMTP_ADDRESS", address.truncate(80))
         port = FeedSettings.integer("SMTP_PORT", 587)
@@ -409,6 +428,43 @@ module Ops
       presence("SMTP_USERNAME")
       presence("SMTP_PASSWORD")
       presence("MAIL_FROM", absent: "not set: the default sender is used")
+      presence("REPORT_TO")
+      report_recipients
+      last_report
+    end
+
+    # How many of REPORT_TO's entries are addresses: a count, never a part of one.
+    def report_recipients
+      count = FeedSettings.report_recipients.size
+      if count.positive? then ok("Report recipients", "#{count} valid #{count == 1 ? 'address' : 'addresses'}")
+      elsif set?("REPORT_TO") then missing("Report recipients", "none of its entries is an address: the daily report is stored, not sent", need: :health)
+      else optional("Report recipients", "none: the daily report is stored, not sent")
+      end
+    end
+
+    def last_report
+      report = DailyReport.order(:day).last
+      return optional("Last daily report", "none stored yet: bin/rails report:send builds and stores one, also without mail") if report.nil?
+
+      text = "#{report.day.iso8601}: #{report_status(report)}"
+      if report.failed? || report.unknown? || (report.sending? && @now - report.updated_at > SENDING)
+        missing("Last daily report", text, need: :health)
+      elsif FeedSettings.mail_configured? && FeedSettings.report_recipients.any? && report.day < FeedSettings.business_day(@now) - 1
+        missing("Last daily report", "#{text}; none since, although mail and its recipients are set: is the Scheduler entry there?", need: :health)
+      else ok("Last daily report", text)
+      end
+    end
+
+    def report_status(report)
+      case report.status
+      when "sent" then "sent at #{at(report.sent_at)} to #{report.recipients} #{report.recipients == 1 ? 'recipient' : 'recipients'}"
+      when "built"
+        reason = { "no_recipient" => "no recipient", "mail_not_configured" => "mail is not configured" }[report.not_sent_reason]
+        "stored, not sent#{": #{reason}" if reason}"
+      when "sending" then "a delivery began #{at(report.updated_at)} and has not ended"
+      when "failed" then "refused after #{report.attempts} #{report.attempts == 1 ? 'attempt' : 'attempts'} (#{report.error&.dig('class')})"
+      when "unknown" then "the outcome of its delivery is unknown: it may have arrived (bin/rails report:send AGAIN=yes sends it again)"
+      end
     end
 
     # --- the verdict ----------------------------------------------------------------
@@ -461,8 +517,22 @@ module Ops
       steps << "Watch it: heroku logs --tail --process-type scheduler, and /admin/import_runs (step 8)." if open.empty? && stage_on?
       later = []
       later << "For #30, not for stage 1: the webhook subscription (step 9); no delivery has come in yet." unless StockWebhookEvent.exists?
-      later << "For the daily report (#23), not for stage 1: mail (SMTP_ADDRESS, MAIL_FROM; section 15)." unless FeedSettings.mail_configured?
+      report = report_needs
+      later << "For the daily report (#23), not for stage 1: #{report.to_sentence} (section 15)." if report.any?
       [ steps, later ]
+    end
+
+    # What the daily report still needs to be sent: the SMTP settings, a
+    # sender, recipients, and the Scheduler entry, which has stored no report
+    # of today or yesterday.
+    def report_needs
+      needs = []
+      needs << "the SMTP settings (SMTP_ADDRESS, SMTP_USERNAME, SMTP_PASSWORD)" unless FeedSettings.mail_configured?
+      needs << "MAIL_FROM" unless set?("MAIL_FROM")
+      needs << "REPORT_TO" if FeedSettings.report_recipients.empty?
+      today = FeedSettings.business_day(@now)
+      needs << "the Scheduler entry bin/rails report:send (every day)" unless DailyReport.where(day: (today - 1)..today).exists?
+      needs
     end
 
     # --- the text -------------------------------------------------------------------

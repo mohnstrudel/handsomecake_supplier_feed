@@ -114,6 +114,7 @@ it works.
 | `app/controllers/feeds_controller.rb`, `app/services/feeds/` | RSS and JSON Feed. |
 | `app/jobs/`, `config/queue.yml`, `config/recurring.yml`, `bin/jobs` | Background jobs, stored in PostgreSQL by Solid Queue. |
 | `app/mailers/`, `config/initializers/mail.rb` | Outgoing mail (SMTP settings from the environment). |
+| `app/services/reports/`, `app/models/daily_report.rb`, `app/mailers/daily_report_mailer.rb`, `app/views/daily_report_mailer/`, `lib/tasks/report.rake` | The daily report: `Daily::Content` (what it shows, from the database alone), `Daily::Delivery` (at most once a day, the only way it is sent), `Daily::Lock`, `Daily::Format` (the mail's helpers), table `daily_reports` (one row a day, its content and the outcome of its delivery), the mail, and `report:show` and `report:send`. |
 | `lib/tasks/suppliers.rake` | Entry points for Heroku Scheduler and the command line. |
 | `app/services/ops/`, `lib/tasks/ops.rake` | `Check` (`bin/rails ops:check`): where the app stands for stage 1 of the scheduled run, from the environment and the database alone. It sends no request, writes nothing and prints no credential or personal value (`SECRETS`, `PERSONAL`): such a value is "set" or "not set". |
 | `docs/` | Architecture, FNC integration, API, OpenAPI, MCP, model work (`AI.md`), preparation of products (`IMPORT.md`), Shopify (`SHOPIFY.md`), environment, Heroku guide. |
@@ -131,6 +132,7 @@ bin/rails zeitwerk:check                      # autoloading
 bin/ci                                        # everything CI runs
 bin/rails ops:check                           # where the app stands for stage 1: reads only, prints no secret
 bin/rails images:check PRODUCT=<id>           # the content review's image work, no model: requests to the image host
+bin/rails report:show                         # the daily report: today's stored one, or a preview; writes and sends nothing
 ```
 
 Run `bundle exec rspec` and `bin/rubocop` before you call a change finished.
@@ -640,6 +642,43 @@ Read `docs/MCP.md` first.
   credential go into `config/initializers/filter_parameter_logging.rb`, with a
   case in `spec/requests/oauth/logging_spec.rb`.
 * Update `docs/MCP.md` in the same change.
+
+## Changing the daily report
+
+Read `docs/IMPORT.md`, "The daily report", first.
+
+* **It reads the database only.** `Reports::Daily::Content` asks no model,
+  the shop, Seal or the supplier, builds no client and writes no row; a
+  report shows what the database has and says how old it is. The report
+  writes `daily_reports` and nothing else: it makes no decision, runs no
+  step and queues no job.
+* **The numbers come from the readers the admin interface uses**
+  (`Admin::ShopLinks`, `Admin::ShopNumbers`, `Stock::Status`, `Ai::Budget`,
+  `Imports::Automation::Selection`, `ShopPush.latest_states`). A number the
+  report needs that they lack is added to them, never counted a second way
+  in the report.
+* **Approved images only**, at the supplier's https URL
+  (`PreparedImage.first_approved_urls`), and none for an excluded product.
+  No copy, no proxy (rule 5).
+* **A day is sent at most once.** `Reports::Daily::Delivery` is the only
+  way the report is sent. The mark `sending` and the attempt are committed
+  before the delivery, no delivery happens inside a transaction, and an
+  outcome that is not known (`unknown`) is never retried by itself: only a
+  person's `AGAIN=yes` sends it again. A report of an earlier day is never
+  sent later. Without a recipient or SMTP settings the delivery is not
+  called; do not let a skipped or swallowed delivery count as sent.
+* **No address and no text of the report in a log or a row.** The row
+  counts the recipients and keeps an error by its class and a message
+  without addresses; the `report.*` events carry counts, the day, the
+  status and an error's class. Action Mailer's own log lines stay off in
+  production.
+* **The stored content is what was sent.** The day, the period and the
+  content of a row never change, and a sent row not at all (`DailyReport`:
+  read-only attributes, `#readonly?`); the mail is rendered from the stored
+  content alone. A change of its shape bumps
+  `Reports::Daily::Content::VERSION`, and the mail still renders a row of
+  an older version.
+* Update `docs/IMPORT.md` in the same change.
 
 ## Style
 

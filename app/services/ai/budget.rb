@@ -54,6 +54,13 @@ module Ai
       }
     end
 
+    # What was spent or reserved on one whole day, counted as the daily
+    # limit counts it: for the daily report, which shows the day before.
+    def spent_on(day)
+      start = day.in_time_zone(@zone)
+      AiRequest.where(started_at: start...(start + 1.day)).committed_cost
+    end
+
     private
 
     def limits(now, product:, run_key:, run_limit:)

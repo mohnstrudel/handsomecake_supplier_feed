@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_11_141500) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_13_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -99,6 +99,29 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_141500) do
     t.datetime "updated_at", null: false
     t.index ["ai_request_id"], name: "index_ai_results_on_ai_request_id"
     t.index ["fingerprint"], name: "index_ai_results_on_fingerprint", unique: true
+  end
+
+  create_table "daily_reports", force: :cascade do |t|
+    t.date "day", null: false
+    t.datetime "period_start", null: false
+    t.datetime "period_end", null: false
+    t.string "status", default: "built", null: false
+    t.string "not_sent_reason"
+    t.integer "attempts", default: 0, null: false
+    t.integer "recipients"
+    t.datetime "sent_at"
+    t.jsonb "error"
+    t.jsonb "content", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["day"], name: "index_daily_reports_on_day", unique: true
+    t.check_constraint "(status::text = 'sent'::text) = (recipients IS NOT NULL) AND (recipients IS NULL OR recipients > 0)", name: "daily_reports_sent_to_someone"
+    t.check_constraint "(status::text = 'sent'::text) = (sent_at IS NOT NULL)", name: "daily_reports_sent_when_accepted"
+    t.check_constraint "attempts >= 0 AND (status::text = 'built'::text) = (attempts = 0)", name: "daily_reports_attempts_counted"
+    t.check_constraint "jsonb_typeof(content) = 'object'::text", name: "daily_reports_content_shape"
+    t.check_constraint "not_sent_reason IS NULL OR status::text = 'built'::text AND (not_sent_reason::text = ANY (ARRAY['no_recipient'::character varying, 'mail_not_configured'::character varying]::text[]))", name: "daily_reports_not_sent_reason_known"
+    t.check_constraint "period_start < period_end", name: "daily_reports_period_in_order"
+    t.check_constraint "status::text = ANY (ARRAY['built'::character varying, 'sending'::character varying, 'sent'::character varying, 'failed'::character varying, 'unknown'::character varying]::text[])", name: "daily_reports_status_known"
   end
 
   create_table "description_instructions", force: :cascade do |t|

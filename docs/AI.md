@@ -186,6 +186,12 @@ the rest of a batch; the per-product one stops it for that product only
 others. A scheduled run's calls carry the run key `automation-<run>`, which
 is how a run adds up its cost.
 
+`Ai::Budget#summary` says what the current day and month have spent and
+reserved against their limits, as the admin interface shows it;
+`Ai::Budget#spent_on(day)` says the same of one whole earlier day, for the
+daily report ([`IMPORT.md`](IMPORT.md), "The daily report"). Neither asks a
+model or reserves anything.
+
 A reservation older than 15 minutes belongs to a process that died; it is
 released. A limit of `0` allows no paid call at all. A value that is not a plain
 non-negative number falls back to the default; there is no "unlimited".

@@ -1,0 +1,478 @@
+module Reports
+  module Daily
+    # What the daily report shows (docs/IMPORT.md, "The daily report"):
+    # what happened in its period, [period_start, period_end), and how things
+    # stand when it is built. One Hash that survives JSON: string keys, money
+    # as decimal strings, times as ISO 8601 in UTC, "version" => VERSION. It
+    # is stored with the report, and the mail is rendered from it alone.
+    #
+    #   Reports::Daily::Content.new(period_start: 1.day.ago, period_end: Time.current).call
+    #
+    # It reads the database and nothing else: it asks no model, the shop,
+    # Seal or the supplier, builds no client and writes no row. The numbers
+    # come from the readers the admin interface uses (Admin::ShopLinks,
+    # Admin::ShopNumbers, Stock::Status, Ai::Budget,
+    # Imports::Automation::Selection), counted no second way. Nothing is
+    # filled in: a value that is not known is nil, and a list holds the
+    # first rows and how many there are.
+    #
+    # It holds codes, counts, titles and the sentences the application
+    # stored, never an address, a credential, the variables of a push or a
+    # supplier's description. A product's image is its first approved one,
+    # at the supplier's https URL, and an excluded product has none.
+    class Content
+      VERSION = 1
+      # The most rows a list holds: the new products, and every other list.
+      NEW_PRODUCTS = 50
+      LIST = 30
+      # A stored sentence or a title is cut to this length.
+      TEXT = 200
+      # The problems of a push that say what the shop's product lacks, or
+      # would lack (Shopify::ProductPlan).
+      METADATA = %w[
+        franchise_not_in_shop scale_not_in_shop edition_not_in_shop color_not_in_shop warehouse_location_not_in_shop
+        studio_missing product_category_missing metafield_undefined metafield_type metafield_choice translation_missing
+        warehouse_location_open product_type_open
+      ].freeze
+      # Scheduled runs and writes that ended with a problem.
+      RUN_PROBLEMS = %w[failed blocked interrupted].freeze
+      WRITE_PROBLEMS = %w[failed incomplete].freeze
+      # The step of a push that puts the product into the instalment plan,
+      # the outcomes that leave it open, and the notes of a plan that say so.
+      SELLING_PLAN_OPEN = %w[planned skipped failed].freeze
+      SELLING_PLAN_NOTES = %w[selling_plan_by_hand selling_plan_group_missing].freeze
+      STILL_IN_PLAN = "still_in_instalment_plan".freeze
+      # The interval of the synchronisation the feed follows (Heroku
+      # Scheduler, every hour): older than Ops::Check.too_old_after of it,
+      # the feed is out of date.
+      SYNC_INTERVAL = 1.hour
+
+      # Steps that wait for another step say nothing a person can act on
+      # (bin/rails imports:status leaves them out too).
+      WAITING_FOR_A_STEP = "blocked_reason LIKE 'waiting_for_%'".freeze
+      METADATA_SQL = METADATA.map { |code| %(shop_pushes.problems @> '[{"code": "#{code}"}]') }.join(" OR ").freeze
+      SELLING_PLAN_SQL = (
+        SELLING_PLAN_OPEN.map { |status| %(shop_pushes.steps @> '[{"name": "selling_plan", "status": "#{status}"}]') } +
+        SELLING_PLAN_NOTES.map { |code| %(shop_pushes.problems @> '[{"code": "#{code}"}]') }
+      ).join(" OR ").freeze
+      STILL_IN_PLAN_SQL = %(shop_pushes.problems @> '[{"code": "#{STILL_IN_PLAN}"}]').freeze
+      # Only the codes of a push's problems are read, or of those that block.
+      PROBLEM_CODES = Arel.sql("jsonb_path_query_array(shop_pushes.problems, '$[*].code')")
+      BLOCKER_CODES = Arel.sql("jsonb_path_query_array(shop_pushes.problems, '$[*] ? (@.blocks == true).code')")
+      # Of the instalment plan's step, only its outcome and its sentence: the
+      # message of a step that was skipped or failed, else its result.
+      SELLING_PLAN_STATUS = Arel.sql(<<~SQL.squish)
+        jsonb_path_query_first(shop_pushes.steps, '$[*] ? (@.name == "selling_plan").status') #>> '{}'
+      SQL
+      SELLING_PLAN_SENTENCE = Arel.sql(<<~SQL.squish)
+        COALESCE(
+          jsonb_path_query_first(shop_pushes.steps, '$[*] ? (@.name == "selling_plan").errors[0].message'),
+          jsonb_path_query_first(shop_pushes.steps, '$[*] ? (@.name == "selling_plan").result')
+        ) #>> '{}'
+      SQL
+      SELLING_PLAN_NOTES_FOUND = Arel.sql(<<~SQL.squish)
+        jsonb_path_query_array(shop_pushes.problems, '$[*] ? (@.code == "selling_plan_by_hand" || @.code == "selling_plan_group_missing")')
+      SQL
+      STILL_IN_PLAN_DETAIL = Arel.sql(<<~SQL.squish)
+        jsonb_path_query_first(shop_pushes.problems, '$[*] ? (@.code == "still_in_instalment_plan").detail') #>> '{}'
+      SQL
+
+      def initialize(period_start:, period_end:)
+        raise ArgumentError, "the period must end after it starts" unless period_start < period_end
+
+        @start = period_start
+        @end = period_end
+        @period = period_start...period_end
+        @zone = FeedSettings.business_time_zone
+        @day = FeedSettings.business_day(period_end)
+        @named = {}
+      end
+
+      def call
+        {
+          "version" => VERSION,
+          "day" => @day.iso8601,
+          "period" => { "start" => time(@start), "end" => time(@end) },
+          "time_zone" => @zone.tzinfo.name,
+          "header" => header,
+          "new_products" => new_products,
+          "numbers" => numbers,
+          "problems" => problems,
+          "review" => review,
+          "missing_metadata" => missing_metadata,
+          "waiting" => waiting,
+          "instalment_plan" => instalment_plan,
+          "stock" => stock,
+          "model_work" => model_work
+        }
+      end
+
+      private
+
+      # --- the sections -------------------------------------------------------------
+
+      def header
+        suppliers = Supplier.where(active: true).order(:name).map do |supplier|
+          { "name" => supplier.name, "last_successful_sync_at" => time(supplier.last_successful_sync_at) }
+        end
+        { "stage" => FeedSettings.import_automation_stage, "suppliers" => suppliers }
+      end
+
+      # The listings the import took in during the period, newest first (owner's
+      # open decision, #23: what the import took in, not only what the shop got).
+      def new_products
+        scope = PreparedProduct.where(created_at: @period)
+        products = scope.order(created_at: :desc, id: :desc).limit(NEW_PRODUCTS)
+                        .select(:id, :state, :hold, :review_reasons, :exclusion_reasons, :created_at).includes(:shop_product, :variants).to_a
+        ids = products.map(&:id)
+        listings = listings(ids)
+        load_names(ids, listings)
+        images = PreparedImage.first_approved_urls(ids)
+        verdicts = Admin::ShopLinks.dry_run_verdicts(ids)
+        latest = ShopPush.latest_of(ShopPush.where(prepared_product_id: ids)).pluck(:prepared_product_id, BLOCKER_CODES).to_h
+        states = ShopPush.latest_states(products.select(&:shop_product).map(&:id))
+        blocked = blocked_reasons(ids)
+
+        items = products.map do |prepared|
+          verdict = verdicts[prepared.id]
+          named(prepared.id).merge(
+            "codes" => codes(prepared, blocked[prepared.id]),
+            "image_url" => (https(images[prepared.id]) unless prepared.excluded?),
+            "supplier_url" => https(listings.dig(prepared.id, 2)),
+            "shop" => shop_entry(prepared.shop_product, states[prepared.id]),
+            "dry_run" => { "verdict" => verdict, "blockers" => verdict == "dry_run_blocked" ? latest[prepared.id].to_a.uniq : [], "pushed" => latest.key?(prepared.id) },
+            "variants" => prepared.active_variants.map { |variant| variant_entry(variant) }
+          )
+        end
+
+        new_listings = Imports::Automation::Selection.new.new_listings
+        {
+          "items" => items, "total" => scope.count,
+          "not_taken_in" => new_listings&.count, "since" => FeedSettings.import_automation_since&.iso8601
+        }
+      end
+
+      def numbers
+        changes = ProductChange.where(detected_at: @period).where.not(change_type: "created")
+        runs = ImportRun.where(started_at: @period).pluck(:status, :counts)
+        writes = ShopPush.written.where(created_at: @period).group(:action, :status).count
+        {
+          "listings_first_seen" => Product.where(first_seen_at: @period).count,
+          "listings_changed" => changes.distinct.count(:product_id),
+          "changes_by_kind" => changes.group(:change_type).distinct.count(:product_id).sort.to_h,
+          "prepared_taken_in" => PreparedProduct.where(created_at: @period).count,
+          # Taken in before the period, and a step of it finished in the period.
+          "prepared_again" => PreparedProduct.where(created_at: ...@start).where(id: ImportStep.where(finished_at: @period).select(:prepared_product_id)).count,
+          "scheduled_runs" => runs.map(&:first).tally.sort.to_h,
+          "scheduled_run_counts" => summed(runs.map(&:last)),
+          "shop_writes" => writes.sort_by { |(action, status), _| [ action.to_s, status ] }
+                                 .each_with_object({}) { |((action, status), count), by| (by[action || "none"] ||= {})[status] = count },
+          "stock_entries" => StockEntry.where(created_at: @period).group(:reason).count.sort.to_h
+        }
+      end
+
+      # What went wrong in the period. A run, a synchronisation or a write is
+      # reported in the period in which it ended: a finished row is not
+      # changed afterwards, so each is reported once, also a run the next one
+      # found broken off.
+      def problems
+        {
+          "runs" => list(ImportRun.where(status: RUN_PROBLEMS, updated_at: @period).order(:started_at, :id)) { |run| run_entry(run) },
+          "stops" => stops,
+          "syncs" => list(SyncRun.unsuccessful.where(updated_at: @period).includes(:supplier).order(:started_at, :id)) { |run| sync_entry(run) },
+          "feeds_out_of_date" => feeds_out_of_date,
+          "writes" => failed_writes,
+          "requests" => interrupted_requests,
+          "failed_jobs" => SolidQueue::FailedExecution.where(created_at: @period).joins(:job).group("solid_queue_jobs.class_name").count.sort.to_h,
+          "previous_report" => previous_report
+        }
+      end
+
+      def review
+        products = PreparedProduct.in_state("review").order(:id).select(:id, :review_reasons).to_a
+        codes = products.to_h { |prepared| [ prepared.id, prepared.open_review_reasons.map { |reason| reason["code"] }.uniq ] }
+        failed = ImportStep.where(status: "failed", prepared_product_id: PreparedProduct.in_state("failed").select(:id)).order(:prepared_product_id, :id)
+                           .pluck(:prepared_product_id, :name, Arel.sql("import_steps.error ->> 'class'")).group_by(&:first)
+        {
+          "count" => products.size,
+          "by_reason" => codes.values.flatten.tally.sort_by { |code, count| [ -count, code ] }.to_h,
+          "products" => capped(codes.keys) { |id| named(id).merge("codes" => codes[id]) },
+          "failed" => capped(failed.keys) do |id|
+            named(id).merge("steps" => failed[id].map { |_, step, error| { "step" => step, "error_class" => error } })
+          end
+        }
+      end
+
+      # From each product's latest push that creates or completes it, a dry
+      # run or a write: the problems that name something the shop's product
+      # lacks. An excluded product is pushed no more and is left out.
+      def missing_metadata
+        rows = ShopPush.latest_of(ShopPush.where(action: Admin::ShopLinks::PUSHES)).where(METADATA_SQL)
+                       .where.not(prepared_product_id: PreparedProduct.in_state("excluded").select(:id))
+                       .order("shop_pushes.prepared_product_id").pluck(:prepared_product_id, PROBLEM_CODES)
+        codes = METADATA.filter_map do |code|
+          ids = rows.filter_map { |id, found| id if found.include?(code) }
+          { "code" => code, "products" => capped(ids) { |id| named(id) } } if ids.any?
+        end
+        assumed = PreparedProduct.where.not(state: "excluded").where("prepared_products.notes @> ?", [ { code: "release_date_assumed" } ].to_json)
+        { "products" => rows.size, "codes" => codes, "release_date_assumed" => assumed.count }
+      end
+
+      def waiting
+        steps = ImportStep.where(status: "blocked", prepared_product_id: PreparedProduct.in_state("waiting").select(:id)).where.not(WAITING_FOR_A_STEP)
+        reasons = steps.order(:prepared_product_id, :id).pluck(:prepared_product_id, :blocked_reason).group_by(&:first)
+        waiting_ids = PreparedProduct.in_state("waiting").order(:id).pluck(:id)
+        ready = Admin::ShopLinks.prepared(PreparedProduct.in_state("ready"), "no")
+        {
+          "waiting" => {
+            "total" => waiting_ids.size,
+            "by_reason" => steps.group(:name, :blocked_reason).count.sort.map { |(step, reason), count| { "step" => step, "reason" => reason, "count" => count } },
+            "products" => capped(waiting_ids) { |id| named(id).merge("codes" => reasons.fetch(id, []).map(&:last).uniq) }
+          },
+          "new" => PreparedProduct.in_state("new").count,
+          "ready_not_in_shop" => {
+            "total" => Admin::ShopNumbers.new.ready_not_in_shop,
+            "dry_runs" => Admin::ShopLinks.dry_run_counts(ready),
+            "would_create" => capped(Admin::ShopLinks.prepared(ready, "would_create").order(:id).pluck(:id)) { |id| named(id) },
+            "blocked" => blocked_dry_runs(Admin::ShopLinks.prepared(ready, "dry_run_blocked").order(:id).pluck(:id))
+          },
+          "drafts" => drafts,
+          "paused" => PreparedProduct.where(hold: "paused").count
+        }
+      end
+
+      # Filtered in SQL, as Admin::ShopLinks::SENDS is: of the latest pushes
+      # only the outcome and the sentence of one step, and two notes, are read.
+      def instalment_plan
+        linked = ShopProduct.select(:prepared_product_id)
+        open = ShopPush.latest_of(ShopPush.where(action: Admin::ShopLinks::PUSHES, prepared_product_id: linked)).where(SELLING_PLAN_SQL)
+                       .order("shop_pushes.prepared_product_id").pluck(:prepared_product_id, SELLING_PLAN_STATUS, SELLING_PLAN_SENTENCE, SELLING_PLAN_NOTES_FOUND)
+        still = ShopPush.latest_of(ShopPush.where(action: "maintain")).where(STILL_IN_PLAN_SQL)
+                        .order("shop_pushes.prepared_product_id").pluck(:prepared_product_id, STILL_IN_PLAN_DETAIL)
+        {
+          "open" => capped(open) do |id, status, sentence, notes|
+            named(id).merge("step" => status, "sentence" => text(sentence), "notes" => notes.map { |note| { "code" => note["code"], "detail" => text(note["detail"]) } })
+          end,
+          "still_in_it" => capped(still) { |id, detail| named(id).merge("detail" => text(detail)) }
+        }
+      end
+
+      # As the shop last stated it: Stock::Status, which the admin interface shows.
+      def stock
+        rows = Stock::Status.rows(now: @end)
+        due = rows.select(&:due?)
+        closed = rows.select(&:listing_closed?).map { |row| row.variant.prepared_variant.prepared_product_id }.uniq
+        {
+          "counts" => Stock::Status.counts(rows),
+          "read_at" => time(ShopVariant.maximum(:shop_read_at)),
+          "due" => capped(due) do |row|
+            named(row.variant.prepared_variant.prepared_product_id).merge(
+              "sku" => row.sku, "available" => row.available, "target" => row.decision.target, "reason" => row.decision.reason
+            )
+          end,
+          "closed" => capped(closed) { |id| named(id) }
+        }
+      end
+
+      def model_work
+        requests = AiRequest.where(started_at: @period)
+        reviews = ImageReview.where(created_at: @period)
+        budget = Ai::Budget.new
+        summary = budget.summary(@end)
+        blocker = Imports::Pipeline.ai_blocker
+        {
+          "images_analysed" => reviews.count,
+          "images_by_status" => reviews.group(:status).count.sort.to_h,
+          "requests" => requests.paid.count,
+          "requests_by_purpose" => requests.paid.group(:purpose).count.sort.to_h,
+          "cache_hits" => requests.where(status: "cached").count,
+          "cost_usd" => money(requests.committed_cost),
+          "day_before" => { "day" => (@day - 1).iso8601, "spent_usd" => money(budget.spent_on(@day - 1)), "limit_usd" => money(summary[:day][:limit]) },
+          "month" => { "spent_usd" => money(summary[:month][:spent]), "limit_usd" => money(summary[:month][:limit]) },
+          "blocker" => blocker,
+          "blocker_text" => (Imports::Automation::MODEL_STOPS[blocker] if blocker)
+        }
+      end
+
+      # --- parts of sections ---------------------------------------------------------
+
+      def stops
+        finished = ImportRun.where(updated_at: @period).where.not(status: "running")
+        {
+          "model" => finished.where.not(ai_stop: nil).group(:ai_stop).count.sort.map do |code, runs|
+            { "code" => code, "text" => Imports::Automation::MODEL_STOPS[code], "runs" => runs }
+          end,
+          "shop" => finished.where.not(shop_stop: nil).group(:shop_stop).count.sort.map do |code, runs|
+            { "code" => code, "text" => Imports::Automation::SHOP_STOPS[code], "runs" => runs }
+          end
+        }
+      end
+
+      def run_entry(run)
+        {
+          "id" => run.id, "status" => run.status, "trigger" => run.trigger, "started_at" => time(run.started_at),
+          "notes" => run.notes.first(5).map { |note| { "code" => note["code"], "detail" => text(note["detail"]) } },
+          "ai_stop" => run.ai_stop, "shop_stop" => run.shop_stop
+        }
+      end
+
+      def sync_entry(run)
+        {
+          "supplier" => run.supplier.name, "mode" => run.mode, "status" => run.status, "started_at" => time(run.started_at),
+          "errors" => run.errors_count, "error" => text(run.error_summary.first&.dig("message"))
+        }
+      end
+
+      def feeds_out_of_date
+        limit = @end - Ops::Check.too_old_after(SYNC_INTERVAL)
+        Supplier.where(active: true).order(:name).filter_map do |supplier|
+          last = supplier.last_successful_sync_at
+          { "name" => supplier.name, "last_successful_sync_at" => time(last) } if last.nil? || last < limit
+        end
+      end
+
+      def failed_writes
+        rows = ShopPush.written.where(created_at: @period, status: WRITE_PROBLEMS).order(:id).pluck(:prepared_product_id, :action, :status, PROBLEM_CODES)
+        capped(rows) { |id, action, status, codes| named(id).merge("action" => action, "status" => status, "codes" => codes.uniq) }
+      end
+
+      # Requests of the admin interface that started and never finished
+      # (ShopPushRequest#interrupted?), each in the period in which it became
+      # one. Who asked is not part of it.
+      def interrupted_requests
+        wait = ShopPushRequest::WAIT
+        requests = ShopPushRequest.where(finished_at: nil, started_at: (@start - wait)...(@end - wait)).order(:started_at, :id).to_a
+        capped(requests.select { |request| request.interrupted?(@end) }) do |request|
+          named(request.prepared_product_id).merge("write" => !request.dry_run?, "started_at" => time(request.started_at))
+        end
+      end
+
+      # The report of an earlier day whose delivery did not end well.
+      def previous_report
+        previous = DailyReport.before(@day)
+        return nil unless previous && %w[failed unknown sending].include?(previous.status)
+
+        { "day" => previous.day.iso8601, "status" => previous.status, "attempts" => previous.attempts, "error_class" => previous.error&.dig("class") }
+      end
+
+      def blocked_dry_runs(ids)
+        shown = ids.first(LIST)
+        blockers = ShopPush.latest_of(ShopPush.where(prepared_product_id: shown)).pluck(:prepared_product_id, BLOCKER_CODES).to_h
+        { "items" => shown.map { |id| named(id).merge("blockers" => blockers[id].to_a.uniq) }, "total" => ids.size }
+      end
+
+      # Drafts the import created that a push last read as DRAFT, with what
+      # their latest dry run of an activation found in the way.
+      def drafts
+        links = ShopProduct.where(origin: "created").order(:prepared_product_id).pluck(:prepared_product_id, :shopify_product_id)
+        states = ShopPush.latest_states(links.map(&:first))
+        drafts = links.select { |id, shop_id| states[id]&.status_of(shop_id) == "DRAFT" }
+        shown = drafts.first(LIST)
+        activations = ShopPush.latest_of(ShopPush.where(prepared_product_id: shown.map(&:first), action: "activate", dry_run: true))
+                              .pluck(:prepared_product_id, :status, BLOCKER_CODES).to_h { |id, status, codes| [ id, { "status" => status, "blockers" => codes.uniq } ] }
+        items = shown.map do |id, shop_id|
+          named(id).merge("url" => Shopify::Overview.admin_url(shop_id), "read_at" => time(states[id].read_at), "activation" => activations[id])
+        end
+        { "items" => items, "total" => drafts.size }
+      end
+
+      def shop_entry(link, state)
+        return nil unless link
+
+        status = state&.status_of(link.shopify_product_id)
+        { "origin" => link.origin, "url" => Shopify::Overview.admin_url(link.shopify_product_id), "status" => status, "read_at" => (time(state.read_at) if status) }
+      end
+
+      # The supplier's full price the preparation priced from, never a
+      # deposit, and the retail price only where the variant is priced.
+      def variant_entry(variant)
+        {
+          "name" => text(variant.name), "sku" => variant.sku, "supplier_price_usd" => money(variant.supplier_price_usd),
+          "price_eur" => (money(variant.price_eur) if variant.priced?), "price_status" => variant.price_status
+        }
+      end
+
+      # As the list of prepared products names a product's reasons: an
+      # excluded one by why it is excluded, any other by its open review
+      # reasons and the reasons its steps wait.
+      def codes(prepared, blocked)
+        reasons = prepared.excluded? ? prepared.exclusion_reasons : prepared.open_review_reasons
+        (reasons.map { |reason| reason["code"] } + blocked.to_a).uniq
+      end
+
+      def blocked_reasons(ids)
+        ImportStep.where(prepared_product_id: ids, status: "blocked").where.not(WAITING_FOR_A_STEP).order(:id)
+                  .pluck(:prepared_product_id, :blocked_reason).group_by(&:first).transform_values { |rows| rows.map(&:last) }
+      end
+
+      # --- naming and values ----------------------------------------------------------
+
+      # What a row needs to name a prepared product and link it: its title
+      # (prepared, else the supplier's), state, hold, and the listing whose
+      # page in the admin interface is its page, nil when no listing is left.
+      def named(id)
+        load_names([ id ]) unless @named.key?(id)
+        (@named[id] || { "id" => id, "title" => nil, "state" => nil, "hold" => nil, "listing_id" => nil }).dup
+      end
+
+      def load_names(ids, listings = listings(ids))
+        PreparedProduct.where(id: ids).pluck(:id, :title, :import_key, :state, :hold).each do |id, title, key, state, hold|
+          listing_id, supplier_title, = listings[id]
+          @named[id] = { "id" => id, "title" => text(title.presence || supplier_title.presence || key), "state" => state, "hold" => hold, "listing_id" => listing_id }
+        end
+      end
+
+      # { prepared product ID => [listing ID, its title, its URL] }: the
+      # primary source, else the first, as the admin interface links it.
+      def listings(ids)
+        return {} if ids.empty?
+
+        PreparedProductSource.where(prepared_product_id: ids).joins(:product)
+                             .order(:prepared_product_id, Arel.sql("CASE WHEN prepared_product_sources.role = 'primary' THEN 0 ELSE 1 END"), :id)
+                             .pluck(:prepared_product_id, :product_id, "products.original_title", "products.source_url")
+                             .each_with_object({}) { |(id, *listing), found| found[id] ||= listing }
+      end
+
+      # The first rows of a list and how many it has. The names of the rows
+      # shown are loaded at once.
+      def capped(rows, cap = LIST, &entry)
+        shown = rows.first(cap)
+        ids = shown.map { |row| id_of(row) }.compact.uniq - @named.keys
+        load_names(ids) if ids.any?
+        { "items" => shown.map(&entry), "total" => rows.size }
+      end
+
+      def list(scope, cap = LIST, &entry) = { "items" => scope.limit(cap).map(&entry), "total" => scope.count }
+
+      def id_of(row)
+        case row
+        when Integer then row
+        when Array then row.first
+        when ShopPushRequest then row.prepared_product_id
+        when Stock::Status::Row then row.variant.prepared_variant.prepared_product_id
+        end
+      end
+
+      # Each count of the scheduled runs, summed, in the order ImportRun names them.
+      def summed(counts)
+        sums = counts.each_with_object(Hash.new(0)) do |entry, total|
+          entry.each { |name, value| total[name] += value if ImportRun::COUNTS.include?(name) && value.is_a?(Integer) }
+        end
+        ImportRun::COUNTS.filter_map { |name| [ name, sums[name] ] if sums.key?(name) }.to_h
+      end
+
+      def time(value) = value&.utc&.iso8601
+
+      def money(amount)
+        return nil if amount.nil?
+        raise ArgumentError, "money is never a Float" if amount.is_a?(Float)
+
+        BigDecimal(amount.to_s).to_s("F")
+      end
+
+      def text(value) = value.nil? ? nil : value.to_s.squish.truncate(TEXT)
+
+      def https(url) = (url if ProductImage.https_url?(url))
+    end
+  end
+end

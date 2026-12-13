@@ -7,6 +7,12 @@ Rails.application.config.after_initialize do
 
   mailer = ActionMailer::Base
   mailer.raise_delivery_errors = true
+  # Action Mailer's own log lines name the recipients: the failure line
+  # prints the server's reply, which often quotes the address, and at debug
+  # level the whole message is logged. With no logger it is silent
+  # (ActiveSupport::LogSubscriber#silenced?); the daily report logs its own
+  # events without any address (Reports::Daily::Delivery).
+  mailer.logger = nil if Rails.env.production?
   mailer.default_url_options =
     if FeedSettings.app_host then { host: FeedSettings.app_host, protocol: "https" }
     else { host: "localhost", port: ENV.fetch("PORT", 3000) }

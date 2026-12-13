@@ -1645,6 +1645,9 @@ For the stock:
   the code, not on a run).
 * **Taking a pre-order out of the instalment plan** when its goods are in
   stock: the maintenance run says so (`still_in_instalment_plan`), a person
-  does it in Seal.
+  does it in Seal. The daily report lists these products, and those whose
+  latest push left the instalment plan to a person
+  ([`IMPORT.md`](IMPORT.md), "The daily report").
 * **Availability** beyond the stock (for example a product sold out for good
-  set to unavailable) and the daily report.
+  set to unavailable). The daily report is built: it reads `shop_pushes`,
+  whoever wrote, and asks the shop nothing.

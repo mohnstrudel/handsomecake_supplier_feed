@@ -81,8 +81,17 @@ Without `SMTP_ADDRESS` no mail is sent. `SMTP_PASSWORD` is a secret.
 | `SMTP_ENCRYPTION` | `starttls` (`tls` on port 465) | `starttls`, `tls` (implicit TLS) or `none`. `none` is for a local mail catcher only. |
 | `SMTP_DOMAIN` | – | HELO domain, if the provider asks for one. |
 | `MAIL_FROM` | `HandsomeCake Supplier Feed <no-reply@localhost>` | Sender. Use an address the SMTP provider lets you send from. |
+| `REPORT_TO` | – | The recipients of the daily report, comma separated. Without a valid address the report is built and stored and not sent. Entries that are not addresses are dropped, and so are duplicates; there is no fallback to `ADMIN_EMAIL` or any other address. A personal value: `ops:check` says only whether it is set, and how many valid addresses it holds. |
 
-Links in mails use the first host name in `APP_HOST`.
+Links in mails use the first host name in `APP_HOST`; without it they point
+to localhost.
+
+Per-invocation options of the daily report's tasks
+([`IMPORT.md`](IMPORT.md), "The daily report"): `report:show` takes `DAY`
+(`YYYY-MM-DD`, a stored report), `HOURS` (1 to 168, a preview of the last
+hours; not with `DAY`) and `FORMAT=html` (the HTML part, not the text part);
+`report:send` takes `AGAIN=yes` (sends a report again whose delivery has an
+unknown outcome, and nothing else).
 
 ### Images
 

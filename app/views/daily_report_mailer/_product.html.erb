@@ -1,0 +1,4 @@
+<%# A product of a list: its title, linked to its page in the admin interface where it has one, its state and what the list adds. %>
+<% url = report_admin_url(item) %>
+<% if url %><%= link_to report_value(item["title"]), url %><% else %><%= report_value(item["title"]) %><% end %>
+<span class="muted">(<%= report_state(item) %>)</span><% if local_assigns[:extra].present? %>: <%= extra %><% end %>

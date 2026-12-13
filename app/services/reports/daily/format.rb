@@ -1,0 +1,85 @@
+module Reports
+  module Daily
+    # How the mail of the daily report writes what its content holds
+    # (DailyReportMailer): times in the time zone the report was built in,
+    # money as the admin interface writes it, codes as words. Every value is
+    # the stored one; a value that is not known is written as UNKNOWN, never
+    # as another value. A helper of the mailer only: it lives here so that
+    # the admin interface, which includes every helper of app/helpers, does
+    # not get it.
+    module Format
+      UNKNOWN = "–".freeze
+      # What the latest dry run of a push says (Admin::ShopLinks::DRY_RUNS).
+      DRY_RUNS = {
+        "would_create" => "would create the product",
+        "would_complete" => "would complete it",
+        "dry_run_blocked" => "blocked",
+        "nothing_to_send" => "nothing to send"
+      }.freeze
+
+      def report_day(day) = day.strftime("%d.%m.%Y")
+
+      def report_time(value, zone_name)
+        return UNKNOWN if value.blank?
+
+        zone = ActiveSupport::TimeZone[zone_name.to_s] || FeedSettings.business_time_zone
+        Time.iso8601(value).in_time_zone(zone).strftime("%d.%m.%Y %H:%M")
+      end
+
+      def report_value(value) = value.nil? || value == "" ? UNKNOWN : value.to_s
+
+      # A decimal string of the content, as Admin::ImportsHelper#eur writes it.
+      def report_eur(value) = value.nil? ? UNKNOWN : "#{number_with_precision(BigDecimal(value), precision: 2, delimiter: ',')} EUR"
+
+      # As Admin::ImportsHelper#usd writes it (Ai::Cost.format).
+      def report_usd(value, places = 2) = value.nil? ? UNKNOWN : "#{Ai::Cost.format(value, places)} USD"
+
+      def report_code(code) = code.to_s.tr("_", " ")
+
+      def report_codes(codes) = codes.blank? ? UNKNOWN : codes.map { |code| report_code(code) }.join(", ")
+
+      # { "a_b" => 2 } as "a b 2, …", or the word for none.
+      def report_counts(counts, none: "none") = counts.blank? ? none : counts.map { |name, count| "#{report_code(name)} #{count}" }.join(", ")
+
+      # "and 3 more" under a capped list, or nil.
+      def report_more(list)
+        more = list["total"].to_i - list["items"].to_a.size
+        "and #{more} more" if more.positive?
+      end
+
+      def report_state(item) = [ item["state"], (report_code(item["hold"]) if item["hold"]) ].compact.join(", ").presence || UNKNOWN
+
+      # The product's page in the admin interface ("Prepared data"), where
+      # its listing is left; links use the mailer's host (APP_HOST).
+      def report_admin_url(item) = (admin_product_preparation_url(item["listing_id"]) if item["listing_id"])
+
+      def report_shop(shop, zone_name)
+        return "not in the shop" if shop.nil?
+
+        origin = shop["origin"] == "created" ? "created by the import" : "a product the shop had"
+        status = shop["status"] ? "#{shop['status']}, as read #{report_time(shop['read_at'], zone_name)}" : "status not read"
+        "in the shop (#{origin}): #{status}"
+      end
+
+      def report_dry_run(dry_run)
+        return UNKNOWN if dry_run.nil?
+        return dry_run["pushed"] ? "#{UNKNOWN} (the latest push is no dry run of a push)" : "none yet" if dry_run["verdict"].nil?
+
+        text = DRY_RUNS.fetch(dry_run["verdict"], report_code(dry_run["verdict"]))
+        dry_run["blockers"].present? ? "#{text}: #{report_codes(dry_run['blockers'])}" : text
+      end
+
+      # A variant's price: the retail price, or why there is none.
+      def report_price(variant) = variant["price_eur"] ? report_eur(variant["price_eur"]) : "no price (#{report_code(variant['price_status'])})"
+
+      # A product of a list as a line of the text part: its title and state,
+      # what the list adds, and the address of its page.
+      def report_line(item, extra = nil)
+        line = "#{report_value(item['title'])} (#{report_state(item)})"
+        line += ": #{extra}" if extra.present?
+        url = report_admin_url(item)
+        url ? "#{line} <#{url}>" : line
+      end
+    end
+  end
+end

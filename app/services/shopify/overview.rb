@@ -69,7 +69,6 @@ module Shopify
 
     def pushable? = released? && configured? && !busy? && push_refusal.nil?
 
-    # The page of the product in the shop's admin, for a person to look at.
     # The stock (docs/SHOPIFY.md, "Stock"), from the database: one row per
     # variant of the shop's product.
     def stock_rows = @stock_rows ||= (link ? Stock::Status.rows(link.shop_variants, now: now) : [])
@@ -98,7 +97,11 @@ module Shopify
     # no longer holds (Stock::Supply.word_spent?).
     def sold_out_word_spent? = Stock::Supply.word_spent?(prepared)
 
-    def admin_url(product_id)
+    def admin_url(product_id) = self.class.admin_url(product_id, domain)
+
+    # The page of a product in the shop's admin, for a person to look at:
+    # here and in the daily report. nil without the shop's domain.
+    def self.admin_url(product_id, domain = FeedSettings.shopify_shop_domain)
       number = product_id.to_s[/\Agid:\/\/shopify\/Product\/(\d+)\z/, 1]
       "https://#{domain}/admin/products/#{number}" if number && domain
     end

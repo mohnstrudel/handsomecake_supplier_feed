@@ -162,6 +162,88 @@ RSpec.describe "rake ops:check" do
     end
   end
 
+  describe "the daily report" do
+    let(:mail_on) { { "SMTP_ADDRESS" => "smtp.example.com", "MAIL_FROM" => "feed@example.com", "REPORT_TO" => "owner@example.com, Owner@example.com, shop@example.com, no address" } }
+
+    def report(day, **attributes)
+      DailyReport.create!(day: day, period_start: day.in_time_zone(FeedSettings.business_time_zone) - 1.day,
+                          period_end: day.in_time_zone(FeedSettings.business_time_zone) + 6.hours, content: { "version" => 1 }, **attributes)
+    end
+
+    it "says what it needs before it can be sent, and holds nothing back for it" do
+      output = check
+
+      expect(line(output, "REPORT_TO")).to match(/\A--  REPORT_TO\s+not set\z/)
+      expect(line(output, "Report recipients")).to match(/\A--  Report recipients\s+none: the daily report is stored, not sent\z/)
+      expect(line(output, "Last daily report")).to match(/\A--  Last daily report\s+none stored yet: bin\/rails report:send builds and stores one, also without mail\z/)
+      expect(line(output, "report:send (every day)")).to match(/\A--  .*no daily report stored yet: the entry is missing, or the app is new \(not needed for stage 1\)\z/)
+      expect(line(output, "APP_HOST")).to match(/not set: host authorization is off \(recommended in production\), and links in mails point to localhost\z/)
+      expect(output).to include(
+        "--  For the daily report (#23), not for stage 1: the SMTP settings (SMTP_ADDRESS, SMTP_USERNAME, SMTP_PASSWORD), MAIL_FROM, REPORT_TO, " \
+        "and the Scheduler entry bin/rails report:send (every day) (section 15)."
+      )
+      expect(line(output, "Needs a look").to_s).not_to include("report")
+    end
+
+    it "counts the valid recipients without showing one, and says when a report was sent" do
+      report(Date.current, status: "sent", attempts: 1, sent_at: 1.hour.ago, recipients: 2)
+
+      output = check(mail_on)
+
+      expect(line(output, "REPORT_TO")).to match(/\Aok  REPORT_TO\s+set\z/)
+      expect(line(output, "Report recipients")).to match(/\Aok  Report recipients\s+2 valid addresses\z/)
+      expect(line(output, "Last daily report")).to match(/\Aok  Last daily report\s+#{Date.current.iso8601}: sent at .* \(1 h ago\) to 2 recipients\z/)
+      expect(line(output, "report:send (every day)")).to match(/\Aok  .*last report built .*; whether it was sent is under Mail\z/)
+      expect(output).not_to match(/owner|shop@|no address/i)
+      expect(output).not_to include("For the daily report")
+    end
+
+    it "names a REPORT_TO without a valid address" do
+      output = check("REPORT_TO" => "qwxzjk, zjkqwx@")
+
+      expect(line(output, "REPORT_TO")).to match(/\Aok  REPORT_TO\s+set\z/)
+      expect(line(output, "Report recipients")).to match(/\A!!  Report recipients\s+none of its entries is an address: the daily report is stored, not sent\z/)
+      expect(line(output, "Needs a look")).to include("Report recipients")
+      expect(output).not_to match(/qwxzjk|zjkqwx/)
+    end
+
+    it "marks a report that was refused or whose delivery is unknown, never as a need of stage 1" do
+      supplier = create(:fnc_supplier)
+      seed_ai_prices
+      scheduled_runs(supplier)
+      report(Date.current - 1, status: "failed", attempts: 3, error: { "class" => "Net::SMTPAuthenticationError", "message" => "535 [address]" })
+
+      output = check(stage_one)
+
+      expect(line(output, "Last daily report")).to match(/\A!!  Last daily report\s+#{(Date.current - 1).iso8601}: refused after 3 attempts \(Net::SMTPAuthenticationError\)\z/)
+      expect(line(output, "Stage 1 (dry_run)")).to match(/ready: it is on, and the Scheduler runs it\z/)
+      expect(line(output, "Needs a look")).to include("Last daily report")
+
+      report(Date.current, status: "unknown", attempts: 1, error: { "class" => "Net::ReadTimeout", "message" => "Net::ReadTimeout" })
+      expect(line(check, "Last daily report")).to match(
+        /\A!!  Last daily report\s+#{Date.current.iso8601}: the outcome of its delivery is unknown: it may have arrived \(bin\/rails report:send AGAIN=yes sends it again\)\z/
+      )
+    end
+
+    it "marks a last report older than yesterday only when mail and its recipients are set" do
+      report(Date.current - 3, not_sent_reason: "no_recipient", created_at: 3.days.ago)
+
+      without = check
+      expect(line(without, "Last daily report")).to match(/\A--|\Aok/)
+      expect(line(without, "Last daily report")).to match(/#{(Date.current - 3).iso8601}: stored, not sent: no recipient\z/)
+      expect(line(without, "report:send (every day)")).to match(/\A--  .*\(3 days ago\): longer ago than 48 h 15 min, so the entry is missing or failing \(not needed for stage 1\)\z/)
+
+      output = check(mail_on)
+      expect(line(output, "Last daily report")).to match(
+        /\A!!  Last daily report\s+#{(Date.current - 3).iso8601}: stored, not sent: no recipient; none since, although mail and its recipients are set: is the Scheduler entry there\?\z/
+      )
+      expect(output).to include("--  For the daily report (#23), not for stage 1: the Scheduler entry bin/rails report:send (every day) (section 15).")
+
+      report(Date.current - 1, status: "sent", attempts: 1, sent_at: 1.day.ago, recipients: 2)
+      expect(line(check(mail_on), "Last daily report")).to start_with("ok")
+    end
+  end
+
   describe "what it reads" do
     it "prints no secret and nothing personal: no value, no part of one" do
       names = Ops::Check::SECRETS.keys + Ops::Check::PERSONAL.keys
