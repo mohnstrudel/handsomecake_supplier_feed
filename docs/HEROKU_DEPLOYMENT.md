@@ -98,7 +98,8 @@ run is not reported. `ops:check` counts the runs the Scheduler started (its
 dynos are named `scheduler.<n>`), not runs by hand. It cannot see
 `stock:reconcile` and `stock:status`, which record no run, nor
 `stock:check_suppliers` when it found nothing due. `imports:automate`
-records nothing while the stage is off.
+records nothing while the stage is off. `report:send` is seen by the last
+daily report stored, which a call by hand stores as well.
 
 ### Step 4. images:check
 
@@ -157,6 +158,7 @@ In the Scheduler dashboard (section 7; there is no CLI for it):
 | `bin/rails stock:check_suppliers` | Every hour or every day | – | The smallest | Optional, for #30: reads the listings behind the stock again (section 18). |
 | `bin/rails stock:reconcile` | Every day | – | The smallest | Optional, for #30: reads the shop's stock, queries only (section 18). |
 | `bin/rails stock:status` | Every day | – | The smallest | Optional: prints from the database what a maintenance run would write. |
+| `bin/rails report:send` | Every day | 05:30 UTC: 06:30 in Berlin in winter, 07:30 in summer, until #31 | The smallest | The daily report (section 15). Without mail it builds and stores the report and sends nothing. Not needed for stage 1. |
 
 * **The minute.** The dashboard's next run time sets the minute of an hourly
   job and the time of a daily one, which is in UTC
@@ -250,6 +252,12 @@ The log is JSON lines (section 11). What to look for:
 | `sync.finished` | A synchronisation ended: `status` (`succeeded`, `partial`, `failed`, `blocked`, …) and its counts. `failed` and `blocked` exit with status 1. | `/admin`: the last successful synchronisation and the failures of 7 days. `/admin/sync_runs`. |
 | `sync.refused` | The supplier refused access (HTTP 401, 403 or 451, a CAPTCHA or bot challenge, robots.txt): the run is `blocked` (section 11). | `/admin/sync_runs`: `blocked`. `/admin`: the last failure. |
 | `sync.skipped` | Another synchronisation of the supplier was running. | `/admin/sync_runs`: `skipped`. |
+| `report.built` | `report:send` built and stored the day's report: the day, and how many new products, review cases, waiting products, products lacking metadata and stock writes due it lists. | `bin/rails report:show` prints it (section 15). `ops:check`: the last daily report. |
+| `report.sent` | The SMTP server accepted the report: the day, the attempt and the number of recipients. | `ops:check`: the last daily report, "sent". |
+| `report.not_sent` | Stored, not sent: `reason` is `no_recipient` (no valid address in `REPORT_TO`) or `mail_not_configured`. | `ops:check`: the last daily report and the line for #23 under "Next steps". |
+| `report.failed` | The server refused the report or was not reached; the line names the error's class and the attempt. A later call of the same day tries again, three attempts at most; the task exits with status 1. | `ops:check`: the last daily report, `!!`. |
+| `report.unknown` | A delivery broke off after it began (the line names the error's class), or a process died during one (`reason` `left_sending`): the report may have arrived. Nothing sends it again by itself; the task exits with status 1. | `ops:check`: the last daily report, `!!`. `heroku run -e AGAIN=yes -- bin/rails report:send` sends it again. |
+| `report.skipped` | Nothing was sent: `reason` is `already_sent`, `unknown` (only `AGAIN=yes` sends it), `gave_up` (refused three times today) or `locked` (another call was sending). | `ops:check`: the last daily report. |
 | `stock.webhook_received` | A delivery from the shop was taken (`outcome` `stored`), or one Shopify sent again (`repeated`). | Not shown by itself. `ops:check`: the last delivery and the number in 24 hours. |
 | `stock.webhook_applied` | Its job recorded the number (`recorded`), or did not: `older` (a newer one is known), `unknown_item` (a variant the import does not know), `other_location`. | The product's section "Shop": what the shop has, and since when. |
 | `stock.webhook_ignored` | A signed delivery that is not taken: another shop, another topic, no webhook ID or no inventory level (`reason`). | Nowhere: nothing of it is kept. |
@@ -701,6 +709,67 @@ The connection is encrypted (STARTTLS, or TLS on port 465). `MAIL_FROM` must be
 an address your provider lets you send from, otherwise it rejects the message.
 A mail add-on from the Heroku marketplace works as well: copy the SMTP values
 it sets into the variables above.
+
+Action Mailer's own log lines are off in production: they print the server's
+reply, which often quotes an address, and at debug level the whole mail.
+
+### The daily report
+
+Once a day a mail says what the import did since the previous report and
+what waits for a person (`docs/IMPORT.md`, "The daily report"). It is built
+from the database, stored, and sent at most once a day.
+
+**The recipients.** One address or several, comma separated:
+
+```bash
+heroku config:set REPORT_TO="owner@your-domain.example"
+```
+
+Entries that are not addresses are dropped. Without a valid address the
+report is built and stored, and not sent; nothing falls back to
+`ADMIN_EMAIL`. `APP_HOST` (section 4) gives the links in the mail their
+host; without it they point to localhost.
+
+**Reading it before mail is set up.** Neither command sends anything:
+
+```bash
+heroku run bin/rails report:show                        # today's stored report, or a preview of what it would cover
+heroku run -e HOURS=24 -- bin/rails report:show         # a preview of the last 24 hours
+heroku run -e DAY=2026-12-13 -- bin/rails report:show   # the report stored for that day
+```
+
+`report:show` writes nothing; `FORMAT=html` prints the HTML part.
+
+**The Scheduler entry.** In the Scheduler dashboard (section 7):
+
+| Job command | Frequency | When | Dyno size |
+| --- | --- | --- | --- |
+| `bin/rails report:send` | Every day | 05:30 UTC | The smallest |
+
+The Scheduler's time is in UTC (step 5, "The minute"): 05:30 UTC is 06:30 in
+Berlin in winter and 07:30 in summer. #31 replaces this entry with one that
+sends at 06:30 all year. Before mail and `REPORT_TO` are set, the entry
+builds and stores the report and sends nothing, so it can be added first.
+`report:send` prints one line, for example
+`Daily report of 13.12.2026 (12.12.2026 06:30 to 13.12.2026 06:30 Europe/Berlin): sent to 2 recipients.`,
+and exits with status 1 when the report was refused or the outcome of its
+delivery is unknown. A refused report is sent again by a later call of the
+same day, three attempts at most; with one entry a day, that is a call by
+hand (`heroku run bin/rails report:send`), and otherwise the next day's
+report covers its period. One whose delivery broke off may have arrived and
+is sent again only when you say so:
+
+```bash
+heroku run -e AGAIN=yes -- bin/rails report:send
+```
+
+**What `ops:check` shows.** Under "Mail": `REPORT_TO` as set or not set,
+how many valid addresses it holds, and the last daily report with its day
+and status, marked `!!` when it was refused or its delivery is unknown, or
+when mail and recipients are set and no report has been stored since the
+day before yesterday. Under "Next steps", the line for #23 names what the
+report still needs: the SMTP settings, `MAIL_FROM`, `REPORT_TO` and the
+Scheduler entry. None of it holds stage 1 back.
 
 ## 16. Model API (optional)
 

@@ -14,8 +14,9 @@ the owner released that. A scheduled run prepares what is new and what is
 due again, and reads what a push would do, once the owner released its stage;
 it writes to no shop either (see "The scheduled run"). Its stock is kept afterwards by the owner's rule,
 in a maintenance run, written in the same two places as a push
-([`SHOPIFY.md`](SHOPIFY.md), "Stock"). Availability beyond the stock and the
-daily report are later phases (see "Not built yet").
+([`SHOPIFY.md`](SHOPIFY.md), "Stock"). A mail once a day says what the
+import did and what waits for a person (see "The daily report").
+Availability beyond the stock is a later phase (see "Not built yet").
 
 Related documents: [`ARCHITECTURE.md`](ARCHITECTURE.md) for the supplier feed
 the preparation reads, [`AI.md`](AI.md) for the model work it uses.
@@ -938,6 +939,125 @@ the shop with queries and Seal with GET requests, for the dry runs; and the
 supplier, through the synchronisation, for a listing whose reading is too
 old for a starting stock.
 
+## The daily report
+
+One mail a day says what the import did since the previous report and what
+waits for a person (#23). It is built from the database alone, stored
+whether or not it can be sent, and a day never gets two.
+`bin/rails report:send` builds and sends it; Heroku Scheduler starts it once
+a day ([`HEROKU_DEPLOYMENT.md`](HEROKU_DEPLOYMENT.md), section 15).
+`bin/rails report:show` prints it.
+
+### What a report covers
+
+* A report has a **day**: the business day (`BUSINESS_TIME_ZONE`,
+  Europe/Berlin by default) on which it is built. It is the date in the
+  subject, `HandsomeCake | FNC-Neuzugänge | DD.MM.YYYY`. One row per day,
+  table `daily_reports`.
+* It has a **period**: from the end of the previous report's period, sent
+  or not, to the moment it is built. The first report covers the 24 hours
+  before. So nothing is reported twice and nothing is left out, whenever
+  the task runs; a day without a report is covered by the next one.
+* What it shows is of two kinds: what happened in the period (rows with a
+  time in it), and how things stand when it is built. It is stored with the
+  report as it was built (`daily_reports.content`, with a version), and the
+  mail is rendered from it alone: a report shown or sent later says what it
+  said that day.
+
+### What it shows
+
+`Reports::Daily::Content` builds it. What the admin interface counts, the
+report reads through the same readers, counted no second way. A list shows the first 50 new products, or the
+first 30 rows, and says how many there are. A sentence the application
+stored is cut at 200 characters. A value that is not known is shown as "–",
+never filled in.
+
+| Section | What it says | Read from |
+| --- | --- | --- |
+| Header | The stage of the scheduled run; each active supplier's last successful synchronisation. | `FeedSettings`, `suppliers` |
+| New products | The listings the import took in during the period, newest first: title, state, the reasons a person has to look at (an excluded product's reasons for the exclusion), the first approved image, the supplier's page, the variants with SKU, the supplier's full price in USD and the shop's price where it is calculated, whether the shop has the product and its status as a push last read it, and what the latest dry run says. Also how many listings first seen since `IMPORT_AUTOMATION_SINCE` were not taken in yet. | `prepared_*`, `PreparedImage.first_approved_urls`, `Admin::ShopLinks`, `ShopPush.latest_states`, `Imports::Automation::Selection` |
+| Numbers | Listings first seen; listings changed, by kind of change; products taken in, and products taken up again; the scheduled runs by status, with their counts summed; the writes to the shop by action and status; the stock ledger's entries by reason. | `products.first_seen_at`, `product_changes`, `prepared_products`, `import_steps`, `import_runs`, `shop_pushes`, `stock_entries` |
+| Problems | Scheduled runs that failed, were blocked or were interrupted, and why model work or the dry runs stopped; synchronisations that did not succeed; active suppliers without a successful synchronisation for 2 h 15 min (what `ops:check` allows an hourly entry); writes to the shop that failed or are incomplete; requests of the admin interface that never finished; failed jobs; a previous report whose delivery failed, is unknown or never ended. A run, a synchronisation or a write counts in the period in which it ended. | `import_runs`, `sync_runs`, `shop_pushes`, `shop_push_requests`, Solid Queue's failed executions, `daily_reports` |
+| Review cases | The products in state `review` with their open reasons; those in state `failed` with the step that failed and its error's class. | `prepared_products`, `import_steps` |
+| Missing metadata | From each product's latest push that creates or completes it, the problems that name something the shop lacks (an entry for the franchise, scale, edition, colour or warehouse location; the studio, the category, a metafield definition, a translation), by code; and how many products carry an assumed release date. Excluded products are left out. | `shop_pushes.problems` (the codes of `Shopify::ProductPlan`), `prepared_products.notes` |
+| Waiting | Products waiting, by step and reason; products not prepared yet; ready products the shop does not have, with what their dry runs say, those that would be created and those blocked, with what blocks them; drafts the import created that a push read as a draft, with what a dry run of their activation found; paused products. | `import_steps`, `Admin::ShopNumbers`, `Admin::ShopLinks`, `shop_products`, `shop_pushes` |
+| Instalment plan | Products of the shop whose latest push left the instalment plan open (its step planned, skipped or failed, or a note that a person has to do it), and products a maintenance run found still in the plan. | `shop_pushes`: the step `selling_plan`, the notes `selling_plan_by_hand`, `selling_plan_group_missing` and `still_in_instalment_plan` |
+| Stock | The counts of the stock status, when the shop's levels were last read, the variants whose stock is due to be written, and the products whose listing is closed or gone while nobody said they are sold out. | `Stock::Status`, `shop_variants` |
+| Model work | Images reviewed, by status; paid requests by purpose, and cache hits; the period's cost; what the business day before cost against the day's budget; the month's spending against its budget; why model work stops, if it does. | `image_reviews`, `ai_requests`, `Ai::Budget` (`#summary`, `#spent_on`), `Imports::Pipeline.ai_blocker` |
+
+Each product links to its page in the admin interface, at the host of the
+mailer's URL options (`APP_HOST`; without it the links point to localhost),
+and a product of the shop to the shop's admin. The body is in English, like
+the admin interface: the reasons and notes it quotes are stored in English.
+The report holds codes, counts, titles and the sentences the application
+stored; never an address, a credential, the variables of a push or a
+supplier's description. An image is the product's first approved image, at
+the supplier's https URL (`AGENTS.md`, rule 5); an excluded product shows
+none. There is no page for the stored reports in the admin interface: the
+task prints them, and a page would be a ticket of its own.
+
+### Sending it once
+
+`Reports::Daily::Delivery` is the only way the report is sent;
+`bin/rails report:send` calls it. Under an advisory lock of its own, it
+
+1. takes the row of today's business day. A row left in `sending` belonged
+   to a process that died during its delivery and becomes `unknown`;
+2. builds and stores the report where there is none (`built`);
+3. stops if the report was sent, if the outcome of its delivery is unknown
+   (unless `AGAIN=yes`), or if the server refused it three times;
+4. without a valid address in `REPORT_TO`, or without the SMTP settings,
+   keeps the report stored with the reason (`no_recipient`,
+   `mail_not_configured`) and calls no delivery;
+5. marks the report `sending`, counts the attempt and commits both, then
+   hands the mail to Action Mailer, outside any transaction;
+6. records the outcome: `sent`, with the time and the number of recipients;
+   `failed` when the server refused the mail or could not be reached (an
+   SMTP error reply, a refused login, no connection), which a later call of
+   the same day sends again from the stored content; `unknown` for any other
+   error once the delivery had begun, which is not sent again by itself,
+   because the mail may have arrived.
+
+| Status | Meaning |
+| --- | --- |
+| `built` | Stored, not sent yet. `not_sent_reason` says why, where a call found no recipient or no mail. |
+| `sending` | A delivery began and has not ended, or its process died (the next call makes it `unknown`). |
+| `sent` | The SMTP server accepted it. A sent report cannot be changed. |
+| `failed` | Refused, or the server was not reached. Tried again the same day, three attempts at most. |
+| `unknown` | The delivery broke off after it began: the mail may have arrived. Only `AGAIN=yes` sends it again. |
+
+A report of an earlier day is never sent later: what happened since is in
+the next report's period. The database checks the shapes (one row a day, a
+known status, a sent report has a time and recipients, a period ends after
+it starts), and the model keeps the day, the period and the content from
+changing, and a sent report from any change. The row keeps no address: it counts the recipients, and keeps
+a failed delivery's error as its class and a message without any address.
+The events are `report.built`, `report.sent`, `report.not_sent`,
+`report.failed`, `report.unknown` and `report.skipped`, with the day, the
+status, the attempt, the number of recipients, the sizes of the main lists
+and an error's class; never an address or a text of the report. Action Mailer's
+own log lines, which print the server's reply and at debug level the whole
+mail, are off in production.
+
+### The tasks
+
+```bash
+bin/rails report:show                   # today's stored report, else a preview of what it would cover, built now
+bin/rails report:show DAY=2026-12-13    # the report stored for that day
+bin/rails report:show HOURS=24          # a preview of the last 24 hours (1 to 168)
+bin/rails report:show FORMAT=html       # the HTML part, not the text part
+bin/rails report:send                   # build, store and send today's report, at most once
+bin/rails report:send AGAIN=yes         # send it again when the outcome of its delivery is unknown, and only then
+```
+
+`report:show` writes nothing and sends nothing; a preview is not stored.
+`report:send` prints one line with the day, the period and the outcome
+("sent to 2 recipients", "built and stored; not sent: REPORT_TO is not
+set", "already sent at …"), never an address. It ends with status 1 when
+the report was refused or the outcome of its delivery is unknown. It is
+safe to call at any time and more than once. Sending at 06:30 in Berlin all
+year is #31.
+
 ## Commands
 
 ```bash
@@ -948,6 +1068,8 @@ bin/rails imports:prepare PRODUCTS=12,15   # by product id
 bin/rails imports:status                   # states, waiting steps, reasons
 bin/rails pricing:rates                    # read and store the ECB rate
 bin/rails pricing:quote USD=609            # show a calculation (RATE=1.0865 to give the rate)
+bin/rails report:show                      # the daily report: today's stored one, or a preview (see "The daily report")
+bin/rails report:send                      # build, store and send today's daily report, at most once
 ```
 
 `imports:prepare` writes no shop and contacts the supplier only for images,
@@ -991,6 +1113,10 @@ in the code and has tests; a different decision is a small change.
 | When listing and model name different franchises of the shop, the supplier's is used and a person is asked. | `Steps::FindFranchise` |
 | A franchise the shop does not have is a proposal a person confirms. | `Steps::FindFranchise`, `Imports::State` |
 | Up to three characters are named in the title; more is a case for a person. | `Steps::BuildIdentity` |
+| A daily report covers everything since the previous report, sent or not; the first covers 24 hours. | `DailyReport.period_start_for` |
+| The daily report's body is in English; its subject is the owner's wording. | `DailyReportMailer`, `app/views/daily_report_mailer/` |
+| The daily report's new products are the listings the import took in, whether or not the shop has them. | `Reports::Daily::Content#new_products` |
+| A refused delivery of the daily report is tried again on the same day, three attempts at most; one that broke off after it began is sent again only with `AGAIN=yes`. | `Reports::Daily::Delivery` (`MAX_ATTEMPTS`, `REFUSED`) |
 
 ## Known limits
 
@@ -1025,8 +1151,9 @@ in the code and has tests; a different decision is a small change.
 ## Not built yet
 
 Availability of a product after it was written beyond its stock, splitting
-and joining listings, the daily report, and anything that runs a push, an
-activation or a maintenance run on a schedule: the scheduled run prepares
+and joining listings, sending the daily report at 06:30 in Berlin all year
+(#31), and anything that runs a push, an activation or a maintenance run on
+a schedule: the scheduled run prepares
 and makes dry runs only (stage `dry_run`). Pushing drafts and activating
 them on a schedule are the later stages of the scheduled run, each the
 owner's to release.
