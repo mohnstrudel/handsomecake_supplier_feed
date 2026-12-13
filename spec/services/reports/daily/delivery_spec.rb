@@ -1,4 +1,6 @@
 require "rails_helper"
+# The transport is stubbed before Action Mailer may have loaded it.
+require "mail"
 
 # Sending the daily report: one report a business day, at most one mail,
 # however often and whenever it is called.
@@ -135,7 +137,7 @@ RSpec.describe Reports::Daily::Delivery do
       expect(deliver).to have_attributes(outcome: :unknown, detail: "Net::ReadTimeout", trouble?: true)
       expect(DailyReport.sole).to have_attributes(status: "unknown", attempts: 1)
 
-      expect(deliver(at: now + 1.hour)).to have_attributes(outcome: :unknown, trouble?: true)
+      expect(deliver(at: now + 1.hour)).to have_attributes(outcome: :not_again, trouble?: true)
       expect(DailyReport.sole.attempts).to eq(1)
     end
 
@@ -143,7 +145,7 @@ RSpec.describe Reports::Daily::Delivery do
       DailyReport.create!(day: Date.new(2026, 12, 13), period_start: now - 1.day, period_end: now - 1.hour, content: { "version" => 1 },
                           status: "sending", attempts: 1)
 
-      expect(deliver).to have_attributes(outcome: :unknown, built: false)
+      expect(deliver).to have_attributes(outcome: :not_again, built: false)
       expect(DailyReport.sole).to have_attributes(status: "unknown", attempts: 1)
       expect(deliveries).to be_empty
       expect(logged).to include([ :error, "report.unknown", hash_including(reason: "left_sending") ])

@@ -51,12 +51,51 @@ module Reports
       # A delivery inside a transaction could not mark its beginning first.
       class InTransaction < StandardError; end
 
-      # outcome: :sent, :failed, :unknown, :not_sent, :already_sent,
-      # :gave_up, :locked. report: the day's report (nil when locked). built:
+      # outcome: :sent; :failed or :unknown, this call's delivery; :not_sent
+      # (no recipient, no mail); :already_sent; :gave_up (refused
+      # MAX_ATTEMPTS times); :not_again (the outcome of an earlier delivery is
+      # unknown); :locked. report: the day's report, nil when locked. built:
       # this call built it. detail: why it was not sent, or the error's class.
       Result = Data.define(:outcome, :report, :built, :detail) do
         # The report ended refused or with an unknown outcome: a person looks.
         def trouble? = !report.nil? && (report.failed? || report.unknown?)
+
+        # One line for a person: the day, the period and what became of the
+        # report. No address.
+        def summary
+          return "Another delivery of the daily report is running: nothing was done." if report.nil?
+
+          zone = FeedSettings.business_time_zone
+          period = [ report.period_start, report.period_end ].map { |time| time.in_time_zone(zone).strftime("%d.%m.%Y %H:%M") }.join(" to ")
+          "Daily report of #{report.day.strftime('%d.%m.%Y')} (#{period} #{zone.tzinfo.name}): #{what(zone)}."
+        end
+
+        private
+
+        def what(zone)
+          stored = built ? "built and stored" : "stored"
+          attempts = report.attempts
+          case outcome
+          when :sent then "sent to #{recipients}"
+          when :already_sent then "already sent at #{report.sent_at.in_time_zone(zone).strftime('%d.%m.%Y %H:%M')} to #{recipients}"
+          when :not_sent then "#{stored}; not sent: #{not_sent}"
+          when :failed
+            "the server refused it or was not reached (#{detail}); attempt #{attempts} of #{MAX_ATTEMPTS}, " \
+              "#{attempts < MAX_ATTEMPTS ? 'a later call today tries again' : 'no further attempt today'}"
+          when :gave_up then "not sent: refused #{attempts} times today#{" (#{detail})" if detail}; no further attempt"
+          when :unknown then "a delivery broke off after it began (#{detail}): it may have arrived; AGAIN=yes sends it again"
+          when :not_again then "the outcome of its delivery is unknown: it may have arrived; AGAIN=yes sends it again"
+          end
+        end
+
+        def recipients = "#{report.recipients} #{report.recipients == 1 ? 'recipient' : 'recipients'}"
+
+        def not_sent
+          case detail
+          when "no_recipient" then ENV["REPORT_TO"].to_s.strip.empty? ? "REPORT_TO is not set" : "REPORT_TO holds no valid address"
+          when "mail_not_configured" then "mail is not configured (SMTP_ADDRESS)"
+          end
+        end
       end
 
       def initialize(now: Time.current, again: false, recipients: FeedSettings.report_recipients)
@@ -84,7 +123,7 @@ module Reports
         report ||= build(day)
 
         return skipped(report, built, :already_sent, "sent") if report.sent?
-        return skipped(report, built, :unknown, "unknown") if report.unknown? && !@again
+        return skipped(report, built, :not_again, "unknown") if report.unknown? && !@again
         return skipped(report, built, :gave_up, "attempts") if report.failed? && report.attempts >= MAX_ATTEMPTS
         return not_sent(report, built, "no_recipient") if @recipients.empty?
         return not_sent(report, built, "mail_not_configured") unless mail_on?
