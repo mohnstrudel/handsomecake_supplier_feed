@@ -1,10 +1,13 @@
 require "rails_helper"
 
-# The owner's stock rule (2026-12-08) as numbers: what the shop should
+# The owner's stock rule (2026-12-08; a closed or gone listing like sold
+# out, 2026-12-11, confirmed 2026-12-13) as numbers: what the shop should
 # offer of a variant, from what was bought, offered, is there now and what
 # the supplier says.
 RSpec.describe Stock::Policy do
-  def supplier(kind = :can_deliver, quantity: nil) = Stock::SupplierState.new(kind: kind, quantity: quantity, read_at: Time.current, detail: nil)
+  def supplier(kind = :can_deliver, quantity: nil, successor_proposed: false)
+    Stock::SupplierState.new(kind: kind, quantity: quantity, read_at: Time.current, detail: nil, successor_proposed: successor_proposed)
+  end
   def decide(purchased: 0, offered: 2, available: 2, state: supplier, may_refill: true)
     described_class.call(purchased: purchased, offered: offered, available: available, supplier: state, may_refill: may_refill)
   end
@@ -64,9 +67,47 @@ RSpec.describe Stock::Policy do
       expect(outcome(offered: 2, available: 0, state: supplier(:unknown))).to eq([ nil, "supplier_unknown" ])
     end
 
-    it "keeps the stock of a closed or gone listing and does not refill it" do
-      expect(outcome(offered: 2, available: 2, state: supplier(:closed))).to eq([ nil, "listing_closed" ])
-      expect(outcome(offered: 2, available: 0, state: supplier(:closed))).to eq([ nil, "listing_closed" ])
+    # The owner's rule changed (2026-12-11, confirmed 2026-12-13): a closed
+    # or gone listing no longer keeps its stock; it is treated like sold out.
+    it "takes the offer of a closed or gone listing to 0, like sold out, and has nothing to write at 0" do
+      expect(outcome(offered: 2, available: 2, state: supplier(:closed))).to eq([ 0, "listing_closed" ])
+      expect(outcome(offered: 2, available: 1, state: supplier(:closed))).to eq([ 0, "listing_closed" ])
+      expect(decide(offered: 2, available: 2, state: supplier(:closed)).lowers?(2)).to be(true)
+      expect(outcome(offered: 2, available: 0, state: supplier(:closed))).to eq([ 0, "listing_closed" ])
+      expect(decide(offered: 2, available: 0, state: supplier(:closed)).write?(0)).to be(false)
+      expect(decide(offered: 2, available: -1, state: supplier(:closed)).write?(-1)).to be(false)
+    end
+
+    it "offers the owner's own units at a closed or gone listing, and nothing after them" do
+      closed = supplier(:closed)
+      expect(outcome(purchased: 3, offered: 2, available: 2, state: closed)).to eq([ 3, "own_goods" ])
+      expect(outcome(purchased: 3, offered: 2, available: 1, state: closed)).to eq([ 2, "own_goods" ])
+      expect(outcome(purchased: 3, offered: 3, available: 0, state: closed)).to eq([ 0, "listing_closed" ])
+    end
+
+    it "lowers a closed listing also where a refill may not be written now" do
+      expect(outcome(offered: 2, available: 2, state: supplier(:closed), may_refill: false)).to eq([ 0, "listing_closed" ])
+    end
+
+    describe "while a successor listing is proposed" do
+      it "leaves the stock of a closed or sold-out listing alone and does not refill it" do
+        %i[closed sold_out].each do |kind|
+          held = supplier(kind, successor_proposed: true)
+          expect(outcome(offered: 2, available: 2, state: held)).to eq([ nil, "successor_proposed" ])
+          expect(outcome(offered: 2, available: 0, state: held)).to eq([ nil, "successor_proposed" ])
+          expect(decide(offered: 2, available: 2, state: held).write?(2)).to be(false)
+        end
+      end
+
+      it "offers the owner's own units all the same" do
+        expect(outcome(purchased: 3, offered: 2, available: 2, state: supplier(:closed, successor_proposed: true))).to eq([ 3, "own_goods" ])
+        expect(outcome(purchased: 3, offered: 2, available: 1, state: supplier(:sold_out, successor_proposed: true))).to eq([ 2, "own_goods" ])
+      end
+
+      it "holds nothing that delivers or is not known" do
+        expect(outcome(offered: 2, available: 0, state: supplier(successor_proposed: true))).to eq([ 2, "refill" ])
+        expect(outcome(offered: 2, available: 2, state: supplier(:unknown, successor_proposed: true))).to eq([ nil, "supplier_unknown" ])
+      end
     end
 
     it "applies the rule again once the supplier delivers again" do
@@ -129,6 +170,15 @@ RSpec.describe Stock::Policy do
       expect(described_class.starting(supplier(:sold_out)).target).to eq(0)
       expect(described_class.starting(supplier(:unknown)).target).to be_nil
       expect(described_class.starting(supplier(:closed)).target).to be_nil
+    end
+
+    # A product is not created for a listing that closed (decision 4 of
+    # #51's plan): where the rule gives a product the shop has 0, a new one
+    # gets no starting stock and stops (stock_undecided).
+    it "gives no starting stock for a closed or gone listing, although the rule gives 0 for one the shop has" do
+      decision = described_class.starting(supplier(:closed))
+      expect([ decision.target, decision.reason ]).to eq([ nil, "listing_closed" ])
+      expect(outcome(offered: 0, available: 0, state: supplier(:closed))).to eq([ 0, "listing_closed" ])
     end
 
     it "takes integers only" do

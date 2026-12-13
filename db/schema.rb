@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_14_110000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_14_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -978,7 +978,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_110000) do
     t.check_constraint "(quantity_before IS NULL) = (reason::text = 'take_over'::text)", name: "stock_entries_only_a_take_over_writes_nothing"
     t.check_constraint "change = (quantity_after - COALESCE(quantity_before, 0))", name: "stock_entries_change_adds_up"
     t.check_constraint "location_id::text ~ '^gid://shopify/Location/[0-9]+$'::text", name: "stock_entries_location_is_a_location"
-    t.check_constraint "reason::text = ANY (ARRAY['starting_stock'::character varying, 'refill'::character varying, 'cut_back'::character varying, 'sold_out'::character varying, 'own_goods'::character varying, 'take_over'::character varying]::text[])", name: "stock_entries_reason_known"
+    t.check_constraint "reason::text = ANY (ARRAY['starting_stock'::character varying, 'refill'::character varying, 'cut_back'::character varying, 'sold_out'::character varying, 'listing_closed'::character varying, 'own_goods'::character varying, 'take_over'::character varying]::text[])", name: "stock_entries_reason_known"
   end
 
   create_table "stock_webhook_events", force: :cascade do |t|

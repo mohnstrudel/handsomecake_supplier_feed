@@ -35,38 +35,24 @@ RSpec.describe Stock::Supply do
       expect(state(drawing(offer(gone)))).to have_attributes(kind: :closed, detail: "The listing is gone (since 2026-12-09).")
     end
 
-    it "is sold out once a person said so about the closed listing" do
-      prepared = create(:prepared_product, listing_sold_out_at: now - 1.hour, listing_sold_out_by: "owner@example.com")
-      found = state(drawing(offer(listing(availability: "discontinued")), prepared: prepared))
-
-      expect(found).to be_sold_out
-      expect(found.detail).to include("owner@example.com said on 2026-12-10 that it is sold out")
+    # Decision 7 of #51's plan (2026-12-13): a listing that could not be
+    # read is unknown, never closed and so never 0. Gone comes first: it is
+    # made of failed readings, and nothing reads it again.
+    it "is unknown, not closed, when it was shown as closed and its last reading failed" do
+      failed = listing(availability: "discontinued", last_error: { "class" => "Http::NotFoundError" })
+      expect(state(drawing(offer(failed)))).to have_attributes(kind: :unknown, detail: "The last reading of the listing failed.")
     end
 
-    it "takes a person's word for the closing it was said about, not for a later one" do
-      prepared = create(:prepared_product, listing_sold_out_at: now - 2.days, listing_sold_out_by: "owner@example.com")
-      product = listing(availability: "discontinued")
-      variant = drawing(offer(product), prepared: prepared)
-      reopened = ->(at, type = "availability_change") { ProductChange.create!(product: product, change_type: type, field_name: "availability", detected_at: at) }
-
-      reopened.call(now - 3.days)
-      expect(state(variant)).to be_sold_out
-      expect(described_class.word_spent?(prepared)).to be(false)
-
-      # It took pre-orders again after the word, and closed once more.
-      reopened.call(now - 1.day)
-      expect(state(variant)).to be_closed
-      expect(described_class.word_spent?(prepared)).to be(true)
-
-      relisted = create(:prepared_product, listing_sold_out_at: now - 2.days, listing_sold_out_by: "owner@example.com")
-      gone = listing(availability: "discontinued", delisted_at: now - 1.hour)
-      ProductChange.create!(product: gone, change_type: "relisted", field_name: "delisted_at", detected_at: now - 1.day)
-      expect(state(drawing(offer(gone), prepared: relisted))).to be_closed
+    it "is closed when it is gone, although its last readings failed" do
+      gone = listing(availability: "discontinued", delisted_at: now - 1.day, last_error: { "class" => "Http::NotFoundError" })
+      expect(state(drawing(offer(gone)))).to have_attributes(kind: :closed, detail: "The listing is gone (since 2026-12-09).")
+      shown_as_preorder = listing(availability: "preorder", delisted_at: now - 1.day, last_error: { "class" => "Http::NotFoundError" })
+      expect(state(drawing(offer(shown_as_preorder)))).to be_closed
     end
 
-    it "is not sold out by a person's word while the listing delivers again" do
-      prepared = create(:prepared_product, listing_sold_out_at: now - 1.hour, listing_sold_out_by: "owner@example.com")
-      expect(state(drawing(offer(listing(availability: "in_stock")), prepared: prepared))).to be_can_deliver
+    it "is closed whatever the age of its reading" do
+      expect(state(drawing(offer(listing(availability: "discontinued", last_scraped_at: now - 30.days))))).to be_closed
+      expect(state(drawing(offer(listing(availability: "discontinued", last_scraped_at: now - 30.days, delisted_at: now - 20.days))))).to be_closed
     end
 
     it "is unknown when its last reading failed, it was never read or not lately, or it says nothing usable" do
@@ -137,6 +123,46 @@ RSpec.describe Stock::Supply do
       expect(state(drawing(offer(listing(last_scraped_at: old)), offer(listing(last_error: { "class" => "Http::StatusError" }))))).to have_attributes(kind: :unknown, stale: [])
       expect(state(drawing(offer(listing(last_scraped_at: old)), offer(listing(availability: "out_of_stock"))))).to have_attributes(kind: :sold_out, stale: [])
       expect(state(drawing(offer(listing(last_scraped_at: old)), offer(listing(availability: "discontinued"))))).to have_attributes(kind: :closed, stale: [])
+    end
+  end
+
+  # Decisions 1 and 2 of #51's plan (2026-12-13): an open proposal of a
+  # successor listing holds the stock of a closed and of a sold-out listing.
+  describe "a successor listing proposed for the product" do
+    let(:prepared) { create(:prepared_product) }
+    let(:successor) { create(:prepared_product) }
+
+    def propose(status: "open", **attributes) = SuccessorCandidate.create!(prepared_product: prepared, successor: successor, status: status, **attributes)
+
+    it "marks a closed, a gone and a sold-out state, and says so" do
+      propose
+      closed = state(drawing(offer(listing(availability: "discontinued")), prepared: prepared))
+      expect(closed).to have_attributes(kind: :closed, successor_proposed: true)
+      expect(closed.detail).to eq("The listing is closed. A successor listing is proposed for the product: the stock stays until that is decided.")
+      expect(state(drawing(offer(listing(availability: "discontinued", delisted_at: now - 1.day)), prepared: prepared))).to have_attributes(kind: :closed, successor_proposed: true)
+      expect(state(drawing(offer(listing(availability: "out_of_stock")), prepared: prepared))).to have_attributes(kind: :sold_out, successor_proposed: true)
+    end
+
+    it "never marks a state that delivers or is not known" do
+      propose
+      expect(state(drawing(offer(listing(availability: "in_stock")), prepared: prepared))).to have_attributes(kind: :can_deliver, successor_proposed: false)
+      failed = listing(availability: "discontinued", last_error: { "class" => "Http::NotFoundError" })
+      expect(state(drawing(offer(failed), prepared: prepared))).to have_attributes(kind: :unknown, successor_proposed: false)
+    end
+
+    it "marks nothing once the proposal was refused, lapsed or joined" do
+      decided = { decided_by: "owner@example.com", decided_at: now }
+      [ [ "refused", decided ], [ "lapsed", {} ], [ "joined", decided.merge(carried_by: "person") ] ].each do |status, attributes|
+        candidate = propose(status: status, **attributes)
+        expect(state(drawing(offer(listing(availability: "discontinued")), prepared: prepared))).to have_attributes(kind: :closed, successor_proposed: false)
+        candidate.destroy!
+      end
+    end
+
+    it "marks only the product the successor is proposed for, not the new listing's" do
+      propose
+      expect(state(drawing(offer(listing(availability: "discontinued")), prepared: successor))).to have_attributes(kind: :closed, successor_proposed: false)
+      expect(state(drawing(offer(listing(availability: "discontinued"))))).to have_attributes(successor_proposed: false)
     end
   end
 

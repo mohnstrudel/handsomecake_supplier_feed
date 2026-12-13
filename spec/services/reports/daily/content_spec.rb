@@ -490,6 +490,9 @@ RSpec.describe Reports::Daily::Content do
       closed = stocked_product(skus: %w[closed-1], origin: "created", managed: true, listing: { availability: "discontinued" }, now: now)
       closed.shop_variants.each { |variant| started_with(variant) && shop_stated(variant, 1, at: now - 30.minutes) }
       stocked_product(skus: %w[observed-1], now: now)
+      # A closed listing the shop states 0 for is neither due nor listed.
+      at_zero = stocked_product(skus: %w[closed-0], origin: "created", managed: true, listing: { availability: "discontinued" }, now: now)
+      at_zero.shop_variants.each { |variant| started_with(variant) && shop_stated(variant, 0, at: now - 30.minutes) }
 
       stock = content["stock"]
       rows = Stock::Status.rows(now: now)
@@ -497,9 +500,10 @@ RSpec.describe Reports::Daily::Content do
       expect(stock["counts"]).to eq(Stock::Status.counts(rows))
       expect(stock["read_at"]).to eq((now - 20.minutes).iso8601)
       expect(stock["due"]["items"].map { |item| item.slice("id", "sku", "available", "target", "reason") }).to eq(
-        rows.select(&:due?).map { |row| { "id" => due.id, "sku" => row.sku, "available" => row.available, "target" => row.decision.target, "reason" => row.decision.reason } }
+        rows.select(&:due?).map { |row| { "id" => row.variant.prepared_variant.prepared_product_id, "sku" => row.sku, "available" => row.available, "target" => row.decision.target, "reason" => row.decision.reason } }
       )
-      expect(stock["due"]["items"].map { |item| item["sku"] }).to eq([ "due-1" ])
+      # A closed listing still on offer is due for 0 (owner, 2026-12-11, confirmed 2026-12-13).
+      expect(stock["due"]["items"].map { |item| item.values_at("sku", "target", "reason") }).to eq([ [ "due-1", 2, "cut_back" ], [ "closed-1", 0, "listing_closed" ] ])
       expect(stock["closed"]["items"].map { |item| item["id"] }).to eq([ closed.id ])
     end
 

@@ -4,9 +4,11 @@ module Stock
   #
   # kind:
   #   :can_deliver  the listing takes orders (pre-order or in stock)
-  #   :sold_out     the supplier says it is out of stock or states 0 units,
-  #                 or a person said a closed listing is sold out
-  #   :closed       the listing closed or is gone: not the same as sold out
+  #   :sold_out     the supplier says it is out of stock or states 0 units
+  #   :closed       the listing closed or is gone. A fact of its own, so that
+  #                 the ledger, the admin interface and the report tell it
+  #                 from sold out; the stock rule treats it alike (owner,
+  #                 2026-12-11, confirmed 2026-12-13)
   #   :unknown      not read, not read recently, the last reading failed, or
   #                 the supplier says nothing that can be used
   # quantity: the units the supplier states for the variant, nil where it
@@ -21,8 +23,12 @@ module Stock
   #   their last reading is older than the maximum age: a reading of them
   #   decides the variant. Empty where anything else leaves it unknown, or
   #   it is not unknown.
-  SupplierState = Data.define(:kind, :quantity, :read_at, :detail, :listings, :stale) do
-    def initialize(kind:, quantity:, read_at:, detail:, listings: [], stale: [])
+  # successor_proposed: a successor listing is proposed for the variant's
+  #   product (an open row of successor_candidates) while it is sold out or
+  #   closed; false otherwise, and always false for a state that delivers or
+  #   is unknown. Stock::Policy leaves such a stock alone.
+  SupplierState = Data.define(:kind, :quantity, :read_at, :detail, :listings, :stale, :successor_proposed) do
+    def initialize(kind:, quantity:, read_at:, detail:, listings: [], stale: [], successor_proposed: false)
       super
     end
 

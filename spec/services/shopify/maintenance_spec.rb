@@ -151,14 +151,91 @@ RSpec.describe Shopify::Push, "maintaining a product" do
       expect(variant.stock_entries.last).to have_attributes(reason: "sold_out", quantity_before: 2, quantity_after: 0, change: -2)
     end
 
-    it "keeps the stock of a closed listing and says why" do
+    # The owner's rule changed (2026-12-11, confirmed 2026-12-13): a closed
+    # listing no longer keeps its stock until a person says it is sold out;
+    # it is treated like one that sold out. This example replaces "keeps the
+    # stock of a closed listing and says why".
+    it "takes the offer of a closed listing to 0: a compare-and-set, entered in the ledger and read back" do
+      prepared = created_product
+      listing(prepared).update_columns(availability: "discontinued", last_scraped_at: 3.days.ago)
+
+      preview, push = maintained(prepared)
+
+      expect(planned(preview)).to eq([ [ "stock", "planned", { "sku" => sku, "rule" => "listing_closed", "from" => 2, "to" => 0 } ] ])
+      expect(push.status).to eq("done")
+      expect(shop.sent("SetStock").sole.dig("input", "quantities", 0)).to include("quantity" => 0, "changeFromQuantity" => 2)
+      expect(variant.stock_entries.last).to have_attributes(reason: "listing_closed", quantity_before: 2, quantity_after: 0, change: -2, run_id: push.run_id, details: { "rule" => "listing_closed" })
+      expect([ shop.stock_of(sku), variant.reload.shop_available, variant.shop_read_via ]).to eq([ 0, 0, "push" ])
+      # A lowering rests on the last reading: nothing is read for it.
+      expect(reads).to eq([])
+      expect(codes(push)).not_to include("listing_closed", "differs_after_write")
+    end
+
+    it "offers the owner's own units at a closed listing" do
+      prepared = created_product
+      shop.sell(sku)
+      Imports::Decisions.new(prepared, by: by).record_purchase(variant, quantity: 3, purchased_on: Date.current, reference: "PO-1")
+      listing(prepared).update_columns(availability: "discontinued", last_scraped_at: Time.current)
+
+      _, push = maintained(prepared)
+
+      expect(push.status).to eq("done")
+      expect(shop.stock_of(sku)).to eq(2)
+      expect(variant.stock_entries.last).to have_attributes(reason: "own_goods", quantity_before: 1, quantity_after: 2)
+    end
+
+    it "takes the offer of a closed listing to 0 while something blocks the plan" do
       prepared = created_product
       listing(prepared).update_columns(availability: "discontinued", last_scraped_at: Time.current)
+      Imports::Decisions.new(prepared, by: by).pause("checking")
+
+      _, push = maintained(prepared)
+
+      expect(push.status).to eq("done")
+      expect(codes(push)).to include("plan_blocked")
+      expect(shop.stock_of(sku)).to eq(0)
+      expect(variant.stock_entries.last).to have_attributes(reason: "listing_closed", quantity_before: 2, quantity_after: 0, change: -2)
+    end
+
+    # The plan's assumption, read from the code: the run works from the
+    # shop's variants, not from the plan's, so it reaches the stock of a
+    # product that is excluded because its listing is gone.
+    it "takes the offer of a gone listing to 0 for a product excluded because of it" do
+      prepared = created_product
+      listing(prepared).update_columns(availability: "discontinued", delisted_at: Time.current, last_error: { "class" => "Http::NotFoundError" })
+      prepared = prepare(prepared).prepared
+      expect(prepared.state).to eq("excluded")
+      expect(prepared.exclusion_reasons.map { |reason| reason["code"] }).to include("supplier_delisted")
+
+      preview, push = maintained(prepared)
+
+      expect(planned(preview)).to eq([ [ "stock", "planned", { "sku" => sku, "rule" => "listing_closed", "from" => 2, "to" => 0 } ] ])
+      expect(push.status).to eq("done")
+      expect(shop.stock_of(sku)).to eq(0)
+      expect(variant.stock_entries.last).to have_attributes(reason: "listing_closed", quantity_before: 2, quantity_after: 0, change: -2)
+    end
+
+    it "lowers nothing for a closed listing while a successor listing is proposed for the product, and says why" do
+      prepared = created_product
+      listing(prepared).update_columns(availability: "discontinued", last_scraped_at: Time.current)
+      SuccessorCandidate.create!(prepared_product: prepared, successor: create(:prepared_product))
 
       push = maintain(prepared)
 
       expect(push.steps).to eq([])
-      expect(codes(push)).to include("listing_closed")
+      note = push.problems.detect { |problem| problem["code"] == "successor_proposed" }
+      expect(note["detail"]).to include(sku, "The listing is closed.", "A successor listing is proposed", "Nothing is lowered or refilled until the proposal is decided.")
+    end
+
+    it "lowers nothing for a closed listing whose last reading failed: what it has is not known" do
+      prepared = created_product
+      listing(prepared).update_columns(availability: "discontinued", last_scraped_at: 1.day.ago, last_error: { "class" => "Http::NotFoundError" })
+
+      push = maintain(prepared)
+
+      expect(push.steps).to eq([])
+      expect(codes(push)).to include("supplier_unknown")
+      expect(codes(push)).not_to include("listing_closed")
     end
   end
 
