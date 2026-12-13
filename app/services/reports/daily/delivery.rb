@@ -4,9 +4,9 @@ require "net/smtp"
 module Reports
   module Daily
     # The only way the daily report is sent (docs/IMPORT.md, "The daily
-    # report"): bin/rails report:send calls it, and so will whatever sends it
-    # at the local time (#31). A business day gets one report and at most one
-    # mail, however often and whenever it is called.
+    # report"): the daily run calls it at REPORT_TIME (Daily::Run, job
+    # report), and bin/rails report:send by hand. A business day gets one
+    # report and at most one mail, however often and whenever it is called.
     #
     # 1. Under the report's lock (Lock): while another call holds it, nothing
     #    is done.
