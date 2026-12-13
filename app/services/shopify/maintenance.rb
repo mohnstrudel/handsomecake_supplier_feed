@@ -13,14 +13,16 @@ module Shopify
   #   lower one), the cost where it differs, and the warehouse location
   #   where the plan says another;
   # * a discount a person entered (Discount), for a product of either
-  #   origin, also only while nothing blocks its plan: the regular price
-  #   less the amount as the price and the regular price as the compare-at
-  #   price, followed while the discount is on, and the regular price back
-  #   without a compare-at price once it is over (Discounts::Policy). It is
-  #   the one way a run lowers a price, and the one price it writes of a
-  #   product the shop had. What the run wrote is recorded on the discount
-  #   at once; a price or compare-at price the run did not write is never
-  #   overwritten.
+  #   origin: the regular price less the amount as the price and the
+  #   regular price as the compare-at price, followed while the discount is
+  #   on, and the regular price back without a compare-at price once it is
+  #   over (Discounts::Policy). It is the one way a run lowers a price, and
+  #   the one price it writes of a product the shop had. Its end is always
+  #   written; for a product the import created its start and its follow
+  #   wait for a plan nothing blocks, and for one the shop had the plan
+  #   plays no part (owner, 2026-12-13). What the run wrote is recorded on
+  #   the discount at once; a price or compare-at price the run did not
+  #   write is never overwritten.
   #
   # A refill rests on a reading of the supplier's listing that is at most
   # STOCK_REFILL_READING_MINUTES old; an older one is read again first,
@@ -78,9 +80,7 @@ module Shopify
       return refuse_alone("shop_product_missing", "The shop no longer has #{link.shopify_product_id}: nothing is written, and nothing is created again.") if state.nil?
 
       ready = !plan.blocked?
-      unless ready
-        note("plan_blocked", "Something blocks the plan (#{plan.blockers.map(&:code).uniq.join(', ')}): there is no refill, and no price, cost or warehouse location is written. Lowering and the owner's own units are.")
-      end
+      note("plan_blocked", plan_blocked(plan, link)) unless ready
       pairs = plan.variants.any? ? Completion.call(plan, state, references: references).variants : {}
       Stock::Mapping.from_reading!(@prepared, plan, state, pairs) if pairs.any?
 
@@ -97,6 +97,18 @@ module Shopify
       end
       intents.each { |intent| (answer = mutate(intent.name, intent.document, intent.variables, intent.payload, about: intent.about)) && intent.after&.call(answer) }
       finish(maintained(state.id, location), nil)
+    end
+
+    # What waits for a plan nothing blocks, and what does not: the price of
+    # a product the shop had is never written but for a discount, and a
+    # discount does not wait for its plan (#discount_moves?).
+    def plan_blocked(plan, link)
+      codes = plan.blockers.map(&:code).uniq.join(", ")
+      if link.created?
+        "Something blocks the plan (#{codes}): there is no refill, no price, cost or warehouse location is written, and no discount is started or followed. Lowering, the owner's own units and the end of a discount are."
+      else
+        "Something blocks the plan (#{codes}): there is no refill. Lowering, the owner's own units and the discounts a person entered are written."
+      end
     end
 
     def refuse_alone(code, detail)
@@ -250,13 +262,16 @@ module Shopify
 
     # --- discounts ------------------------------------------------------------------
 
-    # Open decision 1 of #14, the default (a): like every price, a discount
-    # waits for a plan nothing blocks. It is not started, followed or
-    # ended, and a stop is not reported, while something blocks the plan
-    # (plan_blocked says so). The owner's other options would be (b)
-    # `ready || decision.intent == "end"`, and (c) that and
-    # `|| link.existing?`.
-    def discount_moves?(_decision, _link, ready) = ready
+    # Open decision 1 of #14, answered by the owner on 2026-12-13: the end
+    # of a discount is always written; for a product the shop had, the plan
+    # plays no part for discounts. While something blocks the plan of a
+    # product the import created, whose regular price is the plan's, a
+    # discount is not started or followed and a stop of it is not reported
+    # (plan_blocked says so); its end is written all the same, so that a
+    # discount that is over does not stay in the shop. One the shop had
+    # starts, follows and ends whatever blocks its plan: its price was never
+    # the plan's.
+    def discount_moves?(decision, link, ready) = ready || !link.created? || decision.intent == "end"
 
     # { the shop's variant ID => DiscountWrite } for each open discount of
     # the product that a run wrote or that is on today, where the shop still

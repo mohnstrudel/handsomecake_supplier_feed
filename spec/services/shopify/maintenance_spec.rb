@@ -389,22 +389,74 @@ RSpec.describe Shopify::Push, "maintaining a product" do
       expect(variant.discounts.map { |row| row.state(FeedSettings.business_day) }).to eq(%w[closed lapsed])
     end
 
-    it "waits while something blocks the plan: it is not started, followed or ended" do
-      prepared = created_product
-      discount!(prepared, 50)
-      Imports::Decisions.new(prepared, by: by).pause("checking")
+    # Owner, 2026-12-13 (open decision 1 of #14): the end of a discount is
+    # always written; its start and its follow wait, its regular price being the plan's.
+    describe "while something blocks the plan" do
+      def hold(prepared) = Imports::Decisions.new(prepared, by: by).pause("checking")
+      def release(prepared) = Imports::Decisions.new(prepared, by: by).release
 
-      push = maintain(prepared)
+      it "is not started or followed, and a stop of it is not reported" do
+        prepared = created_product
+        regular = regular_of(prepared)
+        node["compareAtPrice"] = money(regular + 10)
+        discount!(prepared, 50)
+        hold(prepared)
 
-      expect(push.steps).to eq([])
-      expect(codes(push)).to include("plan_blocked")
-      Imports::Decisions.new(prepared, by: by).release
-      maintained(prepared)
-      Imports::Decisions.new(prepared, by: by).end_discount(variant)
-      Imports::Decisions.new(prepared, by: by).pause("checking")
+        push = maintain(prepared)
 
-      expect(maintain(prepared).steps).to eq([])
-      expect(variant.discounts.sole.state(FeedSettings.business_day)).to eq("over_in_shop")
+        expect(push.steps).to eq([])
+        expect(push.problems).to include(a_hash_including("code" => "plan_blocked", "detail" => a_string_including(
+          "no price, cost or warehouse location is written, and no discount is started or followed. Lowering, the owner's own units and the end of a discount are."
+        )))
+        expect(codes(push)).not_to include("compare_at_in_shop")
+
+        node["compareAtPrice"] = nil
+        release(prepared)
+        maintained(prepared)
+        discount!(prepared, 80)
+        hold(prepared)
+
+        expect(maintain(prepared).steps).to eq([])
+        expect(variant.discounts.sole).to have_attributes(amount_eur: BigDecimal("80"), sale_price_eur: regular - 50)
+        expect(node).to include("price" => money(regular - 50), "compareAtPrice" => money(regular))
+      end
+
+      it "is ended all the same: the regular price is back, and nothing else of the variant is written" do
+        prepared = created_product
+        regular = regular_of(prepared)
+        discount!(prepared, 50)
+        maintained(prepared)
+        Imports::Decisions.new(prepared, by: by).end_discount(variant)
+        hold(prepared)
+        node["inventoryItem"]["unitCost"] = { "amount" => "1.00" }
+
+        preview, push = maintained(prepared)
+
+        expect(codes(preview)).to include("plan_blocked")
+        expect(prices(preview)["variables"]["variants"]).to eq([ { "id" => node["id"], "price" => money(regular), "compareAtPrice" => nil } ])
+        expect(preview.steps.map { |entry| entry["name"] }).to eq([ "prices" ])
+        expect(push.status).to eq("done")
+        expect(node).to include("price" => money(regular), "compareAtPrice" => nil)
+        expect(node.dig("inventoryItem", "unitCost", "amount")).to eq("1.00")
+        expect(variant.discounts.sole).to have_attributes(closed_run_id: push.run_id, closed_at: be_present)
+        expect(maintain(prepared).steps).to eq([])
+      end
+
+      it "reports a stop of its end, and overwrites nothing" do
+        prepared = created_product
+        regular = regular_of(prepared)
+        discount!(prepared, 50)
+        maintained(prepared)
+        Imports::Decisions.new(prepared, by: by).end_discount(variant)
+        hold(prepared)
+        node["price"] = money(regular - 70)
+
+        push = maintain(prepared)
+
+        expect(push.steps).to eq([])
+        expect(codes(push)).to include("plan_blocked", "discount_changed_in_shop")
+        expect(variant.discounts.sole.state(FeedSettings.business_day)).to eq("over_in_shop")
+      end
     end
 
     it "is not overwritten where the shop's price changed during it: a note naming both, and the stock is still written" do
@@ -456,6 +508,20 @@ RSpec.describe Shopify::Push, "maintaining a product" do
       expect(push.problems).to include(a_hash_including("code" => "discount_variant_missing", "detail" => "#{sku}: the shop no longer has the variant #{gone} the discount of 50.00 is for: nothing of it is written."))
       expect(push.steps).to eq([])
       expect(variant.discounts.sole.state(FeedSettings.business_day)).to eq("over_in_shop")
+    end
+
+    # A draft is activated only as it was planned: a discounted price is a difference like any other.
+    it "keeps a draft from being activated while it is in the shop" do
+      prepared = created_product
+      activation = -> { described_class.new(by: by, client: reader, seal: no_seal, activate: true).call(prepared) }
+      expect(codes(activation.call)).not_to include("draft_differs")
+      discount!(prepared, 50)
+      maintained(prepared)
+
+      push = activation.call
+
+      expect(push.problems).to include(a_hash_including("code" => "draft_differs", "detail" => a_string_including("variant.price")))
+      expect(push.steps).to eq([])
     end
 
     describe "what the shop answers" do
@@ -731,15 +797,35 @@ RSpec.describe Shopify::Push, "maintaining a product" do
         expect(variant.discounts.sole.state(FeedSettings.business_day)).to eq("over_in_shop")
       end
 
-      it "waits while something blocks the plan" do
+      # Owner, 2026-12-13 (open decision 1 of #14): its price was never the plan's.
+      it "starts and ends whatever blocks the plan: for such a product the plan plays no part" do
         prepared = paired
         decisions(prepared).set_discount(variant, amount: 55)
         decisions(prepared).pause("checking")
 
-        push = maintain(prepared)
+        preview, push = maintained(prepared)
 
-        expect(push.steps).to eq([])
-        expect(codes(push)).to include("plan_blocked")
+        expect(push.problems).to include(a_hash_including("code" => "plan_blocked", "detail" => a_string_including(
+          "there is no refill. Lowering, the owner's own units and the discounts a person entered are written."
+        )))
+        expect(prices(preview)["variables"]["variants"]).to eq([ { "id" => node["id"], "price" => "545.00", "compareAtPrice" => "600.00" } ])
+        expect(push.status).to eq("done")
+        expect(node).to include("price" => "545.00", "compareAtPrice" => "600.00")
+
+        decisions(prepared).set_discount(variant, amount: 100)
+        preview, push = maintained(prepared)
+
+        expect(prices(preview)["variables"]["variants"]).to eq([ { "id" => node["id"], "price" => "500.00", "compareAtPrice" => "600.00" } ])
+        expect(push.status).to eq("done")
+
+        decisions(prepared).end_discount(variant)
+        preview, push = maintained(prepared)
+
+        expect(prices(preview)["variables"]["variants"]).to eq([ { "id" => node["id"], "price" => "600.00", "compareAtPrice" => nil } ])
+        expect(push.status).to eq("done")
+        expect(node).to include("price" => "600.00", "compareAtPrice" => nil)
+        expect(variant.discounts.sole).to be_closed
+        expect(shop.mutations.map(&:first)).to eq(%w[UpdateVariants UpdateVariants UpdateVariants])
       end
     end
   end
