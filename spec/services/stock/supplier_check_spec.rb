@@ -76,6 +76,41 @@ RSpec.describe Stock::SupplierCheck do
     expect(reads("yagami")).to have_been_made.once
   end
 
+  # The daily run goes on at its next tick with what a tick did not get to.
+  it "leaves out the listings whose reading began since a moment, when told, and keeps the runners' own limit" do
+    prepared!("ruri")
+    prepared!("yagami", managed: true)
+    supplier.products.update_all(last_attempted_at: 2.days.ago)
+    product("yagami").update_columns(last_attempted_at: 5.minutes.ago)
+
+    check = described_class.new(trigger: "spec", not_attempted_since: 10.minutes.ago)
+
+    expect(check.due).to eq([ product("ruri") ])
+    expect(described_class.new(trigger: "spec").due).to eq([ product("yagami"), product("ruri") ])
+    expect(check.call.sole.options).to eq("product_ids" => [ product("ruri").id ], "detail_limit" => 1)
+  end
+
+  it "shares max_runtime among the runners of every supplier, each given what is left, never no limit" do
+    other = create(:supplier)
+    listings = [ product("yagami"), create(:product, :published, supplier: other) ]
+    allow_any_instance_of(described_class).to receive(:due).and_return(listings)
+    clock = [ 50.0 ]
+    allow(Process).to receive(:clock_gettime).and_wrap_original do |original, *arguments|
+      arguments == [ Process::CLOCK_MONOTONIC ] ? clock.first : original.call(*arguments)
+    end
+    given = []
+    allow(Synchronization::Runner).to receive(:new) do |_supplier, **arguments|
+      given << arguments[:options][:max_runtime]
+      runner = double("runner")
+      allow(runner).to receive(:call) { clock[0] += 400 }
+      runner
+    end
+
+    described_class.new(trigger: "spec", max_runtime: 300).call
+
+    expect(given).to eq([ 300, described_class::MIN_RUNTIME ])
+  end
+
   it "asks no model, prepares nothing and writes nothing to the shop when stock, availability and price changed" do
     prepared!("yagami", managed: true)
     yagami = product("yagami")

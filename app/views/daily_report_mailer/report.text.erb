@@ -115,7 +115,14 @@ Requests of the admin interface that started and never finished (look at the sho
 <% if problems["failed_jobs"].present? %>
 Failed jobs: <%= report_counts(problems["failed_jobs"]) %>.
 <% end %>
-<% if previous.nil? && feeds.empty? && [ runs, syncs, writes, requests ].all? { |list| list.nil? || list["total"].to_i.zero? } && stops.values.all?(&:blank?) && problems["failed_jobs"].blank? %>
+<% daily_jobs = problems["daily_jobs"].to_a %>
+<% if daily_jobs.any? %>
+Daily jobs not finished when the report was built:
+<% daily_jobs.each do |job| %>
+* <%= report_daily_job(job) %>
+<% end %>
+<% end %>
+<% if previous.nil? && feeds.empty? && [ runs, syncs, writes, requests ].all? { |list| list.nil? || list["total"].to_i.zero? } && stops.values.all?(&:blank?) && problems["failed_jobs"].blank? && daily_jobs.empty? %>
 None in the period.
 <% end %>
 <% end %>

@@ -5,28 +5,45 @@ module Stock
   # NOT_FOUND_THRESHOLD. First the listings behind variants whose stock the
   # import manages, then those of the other prepared products, each when its
   # last reading is older than STOCK_CHECK_AFTER_HOURS. Every other listing
-  # stays with suppliers:refresh_existing.
+  # stays with the refresh of known listings (the daily run's job listings,
+  # or suppliers:refresh_existing by hand).
   #
   #   Stock::SupplierCheck.new.call   # => [SyncRun, …]
   #
   # Like every synchronisation it asks no model, prepares nothing and writes
   # nothing to the shop: what it reads is the supplier's data, and the stock
-  # rule reads that later. Nothing schedules it (bin/rails
-  # stock:check_suppliers is what a scheduler would call).
+  # rule reads that later. The daily run (Daily::Run, job stock_listings)
+  # starts it every morning; bin/rails stock:check_suppliers starts it by
+  # hand.
+  #
+  # max_runtime: the seconds the whole check may take, for every supplier
+  # together; each runner gets what is left of them when it begins. Without
+  # it each runner keeps its own limit (SYNC_MAX_RUNTIME_SECONDS).
+  # not_attempted_since: a listing whose reading was begun at or after this
+  # moment is left out, so that a check that goes on later reads none twice.
   class SupplierCheck
-    def initialize(batch_size: FeedSettings.stock_check_batch_size, after: FeedSettings.stock_check_after_hours.hours, trigger: "cli", now: Time.current)
+    # A runner is never given less: a limit of 0 would be none at all.
+    MIN_RUNTIME = 0.001
+
+    def initialize(batch_size: FeedSettings.stock_check_batch_size, after: FeedSettings.stock_check_after_hours.hours, trigger: "cli", now: Time.current,
+                   max_runtime: nil, not_attempted_since: nil)
       @batch_size = batch_size
       @after = after
       @trigger = trigger
       @now = now
+      @max_runtime = max_runtime
+      @not_attempted_since = not_attempted_since
     end
 
     def call
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       due.group_by(&:supplier).filter_map do |supplier, products|
         next unless supplier.active?
 
         ids = products.map(&:id)
-        Synchronization::Runner.new(supplier, mode: "refresh", trigger: @trigger, options: { product_ids: ids, detail_limit: ids.size }).call
+        options = { product_ids: ids, detail_limit: ids.size }
+        options[:max_runtime] = [ @max_runtime - (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started), MIN_RUNTIME ].max if @max_runtime
+        Synchronization::Runner.new(supplier, mode: "refresh", trigger: @trigger, options: options).call
       end
     end
 
@@ -49,9 +66,10 @@ module Stock
     private
 
     def waiting(ids)
-      Product.where(id: ids).published.not_delisted.includes(:supplier)
-             .where("products.last_scraped_at IS NULL OR products.last_scraped_at < ?", @now - @after)
-             .order(Arel.sql("products.last_scraped_at ASC NULLS FIRST, products.id ASC"))
+      scope = Product.where(id: ids).published.not_delisted.includes(:supplier)
+                     .where("products.last_scraped_at IS NULL OR products.last_scraped_at < ?", @now - @after)
+      scope = scope.where("products.last_attempted_at IS NULL OR products.last_attempted_at < ?", @not_attempted_since) if @not_attempted_since
+      scope.order(Arel.sql("products.last_scraped_at ASC NULLS FIRST, products.id ASC"))
     end
   end
 end

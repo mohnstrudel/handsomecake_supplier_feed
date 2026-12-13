@@ -58,6 +58,9 @@ module Ops
     WAITING = 15.minutes
     # A daily report still being sent after this long: its process died.
     SENDING = 10.minutes
+    # The daily run's report begun later than this after its time: the
+    # Scheduler entry runs at another minute than REPORT_TIME's.
+    LATE_REPORT = 5.minutes
 
     def initialize(now: Time.current)
       @now = now
@@ -73,6 +76,7 @@ module Ops
       section("Images") { images }
       section("The scheduled run of the import") { scheduled_run }
       section("Heroku Scheduler: the last run of each entry") { scheduler }
+      section("Daily run (not needed for stage 1)") { daily_run }
       section("Stock") { stock }
       section("The webhook (not needed for stage 1)") { webhook }
       section("Jobs (not needed for stage 1)") { jobs }
@@ -291,35 +295,94 @@ module Ops
     end
 
     # One line per entry the guide lists (docs/HEROKU_DEPLOYMENT.md, step 5).
-    # The tasks record trigger "scheduler" when Heroku Scheduler started them.
+    # The tasks record trigger "scheduler" when Heroku Scheduler started them;
+    # the daily run is seen by the rows of its jobs.
     def scheduler
       syncs = SyncRun.where(trigger: "scheduler")
-      refreshes = syncs.where(mode: "refresh")
       entry("suppliers:sync", "every hour", 1.hour, syncs.where(mode: %w[incremental initial]), need: :stage_one)
       if stage_on?
         entry("imports:automate", "every hour", 1.hour, ImportRun.where(trigger: "scheduler"), need: :stage_one)
       else
         optional("imports:automate (every hour)", "cannot be seen from here while the stage is off: a run records nothing then. Add it before the stage (step 5)")
       end
-      entry("suppliers:refresh_existing", "every day", 1.day, refreshes.where("options -> 'product_ids' IS NULL"), need: :health)
-      entry("stock:check_suppliers", "optional", 1.day, refreshes.where("options -> 'product_ids' IS NOT NULL"),
-            note: "; a run that finds nothing due records nothing")
-      entry("suppliers:retry_failed", "optional", 1.day, syncs.where(mode: "retry"))
-      optional("stock:reconcile (optional)", "records no run of its own: cannot be seen from here")
-      optional("stock:status (optional)", "records nothing: cannot be seen from here")
-      report_entry
+      daily_entry
+      old_daily_entries(syncs)
     end
 
-    # The daily report records no run, only its report, which a call by hand
-    # builds as well; whether it was sent is said under "Mail".
-    def report_entry
-      label = "report:send (every day)"
-      last = DailyReport.order(:created_at).last
+    # The daily run's entry starts every hour and begins the day's jobs once
+    # a day, so it is too old by a day's interval. A call by hand records its
+    # rows as well.
+    def daily_entry
+      label = "daily:run (every hour)"
+      last = DailyJobRun.maximum(:started_at)
       too_old = self.class.too_old_after(1.day)
-      if last.nil? then optional(label, "no daily report stored yet: the entry is missing, or the app is new (not needed for stage 1)")
-      elsif @now - last.created_at > too_old
-        optional(label, "last report built #{at(last.created_at)}: longer ago than #{duration(too_old)}, so the entry is missing or failing (not needed for stage 1)")
-      else ok(label, "last report built #{at(last.created_at)}; whether it was sent is under Mail")
+      if last.nil? then missing(label, "no job begun yet: the entry is missing, or the app is new", need: :health)
+      elsif @now - last > too_old then missing(label, "last job begun #{at(last)}: longer ago than #{duration(too_old)}, so the entry is missing or failing", need: :health)
+      else ok(label, "last job begun #{at(last)}; the day's jobs are under Daily run")
+      end
+    end
+
+    # The entries the daily run replaced (step 5, "Moving from the daily
+    # entries"), by the runs they still record: one left in place reads the
+    # listings a second time. stock:reconcile, stock:status and report:send
+    # record nothing that tells their entry from a call by hand.
+    def old_daily_entries(syncs)
+      runs = syncs.where(mode: %w[refresh retry], started_at: (@now - 2.days)..).order(started_at: :desc).to_a
+      return if runs.empty?
+
+      found = runs.group_by { |run| old_entry(run) }.map { |command, of_entry| "#{command} (last #{at(of_entry.first.started_at)})" }
+      missing("Old daily entries", "#{found.join(', ')}: started by the Scheduler, although the daily run does this now; remove it (step 5)", need: :health)
+    end
+
+    def old_entry(run)
+      return "suppliers:retry_failed" if run.mode == "retry"
+
+      run.options.to_h.key?("product_ids") ? "stock:check_suppliers" : "suppliers:refresh_existing"
+    end
+
+    # The jobs of today's business day (Daily::Status): the report's time,
+    # and each job's due time, state and counts.
+    def daily_run
+      zone = FeedSettings.business_time_zone
+      status = ::Daily::Status.new(FeedSettings.business_day(@now))
+      entries = status.entries
+      report_at = entries.find { |entry| entry.job == "report" }.due_at
+      time = "#{FeedSettings.report_time} #{zone.tzinfo.name}, #{report_at.utc.strftime('%H:%M')} UTC today"
+      if (invalid = FeedSettings.report_time_invalid)
+        missing("REPORT_TIME", "set to #{invalid}: not a time from #{FeedSettings::REPORT_TIME_EARLIEST} to #{FeedSettings::REPORT_TIME_LATEST}, so #{time} is used", need: :health)
+      else
+        ok("REPORT_TIME", "#{time}#{origin('REPORT_TIME')}")
+      end
+      whole("DAILY_MAX_RUNTIME_SECONDS", FeedSettings.daily_max_runtime_seconds, "60 to 3000", "s")
+      ran_before = DailyJobRun.exists?
+      entries.each { |entry| daily_job(entry, zone, ran_before) }
+    end
+
+    def daily_job(entry, zone, ran_before)
+      due = "due #{entry.due_at.in_time_zone(zone).strftime('%H:%M')} (#{entry.due_at.utc.strftime('%H:%M')} UTC)"
+      row = entry.row
+      return daily_job_not_begun(entry, due, ran_before) if row.nil?
+
+      detail = entry.detail(zone).presence unless row.running?
+      text = [ "#{due}: #{row.status.tr('_', ' ')}", ("began #{at(row.started_at)}" if row.started_at), detail ].compact.join(", ")
+      late = row.started_at && row.started_at - row.due_at if entry.job == "report"
+      if late && late > LATE_REPORT
+        minute = FeedSettings.report_time.split(":").last
+        missing(entry.job, "#{text}; it began #{duration(late)} after its time: the Scheduler entry runs at another minute than :#{minute}, or a tick was skipped",
+                need: :health)
+      elsif row.failed? || row.blocked? then missing(entry.job, text, need: :health)
+      elsif row.not_configured? then optional(entry.job, text)
+      else ok(entry.job, text)
+      end
+    end
+
+    # A job without a row: not due yet, or no tick has begun it since.
+    def daily_job_not_begun(entry, due, ran_before)
+      if entry.due_at > @now then ok(entry.job, "#{due}: not yet")
+      elsif !ran_before then optional(entry.job, "#{due}: not begun, and the daily run has begun no job on this app before")
+      elsif @now - entry.due_at > self.class.too_old_after(1.hour)
+        missing(entry.job, "#{due}: no tick has begun it since: is the Scheduler entry bin/rails daily:run there?", need: :health)
+      else ok(entry.job, "#{due}: the next tick begins it")
       end
     end
 
@@ -523,15 +586,15 @@ module Ops
     end
 
     # What the daily report still needs to be sent: the SMTP settings, a
-    # sender, recipients, and the Scheduler entry, which has stored no report
-    # of today or yesterday.
+    # sender, recipients, and the Scheduler entry of the daily run, which
+    # sends it and has stored no report of today or yesterday.
     def report_needs
       needs = []
       needs << "the SMTP settings (SMTP_ADDRESS, SMTP_USERNAME, SMTP_PASSWORD)" unless FeedSettings.mail_configured?
       needs << "MAIL_FROM" unless set?("MAIL_FROM")
       needs << "REPORT_TO" if FeedSettings.report_recipients.empty?
       today = FeedSettings.business_day(@now)
-      needs << "the Scheduler entry bin/rails report:send (every day)" unless DailyReport.where(day: (today - 1)..today).exists?
+      needs << "the Scheduler entry bin/rails daily:run (every hour at :30)" unless DailyReport.where(day: (today - 1)..today).exists?
       needs
     end
 

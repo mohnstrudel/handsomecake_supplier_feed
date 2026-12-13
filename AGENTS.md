@@ -115,6 +115,7 @@ it works.
 | `app/jobs/`, `config/queue.yml`, `config/recurring.yml`, `bin/jobs` | Background jobs, stored in PostgreSQL by Solid Queue. |
 | `app/mailers/`, `config/initializers/mail.rb` | Outgoing mail (SMTP settings from the environment). |
 | `app/services/reports/`, `app/models/daily_report.rb`, `app/mailers/daily_report_mailer.rb`, `app/views/daily_report_mailer/`, `lib/tasks/report.rake` | The daily report: `Daily::Content` (what it shows, from the database alone), `Daily::Delivery` (at most once a day, the only way it is sent), `Daily::Lock`, `Daily::Format` (the mail's helpers), table `daily_reports` (one row a day, its content and the outcome of its delivery), the mail, and `report:show` and `report:send`. |
+| `app/services/daily/`, `app/models/daily_job_run.rb`, `lib/tasks/daily.rake` | The daily run (`bin/rails daily:run`, Heroku Scheduler, hourly at :30): `Schedule` (the business day and each job's local time, from `REPORT_TIME`), `Run` (one tick: each job once a business day, a missed hour made up, the report on time), `Lock` (one tick at a time), `Status` (the day's jobs, for `ops:check` and the report), table `daily_job_runs` (one row per day and job). |
 | `lib/tasks/suppliers.rake` | Entry points for Heroku Scheduler and the command line. |
 | `app/services/ops/`, `lib/tasks/ops.rake` | `Check` (`bin/rails ops:check`): where the app stands for stage 1 of the scheduled run, from the environment and the database alone. It sends no request, writes nothing and prints no credential or personal value (`SECRETS`, `PERSONAL`): such a value is "set" or "not set". |
 | `docs/` | Architecture, FNC integration, API, OpenAPI, MCP, model work (`AI.md`), preparation of products (`IMPORT.md`), Shopify (`SHOPIFY.md`), environment, Heroku guide. |
@@ -133,6 +134,7 @@ bin/ci                                        # everything CI runs
 bin/rails ops:check                           # where the app stands for stage 1: reads only, prints no secret
 bin/rails images:check PRODUCT=<id>           # the content review's image work, no model: requests to the image host
 bin/rails report:show                         # the daily report: today's stored one, or a preview; writes and sends nothing
+bin/rails daily:run                           # the daily jobs that are due and open: listings, the shop's stock, the report
 ```
 
 Run `bundle exec rspec` and `bin/rubocop` before you call a change finished.
@@ -717,6 +719,37 @@ Read `docs/IMPORT.md`, "The daily report", first.
   `Reports::Daily::Content::VERSION`, and the mail still renders a row of
   an older version.
 * Update `docs/IMPORT.md` in the same change.
+
+## Changing the daily run
+
+Read `docs/HEROKU_DEPLOYMENT.md`, step 5, and `docs/IMPORT.md`, "Who sends
+it, and when", first.
+
+* **One hourly entry, each job once a business day from a local time.**
+  Heroku Scheduler starts `bin/rails daily:run` every hour at :30.
+  `Daily::Schedule` works out each job's time per day in
+  `BUSINESS_TIME_ZONE` from `REPORT_TIME`, so that summer and winter come
+  out the same. One row per day and job (`daily_job_runs`) makes a job run
+  once: a job that found the supplier's lock taken or ran out of the
+  tick's time goes on at the next tick, a failed attempt is tried again up
+  to `DailyJobRun::MAX_ATTEMPTS`, and a job of an earlier day is never
+  made up.
+* **The report last and on time.** It waits for no supplier job: at the
+  tick where it is due it goes before the open supplier jobs and names
+  what is not finished. It is sent through `Reports::Daily::Delivery`, in
+  the task's process, never inside a transaction or a job.
+* **It reads and reports.** The listings are read through the
+  synchronisation (`Stock::SupplierCheck`, `Synchronization::Runner`, with
+  their lock, throttle and robots policy), within
+  `DAILY_MAX_RUNTIME_SECONDS` a tick and each listing at most once a day;
+  the shop's stock by queries (`Stock::Reconciliation`).
+
+Do not add to it a write to a shop or to Seal, a push or a dry run, a
+preparation, a model call, a queued job, a retry after a refusal by the
+supplier on the same day, a time in UTC, or a recurring Solid Queue task
+for one of its jobs. `spec/services/daily/run_spec.rb` checks what it
+leaves alone. Update `docs/HEROKU_DEPLOYMENT.md` and `docs/IMPORT.md` in
+the same change.
 
 ## Style
 

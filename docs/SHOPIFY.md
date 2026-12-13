@@ -830,7 +830,11 @@ The import keeps the stock of the products it created, and of a product the
 shop had once a person took it over. Nobody changes that stock by hand in the
 shop (owner, 2026-12-08). Nothing of it runs by itself (owner, 2026-12-10):
 every write is a maintenance run that a person started with the task or
-confirmed in the admin interface.
+confirmed in the admin interface. What happens each morning without a person
+is reading: the daily run (`bin/rails daily:run`) reads the listings behind
+the stock from three hours before `REPORT_TIME` (03:30 in
+`BUSINESS_TIME_ZONE` by default) and the shop's stock an hour before it
+(05:30), and writes nothing to the shop.
 
 ### The rule
 
@@ -904,12 +908,18 @@ again until a person says so again. The section "Shop" shows a spent word as
 such.
 
 The supplier's listings are read by the synchronisation, never here.
-`bin/rails stock:check_suppliers` reads the listings behind the stock again,
-a batch at a time (`STOCK_CHECK_BATCH_SIZE`, those not read within
+`Stock::SupplierCheck` reads the listings behind the stock again, a batch at
+a time (`STOCK_CHECK_BATCH_SIZE`, those not read within
 `STOCK_CHECK_AFTER_HOURS`; the listings of products whose stock the import
 keeps first, then those of the other prepared products), through
 `Synchronization::Runner` in the mode `refresh`: its lock, its throttle, the
-robots policy. A maintenance run that finds a refill due on a reading older
+robots policy. The daily run starts it every morning (its job
+`stock_listings`: `STOCK_CHECK_BATCH_SIZE` listings a day, over as many
+ticks as that takes, each listing at most once a day, and those not read
+within 20 hours where `STOCK_CHECK_AFTER_HOURS` is more, so that a listing
+read yesterday morning is read again this morning); after a refusal by the
+supplier it reads nothing more that day. `bin/rails stock:check_suppliers`
+starts it by hand. A maintenance run that finds a refill due on a reading older
 than `STOCK_REFILL_READING_MINUTES` reads that listing the same way first,
 outside any transaction; when that fails, there is no refill. A push that
 would create a product reads a listing older than
@@ -1259,7 +1269,11 @@ Two ways bring the shop's numbers in, and neither writes to the shop.
 variant the import knows, at the location it keeps or would keep them at,
 and records them. `bin/rails stock:reconcile` runs it, and so does
 `StockReconciliationJob`, which "Read the shop's stock" on the page "Shop
-import" queues. Nothing schedules it.
+import" queues. The daily run runs it every morning, an hour before
+`REPORT_TIME` (its job `shop_stock`), in its own process and not as a job;
+without the shop's settings that job is `not_configured`, and without a
+reading of the shop's references it fails (it reads none itself: see "Not
+built yet"). Nothing else schedules it.
 
 **The webhook receiver** takes what the shop announces at once. It is the one
 endpoint without a session or a token (`AGENTS.md`, rule 11):
@@ -1766,8 +1780,9 @@ work in the shop.
 
 A reading of the shop's references on a schedule of its own, or from a
 button of the admin interface: a push reads them where it needs them, and
-`bin/rails shopify:references` reads them by hand (owner, 2026-12-11; the
-daily jobs are [issue #31](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/31)).
+`bin/rails shopify:references` reads them by hand (owner, 2026-12-11). The
+daily run does not read them either: its reading of the shop's stock rests
+on the last reading a push, the scheduled run or the task made.
 
 For the stock:
 

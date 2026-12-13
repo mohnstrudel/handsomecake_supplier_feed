@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_13_110000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_14_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -99,6 +99,28 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_110000) do
     t.datetime "updated_at", null: false
     t.index ["ai_request_id"], name: "index_ai_results_on_ai_request_id"
     t.index ["fingerprint"], name: "index_ai_results_on_fingerprint", unique: true
+  end
+
+  create_table "daily_job_runs", force: :cascade do |t|
+    t.date "day", null: false
+    t.string "job", null: false
+    t.string "status", default: "waiting", null: false
+    t.integer "attempts", default: 0, null: false
+    t.datetime "due_at", null: false
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.jsonb "summary", default: {}, null: false
+    t.jsonb "error"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["day", "job"], name: "index_daily_job_runs_on_day_and_job", unique: true
+    t.check_constraint "(finished_at IS NOT NULL) = (status::text = ANY (ARRAY['done'::character varying, 'failed'::character varying, 'blocked'::character varying, 'not_configured'::character varying]::text[]))", name: "daily_job_runs_finished_when_ended"
+    t.check_constraint "attempts >= 0 AND (attempts = 0 OR started_at IS NOT NULL)", name: "daily_job_runs_attempts_counted"
+    t.check_constraint "error IS NULL OR jsonb_typeof(error) = 'object'::text", name: "daily_job_runs_error_shape"
+    t.check_constraint "job::text = ANY (ARRAY['stock_listings'::character varying, 'listings'::character varying, 'shop_stock'::character varying, 'report'::character varying]::text[])", name: "daily_job_runs_job_known"
+    t.check_constraint "jsonb_typeof(summary) = 'object'::text", name: "daily_job_runs_summary_shape"
+    t.check_constraint "status::text <> 'running'::text OR started_at IS NOT NULL AND attempts > 0", name: "daily_job_runs_running_was_begun"
+    t.check_constraint "status::text = ANY (ARRAY['waiting'::character varying, 'running'::character varying, 'done'::character varying, 'failed'::character varying, 'blocked'::character varying, 'not_configured'::character varying]::text[])", name: "daily_job_runs_status_known"
   end
 
   create_table "daily_reports", force: :cascade do |t|

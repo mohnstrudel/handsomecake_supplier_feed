@@ -157,6 +157,41 @@ module FeedSettings
   # UTC, the UTC day is still the one before.
   def business_day(at = Time.current) = at.in_time_zone(business_time_zone).to_date
 
+  # The daily run (bin/rails daily:run, Daily::Run). REPORT_TIME is the
+  # local time (BUSINESS_TIME_ZONE, HH:MM) from which it sends the daily
+  # report; the jobs before the report are due up to three hours earlier
+  # (Daily::Schedule) and stay on the report's day only from
+  # REPORT_TIME_EARLIEST on. The Scheduler entry runs at :30, so a time
+  # after REPORT_TIME_LATEST would have no tick left on its day and the
+  # report would never go (a day is never made up). A time outside the two,
+  # or anything that is not a time, counts as REPORT_TIME_DEFAULT (owner's
+  # open decision 2 of #31).
+  REPORT_TIME_DEFAULT = "06:30".freeze
+  REPORT_TIME_EARLIEST = "03:00".freeze
+  REPORT_TIME_LATEST = "23:30".freeze
+
+  def report_time = report_time_value || REPORT_TIME_DEFAULT
+
+  # A REPORT_TIME that is set and counts as the default, to say so
+  # (ops:check); nil otherwise.
+  def report_time_invalid
+    value = ENV["REPORT_TIME"].to_s.strip
+    value.present? && report_time_value.nil? ? value.truncate(20) : nil
+  end
+
+  def report_time_value
+    match = ENV["REPORT_TIME"].to_s.strip.match(/\A(\d{1,2}):(\d{2})\z/)
+    return nil unless match && match[1].to_i <= 23 && match[2].to_i <= 59
+
+    value = format("%02d:%02d", match[1].to_i, match[2].to_i)
+    value.between?(REPORT_TIME_EARLIEST, REPORT_TIME_LATEST) ? value : nil
+  end
+
+  # How long the supplier reads of one tick of the daily run may take, in
+  # seconds: below the minutes between its entry (:30) and the next hourly
+  # synchronisation (:00).
+  def daily_max_runtime_seconds = integer("DAILY_MAX_RUNTIME_SECONDS", 1500).clamp(60, 3000)
+
   # The import layer's preparation of products (docs/IMPORT.md). The
   # deterministic steps need no setting. A model is asked during the
   # preparation only when this switch is on, and a key is set.

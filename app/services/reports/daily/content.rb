@@ -21,7 +21,8 @@ module Reports
     # supplier's description. A product's image is its first approved one,
     # at the supplier's https URL, and an excluded product has none.
     class Content
-      VERSION = 1
+      # 2: problems.daily_jobs, the daily run's unfinished jobs (#31).
+      VERSION = 2
       # The most rows a list holds: the new products, and every other list.
       NEW_PRODUCTS = 50
       LIST = 30
@@ -184,7 +185,8 @@ module Reports
           "writes" => failed_writes,
           "requests" => interrupted_requests,
           "failed_jobs" => SolidQueue::FailedExecution.where(created_at: @period).joins(:job).group("solid_queue_jobs.class_name").count.sort.to_h,
-          "previous_report" => previous_report
+          "previous_report" => previous_report,
+          "daily_jobs" => daily_jobs
         }
       end
 
@@ -353,6 +355,14 @@ module Reports
         return nil unless previous && %w[failed unknown sending].include?(previous.status)
 
         { "day" => previous.day.iso8601, "status" => previous.status, "attempts" => previous.attempts, "error_class" => previous.error&.dig("class") }
+      end
+
+      # The jobs of the daily run of the report's day, other than the report,
+      # that are not finished when it is built (Daily::Status): the report
+      # goes at its time and says what it does not rest on. None without the
+      # daily run's rows, as for a report sent by hand without it.
+      def daily_jobs
+        ::Daily::Status.new(@day).unfinished.map { |row| { "job" => row.job, "status" => row.status, "error_class" => row.error&.dig("class") } }
       end
 
       def blocked_dry_runs(ids)
