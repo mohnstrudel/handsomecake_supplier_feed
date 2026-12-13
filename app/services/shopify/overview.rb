@@ -92,12 +92,12 @@ module Shopify
     def listing_closed? = link.present? && supply_states.any?(&:closed?)
 
     # The open proposals of a successor listing that hold the stock of a
-    # listing that closed or sold out (Stock::SupplierState#successor_proposed),
-    # for a link to their panels.
+    # listing that closed or sold out (Stock::SupplierState#successor_proposed,
+    # SuccessorCandidate#holds_stock?), for a link to their panels.
     def successor_holds
       return [] unless link.present? && supply_states.any?(&:successor_proposed)
 
-      @successor_holds ||= SuccessorCandidate.open.where(prepared_product_id: prepared.id).order(:id).to_a
+      @successor_holds ||= SuccessorCandidate.open.where(prepared_product_id: prepared.id).order(:id).select(&:holds_stock?)
     end
 
     def supply_states = @supply_states ||= Stock::Supply.new(now: now).for(prepared.active_variants).values

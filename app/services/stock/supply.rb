@@ -45,11 +45,17 @@ module Stock
   # drawing from any variant of that listing.
   #
   # A state that is sold out or closed is marked where a successor listing
-  # is proposed for the variant's product (an open row of
-  # successor_candidates, decision 2 of #51's plan): the stock rule leaves
-  # it alone until the proposal is decided. A joined product's paired
-  # variants read the new listing (#20 replaced their base source), so they
-  # are not closed in the first place.
+  # is proposed for the variant's product and the proposal holds the stock
+  # (an open row of successor_candidates that SuccessorCandidate#holds_stock?,
+  # decision 2 of #51's plan): the stock rule leaves it alone until the
+  # proposal is decided. A proposal holds for a pre-order that closed; for a
+  # listing that was no pre-order only where the step stored at least one
+  # identical or similar photo (owner, 2026-12-13, on #68: "if a photo
+  # matches, it is the same figure"). One that does not hold leaves the rule
+  # as it is and says so in the detail. Nothing here compares photos or
+  # titles: it reads the rows. A joined product's paired variants read the
+  # new listing (#20 replaced their base source), so they are not closed in
+  # the first place.
   class Supply
     # Which kind decides when the listings behind a variant disagree.
     PRECEDENCE = %i[sold_out closed unknown can_deliver].freeze
@@ -67,7 +73,9 @@ module Stock
       sources = PreparedVariantSource.where(prepared_variant_id: variants.map(&:id)).includes(product_variant: :product).to_a
       shares = sharing(sources)
       grouped = sources.group_by(&:prepared_variant_id)
-      @proposed = SuccessorCandidate.open.where(prepared_product_id: variants.map(&:prepared_product_id).uniq).distinct.pluck(:prepared_product_id).to_set
+      proposals = SuccessorCandidate.open.where(prepared_product_id: variants.map(&:prepared_product_id).uniq).select(:id, :prepared_product_id, :basis, :evidence).to_a
+      @proposed = proposals.select(&:holds_stock?).to_set(&:prepared_product_id)
+      @not_holding = proposals.reject(&:holds_stock?).to_set(&:prepared_product_id) - @proposed
       variants.to_h { |variant| [ variant.id, combine(variant, grouped[variant.id].to_a, shares) ] }
     end
 
@@ -88,6 +96,9 @@ module Stock
       if PROPOSABLE.include?(kind) && @proposed.include?(variant.prepared_product_id)
         detail = "#{detail} A successor listing is proposed for the product: the stock stays until that is decided."
         return state(kind, quantity, read_at, detail, listings, [], successor_proposed: true)
+      end
+      if PROPOSABLE.include?(kind) && @not_holding.include?(variant.prepared_product_id)
+        detail = "#{detail} A successor listing is proposed, but no photo of the two agrees: the stock follows the rule."
       end
 
       # Only where nothing but the age of readings leaves it unknown does a reading decide it.
