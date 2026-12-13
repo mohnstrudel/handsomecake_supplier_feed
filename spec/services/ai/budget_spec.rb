@@ -152,4 +152,18 @@ RSpec.describe Ai::Budget do
       )
     end
   end
+
+  describe "#spent_on" do
+    it "is what one whole day in the business time zone used, reservations included" do
+      # 2026-12-14 in Europe/Berlin runs from 23:00 UTC the day before to 23:00 UTC.
+      create(:ai_request, estimated_cost: "0.40", started_at: Time.utc(2026, 12, 13, 23, 0))
+      create(:ai_request, :reserved, reserved_cost: "0.05", started_at: Time.utc(2026, 12, 14, 22, 59, 59))
+      create(:ai_request, estimated_cost: "1.00", started_at: Time.utc(2026, 12, 13, 22, 59, 59))
+      create(:ai_request, estimated_cost: "2.00", started_at: Time.utc(2026, 12, 14, 23, 0))
+
+      expect(budget.spent_on(Date.new(2026, 12, 14))).to eq(BigDecimal("0.45"))
+      expect(budget.spent_on(Date.new(2026, 12, 13))).to eq(BigDecimal("1.00"))
+      expect(budget.spent_on(Date.new(2026, 12, 15))).to eq(BigDecimal("2.00"))
+    end
+  end
 end

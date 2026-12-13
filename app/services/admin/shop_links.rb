@@ -65,6 +65,18 @@ module Admin
     # { filter => count } of DRY_RUNS for the prepared products of a scope.
     def dry_run_counts(scope) = DRY_RUNS.index_with { |filter| prepared(scope, filter).count }
 
+    # { prepared product ID => filter } of DRY_RUNS for the prepared
+    # products of a list: what the latest dry run of each says, by the same
+    # filters. A product whose latest push is no dry run of a push is not in
+    # it. One query per filter, whatever the length of the list.
+    def dry_run_verdicts(prepared_ids)
+      return {} if prepared_ids.empty?
+
+      DRY_RUNS.each_with_object({}) do |filter, verdicts|
+        dry_runs(filter).where(prepared_product_id: prepared_ids).pluck(:prepared_product_id).each { |id| verdicts[id] = filter }
+      end
+    end
+
     # The latest pushes of the products that are dry runs saying this.
     def dry_runs(filter)
       latest = ShopPush.latest_of(ShopPush.all).where(dry_run: true)
