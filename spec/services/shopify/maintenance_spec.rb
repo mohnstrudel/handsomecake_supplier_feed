@@ -548,6 +548,26 @@ RSpec.describe Shopify::Push, "maintaining a product" do
         expect(variant.discounts.sole.written_at).to be_present
         expect(codes(maintain(prepared))).to include("discount_changed_in_shop")
       end
+
+      # A `null` the shop takes without removing anything (the input field is
+      # not verified against the schema of 2026-10): the price alone is not enough.
+      it "reads back the compare-at price too: one the shop kept after an end makes the run incomplete" do
+        prepared = created_product
+        regular = regular_of(prepared)
+        discount!(prepared, 50)
+        maintained(prepared)
+        Imports::Decisions.new(prepared, by: by).end_discount(variant)
+        allow(shop).to receive(:update_variants).and_wrap_original do |original, variables|
+          original.call(variables).tap { node["compareAtPrice"] = money(regular) }
+        end
+
+        _, push = maintained(prepared)
+
+        expect(node).to include("price" => money(regular), "compareAtPrice" => money(regular))
+        expect(push.status).to eq("incomplete")
+        expect(push.problems).to include(a_hash_including("code" => "differs_after_write", "detail" => "price, compare-at price or cost (#{sku}) is not what the run wrote."))
+        expect(variant.discounts.sole).to be_closed
+      end
     end
 
     describe "after the dry run a person confirmed" do
