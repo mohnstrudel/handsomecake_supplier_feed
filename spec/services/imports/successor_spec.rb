@@ -238,6 +238,10 @@ RSpec.describe "A successor listing" do
         expect(later_steps(fresh)).to eq(%w[skipped])
         expect(due(fresh)).to be_nil
         expect(fresh.prepared_at).to be_nil
+        # Only a decision ends the stop: ending the review accepts nothing of it.
+        Imports::Decisions.new(fresh, by: "owner@example.com").finish_review
+        expect(fresh.reload).to have_attributes(state: "review", prepared_at: nil)
+        expect(fresh.open_review_reasons.map { |entry| entry["code"] }).to include("successor_undecided")
         fresh.update!(hold: "excluded")
       end
       expect(SuccessorCandidate.where(prepared_product: old).pluck(:status)).to eq(%w[open open open])
