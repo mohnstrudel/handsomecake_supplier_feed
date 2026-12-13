@@ -49,6 +49,8 @@ RSpec.describe DailyReportMailer do
       # The three links: the page in the admin interface (APP_HOST), the supplier's listing, the product in the shop's admin.
       expect(body).to include("http://www.example.com/admin/products/#{listing.id}/preparation", listing.source_url,
                               "https://handsomecake.myshopify.com/admin/products/7001")
+      # Why model work stops, in the sentence the scheduled run uses.
+      expect(body).to include("stops, because model work is switched off (IMPORT_AI_ENABLED)")
     end
     expect(html).to include(%(<img src="https://cdn.example.com/thumb.jpg"))
     expect(html).to include("From 12.12.2026 06:30 to 13.12.2026 06:30 (Europe/Berlin)")

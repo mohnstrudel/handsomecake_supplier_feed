@@ -256,5 +256,5 @@ Cost of <%= day["day"] %>: <%= report_usd(day["spent_usd"], 4) %> of <%= report_
 <% if (month = work["month"]) %>
 Cost of the month so far: <%= report_usd(month["spent_usd"], 4) %> of <%= report_usd(month["limit_usd"]) %>
 <% end %>
-Model work: <%= work["blocker"] ? "off: #{work['blocker_text'] || report_code(work['blocker'])}" : "on" %>
+Model work: <%= work["blocker"] ? "stops, because #{work['blocker_text'] || report_code(work['blocker'])}" : "on" %>
 <% end %>
