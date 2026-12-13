@@ -80,6 +80,16 @@ module Reports
         url = report_admin_url(item)
         url ? "#{line} <#{url}>" : line
       end
+
+      # A job of the daily run that was not finished when the report was
+      # built (Daily::Status#unfinished), and what it came to so far.
+      DAILY_JOBS = { "stock_listings" => "the listings behind the stock", "listings" => "the other known listings", "shop_stock" => "the shop's stock" }.freeze
+      DAILY_STATUSES = { "waiting" => "not finished yet", "running" => "still running", "failed" => "failed", "blocked" => "stopped, the supplier refused" }.freeze
+
+      def report_daily_job(job)
+        what = "#{DAILY_JOBS.fetch(job['job'], report_code(job['job']))}: #{DAILY_STATUSES.fetch(job['status'], report_code(job['status']))}"
+        job["error_class"] ? "#{what} (#{job['error_class']})" : what
+      end
     end
   end
 end

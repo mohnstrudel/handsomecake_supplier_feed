@@ -91,6 +91,36 @@ RSpec.describe DailyReportMailer do
     expect(mail.text_part.body.to_s).to include("FNC DAILY REPORT, 14.12.2026")
   end
 
+  it "names the daily jobs that were not finished when the report was built, and none of a row of an older version" do
+    DailyJobRun.create!(day: Date.new(2026, 12, 13), job: "stock_listings", status: "waiting", due_at: now - 3.hours)
+    DailyJobRun.create!(day: Date.new(2026, 12, 13), job: "listings", status: "blocked", due_at: now - 3.hours, attempts: 1, started_at: now - 3.hours,
+                        finished_at: now - 3.hours, error: { "class" => "Http::BlockedError", "message" => "The supplier refused." })
+    mail = mail_of(stored_report).message
+
+    [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|
+      expect(body).to include("Daily jobs not finished when the report was built:", "the listings behind the stock: not finished yet",
+                              "the other known listings: stopped, the supplier refused (Http::BlockedError)")
+      expect(body).not_to include("None in the period.")
+    end
+
+    # Version 1 had no daily jobs: the section says nothing of them.
+    older = stored_report(day: Date.new(2026, 12, 14))
+    older_content = older.content.merge("version" => 1, "problems" => older.content["problems"].except("daily_jobs"))
+    old_row = DailyReport.create!(day: Date.new(2026, 12, 15), period_start: now, period_end: now + 1.day, content: older_content)
+    text = mail_of(DailyReport.find(old_row.id)).message.text_part.body.to_s
+    expect(text).to include("PROBLEMS")
+    expect(text).not_to include("Daily jobs")
+  end
+
+  it "says that there were no problems when the daily jobs were finished" do
+    DailyJobRun.create!(day: Date.new(2026, 12, 13), job: "listings", status: "done", due_at: now - 3.hours, attempts: 1, started_at: now - 3.hours, finished_at: now - 2.hours)
+
+    text = mail_of(stored_report).message.text_part.body.to_s
+
+    expect(text).to include("None in the period.")
+    expect(text).not_to include("Daily jobs")
+  end
+
   it "writes a value that is not known as a dash, never as another value" do
     create(:prepared_product, import_key: "fnc:1", state: "review", created_at: now - 1.hour)
 

@@ -274,6 +274,31 @@ RSpec.describe Reports::Daily::Content do
       expect(problems.to_json).not_to include("@")
     end
 
+    it "name the daily run's jobs of the report's day that are not finished, with the status and the error's class" do
+      day = Date.new(2026, 12, 13)
+      job = ->(name, status, **attributes) { DailyJobRun.create!(day: day, job: name, status: status, due_at: now - 3.hours, **attributes) }
+      job.call("stock_listings", "waiting", attempts: 0, started_at: now - 3.hours, summary: { "read" => 12, "deferred" => 3 })
+      job.call("listings", "blocked", attempts: 1, started_at: now - 3.hours, finished_at: now - 3.hours,
+                                      error: { "class" => "Http::BlockedError", "message" => "The supplier refused (HTTP 403)." })
+      job.call("shop_stock", "not_configured", attempts: 1, started_at: now - 1.hour, finished_at: now - 1.hour)
+      job.call("report", "running", attempts: 1, started_at: now)
+      DailyJobRun.create!(day: day - 1, job: "shop_stock", status: "failed", due_at: now - 25.hours, attempts: 3, started_at: now - 25.hours, finished_at: now - 25.hours)
+
+      expect(content["problems"]["daily_jobs"]).to eq([
+        { "job" => "stock_listings", "status" => "waiting", "error_class" => nil },
+        { "job" => "listings", "status" => "blocked", "error_class" => "Http::BlockedError" }
+      ])
+    end
+
+    it "name no daily job when the daily run finished them, or has no rows for the day" do
+      expect(content["problems"]["daily_jobs"]).to eq([])
+
+      %w[stock_listings listings shop_stock].each do |name|
+        DailyJobRun.create!(day: Date.new(2026, 12, 13), job: name, status: "done", due_at: now - 3.hours, attempts: 1, started_at: now - 3.hours, finished_at: now - 2.hours)
+      end
+      expect(content["problems"]["daily_jobs"]).to eq([])
+    end
+
     it "say nothing of a previous report that was sent, or not tried" do
       DailyReport.create!(day: Date.new(2026, 12, 12), period_start: start - 24.hours, period_end: start, content: { "version" => 1 },
                           not_sent_reason: "no_recipient")
@@ -442,7 +467,7 @@ RSpec.describe Reports::Daily::Content do
     report = with_env("IMPORT_AUTOMATION" => "dry_run") { content }
 
     expect(report.slice("version", "day", "period", "time_zone")).to eq(
-      "version" => 1, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
+      "version" => 2, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
     )
     expect(report["header"]).to eq("stage" => "dry_run", "suppliers" => [ { "name" => "FNC", "last_successful_sync_at" => (now - 40.minutes).iso8601 } ])
   end

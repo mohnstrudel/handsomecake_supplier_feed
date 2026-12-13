@@ -124,7 +124,16 @@
   <% if problems["failed_jobs"].present? %>
     <p>Failed jobs: <%= report_counts(problems["failed_jobs"]) %>.</p>
   <% end %>
-  <% if previous.nil? && feeds.empty? && [ runs, syncs, writes, requests ].all? { |list| list.nil? || list["total"].to_i.zero? } && stops.values.all?(&:blank?) && problems["failed_jobs"].blank? %>
+  <% daily_jobs = problems["daily_jobs"].to_a %>
+  <% if daily_jobs.any? %>
+    <p>Daily jobs not finished when the report was built:</p>
+    <ul>
+      <% daily_jobs.each do |job| %>
+        <li><%= report_daily_job(job) %></li>
+      <% end %>
+    </ul>
+  <% end %>
+  <% if previous.nil? && feeds.empty? && [ runs, syncs, writes, requests ].all? { |list| list.nil? || list["total"].to_i.zero? } && stops.values.all?(&:blank?) && problems["failed_jobs"].blank? && daily_jobs.empty? %>
     <p>None in the period.</p>
   <% end %>
 <% end %>
