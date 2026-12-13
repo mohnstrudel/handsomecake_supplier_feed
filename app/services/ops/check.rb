@@ -349,7 +349,7 @@ module Ops
       report_at = entries.find { |entry| entry.job == "report" }.due_at
       time = "#{FeedSettings.report_time} #{zone.tzinfo.name}, #{report_at.utc.strftime('%H:%M')} UTC today"
       if (invalid = FeedSettings.report_time_invalid)
-        missing("REPORT_TIME", "set to #{invalid}: not a time from #{FeedSettings::REPORT_TIME_EARLIEST} to 23:59, so #{time} is used", need: :health)
+        missing("REPORT_TIME", "set to #{invalid}: not a time from #{FeedSettings::REPORT_TIME_EARLIEST} to #{FeedSettings::REPORT_TIME_LATEST}, so #{time} is used", need: :health)
       else
         ok("REPORT_TIME", "#{time}#{origin('REPORT_TIME')}")
       end

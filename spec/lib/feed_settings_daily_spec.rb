@@ -9,8 +9,8 @@ RSpec.describe FeedSettings do
       expect(described_class.report_time_invalid).to be_nil
     end
 
-    it "is the local time that was given, from 03:00 to 23:59" do
-      { "03:00" => "03:00", " 07:15 " => "07:15", "7:05" => "07:05", "23:59" => "23:59", "06:30" => "06:30" }.each do |value, time|
+    it "is the local time that was given, from 03:00 to 23:30" do
+      { "03:00" => "03:00", " 07:15 " => "07:15", "7:05" => "07:05", "23:30" => "23:30", "06:30" => "06:30" }.each do |value, time|
         with_env("REPORT_TIME" => value) do
           expect(described_class.report_time).to eq(time)
           expect(described_class.report_time_invalid).to be_nil
@@ -19,7 +19,8 @@ RSpec.describe FeedSettings do
     end
 
     it "counts anything else as 06:30, and keeps the value to say so" do
-      [ "02:59", "00:30", "24:00", "06:60", "6.30", "0630", "06:30:00", "half past six", "-1:00" ].each do |value|
+      # 23:31 and later: the entry at :30 has no tick left on that day.
+      [ "02:59", "00:30", "23:31", "23:59", "24:00", "06:60", "6.30", "0630", "06:30:00", "half past six", "-1:00" ].each do |value|
         with_env("REPORT_TIME" => value) do
           expect(described_class.report_time).to eq("06:30")
           expect(described_class.report_time_invalid).to eq(value)

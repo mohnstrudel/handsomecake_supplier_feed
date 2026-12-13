@@ -302,7 +302,7 @@ RSpec.describe "rake ops:check" do
         expect(line(check, "REPORT_TIME")).to match(/\Aok  REPORT_TIME\s+06:30 Europe\/Berlin, 04:30 UTC today \(default\)\z/)
         expect(line(check("REPORT_TIME" => "7:15"), "REPORT_TIME")).to match(/\Aok  REPORT_TIME\s+07:15 Europe\/Berlin, 05:15 UTC today \(set\)\z/)
         expect(line(check("REPORT_TIME" => "02:30"), "REPORT_TIME")).to match(
-          /\A!!  REPORT_TIME\s+set to 02:30: not a time from 03:00 to 23:59, so 06:30 Europe\/Berlin, 04:30 UTC today is used\z/
+          /\A!!  REPORT_TIME\s+set to 02:30: not a time from 03:00 to 23:30, so 06:30 Europe\/Berlin, 04:30 UTC today is used\z/
         )
         expect(line(check("DAILY_MAX_RUNTIME_SECONDS" => "9000"), "DAILY_MAX_RUNTIME_SECONDS")).to match(/\A!!  .*set to 9000: in effect 3000 s \(60 to 3000\)\z/)
       end

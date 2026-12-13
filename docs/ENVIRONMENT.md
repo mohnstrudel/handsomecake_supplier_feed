@@ -76,7 +76,7 @@ secret; the Scheduler entry is the switch.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `REPORT_TIME` | `06:30` | The local time (`BUSINESS_TIME_ZONE`) from which the daily run sends the daily report; the listings are due three hours before it and the shop's stock one hour before. `HH:MM` from `03:00` to `23:59`; anything else counts as `06:30`, and `ops:check` says so. The report goes at the first tick at or after it: with the entry at :30, a time at another minute is up to 59 minutes late, and a time after 23:30 has no tick left that day. |
+| `REPORT_TIME` | `06:30` | The local time (`BUSINESS_TIME_ZONE`) from which the daily run sends the daily report; the listings are due three hours before it and the shop's stock one hour before. `HH:MM` from `03:00` to `23:30`; anything else counts as `06:30`, and `ops:check` says so. The report goes at the first tick at or after it: with the entry at :30, a time at another minute is up to 59 minutes late. A later time than `23:30` would have no tick left on its day, so it is not accepted. |
 | `DAILY_MAX_RUNTIME_SECONDS` | `1500` | How long the supplier reads of one tick may take, both jobs together (60 to 3000). With less than a minute left no job is begun; what is left is read at the next tick. Keep it below the minutes between the entry and the next hourly sync (:30 to :00). |
 
 ### Mail
