@@ -234,6 +234,22 @@ module Ops
       if problem then missing("libvips", problem, need: :stage_one)
       else ok("libvips", "#{Images::Processor.vips.version_string}: loads and reads an image here; images:check tries the review's image work")
       end
+      fingerprints
+    end
+
+    # The visual fingerprints of the approved photos of products in the shop,
+    # which the photos of a successor listing are compared with
+    # (docs/IMPORT.md, "A successor listing"). Not needed for stage 1.
+    def fingerprints
+      total = Imports::Fingerprints.photos.count
+      @fingerprints_left = Imports::Fingerprints.scope.count
+      label = "Visual fingerprints"
+      if total.zero? then optional(label, "no approved photo of a product in the shop yet")
+      elsif @fingerprints_left.zero? then ok(label, "all #{total} approved photos of products in the shop have one")
+      else
+        optional(label, "#{total - @fingerprints_left} of #{total} approved photos of products in the shop have one: " \
+                        "bin/rails imports:fingerprints makes the rest; identical files are found without them")
+      end
     end
 
     def scheduled_run
@@ -248,8 +264,18 @@ module Ops
       whole("IMPORT_AUTOMATION_LIMIT", FeedSettings.import_automation_limit, "1 to 100")
       whole("IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS", FeedSettings.import_automation_max_runtime_seconds, "60 to 3300", "s")
       whole("IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS", FeedSettings.import_automation_dry_run_after_hours, "1 to 336", "h")
+      join_successors
       exchange_rate
       last_import_run
+    end
+
+    # The owner's switch (docs/IMPORT.md, "A successor listing"): no secret.
+    def join_successors
+      if FeedSettings.import_join_successors?
+        ok("IMPORT_JOIN_SUCCESSORS", "on: a preparation joins a successor listing by itself where the rule and the evidence agree")
+      else
+        optional("IMPORT_JOIN_SUCCESSORS", "off#{origin('IMPORT_JOIN_SUCCESSORS')}: successor listings are proposed, and a person joins them")
+      end
     end
 
     def stage
@@ -580,6 +606,10 @@ module Ops
       steps << "Watch it: heroku logs --tail --process-type scheduler, and /admin/import_runs (step 8)." if open.empty? && stage_on?
       later = []
       later << "For #30, not for stage 1: the webhook subscription (step 9); no delivery has come in yet." unless StockWebhookEvent.exists?
+      if @fingerprints_left.to_i.positive?
+        later << "For successor listings (#20), not for stage 1: bin/rails imports:fingerprints, again with AFTER until nothing is left " \
+                 "(#{@fingerprints_left} #{@fingerprints_left == 1 ? 'photo lacks' : 'photos lack'} a visual fingerprint)."
+      end
       report = report_needs
       later << "For the daily report (#23), not for stage 1: #{report.to_sentence} (section 15)." if report.any?
       [ steps, later ]

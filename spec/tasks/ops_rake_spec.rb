@@ -359,6 +359,41 @@ RSpec.describe "rake ops:check" do
     end
   end
 
+  describe "successor listings" do
+    # Approved photos of a product in the shop; prints: how many of them have a visual fingerprint.
+    def photos_in_shop(count, prints:)
+      prepared = create(:prepared_product)
+      prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{5000 + prepared.id}", origin: "existing", linked_by: "owner@example.com")
+      create_list(:prepared_image, count, prepared_product: prepared).first(prints).each do |image|
+        image.update!(visual_hash: FakeWorkspace.fingerprint(image.sha256).to_s)
+      end
+    end
+
+    it "says whether the import joins a successor listing by itself" do
+      expect(line(check, "IMPORT_JOIN_SUCCESSORS")).to match(/\A--  IMPORT_JOIN_SUCCESSORS\s+off \(default\): successor listings are proposed, and a person joins them\z/)
+      expect(line(check("IMPORT_JOIN_SUCCESSORS" => "true"), "IMPORT_JOIN_SUCCESSORS"))
+        .to match(/\Aok  IMPORT_JOIN_SUCCESSORS\s+on: a preparation joins a successor listing by itself where the rule and the evidence agree\z/)
+    end
+
+    it "counts the approved photos of products in the shop that have a visual fingerprint, and names the task for the rest" do
+      expect(line(check, "Visual fingerprints")).to match(/\A--  Visual fingerprints\s+no approved photo of a product in the shop yet\z/)
+
+      photos_in_shop(3, prints: 1)
+      create(:prepared_image, status: "manual_review", reviewed_status: "manual_review")
+      output = check
+
+      expect(line(output, "Visual fingerprints")).to match(
+        /\A--  Visual fingerprints\s+1 of 3 approved photos of products in the shop have one: bin\/rails imports:fingerprints makes the rest; identical files are found without them\z/
+      )
+      expect(output).to include("For successor listings (#20), not for stage 1: bin/rails imports:fingerprints, again with AFTER until nothing is left (2 photos lack a visual fingerprint).")
+
+      PreparedImage.where(visual_hash: nil, status: "approved").find_each { |image| image.update!(visual_hash: FakeWorkspace.fingerprint(image.sha256).to_s) }
+      output = check
+      expect(line(output, "Visual fingerprints")).to match(/\Aok  Visual fingerprints\s+all 3 approved photos of products in the shop have one\z/)
+      expect(output).not_to include("imports:fingerprints, again")
+    end
+  end
+
   describe "what it reads" do
     it "prints no secret and nothing personal: no value, no part of one" do
       names = Ops::Check::SECRETS.keys + Ops::Check::PERSONAL.keys

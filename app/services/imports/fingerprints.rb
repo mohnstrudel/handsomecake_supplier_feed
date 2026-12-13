@@ -41,12 +41,15 @@ module Imports
     # host's refusal that ended the task, if it did.
     Result = Data.define(:counts, :last_id, :left, :refused)
 
-    # The rows that lack a fingerprint of the current version.
-    def self.scope
+    # The photos a fingerprint is made of: approved, with the file's hash, of
+    # products in the shop that were not excluded for their content.
+    def self.photos
       products = PreparedProduct.joins(:shop_product).where.not("prepared_products.exclusion_reasons @> ?", [ { code: CONTENT_EXCLUSION } ].to_json)
       PreparedImage.where(status: "approved", prepared_product_id: products.select(:id)).where.not(sha256: nil)
-                   .where("prepared_images.visual_hash IS NULL OR prepared_images.visual_hash NOT LIKE ?", current)
     end
+
+    # Those that lack a fingerprint of the current version.
+    def self.scope = photos.where("prepared_images.visual_hash IS NULL OR prepared_images.visual_hash NOT LIKE ?", current)
 
     def self.current = "#{PreparedImage.sanitize_sql_like(Images::Fingerprint::VERSION)}:%"
 
