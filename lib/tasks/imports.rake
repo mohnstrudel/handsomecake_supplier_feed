@@ -59,6 +59,25 @@ namespace :imports do
     exit 1 if run.failed? || run.blocked?
   end
 
+  desc "Make the visual fingerprints of approved photos of products in the shop that were reviewed before fingerprints existed. " \
+       "Options: LIMIT=100 (at most 500) AFTER=<prepared image ID>. Fetches files from the image host; asks no model."
+  task fingerprints: :environment do
+    number = ->(name) { ENV[name].to_s.match?(/\A\d+\z/) ? ENV[name].to_i : nil }
+    result = Imports::Fingerprints.new(limit: number.call("LIMIT") || Imports::Fingerprints::DEFAULT_LIMIT, after: number.call("AFTER")).call
+    counts = result.counts
+
+    puts format("Made from the fetched file: %d. Taken from a row with the same file: %d.", counts["made"], counts["copied"])
+    puts format("Left without one: gone at the supplier %d, changed since the review %d, unreadable %d, download failed %d.",
+                counts["gone"], counts["changed"], counts["unreadable"], counts["failed"])
+    puts(result.last_id ? "Last prepared image: #{result.last_id}. Go on with AFTER=#{result.last_id}." : "No photo was dealt with.")
+    puts "Photos after it that still have no fingerprint: #{result.left}."
+    if result.refused
+      # AGENTS.md, rule 7: a refusal ends the task and is not tried again by itself.
+      warn "The image host refused access: #{result.refused}. The task ended there."
+      exit 1
+    end
+  end
+
   desc "Where the prepared products stand"
   task status: :environment do
     puts "Prepared products: #{PreparedProduct.count}"

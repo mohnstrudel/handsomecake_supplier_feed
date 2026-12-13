@@ -8,7 +8,7 @@ RSpec.describe "rake imports and pricing" do
   end
 
   before do
-    %w[imports:prepare imports:status imports:automate pricing:rates pricing:quote].each { |task| Rake::Task[task].reenable }
+    %w[imports:prepare imports:status imports:automate imports:fingerprints pricing:rates pricing:quote].each { |task| Rake::Task[task].reenable }
     seed_ai_prices
   end
 
@@ -185,6 +185,56 @@ RSpec.describe "rake imports and pricing" do
 
     it "is short when nothing was prepared yet" do
       expect(invoke("imports:status")).to eq("Prepared products: 0\n")
+    end
+  end
+
+  describe "imports:fingerprints" do
+    let(:cdn) { "https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/original/products" }
+
+    before { stub_fnc_robots }
+
+    # Approved photos of a product in the shop, served by the stand-in image host.
+    def photos_in_shop(count)
+      listing = create(:product, :published, supplier: supplier)
+      prepared = create(:prepared_product, supplier_product: listing)
+      prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{5000 + prepared.id}", origin: "existing", linked_by: "owner@example.com")
+      Array.new(count) do |index|
+        bytes = ImageFixtures.blocks(64, 48, seed: index + 1)
+        image = create(:product_image, product: listing, position: index, original_url: "#{cdn}/#{listing.id}/#{index}/photo.png?c=2", sha256: Digest::SHA256.hexdigest(bytes))
+        stub_request(:get, image.original_url).to_return(body: bytes, headers: { "Content-Type" => "image/png" })
+        create(:prepared_image, prepared_product: prepared, product_image: image, position: index, sha256: image.sha256)
+      end
+    end
+
+    it "makes as many fingerprints as it was told, and says where to go on" do
+      first, second, third = photos_in_shop(3)
+
+      output = invoke("imports:fingerprints", "LIMIT" => "2")
+
+      expect(output).to eq(<<~TEXT)
+        Made from the fetched file: 2. Taken from a row with the same file: 0.
+        Left without one: gone at the supplier 0, changed since the review 0, unreadable 0, download failed 0.
+        Last prepared image: #{second.id}. Go on with AFTER=#{second.id}.
+        Photos after it that still have no fingerprint: 1.
+      TEXT
+      expect([ first, second, third ].map { |row| row.reload.visual_hash.present? }).to eq([ true, true, false ])
+
+      Rake::Task["imports:fingerprints"].reenable
+      expect(invoke("imports:fingerprints", "AFTER" => second.id.to_s)).to include("Made from the fetched file: 1.", "still have no fingerprint: 0.")
+    end
+
+    it "ends at a refusal of the image host with exit status 1, and asks it nothing more" do
+      first, second, third = photos_in_shop(3)
+      stub_request(:get, second.product_image.original_url).to_return(status: 403)
+
+      expect { invoke("imports:fingerprints") }.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
+        .and output(/The image host refused access: .*The task ended there\./).to_stderr
+      expect(a_request(:get, third.product_image.original_url)).not_to have_been_made
+      expect([ first, second, third ].map { |row| row.reload.visual_hash.present? }).to eq([ true, false, false ])
+    end
+
+    it "says so when there is nothing to do" do
+      expect(invoke("imports:fingerprints")).to include("No photo was dealt with.", "still have no fingerprint: 0.")
     end
   end
 
