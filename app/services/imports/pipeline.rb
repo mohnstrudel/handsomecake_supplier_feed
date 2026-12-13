@@ -9,21 +9,24 @@ module Imports
   #   an interruption.
   # * A step that reports an exclusion ends the preparation: the steps after
   #   it are skipped, so that no model is asked about a product the shop
-  #   does not sell.
+  #   does not sell. A step that reports a stop ends it the same way until a
+  #   person decided (Steps::CompareSuccessor).
   # * A step that cannot run now (no budget, model work switched off, no
   #   exchange rate) is blocked and tried again on the next run. The steps
   #   that do not depend on it still run: a price needs no model.
   # * A step that fails is tried again on later runs, IMPORT_STEP_MAX_ATTEMPTS
   #   times for the same input. Then it waits for a person.
-  # * A product a person paused or ruled out is not worked on at all,
-  #   whoever starts the run.
+  # * A product a person paused or ruled out, or one that was joined into a
+  #   product of the shop, is not worked on at all, whoever starts the run;
+  #   a product that becomes held while its steps run (a step joined it) is
+  #   not worked on further.
   #
   # #due_step says, without running anything, whether a run would do
   # something now: what the scheduled run takes a product up again for.
   class Pipeline
     STEPS = [
-      Steps::CheckEligibility, Steps::ReadVariants, Steps::CalculatePrices, Steps::ReviewImages, Steps::Analyze,
-      Steps::FindFranchise, Steps::BuildIdentity, Steps::WriteDescription, Steps::TranslateDescription
+      Steps::CheckEligibility, Steps::ReadVariants, Steps::CalculatePrices, Steps::ReviewImages, Steps::CompareSuccessor,
+      Steps::Analyze, Steps::FindFranchise, Steps::BuildIdentity, Steps::WriteDescription, Steps::TranslateDescription
     ].freeze
     STEP_NAMES = STEPS.map(&:step_name).freeze
     # Reasons a model cannot be asked that hold for every product alike.
@@ -63,8 +66,11 @@ module Imports
         @prepared.reload
         @ai_stop = nil
         @supplier_refused = false
+        @held_now = false
         product = @prepared.supplier_product
         ran = product && !@prepared.held? ? work(product, Array(force).map(&:to_s)) : []
+        # A step that joined the product held it through another object.
+        @prepared.reload if @held_now
         State.refresh!(@prepared)
         EventLog.info("import.prepared", prepared_product: @prepared.id, state: @prepared.state, ran: ran)
         Result.new(prepared: @prepared, ran: ran, locked: false, ai_stop: @ai_stop, supplier_refused: @supplier_refused)
@@ -100,7 +106,7 @@ module Imports
       @workspaces.open(product.supplier) do |workspace|
         context = Context.new(
           prepared: @prepared, product: product, client: @client || Ai::Client.new(run_key: @run_key), workspace: workspace,
-          ai_blocker: @ai_blocker, now: @now, random: @random, directory: Franchises::Directory.new
+          ai_blocker: @ai_blocker, now: @now, random: @random, directory: Franchises::Directory.new, run_key: @run_key
         )
         records = ->(name) { ImportStep.find_or_create_by!(prepared_product: @prepared, name: name) }
         walk(context, force, records) do |verdict, record, step, fingerprint, reason|
@@ -110,6 +116,7 @@ module Imports
           when :run
             execute(step, record, fingerprint)
             ran << record.name
+            @held_now = held_now?
           end
           record
         end
@@ -142,11 +149,11 @@ module Imports
           else :run
           end
         record = yield(verdict, record, step, fingerprint, nil)
-        break if @supplier_refused
+        break if @supplier_refused || @held_now
         next unless record&.succeeded?
 
         done[record.name] = true
-        ended = record.reasons("exclusion").any?
+        ended = record.reasons("exclusion").any? || record.reasons("stop").any?
       end
     end
 
@@ -209,6 +216,10 @@ module Imports
     rescue StandardError => e
       failed(record, e, attempts)
     end
+
+    # Whether the product is held now, as the database has it: a step may
+    # have joined it into a product of the shop.
+    def held_now? = PreparedProduct.where(id: @prepared.id).where.not(hold: nil).exists?
 
     # Waiting is not failing: the attempt does not count.
     def block(record, reason, attempts)

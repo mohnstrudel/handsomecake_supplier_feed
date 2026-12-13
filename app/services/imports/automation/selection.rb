@@ -33,7 +33,7 @@ module Imports
       # What the steps read to say what they would read (Steps::*#input),
       # loaded for a slice of products at once.
       PRELOAD = [
-        :steps, :franchise, :other_statues, :images, { variants: { sources: :product_variant } },
+        :steps, :franchise, :other_statues, :images, :shop_product, { variants: { sources: :product_variant } },
         { supplier_product: %i[supplier variants images] }
       ].freeze
       SLICE = 200

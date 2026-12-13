@@ -81,6 +81,8 @@
       </section>
     <% end %>
 
+    <%= render "successors", successors: @successors, prepared: prepared, product: @product, card: card, heading: heading, primary: primary, secondary: secondary %>
+
     <%= form_with url: admin_product_preparation_path(@product), method: :patch, scope: :prepared, class: "mt-4 #{card}" do |form| %>
       <h2 class="<%= heading %>">Prepared data <span class="font-normal text-zinc-500">(a value you change is locked: no later run and no model overwrites it)</span></h2>
       <fieldset <%= "disabled" if busy %> class="space-y-5 px-4 py-4">
@@ -334,7 +336,9 @@
       <section class="<%= card %>">
         <h2 class="<%= heading %>">Decisions</h2>
         <div class="space-y-4 px-4 py-3 text-sm">
-          <% if prepared.held? %>
+          <% if prepared.joined? %>
+            <p class="text-xs text-zinc-500">Joined into another product of the shop, which reads its listing now: only the undo on that product's page ends this.</p>
+          <% elsif prepared.held? %>
             <div class="flex items-center gap-3">
               <%= button_to "Release", hold_admin_product_preparation_path(@product, state: "release"), method: :patch, class: primary %>
               <span class="text-xs text-zinc-500"><%= prepared.paused? ? "Paused: no run works on this product." : "Excluded by a person: it is not imported." %></span>

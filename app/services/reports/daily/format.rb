@@ -72,6 +72,38 @@ module Reports
       # A variant's price: the retail price, or why there is none.
       def report_price(variant) = variant["price_eur"] ? report_eur(variant["price_eur"]) : "no price (#{report_code(variant['price_status'])})"
 
+      # A join of a successor listing in the period, or its undo: who, when,
+      # which listing, and what it rested on.
+      def report_join(item, zone_name)
+        at = report_time(item["at"], zone_name)
+        return "join undone by a person, #{at}: listing #{item['listing_id_joined']} has a product of its own again" if item["action"] == "undo_join"
+
+        "joined #{item['automatic'] ? 'by itself' : 'by a person'}, #{at}: reads listing #{item['listing_id_joined']} " \
+          "in place of listing #{report_value(item['former_listing_id'])}, on #{report_carried_by(item)}"
+      end
+
+      def report_carried_by(item)
+        case item["carried_by"]
+        when "identical_photos" then "#{item['identical']} identical photos"
+        when "similar_photos" then "#{item['identical']} identical and #{item['similar']} similar photos"
+        when "model" then "the model's comparison (likelihood #{report_value(item['likelihood'])})"
+        when "person" then "a person's decision"
+        else report_value(item["carried_by"] && report_code(item["carried_by"]))
+        end
+      end
+
+      # An open proposal of a successor listing: the new listing's product
+      # and what the evidence says so far.
+      def report_successor(item)
+        answer = item["answer"]
+        model = if answer.nil? then "the model was not asked"
+        elsif answer["result"] == "answered" then "the model: #{report_value(answer['same_statue'])}, likelihood #{report_value(answer['likelihood'])}"
+        else "the model: #{report_code(answer['result'])}"
+        end
+        text = "photos #{item['identical']} identical, #{item['similar']} similar; #{model}"
+        item["reasons"].present? ? "#{text}; not joined by itself: #{report_codes(item['reasons'])}" : text
+      end
+
       # A product of a list as a line of the text part: its title and state,
       # what the list adds, and the address of its page.
       def report_line(item, extra = nil)

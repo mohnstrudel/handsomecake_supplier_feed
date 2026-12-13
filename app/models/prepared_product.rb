@@ -12,9 +12,11 @@ class PreparedProduct < ApplicationRecord
   # excluded: not to be imported
   STATES = %w[new waiting failed review ready excluded].freeze
   ELIGIBILITIES = %w[undecided eligible manual_review excluded].freeze
-  # A person's hold. paused: no run works on the product until it is
-  # resumed. excluded: a person ruled it out.
-  HOLDS = %w[paused excluded].freeze
+  # A hold. paused: no run works on the product until it is resumed.
+  # excluded: a person ruled it out. joined: the listing went into a
+  # product of the shop as its successor (Imports::Decisions#join_successor):
+  # only the undo ends it.
+  HOLDS = %w[paused excluded joined].freeze
   PREPARED_FIELDS = %w[
     franchise_id character theme studio material title copy translations
     warehouse_location release_date release_date_basis dimensions packed_size edition_size
@@ -42,6 +44,11 @@ class PreparedProduct < ApplicationRecord
   has_many :shop_pushes, dependent: :delete_all
   # What a person asked for in the admin interface (ShopPreviewJob, ShopPushJob).
   has_many :shop_push_requests, dependent: :delete_all
+  # New listings that may be this product's successor, and products of the
+  # shop this one's listing may succeed (docs/IMPORT.md, "A successor listing").
+  has_many :successor_candidates, -> { order(:id) }, dependent: :delete_all, inverse_of: :prepared_product
+  has_many :predecessor_candidates, -> { order(:id) }, class_name: "SuccessorCandidate", foreign_key: :successor_id,
+                                                        dependent: :delete_all, inverse_of: :successor
 
   validates :import_key, presence: true, uniqueness: true
   validates :state, inclusion: { in: STATES }
@@ -49,12 +56,15 @@ class PreparedProduct < ApplicationRecord
   validates :hold, inclusion: { in: HOLDS }, allow_nil: true
 
   scope :in_state, ->(state) { where(state: state) }
+  # Either side of an open proposal of a successor listing.
+  scope :successor_proposed, -> { where(id: SuccessorCandidate.open.select(:prepared_product_id)).or(where(id: SuccessorCandidate.open.select(:successor_id))) }
 
   STATES.each { |name| define_method(:"#{name}?") { state == name } }
 
   def held? = hold.present?
   def paused? = hold == "paused"
   def ruled_out? = hold == "excluded"
+  def joined? = hold == "joined"
 
   # A preparation was asked for in the admin interface and has not ended.
   # A request nobody picked up for this long is not waited for any more.

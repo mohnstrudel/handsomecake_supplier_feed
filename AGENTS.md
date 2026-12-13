@@ -89,10 +89,11 @@ it works.
 | `app/services/http/` | `Client` (`for_supplier`, `for_service`), `UrlGuard` (SSRF), `RobotsTxt`, `RobotsPolicy`, `Throttle`. The only code that opens connections. |
 | `app/services/suppliers/` | `BaseAdapter`, `Registry` and one directory per supplier (`fnc/`: `Adapter`, `CatalogParser`, `ProductParser`, `VariantParser`, `ImageParser`, `PageDocument`). No database access here. |
 | `app/services/normalization/` | Pure functions: `Dimensions`, `Scale`, `ReleaseDate`, `Availability`, `Currency`, `Quantity`. |
-| `app/services/images/`, `lib/tasks/images.rake` | `Download`: fetches a gallery image to a temporary file and records its SHA-256 (`record: false` leaves the row as it is). `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory. `Check` (`bin/rails images:check`): that work on the approved images of one listing, on the machine it runs on, without a model and keeping no file. |
+| `app/services/images/`, `lib/tasks/images.rake` | `Download`: fetches a gallery image to a temporary file and records its SHA-256 (`record: false` leaves the row as it is). `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory. `Fingerprint`: the visual fingerprint of a photo (a dHash and 48 colour values, `prepared_images.visual_hash`), made by `Processor#fingerprint` from the file the content review fetched, or by `bin/rails imports:fingerprints` (`Imports::Fingerprints`) for photos reviewed before. `Check` (`bin/rails images:check`): that work on the approved images of one listing, on the machine it runs on, without a model and keeping no file. |
 | `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `MoneyAmounts` (a money amount in a description, found by code), `Photos` (the approved photos a model is shown), `Prompts::*`, `Tasks::*`, `Benchmark`. |
 | `app/models/description_instruction.rb`, `app/controllers/admin/description_instructions_controller.rb`, `app/views/admin/description_instructions/` | The wording of the description prompt an administrator saves, with the model of the descriptions and their translations (table `description_instructions`: rows only added, the latest in use), and its page under "Shop import". |
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
+| `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb` | A successor listing (a pre-order that returns in stock under a new URL): `Rule` (the candidates, from the database), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `Join` (what a join changes and its undo puts back), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
 | `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), and its page and panel in the admin interface. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
@@ -290,9 +291,18 @@ Read `docs/AI.md` first.
   content review, which decides about them, a model is shown a product's
   photos only through `Ai::Photos`: approved images only, each checked
   against the file the review approved, and no part made of any other
-  image. The analysis and the description use it; a later task that shows a
-  model photos uses it too. Do not turn a refusal, a missing answer or an
-  error into an approval.
+  image. The analysis, the description and the listing comparison use it;
+  a later task that shows a model photos uses it too. Do not turn a
+  refusal, a missing answer or an error into an approval.
+* **The listing comparison is the fallback** (owner, 2026-12-13, both
+  decisions; `docs/AI.md`, "The listing comparison"). A model compares two
+  listings only for a pair the rule found, whose rule's fields agree
+  completely and whose photos' fingerprints do not carry, and it is shown
+  the two titles and the approved photos of both listings, each side
+  through `Ai::Photos`. Its answer describes; whether two listings are
+  joined is the code's (`Imports::Successors::Verdict`). Do not ask a model
+  which listings may be the same statue, or where the fingerprints carry,
+  and do not let its likelihood join on its own.
 * **A model needs a price.** A new model gets an entry in
   `config/ai_model_prices.yml`; a price change is a new entry with a later
   `valid_from`, never an edit.
@@ -384,6 +394,43 @@ Read `docs/IMPORT.md` first.
   anything being done about it.
 * **A hold is obeyed by the pipeline**, not by its callers: whatever starts a
   run later must not have to remember it.
+* **A pre-order that returns in stock under a new URL joins its product of
+  the shop by itself only where everything agrees** (owner, 2026-12-13:
+  the application decides by itself as far as it can and asks him only in
+  exceptional cases; and the same day: our own image fingerprints first,
+  the model only as the fallback; `docs/IMPORT.md`, "A successor
+  listing"). Candidates come from a rule (`Imports::Successors::Rule`):
+  studio, character, and variants of the same scale, edition and colour;
+  a new listing in stock, a closed pre-order of a product of the shop. The
+  evidence comes in its order (`Evidence`, `Verdict`): identical files
+  (`SAME_FILES`, two), then identical and similar photos by their visual
+  fingerprints (`ALIKE`, three), then one question per pair to the model,
+  whose "yes" carries only with a likelihood of at least 90 and no
+  difference named. The import joins by itself only where the rule's
+  fields agree completely, there is exactly one candidate on each side,
+  one kind of evidence carries, and the owner switched it on
+  (`IMPORT_JOIN_SUCCESSORS`, off by default; only the owner sets it, on
+  the app: never in code, a seed, CI or a development environment). The
+  90 is a further hurdle and never enough on its own. No model work, an
+  error, a refusal, a photo that could not be had or a missing fingerprint
+  is a person's case, never a join. A join is a decision
+  (`Imports::Decisions#join_successor`, under the locks of both products,
+  logged on both with what carried it), leaves a product of the shop alone
+  that a person is at (`successor_busy`), writes import tables only, and
+  only a person undoes it (`undo_join`), exactly. A stopped or a joined
+  product is never `ready`. Do not add
+  * a model that finds candidates, or a question where the fingerprints
+    carry;
+  * a join on one photo, or on a photo other listings have;
+  * a threshold as a setting, or one that joins on its own;
+  * a fingerprint on a supplier table, or a stored picture;
+  * `bin/rails imports:fingerprints` on a schedule or in a job, or a
+    fingerprint task for an image that is not approved;
+  * a join where both listings have a product in the shop (two products of
+    the shop are a person's work there), or a join by itself while the
+    switch is off;
+  * an undo by code, or a refusal that stands in for the word that the
+    shop's product is another statue (`declare_other_statue`).
 * A new admin route gets a line in `spec/requests/admin/sessions_spec.rb`,
   which proves that it needs a session and changes nothing without one.
 * **The scheduled run prepares and makes dry runs, and only in the stage the

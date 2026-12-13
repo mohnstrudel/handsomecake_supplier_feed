@@ -112,7 +112,32 @@ module Images
       working_on(output) { image.jpegsave(output.to_s, Q: JPEG_QUALITY, strip: true) }
     end
 
+    # The visual fingerprint of the picture (Images::Fingerprint), under the
+    # guards every file gets, from the picture upright, on white, in 8-bit
+    # sRGB: the same file gives the same fingerprint, the same picture saved
+    # again, smaller or larger, one that is alike.
+    def fingerprint(path)
+      image = load(path, box: Fingerprint::BOX)
+      working_on(path) do
+        # Read once: the file is read in sequence, and the picture is used twice.
+        image = image.copy_memory
+        grey = pixels(image.colourspace(:b_w), Fingerprint::HASH_WIDTH, Fingerprint::HASH_HEIGHT, bands: 1)
+        tone = pixels(image, Fingerprint::TONE_SIDE, Fingerprint::TONE_SIDE, bands: 3)
+        Fingerprint.from(grey: grey, tone: tone)
+      end
+    end
+
     private
+
+    # The values of the picture forced to width x height, row by row.
+    def pixels(image, width, height, bands:)
+      image = image.extract_band(0, n: bands) if image.bands > bands
+      raise ProcessingError, "the picture has #{image.bands} bands, #{bands} were expected" unless image.bands == bands
+
+      small = image.thumbnail_image(width, height: height, size: :force)
+      small = small.cast(:uchar) unless small.format == :uchar
+      small.write_to_memory.unpack("C*")
+    end
 
     def header(vips, path)
       image = vips::Image.new_from_file(path.to_s, access: :sequential, fail_on: :error)

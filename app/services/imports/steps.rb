@@ -7,11 +7,15 @@ module Imports
     # review:    reasons a person has to look at the product before it is offered
     # exclusion: reasons the product is not imported at all; the preparation ends
     # notes:     things worth knowing that stand in nobody's way
-    Outcome = Data.define(:details, :review, :exclusion, :notes) do
-      def initialize(details: {}, review: [], exclusion: [], notes: []) = super
+    # stop:      reasons the preparation ends here until a person decided
+    #            (Steps::CompareSuccessor); they count as review reasons that
+    #            cannot be accepted, and the steps after it are skipped
+    Outcome = Data.define(:details, :review, :exclusion, :notes, :stop) do
+      def initialize(details: {}, review: [], exclusion: [], notes: [], stop: []) = super
 
       def to_h
-        { "details" => details, "review" => review.map(&:to_h), "exclusion" => exclusion.map(&:to_h), "notes" => notes.map(&:to_h) }
+        result = { "details" => details, "review" => review.map(&:to_h), "exclusion" => exclusion.map(&:to_h), "notes" => notes.map(&:to_h) }
+        stop.any? ? result.merge("stop" => stop.map(&:to_h)) : result
       end
     end
 

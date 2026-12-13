@@ -1,0 +1,207 @@
+module Imports
+  module Successors
+    # What a join changes in the import tables, and what its undo puts back
+    # (Imports::Decisions#join_successor, #undo_join). It runs under the
+    # locks of both prepared products and inside their transaction; it
+    # writes import tables only: no step runs, no model is asked, nothing of
+    # the shop and nothing of the supplier is touched.
+    #
+    # A join:
+    # 1. the product's primary listing becomes an alias, and the new listing
+    #    its primary listing;
+    # 2. each paired variant of the product takes the key of the new
+    #    listing's variant, and its base source points to that variant
+    #    (replaced, not added); a variant without a pair keeps its source and
+    #    gets a key no listing has (#tombstone), so that the step "variants"
+    #    never takes it for a variant of the new listing. Keys are written in
+    #    two passes, so that no two rows share one at any moment. The shop's
+    #    variants, the ledger, prices and surcharges stay with the same rows;
+    # 3. the prepared product of the new listing loses its source and is
+    #    held "joined"; its variants are withdrawn and give up a SKU a person
+    #    did not set.
+    #
+    # The details it returns are the product's log entry: everything the
+    # undo needs.
+    class Join
+      PREFIX = "former".freeze
+
+      # A key no listing has: the variant of a listing that is not read any
+      # more.
+      def self.tombstone(listing_id, key) = "#{PREFIX}:#{listing_id}:#{key}"
+      def self.tombstone?(key) = key.to_s.start_with?("#{PREFIX}:")
+
+      def initialize(product, successor)
+        @product = product
+        @successor = successor
+      end
+
+      # pairs: Rule::Pair. Returns [details of the product's log entry,
+      # details of the successor's].
+      def join(candidate, pairs:, carried_by:, by:, automatic:, run_key:)
+        old_listing = @product.supplier_product
+        new_listing = @successor.supplier_product
+        existing = @product.variants.reload.map(&:id)
+        moved = pairs.map do |pair|
+          source = pair.old.base_source
+          { "id" => pair.old.id, "key" => pair.old.variant_key, "new_key" => pair.new.variant_key, "source" => source&.id,
+            "product_variant" => source&.product_variant_id, "new_product_variant" => supplier_variant(new_listing, pair.new) }
+        end
+        paired = moved.map { |entry| entry["id"] }
+        buried = @product.variants.reject { |variant| paired.include?(variant.id) || self.class.tombstone?(variant.variant_key) }
+                         .map { |variant| { "id" => variant.id, "key" => variant.variant_key, "new_key" => self.class.tombstone(old_listing.id, variant.variant_key) } }
+
+        rekey(moved + buried)
+        moved.each { |entry| point(entry["id"], entry["source"], entry["new_product_variant"]) }
+        sources = move_listing(old_listing, new_listing)
+        withdrawn = withdraw_successor(new_listing)
+
+        candidate.update!(status: "joined", carried_by: carried_by, decided_by: by, decided_at: Time.current)
+        SuccessorCandidate.open.where("prepared_product_id = :product OR successor_id = :successor", product: @product.id, successor: @successor.id)
+                          .where.not(id: candidate.id).update_all(status: "lapsed", updated_at: Time.current)
+
+        shared = {
+          "candidate" => candidate.id, "listing" => new_listing.id, "former_listing" => old_listing.id, "automatic" => automatic,
+          "run" => run_key, "carried_by" => carried_by
+        }
+        [
+          shared.merge(
+            "successor" => @successor.id, "basis" => candidate.basis, "evidence" => candidate.evidence, "answer" => candidate.answer,
+            "variants" => moved, "tombstones" => buried, "existing" => existing, "sources" => sources, "successor_state" => withdrawn
+          ).compact,
+          shared.merge("product" => @product.id).compact
+        ]
+      end
+
+      # Puts back what the join logged: the product's sources, keys and base
+      # sources (a variant created since gets a key no listing has first and
+      # is withdrawn), and the new product's source, hold and variants. The
+      # new product's SKUs are given again by its step "identity". Returns
+      # [details of the product's log entry, details of the successor's].
+      def undo(candidate, log, by:)
+        details = log.details
+        new_listing_id = details.fetch("listing")
+        former = details.fetch("variants").filter_map { |entry| entry["product_variant"] }.uniq
+        gone = former - ProductVariant.where(id: former).pluck(:id)
+        # Conservative: a base source is put back exactly or not at all.
+        raise Imports::Error, "A variant of the former listing is gone (#{gone.join(', ')}): the join cannot be undone exactly." if gone.any?
+
+        known = details.fetch("existing")
+        logged = (details.fetch("variants") + details.fetch("tombstones")).map { |entry| { "id" => entry["id"], "new_key" => entry["key"] } }
+        since = @product.variants.reload.reject { |variant| known.include?(variant.id) }
+                        .map { |variant| { "id" => variant.id, "new_key" => self.class.tombstone(new_listing_id, variant.variant_key) } }
+        rekey(logged + since)
+        PreparedVariant.where(id: since.map { |entry| entry["id"] }).find_each { |variant| variant.update!(status: "withdrawn", status_reasons: [ "join_undone" ]) }
+        details.fetch("variants").each do |entry|
+          next unless PreparedVariant.exists?(id: entry["id"])
+
+          point(entry["id"], entry["source"], entry["product_variant"])
+        end
+        restore_listing(details)
+        restore_successor(details.fetch("successor_state"), new_listing_id)
+
+        candidate.update!(status: "refused", carried_by: nil, decided_by: by, decided_at: Time.current)
+        shared = { "candidate" => candidate.id, "listing" => new_listing_id, "former_listing" => details["former_listing"], "join" => log.id }
+        [ shared.merge("successor" => @successor.id), shared.merge("product" => @product.id) ]
+      end
+
+      private
+
+      # The new listing's variant a prepared variant of it reads: its base
+      # source, else the one with its key.
+      def supplier_variant(listing, variant)
+        variant.base_source&.product_variant_id || listing.variants.detect { |row| row.variant_key == variant.variant_key }&.id or
+          raise Imports::Error, "The new listing's variant \"#{variant.variant_key}\" has not been read: prepare the new listing first."
+      end
+
+      # entries: { "id" => variant ID, "new_key" => key }. Two passes: first a
+      # key no other row has, then the one it takes.
+      def rekey(entries)
+        changing = entries.reject { |entry| PreparedVariant.where(id: entry["id"], variant_key: entry["new_key"]).exists? }
+        changing.each { |entry| PreparedVariant.where(id: entry["id"]).update_all(variant_key: "joining:#{entry['id']}", updated_at: Time.current) }
+        changing.each { |entry| PreparedVariant.where(id: entry["id"]).update_all(variant_key: entry["new_key"], updated_at: Time.current) }
+        @product.variants.reset
+      end
+
+      # The variant's base source points to product_variant_id: the row is
+      # replaced in place, never a second one added.
+      def point(variant_id, source_id, product_variant_id)
+        return if product_variant_id.nil?
+
+        source = PreparedVariantSource.find_by(id: source_id, prepared_variant_id: variant_id) ||
+                 PreparedVariantSource.find_by(prepared_variant_id: variant_id, role: "base")
+        if source
+          source.update!(product_variant_id: product_variant_id)
+        else
+          PreparedVariantSource.create!(prepared_variant_id: variant_id, product_variant_id: product_variant_id, role: "base")
+        end
+      end
+
+      def move_listing(old_listing, new_listing)
+        former = @product.primary_source
+        former.update!(role: "alias")
+        row = @product.sources.find_by(product_id: new_listing.id)
+        before = row&.role
+        if row
+          row.update!(role: "primary")
+        else
+          row = @product.sources.create!(product: new_listing, role: "primary", source_url: new_listing.source_url)
+        end
+        @product.association(:primary_source).reset
+        @product.association(:supplier_product).reset
+        { "former_primary" => former.id, "former_listing" => old_listing.id, "listing_source" => row.id, "role_before" => before }
+      end
+
+      def withdraw_successor(new_listing)
+        source = @successor.primary_source
+        state = {
+          "hold" => @successor.hold, "hold_note" => @successor.hold_note,
+          "source" => { "product" => new_listing.id, "role" => source.role, "source_url" => source.source_url },
+          "variants" => @successor.variants.map { |variant| { "id" => variant.id, "status" => variant.status, "status_reasons" => variant.status_reasons, "sku" => variant.sku } }
+        }
+        source.destroy!
+        @successor.variants.each do |variant|
+          variant.prepare("derived", sku: nil)
+          variant.update!(status: "withdrawn", status_reasons: [ "joined" ])
+        end
+        note = "Joined into prepared product #{@product.id} (\"#{@product.title.presence || @product.import_key}\"): its listing is read there."
+        @successor.update!(hold: "joined", hold_note: note.truncate(500))
+        @successor.association(:primary_source).reset
+        @successor.association(:supplier_product).reset
+        state
+      end
+
+      def restore_listing(details)
+        sources = details.fetch("sources")
+        row = @product.sources.find_by(id: sources["listing_source"])
+        if row && sources["role_before"]
+          row.update!(role: sources["role_before"])
+        elsif row
+          row.destroy!
+        end
+        former = @product.sources.find_by(id: sources["former_primary"])
+        if former
+          former.update!(role: "primary")
+        else
+          listing = Product.find(sources.fetch("former_listing"))
+          @product.sources.create!(product: listing, role: "primary", source_url: listing.source_url)
+        end
+        @product.association(:primary_source).reset
+        @product.association(:supplier_product).reset
+      end
+
+      def restore_successor(state, new_listing_id)
+        source = state.fetch("source")
+        @successor.sources.create!(product_id: new_listing_id, role: source.fetch("role"), source_url: source.fetch("source_url"))
+        state.fetch("variants").each do |entry|
+          PreparedVariant.where(id: entry["id"]).find_each { |variant| variant.update!(status: entry["status"], status_reasons: entry["status_reasons"]) }
+        end
+        @successor.update!(hold: state["hold"], hold_note: state["hold_note"])
+        # The SKUs it gave up are given again, by the rule, not taken back
+        # from the log: another product may have one of them by now.
+        @successor.steps.where(name: "identity").update_all(input_fingerprint: nil)
+        @successor.association(:primary_source).reset
+        @successor.association(:supplier_product).reset
+      end
+    end
+  end
+end

@@ -5,7 +5,7 @@ module Imports
     # follows from it is decided here and in the steps after this one.
     class Analyze < Base
       step "analysis"
-      requires "image_review"
+      requires "image_review", "successor"
 
       NOT_STATUES = %w[action_figure plush model_kit accessory other].freeze
 

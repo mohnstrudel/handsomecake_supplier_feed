@@ -31,6 +31,11 @@ RSpec.describe "Admin authentication", type: :request do
       sku: "CONFIDENTIAL-SKU", location_id: "gid://shopify/Location/11", managed_since: 1.day.ago, managed_by: "owner@example.com", purchases_count_from: 1.day.ago.to_date
     )
   end
+  # A new listing that may be the successor of the product in the shop (docs/IMPORT.md, "A successor listing").
+  let!(:successor_candidate) do
+    successor = create(:prepared_product, supplier_product: create(:product, :published, supplier: supplier, availability: "in_stock"))
+    SuccessorCandidate.create!(prepared_product: prepared, successor: successor, product: successor.supplier_product, former_product: product)
+  end
   let!(:purchase) { shop_variant.purchases.create!(quantity: 1, purchased_on: Date.current, reference: "CONFIDENTIAL-PO", source: "manual", entered_by: "owner@example.com") }
   let!(:discount) { shop_variant.discounts.create!(amount_eur: BigDecimal("5"), entered_by: "owner@example.com") }
   # Two wordings of the description instructions: one to use again, and the one in use to go back from.
@@ -75,6 +80,9 @@ RSpec.describe "Admin authentication", type: :request do
     [ :patch, "/admin/products/:listing_id/preparation/unlock" ],
     [ :patch, "/admin/products/:listing_id/preparation/variants/:variant_id" ],
     [ :patch, "/admin/products/:listing_id/preparation/images/:image_id" ],
+    [ :post, "/admin/products/:listing_id/preparation/successors/:candidate_id/join" ],
+    [ :delete, "/admin/products/:listing_id/preparation/successors/:candidate_id/join" ],
+    [ :post, "/admin/products/:listing_id/preparation/successors/:candidate_id/refusal" ],
     [ :post, "/admin/products/:listing_id/shop/preview" ],
     [ :post, "/admin/products/:listing_id/shop/link" ],
     [ :delete, "/admin/products/:listing_id/shop/link" ],
@@ -108,7 +116,7 @@ RSpec.describe "Admin authentication", type: :request do
     {
       ":product_id" => product, ":listing_id" => product, ":sync_run_id" => sync_run, ":app_id" => connected_app,
       ":franchise_id" => franchise, ":variant_id" => prepared_variant, ":image_id" => prepared_image, ":purchase_id" => purchase,
-      ":text_id" => description_text
+      ":text_id" => description_text, ":candidate_id" => successor_candidate
     }.reduce(template) { |path, (placeholder, record)| path.sub(placeholder, record.id.to_s) }
   end
 
@@ -142,7 +150,7 @@ RSpec.describe "Admin authentication", type: :request do
       changes: ProductChange.count,
       snapshots: ProductSnapshot.count,
       sessions: AdminSession.count,
-      prepared: [ PreparedProduct, PreparedVariant, PreparedImage, Franchise, FranchiseAlias ].map { |model| model.order(:id).map(&:attributes) },
+      prepared: [ PreparedProduct, PreparedVariant, PreparedImage, Franchise, FranchiseAlias, SuccessorCandidate, PreparedProductSource ].map { |model| model.order(:id).map(&:attributes) },
       decisions: ImportDecision.count,
       shop: [ ShopProduct, OtherStatue, ShopPush, ShopPushRequest ].map { |model| model.order(:id).map(&:attributes) },
       stock: [ ShopVariant, StockEntry, Purchase, Discount, StockWebhookEvent ].map { |model| model.order(:id).map(&:attributes) },

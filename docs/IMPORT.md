@@ -15,7 +15,9 @@ due again, and reads what a push would do, once the owner released its stage;
 it writes to no shop either (see "The scheduled run"). Its stock is kept afterwards by the owner's rule,
 in a maintenance run, written in the same two places as a push
 ([`SHOPIFY.md`](SHOPIFY.md), "Stock"). A mail once a day says what the
-import did and what waits for a person (see "The daily report").
+import did and what waits for a person (see "The daily report"). A
+pre-order that returns in stock under a new URL joins the product of the
+shop it was (see "A successor listing").
 Availability beyond the stock is a later phase (see "Not built yet").
 
 Related documents: [`ARCHITECTURE.md`](ARCHITECTURE.md) for the supplier feed
@@ -31,8 +33,10 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
   away (`ON DELETE CASCADE`), the prepared rows stay.
 * **Code decides, a model describes.** Prices, SKUs, titles, dates, states and
   every exclusion are fixed rules in code. A model reviews images, says what a
-  product shows, writes and translates the description, and maps a franchise
-  name. Its answers are checked by code before anything follows from them.
+  product shows, writes and translates the description, maps a franchise
+  name, and compares two listings where the photos' fingerprints do not tell
+  whether they show the same statue. Its answers are checked by code before
+  anything follows from them.
 * **Nothing is guessed silently.** A value that is assumed (a release date
   nobody named) or uncertain (a character the model was not sure of) is
   marked as such and reported. A scale nobody states is not worked out: the
@@ -50,7 +54,8 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 | `prepared_product_sources` | The supplier listings a prepared product is made from (N:M). Exactly one is `primary`: the listing that is read. Others are `alias`: former or parallel listings of the same product. |
 | `prepared_variants` | The variants the shop will offer: edition, colour, scale (with its basis), SKU, the whole price calculation with what its shipping rests on (`shipping_cost_basis`), the shipping a person entered from 1000 USD on (`manual_shipping_cost_eur`), status (`active`, `excluded`, `withdrawn`). |
 | `prepared_variant_sources` | The supplier variants a prepared variant is made from: one `base`, and any number of `addon` variants whose full price is added. |
-| `prepared_images` | Per gallery image: what the content review found (`reviewed_status`), what counts (`status`: `approved`, `manual_review` or `excluded`), the reasons, and a person's decision if there is one. |
+| `prepared_images` | Per gallery image: what the content review found (`reviewed_status`), what counts (`status`: `approved`, `manual_review` or `excluded`), the reasons, a person's decision if there is one, and the visual fingerprint of its file (`visual_hash`, see "A successor listing"). |
+| `successor_candidates` | A new listing that may be the successor of a product of the shop whose pre-order closed: the two prepared products and the two listings, what the rule matched (`basis`), what the photos say (`evidence`), the model's comparison where it was asked (`answer`), why the code did not join (`reasons`), and the outcome: `open`, `joined` (with what it rests on, `carried_by`, who and when), `refused` or `lapsed` (see "A successor listing"). |
 | `import_decisions` | The log of what a person decided about a prepared product: who, when, what. Entries are never changed. |
 | `import_steps` | One row per prepared product and step: status, input fingerprint, attempts, why it waits, the error, and what it reported. |
 | `franchises`, `franchise_aliases`, `franchise_characters` | The shop's franchises under all their spellings, and the characters known to belong to them. A franchise the shop has carries the shop's entry (`shopify_metaobject_id`). |
@@ -72,8 +77,11 @@ once. The import key is `<supplier>:<supplier's product id>`, for example
 Asking again returns the same prepared product, and two processes asking at
 once cannot create two: the unique index decides.
 
-The same statue listed twice under different IDs (a pre-order that reappears
-as goods in stock, a second listing by mistake) is caught one step later: both
+A pre-order that reappears as goods in stock under a new listing is found by
+the step `successor`, right after the new listing's content review, and joins
+the product of the shop it was (see "A successor listing"). Any other statue
+listed twice under different IDs (a second listing by mistake, a pre-order
+whose product is not in the shop) is caught by the step `identity`: both
 would get the same SKU. See "SKUs".
 
 ### Field origins and locks
@@ -103,14 +111,15 @@ empty a field and it stays empty.
 
 ## The steps
 
-`Imports::Pipeline.new(prepared).run` runs nine steps in this order.
+`Imports::Pipeline.new(prepared).run` runs ten steps in this order.
 
 | Step | Class | Needs a model | What it does |
 | --- | --- | --- | --- |
 | `eligibility` | `CheckEligibility` | no | Excludes what the listing itself rules out: an action figure, a delisted product. |
 | `variants` | `ReadVariants` | no | One prepared variant per supplier variant: edition, colour, scale, the full price in USD the calculation starts from. |
 | `pricing` | `CalculatePrices` | no | Price and cost per variant, with the ECB rate of the moment. |
-| `image_review` | `ReviewImages` | yes | Content review of the whole gallery; the verdict per image. |
+| `image_review` | `ReviewImages` | yes | Content review of the whole gallery; the verdict per image, and the visual fingerprint of every file it fetched. |
+| `successor` | `CompareSuccessor` | sometimes | Whether the new listing is the successor of a closed pre-order of a product of the shop: the rule, the photos' fingerprints, and a model only where they do not carry. Joins by itself where everything agrees and the owner switched it on, else stops for a person (see "A successor listing"). For a listing without a candidate it reads nothing and costs nothing. |
 | `analysis` | `Analyze` | yes | What the approved images and the listing show: product type (what the object is: statue, bust, action figure; not the shop's product type, which the plan takes from the franchise's category), franchise, characters, theme, features. |
 | `franchise` | `FindFranchise` | sometimes | Which franchise of the shop it is. A model is asked only about a name the directory does not know. |
 | `identity` | `BuildIdentity` | no | Character, theme, studio, material, title, SKUs, release date, where the goods are, measurements. |
@@ -118,7 +127,9 @@ empty a field and it stays empty.
 | `translation` | `TranslateDescription` | yes | German and French, by the model of the description. |
 
 Each step declares the steps it requires. `pricing` requires only `variants`,
-so prices are calculated whether or not a model may be asked.
+so prices are calculated whether or not a model may be asked. `analysis`
+requires `successor`, so that nothing is spent on describing a statue that
+is joined.
 
 ### What makes a run repeatable
 
@@ -155,13 +166,18 @@ so prices are calculated whether or not a model may be asked.
 | Status | Meaning | Next run |
 | --- | --- | --- |
 | `succeeded` | Done for this input. Its report (review reasons, exclusions, notes) is stored in `import_steps.result`. | Skipped while the input stays the same. |
-| `blocked` | Cannot run now. `blocked_reason` says why: `ai_disabled`, `ai_not_configured`, `ai_budget`, `ai_account`, `ai_price_unknown`, `ai_product_budget`, `no_exchange_rate`, or `waiting_for_<step>`. | Tried again. Waiting is not an attempt. |
+| `blocked` | Cannot run now. `blocked_reason` says why: `ai_disabled`, `ai_not_configured`, `ai_budget`, `ai_account`, `ai_price_unknown`, `ai_product_budget`, `no_exchange_rate`, `successor_busy` (a join by itself waits: the product of the shop is being worked on, or a person is at it), or `waiting_for_<step>`. | Tried again. Waiting is not an attempt. |
 | `failed` | Ended with an error (stored without secrets). | Tried again, `IMPORT_STEP_MAX_ATTEMPTS` times (default 3) for the same input. Then it waits for a person or for a changed input. |
 | `skipped` | An earlier step excluded the product. | Runs when the exclusion is gone. |
 
 An **exclusion ends the preparation**: the steps after it are skipped, so no
 image is downloaded and no model is asked about a product the shop does not
-sell.
+sell. A **stop** ends it the same way until a person decided: the step
+`successor` reports one (`successor_undecided`) where a new listing may be
+the successor of a product of the shop and the code does not join by
+itself. A stopped product is in `review`, has no `prepared_at` and is never
+`ready`, so it gets no dry run. A step that **joined** the product (it is
+held `joined` now) ends the run there as well.
 
 When the **supplier's host refuses access** to an image (401, 403, a robots.txt
 rule), the step fails with all attempts used, the run of that product ends,
@@ -199,7 +215,7 @@ every run and stores it, with the collected reasons.
 | `new` | Taken in, nothing prepared yet. |
 | `waiting` | A step is blocked. |
 | `failed` | A step failed. |
-| `review` | Prepared, and at least one reason for a person exists. |
+| `review` | Prepared, and at least one reason for a person exists; or a step stopped for a person (`successor_undecided`). |
 | `ready` | Prepared, nothing stands in the way. |
 | `excluded` | Not to be imported. |
 
@@ -223,6 +239,7 @@ Three kinds of findings are kept apart, each as a list of
 | `explicit_content` | image_review | An image shows an explicit sexual act, a tentacle sexual act or a possibly sexualised minor. |
 | `not_a_statue` | analysis | A model is sure it is an action figure, a plush, a model kit, an accessory or something else. |
 | `manual_exclusion` | – | A person ruled the product out. It ends when the person releases the product. |
+| `joined` | – | The listing was joined into a product of the shop, which reads it now (hold `joined`, see "A successor listing"). Only the undo on that product's page ends it. |
 
 ### Reasons for a person
 
@@ -249,6 +266,7 @@ Three kinds of findings are kept apart, each as a list of
 | `character_unconfirmed` | identity | The model was not sure; the supplier's wording is used. |
 | `many_characters` | identity | More than three characters were recognised. |
 | `studio_missing` | identity | The listing names no studio. |
+| `successor_undecided` | successor | The new listing may be the successor of a closed pre-order of a product of the shop, and the code does not join by itself: the detail names the product and why (the photos do not carry, the model doubts or was not asked, two candidates, the switch is off, …). A person joins the two or says they are different statues; it cannot be accepted. Until then the preparation ends at the step. |
 | `possible_duplicate` | identity | Another prepared product already has the SKU, and no theme tells the two apart: the same statue listed twice, or another statue of the character. A numbered SKU is proposed; accepting the reason says it is another statue. Also when the number that follows from a product of the shop a person said is another statue is passed over because another prepared product has it. |
 | `sku_not_unique` | identity | Two variants of the product would share a SKU. |
 | `sku_incomplete` | identity | A SKU cannot be built without studio and character, or for a variant whose edition is not known while other variants have one. |
@@ -298,6 +316,9 @@ runs inside a decision and no model is asked.
 | `record_purchase`, `void_purchase` | Records a purchase of the owner's own units for a variant of the shop, with units, date, reference and source (`manual`, or `file` from `bin/rails stock:purchases`), or voids one; a purchase is never deleted ([`SHOPIFY.md`](SHOPIFY.md), "Purchases"). |
 | `take_over_stock` | The import keeps the stock of the variants of a linked product the shop had, from the reading of the shop a person saw, with the owner's own units per variant (owner, 2026-12-10; "Taking the stock over"). Not for a product the import created: its stock is the import's from the start. |
 | `declare_listing_sold_out`, `withdraw_listing_sold_out` | Says that the closed or gone listing behind the product is sold out, or takes that back. The stock rule then treats it as sold out at the supplier: the owner's own units stay on offer, nothing else (owner, 2026-12-10). For a listing that is open it is refused: what the supplier says counts. The word holds for the closing it was said about; once the listing changed since, it is spent and can be said again. |
+| `join_successor` | On the product of the shop: the new listing is its successor (see "A successor listing"). Under the locks of both prepared products, with a log entry on each: the new listing becomes the product's primary listing, the old one an alias, each paired variant reads the new listing's variant, and the new listing's prepared product is held `joined`. A person's join needs the proposal to stand (the product and the new product still read the two listings it names) and a pair of variants, not the evidence; the code's join (who: `the import itself`) needs everything of the rule and one kind of evidence again, under the locks. Refused while the product of the shop is held, or the new listing's product is in the shop itself, joined already, or said to be another statue than it. |
+| `refuse_successor` | On the product of the shop: the new listing is another statue. The pair is not proposed again, and the new listing is prepared as a product of its own, with the guards against a second product of the shop as before (`possible_duplicate`, `similar_in_shop`): a refusal is no word that the shop's product is another statue. |
+| `undo_join` | A person's only: puts back what the join logged (the sources, the variants' keys and base sources, the new listing's prepared product with its hold and variants) and refuses the pair. A variant the product got since the join is withdrawn. Refused where the product reads another listing by now, or a variant it had is gone. What a maintenance run wrote in the meantime stays. |
 | `set_discount`, `end_discount` | Enters a fixed amount in EUR off a variant of the shop the import has paired, with an optional last day, or takes it back ([`SHOPIFY.md`](SHOPIFY.md), "Discounts"; owner, 2026-12-10). The amount is above 0 with at most two decimals, a `Float` is refused, and the last day is not before today in Europe/Berlin; where the regular price is known (the prepared price of a product the import created, or the regular price a run recorded) the amount is below it. A second entry changes the open discount in place; an unchanged one logs nothing. A discount no run wrote is closed at once when it is taken back; one that was written stays open until a maintenance run put the regular price back. Neither contacts the shop: the maintenance run writes it. A product with a discount, open or closed, keeps its link. |
 
 **Accepting a reason.** Some reasons are doubts: the model named a concern,
@@ -312,9 +333,11 @@ reason names something that is missing or undecided (a price, a character, a
 franchise, a SKU, an image) and goes away only when that is settled.
 
 **A hold** is kept apart from the state the steps produce: `hold` is
-`paused` or `excluded`, with a note. `Imports::Pipeline` does not work on a
-held product, so a pause holds for the command line, the scheduled run and
-the admin interface alike.
+`paused`, `excluded` or `joined`, with a note. `Imports::Pipeline` does not
+work on a held product, so a pause holds for the command line, the
+scheduled run and the admin interface alike. `joined` is the hold of a new
+listing's prepared product that went into a product of the shop: no
+`release` ends it, only `undo_join` on the product of the shop.
 
 **A correction and what follows.** Locked fields are part of the fingerprints
 of the steps that build on them. After a correction the admin interface
@@ -339,6 +362,13 @@ A product's page (`/admin/products/:id`) has three tabs:
   released it; see
   [`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"), the steps, and the
   decisions above. A listing that was never prepared is taken in from here.
+  Where a successor listing is proposed or was joined, the pages of both
+  listings show a panel **A successor listing**: the other product, what the
+  rule matched, the photos' evidence with the pairs of photos that agreed
+  side by side (approved images only, at the supplier's URLs), the model's
+  answer, why the code did not join, and the buttons "The same statue:
+  join", "Another statue" or, once joined, "Undo" (see "A successor
+  listing").
 * **History & AI**: the supplier's changes, the steps with their reports, the
   log of decisions, every model call about the product with tokens and
   estimated cost, and the review of each image.
@@ -349,8 +379,10 @@ month against the budgets, the scheduled run (its stage, its start date, its
 last run, and how many ready products have a latest dry run that would
 create the product, would complete it, is blocked or has nothing to send,
 each number a list), and the list with search and filters: by state, by
-hold, by whether the product is in the shop and by what its latest dry run
-says (see [`SHOPIFY.md`](SHOPIFY.md), "In the admin interface").
+hold (`joined` included), by whether a successor is proposed, by whether
+the product is in the shop and by what its latest dry run says (see
+[`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"). A joined product
+links to the product of the shop it went into.
 `/admin/import_runs` lists the scheduled runs as they recorded themselves.
 Neither page starts a run or changes the stage. The list
 shows each product's first approved image, small and larger while the
@@ -700,6 +732,159 @@ to the model that writes the description where the text in use says so
 The review is keyed by the hash of the file: an image that was reviewed once
 is not downloaded or asked about again, in this product or any other.
 
+**The visual fingerprint.** The review stores the visual fingerprint
+(`Images::Fingerprint`, `prepared_images.visual_hash`) of every file it
+fetched anyway, whatever the verdict: no further request, and no model sees
+it. A file it did not fetch (its verdict was known by its hash) takes the
+fingerprint of a row with the same file. A row whose file changed loses its
+fingerprint with its verdict. Only approved photos are ever compared (see
+"A successor listing").
+
+## A successor listing
+
+FNC often lists a statue twice: first as a pre-order, later, once the goods
+arrived, as a new listing in stock under a new URL, while the pre-order
+listing closes. Where the pre-order's product is in the shop, the new
+listing is its successor: the product of the shop reads the new listing
+from then on (its variants, prices, stock and warehouse location), and no
+second product is made (#20). The owner decided on 2026-12-13 that the
+application joins the two by itself where everything agrees and asks him
+only otherwise, and the same day that our own image fingerprints come
+first and a model only where they do not tell.
+
+### The rule
+
+`Imports::Successors::Rule` finds the candidates, from the database alone:
+no model finds one. A pair is a candidate when
+
+* the new listing is in stock, extracted, not delisted, and names a studio
+  and a character; its prepared product has an active variant, no hold and
+  no product of the shop;
+* the old listing is another listing of the same supplier, the primary
+  listing of a prepared product that has a product of the shop and no
+  hold, and a pre-order that closed: delisted (after `NOT_FOUND_THRESHOLD`
+  answers "not found", one missing page proves nothing), or shown as
+  discontinued or sold out. A pre-order is a listing whose title says so,
+  or whose last availability the feed recorded before it closed was
+  "pre-order";
+* studio and character agree (the character in any word order);
+* at least one variant of the product (active, or one the shop has) and
+  one active variant of the new listing agree in scale, edition and
+  colour, one to one;
+* nobody refused the pair, and nobody said the product of the shop is
+  another statue than the new listing (`other_statues`).
+
+The pair is **complete** when every such variant on both sides is in
+exactly one pair and every pair states a scale and an edition: a scale or
+an edition neither listing states is never taken as agreeing.
+
+### The evidence, in its order
+
+1. **Identical files** (`Imports::Successors::Evidence`): a SHA-256 the
+   approved photos of both sides have. The content review hashed them;
+   neither the old photos nor a model is needed, so this works also when
+   the supplier deleted the pre-order's photos with the listing. **Two**
+   identical files carry a join (`Evidence::SAME_FILES`).
+2. **Similar photos**: a photo the supplier saved again, with another
+   compression or at another size, has another SHA-256 but the same
+   **visual fingerprint** (`Images::Fingerprint`): a dHash of 64 bits (the
+   picture in grey at 9 x 8 pixels, a bit per pixel brighter than its right
+   neighbour) and the 16 mean colours of the picture at 4 x 4 pixels, so
+   that a recoloured edition is not taken for the same photo. Two
+   fingerprints are alike at most 4 of 64 bits and 16 of 255 per colour
+   value apart; a fingerprint with fewer than 12 or more than 52 bits set
+   (a flat graphic) is alike to nothing. Pairs are one to one, the closest
+   first. Identical and similar photos together, **three** of them, carry a
+   join (`Evidence::ALIKE`): a similar photo counts for less than an
+   identical file.
+3. **The model's comparison, as the fallback** (`Ai::Tasks::CompareListings`;
+   [`AI.md`](AI.md), "The listing comparison"): only for a complete pair
+   whose photos do not carry, where both sides have approved photos, and
+   only behind `IMPORT_AI_ENABLED` and the budgets. It is shown the two
+   titles and up to three approved photos a side (`Ai::Photos`) and answers
+   the same statue `yes`, `no` or `unsure`, a likelihood from 0 to 100 and
+   the differences it sees. It carries a join only with `yes`, a likelihood
+   of at least **90** (`Verdict::MIN_LIKELIHOOD`) and no difference named.
+   At most three pairs a run are asked about; a repeated question costs
+   nothing (the result cache).
+
+A photo that is not approved is never evidence. A photo other listings
+have is none either (a studio's banner, a size chart): a file another
+prepared product or another listing has, or a photo a fingerprint of
+another prepared product is alike to. A photo without a fingerprint is no
+evidence, for or against. The thresholds are constants of the code, not
+settings.
+
+### Joined by itself, or by a person
+
+`Imports::Successors::Verdict` joins only when **all** of this holds, and
+names what fails:
+
+* exactly one candidate for the new listing, and exactly one successor for
+  the product of the shop;
+* the pair is complete;
+* one kind of evidence carries, in the order above. The likelihood of 90 is
+  a further hurdle, never enough on its own; a `no` or a difference the
+  model named also keeps similar photos from carrying.
+
+Then, and only where `IMPORT_JOIN_SUCCESSORS` is on, the step joins
+(`Imports::Decisions#join_successor`, who: `the import itself`), under the
+locks of both products, after checking the rule and the evidence again; a
+product of the shop that is being worked on, or that a person is at (a
+waiting request, a push of theirs younger than 30 minutes, a queued
+preparation), blocks the step (`successor_busy`) and it is tried again.
+Everything else is a case for a person: the step stops the new listing's
+preparation (`successor_undecided`), and a person joins the two or says
+they are different statues on either listing's page. No model work
+(switched off, a budget used up, an error), a refusal, a photo that could
+not be had and a missing fingerprint never become a join.
+
+What a join changes, in the import tables only, under both locks and in one
+transaction: the new listing becomes the product's primary listing and the
+old one an alias; each paired variant takes the new listing's variant key
+and base source (replaced, not added), so that the shop's variants, the
+ledger, prices and surcharges stay with the same rows; a variant without a
+pair keeps its source and gets a key no listing has. The new listing's
+prepared product is held `joined`, its variants withdrawn. The product of
+the shop is then prepared again from the new listing, by the existing
+rules: the stock follows the new listing (`Stock::Supply`), the warehouse
+location follows it too (goods in stock: `Warehouse China`), a higher full
+price raises the price and a lower one does not. Nothing is sent to the shop: the next maintenance run,
+which a person confirms, writes what follows ([`SHOPIFY.md`](SHOPIFY.md),
+"What the supplier says").
+
+Every join is logged on both products with what the rule matched, the
+evidence, the model's answer and what carried it (`identical_photos`,
+`similar_photos`, `model` or `person`); the panel and the daily report show
+it, and a person can undo it (`undo_join`): the sources, keys, base sources
+and the new listing's prepared product are put back exactly, and the pair
+is refused. Nothing is deleted.
+
+### Photos reviewed before fingerprints existed
+
+```bash
+bin/rails imports:fingerprints                  # at most 100 photos
+bin/rails imports:fingerprints LIMIT=500 AFTER=12345
+```
+
+The content review makes the fingerprint of every file it fetches from
+2026-12-13 on. For the photos it reviewed before, the operator runs this
+task once after the deploy, and again with `AFTER` until nothing is left. A
+visual fingerprint can only be made while the photo is online; identical
+files are found without one. It takes the approved photos of products in
+the shop that were not excluded for their content and have no fingerprint
+of the current version, by ID: a row with the same file elsewhere gives
+its fingerprint without a request; otherwise the file is fetched through
+`Images::Download` (the supplier's `Http::Client`, its allow-list, robots
+policy and the image host's rate) into a temporary file, with
+`record: false`, so that no supplier row is written. A file whose hash is
+not the row's changed since the review, and nothing is stored. It prints
+what it made, what it took from another row, what was gone, changed,
+unreadable or failed to arrive, the last ID (for `AFTER`) and how many are
+left; a refusal by the image host ends it with status 1 (`AGENTS.md`,
+rule 7). It asks no model, makes no decision, queues no job and keeps no
+file. `bin/rails ops:check` says how many photos have a fingerprint.
+
 ## Franchises
 
 `Franchises::Directory` is the shop's list of franchises. A franchise has a
@@ -804,7 +989,11 @@ again (its eligibility input changed), so that the pipeline excludes it.
    asked at all; one used up during the run means the rest is prepared
    without it. Either way the steps that need a model wait, and the run
    says why (`ai_stop`). A change of quantity, availability or price asks no
-   model: none of them reaches the input of a step that asks one.
+   model: none of them reaches the input of a step that asks one. The step
+   `successor` is part of the preparation: where the owner switched it on
+   (`IMPORT_JOIN_SUCCESSORS`), a run joins a successor listing by itself
+   where everything agrees, and leaves a product of the shop alone that a
+   person is at (`successor_busy`; see "A successor listing").
 5. Stops at its time box (`IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS`, 40
    minutes, below the hourly interval): what was not reached waits for the
    next run. A supplier that refuses access ends the run (`AGENTS.md`,
@@ -937,9 +1126,11 @@ a credential is in the row or the log. The events are
 Write to the shop or to Seal; build a client that may write (exactly two
 places do, `AGENTS.md`); push, activate or keep the stock; ask a model
 without `IMPORT_AI_ENABLED` or beyond a budget; work on a held product or
-one a person is at; read the supplier's catalog (the synchronisation does
-that), or more listings than its limit, or any after the supplier refused
-one; change its own stage.
+one a person is at; join a successor listing while `IMPORT_JOIN_SUCCESSORS`
+is off, or undo a join; make visual fingerprints of photos reviewed before
+they existed (`imports:fingerprints` is the operator's); read the
+supplier's catalog (the synchronisation does that), or more listings than
+its limit, or any after the supplier refused one; change its own stage.
 
 Whom a run contacts: the ECB for the exchange rate, as every preparation
 does; with model work on, the model API and the supplier's image host for
@@ -988,11 +1179,12 @@ never filled in.
 | --- | --- | --- |
 | Header | The stage of the scheduled run; each active supplier's last successful synchronisation. | `FeedSettings`, `suppliers` |
 | New products | The listings the import took in during the period, newest first: title, state, the reasons a person has to look at (an excluded product's reasons for the exclusion), the first approved image, the supplier's page, the variants with SKU, the supplier's full price in USD and the shop's price where it is calculated, whether the shop has the product and its status as a push last read it, and what the latest dry run says. Also how many listings first seen since `IMPORT_AUTOMATION_SINCE` were not taken in yet. | `prepared_*`, `PreparedImage.first_approved_urls`, `Admin::ShopLinks`, `ShopPush.latest_states`, `Imports::Automation::Selection` |
+| Joined listings | Each join of a successor listing in the period and each undo, from the log of the product of the shop: the listing it reads now and the one it read before, whether the code joined by itself or a person did, and what it rested on (identical or similar photos with their numbers, the model's likelihood, a person's decision). Who decided is not part of it. | `import_decisions` (`join_successor`, `undo_join`) |
 | Numbers | Listings first seen; listings changed, by kind of change; products taken in, and products taken up again; the scheduled runs by status, with their counts summed; the writes to the shop by action and status; the stock ledger's entries by reason. | `products.first_seen_at`, `product_changes`, `prepared_products`, `import_steps`, `import_runs`, `shop_pushes`, `stock_entries` |
 | Problems | Scheduled runs that failed, were blocked or were interrupted, and why model work or the dry runs stopped; synchronisations that did not succeed; active suppliers without a successful synchronisation for 2 h 15 min (what `ops:check` allows an hourly entry); writes to the shop that failed or are incomplete; requests of the admin interface that never finished; failed jobs; a previous report whose delivery failed, is unknown or never ended; the daily run's jobs of the day that were not finished when the report was built (not finished yet, still running, failed, or stopped because the supplier refused), with an error's class. A run, a synchronisation or a write counts in the period in which it ended. | `import_runs`, `sync_runs`, `shop_pushes`, `shop_push_requests`, Solid Queue's failed executions, `daily_reports`, `daily_job_runs` (`Daily::Status`) |
 | Review cases | The products in state `review` with their open reasons; those in state `failed` with the step that failed and its error's class. | `prepared_products`, `import_steps` |
 | Missing metadata | From each product's latest push that creates or completes it, the problems that name something the shop lacks (an entry for the franchise, scale, edition, colour or warehouse location; the studio, the category, a metafield definition, a translation), by code; and how many products carry an assumed release date. Excluded products are left out. | `shop_pushes.problems` (the codes of `Shopify::ProductPlan`), `prepared_products.notes` |
-| Waiting | Products waiting, by step and reason; products not prepared yet; ready products the shop does not have, with what their dry runs say, those that would be created and those blocked, with what blocks them; drafts the import created that a push read as a draft, with what a dry run of their activation found; paused products. | `import_steps`, `Admin::ShopNumbers`, `Admin::ShopLinks`, `shop_products`, `shop_pushes` |
+| Waiting | Products waiting, by step and reason; products not prepared yet; ready products the shop does not have, with what their dry runs say, those that would be created and those blocked, with what blocks them; drafts the import created that a push read as a draft, with what a dry run of their activation found; paused products; open proposals of a successor listing, with both products, the photos' numbers, the model's answer and why the code did not join. | `import_steps`, `Admin::ShopNumbers`, `Admin::ShopLinks`, `shop_products`, `shop_pushes`, `successor_candidates` |
 | Instalment plan | Products of the shop whose latest push left the instalment plan open (its step planned, skipped or failed, or a note that a person has to do it), and products a maintenance run found still in the plan. | `shop_pushes`: the step `selling_plan`, the notes `selling_plan_by_hand`, `selling_plan_group_missing` and `still_in_instalment_plan` |
 | Stock | The counts of the stock status, when the shop's levels were last read, the variants whose stock is due to be written, and the products whose listing is closed or gone while nobody said they are sold out. | `Stock::Status`, `shop_variants` |
 | Model work | Images reviewed, by status; paid requests by purpose, and cache hits; the period's cost; what the business day before cost against the day's budget; the month's spending against its budget; why model work stops, if it does. | `image_reviews`, `ai_requests`, `Ai::Budget` (`#summary`, `#spent_on`), `Imports::Pipeline.ai_blocker` |
@@ -1113,6 +1305,7 @@ bin/rails imports:prepare                  # the 20 newest extracted listings
 bin/rails imports:prepare LIMIT=50
 bin/rails imports:prepare PRODUCTS=12,15   # by product id
 bin/rails imports:status                   # states, waiting steps, reasons
+bin/rails imports:fingerprints             # visual fingerprints of photos reviewed before they existed (see "A successor listing")
 bin/rails pricing:rates                    # read and store the ECB rate
 bin/rails pricing:quote USD=609            # show a calculation (RATE=1.0865 to give the rate)
 bin/rails report:show                      # the daily report: today's stored one, or a preview (see "The daily report")
@@ -1138,6 +1331,7 @@ scheduled run"), which does nothing until the owner set its stage.
 | `IMPORT_AUTOMATION_LIMIT` | `10` | Products a scheduled run prepares, dry runs it makes, and listings its dry runs read again, at most (1 to 100). |
 | `IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS` | `2400` | Time box of a scheduled run (60 to 3300). Keep it below the scheduler's interval. |
 | `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` | `24` | Age after which a ready product's dry run is made again (1 to 336). |
+| `IMPORT_JOIN_SUCCESSORS` | `false` | Whether a preparation joins a successor listing by itself where the rule and the evidence agree (see "A successor listing"). Off, a person joins every proposal. Set by the owner on the app only. |
 
 The model settings and budgets are those of `AI.md`.
 
@@ -1165,6 +1359,12 @@ in the code and has tests; a different decision is a small change.
 | The daily report's body is in English; its subject is the owner's wording. | `DailyReportMailer`, `app/views/daily_report_mailer/` |
 | The daily report's new products are the listings the import took in, whether or not the shop has them. | `Reports::Daily::Content#new_products` |
 | A refused delivery of the daily report is tried again on the same day, three attempts at most; one that broke off after it began is sent again only with `AGAIN=yes`. | `Reports::Daily::Delivery` (`MAX_ATTEMPTS`, `REFUSED`) |
+| The import joins a successor listing by itself only once the owner set `IMPORT_JOIN_SUCCESSORS`. | `FeedSettings.import_join_successors?` |
+| Two identical photos, or three identical and similar ones together, carry a join; similar is at most 4 of 64 bits and 16 of 255 per colour value apart. The fingerprint keeps colour. | `Imports::Successors::Evidence` (`SAME_FILES`, `ALIKE`), `Images::Fingerprint` |
+| A joined product is prepared again from the new listing by the existing rules (names, texts and images included). | `Imports::Successors::Join` |
+| An old listing counts as closed once delisted (`NOT_FOUND_THRESHOLD`) or shown as discontinued or sold out; only a pre-order has a successor. | `Imports::Successors::Rule` |
+| A scale or an edition neither listing states is not taken as agreeing: a person decides. | `Imports::Successors::Rule` (`complete`) |
+| Refusing a successor says only "not joined"; whether the shop's product is another statue is still asked (`declare_other_statue`). | `Imports::Decisions#refuse_successor` |
 
 ## Known limits
 
@@ -1172,11 +1372,17 @@ in the code and has tests; a different decision is a small change.
   `addon`; there is no screen for it yet. If the supplier removes the addon's
   variant, the link goes with it and the basis is the variant's own price
   again.
-* A listing that reappears under a new supplier ID is reported as a
-  `possible_duplicate`, with a numbered SKU proposed in case it is another
-  statue; linking it to the existing prepared product as an alias is a
-  person's decision and has no screen yet. Until then one of the two is
-  excluded by hand.
+* A pre-order that reappears in stock under a new listing joins its product
+  of the shop (see "A successor listing"). Any other listing that
+  reappears under a new supplier ID (a pre-order whose product is not in
+  the shop, an in-stock listing replaced by another, a second listing by
+  mistake) is reported as a `possible_duplicate`, with a numbered SKU
+  proposed in case it is another statue; joining two such listings has no
+  screen yet (#25). Until then one of the two is excluded by hand.
+* The listing comparison and the thresholds of the visual fingerprints have
+  met no real photo: the specs make their pictures. The panel shows the
+  pairs of photos that agreed, so that the first proposals can be read
+  before the owner switches `IMPORT_JOIN_SUCCESSORS` on.
 * Running the analysis again asks the model only when the question changed
   (other images, other listing data, a new prompt version). There is no
   switch yet that sets a cached answer aside.
@@ -1199,8 +1405,9 @@ in the code and has tests; a different decision is a small change.
 ## Not built yet
 
 Availability of a product after it was written beyond its stock, splitting
-and joining listings, and anything that runs a push, an activation or a
-maintenance run on a schedule: the scheduled run prepares
+listings and joining any two listings (#25, #24; a successor listing is
+joined, see "A successor listing"), and anything that runs a push, an
+activation or a maintenance run on a schedule: the scheduled run prepares
 and makes dry runs only (stage `dry_run`). Pushing drafts and activating
 them on a schedule are the later stages of the scheduled run, each the
 owner's to release.

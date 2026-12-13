@@ -116,6 +116,96 @@ RSpec.describe Images::Processor do
     end
   end
 
+  # The pictures are the spec's own (ImageFixtures.blocks): the repository
+  # has no photo (owner, 2026-12-13).
+  describe "#fingerprint" do
+    let(:vips) { described_class.vips }
+    let(:picture) { file_with(ImageFixtures.blocks(900, 1200, seed: 7), "picture.png") }
+    let(:fingerprint) { processor.fingerprint(picture) }
+
+    # The picture saved again by libvips.
+    def saved_again(name)
+      path = File.join(dir, name)
+      yield vips::Image.new_from_file(picture), path
+      path
+    end
+
+    it "gives the same fingerprint for the same file, in its text form" do
+      expect(processor.fingerprint(picture)).to eq(fingerprint)
+      expect(fingerprint).to have_attributes(version: "1", tone: have_attributes(size: 48))
+      expect(fingerprint.ones).to be_between(Images::Fingerprint::MIN_BITS, Images::Fingerprint::MAX_BITS)
+      expect(Images::Fingerprint.parse(fingerprint.to_s)).to eq(fingerprint)
+      expect(fingerprint.to_s).to match(/\A1:\h{16}:\h{96}\z/)
+    end
+
+    it "finds the picture saved again as a JPEG of lower quality, or at half and at double the size, alike" do
+      copies = [
+        saved_again("low.jpg") { |image, path| image.jpegsave(path, Q: 40) },
+        saved_again("half.png") { |image, path| image.resize(0.5).pngsave(path) },
+        saved_again("double.png") { |image, path| image.resize(2.0).pngsave(path) },
+        saved_again("smaller.jpg") { |image, path| image.resize(0.37).jpegsave(path, Q: 70) }
+      ]
+
+      copies.each do |copy|
+        again = processor.fingerprint(copy)
+
+        expect(Digest::SHA256.file(copy).hexdigest).not_to eq(Digest::SHA256.file(picture).hexdigest)
+        expect(again.alike?(fingerprint)).to be(true), "#{File.basename(copy)}: #{again.distance(fingerprint)} bits apart"
+        expect(fingerprint.alike?(again)).to be(true)
+      end
+    end
+
+    it "finds the picture saved again as WebP alike, where libvips writes WebP" do
+      skip "this libvips writes no WebP" unless vips.respond_to?(:get_suffixes) && vips.get_suffixes.include?(".webp")
+
+      copy = saved_again("again.webp") { |image, path| image.webpsave(path, Q: 50) }
+
+      expect(processor.fingerprint(copy).alike?(fingerprint)).to be(true)
+    end
+
+    it "tells the same picture in other colours of about the same brightness apart, by its tone" do
+      %i[blue green].each do |hue|
+        recoloured = processor.fingerprint(file_with(ImageFixtures.blocks(900, 1200, seed: 7, hue: hue)))
+
+        expect(recoloured.distance(fingerprint)).to be <= Images::Fingerprint::MAX_DISTANCE
+        expect(recoloured.alike?(fingerprint)).to be(false)
+      end
+    end
+
+    it "finds another picture not alike" do
+      other = processor.fingerprint(file_with(ImageFixtures.blocks(900, 1200, seed: 8)))
+
+      expect(other.distance(fingerprint)).to be > Images::Fingerprint::MAX_DISTANCE
+      expect(other.alike?(fingerprint)).to be(false)
+    end
+
+    it "finds a flat picture alike to nothing, itself included" do
+      flat = processor.fingerprint(png(400, 400, top: [ 120, 120, 120 ]))
+
+      expect(flat.ones).to eq(0)
+      expect(flat.alike?(processor.fingerprint(png(400, 400, top: [ 120, 120, 120 ])))).to be(false)
+    end
+
+    it "works on the picture upright and on white" do
+      transparent = processor.fingerprint(png(300, 300, top: [ 0, 0, 0, 0 ]))
+
+      expect(transparent.tone).to all(be >= 250)
+    end
+
+    it "reports a damaged file, and refuses what is not an image" do
+      broken = file_with("\xFF\xD8\xFF\xE0".b + ("not a jpeg at all " * 20), "broken.jpg")
+
+      expect { processor.fingerprint(broken) }.to raise_error(Images::ProcessingError, /libvips could not process broken\.jpg/)
+      expect { processor.fingerprint(file_with("<svg xmlns='http://www.w3.org/2000/svg'/>")) }.to raise_error(Images::UnsupportedFormatError)
+    end
+
+    it "refuses an image with more pixels than it is willing to process" do
+      stub_const("#{described_class}::MAX_PIXELS", 5_000)
+
+      expect { processor.fingerprint(png(100, 100)) }.to raise_error(Images::ProcessingError, /more than the 5000/)
+    end
+  end
+
   describe ".problem" do
     it "is nil where images can be processed" do
       expect(described_class.problem).to be_nil

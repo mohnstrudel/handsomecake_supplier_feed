@@ -84,6 +84,9 @@ module AiHelpers
     "visual_summary" => "A tall figure with a spear stands on a rocky base.", "features" => [ "LED flame" ], "concerns" => []
   }.freeze
   SAMPLE_COPY = { "heading" => "Messmer the Impaler", "paragraph" => Array.new(60, "word").join(" "), "features" => [ "LED flame" ] }.freeze
+  # The same statue, sure of it, no difference: what clears every hurdle of
+  # Imports::Successors::Verdict that is the model's.
+  SAMPLE_COMPARISON = { "same_statue" => "yes", "likelihood" => 95, "differences" => [] }.freeze
   SAMPLE_TRANSLATION = {
     "de" => { "heading" => "Messmer der Pfähler", "paragraph" => "Eine hohe Figur.", "features" => [ "LED-Flamme" ] },
     "fr" => { "heading" => "Messmer l'Empaleur", "paragraph" => "Une haute figure.", "features" => [ "Flamme LED" ] }
@@ -107,6 +110,7 @@ module AiHelpers
       when "franchise_resolution" then openai_http(openai_answer({ "match" => nil, "short_name" => "Elden Ring", "confidence" => "high" }))
       when "product_copy" then openai_http(openai_answer(SAMPLE_COPY))
       when "translation" then openai_http(openai_answer(SAMPLE_TRANSLATION))
+      when "listing_comparison" then openai_http(openai_answer(SAMPLE_COMPARISON))
       end
     end
   end

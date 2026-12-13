@@ -19,6 +19,7 @@ module Admin
       "sku_incomplete" => "A SKU needs studio, character and edition.",
       "copy_refused" => "The model wrote no description. Write one below.",
       "supplier_listing_gone" => "The supplier's listing is gone.",
+      "successor_undecided" => "Decide in \"A successor listing\" below: the same statue joins the product of the shop, another statue is prepared as a product of its own.",
       "manual_review" => "Finish the review when you have looked at it."
     }.freeze
 
@@ -29,7 +30,8 @@ module Admin
       "ai_product_budget" => "the product's own model budget is used up (AI_MAX_COST_PER_PRODUCT_USD, 30 days)",
       "ai_account" => "the model provider rejected the key or the account has no credit",
       "ai_price_unknown" => "the model has no price in config/ai_model_prices.yml",
-      "no_exchange_rate" => "no recent ECB exchange rate is stored"
+      "no_exchange_rate" => "no recent ECB exchange rate is stored",
+      "successor_busy" => "a person is at the product of the shop it would join, or another process works on it: the next run tries again"
     }.freeze
 
     FIELD_CLASS = "block w-full rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm text-zinc-900 focus:border-zinc-900 focus:outline-none".freeze

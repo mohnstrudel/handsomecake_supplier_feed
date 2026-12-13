@@ -76,7 +76,8 @@
 <%= form_with url: admin_imports_path, method: :get, class: "mt-4 flex flex-wrap items-center gap-2", data: { turbo_action: "advance" } do %>
   <%= search_field_tag :q, text_param(:q), placeholder: "Title, character, SKU or key", class: "#{field} w-72", aria: { label: "Search" } %>
   <%= select_tag :state, options_for_select([ [ "Any state", "" ] ] + PreparedProduct::STATES.map { |state| [ state.humanize, state ] }, @state), class: field, aria: { label: "State" } %>
-  <%= select_tag :hold, options_for_select([ [ "With or without hold", "" ], [ "Paused", "paused" ], [ "Excluded by a person", "excluded" ] ], @hold), class: field, aria: { label: "Hold" } %>
+  <%= select_tag :hold, options_for_select([ [ "With or without hold", "" ], [ "Paused", "paused" ], [ "Excluded by a person", "excluded" ], [ "Joined into a product of the shop", "joined" ] ], @hold), class: field, aria: { label: "Hold" } %>
+  <%= select_tag :successor, options_for_select([ [ "Successor or not", "" ], [ "Successor proposed", "proposed" ] ], @successor ? "proposed" : nil), class: field, aria: { label: "Successor" } %>
   <%= select_tag :shop, options_for_select([
         [ "In the shop or not", "" ], [ "In the shop", "yes" ], [ "Created by the import", "created" ], [ "The shop had it", "existing" ],
         [ "In the shop, something open", "open" ], [ "Not in the shop", "no" ],
@@ -84,8 +85,12 @@
         [ "Dry run: nothing to send", "nothing_to_send" ]
       ], @shop), class: field, aria: { label: "Shop" } %>
   <%= submit_tag "Filter", name: nil, class: "cursor-pointer rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700" %>
-  <% if @state || @hold || @shop || text_param(:q) %><%= link_to "Reset", admin_imports_path, class: "text-sm text-zinc-500 underline" %><% end %>
-  <% if @held.any? %><span class="ml-auto text-xs text-zinc-500"><%= @held.map { |hold, count| "#{count} #{hold}" }.join(" · ") %></span><% end %>
+  <% if @state || @hold || @shop || @successor || text_param(:q) %><%= link_to "Reset", admin_imports_path, class: "text-sm text-zinc-500 underline" %><% end %>
+  <span class="ml-auto text-xs text-zinc-500">
+    <% if @successors_proposed.positive? %><%= link_to "#{@successors_proposed} with a successor proposed", admin_imports_path(successor: "proposed"), class: "text-sky-700 underline" %><% end %>
+    <% if @successors_proposed.positive? && @held.any? %> · <% end %>
+    <%= @held.map { |hold, count| "#{count} #{hold}" }.join(" · ") %>
+  </span>
 <% end %>
 
 <section class="mt-3 <%= card %>">
@@ -101,7 +106,8 @@
       <tbody class="divide-y divide-zinc-100">
         <% @prepared.each do |prepared| %>
           <%
-            path = prepared_product_path(prepared)
+            into = @joined_into[prepared.id]&.prepared_product
+            path = prepared_product_path(into || prepared)
             name = prepared.title.presence || prepared.character.presence || prepared.import_key
             prices = prepared.variants.select(&:active?).filter_map(&:price_eur)
             open = prepared.excluded? ? prepared.exclusion_reasons : prepared.open_review_reasons
@@ -109,8 +115,9 @@
           %>
           <tr class="align-top">
             <td class="py-2 pl-4 pr-2"><%= path ? link_to(thumbnail, path, tabindex: -1, class: "block w-12") : thumbnail %></td>
-            <td class="whitespace-nowrap px-2 py-2"><%= badge prepared.state %><% if prepared.paused? %> <%= badge "paused" %><% end %></td>
+            <td class="whitespace-nowrap px-2 py-2"><%= badge prepared.state %><% if prepared.paused? || prepared.joined? %> <%= badge prepared.hold %><% end %></td>
             <td class="px-2 py-2"><%= path ? link_to(name, path, class: "font-medium text-zinc-900 hover:underline") : name %>
+              <% if into %><div class="text-xs text-zinc-500">Joined into <%= into.title.presence || into.import_key %></div><% end %>
               <div class="font-mono text-xs text-zinc-400"><%= prepared.import_key %></div></td>
             <td class="px-2 py-2"><%= prepared.franchise&.name || "—" %><% if prepared.franchise&.proposed? %> <%= badge "proposed" %><% end %></td>
             <td class="px-2 py-2 font-mono text-xs text-zinc-600"><%= safe_join(prepared.variants.select(&:active?).filter_map(&:sku), tag.br) %></td>
@@ -119,7 +126,7 @@
             <td class="whitespace-nowrap px-4 py-2 text-xs text-zinc-500"><%= timestamp(prepared.updated_at) %></td>
           </tr>
         <% end %>
-        <% if @prepared.empty? %><tr><td colspan="8" class="px-4 py-8 text-center text-zinc-500">No prepared product<%= " matches" if @state || @hold || @shop || text_param(:q) %>. A listing is prepared from its "Prepared data" tab, or with <code class="font-mono text-xs">bin/rails imports:prepare</code>.</td></tr><% end %>
+        <% if @prepared.empty? %><tr><td colspan="8" class="px-4 py-8 text-center text-zinc-500">No prepared product<%= " matches" if @state || @hold || @shop || @successor || text_param(:q) %>. A listing is prepared from its "Prepared data" tab, or with <code class="font-mono text-xs">bin/rails imports:prepare</code>.</td></tr><% end %>
       </tbody>
     </table>
   </div>

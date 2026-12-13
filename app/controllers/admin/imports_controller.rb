@@ -5,6 +5,7 @@ module Admin
     def index
       @counts = PreparedProduct.group(:state).count
       @held = PreparedProduct.where.not(hold: nil).group(:hold).count
+      @successors_proposed = PreparedProduct.successor_proposed.count
       @not_taken_in = Product.published.not_delisted.where.not(id: PreparedProductSource.select(:product_id)).count
       @budget = Ai::Budget.new.summary
       @ai_blocker = Imports::Pipeline.ai_blocker
@@ -17,7 +18,11 @@ module Admin
       @state = params[:state] if PreparedProduct::STATES.include?(params[:state])
       @hold = params[:hold] if PreparedProduct::HOLDS.include?(params[:hold])
       @shop = params[:shop] if ShopLinks::FILTERS.include?(params[:shop])
+      @successor = params[:successor] == "proposed"
       @prepared = paginate(filtered.order(updated_at: :desc, id: :desc))
+      # A joined product has no listing of its own: its row leads to the product it went into.
+      @joined_into = SuccessorCandidate.where(status: "joined", successor_id: @prepared.select(&:joined?).map(&:id))
+                                       .includes(prepared_product: :sources).index_by(&:successor_id)
       # The small image of each listed product: an image that is not
       # approved is never shown here, small or large, so a product without
       # one gets the placeholder.
@@ -40,6 +45,7 @@ module Admin
       scope = scope.where(state: @state) if @state
       scope = scope.where(hold: @hold) if @hold
       scope = ShopLinks.prepared(scope, @shop) if @shop
+      scope = scope.successor_proposed if @successor
       query = text_param(:q) or return scope
 
       pattern = "%#{PreparedProduct.sanitize_sql_like(query)}%"

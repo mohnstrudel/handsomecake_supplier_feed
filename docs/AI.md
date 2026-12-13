@@ -2,7 +2,8 @@
 
 The import engine uses a model API for work that cannot be done by parsing:
 looking at images, recognising a franchise and its characters, writing a
-description, translating it. This document describes that part: what a model is
+description, translating it, and comparing two listings where the photos'
+fingerprints do not tell whether they show the same statue. This document describes that part: what a model is
 asked, what it is never asked, what a call costs and how the cost is limited.
 
 **Nothing calls a model unless the owner or an operator said so.** A model
@@ -33,7 +34,8 @@ what follows from it.
 | describe what the photos show | which step runs next, whether to retry |
 | write the English description | database queries, JSON transformations, HTML |
 | translate it into German and French | whether something was saved correctly in a shop |
-| say which known franchise name is meant | |
+| say which known franchise name is meant | which listings may be the same statue, or whether two are joined |
+| say whether two listings show the same statue, where the photos' fingerprints do not tell ([The listing comparison](#the-listing-comparison)) | |
 
 Consequences in the code:
 
@@ -67,6 +69,8 @@ A request contains the instructions, the JSON schema, and the material:
 * for the description: text, and where the text in use says so the photos the
   analysis is shown, approved images only
   ([The description prompt](#the-description-prompt));
+* for the listing comparison: the two titles and up to three approved photos
+  of each listing, scaled as for the analysis. Nothing else of the listings;
 * for translation and franchise name: text only.
 
 It never contains prices, deposits, stock figures, dates, tokens, e-mail
@@ -93,7 +97,7 @@ Without `OPENAI_API_KEY` no model is called.
 
 | Setting | Default | Used for |
 | --- | --- | --- |
-| `AI_VISION_MODEL` | `gpt-6-luna` | content review, product analysis |
+| `AI_VISION_MODEL` | `gpt-6-luna` | content review, product analysis, listing comparison |
 | `AI_CONTENT_MODEL` | `gpt-6-luna` | description, translations; a model chosen on the page of the description prompt takes its place for both ([The description prompt](#the-description-prompt)) |
 | `AI_CLASSIFICATION_MODEL` | `gpt-6-luna` | franchise names |
 | `AI_FALLBACK_MODEL` | `gpt-6.1-terra` | a second opinion on an image the vision model stayed unsure about |
@@ -323,6 +327,48 @@ is; a file whose SHA-256 is no longer the one that was reviewed is refused
 same photos where the text in use says so; it gets them from `Ai::Photos` as
 well, and in one run the files are fetched and scaled once for both.
 
+### The listing comparison
+
+A pre-order that returns in stock under a new URL joins the product of the
+shop it was ([`IMPORT.md`](IMPORT.md), "A successor listing"; owner,
+2026-12-13). Which pairs are candidates is a rule of code, and whether the
+photos are the same is first a question of code too: identical files by
+their SHA-256, then photos the supplier saved again by their visual
+fingerprint ([Image processing](#image-processing)). The model is **the
+fallback**: `Ai::Tasks::CompareListings` asks it only about a pair whose
+rule's fields agree completely, whose photos do not carry, and where both
+listings have approved photos; at most three pairs a run, behind
+`IMPORT_AI_ENABLED` and the budgets, never inside a transaction.
+
+It is shown the two titles, each in a data block, and the first three
+approved photos of each listing through `Ai::Photos` (each checked against
+the file the review approved, scaled to 768 px), the pre-order first. It
+answers whether both offer the same statue (`yes`, `no` or `unsure`), a
+likelihood from 0 to 100, and every difference of the statue itself it
+sees, by aspect (pose, paint, base, edition, size, parts). Nothing of a
+price, a date or the stock is sent.
+
+What follows is decided in code (`Imports::Successors::Verdict`): the answer
+carries a join only with `yes`, a likelihood of at least 90 and no
+difference named, and only together with everything the rule requires. The
+likelihood is a further hurdle, never enough on its own; a number outside
+0 to 100 is no likelihood. A refusal, an error, a missing answer or a photo
+that could not be had (`unavailable`: the supplier may have taken the
+pre-order's photos down with the listing) is never a join; a person
+decides. An answer is stored with the pair (`successor_candidates.answer`)
+and a repeated question is answered from the result cache, without a
+download.
+
+**What one question costs.** Six photos of 768 by 768 px (692 estimated
+input tokens each, `Ai::Estimate`), the instructions, the schema and two
+titles are about 4,900 estimated input tokens. With `gpt-6-luna` at the
+prices of `config/ai_model_prices.yml` (2026-12-07) and an answer of 300
+output tokens that is about USD 0.00064; the reservation, at the dearest
+input rate and the answer's token limit (1,500), is USD 0.00136. With
+`gpt-6.1-terra` both are ten times as much. It is about what a product
+analysis costs, and it is asked rarely: only where a candidate's photos do
+not carry.
+
 ### Images and the shop
 
 Contact sheets and scaled copies exist only in a temporary directory while a
@@ -346,6 +392,22 @@ before. libvips 8.13 or newer has to be installed (`docs/ARCHITECTURE.md`,
 An image that cannot be read is never approved: it becomes `manual_review` with
 the reason `unreadable_image`. Transparent areas are laid on white, EXIF
 rotation is applied, and what a model receives is a JPEG without metadata.
+
+**The visual fingerprint** (`Images::Fingerprint`, made by
+`Images::Processor#fingerprint`) tells a photo the supplier saved again,
+with another compression or at another size, from another photo, where the
+SHA-256 of the file no longer agrees. The picture is fitted into 256 px,
+then reduced twice: in grey to 9 by 8 pixels, a bit set where a pixel is
+brighter than its right neighbour (a dHash, 64 bits), and in colour to 4 by
+4 pixels (48 numbers), so that a recoloured edition is not taken for the
+same photo. Two fingerprints are alike at most 4 bits and 16 of 255 per
+colour value apart; one with fewer than 12 or more than 52 bits set (a flat
+graphic) is alike to nothing. It is a fixed calculation on the pixels, the
+same for the same file, and no model sees it; from 64 bits and 48 numbers
+no picture can be shown. The content review makes it from every file it
+fetched anyway (`prepared_images.visual_hash`), and
+`bin/rails imports:fingerprints` for photos reviewed before
+([`IMPORT.md`](IMPORT.md), "A successor listing").
 
 ## Text work
 
@@ -678,6 +740,7 @@ and a `VERSION`.
 | `ProductCopy` | `product_copy` | 1; `1+<digest>` for a text a person saved ([The description prompt](#the-description-prompt)) |
 | `Translation` | `translation` | 1 |
 | `FranchiseResolution` | `franchise_resolution` | 1 |
+| `ListingComparison` | `listing_comparison` | 1 |
 
 **Change the version with every change of instructions or schema.** It is part
 of the cache key and stored with every request, so an answer can always be
@@ -778,3 +841,10 @@ The scheduled run has asked only the stand-in model of the test suite.
 No description has been written with photos by a real model. What the photos
 change in a description, and what they cost, is for a benchmark run with a
 text that shows them to measure.
+
+The listing comparison has met no real photo, and neither have the
+thresholds of the visual fingerprints: the specs make their pictures, and
+the benchmark does not cover the comparison. With
+`IMPORT_JOIN_SUCCESSORS` off, the panel of a proposal shows the pairs of
+photos that agreed and the model's answer, so that the first proposals can
+be read against the listings before the owner switches it on.

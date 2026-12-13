@@ -3,7 +3,11 @@ module Imports
   # is made from, and the means to ask a model.
   #
   # ai_blocker is the reason no model may be asked now (nil when one may).
-  Context = Data.define(:prepared, :product, :client, :workspace, :ai_blocker, :now, :random, :directory) do
+  # run_key names the run (Imports::Runner, the scheduled run) where there is
+  # one: a join a step makes names it in its log entry.
+  Context = Data.define(:prepared, :product, :client, :workspace, :ai_blocker, :now, :random, :directory, :run_key) do
+    def initialize(run_key: nil, **attributes) = super(run_key: run_key, **attributes)
+
     def today = FeedSettings.business_day(now)
 
     def require_model!

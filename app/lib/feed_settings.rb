@@ -200,6 +200,12 @@ module FeedSettings
   def import_ai_enabled? = boolean("IMPORT_AI_ENABLED", false)
   def import_step_max_attempts = integer("IMPORT_STEP_MAX_ATTEMPTS", 3).clamp(1, 10)
 
+  # Whether a preparation joins a successor listing into its product of the
+  # shop by itself where the rule and the evidence agree (owner, 2026-12-13;
+  # docs/IMPORT.md, "A successor listing"). Off: everything is found, compared
+  # and shown, and a person joins. Only the owner sets it, on the app.
+  def import_join_successors? = boolean("IMPORT_JOIN_SUCCESSORS", false)
+
   # The editions a supplier's option may be read as: the values the shop uses.
   def import_editions = list("IMPORT_EDITIONS", IMPORT_EDITIONS)
 

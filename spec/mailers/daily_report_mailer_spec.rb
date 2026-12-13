@@ -121,6 +121,33 @@ RSpec.describe DailyReportMailer do
     expect(text).not_to include("Daily jobs")
   end
 
+  it "tells the joined listings of the period and the open proposals, in both parts" do
+    supplier = create(:fnc_supplier)
+    old = closed_preorder(supplier: supplier)
+    fresh = new_listing(supplier: supplier)
+    candidate = SuccessorCandidate.create!(
+      prepared_product: old, successor: fresh, product: fresh.supplier_product, former_product: old.supplier_product,
+      evidence: Imports::Successors::Evidence.call(old, fresh).to_h, basis: Imports::Successors::Rule.predecessors(fresh).sole.basis
+    )
+    former = old.supplier_product
+    joined = fresh.supplier_product
+    Imports::Decisions.new(old, by: Imports::Successors::AUTOMATIC).join_successor(candidate, carried_by: "identical_photos")
+    ImportDecision.update_all(created_at: now - 1.hour)
+    other_old = closed_preorder(supplier: supplier, character: "Reze", title: "【PRE-ORDER】Singularity Studio Reze")
+    other_new = new_listing(supplier: supplier, character: "Reze", title: "【IN STOCK】Singularity Studio Reze", files: %w[one two three])
+    SuccessorCandidate.create!(prepared_product: other_old, successor: other_new, product: other_new.supplier_product, former_product: other_old.supplier_product,
+                               evidence: { "identical" => [], "similar" => [] }, basis: {}, reasons: %w[photos_do_not_carry not_compared])
+
+    mail = mail_of(stored_report).message
+
+    [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|
+      expect(body).to match(/joined listings \(1\)/i)
+      expect(body).to include("joined by itself", "reads listing #{joined.id} in place of listing #{former.id}, on 3 identical photos")
+      expect(body).to include("Successor listings proposed (1)", "photos 0 identical, 0 similar; the model was not asked; not joined by itself: photos do not carry, not compared")
+      expect(body).to include("http://www.example.com/admin/products/#{other_new.supplier_product.id}/preparation")
+    end
+  end
+
   it "writes a value that is not known as a dash, never as another value" do
     create(:prepared_product, import_key: "fnc:1", state: "review", created_at: now - 1.hour)
 

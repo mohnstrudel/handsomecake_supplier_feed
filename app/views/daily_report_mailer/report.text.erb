@@ -46,6 +46,17 @@ NEW PRODUCTS (<%= news["total"] %>)
 <% end %>
 New listings not taken in yet: <%= news["not_taken_in"].nil? ? "#{Reports::Daily::Format::UNKNOWN} (IMPORT_AUTOMATION_SINCE is not set)" : "#{news['not_taken_in']} since #{news['since']}" %>.
 <% end %>
+<% joined = @content["joined_listings"] %>
+<% if joined && joined["total"].to_i.positive? %>
+
+JOINED LISTINGS (<%= joined["total"] %>)
+<% joined["items"].each do |item| %>
+* <%= report_line(item, report_join(item, zone)) %>
+<% end %>
+<% if (more = report_more(joined)) %>
+<%= more %>.
+<% end %>
+<% end %>
 <% if (numbers = @content["numbers"]) %>
 
 NUMBERS OF THE PERIOD
@@ -196,6 +207,17 @@ Drafts the import created (<%= drafts["total"] %>):
 * <%= report_line(item, "DRAFT as read #{report_time(item['read_at'], zone)}; activation: #{item['activation'] ? "#{item['activation']['status']} #{report_codes(item['activation']['blockers'])}" : 'no dry run yet'}") %><%= " Shop: #{item['url']}" if item["url"] %>
 <% end %>
 <% if (more = report_more(drafts)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% successors = waiting["successors"] %>
+<% if successors && successors["total"].to_i.positive? %>
+Successor listings proposed (<%= successors["total"] %>):
+<% successors["items"].each do |item| %>
+* <%= report_line(item, report_successor(item)) %>
+  New listing: <%= report_line(item["successor"].to_h) %>
+<% end %>
+<% if (more = report_more(successors)) %>
 <%= more %>.
 <% end %>
 <% end %>

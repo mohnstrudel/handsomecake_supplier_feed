@@ -163,14 +163,7 @@ module Imports
 
       # A person's dry run or write that is waiting, a person's push that may
       # be about to be confirmed, a preparation a person queued.
-      def person_first?(prepared)
-        now = @now.call
-        return true if prepared.run_pending?(now)
-        return true if prepared.shop_push_requests.where(finished_at: nil).any? { |request| request.pending?(now) }
-
-        latest = prepared.shop_pushes.order(:id).last
-        latest.present? && !Automation.scheduled?(latest) && latest.created_at >= now - Shopify::Preview::MAX_AGE
-      end
+      def person_first?(prepared) = Automation.person_at?(prepared, now: @now.call)
 
       # The instalment plan of a pre-order belongs to Seal: without Seal's
       # credentials such a dry run would say less than a write needs.

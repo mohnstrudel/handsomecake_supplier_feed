@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_14_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_14_110000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -402,11 +402,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_100000) do
     t.string "decision"
     t.string "decided_by"
     t.datetime "decided_at"
+    t.string "visual_hash"
     t.index ["image_review_id"], name: "index_prepared_images_on_image_review_id"
     t.index ["prepared_product_id", "position"], name: "index_prepared_images_on_prepared_product_id_and_position"
     t.index ["prepared_product_id", "product_image_id"], name: "index_prepared_images_uniqueness", unique: true
     t.index ["prepared_product_id"], name: "index_prepared_images_on_prepared_product_id"
     t.index ["product_image_id"], name: "index_prepared_images_on_product_image_id"
+    t.index ["sha256"], name: "index_prepared_images_on_sha256", where: "(sha256 IS NOT NULL)"
     t.check_constraint "decision IS NULL OR (decision::text = ANY (ARRAY['approved'::character varying::text, 'excluded'::character varying::text]))", name: "prepared_images_decision_known"
     t.check_constraint "reviewed_status::text = ANY (ARRAY['approved'::character varying::text, 'manual_review'::character varying::text, 'excluded'::character varying::text])", name: "prepared_images_reviewed_status_known"
     t.check_constraint "status::text <> 'approved'::text OR NOT (reasons @> '[\"possible_minor\"]'::jsonb OR reasons @> '[\"sexualised_minor\"]'::jsonb)", name: "prepared_images_no_approval_of_a_possible_minor"
@@ -467,7 +469,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_100000) do
     t.index ["state"], name: "index_prepared_products_on_state"
     t.check_constraint "(listing_sold_out_at IS NULL) = (listing_sold_out_by IS NULL)", name: "prepared_products_sold_out_says_who"
     t.check_constraint "eligibility::text = ANY (ARRAY['undecided'::character varying::text, 'eligible'::character varying::text, 'manual_review'::character varying::text, 'excluded'::character varying::text])", name: "prepared_products_eligibility_known"
-    t.check_constraint "hold IS NULL OR (hold::text = ANY (ARRAY['paused'::character varying::text, 'excluded'::character varying::text]))", name: "prepared_products_hold_known"
+    t.check_constraint "hold IS NULL OR (hold::text = ANY (ARRAY['paused'::character varying, 'excluded'::character varying, 'joined'::character varying]::text[]))", name: "prepared_products_hold_known"
     t.check_constraint "state::text = ANY (ARRAY['new'::character varying::text, 'waiting'::character varying::text, 'failed'::character varying::text, 'review'::character varying::text, 'ready'::character varying::text, 'excluded'::character varying::text])", name: "prepared_products_state_known"
   end
 
@@ -998,6 +1000,35 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_100000) do
     t.check_constraint "outcome IS NULL OR (outcome::text = ANY (ARRAY['recorded'::character varying, 'older'::character varying, 'unknown_item'::character varying, 'other_location'::character varying]::text[]))", name: "stock_webhook_events_outcome_known"
   end
 
+  create_table "successor_candidates", force: :cascade do |t|
+    t.bigint "prepared_product_id", null: false
+    t.bigint "successor_id", null: false
+    t.bigint "product_id"
+    t.bigint "former_product_id"
+    t.string "status", default: "open", null: false
+    t.jsonb "basis", default: {}, null: false
+    t.jsonb "evidence", default: {}, null: false
+    t.jsonb "answer"
+    t.jsonb "reasons", default: [], null: false
+    t.string "decided_by"
+    t.datetime "decided_at"
+    t.string "carried_by"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["former_product_id"], name: "index_successor_candidates_on_former_product_id"
+    t.index ["prepared_product_id", "successor_id"], name: "index_successor_candidates_on_pair", unique: true
+    t.index ["prepared_product_id"], name: "index_successor_candidates_on_prepared_product_id"
+    t.index ["product_id"], name: "index_successor_candidates_on_product_id"
+    t.index ["successor_id"], name: "index_successor_candidates_on_successor_id"
+    t.index ["successor_id"], name: "index_successor_candidates_one_join", unique: true, where: "((status)::text = 'joined'::text)"
+    t.check_constraint "(carried_by IS NOT NULL) = (status::text = 'joined'::text)", name: "successor_candidates_join_carried"
+    t.check_constraint "(decided_by IS NULL) = (decided_at IS NULL) AND (decided_by IS NOT NULL) = (status::text = ANY (ARRAY['joined'::character varying, 'refused'::character varying]::text[]))", name: "successor_candidates_decided_once"
+    t.check_constraint "carried_by IS NULL OR (carried_by::text = ANY (ARRAY['identical_photos'::character varying, 'similar_photos'::character varying, 'model'::character varying, 'person'::character varying]::text[]))", name: "successor_candidates_carried_by_known"
+    t.check_constraint "jsonb_typeof(basis) = 'object'::text AND jsonb_typeof(evidence) = 'object'::text AND jsonb_typeof(reasons) = 'array'::text AND (answer IS NULL OR jsonb_typeof(answer) = 'object'::text)", name: "successor_candidates_record_shapes"
+    t.check_constraint "prepared_product_id <> successor_id", name: "successor_candidates_two_products"
+    t.check_constraint "status::text = ANY (ARRAY['open'::character varying, 'joined'::character varying, 'refused'::character varying, 'lapsed'::character varying]::text[])", name: "successor_candidates_status_known"
+  end
+
   create_table "suppliers", force: :cascade do |t|
     t.string "name", null: false
     t.string "slug", null: false
@@ -1094,5 +1125,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_100000) do
   add_foreign_key "solid_queue_recurring_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_scheduled_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "stock_entries", "shop_variants", on_delete: :restrict
+  add_foreign_key "successor_candidates", "prepared_products", column: "successor_id", on_delete: :cascade
+  add_foreign_key "successor_candidates", "prepared_products", on_delete: :cascade
+  add_foreign_key "successor_candidates", "products", column: "former_product_id", on_delete: :nullify
+  add_foreign_key "successor_candidates", "products", on_delete: :nullify
   add_foreign_key "sync_runs", "suppliers"
 end

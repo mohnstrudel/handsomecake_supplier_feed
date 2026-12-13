@@ -35,17 +35,46 @@ module Imports
           provider: Ai::PROVIDER, model: FeedSettings.ai_vision_model,
           prompt_version: Ai::Prompts::ContentReview::VERSION, rules_version: Ai::ContentRules::VERSION
         ).where(sha256: verdicts.filter_map(&:sha256)).index_by(&:sha256)
+        prints = fingerprints(verdicts)
+        known = known_fingerprints(verdicts.filter_map(&:sha256).uniq - prints.values.map(&:first))
 
         PreparedImage.transaction do
           verdicts.each_with_index do |verdict, position|
             row = prepared.images.detect { |image| image.product_image_id == verdict.image.id } || prepared.images.build(product_image: verdict.image)
             row.position = position
             row.record_review(sha256: verdict.sha256, status: verdict.status, reasons: verdict.reasons, note: verdict.note, image_review: reviews[verdict.sha256])
+            sha256, print = prints[verdict.image.id]
+            row.visual_hash = print if print && sha256 == row.sha256
+            row.visual_hash ||= known[row.sha256] if row.sha256
             row.save!
           end
           prepared.images.where.not(product_image_id: verdicts.map { |verdict| verdict.image.id }).destroy_all
         end
         prepared.images.reset
+      end
+
+      # The visual fingerprint of every file this run fetched (owner,
+      # 2026-12-13: every image the content review handles), worked out
+      # before the transaction from the file the review fetched anyway: no
+      # further request. { image ID => [SHA-256, fingerprint as text] }. A
+      # file the review saw before was not fetched again and gets none here;
+      # a file libvips cannot read has none.
+      def fingerprints(verdicts)
+        verdicts.each_with_object({}) do |verdict, prints|
+          entry = context.workspace.fetched(verdict.image)
+          next unless entry && verdict.sha256.present? && entry.sha256 == verdict.sha256
+
+          print = context.workspace.fingerprint(entry)
+          prints[verdict.image.id] = [ entry.sha256, print.to_s ] if print
+        end
+      end
+
+      # A fingerprint another row has for the same bytes: { SHA-256 => text }.
+      def known_fingerprints(sha256s)
+        return {} if sha256s.empty?
+
+        PreparedImage.where(sha256: sha256s).where.not(visual_hash: nil).pluck(:sha256, :visual_hash)
+                     .select { |_, text| Images::Fingerprint.parse(text)&.current? }.to_h
       end
 
       def report(verdicts)

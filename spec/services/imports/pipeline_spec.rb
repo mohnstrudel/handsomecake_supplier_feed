@@ -19,7 +19,7 @@ RSpec.describe Imports::Pipeline do
   end
 
   it "runs the steps in a fixed order" do
-    expect(described_class::STEP_NAMES).to eq(%w[eligibility variants pricing image_review analysis franchise identity copy translation])
+    expect(described_class::STEP_NAMES).to eq(%w[eligibility variants pricing image_review successor analysis franchise identity copy translation])
   end
 
   it "lists what the steps found in the order of the steps, whatever order the rows come in" do
@@ -154,11 +154,11 @@ RSpec.describe Imports::Pipeline do
 
       expect(result).to have_attributes(ran: %w[eligibility variants pricing image_review], ai_stop: "ai_disabled")
       expect(step_states(prepared)).to eq(
-        "eligibility" => "succeeded", "variants" => "succeeded", "pricing" => "succeeded", "image_review" => "blocked", "analysis" => "blocked",
-        "franchise" => "blocked", "identity" => "blocked", "copy" => "blocked", "translation" => "blocked"
+        "eligibility" => "succeeded", "variants" => "succeeded", "pricing" => "succeeded", "image_review" => "blocked", "successor" => "blocked",
+        "analysis" => "blocked", "franchise" => "blocked", "identity" => "blocked", "copy" => "blocked", "translation" => "blocked"
       )
       expect(prepared.steps.index_by(&:name).transform_values(&:blocked_reason).compact).to eq(
-        "image_review" => "ai_disabled", "analysis" => "waiting_for_image_review", "franchise" => "waiting_for_analysis",
+        "image_review" => "ai_disabled", "successor" => "waiting_for_image_review", "analysis" => "waiting_for_image_review", "franchise" => "waiting_for_analysis",
         "identity" => "waiting_for_analysis", "copy" => "waiting_for_identity", "translation" => "waiting_for_copy"
       )
       expect(prepared).to have_attributes(state: "waiting", eligibility: "undecided", prepared_at: nil)
@@ -179,7 +179,7 @@ RSpec.describe Imports::Pipeline do
 
       result = prepare(prepared)
 
-      expect(result.ran).to eq(%w[image_review analysis franchise identity copy translation])
+      expect(result.ran).to eq(%w[image_review successor analysis franchise identity copy translation])
       expect(prepared.reload.state).to eq("ready")
     end
 

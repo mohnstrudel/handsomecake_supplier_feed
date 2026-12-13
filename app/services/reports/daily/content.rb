@@ -22,7 +22,8 @@ module Reports
     # at the supplier's https URL, and an excluded product has none.
     class Content
       # 2: problems.daily_jobs, the daily run's unfinished jobs (#31).
-      VERSION = 2
+      # 3: "joined_listings", and "successors" under "waiting" (#20).
+      VERSION = 3
       # The most rows a list holds: the new products, and every other list.
       NEW_PRODUCTS = 50
       LIST = 30
@@ -97,6 +98,7 @@ module Reports
           "time_zone" => @zone.tzinfo.name,
           "header" => header,
           "new_products" => new_products,
+          "joined_listings" => joined_listings,
           "numbers" => numbers,
           "problems" => problems,
           "review" => review,
@@ -151,6 +153,25 @@ module Reports
           "items" => items, "total" => scope.count,
           "not_taken_in" => new_listings&.count, "since" => FeedSettings.import_automation_since&.iso8601
         }
+      end
+
+      # The joins of a successor listing in the period, and their undos, from
+      # the log of the product of the shop (Imports::Decisions), which never
+      # changes: a join that was undone later is still told. Who joined is
+      # "itself" or "a person", never an address.
+      def joined_listings
+        rows = ImportDecision.where(action: %w[join_successor undo_join], created_at: @period).where("import_decisions.details ? 'successor'")
+                             .order(:created_at, :id).pluck(:prepared_product_id, :action, :details, :created_at)
+        capped(rows) do |id, action, details, at|
+          evidence = details["evidence"].to_h
+          named(id).merge(
+            "action" => action, "at" => time(at), "listing_id_joined" => details["listing"], "former_listing_id" => details["former_listing"],
+            "automatic" => details["automatic"] == true, "carried_by" => details["carried_by"],
+            "identical" => (Array(evidence["identical"]).size if action == "join_successor"),
+            "similar" => (Array(evidence["similar"]).size if action == "join_successor"),
+            "likelihood" => details.dig("answer", "likelihood")
+          ).compact
+        end
       end
 
       def numbers
@@ -239,8 +260,23 @@ module Reports
             "blocked" => blocked_dry_runs(Admin::ShopLinks.prepared(ready, "dry_run_blocked").order(:id).pluck(:id))
           },
           "drafts" => drafts,
-          "paused" => PreparedProduct.where(hold: "paused").count
+          "paused" => PreparedProduct.where(hold: "paused").count,
+          "successors" => successors
         }
+      end
+
+      # The open proposals of a successor listing, both products and what the
+      # evidence says so far (docs/IMPORT.md, "A successor listing").
+      def successors
+        rows = SuccessorCandidate.open.order(:id).pluck(:prepared_product_id, :successor_id, :evidence, :answer, :reasons)
+        ids = rows.first(LIST).flat_map { |row| row.first(2) }.uniq - @named.keys
+        load_names(ids) if ids.any?
+        capped(rows) do |id, successor_id, evidence, answer, reasons|
+          named(id).merge(
+            "successor" => named(successor_id), "identical" => Array(evidence.to_h["identical"]).size, "similar" => Array(evidence.to_h["similar"]).size,
+            "answer" => (answer.to_h.slice("result", "same_statue", "likelihood") if answer), "reasons" => Array(reasons)
+          )
+        end
       end
 
       # Filtered in SQL, as Admin::ShopLinks::SENDS is: of the latest pushes
