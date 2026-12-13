@@ -122,9 +122,9 @@ module Reports
         built = report.nil?
         report ||= build(day)
 
-        return skipped(report, built, :already_sent, "sent") if report.sent?
+        return skipped(report, built, :already_sent, "already_sent") if report.sent?
         return skipped(report, built, :not_again, "unknown") if report.unknown? && !@again
-        return skipped(report, built, :gave_up, "attempts") if report.failed? && report.attempts >= MAX_ATTEMPTS
+        return skipped(report, built, :gave_up, "gave_up") if report.failed? && report.attempts >= MAX_ATTEMPTS
         return not_sent(report, built, "no_recipient") if @recipients.empty?
         return not_sent(report, built, "mail_not_configured") unless mail_on?
 

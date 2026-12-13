@@ -57,6 +57,7 @@ RSpec.describe Reports::Daily::Delivery do
     expect(deliveries.size).to eq(1)
     expect(DailyReport.count).to eq(1)
     expect(logged.map { |_, event, _| event }).to eq(%w[report.built report.sent report.skipped])
+    expect(logged.last.last).to include(reason: "already_sent", status: "sent")
   end
 
   describe "without a recipient or without mail" do
@@ -103,6 +104,7 @@ RSpec.describe Reports::Daily::Delivery do
       expect(deliver(at: now + 1.hour)).to have_attributes(outcome: :failed)
       expect(deliver(at: now + 2.hours)).to have_attributes(outcome: :failed)
       expect(deliver(at: now + 3.hours)).to have_attributes(outcome: :gave_up, trouble?: true)
+      expect(logged.last).to match([ :info, "report.skipped", hash_including(reason: "gave_up", attempt: 3) ])
       expect(DailyReport.sole).to have_attributes(status: "failed", attempts: described_class::MAX_ATTEMPTS)
     end
 
@@ -138,6 +140,7 @@ RSpec.describe Reports::Daily::Delivery do
       expect(DailyReport.sole).to have_attributes(status: "unknown", attempts: 1)
 
       expect(deliver(at: now + 1.hour)).to have_attributes(outcome: :not_again, trouble?: true)
+      expect(logged.last).to match([ :info, "report.skipped", hash_including(reason: "unknown") ])
       expect(DailyReport.sole.attempts).to eq(1)
     end
 
