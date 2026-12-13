@@ -30,6 +30,14 @@ module Shopify
         productUpdate(product: $product, media: $media) { product { id } userErrors { field message } }
       }
     GRAPHQL
+    # The price, cost and SKU of variants a product has, and the compare-at
+    # price of a discount (a maintenance run, Shopify::Maintenance):
+    # ProductVariantsBulkInput.compareAtPrice, a decimal, and null to remove
+    # it. That field and its null were taken from Shopify's reference for
+    # #14, not read from the schema of 2026-10 as the rest; the reading side
+    # (ProductVariant.compareAtPrice) ran against the shop. A field the
+    # schema did not have would fail the whole call before anything is
+    # written, and a null that removed nothing shows in the read-back.
     UPDATE_VARIANTS = <<~GRAPHQL.freeze
       mutation UpdateVariants($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
         productVariantsBulkUpdate(productId: $productId, variants: $variants) { productVariants { id sku } userErrors { field message code } }
