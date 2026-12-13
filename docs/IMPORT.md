@@ -315,11 +315,18 @@ runs inside a decision and no model is asked.
 | `declare_other_statue`, `withdraw_other_statue` | Says that a product the shop has is another statue than this one, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Another statue"). One row of `other_statues` per pair, with who said it, what the shop's product was called, what it was found by and the SKUs of this product it has. Not for the product this one is linked to. It can be taken back only while this product has no link. |
 | `record_purchase`, `void_purchase` | Records a purchase of the owner's own units for a variant of the shop, with units, date, reference and source (`manual`, or `file` from `bin/rails stock:purchases`), or voids one; a purchase is never deleted ([`SHOPIFY.md`](SHOPIFY.md), "Purchases"). |
 | `take_over_stock` | The import keeps the stock of the variants of a linked product the shop had, from the reading of the shop a person saw, with the owner's own units per variant (owner, 2026-12-10; "Taking the stock over"). Not for a product the import created: its stock is the import's from the start. |
-| `declare_listing_sold_out`, `withdraw_listing_sold_out` | Says that the closed or gone listing behind the product is sold out, or takes that back. The stock rule then treats it as sold out at the supplier: the owner's own units stay on offer, nothing else (owner, 2026-12-10). For a listing that is open it is refused: what the supplier says counts. The word holds for the closing it was said about; once the listing changed since, it is spent and can be said again. |
 | `join_successor` | On the product of the shop: the new listing is its successor (see "A successor listing"). Under the locks of both prepared products, with a log entry on each: the new listing becomes the product's primary listing, the old one an alias, each paired variant reads the new listing's variant, and the new listing's prepared product is held `joined`. A person's join needs the proposal to stand (the product and the new product still read the two listings it names) and a pair of variants, not the evidence; the code's join (who: `the import itself`) needs everything of the rule and one kind of evidence again, under the locks. Refused while the product of the shop is held, or the new listing's product is in the shop itself, joined already, or said to be another statue than it. |
 | `refuse_successor` | On the product of the shop: the new listing is another statue. The pair is not proposed again, and the new listing is prepared as a product of its own, with the guards against a second product of the shop as before (`possible_duplicate`, `similar_in_shop`): a refusal is no word that the shop's product is another statue. |
 | `undo_join` | A person's only: puts back what the join logged (the sources, the variants' keys and base sources, the new listing's prepared product with its hold and variants) and refuses the pair. A variant the product got since the join is withdrawn. Refused where the product reads another listing by now, or a variant it had is gone. What a maintenance run wrote in the meantime stays. |
 | `set_discount`, `end_discount` | Enters a fixed amount in EUR off a variant of the shop the import has paired, with an optional last day, or takes it back ([`SHOPIFY.md`](SHOPIFY.md), "Discounts"; owner, 2026-12-10). The amount is above 0 with at most two decimals, a `Float` is refused, and the last day is not before today in Europe/Berlin; where the regular price is known (the prepared price of a product the import created, or the regular price a run recorded) the amount is below it. A second entry changes the open discount in place; an unchanged one logs nothing. A discount no run wrote is closed at once when it is taken back; one that was written stays open until a maintenance run put the regular price back. Neither contacts the shop: the maintenance run writes it. A product with a discount, open or closed, keeps its link. |
+
+A closed or gone listing needs no decision any more: like one that sold
+out, it gives the owner's own units, otherwise 0 (owner, 2026-12-11,
+confirmed 2026-12-13; [`SHOPIFY.md`](SHOPIFY.md), "The rule"). The two
+decisions that said such a listing is sold out, or took that back
+(`declare_listing_sold_out`, `withdraw_listing_sold_out`, 2026-12-10), are
+gone; the words given stay in `import_decisions`, which is never changed,
+and change no number.
 
 **Accepting a reason.** Some reasons are doubts: the model named a concern,
 was unsure about the product type or the character, the content review left
@@ -860,6 +867,31 @@ it, and a person can undo it (`undo_join`): the sources, keys, base sources
 and the new listing's prepared product are put back exactly, and the pair
 is refused. Nothing is deleted.
 
+### The stock while a successor is proposed
+
+A listing that closed or is gone gives the owner's own units, otherwise 0
+(part 1 of #51; [`SHOPIFY.md`](SHOPIFY.md), "The rule"). While a successor
+listing is proposed for the product of the shop (an `open` row of
+`successor_candidates`), its stock is not lowered and not refilled until the
+proposal is decided (`successor_proposed`); the owner's own units are
+offered all the same. That holds for a closed, a gone and a sold-out
+listing alike. Refused or lapsed, the rule applies; joined, each paired
+variant reads the new listing, and a variant without a pair, or a product
+whose join was undone, reads the closed listing again. The cases are in
+[`SHOPIFY.md`](SHOPIFY.md), "What the supplier says". The daily report lists
+an open proposal under "Waiting" every day.
+
+**A known limit** (decision 5 of #51, the default): the rule proposes a
+successor only for a pre-order that closed, and only a listing in stock as
+its successor. An in-stock listing the supplier rebuilds under a new URL,
+or a pre-order rebuilt as a pre-order, gets no proposal: its product goes
+to the owner's own units, otherwise 0, although the statue is still on
+offer, and the new listing is prepared as a product of its own and stops
+as a possible duplicate (`possible_duplicate`, `sku_in_shop`,
+`title_in_shop`). Nothing joins the two (joining any two listings is #25).
+While a person confirms every lowering the duplicate report stands beside
+it; it should be settled before #30 writes the stock without a person.
+
 ### Photos reviewed before fingerprints existed
 
 ```bash
@@ -1186,7 +1218,7 @@ never filled in.
 | Missing metadata | From each product's latest push that creates or completes it, the problems that name something the shop lacks (an entry for the franchise, scale, edition, colour or warehouse location; the studio, the category, a metafield definition, a translation), by code; and how many products carry an assumed release date. Excluded products are left out. | `shop_pushes.problems` (the codes of `Shopify::ProductPlan`), `prepared_products.notes` |
 | Waiting | Products waiting, by step and reason; products not prepared yet; ready products the shop does not have, with what their dry runs say, those that would be created and those blocked, with what blocks them; drafts the import created that a push read as a draft, with what a dry run of their activation found; paused products; open proposals of a successor listing, with both products, the photos' numbers, the model's answer and why the code did not join. | `import_steps`, `Admin::ShopNumbers`, `Admin::ShopLinks`, `shop_products`, `shop_pushes`, `successor_candidates` |
 | Instalment plan | Products of the shop whose latest push left the instalment plan open (its step planned, skipped or failed, or a note that a person has to do it), and products a maintenance run found still in the plan. | `shop_pushes`: the step `selling_plan`, the notes `selling_plan_by_hand`, `selling_plan_group_missing` and `still_in_instalment_plan` |
-| Stock | The counts of the stock status, when the shop's levels were last read, the variants whose stock is due to be written, and the products whose listing is closed or gone while nobody said they are sold out. | `Stock::Status`, `shop_variants` |
+| Stock | The counts of the stock status, when the shop's levels were last read, the variants whose stock is due to be written (a closed or gone listing among them, with the reason `listing_closed`), and the products with a closed or gone listing that are still on offer: the shop does not state 0 for a variant of theirs. At 0 a product leaves that list by itself. | `Stock::Status`, `shop_variants` |
 | Model work | Images reviewed, by status; paid requests by purpose, and cache hits; the period's cost; what the business day before cost against the day's budget; the month's spending against its budget; why model work stops, if it does. | `image_reviews`, `ai_requests`, `Ai::Budget` (`#summary`, `#spent_on`), `Imports::Pipeline.ai_blocker` |
 
 Each product links to its page in the admin interface, at the host of the

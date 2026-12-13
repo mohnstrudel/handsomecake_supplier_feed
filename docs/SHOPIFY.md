@@ -568,6 +568,13 @@ Read on 2026-12-08, with queries only.
 | A product the import created whose discounted price or compare-at price a person changed in the shop? (3) | The run stops for that variant, as for a product the shop had, and overwrites nothing (`discount_changed_in_shop`, `Discounts::Policy`). |
 | On which day does a discount end? (4) | The last day entered is the last day it holds; it is over from the next day, Europe/Berlin (`Discount#on?`). |
 | The way out of a stop? (5) | The two values the run names are set in the shop again; then the next run goes on. No code. |
+| What does a proposed successor hold? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 1) | A closed, a gone and a sold-out listing alike (`Stock::Policy::HELD`): #20 proposes a successor for a pre-order shown as out of stock too. |
+| What is "proposed"? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 2) | An `open` row of `successor_candidates` for the product (`Stock::Supply#for`). Until the step `successor` of the new listing wrote it, a closed listing is due for 0 already. |
+| How long does a proposal hold the stock? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 3) | Until it is decided; the daily report lists it every day. |
+| A closed listing of a product the shop does not have? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 4) | No starting stock and no product, as before (`Stock::Policy.starting`). |
+| A listing replaced by another that is not "pre-order to in stock"? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 5) | #20's rule stays: such a product goes to the own units, otherwise 0, and the new listing stops as a possible duplicate (see [IMPORT.md](IMPORT.md), "A successor listing"). |
+| The words given? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 6) | The person's word is gone; `import_decisions` keeps who said what and when. The two columns are ignored by the model and dropped by a later release. |
+| A listing shown as closed whose last reading failed? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 7) | Unknown until it is read again, like every listing that could not be read (`Stock::Supply#listing`). |
 
 Decided by the owner on 2026-12-08:
 
@@ -577,7 +584,7 @@ Decided by the owner on 2026-12-08:
 | A studio the shop does not have is created by the app (`write_metaobjects`). An edition is still never created. | Planned and built into the push; first done on 2026-12-08 (one studio). |
 | The instalment plan is assigned automatically, through Seal (see [The selling plan group](#the-selling-plan-group)). | Built into the push and exercised once (2026-12-08, one product): the product joined Shopify's group within seconds and nothing else in the group changed. |
 | The starting stock is always 2, also where the supplier has goods in stock and states no quantity. To be refined later. | Refined by the stock rule of the same day (below). |
-| The stock rule: two on offer while the supplier delivers, refilled at 0 and not earlier; a purchase of X units is the new two, sales before it count against it; the supplier's stated number caps a refill, a number it does not state is not 0; sold out at the supplier is 0; a closed pre-order or a gone listing is not sold out; nobody changes the stock by hand in the shop. | `Stock::Policy` and the maintenance run (see [Stock](#stock)); not run against the live shop yet. |
+| The stock rule: two on offer while the supplier delivers, refilled at 0 and not earlier; a purchase of X units is the new two, sales before it count against it; the supplier's stated number caps a refill, a number it does not state is not 0; sold out at the supplier is 0; a closed pre-order or a gone listing is not sold out (replaced on 2026-12-11, confirmed 2026-12-13: closed and gone are like sold out); nobody changes the stock by hand in the shop. | `Stock::Policy` and the maintenance run (see [Stock](#stock)); not run against the live shop yet. |
 
 Decided by the owner on 2026-12-09:
 
@@ -600,7 +607,7 @@ Decided by the owner on 2026-12-10:
 | A draft the import created can be activated, by the task and from the admin interface, once it was verified. | `Shopify::Push` with `activate`, a run of its own (see [Activating a draft](#activating-a-draft)); not run against the live shop yet. Chosen where the decision leaves room, and one place in the code each: only a draft that lacks nothing and differs in nothing is activated; never in the run that created or completed it; from the admin interface behind the same switch as a push (`SHOPIFY_ADMIN_PUSH_ENABLED`), with no switch of its own. |
 | Sales are followed through the shop's stock levels, not through orders: no `read_orders`, no customer data. A number a person changed in the shop counts like a sale or a return, except that a pre-order offer above the rule's number is cut back. | `Stock::Policy` (`sold`, `cut_back`), `Shopify::Scopes::STOCK`. |
 | The stock of a product the shop had is written only after a person took it over and stated the owner's own units per variant. | `Imports::Decisions#take_over_stock`, the section "Shop" (see [Taking the stock over](#taking-the-stock-over)). |
-| A closed pre-order or a listing that is gone keeps its stock and gets no refill, until a person says it is sold out or the supplier shows it again. | `Stock::Supply` (`closed`), `Imports::Decisions#declare_listing_sold_out`. |
+| A closed pre-order or a listing that is gone keeps its stock and gets no refill, until a person says it is sold out or the supplier shows it again. | Replaced by the decision of 2026-12-11, confirmed on 2026-12-13 (below): such a listing is like one that sold out. The person's word and its decisions are gone; `import_decisions` keeps the words given. |
 | Price (upward only), cost (both ways) and warehouse location are kept only for products the import created. | The maintenance run (`prices`, `warehouse_location`). A discount a person entered is the one way a price is lowered, for both origins (see [Discounts](#discounts)). |
 | Nothing runs by itself; the maintenance run is written only in the two places that write, with their confirmations. | `MAINTAIN=yes`, `ShopPushJob`; no entry in `config/recurring.yml`. |
 | The owner enters the webhook subscription himself; the app registers none. | The receiver `POST /webhooks/shopify` (see [What the shop has](#what-the-shop-has)). |
@@ -622,6 +629,13 @@ Decided by the owner on 2026-12-13 (open decision 1 of [issue #14](https://githu
 | Decision | State |
 | --- | --- |
 | The end of a discount is always written; for a product the shop had, the plan plays no part for discounts. | `Shopify::Maintenance#discount_moves?`: while something blocks the plan of a product the import created, a discount is not started or followed (its regular price is the plan's) and its end is written all the same; a discount of a product the shop had starts, follows and ends whatever blocks its plan (see [Discounts](#discounts)). Not run against the live shop yet. |
+
+Decided by the owner on 2026-12-11 and confirmed on 2026-12-13 (part 1 of [issue #51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51)):
+
+| Decision | State |
+| --- | --- |
+| A listing that closed or is gone is treated like one the supplier sold out: the owner's own units, otherwise 0, and nobody has to say so. It holds for a closed and a deleted listing alike, and it is the general rule, not only for the reconciliation of #51. It replaces the decision of 2026-12-10. | `Stock::Policy` (`listing_closed` writes 0), written by the maintenance run (see [The rule](#the-rule)); not run against the live shop yet. A listing that could not be read stays unknown. |
+| While a successor listing is proposed for the product (#20), nothing is lowered until that is decided. | `Stock::Supply` marks the state (`successor_proposed`), and `Stock::Policy` leaves the stock alone (see [What the supplier says](#what-the-supplier-says)). |
 
 ## The push
 
@@ -851,10 +865,21 @@ of four numbers and of what the supplier says:
 * **A number the supplier states caps a refill**: "1 left" gives 1. A number
   the supplier does not state is not 0.
 * **Sold out at the supplier**, and no own units left: 0.
-* **A closed pre-order or a listing that is gone is not sold out** (owner,
-  2026-12-10). The stock stays as it is and is not refilled, until a person
-  says it is sold out or the supplier shows the listing again. A listing that
-  delivers again (a restock) makes the rule apply again by itself.
+* **A closed pre-order or a listing that is gone is like one that sold out**
+  (owner, 2026-12-11, confirmed 2026-12-13; it replaces the decision of
+  2026-12-10, under which such a listing kept its stock until a person said
+  it was sold out): the owner's own units, otherwise 0. Nobody has to say
+  so; the next maintenance run writes it, which until
+  [#30](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/30)
+  is a run a person confirms. It holds for a closed and a deleted listing
+  alike. Gone is `NOT_FOUND_THRESHOLD` "not found" answers and nothing less
+  (`AGENTS.md`, rule 9), and a listing that could not be read is unknown,
+  never closed. A listing that delivers again (a restock) makes the rule
+  apply again by itself.
+* **While a successor listing is proposed** for the product (an `open` row
+  of `successor_candidates`, #20), a listing that closed, is gone or sold
+  out keeps its stock and is not refilled until the proposal is decided.
+  The owner's own units come first all the same.
 
 In numbers: `offered` is the sum of the ledger (every number the import wrote,
 and what the shop had when its stock was taken over), `available` what the
@@ -874,19 +899,26 @@ than two without own units) is cut back.
 | `cut_back` | the supplier delivers, and more is on offer than 2, or than the supplier's smaller number | that number |
 | `nothing_to_offer` | the supplier's number leaves nothing for this variant | nothing |
 | `sold_out` | the supplier sold out | 0 |
-| `listing_closed` | the listing closed or is gone | nothing |
+| `listing_closed` | the listing closed or is gone (like `sold_out`) | 0 |
+| `successor_proposed` | the listing closed, is gone or sold out, and a successor listing is proposed for the product | nothing |
 | `supplier_unknown` | the listing was never read, not within `STOCK_SUPPLIER_MAX_AGE_HOURS` (72), or its last reading failed | nothing |
 | `not_read` | what the shop has is not known | nothing |
 
 ### What the supplier says
 
 `Stock::Supply` reads, from the database alone, the listings behind each
-prepared variant:
+prepared variant, in this order:
 
-* gone (delisted after `NOT_FOUND_THRESHOLD` "not found" answers) or closed
-  (availability `discontinued`): **closed**;
-* the last reading failed, it was never read, or not within
-  `STOCK_SUPPLIER_MAX_AGE_HOURS`: **unknown**;
+* gone (delisted after `NOT_FOUND_THRESHOLD` "not found" answers):
+  **closed**. First, because gone is made of readings that failed, and
+  nothing reads a gone listing again;
+* the last reading failed: **unknown**, also where the listing was shown as
+  closed before (decision 7 of #51): one or two "not found" answers lower
+  nothing, whatever the listing showed;
+* closed (availability `discontinued`): **closed**, whatever the age of the
+  reading;
+* it was never read, or not within `STOCK_SUPPLIER_MAX_AGE_HOURS`:
+  **unknown**;
 * the variant or the listing is out of stock, or the supplier states 0:
   **sold out**;
 * pre-order or in stock: **delivers**, with the units the supplier states,
@@ -899,13 +931,19 @@ decides. A number several prepared variants draw from is shared out (the
 number divided by how many draw from it, rounded down), so that together
 they never offer more than the supplier has; a number the supplier states for
 its listing as a whole is shared among every prepared variant of that
-listing. A closed listing a person said is sold out
-(`prepared_products.listing_sold_out_at`) is sold out. The word is about
-that closing: once the synchronisation recorded that a listing behind the
-product changed its availability or came back after the word
-(`product_changes`), the word is spent, and a later closing keeps the stock
-again until a person says so again. The section "Shop" shows a spent word as
-such.
+listing. Closed stays a kind of its own: it is a fact about the listing, so
+that the ledger, the admin interface and the report tell it from sold out;
+what follows from it is the rule's.
+
+A state that is sold out or closed is marked `successor_proposed` where an
+`open` row of `successor_candidates` names the variant's product (one query
+for all the variants asked about), with a sentence in its detail. A state
+that delivers or is unknown is never marked.
+
+The deleted listing of a pre-order is gone on about the third morning: a
+"not found" does not move `last_scraped_at`, so the daily run reads it
+again each morning; a listing shown as closed is seen within a day. Until
+it counts as gone its stock stays and is not refilled.
 
 **After a successor listing was joined** ([`IMPORT.md`](IMPORT.md), "A
 successor listing"; owner, 2026-12-13): a pre-order that returns in stock
@@ -920,6 +958,26 @@ the rule for a closed listing. The join writes import tables only: nothing
 is sent to the shop, no `shop_products` or `shop_variants` row changes, and
 the new listing's prepared product, held `joined`, is never planned
 (`on_hold`), so it cannot become a second product of the shop.
+
+With the rule for a closed listing (part 1 of #51) the cases are:
+
+| Case | The stock |
+| --- | --- |
+| A pre-order closes or is gone, no successor proposed | due for the own units, otherwise 0 (`listing_closed`) |
+| A successor is proposed (an `open` row for the product) | stays, no refill (`successor_proposed`); the own units are offered all the same |
+| The proposal is refused, or lapses | the rule applies: the own units, otherwise 0 |
+| Joined, by a person or by the import (`IMPORT_JOIN_SUCCESSORS`) | each paired variant reads the new listing, which delivers: on offer, or a refill at 0 |
+| Joined after the 0 was written | the 0 does not linger: the next maintenance run for which nothing blocks the plan refills to 2, or to the supplier's smaller number, after it read the listing again where the reading is older than `STOCK_REFILL_READING_MINUTES`. The ledger goes on from the same sums (2 offered and 1 sold; minus 1 to 0; plus 2) |
+| A variant without a pair after a join | keeps its closed source: the own units, otherwise 0 |
+| The join is undone | the variants read the closed listing again and the pair is `refused`: due for the own units, otherwise 0. What a run wrote meanwhile stays in the ledger |
+
+After a join of a product whose listing was gone, the product is `excluded`
+until it was prepared again; the refill waits for that (`refill_waits`), as
+every refill waits for a plan nothing blocks. Usually the hourly
+synchronisation knows the new listing days before the old one counts as
+gone, and the next scheduled run opens the proposal or joins once the old
+listing is closed. Until that run the closed listing is due for 0 already
+(decision 2).
 
 The supplier's listings are read by the synchronisation, never here.
 `Stock::SupplierCheck` reads the listings behind the stock again, a batch at
@@ -945,8 +1003,10 @@ would create a product reads a listing older than
 A new product gets the rule's number with its creating call: 2 per variant,
 fewer where the supplier states fewer. Where the supplier sold out the
 variant is created with 0 (`starting_stock_zero`, a note); where its listing
-is unknown or closed the plan is blocked (`stock_undecided`). This replaces
-the fixed 2 of 2026-12-08.
+is unknown, closed or gone the plan is blocked (`stock_undecided`): no
+product is created for a listing that closed (`Stock::Policy.starting`,
+decision 4 of #51), although the rule gives 0 to the stock of a product the
+shop has. This replaces the fixed 2 of 2026-12-08.
 
 **A starting stock, like a refill, rests on a reading that is fresh**
 (owner, 2026-12-11). A push that would create the product, a dry run
@@ -962,7 +1022,7 @@ reading fresh and asks the supplier nothing.
 | The listing | Read again | Why |
 | --- | --- | --- |
 | Read within 72 hours | no | That reading decides, also where it leaves the listing unknown (neither pre-order nor in stock). |
-| Closed or gone | no | A reading gives it no stock; a closed listing waits for a person's word. |
+| Closed or gone | no | A reading gives it no starting stock: no product is created for it. |
 | Its last reading failed | no | The refill does not read it either: a failed reading is not repeated by itself, and a failure may be a refusal (`AGENTS.md`, rule 7). "Re-fetch details" reads it. |
 | Never read | no | As for the refill; the import takes only listings whose details were read. |
 | Older than 72 hours, where nothing else leaves the variant unknown | yes | Only its age is in the way. |
@@ -1038,7 +1098,8 @@ kept once it can be identified, for example after its SKU was set back.
 
 `stock_entries` has a row for every number the shop accepted: the starting
 stock of a created variant (`starting_stock`), and every write of a
-maintenance run (`refill`, `cut_back`, `sold_out`, `own_goods`), with the
+maintenance run (`refill`, `cut_back`, `sold_out`, `listing_closed`,
+`own_goods`), with the
 number before and after, the change, the location, the run (`run_id`, the
 same as the push's row) and who. Taking the stock over is a row too
 (`take_over`): it writes nothing to the shop and records what the shop had.
@@ -1129,7 +1190,11 @@ API since 2026-04) makes a repeated request of the same run harmless.
 **A refill needs a fresh reading of the supplier** and a plan nothing blocks.
 Lowering the stock and offering the owner's own units need neither: the shop
 must not go on selling what the supplier no longer delivers, whatever else
-the prepared product waits for. A price, a cost and a warehouse location
+the prepared product waits for. A lowering for a listing that sold out,
+closed or is gone rests on the last reading and reads nothing. The run works
+from the shop's variants, not from the plan's, so it lowers the stock of an
+excluded product too: one whose listing is gone is excluded
+(`supplier_delisted`). A price, a cost and a warehouse location
 wait for a plan nothing blocks, and so does the start of a discount of a
 product the import created, but not its end (owner, 2026-12-13: the end of
 a discount is always written; for a product the shop had, the plan plays
@@ -1160,7 +1225,8 @@ location, are read back afterwards (`differs_after_write`).
 | `stock_not_recorded` | no | A variant the import created whose starting stock is not known: it is not kept. |
 | `stock_location_changed` | no | The import keeps the variant's stock at another location than the shop's one location now. |
 | `stock_item_missing`, `stock_not_at_location` | no | The shop no longer knows the variant's inventory item, or keeps no stock of it at the location. |
-| `refill_waits`, `listing_closed`, `supplier_unknown` | no | See [The rule](#the-rule); nothing is written for the variant. |
+| `refill_waits`, `supplier_unknown` | no | See [The rule](#the-rule); nothing is written for the variant. |
+| `successor_proposed` | no | The variant, the supplier's sentence, and that nothing is lowered or refilled until the proposal of a successor listing is decided. |
 | `price_kept` | no | The shop's price is above the plan's and stays (not noted for a variant with a discount). |
 | `compare_at_in_shop`, `discount_changed_in_shop`, `discount_not_below_price`, `discount_variant_missing` | no | See [Discounts](#discounts); nothing of that variant's price is written. |
 | `still_in_instalment_plan` | no | Goods in stock, and the product is still in the instalment plan. |
@@ -1337,8 +1403,13 @@ exists yet.
 what the supplier says, bought, offered, sold, what the shop has and since
 when, the rule's number and why, and who keeps the stock. The section "Shop"
 shows it, `bin/rails stock:status` prints it, and the page "Shop import"
-counts the variants not at the rule's number and the products whose listing
-is closed or gone.
+counts the variants not at the rule's number and the products with a closed
+or gone listing that are still on offer: a managed variant whose listing is
+closed or gone and for which the shop does not state 0 (units on offer, or a
+number not known). At 0 the product leaves the count by itself. A variant
+that will go to 0 needs no line of its own: it is not at the rule's number,
+`bin/rails stock:status` prints `WRITE 2 -> 0 (listing_closed)`, and the
+daily report lists it among the variants due.
 
 ### Chosen where the rule leaves room
 
@@ -1352,12 +1423,13 @@ is a small change.
 | A purchase is recorded once per source, reference and variant; a row of a file needs a reference and names the shop's variant, or a SKU exactly one variant has. | `Purchase`, `Stock::PurchaseImport` |
 | Several listings behind a variant: sold out before closed before unknown before delivers. A stated number several prepared variants draw from is shared out, rounded down. | `Stock::Supply` |
 | A listing not read within 72 hours is unknown. A refill rests on a reading of the last 30 minutes, which the run makes itself where it is older, in a dry run too: a dry run may send requests to the supplier, through the synchronisation. | `STOCK_SUPPLIER_MAX_AGE_HOURS`, `STOCK_REFILL_READING_MINUTES`, `Shopify::Maintenance` |
-| A new product whose listing is unknown or closed for a variant is not created (`stock_undecided`); a variant sold out at the supplier is created with 0. | `Shopify::ProductPlan` |
+| A new product whose listing is unknown, closed or gone for a variant is not created (`stock_undecided`); a variant sold out at the supplier is created with 0. | `Shopify::ProductPlan`, `Stock::Policy.starting` |
 | A push that would create reads again only the listings that are unknown by their age alone, once each, and none of a supplier that refused its latest synchronisation; a listing whose last reading failed waits for "Re-fetch details". | `Shopify::ListingReading` |
 | A listing read again for the starting stock while a step of the preparation is due stops the push (`preparation_due`), whatever the step: the push does not tell a change that matters from one that does not. | `Shopify::Push#check_preparation` |
 | Lowering and the owner's own units are written also while something blocks the plan; a refill, a price, a cost and a warehouse location are not. For a discount the owner decided (2026-12-13; see [Discounts](#discounts)). | `Shopify::Maintenance` |
 | Taking the stock over rests on a reading of at most 30 minutes, the one the page showed, of every variant the import does not keep yet. | `Imports::Decisions#take_over_stock` |
-| A person's word that a closed listing is sold out holds for that closing: until it is taken back or the listing changed. | `Stock::Supply.word_spent?` |
+| A listing shown as closed whose last reading failed is unknown until it is read again (decision 7 of #51); gone is checked first. | `Stock::Supply#listing` |
+| A proposed successor holds a closed, a gone and a sold-out listing, after the own units (decision 1 of #51). | `Stock::Policy::HELD` |
 | The stock is written with the reason `correction`, without a reference document, and with one idempotency key per run and inventory item. | `Shopify::Maintenance` |
 | The receiver takes one topic, a delivery once (`X-Shopify-Webhook-Id`, not the event ID, which several subscriptions share) and no body over 16 KB; the secret falls back to the client secret. A number for a variant whose stock is still the shop's is taken only at the location the import would keep it at. The deliveries are kept, never cleaned up. | `Stock::Webhook` |
 | The reconciliation and the webhook's job are not retried: the next reading or delivery brings the number. | `StockReconciliationJob`, `StockWebhookJob` |
@@ -1591,7 +1663,7 @@ page shows what the job recorded, with its time.
 | The link | Which product of the shop this one is, how it was found, who said so, and the status it had in the shop when a push last read it (`shop_pushes.product_status`), with the time. A link the shop had can be removed; the link of a product the import created stays. |
 | Other statues | The products of the shop a person said are other statues, with what they were found by and their SKUs. Taken back here while the product has no link. |
 | What the shop has | The products the latest reading found, what each was found by, its SKUs, and what was decided about it: this product, another statue, linked to another prepared product, or nothing yet (then it stands in the way). |
-| Stock | For a linked product, per variant: what the supplier says and when it was read, bought, offered, sold, what the shop has (and when, and how it was learned), the rule's number and why, and who keeps the stock since when (`Stock::Status`). The purchases, with "Record the purchase" and "Void"; for a product the shop had, "Take the stock over"; for a closed or gone listing, "It is sold out" and its taking back (see [Stock](#stock)). The discounts, for both origins once variants are paired: per variant the regular price as far as the database knows it and the open discount (amount, the price it leaves, last day, who entered it, its state and whether a run is due), with "Save the discount" and "End the discount", and the latest five closed ones (see [Discounts](#discounts)). |
+| Stock | For a linked product, per variant: what the supplier says and when it was read, bought, offered, sold, what the shop has (and when, and how it was learned), the rule's number and why, and who keeps the stock since when (`Stock::Status`). The purchases, with "Record the purchase" and "Void"; for a product the shop had, "Take the stock over". For a closed or gone listing a sentence: the shop offers the owner's own units, otherwise 0, and the next run of keeping the stock writes it; where a successor listing is proposed, that the stock stays until it is decided, with a link to the proposal's panel. No button (see [Stock](#stock)). The discounts, for both origins once variants are paired: per variant the regular price as far as the database knows it and the open discount (amount, the price it leaves, last day, who entered it, its state and whether a run is due), with "Save the discount" and "End the discount", and the latest five closed ones (see [Discounts](#discounts)). |
 | Pushes | The latest five rows of `shop_pushes`, dry runs and writes, with status, time, who (a person's address, or `scheduled run`), the steps and what stood in the way; the notes of the latest. Under a push that creates the product, one line with the product type and Shopify's standard category it gets. |
 
 **Reading the shop** ("Read the shop (dry run)") is a dry run of the push in a
@@ -1757,10 +1829,11 @@ listing where a refill is due, and records a dry run with the action
 the stock and prices…" opens the confirmation page, which says what each
 number becomes and that a sale in between stops it, and its button queues
 `ShopPushJob`, which writes a maintenance run and nothing else. The
-decisions about the stock (purchases, taking it over, a listing that is sold
-out) and the discounts are decisions of `Imports::Decisions` like the
-others. The page "Shop import" counts the variants not at the rule's
-number and the products with a closed or gone listing, and "Read the
+decisions about the stock (purchases, taking it over) and the discounts are
+decisions of `Imports::Decisions` like the others; a closed or gone listing
+needs none. The page "Shop import" counts the variants not at the rule's
+number and the products with a closed or gone listing that are still on
+offer, and "Read the
 shop's stock" queues the reconciliation (`StockReconciliationJob`, queries
 only).
 

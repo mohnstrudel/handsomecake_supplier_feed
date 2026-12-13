@@ -599,7 +599,8 @@ Read `docs/SHOPIFY.md` first.
   it** (owner, 2026-12-08; `Stock::Policy`, docs/SHOPIFY.md, "Stock"): the
   owner's own units first; otherwise two on offer while the supplier
   delivers, refilled once both are sold and not earlier; a number the
-  supplier states caps a refill; sold out at the supplier is 0.
+  supplier states caps a refill; sold out at the supplier is 0, and so is a
+  listing that closed or is gone (owner, 2026-12-11, confirmed 2026-12-13).
   `Shopify::Push` with `maintain` is that run, in the two places that write
   and nowhere else: recorded in `shop_pushes` like every push, from the
   admin interface only on a confirmed dry run, read back, and every number
@@ -622,9 +623,20 @@ Read `docs/SHOPIFY.md` first.
     without a retry; not a listing whose last reading failed, nor one of a
     supplier that refused, and a listing that changed what the preparation
     made of it stops the run (`preparation_due`): a push prepares nothing;
-  * take a listing that could not be read, or one that is closed or gone,
-    for sold out: the first is unknown, the second keeps its stock and is
-    not refilled until a person says it is sold out (owner, 2026-12-10);
+  * take a listing that could not be read for sold out or for closed: it
+    is unknown, and its stock stays. A listing that is closed or gone gives
+    the owner's own units, otherwise 0, like one that sold out, and nobody
+    has to say so (owner, 2026-12-11, confirmed 2026-12-13, for a closed
+    and a deleted listing alike, as the general rule; this replaces the
+    decision of 2026-12-10). Gone is `NOT_FOUND_THRESHOLD` "not found"
+    answers and nothing less (rule 9). While a successor listing is
+    proposed for the product (`successor_candidates`, `open`), nothing is
+    lowered until that is decided; the owner's own units come first all the
+    same;
+  * add a 0 after a reading that failed; a way for a person to keep the
+    stock of a closed listing on offer other than a purchase; or a starting
+    stock, and so a new product, for a closed listing
+    (`Stock::Policy.starting`);
   * write the stock of a product the shop had before a person took it over
     and stated the owner's own units per variant, or ever write its cost or
     warehouse location, or its price but for a discount (owner,
