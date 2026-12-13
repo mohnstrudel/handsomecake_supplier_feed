@@ -28,7 +28,8 @@ through a push a person confirmed, a draft becomes visible through an
 activation a person confirmed, and the stock of the shop's products is kept by
 the owner's rule in a maintenance run a person confirmed, with the purchases a
 person records and the numbers the shop reports through its webhooks (once the
-owner has entered the subscription). A scheduled run (`bin/rails
+owner has entered the subscription); the same run writes the discounts a person
+enters. A scheduled run (`bin/rails
 imports:automate`, hourly) prepares new listings and what is due again, asking
 a model only where model work is switched on and within the budgets, and reads
 in dry runs what a push would do; it does nothing until the owner sets its
