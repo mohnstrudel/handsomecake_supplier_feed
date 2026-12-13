@@ -261,7 +261,7 @@
 <% if (stock = @content["stock"]) %>
   <h2>Stock</h2>
   <% counts = stock["counts"].to_h %>
-  <p><%= counts["not_at_target"] %> variants not at the rule's number, <%= counts["listings_closed"] %> products with a closed or gone listing; <%= counts["managed"] %> of <%= counts["variants"] %> variants kept by the import<% if counts["not_read"].to_i.positive? %>, <%= counts["not_read"] %> of them not read<% end %>. As the shop stated it last (latest reading <%= report_time(stock["read_at"], zone) %>).</p>
+  <p><%= counts["not_at_target"] %> variants not at the rule's number, <%= counts["listings_closed"] %> products with a closed or gone listing that are still on offer; <%= counts["managed"] %> of <%= counts["variants"] %> variants kept by the import<% if counts["not_read"].to_i.positive? %>, <%= counts["not_read"] %> of them not read<% end %>. As the shop stated it last (latest reading <%= report_time(stock["read_at"], zone) %>).</p>
   <% due = stock["due"] %>
   <% if due && due["total"].to_i.positive? %>
     <table class="rows">
@@ -280,7 +280,7 @@
   <% end %>
   <% closed = stock["closed"] %>
   <% if closed && closed["total"].to_i.positive? %>
-    <p>Listing closed or gone:</p>
+    <p>Products with a closed or gone listing that are still on offer:</p>
     <ul>
       <% closed["items"].each do |item| %>
         <li><%= render "product", item: item %></li>

@@ -250,7 +250,7 @@ In stock and still in the instalment plan (<%= still["total"] %>):
 
 STOCK
 <% counts = stock["counts"].to_h %>
-<%= counts["not_at_target"] %> variants not at the rule's number, <%= counts["listings_closed"] %> products with a closed or gone listing; <%= counts["managed"] %> of <%= counts["variants"] %> variants kept by the import<%= ", #{counts['not_read']} of them not read" if counts["not_read"].to_i.positive? %>.
+<%= counts["not_at_target"] %> variants not at the rule's number, <%= counts["listings_closed"] %> products with a closed or gone listing that are still on offer; <%= counts["managed"] %> of <%= counts["variants"] %> variants kept by the import<%= ", #{counts['not_read']} of them not read" if counts["not_read"].to_i.positive? %>.
 As the shop stated it last (latest reading <%= report_time(stock["read_at"], zone) %>).
 <% due = stock["due"] %>
 <% if due && due["total"].to_i.positive? %>
@@ -263,7 +263,7 @@ As the shop stated it last (latest reading <%= report_time(stock["read_at"], zon
 <% end %>
 <% closed = stock["closed"] %>
 <% if closed && closed["total"].to_i.positive? %>
-Listing closed or gone:
+Products with a closed or gone listing that are still on offer:
 <% closed["items"].each do |item| %>
 * <%= report_line(item) %>
 <% end %>

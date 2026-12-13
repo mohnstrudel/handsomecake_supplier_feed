@@ -10,8 +10,10 @@ module Stock
       def available = variant.shop_available
       # A maintenance run would write this variant's stock.
       def due? = !decision.nil? && decision.write?(available)
-      # The supplier's listing is closed or gone, and nobody said it is sold out.
-      def listing_closed? = managed? && supplier.closed?
+      # The supplier's listing is closed or gone, and the shop does not state
+      # 0 for the variant (units on offer, or a number not known). At 0 the
+      # product leaves the count by itself: no word takes it off any more.
+      def listing_closed? = managed? && supplier.closed? && (available.nil? || available.positive?)
       def sku = variant.sku || variant.shopify_variant_id
     end
 
@@ -26,7 +28,8 @@ module Stock
     end
 
     # The numbers the admin interface shows: variants a maintenance run
-    # would write, products whose listing is closed or gone.
+    # would write, products whose listing is closed or gone and that are
+    # still on offer.
     def self.counts(rows = self.rows)
       managed = rows.select(&:managed?)
       {

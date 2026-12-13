@@ -48,7 +48,7 @@ namespace :stock do
     end
     counts = Stock::Status.counts(rows)
     puts "#{counts['variants']} variants, #{counts['managed']} managed by the import: #{counts['not_at_target']} not at the rule's number, " \
-         "#{counts['not_read']} not read, #{counts['listings_closed']} products with a closed or gone listing."
+         "#{counts['not_read']} not read, #{counts['listings_closed']} products with a closed or gone listing that are still on offer."
     puts "A maintenance run writes them: bin/rails shopify:push MAINTAIN=yes (a dry run unless WRITE=yes)." if counts["not_at_target"].positive?
   end
 
