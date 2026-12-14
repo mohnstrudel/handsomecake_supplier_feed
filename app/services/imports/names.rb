@@ -3,6 +3,11 @@ module Imports
   # little differently.
   module Names
     APOSTROPHES = /['’‘`´]/
+    # Words that say a name is a studio's, and nothing about which studio
+    # (owner, 2026-12-13, on #68): left out where two studios' names are
+    # compared, so that "Ling Yue Studio" and "LingYue" are one. A short,
+    # fixed list; a word is added by a change of the code, with a spec.
+    STUDIO_WORDS = %w[studio studios toy toys].freeze
 
     module_function
 
@@ -18,6 +23,30 @@ module Imports
     # written family name first by some and last by others.
     def person_key(text)
       slug(text).split("-").sort.join(" ")
+    end
+
+    # The letters and digits of a name, without spaces, hyphens and
+    # punctuation: "Hu Tao" and "HuTao" are "hutao".
+    def compact(text)
+      slug(text).delete("-")
+    end
+
+    # A studio's name as a key: without STUDIO_WORDS, spaces, hyphens,
+    # punctuation, case and accents (owner, 2026-12-13, on #68).
+    #   "Ling Yue Studio", "LingYue", "LING-YUE Toys" -> "lingyue"
+    # A name made of such words alone keeps them.
+    def studio_key(text)
+      words = slug(text).split("-")
+      ((words - STUDIO_WORDS).presence || words).join
+    end
+
+    # Whether two names of a character agree: their words in any order, or
+    # their letters once spaces and hyphens are gone (owner, 2026-12-13, on
+    # #68: "Hu Tao" and "HuTao" are one). A name without Latin letters or
+    # digits agrees with none.
+    def same_person?(one, other)
+      key = person_key(one)
+      key.present? && (key == person_key(other) || compact(one) == compact(other))
     end
 
     # The same key for a title however it is spaced or punctuated:

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_14_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_14_130000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -1023,7 +1023,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_120000) do
     t.index ["successor_id"], name: "index_successor_candidates_one_join", unique: true, where: "((status)::text = 'joined'::text)"
     t.check_constraint "(carried_by IS NOT NULL) = (status::text = 'joined'::text)", name: "successor_candidates_join_carried"
     t.check_constraint "(decided_by IS NULL) = (decided_at IS NULL) AND (decided_by IS NOT NULL) = (status::text = ANY (ARRAY['joined'::character varying, 'refused'::character varying]::text[]))", name: "successor_candidates_decided_once"
-    t.check_constraint "carried_by IS NULL OR (carried_by::text = ANY (ARRAY['identical_photos'::character varying, 'similar_photos'::character varying, 'model'::character varying, 'person'::character varying]::text[]))", name: "successor_candidates_carried_by_known"
+    t.check_constraint "carried_by IS NULL OR (carried_by::text = ANY (ARRAY['same_title'::character varying, 'identical_photos'::character varying, 'similar_photos'::character varying, 'model'::character varying, 'person'::character varying]::text[]))", name: "successor_candidates_carried_by_known"
     t.check_constraint "jsonb_typeof(basis) = 'object'::text AND jsonb_typeof(evidence) = 'object'::text AND jsonb_typeof(reasons) = 'array'::text AND (answer IS NULL OR jsonb_typeof(answer) = 'object'::text)", name: "successor_candidates_record_shapes"
     t.check_constraint "prepared_product_id <> successor_id", name: "successor_candidates_two_products"
     t.check_constraint "status::text = ANY (ARRAY['open'::character varying, 'joined'::character varying, 'refused'::character varying, 'lapsed'::character varying]::text[])", name: "successor_candidates_status_known"

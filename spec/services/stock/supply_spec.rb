@@ -164,6 +164,56 @@ RSpec.describe Stock::Supply do
       expect(state(drawing(offer(listing(availability: "discontinued")), prepared: successor))).to have_attributes(kind: :closed, successor_proposed: false)
       expect(state(drawing(offer(listing(availability: "discontinued"))))).to have_attributes(successor_proposed: false)
     end
+
+    # #68 (owner, 2026-12-13: "if a photo matches, it is the same figure"):
+    # a proposal for a listing that was no pre-order holds the stock only
+    # where the step stored an identical or a similar pair of photos.
+    describe "for a listing that was no pre-order" do
+      def replaced(known_as, identical: [], similar: [])
+        propose(
+          basis: { "former_listing" => { "id" => 1, "known_as" => known_as, "pre_order" => nil } },
+          evidence: { "identical" => identical, "similar" => similar, "title" => { "version" => "1", "carries" => true, "left" => { "old" => [], "new" => [] } } }
+        )
+      end
+
+      it "marks nothing without a pair of photos, also where the title carries, and says so" do
+        %w[gone discontinued].each do |known_as|
+          candidate = replaced(known_as)
+          closed = state(drawing(offer(listing(availability: "discontinued", delisted_at: now - 1.day)), prepared: prepared))
+
+          expect(closed).to have_attributes(kind: :closed, successor_proposed: false)
+          expect(closed.detail).to eq("The listing is gone (since #{(now - 1.day).to_date.iso8601}). A successor listing is proposed, but no photo of the two agrees: the stock follows the rule.")
+          expect(state(drawing(offer(listing(availability: "out_of_stock")), prepared: prepared))).to have_attributes(kind: :sold_out, successor_proposed: false)
+          candidate.destroy!
+        end
+      end
+
+      it "marks with one identical pair, or one similar pair" do
+        [ { identical: [ [ 1, 2 ] ] }, { similar: [ [ 1, 2, 3 ] ] } ].each do |pairs|
+          candidate = replaced("gone", **pairs)
+          expect(state(drawing(offer(listing(availability: "discontinued")), prepared: prepared))).to have_attributes(kind: :closed, successor_proposed: true)
+          candidate.destroy!
+        end
+        candidate = replaced("discontinued", identical: [ [ 1, 2 ] ])
+        expect(state(drawing(offer(listing(availability: "discontinued")), prepared: prepared))).to have_attributes(successor_proposed: true)
+        candidate.destroy!
+      end
+
+      it "marks a row without how the listing is known, and without photos, as a pre-order's" do
+        propose(basis: {}, evidence: {})
+        expect(state(drawing(offer(listing(availability: "discontinued")), prepared: prepared))).to have_attributes(kind: :closed, successor_proposed: true)
+      end
+
+      it "marks where one of two open rows holds" do
+        replaced("gone")
+        SuccessorCandidate.create!(prepared_product: prepared, successor: create(:prepared_product), status: "open",
+                                   basis: { "former_listing" => { "known_as" => "gone" } }, evidence: { "similar" => [ [ 1, 2, 3 ] ] })
+
+        closed = state(drawing(offer(listing(availability: "discontinued")), prepared: prepared))
+        expect(closed).to have_attributes(successor_proposed: true)
+        expect(closed.detail).not_to include("no photo of the two agrees")
+      end
+    end
   end
 
   describe "units that several variants draw from" do

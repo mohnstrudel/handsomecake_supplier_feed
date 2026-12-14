@@ -10,13 +10,18 @@ module Imports
     #   one active variant;
     # * old side: another prepared product with a product of the shop and no
     #   hold, whose primary listing is another listing of the same supplier
-    #   and a pre-order that closed (CLOSED, or delisted). A pre-order: its
-    #   title says so (WarehouseLocation::PREORDER_TITLE), or the last
+    #   and closed (#closing): a pre-order that closed (CLOSED, or delisted),
+    #   or a listing that is gone (delisted) or shown as discontinued,
+    #   whatever it was before (owner, 2026-12-13, decision 5 of #51; #68).
+    #   A listing that is only sold out counts only where it was a
+    #   pre-order: the supplier refills it under its own URL. A pre-order:
+    #   its title says so (WarehouseLocation::PREORDER_TITLE), or the last
     #   availability the feed recorded for it before it closed was
     #   "preorder" (product_changes);
     # * the studio of the new listing is the product's or its listing's
-    #   (Names.slug), and so is the character (Names.person_key, any word
-    #   order);
+    #   (Names.studio_key: without words like "Studio" and without spaces),
+    #   and so is the character (Names.same_person?: its words in any order,
+    #   or its letters without spaces; owner, 2026-12-13, on #68);
     # * at least one pair of variants: a variant of the product (active, or
     #   one the shop has) and an active variant of the new listing with the
     #   same scale, edition and colour, one to one;
@@ -33,6 +38,11 @@ module Imports
       SILENT = (CLOSED + %w[unknown]).freeze
       PRELOAD = [ :shop_product, :other_statues, :images, { variants: :shop_variant }, :supplier_product ].freeze
 
+      # How the old listing is known: "pre_order" (pre_order: "title" or
+      # "recorded"), else "gone" or "discontinued" (pre_order: nil). A
+      # pre-order stays a pre-order also where it is gone.
+      Closing = Data.define(:known_as, :pre_order)
+
       # old: the variant of the product of the shop; new: the new listing's.
       Pair = Data.define(:old, :new) do
         def stated? = [ old.scale, old.edition, new.scale, new.edition ].all?(&:present?)
@@ -43,18 +53,19 @@ module Imports
       end
 
       # product: the prepared product of the shop; listing: its primary
-      # listing, the pre-order that closed; successor: the prepared product
-      # of the new listing; new_listing: its listing; pre_order: how the old
-      # listing is known for one ("title" or "recorded").
-      Candidate = Data.define(:product, :listing, :successor, :new_listing, :pairs, :unpaired, :complete, :pre_order) do
+      # listing, the one that closed; successor: the prepared product of the
+      # new listing; new_listing: its listing; known_as and pre_order: how
+      # the old listing is known (Closing).
+      Candidate = Data.define(:product, :listing, :successor, :new_listing, :pairs, :unpaired, :complete, :pre_order, :known_as) do
         def complete? = complete
+        def pre_order? = known_as == "pre_order"
 
         # What the rule matched (successor_candidates.basis).
         def basis
           {
             "studio" => new_listing.studio, "character" => new_listing.character,
             "product" => { "id" => product.id, "title" => product.title, "studio" => product.studio, "character" => product.character },
-            "former_listing" => listing_basis(listing).merge("pre_order" => pre_order),
+            "former_listing" => listing_basis(listing).merge("pre_order" => pre_order, "known_as" => known_as),
             "listing" => listing_basis(new_listing),
             "pairs" => pairs.map(&:to_h), "unpaired" => unpaired, "complete" => complete
           }
@@ -82,7 +93,7 @@ module Imports
       end
 
       # The candidates for the prepared product of a new listing: products
-      # of the shop whose closed pre-order it may succeed.
+      # of the shop whose closed listing it may succeed.
       def predecessors(prepared)
         return [] unless self.class.new_side?(prepared) && prepared.variants.any?(&:active?)
 
@@ -93,8 +104,8 @@ module Imports
         return [] if ids.empty?
 
         PreparedProduct.where(id: ids).includes(*PRELOAD).order(:id).filter_map do |old|
-          pre_order = closed_pre_order(old.supplier_product)
-          pairing(old, prepared, pre_order) if pre_order && !other_statue?(prepared, old)
+          closing = closing(old.supplier_product)
+          pairing(old, prepared, closing) if closing && !other_statue?(prepared, old)
         end
       end
 
@@ -103,7 +114,7 @@ module Imports
         listing = prepared.supplier_product
         return [] if prepared.held? || listing.nil? || prepared.shop_product.nil?
 
-        pre_order = closed_pre_order(listing) or return []
+        closing = closing(listing) or return []
         refused = SuccessorCandidate.where(prepared_product_id: prepared.id, status: "refused").pluck(:successor_id)
         ids = new_side_rows(listing).filter_map do |id, studio, character|
           id if names_agree?(studio, character, [ prepared.studio, listing.studio ], [ prepared.character, listing.character ])
@@ -114,22 +125,32 @@ module Imports
         PreparedProduct.where(id: ids).includes(*PRELOAD).order(:id).filter_map do |successor|
           next unless self.class.new_side?(successor) && successor.variants.any?(&:active?) && !other_statue?(successor, prepared)
 
-          pairing(prepared, successor, pre_order)
+          pairing(prepared, successor, closing)
         end
       end
 
-      # "title" or "recorded" where the listing is a pre-order that closed, nil otherwise.
-      def closed_pre_order(listing)
+      # How the listing is known as an old side (Closing), nil where it is
+      # none. In this order, since a delisted listing is "discontinued" too
+      # (Synchronization::ProductSync#not_found) and a pre-order that is
+      # gone stays a pre-order:
+      # 1. a pre-order that closed (CLOSED, or delisted);
+      # 2. gone: delisted, after NOT_FOUND_THRESHOLD "not found" answers;
+      # 3. shown as discontinued at its last reading.
+      # A listing that is only sold out and was no pre-order is none.
+      def closing(listing)
         return nil unless listing && (listing.delisted? || CLOSED.include?(listing.availability))
-        return "title" if listing.original_title.to_s.match?(WarehouseLocation::PREORDER_TITLE)
 
-        "recorded" if last_open_availability(listing) == "preorder"
+        pre_order = known_pre_order(listing)
+        return Closing.new(known_as: "pre_order", pre_order: pre_order) if pre_order
+        return Closing.new(known_as: "gone", pre_order: nil) if listing.delisted?
+
+        Closing.new(known_as: "discontinued", pre_order: nil) if listing.availability == "discontinued"
       end
 
       # The variants of a product of the shop and of a new listing paired by
       # the rule, as a candidate, whatever else the rule says (a person's
       # join checks the rest itself); nil where no variant pairs.
-      def pairing(old, successor, pre_order = closed_pre_order(old.supplier_product))
+      def pairing(old, successor, closing = closing(old.supplier_product))
         old_variants = old.variants.select { |variant| variant.active? || variant.shop_variant }
         new_variants = successor.variants.select(&:active?)
         old_by = old_variants.group_by { |variant| key(variant) }
@@ -146,7 +167,7 @@ module Imports
         complete = unpaired.values.all?(&:empty?) && pairs.all?(&:stated?)
         Candidate.new(
           product: old, listing: old.supplier_product, successor: successor, new_listing: successor.supplier_product, pairs: pairs,
-          unpaired: unpaired, complete: complete, pre_order: pre_order
+          unpaired: unpaired, complete: complete, pre_order: closing&.pre_order, known_as: closing&.known_as
         )
       end
 
@@ -175,10 +196,17 @@ module Imports
       # studio and character: the new listing's; studios and characters: the
       # product's and its listing's.
       def names_agree?(studio, character, studios, characters)
-        studio = Names.slug(studio)
-        character = Names.person_key(character)
-        studio.present? && character.present? &&
-          studios.any? { |name| Names.slug(name) == studio } && characters.any? { |name| Names.person_key(name) == character }
+        studio = Names.studio_key(studio)
+        studio.present? && Names.person_key(character).present? &&
+          studios.any? { |name| Names.studio_key(name) == studio } && characters.any? { |name| Names.same_person?(character, name) }
+      end
+
+      # "title" or "recorded" where the listing was a pre-order, nil
+      # otherwise: its title first, else one query.
+      def known_pre_order(listing)
+        return "title" if listing.original_title.to_s.match?(WarehouseLocation::PREORDER_TITLE)
+
+        "recorded" if last_open_availability(listing) == "preorder"
       end
 
       # The last availability the feed recorded for the listing that was not

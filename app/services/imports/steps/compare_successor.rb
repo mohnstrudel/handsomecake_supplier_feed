@@ -1,19 +1,22 @@
 module Imports
   module Steps
-    # Whether the new listing is the successor of a closed pre-order of a
-    # product of the shop (owner, 2026-12-13, both decisions; docs/IMPORT.md,
-    # "A successor listing"). Right after the content review and before the
+    # Whether the new listing is the successor of a product of the shop
+    # whose listing is a closed pre-order, or is gone or shown as
+    # discontinued (owner, 2026-12-13, on #20 and #68; docs/IMPORT.md, "A
+    # successor listing"). Right after the content review and before the
     # analysis, so that nothing is spent on describing a statue that is
     # joined.
     #
     # 1. The rule finds the candidates (Successors::Rule); their rows are
     #    created or opened again, and an open row the rule no longer names
     #    lapses.
-    # 2. The photos' evidence is worked out for each (Successors::Evidence):
-    #    no request, no model.
-    # 3. For at most MAX_QUESTIONS pairs that are complete, whose photos do
-    #    not carry and where both sides have approved photos, the model
-    #    compares the listings (Ai::Tasks::CompareListings). Not inside a
+    # 2. What the titles say (Successors::Titles) and what the photos say
+    #    (Successors::Evidence) is worked out for each: no request, no model.
+    #    Both are stored on the row (evidence, the titles under "title").
+    # 3. For at most MAX_QUESTIONS pairs that are complete, whose title and
+    #    photos do not carry and where both sides have approved photos, the
+    #    model compares the listings (Ai::Tasks::CompareListings), in the
+    #    wording for a pre-order or for a listing that was none. Not inside a
     #    transaction, and only after context.require_model!.
     # 4. Where the verdict joins (Successors::Verdict), IMPORT_JOIN_SUCCESSORS
     #    is on and no person is at the product of the shop, the import joins
@@ -36,7 +39,11 @@ module Imports
       # the photos say (which of them other listings have included), its old
       # listing and its other successors; the pairs a person refused; and,
       # where there is a candidate, the switch. Nothing the step writes. A
-      # product that cannot be a new side gets NONE without a query.
+      # product that cannot be a new side gets NONE without a query. The
+      # titles are named here already (both listings' titles, the new
+      # listing's studio and character), and so is how the old listing is
+      # known (its availability and whether it is gone): nothing is added
+      # for them, or every product with a candidate would be due again.
       def input
         return NONE if candidates.empty?
 
@@ -79,6 +86,11 @@ module Imports
         @evidence[candidate.product.id] ||= Successors::Evidence.call(candidate.product, prepared)
       end
 
+      def title(candidate)
+        @titles ||= {}
+        @titles[candidate.product.id] ||= Successors::Titles.call(candidate.listing, candidate.new_listing)
+      end
+
       def successors(candidate)
         @successors ||= {}
         @successors[candidate.product.id] ||= Successors::Rule.successors(candidate.product)
@@ -99,14 +111,17 @@ module Imports
       end
 
       # The candidates' rows: created or opened again, with what the rule
-      # matched and what the photos say. An open row of this listing the rule
-      # no longer names lapses.
+      # matched and what the photos and the titles say. An open row of this
+      # listing the rule no longer names lapses.
       def record
         SuccessorCandidate.transaction do
           rows = candidates.to_h do |candidate|
             row = SuccessorCandidate.find_or_initialize_by(prepared_product_id: candidate.product.id, successor_id: prepared.id)
             row.status = "open" if row.new_record? || row.lapsed?
-            row.update!(product_id: candidate.new_listing.id, former_product_id: candidate.listing.id, basis: candidate.basis, evidence: evidence(candidate).to_h)
+            row.update!(
+              product_id: candidate.new_listing.id, former_product_id: candidate.listing.id, basis: candidate.basis,
+              evidence: evidence(candidate).to_h.merge("title" => title(candidate).to_h)
+            )
             [ candidate, row ]
           end
           SuccessorCandidate.open.where(successor_id: prepared.id).where.not(id: rows.values.map(&:id)).update_all(status: "lapsed", updated_at: Time.current)
@@ -114,23 +129,26 @@ module Imports
         end
       end
 
-      # The model compares the pairs the photos do not decide: complete,
-      # with approved photos on both sides, at most MAX_QUESTIONS. Returns
-      # how many it was asked about.
+      # The model compares the pairs the title and the photos do not decide:
+      # complete, with approved photos on both sides, at most MAX_QUESTIONS;
+      # a listing that was no pre-order in the wording for one. Returns how
+      # many it was asked about.
       def ask(rows)
-        due = candidates.select { |candidate| candidate.complete? && evidence(candidate).carries.nil? && evidence(candidate).photos? }.first(MAX_QUESTIONS)
+        due = candidates.select do |candidate|
+          candidate.complete? && !title(candidate).carries? && evidence(candidate).carries.nil? && evidence(candidate).photos?
+        end.first(MAX_QUESTIONS)
         return 0 if due.empty?
 
         context.require_model!
         task = Ai::Tasks::CompareListings.new(client: context.client, workspace: context.workspace)
-        due.each { |candidate| rows[candidate].update!(answer: task.call(candidate.product, prepared)&.to_h) }
+        due.each { |candidate| rows[candidate].update!(answer: task.call(candidate.product, prepared, pre_order: candidate.pre_order?)&.to_h) }
         due.size
       end
 
       def verdict(candidate, row)
         Successors::Verdict.call(
           candidates: candidates.size, successors: successors(candidate).size, complete: candidate.complete?,
-          evidence: evidence(candidate), answer: row.answer
+          evidence: evidence(candidate), answer: row.answer, title: title(candidate), pre_order: candidate.pre_order?
         )
       end
 
@@ -148,13 +166,20 @@ module Imports
         raise Blocked.new("successor_busy", "Prepared product #{candidate.product.id} is being worked on.")
       end
 
+      # How the old listing is known, as the first sentence ends.
+      CLOSED_AS = {
+        "pre_order" => "whose pre-order listing %<id>s closed.", "gone" => "whose listing %<id>s is gone.",
+        "discontinued" => "whose listing %<id>s is shown as discontinued."
+      }.freeze
+
       # What a person reads: the product, the evidence in its order, and
       # what kept the join from being made.
       def sentence(candidate, row, verdict)
         old = candidate.product
         [
           "May be the successor of prepared product #{old.id} (\"#{(old.title.presence || candidate.listing.original_title).to_s.truncate(120)}\"), " \
-          "whose pre-order listing #{candidate.listing.id} closed.",
+          "#{format(CLOSED_AS.fetch(candidate.known_as), id: candidate.listing.id)}",
+          title_sentence(title(candidate)),
           photo_sentence(evidence(candidate)),
           answer_sentence(row.answer),
           if verdict.join?
@@ -164,6 +189,15 @@ module Imports
           end,
           "A person decides whether it is the same statue."
         ].compact.join(" ")
+      end
+
+      def title_sentence(title)
+        return "Titles: the same apart from the listing's state, the studio and the character." if title.carries?
+        return "Titles: one does not name the character." unless title.differs?
+
+        also = { "the product's listing" => title.left["old"] - title.left["new"], "the new listing" => title.left["new"] - title.left["old"] }
+               .filter_map { |side, words| "#{side} also says #{words.join(' ')}" if words.any? }
+        "Titles: they differ (#{also.join('; ')})."
       end
 
       def photo_sentence(evidence)

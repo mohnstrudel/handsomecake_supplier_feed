@@ -20,7 +20,7 @@ module Imports
     }.freeze
 
     # What a join the import makes by itself may rest on (Successors::Verdict).
-    AUTOMATIC_CARRIERS = %w[identical_photos similar_photos model].freeze
+    AUTOMATIC_CARRIERS = %w[same_title identical_photos similar_photos model].freeze
 
     def initialize(prepared, by:)
       @prepared = prepared
@@ -342,13 +342,13 @@ module Imports
     # product of the shop reads (docs/IMPORT.md, "A successor listing";
     # Successors::Join says what changes). carried_by: what the join rests
     # on; a person's join rests on their decision ("person"), a join the
-    # import makes by itself (by: Successors::AUTOMATIC) on one of the three
-    # kinds of evidence, checked again here: the rule, the photos and the
-    # model's answer as they are now must still carry it.
+    # import makes by itself (by: Successors::AUTOMATIC) on one of the four
+    # kinds of evidence, checked again here: the rule, the titles, the
+    # photos and the model's answer as they are now must still carry it.
     def join_successor(candidate, carried_by: "person", run_key: nil)
       automatic = @by == Successors::AUTOMATIC
       if automatic ? !AUTOMATIC_CARRIERS.include?(carried_by) : carried_by != "person"
-        raise Error, automatic ? "A join by itself rests on the photos or the model's comparison." : "A person's join rests on their decision."
+        raise Error, automatic ? "A join by itself rests on the photos, the same title or the model's comparison." : "A person's join rests on their decision."
       end
 
       successor = side!(candidate)
@@ -432,7 +432,8 @@ module Imports
       candidate_now = candidates.find { |found| found.product.id == @prepared.id }
       verdict = Successors::Verdict.call(
         candidates: candidates.size, successors: rule.successors(@prepared).size, complete: candidate_now&.complete? || false,
-        evidence: Successors::Evidence.call(@prepared, successor), answer: candidate.answer
+        evidence: Successors::Evidence.call(@prepared, successor), answer: candidate.answer,
+        title: Successors::Titles.call(@prepared.supplier_product, successor.supplier_product), pre_order: candidate_now&.pre_order? || false
       )
       raise Error, "The rule and the evidence no longer carry a join by itself (#{verdict.reasons.join(', ')})." unless candidate_now && verdict.join? && verdict.carrier == carried_by
 

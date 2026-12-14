@@ -572,7 +572,7 @@ Read on 2026-12-08, with queries only.
 | What is "proposed"? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 2) | An `open` row of `successor_candidates` for the product (`Stock::Supply#for`). Until the step `successor` of the new listing wrote it, a closed listing is due for 0 already. |
 | How long does a proposal hold the stock? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 3) | Until it is decided; the daily report lists it every day. |
 | A closed listing of a product the shop does not have? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 4) | No starting stock and no product, as before (`Stock::Policy.starting`). |
-| A listing replaced by another that is not "pre-order to in stock"? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 5) | #20's rule stays: such a product goes to the own units, otherwise 0, and the new listing stops as a possible duplicate (see [IMPORT.md](IMPORT.md), "A successor listing"). |
+| A listing replaced by another that is not "pre-order to in stock"? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 5) | A ticket of its own, [#68](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/68): a listing that is gone or shown as discontinued gets a successor proposal from a new in-stock listing whatever it was before; its proposal holds the stock only where a photo of the two agrees (owner, 2026-12-13: "if a photo matches, it is the same figure"; see [What the supplier says](#what-the-supplier-says) and [IMPORT.md](IMPORT.md), "A successor listing"). A pre-order rebuilt as a pre-order still gets no proposal. |
 | The words given? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 6) | The person's word is gone; `import_decisions` keeps who said what and when. The two columns are ignored by the model and dropped by a later release. |
 | A listing shown as closed whose last reading failed? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 7) | Unknown until it is read again, like every listing that could not be read (`Stock::Supply#listing`). |
 
@@ -635,7 +635,7 @@ Decided by the owner on 2026-12-11 and confirmed on 2026-12-13 (part 1 of [issue
 | Decision | State |
 | --- | --- |
 | A listing that closed or is gone is treated like one the supplier sold out: the owner's own units, otherwise 0, and nobody has to say so. It holds for a closed and a deleted listing alike, and it is the general rule, not only for the reconciliation of #51. It replaces the decision of 2026-12-10. | `Stock::Policy` (`listing_closed` writes 0), written by the maintenance run (see [The rule](#the-rule)); not run against the live shop yet. A listing that could not be read stays unknown. |
-| While a successor listing is proposed for the product (#20), nothing is lowered until that is decided. | `Stock::Supply` marks the state (`successor_proposed`), and `Stock::Policy` leaves the stock alone (see [What the supplier says](#what-the-supplier-says)). |
+| While a successor listing is proposed for the product (#20), nothing is lowered until that is decided. For a listing that was no pre-order (#68) only where at least one photo of the two listings agrees, identical or similar (owner, 2026-12-13: "if a photo matches, it is the same figure"); a title alone holds no stock. | `Stock::Supply` marks the state (`successor_proposed`) where the open row holds (`SuccessorCandidate#holds_stock?`), and `Stock::Policy` leaves the stock alone (see [What the supplier says](#what-the-supplier-says)). |
 
 ## The push
 
@@ -878,8 +878,12 @@ of four numbers and of what the supplier says:
   apply again by itself.
 * **While a successor listing is proposed** for the product (an `open` row
   of `successor_candidates`, #20), a listing that closed, is gone or sold
-  out keeps its stock and is not refilled until the proposal is decided.
-  The owner's own units come first all the same.
+  out keeps its stock and is not refilled until the proposal is decided:
+  for a pre-order that closed always, for a listing that was no pre-order
+  (gone or discontinued, #68) only where at least one photo of the two
+  agrees, identical or similar, as the step stored it on the row (owner,
+  2026-12-13: "if a photo matches, it is the same figure"). A title alone
+  holds no stock. The owner's own units come first all the same.
 
 In numbers: `offered` is the sum of the ledger (every number the import wrote,
 and what the shop had when its stock was taken over), `available` what the
@@ -900,7 +904,7 @@ than two without own units) is cut back.
 | `nothing_to_offer` | the supplier's number leaves nothing for this variant | nothing |
 | `sold_out` | the supplier sold out | 0 |
 | `listing_closed` | the listing closed or is gone (like `sold_out`) | 0 |
-| `successor_proposed` | the listing closed, is gone or sold out, and a successor listing is proposed for the product | nothing |
+| `successor_proposed` | the listing closed, is gone or sold out, and a successor listing is proposed for the product that holds the stock (a closed pre-order's, or one with an agreeing photo) | nothing |
 | `supplier_unknown` | the listing was never read, not within `STOCK_SUPPLIER_MAX_AGE_HOURS` (72), or its last reading failed | nothing |
 | `not_read` | what the shop has is not known | nothing |
 
@@ -943,9 +947,15 @@ that the ledger, the admin interface and the report tell it from sold out;
 what follows from it is the rule's.
 
 A state that is sold out or closed is marked `successor_proposed` where an
-`open` row of `successor_candidates` names the variant's product (one query
-for all the variants asked about), with a sentence in its detail. A state
-that delivers or is unknown is never marked.
+`open` row of `successor_candidates` names the variant's product and holds
+the stock (`SuccessorCandidate#holds_stock?`; one query for all the
+variants asked about), with a sentence in its detail. A row holds where its
+old listing is known as a pre-order (a row written before #68 is one), or
+where its stored evidence has at least one identical or similar pair of
+photos. A row that does not hold marks nothing: its detail says "A
+successor listing is proposed, but no photo of the two agrees: the stock
+follows the rule." The stock code reads the rows and never compares photos
+or titles itself. A state that delivers or is unknown is never marked.
 
 The deleted listing of a pre-order is gone on about the third morning: a
 "not found" does not move `last_scraped_at`, so the daily run reads it
@@ -954,7 +964,8 @@ it counts as gone its stock stays and is not refilled.
 
 **After a successor listing was joined** ([`IMPORT.md`](IMPORT.md), "A
 successor listing"; owner, 2026-12-13): a pre-order that returns in stock
-under a new URL becomes the product's primary listing, and each paired
+under a new URL, or a listing in stock that is gone or discontinued and
+returns under a new one (#68), becomes the product's primary listing, and each paired
 variant reads the new listing's variant as its base source (replaced, not
 added). The shop's variants, the ledger, prices and surcharges stay with
 the same rows, so the stock follows the new listing: it delivers, with the
@@ -970,8 +981,10 @@ With the rule for a closed listing (part 1 of #51) the cases are:
 
 | Case | The stock |
 | --- | --- |
-| A pre-order closes or is gone, no successor proposed | due for the own units, otherwise 0 (`listing_closed`) |
-| A successor is proposed (an `open` row for the product) | stays, no refill (`successor_proposed`); the own units are offered all the same |
+| A listing closes or is gone, no successor proposed | due for the own units, otherwise 0 (`listing_closed`) |
+| A successor is proposed for a closed pre-order (an `open` row for the product) | stays, no refill (`successor_proposed`); the own units are offered all the same |
+| A successor is proposed for a listing that was no pre-order, with at least one identical or similar photo stored on the row | stays, no refill (`successor_proposed`); the own units are offered all the same |
+| A successor is proposed for a listing that was no pre-order, and no photo agrees (also where the title carries) | the rule applies: the own units, otherwise 0 (`listing_closed`); after a join the refill follows from 0 |
 | The proposal is refused, or lapses | the rule applies: the own units, otherwise 0 |
 | Joined, by a person or by the import (`IMPORT_JOIN_SUCCESSORS`) | each paired variant reads the new listing, which delivers: on offer, or a refill at 0 |
 | Joined after the 0 was written | the 0 does not linger: the next maintenance run for which nothing blocks the plan refills to 2, or to the supplier's smaller number, after it read the listing again where the reading is older than `STOCK_REFILL_READING_MINUTES`. The ledger goes on from the same sums (2 offered and 1 sold; minus 1 to 0; plus 2) |
@@ -1436,7 +1449,7 @@ is a small change.
 | Lowering and the owner's own units are written also while something blocks the plan; a refill, a price, a cost and a warehouse location are not. For a discount the owner decided (2026-12-13; see [Discounts](#discounts)). | `Shopify::Maintenance` |
 | Taking the stock over rests on a reading of at most 30 minutes, the one the page showed, of every variant the import does not keep yet. | `Imports::Decisions#take_over_stock` |
 | A listing shown as closed whose last reading failed is unknown until it is read again (decision 7 of #51); gone is checked first. | `Stock::Supply#listing` |
-| A proposed successor holds a closed, a gone and a sold-out listing, after the own units (decision 1 of #51). | `Stock::Policy::HELD` |
+| A proposed successor holds a closed, a gone and a sold-out listing, after the own units (decision 1 of #51); a proposal for a listing that was no pre-order holds only with an identical or similar photo stored on the row (#68). | `Stock::Policy::HELD`, `SuccessorCandidate#holds_stock?` |
 | The stock is written with the reason `correction`, without a reference document, and with one idempotency key per run and inventory item. | `Shopify::Maintenance` |
 | The receiver takes one topic, a delivery once (`X-Shopify-Webhook-Id`, not the event ID, which several subscriptions share) and no body over 16 KB; the secret falls back to the client secret. A number for a variant whose stock is still the shop's is taken only at the location the import would keep it at. The deliveries are kept, never cleaned up. | `Stock::Webhook` |
 | The reconciliation and the webhook's job are not retried: the next reading or delivery brings the number. | `StockReconciliationJob`, `StockWebhookJob` |

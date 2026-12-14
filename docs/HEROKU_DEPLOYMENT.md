@@ -865,15 +865,33 @@ A run started there is a background job (section 14).
 
 ### Successor listings
 
-A pre-order that returns in stock under a new URL joins the product of the
-shop it was (`docs/IMPORT.md`, "A successor listing"). The evidence is
-first our own: identical files by their SHA-256, then photos the supplier
+A pre-order that returns in stock under a new URL, and a listing in stock
+that is gone or shown as discontinued and returns in stock under a new one
+(#68), joins the product of the shop it was (`docs/IMPORT.md`, "A successor
+listing"). The evidence is first our own: the title, compared by code by
+its parts; then identical files by their SHA-256, then photos the supplier
 saved again by their visual fingerprint; a model compares the two listings
-only where those do not carry. Nothing to provide: no scope, no credential,
+only where those do not carry. A word left on one title only makes the pair
+a person's case, and a listing that was no pre-order joins by itself only
+on the title and an agreeing photo. Nothing to provide: no scope, no credential,
 no Scheduler entry. The release phase runs the migration. After the deploy
 the scheduled run takes every prepared product up once for the new step,
 up to `IMPORT_AUTOMATION_LIMIT` an hour, and makes a new dry run of each
 ready one (queries only).
+
+**After the deploy of #68.** The release phase runs one migration (the
+check of what a join rests on learns `same_title`). Nothing to set. The
+first scheduled runs take up each new in-stock listing whose studio and
+character agree with a product of the shop whose listing is gone or shown
+as discontinued, within `IMPORT_AUTOMATION_LIMIT`; each gets a proposal, or
+is joined where `IMPORT_JOIN_SUCCESSORS` is on and the title (with a photo,
+for a listing that was no pre-order) or the photos carry. With the switch
+on, joins on the title start with those runs: keep it off until the first
+lines "The title" in the panels were read. Setting the switch weighs every
+open proposal again, with the title. A product whose listing was replaced
+and whose proposal has no agreeing photo is due for the own units,
+otherwise 0, at the next maintenance run, also while the proposal is
+open.
 
 **The fingerprints of photos reviewed before the deploy.** The content
 review makes the visual fingerprint of every file it fetches from now on.
@@ -899,8 +917,8 @@ and changes nothing but the fingerprints. Identical files are found without
 them. `heroku run bin/rails ops:check` says how many photos have one.
 
 **The switch.** `IMPORT_JOIN_SUCCESSORS` is off by default: every pair is a
-proposal on both listings' pages ("A successor listing", with the pairs of
-photos that agreed) and in the daily report, and a person joins it. Switch
+proposal on both listings' pages ("A successor listing", with what the
+titles say and the pairs of photos that agreed) and in the daily report, and a person joins it. Switch
 it on once the first proposals were read and are right:
 
 ```bash

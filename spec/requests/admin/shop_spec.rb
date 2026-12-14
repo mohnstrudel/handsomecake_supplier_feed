@@ -877,6 +877,23 @@ RSpec.describe "Admin shop section", type: :request do
       expect(stock_row(ShopVariant.sole)).to include("left as it is", "a successor listing is proposed")
     end
 
+    it "says that a closed listing goes to the owner's own units, otherwise 0, where its only proposal holds nothing (#68)" do
+      prepared = sold_in_shop
+      prepared.supplier_product.update_columns(availability: "discontinued")
+      ShopVariant.sole.record_shop_quantity!(2, at: Time.current, via: "reading")
+      candidate = SuccessorCandidate.create!(
+        prepared_product: prepared, successor: create(:prepared_product), basis: { "former_listing" => { "known_as" => "discontinued" } },
+        evidence: { "identical" => [], "similar" => [], "title" => { "carries" => true } }
+      )
+
+      get tab(prepared)
+
+      expect(page_text).to include("The supplier's listing is closed or gone. Like a listing that sold out, the shop offers the owner's own units, otherwise 0")
+      expect(page_text).not_to include("A successor listing is proposed for this product: the stock stays")
+      expect(html.at_css("#stock a[href='#successor-#{candidate.id}']")).to be_nil
+      expect(stock_row(ShopVariant.sole)).to include("2 → 0")
+    end
+
     # A fixed amount off a variant's price (owner, 2026-12-10; #14).
     describe "discounts" do
       def discount_row(variant) = html.at_css("##{ActionView::RecordIdentifier.dom_id(variant, :discount)}").text.squish

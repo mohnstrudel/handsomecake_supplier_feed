@@ -1,4 +1,4 @@
-<%# A successor listing (docs/IMPORT.md, "A successor listing"): a panel per open proposal on the pages of both listings, and on the product of the shop what a join rests on, with its undo. Approved images only, at the supplier's URLs. %>
+<%# A successor listing (docs/IMPORT.md, "A successor listing"): a panel per open proposal on the pages of both listings, and on the product of the shop what a join rests on, with its undo. Approved images only, at the supplier's URLs. How the old listing is known (a pre-order, gone, discontinued) is read through Imports::Successors.known_as: a row written before #68 is a pre-order's. %>
 <%
   approved = ->(side) { side.images.select { |image| image.approved? && image.product_image }.sort_by(&:position) }
   photo = lambda do |image|
@@ -23,6 +23,10 @@
     evidence = candidate.evidence.to_h
     basis = candidate.basis.to_h
     answer = candidate.answer
+    known_as = Imports::Successors.known_as(basis)
+    pre_order = known_as == "pre_order"
+    title = evidence["title"].is_a?(Hash) ? evidence["title"] : nil
+    title_state = Imports::Successors.title_state(evidence)
     old_photos = approved.call(old).index_by(&:id)
     new_photos = approved.call(fresh).index_by(&:id)
     # The pairs of photos that agreed, as far as both are still approved.
@@ -38,20 +42,22 @@
     <div class="space-y-3 px-4 py-3 text-sm">
       <% if candidate.joined? %>
         <p>
+          <% former = candidate.former_product_id ? link_to("listing #{candidate.former_product_id}", admin_product_path(candidate.former_product_id), class: "text-sky-700 underline") : "listing" %>
           This product reads <%= link_to "listing #{candidate.product_id}", admin_product_path(candidate.product_id), class: "text-sky-700 underline" %> since <%= timestamp(candidate.decided_at) %>,
-          in place of its closed pre-order <%= candidate.former_product_id ? link_to("listing #{candidate.former_product_id}", admin_product_path(candidate.former_product_id), class: "text-sky-700 underline") : "listing" %>.
+          <% if pre_order %>in place of its closed pre-order <%= former %>.<% else %>in place of <%= former %>, <%= known_as == "gone" ? "which is gone" : "which the supplier shows as discontinued" %>.<% end %>
           Joined by <%= candidate.decided_by %> on <%= Imports::Successors.carried_by_text(candidate.carried_by) %>.
         </p>
       <% elsif on_old %>
         <p>
           <%= other_path ? link_to(listing_text.call(basis["listing"]), other_path, class: "text-sky-700 underline") : listing_text.call(basis["listing"]) %>
-          (<%= basis.dig("listing", "title") %>) may be the successor of this product's closed pre-order, <%= listing_text.call(basis["former_listing"]) %>.
+          (<%= basis.dig("listing", "title") %>) may be the successor of this product's <%= pre_order ? "closed pre-order, " : "" %><%= listing_text.call(basis["former_listing"]) %>.
         </p>
       <% else %>
         <p>
           This listing may be the successor of
           <%= other_path ? link_to("prepared product #{old.id}", other_path, class: "text-sky-700 underline") : "prepared product #{old.id}" %>
-          (<%= old.title.presence || basis.dig("product", "title") || old.import_key %>), a product of the shop whose pre-order, <%= listing_text.call(basis["former_listing"]) %>, closed.
+          (<%= old.title.presence || basis.dig("product", "title") || old.import_key %>),
+          <% if pre_order %>a product of the shop whose pre-order, <%= listing_text.call(basis["former_listing"]) %>, closed.<% else %>a product of the shop whose <%= listing_text.call(basis["former_listing"]) %> is no longer offered.<% end %>
         </p>
       <% end %>
 
@@ -62,7 +68,22 @@
           <%= Array(basis["pairs"]).map { |pair| [ pair["edition"], pair["color"], pair["scale"] ].compact.join(" / ").presence || "a variant" }.join(", ").presence || "no variant pair" %>
           <% unpaired = basis["unpaired"].to_h.values.flatten %>
           <% if unpaired.any? %>; without a pair: <%= unpaired.join(", ") %><% end %>
-          <% if basis["former_listing"] %>; a pre-order by its <%= basis.dig("former_listing", "pre_order") == "recorded" ? "recorded availability" : "title" %><% end %>
+          <% if basis["former_listing"] %>; <% if pre_order %>a pre-order by its <%= basis.dig("former_listing", "pre_order") == "recorded" ? "recorded availability" : "title" %><% else %><%= known_as == "gone" ? "a listing that is gone" : "a listing shown as discontinued" %><% end %><% end %>
+        </dd>
+        <dt class="text-zinc-500">The title</dt>
+        <dd>
+          <% case title_state %>
+          <% when nil %>
+            not compared yet
+          <% when "same" %>
+            the same apart from the listing's state, the studio and the character<span class="text-emerald-700">: <%= pre_order ? "it carries a join" : "it carries a join with an identical or similar photo" %></span>
+          <% when "differs" %>
+            <% left_old = Array(title.dig("left", "old")) %>
+            <% left_new = Array(title.dig("left", "new")) %>
+            differs: <%= [ ("the product's listing also says #{(left_old - left_new).join(' ')}" if (left_old - left_new).any?), ("the new listing also says #{(left_new - left_old).join(' ')}" if (left_new - left_old).any?) ].compact.join("; ") %>
+          <% else %>
+            one title does not name the character
+          <% end %>
         </dd>
         <dt class="text-zinc-500">The photos</dt>
         <dd>
@@ -77,7 +98,7 @@
         <dd>
           <% case answer && answer["result"] %>
           <% when nil %>
-            not asked<%= evidence["carries"] ? ": the photos decide" : (candidate.reasons.include?("incomplete") ? ": the variants do not pair completely" : "") %>
+            not asked<%= title_state == "same" ? ": the title decides" : (evidence["carries"] ? ": the photos decide" : (candidate.reasons.include?("incomplete") ? ": the variants do not pair completely" : "")) %>
           <% when "refused" %>
             refused to compare them
           <% when "unavailable" %>

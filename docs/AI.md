@@ -329,20 +329,36 @@ well, and in one run the files are fetched and scaled once for both.
 
 ### The listing comparison
 
-A pre-order that returns in stock under a new URL joins the product of the
-shop it was ([`IMPORT.md`](IMPORT.md), "A successor listing"; owner,
-2026-12-13). Which pairs are candidates is a rule of code, and whether the
-photos are the same is first a question of code too: identical files by
-their SHA-256, then photos the supplier saved again by their visual
-fingerprint ([Image processing](#image-processing)). The model is **the
-fallback**: `Ai::Tasks::CompareListings` asks it only about a pair whose
-rule's fields agree completely, whose photos do not carry, and where both
-listings have approved photos; at most three pairs a run, behind
-`IMPORT_AI_ENABLED` and the budgets, never inside a transaction.
+A pre-order that returns in stock under a new URL, and a listing in stock
+that the supplier replaces with a new one, joins the product of the shop it
+was ([`IMPORT.md`](IMPORT.md), "A successor listing"; owner, 2026-12-13, on
+#20 and #68). Which pairs are candidates is a rule of code. What the two
+titles say is a question of code as well (`Imports::Successors::Titles`, the
+first evidence): **no model compares titles**. Whether the photos are the
+same is then a question of code too: identical files by their SHA-256, then
+photos the supplier saved again by their visual fingerprint ([Image
+processing](#image-processing)). The model is **the fallback** behind the
+title and the photos: `Ai::Tasks::CompareListings` asks it only about a pair
+whose rule's fields agree completely, whose title and photos do not carry,
+and where both listings have approved photos; at most three pairs a run,
+behind `IMPORT_AI_ENABLED` and the budgets, never inside a transaction.
+
+The question has two wordings, with one schema
+(`Ai::Prompts::ListingComparison`):
+
+| The old listing | Instructions | Version | Lead of the first listing |
+| --- | --- | --- | --- |
+| a pre-order that closed | `INSTRUCTIONS`, unchanged since #20, byte for byte (a spec pins its SHA-256) | `1` | "The first listing, which took pre-orders." |
+| gone or shown as discontinued, no pre-order | `REPLACED_INSTRUCTIONS`: "The first listing is closed or gone", and no sentence about renders and prototypes, which would excuse a difference | `replaced-1` | "The first listing, which is closed or gone." |
+
+A change of one text bumps its own version, a change of the schema both.
+The instructions' digest is part of the cache key, so the two wordings never
+share an answer; the row keeps the version of its wording
+(`answer["prompt_version"]`).
 
 It is shown the two titles, each in a data block, and the first three
 approved photos of each listing through `Ai::Photos` (each checked against
-the file the review approved, scaled to 768 px), the pre-order first. It
+the file the review approved, scaled to 768 px), the closed listing first. It
 answers whether both offer the same statue (`yes`, `no` or `unsure`), a
 likelihood from 0 to 100, and every difference of the statue itself it
 sees, by aspect (pose, paint, base, edition, size, parts). Nothing of a
@@ -350,7 +366,12 @@ price, a date or the stock is sent.
 
 What follows is decided in code (`Imports::Successors::Verdict`): the answer
 carries a join only with `yes`, a likelihood of at least 90 and no
-difference named, and only together with everything the rule requires. The
+difference named, only together with everything the rule requires, only
+for a pre-order, and never where a title leaves a word the other lacks
+(owner, 2026-12-13): a listing that was no pre-order joins by itself only
+on the title and an agreeing photo, so its answer is shown to a person and
+carries nothing. A `no`, an `unsure` or a difference on the row keeps the
+title from carrying. The
 likelihood is a further hurdle, never enough on its own; a number outside
 0 to 100 is no likelihood. A refusal, an error, a missing answer or a photo
 that could not be had (`unavailable`: the supplier may have taken the
@@ -366,8 +387,8 @@ prices of `config/ai_model_prices.yml` (2026-12-07) and an answer of 300
 output tokens that is about USD 0.00064; the reservation, at the dearest
 input rate and the answer's token limit (1,500), is USD 0.00136. With
 `gpt-6.1-terra` both are ten times as much. It is about what a product
-analysis costs, and it is asked rarely: only where a candidate's photos do
-not carry.
+analysis costs, and it is asked rarely: only where a candidate's title and
+photos do not carry.
 
 ### Images and the shop
 
@@ -843,7 +864,8 @@ change in a description, and what they cost, is for a benchmark run with a
 text that shows them to measure.
 
 The listing comparison has met no real photo, and neither have the
-thresholds of the visual fingerprints: the specs make their pictures, and
+thresholds of the visual fingerprints; the second wording has met no real
+pair: the specs make their pictures, and
 the benchmark does not cover the comparison. With
 `IMPORT_JOIN_SUCCESSORS` off, the panel of a proposal shows the pairs of
 photos that agreed and the model's answer, so that the first proposals can

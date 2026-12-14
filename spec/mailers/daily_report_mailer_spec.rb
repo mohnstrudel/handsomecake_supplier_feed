@@ -148,6 +148,53 @@ RSpec.describe DailyReportMailer do
     end
   end
 
+  # #68: the title, the first evidence of a successor pair.
+  it "tells a join on the same title, and what the titles of an open proposal say, in both parts" do
+    supplier = create(:fnc_supplier)
+    old = closed_preorder(supplier: supplier, title: "(PRE-ORDER) Singularity Studio Messmer", files: %w[front])
+    fresh = new_listing(supplier: supplier, title: "(IN STOCK) Messmer Singularity", files: %w[other])
+    candidate = SuccessorCandidate.create!(
+      prepared_product: old, successor: fresh, product: fresh.supplier_product, former_product: old.supplier_product,
+      evidence: Imports::Successors::Evidence.call(old, fresh).to_h, basis: Imports::Successors::Rule.predecessors(fresh).sole.basis
+    )
+    Imports::Decisions.new(old, by: Imports::Successors::AUTOMATIC).join_successor(candidate, carried_by: "same_title")
+    ImportDecision.update_all(created_at: now - 1.hour)
+    other_old = closed_preorder(supplier: supplier, character: "Reze", title: "【PRE-ORDER】Singularity Studio Reze Deluxe")
+    other_new = new_listing(supplier: supplier, character: "Reze", title: "【IN STOCK】Singularity Studio Reze", files: %w[one two three])
+    SuccessorCandidate.create!(prepared_product: other_old, successor: other_new, product: other_new.supplier_product, former_product: other_old.supplier_product,
+                               evidence: { "identical" => [], "similar" => [], "title" => Imports::Successors::Titles.call(other_old.supplier_product, other_new.supplier_product).to_h },
+                               basis: {}, reasons: %w[photos_do_not_carry not_compared title_differs])
+
+    report = stored_report
+    expect(report.content["waiting"]["successors"]["items"].sole).to include("titles" => "differs")
+    mail = mail_of(report).message
+
+    [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|
+      expect(body).to include("joined by itself", "reads listing #{candidate.product_id} in place of listing #{candidate.former_product_id}, on the same title")
+      expect(body).to include("title differs; photos 0 identical, 0 similar; the model was not asked; not joined by itself: photos do not carry, not compared, title differs")
+    end
+  end
+
+  it "renders a stored report of version 3, whose open proposals say nothing of the titles" do
+    supplier = create(:fnc_supplier)
+    old = closed_preorder(supplier: supplier)
+    fresh = new_listing(supplier: supplier, files: %w[one two three])
+    SuccessorCandidate.create!(prepared_product: old, successor: fresh, product: fresh.supplier_product, former_product: old.supplier_product,
+                               evidence: { "identical" => [], "similar" => [], "title" => { "carries" => true } }, basis: {}, reasons: %w[switch_off])
+    content = stored_report.content
+    item = content["waiting"]["successors"]["items"].sole
+    expect(item).to include("titles" => "same")
+    content["waiting"]["successors"]["items"] = [ item.except("titles") ]
+    row = DailyReport.create!(day: Date.new(2026, 12, 14), period_start: now, period_end: now + 1.day, content: content.merge("version" => 3))
+
+    mail = mail_of(DailyReport.find(row.id)).message
+
+    [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|
+      expect(body).to include("Successor listings proposed (1)", "photos 0 identical, 0 similar; the model was not asked; not joined by itself: switch off")
+      expect(body).not_to include("title the same", "title differs")
+    end
+  end
+
   it "writes a value that is not known as a dash, never as another value" do
     create(:prepared_product, import_key: "fnc:1", state: "review", created_at: now - 1.hour)
 

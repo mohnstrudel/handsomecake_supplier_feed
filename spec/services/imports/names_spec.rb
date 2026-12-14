@@ -31,6 +31,12 @@ RSpec.describe Imports::Names do
     expect(described_class.person_key("Naruto")).not_to eq(described_class.person_key("Naruto Uzumaki"))
   end
 
+  it "gives a studio one key without its generic words, spaces and case, and keeps its digits" do
+    expect([ "Ling Yue Studio", "LingYue", "LING-YUE Toys" ].map { |name| described_class.studio_key(name) }.uniq).to eq([ "lingyue" ])
+    expect(described_class.studio_key("Studio 7")).not_to eq(described_class.studio_key("Studio 8"))
+    expect(described_class.studio_key("Studio")).to eq("studio")
+  end
+
   it "gives a title one key however it is spaced or punctuated" do
     expect([ "Re:Zero", "Re Zero", "ReZero", "re-zero" ].map { |title| described_class.title_key(title) }.uniq).to eq([ "rezero" ])
     expect(described_class.title_key("One Piece")).not_to eq(described_class.title_key("One Punch Man"))

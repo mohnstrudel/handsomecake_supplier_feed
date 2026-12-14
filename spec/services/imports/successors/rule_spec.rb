@@ -37,17 +37,79 @@ RSpec.describe Imports::Successors::Rule do
     end
 
     it "is a pre-order by its title, or by the availability the feed recorded before it closed" do
+      # Only sold out (#68): a candidate only where it was a pre-order.
       listing = old.supplier_product
-      listing.update!(original_title: "Singularity Studio Messmer with LED")
+      listing.update!(original_title: "Singularity Studio Messmer with LED", availability: "out_of_stock", delisted_at: nil)
       expect(predecessors).to be_empty
 
-      create(:product_change, product: listing, change_type: "delisted", field_name: "delisted_at", previous_value: { "availability" => "preorder" }, new_value: {})
-      expect(predecessors.sole.pre_order).to eq("recorded")
+      create(:product_change, product: listing, change_type: "availability_change", field_name: "availability", previous_value: "preorder", new_value: "out_of_stock")
+      expect(predecessors.sole).to have_attributes(pre_order: "recorded", known_as: "pre_order")
 
       # Sold out after it had been in stock: the last open availability was "in_stock".
       create(:product_change, product: listing, change_type: "availability_change", field_name: "availability", previous_value: "in_stock", new_value: "out_of_stock",
                               detected_at: 1.minute.from_now)
       expect(predecessors).to be_empty
+    end
+
+    # #68 (owner, 2026-12-13, decision 5 of #51): a listing that is gone or
+    # shown as discontinued counts whatever it was before.
+    describe "that was in stock" do
+      it "is an old side once it is gone, whatever it was before, with or without a change recorded" do
+        gone = closed_in_stock(supplier: supplier, character: "Rellana")
+        fresh = new_listing(supplier: supplier, character: "Rellana")
+
+        candidate = predecessors(fresh).sole
+        expect(candidate).to have_attributes(product: gone, known_as: "gone", pre_order: nil)
+        expect(candidate.basis["former_listing"]).to include("id" => gone.supplier_product.id, "delisted" => true, "known_as" => "gone", "pre_order" => nil)
+        expect(successors(gone).map(&:successor)).to eq([ fresh ])
+
+        ProductChange.where(product: gone.supplier_product).delete_all
+        expect(predecessors(fresh).sole).to have_attributes(known_as: "gone", pre_order: nil)
+      end
+
+      it "is an old side when it is shown as discontinued and not gone" do
+        discontinued = closed_in_stock(supplier: supplier, character: "Rellana", closed: :discontinued)
+        fresh = new_listing(supplier: supplier, character: "Rellana")
+
+        expect(discontinued.supplier_product).not_to be_delisted
+        expect(predecessors(fresh).sole).to have_attributes(product: discontinued, known_as: "discontinued", pre_order: nil)
+        expect(successors(discontinued).sole.basis["former_listing"]).to include("delisted" => false, "availability" => "discontinued", "known_as" => "discontinued")
+      end
+
+      it "is no old side while it is only sold out, on either side of the rule" do
+        sold_out = closed_in_stock(supplier: supplier, character: "Rellana", closed: :out_of_stock)
+        fresh = new_listing(supplier: supplier, character: "Rellana")
+
+        expect(predecessors(fresh)).to be_empty
+        expect(successors(sold_out)).to be_empty
+      end
+
+      it "is no old side while it is in stock itself, nor once it comes back" do
+        listing = closed_in_stock(supplier: supplier, character: "Rellana")
+        fresh = new_listing(supplier: supplier, character: "Rellana")
+
+        listing.supplier_product.update!(availability: "in_stock", delisted_at: nil)
+        expect(predecessors(fresh)).to be_empty
+        expect(successors(listing)).to be_empty
+      end
+    end
+
+    it "stays a pre-order where it is gone, by its title and by its recorded availability" do
+      expect(predecessors.sole).to have_attributes(known_as: "pre_order", pre_order: "title")
+
+      old.supplier_product.update!(original_title: "Singularity Studio Messmer with LED")
+      create(:product_change, product: old.supplier_product, change_type: "delisted", field_name: "delisted_at", previous_value: { "availability" => "preorder" }, new_value: {})
+      expect(predecessors.sole).to have_attributes(known_as: "pre_order", pre_order: "recorded")
+      expect(predecessors.sole.basis["former_listing"]).to include("delisted" => true, "availability" => "discontinued", "known_as" => "pre_order")
+    end
+
+    it "stays a pre-order where it is shown as discontinued or sold out" do
+      %i[discontinued out_of_stock].each_with_index do |closed, index|
+        closed_preorder(supplier: supplier, closed: closed, character: "Rellana #{index}")
+        listing = new_listing(supplier: supplier, character: "Rellana #{index}")
+
+        expect(predecessors(listing).sole).to have_attributes(known_as: "pre_order", pre_order: "title")
+      end
     end
 
     it "is looked for among the same supplier's listings only" do
@@ -96,6 +158,22 @@ RSpec.describe Imports::Successors::Rule do
       expect(predecessors).to be_empty
     end
 
+    it "match a studio without its generic words and its spaces, and a character without its spaces (#68)" do
+      old.update!(studio: "Other Name", character: "Other Name")
+      old.supplier_product.update!(studio: "Ling Yue Studio", character: "Hu Tao")
+      fresh.supplier_product.update!(studio: "LingYue", character: "HuTao")
+      expect(predecessors.map(&:product)).to eq([ old ])
+
+      fresh.supplier_product.update!(studio: "ling-yue TOYS", character: "Tao Hu")
+      expect(predecessors.map(&:product)).to eq([ old ])
+
+      # Letters out of order are another name; the words of a studio are not generic.
+      fresh.supplier_product.update!(studio: "LingYue", character: "Tahu O")
+      expect(predecessors).to be_empty
+      fresh.supplier_product.update!(studio: "Ling Yue Art", character: "HuTao")
+      expect(predecessors).to be_empty
+    end
+
     it "match however a name is written and in any word order, the product's or its listing's" do
       old.update!(character: "Messmer the Impaler", studio: "Other Name")
       old.supplier_product.update!(character: "The Impaler, Messmer", studio: "SINGULARITY-studio")
@@ -110,6 +188,14 @@ RSpec.describe Imports::Successors::Rule do
       old.variants.sole.update!(edition: "Deluxe")
 
       expect(predecessors).to be_empty
+    end
+
+    it "keep two editions apart also where the old listing was in stock and is gone" do
+      gone = closed_in_stock(supplier: supplier, character: "Rellana", variants: [ { key: "default", scale: "1:6", edition: "Deluxe" } ])
+      fresh = new_listing(supplier: supplier, character: "Rellana")
+
+      expect(predecessors(fresh)).to be_empty
+      expect(successors(gone)).to be_empty
     end
 
     it "pair a variant of the product the shop has also when it is withdrawn, but not one the shop does not have" do
@@ -183,6 +269,18 @@ RSpec.describe Imports::Successors::Rule do
 
     expect(predecessors.map(&:product)).to eq([ old, second ])
     expect(successors.map(&:successor)).to eq([ fresh, other_listing ])
+  end
+
+  it "costs two queries for a new listing without a closed listing of its names, loaded as the scheduled run loads it" do
+    closed_in_stock(supplier: supplier, character: "Rellana")
+    fresh.supplier_product.update_columns(character: "Malenia")
+    loaded = PreparedProduct.includes(*Imports::Automation::Selection::PRELOAD).find(fresh.id)
+    queries = []
+    count = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+
+    ActiveSupport::Notifications.subscribed(count, "sql.active_record") { expect(described_class.predecessors(loaded)).to be_empty }
+
+    expect(queries.size).to eq(2)
   end
 
   it "says without a query whether a prepared product can be a new side at all" do

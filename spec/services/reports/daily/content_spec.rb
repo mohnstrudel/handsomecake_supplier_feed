@@ -450,6 +450,23 @@ RSpec.describe Reports::Daily::Content do
       )
     end
 
+    it "says what the titles of an open proposal say, where its row has them (#68)" do
+      supplier = create(:fnc_supplier)
+      old = closed_preorder(supplier: supplier)
+      title = { "version" => "1", "carries" => false, "left" => { "old" => [ "led" ], "new" => [ "led" ] }, "named" => { "old" => true, "new" => false } }
+      rows = [ { "title" => title.merge("carries" => true) }, { "title" => title.merge("left" => { "old" => [ "deluxe" ], "new" => [] }) }, { "title" => title }, {} ]
+      rows.each_with_index do |evidence, index|
+        fresh = new_listing(supplier: supplier, files: [ "file-#{index}" ])
+        SuccessorCandidate.create!(prepared_product: old, successor: fresh, product: fresh.supplier_product, basis: {}, evidence: evidence)
+      end
+
+      items = content["waiting"]["successors"]["items"]
+
+      expect(items.map { |item| item["titles"] }).to eq([ "same", "differs", "unnamed", nil ])
+      expect(items.last).not_to have_key("titles")
+      expect(items.first["title"]).to eq(old.title)
+    end
+
     it "lists the products whose instalment plan is open, and those still in it, with the sentences stored" do
       skipped = link(prepare(title: "Skipped"), 7101)
       push(skipped, status: "planned", action: "complete", steps: [
@@ -543,7 +560,7 @@ RSpec.describe Reports::Daily::Content do
     report = with_env("IMPORT_AUTOMATION" => "dry_run") { content }
 
     expect(report.slice("version", "day", "period", "time_zone")).to eq(
-      "version" => 3, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
+      "version" => 4, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
     )
     expect(report["header"]).to eq("stage" => "dry_run", "suppliers" => [ { "name" => "FNC", "last_successful_sync_at" => (now - 40.minutes).iso8601 } ])
   end

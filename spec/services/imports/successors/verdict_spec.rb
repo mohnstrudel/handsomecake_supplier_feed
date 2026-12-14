@@ -82,4 +82,75 @@ RSpec.describe Imports::Successors::Verdict do
     expect(verdict(evidence: similar, answer: answer(result: "refused")).carrier).to eq("similar_photos")
     expect(verdict(evidence: evidence(identical: 2), answer: answer(same_statue: "no")).carrier).to eq("identical_photos")
   end
+
+  # The title, the first evidence (#68; owner, 2026-12-13).
+  describe "with a title" do
+    def title(left_old: [], left_new: [], named: true)
+      Imports::Successors::Titles::Result.new(left: { "old" => left_old, "new" => left_new }, named: { "old" => named, "new" => named })
+    end
+
+    def titled(title:, pre_order: true, candidates: 1, successors: 1, complete: true, evidence: self.evidence, answer: nil)
+      described_class.call(candidates: candidates, successors: successors, complete: complete, evidence: evidence, answer: answer, title: title, pre_order: pre_order)
+    end
+
+    it "joins a pre-order on a title that carries alone, before two identical files" do
+      expect(titled(title: title)).to have_attributes(join?: true, carrier: "same_title", reasons: [])
+      expect(titled(title: title(left_old: %w[led], left_new: %w[led]), evidence: evidence(identical: 3)).carrier).to eq("same_title")
+    end
+
+    it "lets a no, an unsure or a difference on the row keep the title from carrying, and two identical files still carry then" do
+      expect(titled(title: title, answer: answer(same_statue: "no", likelihood: 5))).to have_attributes(join?: false, carrier: nil)
+      expect(titled(title: title, answer: answer(same_statue: "unsure")).join?).to be(false)
+      expect(titled(title: title, answer: answer(differences: [ { "aspect" => "size", "detail" => "Larger." } ])).join?).to be(false)
+      expect(titled(title: title, answer: answer(result: "refused"))).to have_attributes(join?: true, carrier: "same_title")
+      expect(titled(title: title, evidence: evidence(identical: 2), answer: answer(same_statue: "no"))).to have_attributes(join?: true, carrier: "identical_photos")
+    end
+
+    it "leaves the photos and the model as in #20 where a title does not name the character" do
+      unnamed = title(named: false)
+
+      expect(titled(title: unnamed, evidence: evidence(identical: 2))).to have_attributes(join?: true, carrier: "identical_photos")
+      expect(titled(title: unnamed, evidence: evidence(similar: 3))).to have_attributes(join?: true, carrier: "similar_photos")
+      expect(titled(title: unnamed, answer: answer)).to have_attributes(join?: true, carrier: "model")
+      expect(titled(title: unnamed)).to have_attributes(join?: false, reasons: %w[photos_do_not_carry not_compared])
+    end
+
+    it "makes a word left on one side a person's case, whatever the photos or the model say" do
+      differs = title(left_old: %w[deluxe], left_new: [])
+
+      expect(titled(title: differs, evidence: evidence(identical: 3))).to have_attributes(join?: false, carrier: "identical_photos", reasons: %w[title_differs])
+      expect(titled(title: differs, evidence: evidence(similar: 3)).join?).to be(false)
+      expect(titled(title: differs, answer: answer(likelihood: 100))).to have_attributes(join?: false, carrier: "model", reasons: %w[title_differs])
+      expect(titled(title: title(left_old: %w[1:4], left_new: %w[1:6], named: false), evidence: evidence(identical: 2)).reasons).to eq(%w[title_differs])
+      expect(titled(title: differs)).to have_attributes(join?: false, reasons: %w[photos_do_not_carry not_compared title_differs])
+    end
+
+    it "keeps each hurdle for the title too: two candidates, two successors, an incomplete pair" do
+      expect(titled(title: title, candidates: 2)).to have_attributes(join?: false, carrier: "same_title", reasons: %w[several_candidates])
+      expect(titled(title: title, successors: 2).reasons).to eq(%w[several_successors])
+      expect(titled(title: title, complete: false).reasons).to eq(%w[incomplete])
+    end
+
+    describe "where the old listing was no pre-order" do
+      it "joins on the title only with at least one identical or similar photo" do
+        expect(titled(title: title, pre_order: false)).to have_attributes(join?: false, carrier: nil, reasons: %w[photos_do_not_carry not_compared title_and_photo_needed])
+        expect(titled(title: title, pre_order: false, evidence: evidence(identical: 1))).to have_attributes(join?: true, carrier: "same_title", reasons: [])
+        expect(titled(title: title, pre_order: false, evidence: evidence(similar: 1))).to have_attributes(join?: true, carrier: "same_title")
+      end
+
+      it "never joins on the photos or the model without a title that carries" do
+        unnamed = title(named: false)
+
+        expect(titled(title: unnamed, pre_order: false, evidence: evidence(identical: 3))).to have_attributes(join?: false, carrier: "identical_photos", reasons: %w[title_and_photo_needed])
+        expect(titled(title: unnamed, pre_order: false, answer: answer(likelihood: 100))).to have_attributes(join?: false, carrier: "model", reasons: %w[title_and_photo_needed])
+        expect(titled(title: title, pre_order: false, answer: answer(likelihood: 100))).to have_attributes(join?: false, carrier: "model", reasons: %w[title_and_photo_needed])
+        expect(titled(title: title(left_old: %w[ex]), pre_order: false, evidence: evidence(identical: 3)).reasons).to eq(%w[title_differs])
+      end
+
+      it "lets a doubt of the model keep the title from carrying, and two identical files carry with the title then" do
+        expect(titled(title: title, pre_order: false, evidence: evidence(identical: 1), answer: answer(same_statue: "no")).join?).to be(false)
+        expect(titled(title: title, pre_order: false, evidence: evidence(identical: 2), answer: answer(same_statue: "no"))).to have_attributes(join?: true, carrier: "identical_photos")
+      end
+    end
+  end
 end

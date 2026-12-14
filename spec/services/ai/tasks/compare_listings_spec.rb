@@ -99,4 +99,45 @@ RSpec.describe Ai::Tasks::CompareListings do
     expect(compare).to be_nil
     expect(openai_requests).to be_empty
   end
+
+  # Two wordings of one question (#68): the pre-order's, unchanged since #20,
+  # and one for a listing that was no pre-order.
+  describe "the wording" do
+    def compare_replaced(workspace: self.workspace) = described_class.new(client: client, workspace: workspace).call(old.reload, fresh.reload, pre_order: false)
+
+    it "asks about a pre-order in the words of #20, byte for byte" do
+      instructions = Ai::Prompts::ListingComparison::INSTRUCTIONS
+      expect([ instructions.bytesize, Digest::SHA256.hexdigest(instructions) ]).to eq([ 1093, "597cd3cce76d59f8338fa0a97e69e10e49d3a10f77ad1016202484af1ba3a5c6" ])
+      expect(Ai::Prompts::ListingComparison::VERSION).to eq("1")
+      stub_openai(openai_http(openai_answer(comparison)))
+
+      expect(compare.to_h).to include("prompt_version" => "1")
+      body = openai_requests.sole
+      expect(body["instructions"]).to eq(instructions)
+      expect(openai_text(body)).to include("The first listing, which took pre-orders.")
+    end
+
+    it "asks about a listing that was no pre-order in the second wording, with the same schema" do
+      stub_openai(openai_http(openai_answer(comparison)))
+      compare
+      openai_requests.clear
+
+      result = compare_replaced
+
+      body = openai_requests.sole
+      expect(body["instructions"]).to eq(Ai::Prompts::ListingComparison::REPLACED_INSTRUCTIONS)
+      expect(body["instructions"]).to include("The first listing is closed or gone; the second offers goods in stock.")
+      expect(body["instructions"]).not_to match(/pre-?order|render|prototype/i)
+      text = openai_text(body)
+      expect(text).to include("The first listing, which is closed or gone.", "The second listing, which offers goods in stock.")
+      # The words "pre-order" stand only in the titles, as data.
+      expect(listing_blocks(body).join("\n")).to include("PRE-ORDER")
+      expect(listing_blocks(body).inject(text) { |rest, block| rest.sub(block, "") }).not_to match(/pre-?order/i)
+      expect(body.dig("text", "format", "schema")).to eq(Ai::Prompts::ListingComparison::SCHEMA)
+      expect(result.to_h).to include("result" => "answered", "prompt_version" => "replaced-1", "same_statue" => "yes")
+      # The same photos asked in the other wording are a second request, not the cached answer.
+      expect(result.cached).to be(false)
+      expect(AiRequest.order(:id).pluck(:prompt_version)).to eq(%w[1 replaced-1])
+    end
+  end
 end

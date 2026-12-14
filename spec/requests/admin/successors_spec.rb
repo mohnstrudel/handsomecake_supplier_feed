@@ -60,6 +60,79 @@ RSpec.describe "Admin successor listings", type: :request do
       expect(shown).to eq((old.images.drop(1).first(3) + [ fresh.images.first, fresh.images.last ]).map { |image| image.product_image.original_url })
     end
 
+    it "reads a row without how the old listing is known as a pre-order's, and one without a title as not compared yet" do
+      basis = candidate.basis.deep_dup
+      basis["former_listing"].delete("known_as")
+      candidate.update!(basis: basis)
+
+      get tab(old.supplier_product)
+      expect(panel.text.squish).to include("may be the successor of this product's closed pre-order", "a pre-order by its title", "The title not compared yet")
+
+      get tab(fresh.supplier_product)
+      expect(panel.text.squish).to include("a product of the shop whose pre-order, listing #{old.supplier_product.id} (gone), closed")
+    end
+
+    # #68: a listing in stock the supplier replaced with a new one.
+    describe "of a listing that is gone or discontinued" do
+      let!(:old) { closed_in_stock(supplier: supplier, files: %w[front back side top]) }
+
+      it "says so on both pages and after a join" do
+        expect(candidate.basis.dig("former_listing", "known_as")).to eq("gone")
+
+        get tab(old.supplier_product)
+        text = panel.text.squish
+        expect(text).to include("may be the successor of this product's listing #{old.supplier_product.id} (gone).", "a listing that is gone")
+        expect(text).not_to include("pre-order")
+
+        get tab(fresh.supplier_product)
+        expect(panel.text.squish).to include("a product of the shop whose listing #{old.supplier_product.id} (gone) is no longer offered.")
+        expect(panel.text.squish).not_to include("pre-order")
+
+        Imports::Decisions.new(old, by: admin.email).join_successor(candidate)
+        get tab(candidate.product)
+        expect(panel.text.squish).to include("in place of listing #{candidate.former_product_id}, which is gone.")
+      end
+
+      it "says that a discontinued listing is shown as discontinued" do
+        old.supplier_product.update!(delisted_at: nil)
+        candidate.update!(basis: Imports::Successors::Rule.predecessors(fresh.reload).sole.basis)
+
+        get tab(old.supplier_product)
+        expect(panel.text.squish).to include("(discontinued).", "a listing shown as discontinued")
+
+        Imports::Decisions.new(old, by: admin.email).join_successor(candidate)
+        get tab(candidate.product)
+        expect(panel.text.squish).to include("which the supplier shows as discontinued.")
+      end
+    end
+
+    it "shows what the titles say, in each of its forms" do
+      {
+        { "carries" => true, "left" => { "old" => [ "led" ], "new" => [ "led" ] }, "named" => { "old" => true, "new" => true } } =>
+          "The title the same apart from the listing's state, the studio and the character: it carries a join",
+        { "carries" => false, "left" => { "old" => %w[deluxe led], "new" => %w[1:6 led] }, "named" => { "old" => true, "new" => true } } =>
+          "The title differs: the product's listing also says deluxe; the new listing also says 1:6",
+        { "carries" => false, "left" => { "old" => [ "led" ], "new" => [ "led" ] }, "named" => { "old" => true, "new" => false } } =>
+          "The title one title does not name the character"
+      }.each do |title, line|
+        candidate.update!(evidence: candidate.evidence.merge("title" => title.merge("version" => "1")))
+        get tab(fresh.supplier_product)
+        expect(panel.text.squish).to include(line)
+      end
+
+      candidate.update!(evidence: candidate.evidence.except("title"))
+      get tab(fresh.supplier_product)
+      expect(panel.text.squish).to include("The title not compared yet")
+    end
+
+    it "says that a join rests on the same title" do
+      candidate.update!(status: "joined", carried_by: "same_title", decided_by: Imports::Successors::AUTOMATIC, decided_at: Time.current)
+
+      get tab(old.supplier_product)
+
+      expect(panel.text.squish).to include("Joined by the import itself on the same title.")
+    end
+
     it "is not shown for a proposal that was refused or lapsed" do
       candidate.update!(status: "lapsed")
 
