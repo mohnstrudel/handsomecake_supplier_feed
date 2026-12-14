@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_14_130000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_14_140000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -1015,6 +1015,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_130000) do
     t.string "carried_by"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "lapse_reason"
+    t.datetime "lapsed_at"
     t.index ["former_product_id"], name: "index_successor_candidates_on_former_product_id"
     t.index ["prepared_product_id", "successor_id"], name: "index_successor_candidates_on_pair", unique: true
     t.index ["prepared_product_id"], name: "index_successor_candidates_on_prepared_product_id"
@@ -1023,8 +1025,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_130000) do
     t.index ["successor_id"], name: "index_successor_candidates_one_join", unique: true, where: "((status)::text = 'joined'::text)"
     t.check_constraint "(carried_by IS NOT NULL) = (status::text = 'joined'::text)", name: "successor_candidates_join_carried"
     t.check_constraint "(decided_by IS NULL) = (decided_at IS NULL) AND (decided_by IS NOT NULL) = (status::text = ANY (ARRAY['joined'::character varying, 'refused'::character varying]::text[]))", name: "successor_candidates_decided_once"
+    t.check_constraint "(lapse_reason IS NULL) = (lapsed_at IS NULL)", name: "successor_candidates_lapse_recorded"
     t.check_constraint "carried_by IS NULL OR (carried_by::text = ANY (ARRAY['same_title'::character varying, 'identical_photos'::character varying, 'similar_photos'::character varying, 'model'::character varying, 'person'::character varying]::text[]))", name: "successor_candidates_carried_by_known"
     t.check_constraint "jsonb_typeof(basis) = 'object'::text AND jsonb_typeof(evidence) = 'object'::text AND jsonb_typeof(reasons) = 'array'::text AND (answer IS NULL OR jsonb_typeof(answer) = 'object'::text)", name: "successor_candidates_record_shapes"
+    t.check_constraint "lapse_reason IS NULL OR (lapse_reason::text = ANY (ARRAY['listing_paused'::character varying, 'listing_excluded'::character varying, 'product_paused'::character varying, 'product_excluded'::character varying, 'listing_in_shop'::character varying, 'product_unlinked'::character varying, 'product_listing_changed'::character varying, 'another_joined'::character varying, 'listing_gone'::character varying, 'listing_ruled_out'::character varying, 'no_longer_candidate'::character varying]::text[]))", name: "successor_candidates_lapse_reason_known"
+    t.check_constraint "lapse_reason IS NULL OR status::text = 'lapsed'::text", name: "successor_candidates_lapse_of_lapsed"
     t.check_constraint "prepared_product_id <> successor_id", name: "successor_candidates_two_products"
     t.check_constraint "status::text = ANY (ARRAY['open'::character varying, 'joined'::character varying, 'refused'::character varying, 'lapsed'::character varying]::text[])", name: "successor_candidates_status_known"
   end

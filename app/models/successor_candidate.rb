@@ -6,10 +6,24 @@
 # two listings. The rule finds a pair (Imports::Successors::Rule), the step
 # successor records what the titles and the photos say (evidence, with the
 # titles under "title") and, where they do not carry, the model's
-# comparison (answer); a person or the code decides (Imports::Decisions). A
-# row the rule no longer names lapses.
+# comparison (answer); a person or the code decides (Imports::Decisions).
+#
+# An open row that no longer stands lapses, with a reason and its time
+# (#71; owner, 2026-12-14): a person paused or excluded either listing, the
+# new listing is gone, excluded or in the shop, the product of the shop
+# lost its link or reads another listing, another proposal of either was
+# joined, or the rule no longer names the pair. Imports::Successors::Lapse
+# alone writes it, logged on both products; a lapse never deletes a row.
+# Only the step successor opens a lapsed row again, where the rule names
+# the pair; no decision does.
 class SuccessorCandidate < ApplicationRecord
   STATUSES = %w[open joined refused lapsed].freeze
+  # Why an open row lapsed (Imports::Successors::Lapse; docs/IMPORT.md, "When
+  # a proposal lapses"). A row that lapsed before #71 has none.
+  LAPSE_REASONS = %w[
+    listing_paused listing_excluded product_paused product_excluded listing_in_shop product_unlinked product_listing_changed
+    another_joined listing_gone listing_ruled_out no_longer_candidate
+  ].freeze
   # What a join rests on: the same title or two kinds of photo evidence the
   # code works out, the model's comparison, or a person's decision.
   CARRIERS = %w[same_title identical_photos similar_photos model person].freeze
@@ -21,6 +35,7 @@ class SuccessorCandidate < ApplicationRecord
 
   validates :status, inclusion: { in: STATUSES }
   validates :carried_by, inclusion: { in: CARRIERS }, allow_nil: true
+  validates :lapse_reason, inclusion: { in: LAPSE_REASONS }, allow_nil: true
   validates :successor_id, uniqueness: { scope: :prepared_product_id }
 
   scope :open, -> { where(status: "open") }
