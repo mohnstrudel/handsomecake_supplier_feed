@@ -408,6 +408,17 @@ RSpec.describe "Proposing edition and colour of variants" do
       expect(rows(prepared).map(&:first)).to eq([ nil, nil ])
     end
 
+    it "cannot be accepted where a value is missing, also where nothing else is open" do
+      stub_model("Messmer")
+      prepared = run(listing(studio: "Dragon Studio", character: "Messmer", variants: [ [ "plain", { "Size" => "Large" } ], [ "pink", { "Color" => "Pink" } ] ]))
+
+      expect(review_codes(prepared)).to eq(%w[variant_values_missing])
+      Imports::Decisions.new(prepared, by: "owner@example.com").finish_review
+
+      expect(prepared.reload.state).to eq("review")
+      expect(prepared.review_reasons.sole).not_to include("acknowledged" => true)
+    end
+
     it "waits for a person where two variants would be alike" do
       stub_model("Messmer")
       prepared = run(listing(studio: "Dragon Studio", character: "Messmer", variants: [ [ "one", { "Edition" => "Regular" } ], [ "two", { "Edition" => "Standard" } ] ]))
@@ -508,6 +519,21 @@ RSpec.describe "Proposing edition and colour of variants" do
       expect(listed.map { |variant| [ variant.variant_key, variant.edition, variant.sku ] }).to eq([
         [ "bareleg-6", "B", "night-wings-studio-yor-b-1-to-6" ], [ "bareleg-4", "B", "night-wings-studio-yor-b-1-to-4" ]
       ])
+    end
+
+    it "keeps what was proposed when the supplier's price changes, and asks nobody again" do
+      stub_model("Yor")
+      prepared = Imports::Intake.call(yor)
+      run(prepared)
+      requests = variant_requests.size
+      yor.variants.find_by!(variant_key: "bareleg-6").update!(full_price: BigDecimal("320"))
+
+      result = prepare(prepared.reload)
+
+      expect(result.ran).to include("variants", "pricing")
+      expect(result.ran).not_to include("variant_values")
+      expect(rows(prepared).map(&:first)).to eq(%w[A A B B])
+      expect(variant_requests.size).to eq(requests)
     end
 
     it "gives a new value the next letter nobody holds" do
