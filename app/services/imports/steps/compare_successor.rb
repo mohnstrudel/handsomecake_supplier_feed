@@ -8,8 +8,9 @@ module Imports
     # joined.
     #
     # 1. The rule finds the candidates (Successors::Rule); their rows are
-    #    created or opened again, and an open row the rule no longer names
-    #    lapses.
+    #    created or opened again (logged on both products), and an open row
+    #    the rule no longer names lapses (Successors::Lapse). This step is
+    #    the only code that opens a lapsed row again (#71).
     # 2. What the titles say (Successors::Titles) and what the photos say
     #    (Successors::Evidence) is worked out for each: no request, no model.
     #    Both are stored on the row (evidence, the titles under "title").
@@ -60,19 +61,19 @@ module Imports
 
       def call
         rows = record
-        return outcome(details: { "candidates" => 0 }) if candidates.empty?
+        return outcome(details: { "candidates" => 0, **changed }) if candidates.empty?
 
         asked = ask(rows)
         verdicts = candidates.to_h { |candidate| [ candidate, verdict(candidate, rows[candidate]) ] }
         if candidates.one? && verdicts.values.first.join? && FeedSettings.import_join_successors?
           candidate = candidates.first
           join(candidate, rows[candidate], verdicts[candidate].carrier)
-          return outcome(details: { "candidates" => 1, "asked" => asked, "joined" => rows[candidate].id, "carried_by" => verdicts[candidate].carrier })
+          return outcome(details: { "candidates" => 1, "asked" => asked, "joined" => rows[candidate].id, "carried_by" => verdicts[candidate].carrier, **changed })
         end
 
         verdicts.each { |candidate, verdict| rows[candidate].update!(reasons: reasons(verdict)) }
         outcome(
-          details: { "candidates" => candidates.size, "asked" => asked, "carriers" => verdicts.values.map(&:carrier) },
+          details: { "candidates" => candidates.size, "asked" => asked, "carriers" => verdicts.values.map(&:carrier), **changed },
           stop: candidates.map { |candidate| reason("successor_undecided", sentence(candidate, rows[candidate], verdicts[candidate])) }
         )
       end
@@ -112,21 +113,53 @@ module Imports
 
       # The candidates' rows: created or opened again, with what the rule
       # matched and what the photos and the titles say. An open row of this
-      # listing the rule no longer names lapses.
+      # listing the rule no longer names lapses, for its own reason where
+      # one applies (Successors::Lapse.reason), else no_longer_candidate;
+      # the step's record is not made to forget its input, since the step is
+      # running. A row is locked before its status is read, so that the step
+      # never works on a row a decision is lapsing.
       def record
+        @reopened = []
         SuccessorCandidate.transaction do
           rows = candidates.to_h do |candidate|
             row = SuccessorCandidate.find_or_initialize_by(prepared_product_id: candidate.product.id, successor_id: prepared.id)
-            row.status = "open" if row.new_record? || row.lapsed?
+            row.lock! if row.persisted?
+            if row.new_record?
+              row.status = "open"
+            elsif row.lapsed?
+              @reopened << [ row, row.lapse_reason ]
+              row.assign_attributes(status: "open", lapse_reason: nil, lapsed_at: nil)
+            end
             row.update!(
               product_id: candidate.new_listing.id, former_product_id: candidate.listing.id, basis: candidate.basis,
               evidence: evidence(candidate).to_h.merge("title" => title(candidate).to_h)
             )
             [ candidate, row ]
           end
-          SuccessorCandidate.open.where(successor_id: prepared.id).where.not(id: rows.values.map(&:id)).update_all(status: "lapsed", updated_at: Time.current)
+          @lapsed = Successors::Lapse.call(
+            SuccessorCandidate.where(successor_id: prepared.id).where.not(id: rows.values.map(&:id)),
+            by: Successors::AUTOMATIC, cause: "step", fallback: "no_longer_candidate", rearm: false, run_key: context.run_key
+          )
+          @reopened.each { |row, was| log_reopening(row, was) }
           rows
         end
+      end
+
+      # A lapsed row the rule names again is open again: logged on both
+      # products, with the reason it had lapsed for.
+      def log_reopening(row, was)
+        now = Time.current
+        shared = { "candidate" => row.id, "listing" => row.product_id, "former_listing" => row.former_product_id, "run" => context.run_key, "lapsed_for" => was }.compact
+        ImportDecision.create!(prepared_product_id: row.prepared_product_id, action: "reopen_successor", decided_by: Successors::AUTOMATIC,
+                               details: shared.merge("successor" => row.successor_id), created_at: now)
+        ImportDecision.create!(prepared_product_id: row.successor_id, action: "reopen_successor", decided_by: Successors::AUTOMATIC,
+                               details: shared.merge("product" => row.prepared_product_id), created_at: now)
+        EventLog.info("import.successor_reopened", candidate: row.id, prepared_product: row.prepared_product_id, successor: row.successor_id, lapsed_for: was)
+      end
+
+      # The rows this run lapsed and opened again, for the step's details.
+      def changed
+        { "lapsed" => @lapsed.to_a.map(&:id), "reopened" => @reopened.to_a.map { |row, _| row.id } }.reject { |_, ids| ids.empty? }
       end
 
       # The model compares the pairs the title and the photos do not decide:
