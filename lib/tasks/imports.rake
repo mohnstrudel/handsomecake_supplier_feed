@@ -78,6 +78,19 @@ namespace :imports do
     end
   end
 
+  desc "Once after the deploy of #71: lapse the open successor proposals that no longer stand (a listing paused, excluded or gone before). " \
+       "Reads and writes import tables only; a repeat changes nothing."
+  task lapse_proposals: :environment do
+    result = Imports::Successors::Lapse.sweep(by: Imports::Successors::AUTOMATIC)
+
+    result.lapsed.each do |row|
+      puts "Lapsed: proposal #{row.id} (prepared product #{row.prepared_product_id}, new listing's prepared product #{row.successor_id}): " \
+           "#{row.lapse_reason}, #{Imports::Successors.lapsed_text(row.lapse_reason)}."
+    end
+    puts "Lapsed: #{result.lapsed.size}. Still open: #{result.standing}. Left because a product is being worked on: #{result.busy}."
+    puts "Run it again later for those." if result.busy.positive?
+  end
+
   desc "Where the prepared products stand"
   task status: :environment do
     puts "Prepared products: #{PreparedProduct.count}"

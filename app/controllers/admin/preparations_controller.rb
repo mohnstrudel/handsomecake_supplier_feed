@@ -34,9 +34,11 @@ module Admin
       @franchises = Franchise.order(Arel.sql("lower(name)")).to_a
       @ai_blocker = Imports::Pipeline.ai_blocker
       @shop = Shopify::Overview.new(@prepared)
-      # Open proposals of a successor listing on either side, and the joins
-      # the product of the shop rests on (docs/IMPORT.md, "A successor listing").
-      @successors = SuccessorCandidate.of(@prepared).where(status: %w[open joined]).includes(
+      # Open proposals of a successor listing on either side, the joins the
+      # product of the shop rests on, and proposals that lapsed with a reason
+      # (#71; docs/IMPORT.md, "A successor listing"). A row that lapsed
+      # before has none and is not shown.
+      @successors = SuccessorCandidate.of(@prepared).where("status IN ('open', 'joined') OR (status = 'lapsed' AND lapse_reason IS NOT NULL)").includes(
         prepared_product: [ :shop_product, { images: :product_image }, { primary_source: :product } ],
         successor: [ { images: :product_image }, { primary_source: :product } ]
       ).order(:id).to_a

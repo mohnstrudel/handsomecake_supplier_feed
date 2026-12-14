@@ -1,4 +1,4 @@
-<%# A successor listing (docs/IMPORT.md, "A successor listing"): a panel per open proposal on the pages of both listings, and on the product of the shop what a join rests on, with its undo. Approved images only, at the supplier's URLs. How the old listing is known (a pre-order, gone, discontinued) is read through Imports::Successors.known_as: a row written before #68 is a pre-order's. %>
+<%# A successor listing (docs/IMPORT.md, "A successor listing"): a panel per open proposal on the pages of both listings, on the product of the shop what a join rests on, with its undo, and a paragraph per proposal that lapsed with a reason (#71), without photos or buttons. Approved images only, at the supplier's URLs. How the old listing is known (a pre-order, gone, discontinued) is read through Imports::Successors.known_as: a row written before #68 is a pre-order's. %>
 <%
   approved = ->(side) { side.images.select { |image| image.approved? && image.product_image }.sort_by(&:position) }
   photo = lambda do |image|
@@ -19,7 +19,28 @@
     fresh = candidate.successor
     on_old = prepared.id == old.id
     next if candidate.joined? && !on_old
-
+  %>
+  <% if candidate.lapsed? %>
+    <%
+      other_path = prepared_product_path(on_old ? fresh : old)
+      other_name = on_old ? "listing #{candidate.product_id}" : "prepared product #{old.id}"
+      other_link = other_path ? link_to(other_name, other_path, class: "text-sky-700 underline") : other_name
+    %>
+    <section class="mt-4 <%= card %>" id="successor-<%= candidate.id %>">
+      <h2 class="<%= heading %> flex flex-wrap items-center gap-2">A successor listing <%= badge("lapsed", :neutral) %></h2>
+      <p class="px-4 py-3 text-sm">
+        <% if on_old %>
+          The proposal of <%= other_link %> as the successor of this product
+        <% else %>
+          The proposal of this listing as the successor of <%= other_link %> (<%= old.title.presence || old.import_key %>)
+        <% end %>
+        lapsed on <%= timestamp(candidate.lapsed_at) %>: <%= Imports::Successors.lapsed_text(candidate.lapse_reason) %>.
+        It no longer holds the stock of the product of the shop. The next preparation of the new listing proposes it again where the rule still names the pair.
+      </p>
+    </section>
+    <% next %>
+  <% end %>
+  <%
     evidence = candidate.evidence.to_h
     basis = candidate.basis.to_h
     answer = candidate.answer
