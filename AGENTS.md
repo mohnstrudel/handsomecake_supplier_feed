@@ -93,7 +93,7 @@ it works.
 | `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `MoneyAmounts` (a money amount in a description, found by code), `Photos` (the approved photos a model is shown), `Prompts::*`, `Tasks::*`, `Benchmark`. |
 | `app/models/description_instruction.rb`, `app/controllers/admin/description_instructions_controller.rb`, `app/views/admin/description_instructions/` | The wording of the description prompt an administrator saves, with the model of the descriptions and their translations (table `description_instructions`: rows only added, the latest in use), and its page under "Shop import". |
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
-| `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb` | A successor listing (a pre-order that closed, or a listing that is gone or discontinued, that returns in stock under a new URL): `Rule` (the candidates, from the database), `Titles` (what two titles say beyond state, studio and character), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `Join` (what a join changes and its undo puts back), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
+| `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb` | A successor listing (a pre-order that closed, or a listing that is gone or discontinued, that returns in stock under a new URL): `Rule` (the candidates, from the database), `Titles` (what two titles say beyond state, studio and character), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `Join` (what a join changes and its undo puts back), `Lapse` (when a proposal no longer stands, and the one-off task `bin/rails imports:lapse_proposals`), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
 | `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), and its page and panel in the admin interface. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
@@ -437,7 +437,14 @@ Read `docs/IMPORT.md` first.
   logged on both with what carried it), leaves a product of the shop alone
   that a person is at (`successor_busy`), writes import tables only, and
   only a person undoes it (`undo_join`), exactly. A stopped or a joined
-  product is never `ready`. Do not add
+  product is never `ready`. A proposal that no longer stands lapses
+  (owner, 2026-12-14, on #71: a pause or an exclusion of either listing
+  ends a proposal, a release brings it back only through the next run of
+  the step where the rule still names the pair, and there is no time
+  limit; `docs/IMPORT.md`, "When a proposal lapses"): written by
+  `Imports::Successors::Lapse` alone, with a reason and a log entry on both
+  products, in the transaction of the decision that caused it and under
+  the locks of every product of its proposals. Do not add
   * a model that finds candidates, or a question where the title or the
     fingerprints carry;
   * a model that compares titles;
@@ -466,7 +473,17 @@ Read `docs/IMPORT.md` first.
     the shop are a person's work there), or a join by itself while the
     switch is off;
   * an undo by code, or a refusal that stands in for the word that the
-    shop's product is another statue (`declare_other_statue`).
+    shop's product is another statue (`declare_other_statue`);
+  * a lapse that deletes a row, is not logged on both products, or comes
+    from an exclusion of the product of the shop (its own step excludes it
+    once its listing is gone, and that is what a successor is proposed
+    for);
+  * a decision, a release least of all, that opens a row again: only the
+    step `successor` does, where the rule names the pair;
+  * a row's status, reason or time in the step's input, or a row written
+    without the lock of its new side;
+  * `bin/rails imports:lapse_proposals` on a schedule or in a job, or a time
+    limit for an open proposal, unless the owner asks for one.
 * A new admin route gets a line in `spec/requests/admin/sessions_spec.rb`,
   which proves that it needs a session and changes nothing without one.
 * **The scheduled run prepares and makes dry runs, and only in the stage the
@@ -667,7 +684,9 @@ Read `docs/SHOPIFY.md` first.
     decision of 2026-12-10). Gone is `NOT_FOUND_THRESHOLD` "not found"
     answers and nothing less (rule 9). While a successor listing is
     proposed for the product (`successor_candidates`, `open`), nothing is
-    lowered until that is decided: for a pre-order that closed; for a
+    lowered until that is decided or the proposal lapses (owner,
+    2026-12-14: a pause or an exclusion of either listing ends it): for a
+    pre-order that closed; for a
     listing that was no pre-order, only where at least one photo of the two
     listings agrees, identical or similar, as the step stored it on the row
     (owner, 2026-12-13, on #68: "if a photo matches, it is the same

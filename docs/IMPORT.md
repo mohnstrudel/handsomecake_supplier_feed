@@ -56,7 +56,7 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 | `prepared_variants` | The variants the shop will offer: edition, colour, scale (with its basis), SKU, the whole price calculation with what its shipping rests on (`shipping_cost_basis`), the shipping a person entered from 1000 USD on (`manual_shipping_cost_eur`), status (`active`, `excluded`, `withdrawn`). |
 | `prepared_variant_sources` | The supplier variants a prepared variant is made from: one `base`, and any number of `addon` variants whose full price is added. |
 | `prepared_images` | Per gallery image: what the content review found (`reviewed_status`), what counts (`status`: `approved`, `manual_review` or `excluded`), the reasons, a person's decision if there is one, and the visual fingerprint of its file (`visual_hash`, see "A successor listing"). |
-| `successor_candidates` | A new listing that may be the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued: the two prepared products and the two listings, what the rule matched and how the old listing is known (`basis`), what the photos and, under `title`, the titles say (`evidence`), the model's comparison where it was asked (`answer`), why the code did not join (`reasons`), and the outcome: `open`, `joined` (with what it rests on, `carried_by`, who and when), `refused` or `lapsed` (see "A successor listing"). |
+| `successor_candidates` | A new listing that may be the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued: the two prepared products and the two listings, what the rule matched and how the old listing is known (`basis`), what the photos and, under `title`, the titles say (`evidence`), the model's comparison where it was asked (`answer`), why the code did not join (`reasons`), and the outcome: `open`, `joined` (with what it rests on, `carried_by`, who and when), `refused` or `lapsed` (with why and when, `lapse_reason` and `lapsed_at`; a row that lapsed before #71 has neither; see "A successor listing", "When a proposal lapses"). |
 | `import_decisions` | The log of what a person decided about a prepared product: who, when, what. Entries are never changed. |
 | `import_steps` | One row per prepared product and step: status, input fingerprint, attempts, why it waits, the error, and what it reported. |
 | `franchises`, `franchise_aliases`, `franchise_characters` | The shop's franchises under all their spellings, and the characters known to belong to them. A franchise the shop has carries the shop's entry (`shopify_metaobject_id`). |
@@ -309,17 +309,17 @@ runs inside a decision and no model is asked.
 | `unlock` | Hands a field back. The step that writes it runs again on the next run, also when its input is what it was before the correction. `release_date` takes its basis with it. A shipping cost a person handed back is emptied by the step "pricing", which owns it: nothing else fills it. |
 | `finish_review` | Accepts every open reason that can be accepted, and ends a request for a review. |
 | `flag` | Asks for a review (`manual_review`), with a note. |
-| `pause` | No run works on the product, whoever starts it, until it is released. |
-| `exclude` | Rules the product out (`manual_exclusion`) until it is released. |
-| `release` | Ends a pause or a person's exclusion. It does not touch what a step excluded. |
+| `pause` | No run works on the product, whoever starts it, until it is released. An open successor proposal of the product, on either side, lapses in the same transaction (`listing_paused`, `product_paused`; owner, 2026-12-14; see "When a proposal lapses"). |
+| `exclude` | Rules the product out (`manual_exclusion`) until it is released. An open successor proposal of the product lapses as with a pause (`listing_excluded`, `product_excluded`). |
+| `release` | Ends a pause or a person's exclusion. It does not touch what a step excluded. It opens no successor proposal that lapsed: the new listing's step `successor` is due, and its next run proposes the pair again where the rule still names it. |
 | `decide_image` | Approves or leaves out an image, or takes that back. See "Images". |
-| `link_shop_product`, `unlink_shop_product` | Says which product of the shop this one is, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Products the shop already has"). One product of the shop belongs to one prepared product. The link of a product the import created cannot be removed. A product said to be another statue is not linked until that is taken back. |
+| `link_shop_product`, `unlink_shop_product` | Says which product of the shop this one is, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Products the shop already has"). One product of the shop belongs to one prepared product. The link of a product the import created cannot be removed. A product said to be another statue is not linked until that is taken back. A link of a new listing lapses its open successor proposals (`listing_in_shop`), an unlink of a product of the shop its own (`product_unlinked`). |
 | `declare_other_statue`, `withdraw_other_statue` | Says that a product the shop has is another statue than this one, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Another statue"). One row of `other_statues` per pair, with who said it, what the shop's product was called, what it was found by and the SKUs of this product it has. Not for the product this one is linked to. It can be taken back only while this product has no link. |
 | `record_purchase`, `void_purchase` | Records a purchase of the owner's own units for a variant of the shop, with units, date, reference and source (`manual`, or `file` from `bin/rails stock:purchases`), or voids one; a purchase is never deleted ([`SHOPIFY.md`](SHOPIFY.md), "Purchases"). |
 | `take_over_stock` | The import keeps the stock of the variants of a linked product the shop had, from the reading of the shop a person saw, with the owner's own units per variant (owner, 2026-12-10; "Taking the stock over"). Not for a product the import created: its stock is the import's from the start. |
 | `join_successor` | On the product of the shop: the new listing is its successor (see "A successor listing"). Under the locks of both prepared products, with a log entry on each: the new listing becomes the product's primary listing, the old one an alias, each paired variant reads the new listing's variant, and the new listing's prepared product is held `joined`. A person's join needs the proposal to stand (the product and the new product still read the two listings it names) and a pair of variants, not the evidence; the code's join (who: `the import itself`) needs everything of the rule and one kind of evidence again, under the locks. Refused while the product of the shop is held, or the new listing's product is in the shop itself, joined already, or said to be another statue than it. |
 | `refuse_successor` | On the product of the shop: the new listing is another statue. The pair is not proposed again, and the new listing is prepared as a product of its own, with the guards against a second product of the shop as before (`possible_duplicate`, `similar_in_shop`): a refusal is no word that the shop's product is another statue. |
-| `undo_join` | A person's only: puts back what the join logged (the sources, the variants' keys and base sources, the new listing's prepared product with its hold and variants) and refuses the pair. A variant the product got since the join is withdrawn. Refused where the product reads another listing by now, or a variant it had is gone. What a maintenance run wrote in the meantime stays. |
+| `undo_join` | A person's only: puts back what the join logged (the sources, the variants' keys and base sources, the new listing's prepared product with its hold and variants) and refuses the pair. A variant the product got since the join is withdrawn. Refused where the product reads another listing by now, or a variant it had is gone. What a maintenance run wrote in the meantime stays. A proposal opened for the product since the join names the listing it no longer reads, and lapses (`product_listing_changed`). |
 | `set_discount`, `end_discount` | Enters a fixed amount in EUR off a variant of the shop the import has paired, with an optional last day, or takes it back ([`SHOPIFY.md`](SHOPIFY.md), "Discounts"; owner, 2026-12-10). The amount is above 0 with at most two decimals, a `Float` is refused, and the last day is not before today in Europe/Berlin; where the regular price is known (the prepared price of a product the import created, or the regular price a run recorded) the amount is below it. A second entry changes the open discount in place; an unchanged one logs nothing. A discount no run wrote is closed at once when it is taken back; one that was written stays open until a maintenance run put the regular price back. Neither contacts the shop: the maintenance run writes it. A product with a discount, open or closed, keeps its link. |
 
 A closed or gone listing needs no decision any more: like one that sold
@@ -346,7 +346,10 @@ franchise, a SKU, an image) and goes away only when that is settled.
 work on a held product, so a pause holds for the command line, the
 scheduled run and the admin interface alike. `joined` is the hold of a new
 listing's prepared product that went into a product of the shop: no
-`release` ends it, only `undo_join` on the product of the shop.
+`release` ends it, only `undo_join` on the product of the shop. A pause or
+an exclusion of either listing of an open successor proposal ends the
+proposal (owner, 2026-12-14); a release brings it back only through the
+next run of the new listing's step.
 
 **A correction and what follows.** Locked fields are part of the fingerprints
 of the steps that build on them. After a correction the admin interface
@@ -381,7 +384,12 @@ A product's page (`/admin/products/:id`) has three tabs:
   side by side (approved images only, at the supplier's URLs), the model's
   answer, why the code did not join, and the buttons "The same statue:
   join", "Another statue" or, once joined, "Undo" (see "A successor
-  listing").
+  listing"). A proposal that lapsed is one paragraph with the badge
+  "lapsed": when and why, that it no longer holds the stock, and that the
+  next preparation of the new listing proposes it again where the rule
+  still names the pair; no photos and no buttons (see "When a proposal
+  lapses"). Pausing or excluding either listing on its page ends its
+  proposal.
 * **History & AI**: the supplier's changes, the steps with their reports, the
   log of decisions, every model call about the product with tokens and
   estimated cost, and the review of each image.
@@ -950,6 +958,87 @@ it, and a person can undo it (`undo_join`): the sources, keys, base sources
 and the new listing's prepared product are put back exactly, and the pair
 is refused. Nothing is deleted.
 
+### When a proposal lapses
+
+An open proposal that no longer stands lapses (#71). The owner's answers
+of 2026-12-14: a pause ends a proposal too, not only an exclusion; after a
+release it comes back at the next hourly run of the step where the rule
+still names the pair, and what a maintenance run lowered meanwhile stays
+lowered; there is no time limit for an open proposal.
+`Imports::Successors::Lapse` is the only code that sets a row `lapsed`: it
+records the reason (`lapse_reason`) and the time (`lapsed_at`), writes an
+entry `lapse_successor` on both prepared products (the candidate, the
+reason, what caused it, the two listings, the run, and for
+`listing_ruled_out` the exclusion's codes) and deletes nothing.
+
+| Way | Reason | Written by | Who is logged |
+| --- | --- | --- | --- |
+| A person pauses the new listing | `listing_paused` | `Decisions#pause` on it | the person |
+| A person excludes the new listing | `listing_excluded` | `Decisions#exclude` on it | the person |
+| A person pauses the product of the shop | `product_paused` | `Decisions#pause` on it | the person |
+| A person excludes the product of the shop | `product_excluded` | `Decisions#exclude` on it | the person |
+| The new listing is linked to a product of the shop | `listing_in_shop` | `Decisions#link_shop_product` (a person, or `shopify:link` for the one whole-title match) | who linked |
+| The product of the shop is unlinked | `product_unlinked` | `Decisions#unlink_shop_product` | the person |
+| A join is undone and the product reads its former listing again | `product_listing_changed` | `Decisions#undo_join` | the person |
+| Another proposal of one of the two is joined | `another_joined` | `Successors::Join` | who joined |
+| The new listing is gone | `listing_gone` | `Imports::Pipeline`, at the end of the new listing's run | `the import itself` |
+| A step excluded the new listing (the content review, an action figure, …) | `listing_ruled_out` | `Imports::Pipeline`, at the end of the new listing's run | `the import itself` |
+| The rule no longer names the pair (the old listing is offered again, the new one sold out, names or variants no longer agree) | `no_longer_candidate` | the step `successor` | `the import itself` |
+
+`Lapse.reason` reads both prepared products as the database has them and
+names the first cause that applies, in this order: the hold of the product
+of the shop (`joined` reads as `another_joined`); it has no product of the
+shop; it reads another listing than the row names (only where the row names
+one); the hold of the new listing's product; it has a product of the shop;
+its listing is gone; it has an exclusion. An exclusion of the product of
+the shop is never a cause: once its listing is gone the product is excluded
+itself (`supplier_delisted`), and that is what a successor is proposed for.
+A lapse written by a decision or by the run of the new listing makes the
+new listing's step `successor` due again (its record forgets its input),
+so that its stop (`successor_undecided`) does not stay where nobody can end
+it; the step's own lapse does not, or the step would be due after every
+lapse. The step's input is not touched: no product becomes due because a
+row changed.
+
+**What brings a pair back.** Only the step `successor` opens a lapsed row
+again, the same row (there is never a second one for a pair), where the
+rule names the pair: with fresh evidence, logged on both products
+(`reopen_successor`, with the reason it had lapsed for), and from then on
+it holds the stock again. A release, a relisting, a new link or an undo
+open nothing; they leave the new listing's step due, and its next run (the
+scheduled run, or one a person starts) decides. Where the rule no longer
+names the pair, the row stays `lapsed` and the new listing is prepared on
+as a product of its own, with the guards against a second product of the
+shop.
+
+**The locks.** A row of `successor_candidates`, and the record of the step
+`successor`, are written under the lock of the row's new side. A decision
+that may lapse a proposal takes the lock of the product it is made on
+first, then those of the other products of its open proposals in ascending
+ID (an undo: the product, the new listing's product, then the rest). The
+locks are try-locks: one that is not free raises `Imports::Busy` and
+nothing changes, also where a proposal was opened after the other products
+were read. A decision on a product without an open proposal takes one lock,
+as before. The run of the new listing holds its own lock and lapses only
+the rows it is the new side of; on the product of the shop it writes one
+log entry. A join does not lock the third products of the proposals it
+lapses: it changes what their step reads, so the step is due anyway.
+
+Shown on both listings' pages as one paragraph with the badge "lapsed":
+the other listing or product, when and why it lapsed, that it no longer
+holds the stock, and that the next preparation of the new listing proposes
+it again where the rule still names the pair. No photos, no buttons. A row
+that lapsed before #71 has no reason and is not shown.
+
+**After the deploy of #71** the operator runs `bin/rails
+imports:lapse_proposals` once: it lapses the open rows whose cause came
+before the deploy (a new listing paused or gone last week), which no
+decision and no run would look at any more. It takes every open row under
+the locks of both products, leaves one a process is working on, prints what
+lapsed (the candidate, both products, the reason), how many stay open and
+how many were busy, and changes nothing when run again. It reads and writes
+import tables only: no model, no shop, no supplier, no job, no schedule.
+
 ### The stock while a successor is proposed
 
 A listing that closed or is gone gives the owner's own units, otherwise 0
@@ -969,7 +1058,10 @@ own units are offered all the same:
 The owner's words for the second and third rows (2026-12-13, on #68): "if a
 photo matches, it is the same figure". A title alone holds no stock. The
 stock code reads what the step stored on the row and compares nothing
-itself. Refused or lapsed, the rule applies; joined, each paired variant
+itself. Refused or lapsed, the rule applies: the hold ends in the
+transaction of the lapse, and the next maintenance run gives the owner's
+own units, otherwise 0; a proposal that opens again holds again, and what
+a run lowered meanwhile stays lowered (owner, 2026-12-14). Joined, each paired variant
 reads the new listing (the refill follows from 0), and a variant without a
 pair, or a product whose join was undone, reads the closed listing again.
 The cases are in [`SHOPIFY.md`](SHOPIFY.md), "What the supplier says". The
@@ -997,7 +1089,7 @@ daily report lists an open proposal under "Waiting" every day.
   (`several_candidates`).
 * A listing that is gone and comes back at the same URL is no old side any
   more once it is read again (`relisted`): an open proposal lapses at the
-  new listing's next run. A join made meanwhile stays until a person
+  new listing's next run (`no_longer_candidate`). A join made meanwhile stays until a person
   undoes it.
 * The candidate is found by the pages' fields (studio and character), not
   by the title: a page that names no studio is no candidate, and no title
@@ -1007,8 +1099,13 @@ daily report lists an open proposal under "Waiting" every day.
 new listing is not in stock, gets no proposal: its product goes to the
 owner's own units, otherwise 0, and the new listing stops as a possible
 duplicate (`possible_duplicate`, `sku_in_shop`, `title_in_shop`). Nothing
-joins the two (joining any two listings is #25). Proposals that stay open
-for ever are #71.
+joins the two (joining any two listings is #25). A proposal nobody decides
+stays open and holds the stock, with no time limit (owner, 2026-12-14),
+and the daily report lists it every day. A new listing whose earlier step
+waits or failed keeps its proposal open until that step ran; without the
+scheduled run, what the synchronisation changed lapses at the next
+preparation a person starts; a pause of the product of the shop frees the
+new listing to be prepared as a product of its own, model work included.
 
 ### Photos reviewed before fingerprints existed
 
@@ -1456,6 +1553,7 @@ bin/rails imports:prepare LIMIT=50
 bin/rails imports:prepare PRODUCTS=12,15   # by product id
 bin/rails imports:status                   # states, waiting steps, reasons
 bin/rails imports:fingerprints             # visual fingerprints of photos reviewed before they existed (see "A successor listing")
+bin/rails imports:lapse_proposals          # once after the deploy of #71: lapse open proposals that no longer stand (see "When a proposal lapses")
 bin/rails pricing:rates                    # read and store the ECB rate
 bin/rails pricing:quote USD=609            # show a calculation (RATE=1.0865 to give the rate)
 bin/rails report:show                      # the daily report: today's stored one, or a preview (see "The daily report")

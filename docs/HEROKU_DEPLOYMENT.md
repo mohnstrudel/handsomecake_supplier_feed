@@ -893,6 +893,27 @@ and whose proposal has no agreeing photo is due for the own units,
 otherwise 0, at the next maintenance run, also while the proposal is
 open.
 
+**After the deploy of #71.** A pause or an exclusion of either listing now
+ends a successor proposal, and so does a new listing that is gone, excluded
+or linked to a product of the shop (`docs/IMPORT.md`, "When a proposal
+lapses"). The release phase runs one migration (why and when a proposal
+lapsed). Nothing to set, no Scheduler entry. Proposals whose cause came
+before the deploy (a new listing paused or gone last week) are lapsed by a
+task, once, after the release phase:
+
+```bash
+heroku run bin/rails imports:lapse_proposals
+```
+
+It prints each proposal it lapsed with both prepared products and the
+reason, how many stay open, and how many it left because a product was
+being worked on at that moment (run it again later for those). Run again,
+it changes nothing. It reads and writes import tables only: no model, no
+shop, no supplier, no job. A product of the shop whose proposal lapsed is
+due for the own units, otherwise 0, at its next maintenance run, which a
+person confirms; after a release the next scheduled run proposes the pair
+again where the rule still names it. Do not put the task on a schedule.
+
 **The fingerprints of photos reviewed before the deploy.** The content
 review makes the visual fingerprint of every file it fetches from now on.
 For the photos it reviewed before, run once after the deploy, and soon,

@@ -427,7 +427,11 @@ rather than repaired.
   import tables only) and holds the new listing's prepared product
   `joined`. The import joins by itself only where everything agrees and the
   owner switched it on (`IMPORT_JOIN_SUCCESSORS`); otherwise, and for an
-  undo, a person decides through `Imports::Decisions`.
+  undo, a person decides through `Imports::Decisions`. A proposal that no
+  longer stands (a person paused or excluded either listing, the new
+  listing is gone or excluded, …) lapses, written by
+  `Imports::Successors::Lapse` alone and logged on both products; only the
+  step opens it again (#71).
 * **The scheduled run** (`bin/rails imports:automate`, Heroku Scheduler,
   hourly) does in the stage `dry_run` what a person could do by hand: it
   prepares what is new since a start date and what is due again
