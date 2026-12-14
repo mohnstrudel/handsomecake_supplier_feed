@@ -90,9 +90,7 @@ module Imports
 
         variant.prepare(assignment.edition_origin || "derived", edition: assignment.edition)
         variant.prepare(assignment.color_origin || "derived", color: assignment.color)
-        # Without an edition or a colour the supplier's name says more than the scale alone.
-        named = [ variant.edition, variant.color ].any?(&:present?)
-        variant.prepare("derived", name: named ? [ variant.edition, variant.color, variant.scale ].compact.join(" / ") : supplier_variant.name)
+        variant.prepare("derived", name: [ variant.edition, variant.color, variant.scale ].compact.join(" / ").presence || supplier_variant.name)
         variant.unresolved_options = assignment.unresolved
         variant.save! if variant.changed?
       end
