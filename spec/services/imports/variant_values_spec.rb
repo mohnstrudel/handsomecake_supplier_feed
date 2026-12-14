@@ -197,6 +197,19 @@ RSpec.describe "Proposing edition and colour of variants" do
       expect(reason(prepared, "variant_values_unconfirmed")["detail"]).to include("The colour White of \"Regular\" (Version) is not written in the listing.")
     end
 
+    it "takes no colour from a title that names more than one of the shop's colours" do
+      stub_model("Ruri & Hiyoko", "Regular" => { "colour" => "White" })
+      options = [ [ "regular", { "Version" => "Regular" } ], [ "pink", { "Version" => "Pink" } ] ]
+      one_colour = run(listing(studio: "WeArtDoing Studio", character: "Ruri & Hiyoko", images: 0, external_id: "white", variants: options,
+                               title: "【PRE-ORDER】WeArtDoing Studio White Ruri & Hiyoko"))
+      two_colours = run(listing(studio: "WeArtDoing Studio", character: "Ruri & Hiyoko", images: 0, external_id: "both", variants: options,
+                                title: "【PRE-ORDER】WeArtDoing Studio White and Pink Ruri & Hiyoko"))
+
+      expect(review_codes(one_colour)).not_to include("variant_values_unconfirmed")
+      expect(rows(one_colour).map { |row| row[1] }).to eq(%w[White Pink])
+      expect(reason(two_colours, "variant_values_unconfirmed")["detail"]).to include("The colour White of \"Regular\" (Version) is not written in the listing.")
+    end
+
     it "shows the photos for such an option only" do
       stub_model("Rossi", "A: Red apple" => { "colour" => "Red" }, "B: Blue apple" => { "colour" => "Blue" })
       run(rossi)
@@ -228,15 +241,13 @@ RSpec.describe "Proposing edition and colour of variants" do
       expect(rows(prepared)).to eq([ [ "Deluxe", nil, "1:4", "dragon-studio-messmer-deluxe-1-to-4" ], [ "Regular", nil, "1:6", "dragon-studio-messmer-regular-1-to-6" ] ])
     end
 
-    it "asks nobody about a listing with one variant, or with a scale option only" do
+    it "asks nobody about a listing with a scale option only" do
       stub_model("Messmer")
-      one = run(listing(studio: "Dragon Studio", character: "Messmer", variants: [ [ "only", { "Version" => "Battle Damaged" } ] ]))
       scales = run(listing(studio: "Other Studio", character: "Messmer", scale: "1:6/1:4", external_id: "scales", variants: [
         [ "small", { "Scale" => "1/6" } ], [ "large", { "Scale" => "1/4 Scale" } ]
       ]))
 
       expect(variant_requests).to be_empty
-      expect(rows(one)).to eq([ [ "Regular", nil, "1:6", "dragon-studio-messmer" ] ])
       expect(rows(scales)).to eq([ [ "Regular", nil, "1:6", "other-studio-messmer-1-to-6" ], [ "Regular", nil, "1:4", "other-studio-messmer-1-to-4" ] ])
     end
 
@@ -436,6 +447,74 @@ RSpec.describe "Proposing edition and colour of variants" do
     end
   end
 
+  # The review of 2026-12-14 (AGENTS.md, rule 2): a value every variant has
+  # is not taken for the regular edition unless code reads it, or a model is
+  # sure it names no edition.
+  describe "a value every variant has" do
+    def one(value, **changes) = listing(studio: "Dragon Studio", character: "Messmer", variants: [ [ "only", { "Version" => value } ] ], **changes)
+
+    it "is taken where code reads it, and nobody is asked" do
+      stub_model("Messmer")
+      prepared = run(one("EX"))
+
+      expect(variant_requests).to be_empty
+      expect(rows(prepared)).to eq([ [ "Exclusive", nil, "1:6", "dragon-studio-messmer" ] ])
+      expect(prepared.state).to eq("ready")
+    end
+
+    it "is asked about where code does not read it, and a sure edition is taken" do
+      stub_model("Messmer", "Exclusive Pre-order Edition" => { "edition" => "Exclusive" })
+      prepared = run(one("Exclusive Pre-order Edition"))
+
+      expect(variant_requests.size).to eq(1)
+      expect(openai_text(variant_requests.sole)).to include("Value 1.1: Exclusive Pre-order Edition")
+      expect(rows(prepared)).to eq([ [ "Exclusive", nil, "1:6", "dragon-studio-messmer" ] ])
+      expect(origins(prepared)).to eq([ { "edition" => "model" } ])
+      expect(prepared.state).to eq("ready")
+    end
+
+    it "leaves the regular edition where the model is sure it names none" do
+      stub_model("Messmer")
+      prepared = run(one("Battle Damaged"))
+
+      expect(variant_requests.size).to eq(1)
+      expect(rows(prepared)).to eq([ [ "Regular", nil, "1:6", "dragon-studio-messmer" ] ])
+      expect(prepared.state).to eq("ready")
+    end
+
+    it "waits for a person where the model is not sure, and no edition is written" do
+      stub_model("Messmer", "Deluxe Pre-order" => { "edition" => "Deluxe", "certainty" => "medium" })
+      prepared = run(one("Deluxe Pre-order"))
+
+      expect(review_codes(prepared)).to eq(%w[variant_values_missing])
+      expect(reason(prepared, "variant_values_missing")["detail"]).to eq(
+        "The model was not sure of \"Deluxe Pre-order\" (Version) (medium). Every variant has this value: a person sets the edition."
+      )
+      Imports::Decisions.new(prepared, by: "owner@example.com").finish_review
+      expect(prepared.reload.state).to eq("review")
+    end
+
+    it "waits while model work is off, and is not taken for the regular edition" do
+      stub_model("Messmer")
+      prepared = run(one("Exclusive Pre-order Edition", images: 0), model: false)
+
+      expect(step(prepared)).to have_attributes(status: "blocked", blocked_reason: "ai_disabled")
+      expect(prepared.variants.sole.edition).to be_nil
+      expect(prepared.state).not_to eq("ready")
+      expect(openai_requests).to be_empty
+    end
+
+    it "waits for the shop's entries where they have not been read" do
+      ShopReference.delete_all
+      stub_model("Messmer")
+      prepared = run(one("Battle Damaged"))
+
+      expect(variant_requests).to be_empty
+      expect(review_codes(prepared)).to include("variant_values_missing")
+      expect(prepared.variants.sole.edition).to be_nil
+    end
+  end
+
   describe "the shop's lists' traps" do
     it "takes the plainest edition where the colour says what the letter is" do
       stub_model("Phrolova", phrolova_readings.merge(
@@ -536,6 +615,33 @@ RSpec.describe "Proposing edition and colour of variants" do
       expect(variant_requests.size).to eq(requests)
     end
 
+    it "gives a new value no letter a withdrawn variant holds" do
+      stub_model("Yor")
+      prepared = Imports::Intake.call(yor)
+      run(prepared)
+      yor.variants.where(variant_key: %w[pantyhose-6 pantyhose-4]).destroy_all
+      create(:product_variant, product: yor, position: 4, variant_key: "swimsuit-6", name: "Swimsuit", options: { "Version" => "Swimsuit", "figure scale" => "1:6" }, full_price: BigDecimal("300"))
+
+      run(prepared.reload)
+
+      listed = prepared.variants.reload.select(&:active?).map { |variant| [ variant.variant_key, variant.edition ] }
+      expect(listed).to eq([ [ "bareleg-6", "B" ], [ "bareleg-4", "B" ], [ "swimsuit-6", "C" ] ])
+    end
+
+    # A letter a person set on one variant does not move the letter code gave another of the same value.
+    it "keeps only letters code gave, not a person's" do
+      stub_model("Yor")
+      prepared = Imports::Intake.call(yor)
+      run(prepared)
+      Imports::Decisions.new(prepared, by: "owner@example.com").correct_variant(prepared.variants.find_by!(variant_key: "pantyhose-6"), "edition" => "C")
+
+      prepare(prepared.reload, force: %w[variant_values])
+
+      expect(prepared.variants.reload.map { |variant| [ variant.variant_key, variant.edition ] }).to eq([
+        [ "pantyhose-6", "C" ], [ "pantyhose-4", "A" ], [ "bareleg-6", "B" ], [ "bareleg-4", "B" ]
+      ])
+    end
+
     it "gives a new value the next letter nobody holds" do
       stub_model("Yor")
       prepared = Imports::Intake.call(yor)
@@ -566,6 +672,40 @@ RSpec.describe "Proposing edition and colour of variants" do
       run(yor)
 
       expect(levels).to eq([ outside ])
+    end
+  end
+
+  # The review of 2026-12-14: a step that waits for the content review is
+  # not taken up again until the review succeeded.
+  describe "waiting for the content review" do
+    def due(prepared) = Imports::Pipeline.new(prepared.reload, ai_blocker: nil).due_step
+    let(:refusing) { workspaces_with(failures: ProductImage.pluck(:id).index_with { Http::BlockedError.new("cdn answered HTTP 403", status: 403) }) }
+
+    it "is not due while the review is given up, and runs once it succeeded" do
+      stub_model("Yor")
+      product = yor
+      prepare(product, workspaces: refusing)
+      prepared = prepare(product, workspaces: refusing).prepared
+
+      expect(prepared.steps.find_by(name: "image_review")).to have_attributes(status: "failed", attempts: 3)
+      expect(step(prepared)).to have_attributes(status: "blocked", blocked_reason: "waiting_for_image_review")
+      expect(due(prepared)).to be_nil
+      expect(variant_requests).to be_empty
+
+      result = prepare(prepared, force: %w[image_review])
+      expect(result.ran).to include("image_review", "variant_values")
+      expect(step(prepared)).to be_succeeded
+      expect(rows(prepared).map(&:first)).to eq(%w[A A B B])
+      expect(due(prepared)).to be_nil
+    end
+
+    it "is not due while the review waits for the product's own budget" do
+      stub_model("Yor")
+      prepared = with_env("AI_MAX_COST_PER_PRODUCT_USD" => "0.000001") { run(yor) }
+
+      expect(prepared.steps.find_by(name: "image_review")).to have_attributes(status: "blocked", blocked_reason: "ai_product_budget")
+      expect(step(prepared)).to have_attributes(status: "blocked", blocked_reason: "waiting_for_image_review")
+      expect(due(prepared)).to be_nil
     end
   end
 
@@ -608,6 +748,13 @@ RSpec.describe "Proposing edition and colour of variants" do
 
       expect(Imports::Successors::Rule::Pair.new(old: named, new: lettered)).not_to be_stated
       expect(Imports::Successors::Rule::Pair.new(old: named, new: named)).to be_stated
+    end
+
+    it "joins a pair by the supplier's own letters" do
+      own = create(:prepared_variant, edition: "A", scale: "1:6", field_origins: { "edition" => "supplier" })
+      other = create(:prepared_variant, edition: "A", scale: "1:6", field_origins: { "edition" => "supplier" })
+
+      expect(Imports::Successors::Rule::Pair.new(old: own, new: other)).to be_stated
     end
   end
 end

@@ -137,7 +137,7 @@ module Ai
         value = option.value(value_number) or return false
         wanted = words(colour)
         return true if contains?(words(value.text), wanted)
-        return true if @photo_values.include?([ option_number, value_number ]) && (@photos_shown || contains?(words(@title), wanted))
+        return true if @photo_values.include?([ option_number, value_number ]) && (@photos_shown || title_names?(wanted))
 
         labels = labels(value.text)
         return false if labels.empty?
@@ -147,6 +147,16 @@ module Ai
         supporting = others.select { |other| contains?(words(other.text), wanted) }
         conflicting = others.select { |other| (@values.names("color") - [ colour ]).any? { |name| words(name) != wanted && contains?(words(other.text), words(name)) } }
         supporting.any? && conflicting.empty?
+      end
+
+      # The title is evidence for one colour only: a title that names more
+      # than one of the shop's colours says nothing about which is whose.
+      def title_names?(wanted)
+        title = words(@title)
+        named = @values.names("color").map { |name| words(name) }.uniq.select { |colour| contains?(title, colour) }
+        # "Dark red" names one colour, not also "Red".
+        named = named.reject { |colour| named.any? { |other| other != colour && contains?(other, colour) } }
+        named.size <= 1 && contains?(title, wanted)
       end
 
       def words(text) = Imports::Names.slug(text).split("-").map { |word| word == "grey" ? "gray" : word }

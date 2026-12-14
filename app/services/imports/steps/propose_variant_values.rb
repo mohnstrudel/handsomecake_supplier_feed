@@ -45,7 +45,11 @@ module Imports
         data.merge(
           "title" => product.original_title,
           "shop" => (VariantProposal::KINDS_IN_INPUT.index_with { |kind| values.names(kind) } if values.read?),
-          **(proposal.photos_wanted? ? { "photos" => Ai::Photos.chosen(prepared.images).map(&:sha256) } : {})
+          **(proposal.photos_wanted? ? { "photos" => Ai::Photos.chosen(prepared.images).map(&:sha256) } : {}),
+          # Where a model is to be asked the step waits for the content
+          # review: the input moves once the review succeeded, so that the
+          # wait is not taken up again before (Pipeline#stays_blocked?).
+          **(proposal.needs_model? ? { "reviewed" => reviewed? } : {})
         )
       end
 
@@ -53,7 +57,7 @@ module Imports
         answer = nil
         if proposal.needs_model?
           context.require_model!
-          raise Blocked, "waiting_for_image_review" unless reviewed?
+          raise Blocked, Pipeline::WAITING_FOR_REVIEW unless reviewed?
           answer = ask
         end
         result = proposal.result(answer)

@@ -469,7 +469,8 @@ budget, after `context.require_model!` and outside any transaction. Without
 the same.
 
 **What is sent:** the listing's title; the options that hold a value code
-did not read, with all their values, numbered (those code read too, as
+did not read (also a value every variant has, which is not taken for the
+regular edition without a sure answer), with all their values, numbered (those code read too, as
 context); the names of the shop's editions (without `Ex`, which is never
 proposed) and colours. No price, stock, date or scale option. **Photos only
 for a mixed option** (owner, 2026-12-14): where one value of an option names
@@ -492,7 +493,8 @@ single-letter edition counts as none: code letters the values itself. A
 value the model was not sure of, or a colour whose words are not in the
 listing, is written and left to a person (`variant_values_unconfirmed`); a
 proposal holds without a person only where every check passed and the model
-was sure (`SURE = "high"`, a constant). More than 24 values to ask about:
+was sure (`SURE = "high"`, a constant). For a value every variant has,
+an answer the model was not sure of is a gap, not a doubt. More than 24 values to ask about:
 no call, a person sets them.
 
 **Cost.** About 1,200 to 1,500 input tokens and 300 to 600 output tokens

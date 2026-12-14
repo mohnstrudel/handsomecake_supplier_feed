@@ -136,6 +136,9 @@ review: what code settles is written whether or not the review ran, and
 where a model is to be asked the step waits for the review
 (`waiting_for_image_review`), so that nothing is asked about a product the
 review has not passed and the photos of a mixed option are approved ones.
+Its input then names whether the review succeeded: while the review is
+given up or waits for the product's own budget, the step is not due again
+(`Pipeline#stays_blocked?`), and once the review succeeded it runs.
 `successor` and `identity` require `variant_values`. `analysis`
 requires `successor`, so that nothing is spent on describing a statue that
 is joined.
@@ -258,8 +261,8 @@ Three kinds of findings are kept apart, each as a list of
 | `full_price_unknown` | variants | A variant, or an addon attached to it, has no full price. Nothing is priced from a deposit. |
 | `currency_not_usd` | variants | A price is not in USD. |
 | `variant_option_unresolved` | variants | Reported by no step since #73. A record written before keeps it until `variants` runs again; it can still be accepted. |
-| `variant_values_missing` | variant_values | An edition or a colour is missing: the shop's entries have not been read, the model refused or its answer failed a check of code, a value the shop lacks, some values of an option name an edition and others do not, a variant without a value other variants have, two variants alike, more values than a question takes. The detail says which. Settled by a person's values in the variants' table, or by an entry created in Shopify and "Read the shop's entries again"; it cannot be accepted. The values behind it are in `prepared_variants.unresolved_options`. |
-| `variant_values_unconfirmed` | variant_values | The proposal is complete and distinct and every value is an entry of the shop, but the model was not sure of a value, or a colour it named is not written in the listing. The values are written; the detail names the doubt and what was proposed. A person corrects them or accepts the finding. |
+| `variant_values_missing` | variant_values | An edition or a colour is missing: the shop's entries have not been read, the model refused or its answer failed a check of code, a value the shop lacks, some values of an option name an edition and others do not, a variant without a value other variants have, two variants alike, more values than a question takes, a value every variant has that the model was not sure of. The detail says which. Settled by a person's values in the variants' table, or by an entry created in Shopify and "Read the shop's entries again"; it cannot be accepted. The values behind it are in `prepared_variants.unresolved_options`. |
+| `variant_values_unconfirmed` | variant_values | The proposal is complete and distinct and every value is an entry of the shop, but the model was not sure of a value that tells variants apart, or a colour it named is not written in the listing. The values are written; the detail names the doubt and what was proposed. A person corrects them or accepts the finding. |
 | `manual_price_required` | pricing | A variant costs 1000 USD or more at the supplier. |
 | `shipping_cost_required` | pricing | A variant on offer costs 1000 USD or more at the supplier, where the price rules name no shipping, and no person entered one. Without it the variant has no cost per item and its plan is blocked (`cost_missing`). Only a shipping a person enters settles it; it cannot be accepted. See "Prices". |
 | `no_images` | image_review | The listing has no image. |
@@ -484,9 +487,21 @@ the supplier's order. In this order:
    supplier's own letter is noted ("A: Red apple" → `A`). A value that is
    nothing but a scale is the scale's. Code settles a listing where every
    value is read and each option gives only editions or only colours; then
-   no model is asked. A listing without option values, or with one value
-   every variant has, is the `Regular` edition, without a reading and
-   without a model.
+   no model is asked. A listing without option values, or whose option
+   values are nothing but scales, is the `Regular` edition, without a
+   reading and without a model.
+
+   **A value every variant has** (a listing with one variant, or an option
+   that tells no variant apart) is not taken for the regular edition by
+   itself (AGENTS.md, rule 2; the review of 2026-12-14): code takes it where
+   it reads it ("EX" is `Exclusive`); otherwise it is part of the one
+   question to the model, and a sure answer that it names no edition leaves
+   `Regular`, a sure edition is taken. An answer the model was not sure of
+   is a gap (`variant_values_missing`): it decides the edition of every
+   variant, and nothing else of the listing tells. While model work is off
+   the step waits (`ai_disabled`) and writes no edition; without a reading
+   of the shop's entries it is a gap. "Exclusive Pre-order Edition" is
+   therefore never `Regular` without a sure answer.
 2. **A model**, one question per listing, only where a value is open on a
    variant that is not the shop's and has not both edition and colour set
    by a person (`AI.md`, "The variant options"). Text only, except for an
@@ -504,7 +519,7 @@ the supplier's order. In this order:
 | 3 | A combination names at least two other values of the option, none a combination itself. | Gap; nothing of the answer is used. |
 | 4 | A letter is never the model's: a single-letter edition counts as none. | Code letters the values itself (9). |
 | 5 | The model was sure (`certainty` `high`). | Doubt; the values are written. |
-| 6 | A colour is written: its words stand in the value, or in another value of the option sharing a label with it ("A" in "EX A" and "Regular A (red)"). For the edition value of a mixed option, the approved photos shown, or the title, count as well. | Doubt; the values are written. |
+| 6 | A colour is written: its words stand in the value, or in another value of the option sharing a label with it ("A" in "EX A" and "Regular A (red)"). For the edition value of a mixed option, the approved photos shown, or the title, count as well; a title that names more than one of the shop's colours is no evidence. | Doubt; the values are written. |
 | 7 | A colour is used only where every value of the option that is no combination has one, and they are not all the same. | The option gives no colour; the note names the colour not used. |
 | 8 | A combination gets the colour `Combo (both)` where the option's colours are used (owner, 2026-12-14), and the edition `Combo` where it has none (an answer `Combo (both)` as edition is `Combo`). Both must be entries of the shop. | Gap. |
 | 9 | Editions of an option: all named → those (a lettered entry such as `Regular A` gives way to `Regular` where the colours tell the values apart). None named → no edition where the colours tell the values apart or there is one value; else **letters, by code**: the supplier's own where every value has one and they differ, else `A`, `B`, `C` in the supplier's order. A letter must be an entry. Some named and some not → a mixed option (below), else gap. | Gap. |

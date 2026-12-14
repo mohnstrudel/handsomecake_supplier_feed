@@ -100,13 +100,13 @@ RSpec.describe "Preparing a product for the shop" do
       expect(prepared.state).to eq("review")
     end
 
-    # #73: a value one variant alone has tells nothing apart; it is no
-    # edition, and nobody is asked about it.
-    it "are the regular edition where the one variant has an option value nobody reads" do
+    # #73: a value code does not read is asked about, also where every
+    # variant has it; a sure answer without an edition leaves Regular.
+    it "are the regular edition where a model is sure the one variant's option value names none" do
       prepared = prepare(listing(variants: [ { variant_key: "odd", options: { "Style" => "Battle Damaged" } } ])).prepared
 
       expect(prepared.variants.sole).to have_attributes(edition: "Regular", sku: "dragon-studio-messmer", unresolved_options: [])
-      expect(asked).not_to include("variant_options")
+      expect(asked).to include("variant_options")
       expect(review_codes(prepared)).to eq([])
       expect(prepared.state).to eq("ready")
     end

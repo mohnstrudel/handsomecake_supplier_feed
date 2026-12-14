@@ -39,6 +39,10 @@ module Imports
     # The product's own budget (AI_MAX_COST_PER_PRODUCT_USD, 30 days) is used
     # up: that holds for this product only, and the next one may be worked on.
     PRODUCT_BUDGET = "ai_product_budget".freeze
+    # A step that asks a model only after the content review waits for it
+    # (Steps::ProposeVariantValues): with the same input it waits on, and
+    # its input names whether the review succeeded.
+    WAITING_FOR_REVIEW = "waiting_for_image_review".freeze
 
     # ran: the names of the steps that were executed. locked: another
     # process is working on the product. ai_stop: why no model can be asked
@@ -174,11 +178,12 @@ module Imports
 
     # A step that waits for model work waits on while none may be asked, and
     # one its product's own budget stopped waits for a person or another
-    # input: running it again would end the same way.
+    # input: running it again would end the same way. So does a step that
+    # waits for the content review, which its input says has not succeeded.
     def stays_blocked?(record, fingerprint)
       return false unless record&.blocked? && record.input_fingerprint == fingerprint
 
-      record.blocked_reason == PRODUCT_BUDGET || (@ai_blocker.present? && AI_STOPS.include?(record.blocked_reason))
+      [ PRODUCT_BUDGET, WAITING_FOR_REVIEW ].include?(record.blocked_reason) || (@ai_blocker.present? && AI_STOPS.include?(record.blocked_reason))
     end
 
     def skip(record)

@@ -74,8 +74,11 @@ module Imports
 
     # Options code does not settle, with a value on a variant that is
     # neither the shop's nor has both edition and colour set by a person.
+    # A value every variant has is asked about too where code does not read
+    # it: "Exclusive Pre-order Edition" is not taken for the regular edition
+    # (AGENTS.md, rule 2).
     def asked_options
-      @asked_options ||= options.reject { |option| option.settled? || single?(option) }.select { |option| option.values.any? { |value| open_rows(option, value).any? } }
+      @asked_options ||= options.reject(&:settled?).select { |option| option.values.any? { |value| open_rows(option, value).any? } }
     end
 
     def asked_count = asked_options.sum { |option| option.values.size }
@@ -101,7 +104,7 @@ module Imports
       @lettered = {}
       usable = answer && answer.faults.empty?
       @gaps.concat(answer.faults) if answer && !usable
-      no_reading = !values.read? && options.any? { |option| !single?(option) && option.values.any? { |value| open_rows(option, value).any? } }
+      no_reading = !values.read? && options.any? { |option| option.values.any? { |value| open_rows(option, value).any? } }
       @gaps << "The shop's editions and colours have not been read: read the shop's entries again." if no_reading
       if values.read? && too_many?
         @gaps << "The options have #{asked_count} values to read, more than #{Ai::Prompts::VariantOptions::MAX_VALUES}: a person sets the variants."
@@ -113,6 +116,7 @@ module Imports
       if usable
         @doubts = relevant_doubts(answer.doubts, entries)
         @lines = lines(entries)
+        unsure_singles(answer.doubts)
       end
 
       Result.new(assignments: assignments, gaps: @gaps.uniq, doubts: @doubts, used: usable ? true : false, lines: @lines)
@@ -158,9 +162,24 @@ module Imports
     end
 
     # An option with one value that every variant has tells no variant
-    # apart: it is never asked about, and a value of it code does not read
-    # gives nothing (a listing with one variant needs no model).
+    # apart. Code reads it, or a model is asked about it like any other; a
+    # sure answer without an edition leaves the variants the regular
+    # edition (#73, review of 2026-12-14).
     def single?(option) = option.values.one? && @listed.all? { |variant| @rows.dig(variant.variant_key, option.name) }
+
+    # A value every variant has that the model was not sure of is a gap,
+    # not a doubt: what it is decides the edition of every variant, and
+    # nothing else of the listing tells.
+    def unsure_singles(doubts)
+      unsure = doubts.select do |doubt|
+        doubt["kind"] == "certainty" && (option = options.detect { |candidate| candidate.number == doubt["option"] }) && single?(option)
+      end
+      return if unsure.empty?
+
+      @gaps.concat(unsure.map { |doubt| "#{doubt['text']} Every variant has this value: a person sets the edition." })
+      texts = unsure.map { |doubt| doubt["text"] }
+      @doubts -= texts
+    end
 
     def in_shop?(prepared) = prepared.respond_to?(:shop_variant) && prepared.shop_variant.present?
 
@@ -177,7 +196,7 @@ module Imports
           entry.color, entry.color_origin = answer["colour"], "model" if entry.color.nil? && answer["colour"]
           entry.combines = Array(answer["combines"])
         end
-        entry.answered = value.reading.read? || answer.present? || single?(option)
+        entry.answered = value.reading.read? || answer.present?
         entry
       end
       combos, plain = entries.partition(&:combination?)

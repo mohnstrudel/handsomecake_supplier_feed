@@ -1,6 +1,13 @@
 require "rails_helper"
 
 RSpec.describe "the import layer's naming rules" do
+  # The version is part of the identity step's input: it changes with every
+  # change of the SKU rule, so that prepared products get their SKUs again.
+  # Change this line with the rule, never alone.
+  it "names the version of the SKU rule" do
+    expect(Imports::Sku::VERSION).to eq("2026-12-14.1")
+  end
+
   describe Imports::Title do
     describe ".localize" do
       it "writes the title as the shop's German and French products have it, and translates no name" do
