@@ -113,14 +113,15 @@ empty a field and it stays empty.
 
 ## The steps
 
-`Imports::Pipeline.new(prepared).run` runs ten steps in this order.
+`Imports::Pipeline.new(prepared).run` runs eleven steps in this order.
 
 | Step | Class | Needs a model | What it does |
 | --- | --- | --- | --- |
 | `eligibility` | `CheckEligibility` | no | Excludes what the listing itself rules out: an action figure, a delisted product. |
-| `variants` | `ReadVariants` | no | One prepared variant per supplier variant: edition, colour, scale, the full price in USD the calculation starts from. |
+| `variants` | `ReadVariants` | no | One prepared variant per supplier variant: scale, measurements, the full price in USD the calculation starts from. |
 | `pricing` | `CalculatePrices` | no | Price and cost per variant, with the ECB rate of the moment. |
 | `image_review` | `ReviewImages` | yes | Content review of the whole gallery; the verdict per image, and the visual fingerprint of every file it fetched. |
+| `variant_values` | `ProposeVariantValues` | sometimes | Edition and colour of every variant, from the supplier's option values and the shop's entries: code first, one question per listing to a model where code does not settle the options, then code's checks (see "Variants"). |
 | `successor` | `CompareSuccessor` | sometimes | Whether the new listing is the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued: the rule, the title, the photos' fingerprints, and a model only where they do not carry. Joins by itself where everything agrees and the owner switched it on, else stops for a person (see "A successor listing"). For a listing without a candidate it reads nothing and costs nothing. |
 | `analysis` | `Analyze` | yes | What the approved images and the listing show: product type (what the object is: statue, bust, action figure; not the shop's product type, which the plan takes from the franchise's category), franchise, characters, theme, features. |
 | `franchise` | `FindFranchise` | sometimes | Which franchise of the shop it is. A model is asked only about a name the directory does not know. |
@@ -129,7 +130,13 @@ empty a field and it stays empty.
 | `translation` | `TranslateDescription` | yes | German and French, by the model of the description. |
 
 Each step declares the steps it requires. `pricing` requires only `variants`,
-so prices are calculated whether or not a model may be asked. `analysis`
+so prices are calculated whether or not a model may be asked.
+`variant_values` requires only `variants` too, and comes after the content
+review: what code settles is written whether or not the review ran, and
+where a model is to be asked the step waits for the review
+(`waiting_for_image_review`), so that nothing is asked about a product the
+review has not passed and the photos of a mixed option are approved ones.
+`successor` and `identity` require `variant_values`. `analysis`
 requires `successor`, so that nothing is spent on describing a statue that
 is joined.
 
@@ -250,7 +257,9 @@ Three kinds of findings are kept apart, each as a list of
 | `no_variants` | variants | The listing has no variant. |
 | `full_price_unknown` | variants | A variant, or an addon attached to it, has no full price. Nothing is priced from a deposit. |
 | `currency_not_usd` | variants | A price is not in USD. |
-| `variant_option_unresolved` | variants | An option value is neither a scale, an edition nor a colour. |
+| `variant_option_unresolved` | variants | Reported by no step since #73. A record written before keeps it until `variants` runs again; it can still be accepted. |
+| `variant_values_missing` | variant_values | An edition or a colour is missing: the shop's entries have not been read, the model refused or its answer failed a check of code, a value the shop lacks, some values of an option name an edition and others do not, a variant without a value other variants have, two variants alike, more values than a question takes. The detail says which. Settled by a person's values in the variants' table, or by an entry created in Shopify and "Read the shop's entries again"; it cannot be accepted. The values behind it are in `prepared_variants.unresolved_options`. |
+| `variant_values_unconfirmed` | variant_values | The proposal is complete and distinct and every value is an entry of the shop, but the model was not sure of a value, or a colour it named is not written in the listing. The values are written; the detail names the doubt and what was proposed. A person corrects them or accepts the finding. |
 | `manual_price_required` | pricing | A variant costs 1000 USD or more at the supplier. |
 | `shipping_cost_required` | pricing | A variant on offer costs 1000 USD or more at the supplier, where the price rules name no shipping, and no person entered one. Without it the variant has no cost per item and its plan is blocked (`cost_missing`). Only a shipping a person enters settles it; it cannot be accepted. See "Prices". |
 | `no_images` | image_review | The listing has no image. |
@@ -286,6 +295,8 @@ without any step running again.
 
 ### Notes
 
+`variant_values_proposed` (a model read option values, every check passed
+and it was sure; the detail names each value and what it became),
 `variants_below_minimum`, `price_kept`, `manual_shipping_unused` (the
 supplier's price fell under 1000 USD: a tier names the shipping again, and
 the shipping a person entered is kept but does not count; see "Prices"),
@@ -426,6 +437,21 @@ description is written with the new text and model the next time one is
 written, or when a person runs `copy` again for a product. A description a
 person corrected stays as it is.
 
+**The variants' table** offers, for scale, edition and colour, the shop's
+entries from the latest reading of its references (native lists, one per
+kind; the shop's edition `Ex` is not offered), names under each value where
+it came from, and under each variant's name the supplier's own option values.
+Saving a changed value that is not an entry is refused with what to do
+instead; an entry is stored under its own name ("deluxe" becomes
+"Deluxe"); an unchanged value is not checked, so that another field can be
+saved. Without a reading there is no list, nothing is refused for it, and the
+page says the entries have not been read. **"Read the shop's entries
+again"** queues `ShopReferencesJob`: the job, never the request, reads the
+shop's references by queries with a client built to read
+(`Shopify::ReferenceReading`), then prepares the product (`ProductPreparationJob`),
+whatever the reading's outcome. A held product is not prepared. Without
+Shopify's settings the button refuses (owner, 2026-12-14).
+
 A run is never executed inside a request. It is queued
 (`ProductPreparationJob`, Solid Queue) and obeys the same switches and
 budgets as every other run: without `IMPORT_AI_ENABLED` and a key, no click
@@ -434,26 +460,99 @@ unchanged question still comes from the result cache.
 
 ## Variants
 
-`Imports::VariantReading` reads a supplier variant's options by fixed rules.
-An option value is, in this order:
+**Edition, colour and scale of a variant are the shop's entries** (owner,
+2026-12-14): the shop's references as `Shopify::References` stored them last
+(`Imports::ShopValues`: the entries of the types the definitions
+`hsmc_meta.edition`, `hsmc_meta.color` and `hsmc_meta.scale` point to). There
+is no built-in list and no setting (`IMPORT_EDITIONS` is gone; a value still
+set on the app is ignored). The step never reads the shop: a reading of any
+age is used, its time is in the step's details (`read_at`), and a new one is
+made by a push that needs it or by "Read the shop's entries again". The
+shop's edition `Ex` is never proposed nor offered: every "ex" is `Exclusive`
+(owner, 2026-12-14), and products the shop has with `Ex` are left as they are.
 
-1. **a scale**, if it is nothing but a scale ("1/6", "1:4 Scale");
-2. **an edition**, if it is one of `IMPORT_EDITIONS` (default `Regular`,
-   `Deluxe`, `Exclusive`, `Naughty`, `A`, `B`, `C`, `Combo`), ignoring filler
-   words ("Deluxe Version", "Ver. A"). `Standard` and `Normal` are read as
-   `Regular`, `DX` as `Deluxe`, `EX` as `Exclusive`;
-3. **a colour**, if it is a plain colour name, optionally with "dark" or
-   "light" ("Pink", "Dark Blue");
-4. otherwise **unresolved**: reported, not interpreted.
+The step `variant_values` (`Imports::Steps::ProposeVariantValues`,
+`Imports::VariantProposal`) reads all listed variants of a listing together.
+An **option** is one key of the supplier's options; its values are taken in
+the supplier's order. In this order:
 
-A variant without options is the `Regular` edition. A variant with an option
-nobody could read has no edition until a person says what it is; where other
-variants of the product have one, it has no SKU until then.
+1. **Code** (`Imports::VariantReading`), per value, after the filler words
+   ("ver.", "version", "edition", "colour"): a spelling (`Standard`,
+   `Normal` → `Regular`; `EX` → `Exclusive`) whose entry the shop has; else
+   an edition of the shop by its exact name (spaces, punctuation and case
+   aside); else a colour of the shop by its exact name; else not read. A
+   supplier's own letter is noted ("A: Red apple" → `A`). A value that is
+   nothing but a scale is the scale's. Code settles a listing where every
+   value is read and each option gives only editions or only colours; then
+   no model is asked. A listing without option values, or with one value
+   every variant has, is the `Regular` edition, without a reading and
+   without a model.
+2. **A model**, one question per listing, only where a value is open on a
+   variant that is not the shop's and has not both edition and colour set
+   by a person (`AI.md`, "The variant options"). Text only, except for an
+   option that mixes a value naming an edition with one that does not
+   ("Regular | Pink"): then the approved photos are shown (`Ai::Photos`).
+3. **Code's checks.** A failed check is a gap (`variant_values_missing`) or
+   a doubt (`variant_values_unconfirmed`). Code's own reading of a value
+   stands whatever the answer says. Where nothing of the answer is used, the
+   open values stay open and no letter is given.
+
+| # | Check | Where it fails |
+| --- | --- | --- |
+| 1 | The answer is no refusal and names every asked value once and no other. | Gap; nothing of the answer is used. |
+| 2 | Every edition and colour is an entry of the shop; the entry's own name is taken. "Ex" counts as `Exclusive`. | Gap, naming the value the shop lacks; nothing of the answer is used. |
+| 3 | A combination names at least two other values of the option, none a combination itself. | Gap; nothing of the answer is used. |
+| 4 | A letter is never the model's: a single-letter edition counts as none. | Code letters the values itself (9). |
+| 5 | The model was sure (`certainty` `high`). | Doubt; the values are written. |
+| 6 | A colour is written: its words stand in the value, or in another value of the option sharing a label with it ("A" in "EX A" and "Regular A (red)"). For the edition value of a mixed option, the approved photos shown, or the title, count as well. | Doubt; the values are written. |
+| 7 | A colour is used only where every value of the option that is no combination has one, and they are not all the same. | The option gives no colour; the note names the colour not used. |
+| 8 | A combination gets the colour `Combo (both)` where the option's colours are used (owner, 2026-12-14), and the edition `Combo` where it has none (an answer `Combo (both)` as edition is `Combo`). Both must be entries of the shop. | Gap. |
+| 9 | Editions of an option: all named → those (a lettered entry such as `Regular A` gives way to `Regular` where the colours tell the values apart). None named → no edition where the colours tell the values apart or there is one value; else **letters, by code**: the supplier's own where every value has one and they differ, else `A`, `B`, `C` in the supplier's order. A letter must be an entry. Some named and some not → a mixed option (below), else gap. | Gap. |
+| 10 | A letter, once given, stays while its variant is listed; a new value takes the next letter no variant of the product holds. | – |
+| 11 | One edition and one colour per variant; a variant no option gives an edition is `Regular`. | Gap. |
+| 12 | Complete and distinct, over the listed variants that are not excluded, a person's values included: each of edition, colour and scale for all or none, no two alike. | Gap. |
+
+**A mixed option** (owner, 2026-12-14: "Version: Regular | Pink",
+WeArtDoing's Ruri & Hiyoko): first the value that names an edition gets a
+colour, read from the approved photos or the text (Regular → White, Pink →
+Pink: both are colours of the regular edition, SKUs `…-white` and `…-pink`);
+else the other value is an edition of the shop written out (Pink →
+`Deluxe`); else the product waits for a person. Either holds only where the
+model was sure and every check passed.
+
+The three examples of the owner, as the specs build them:
+
+| Listing | Option values | Edition / colour / scale | SKUs |
+| --- | --- | --- | --- |
+| VN Studio Rossi | "A: Red apple", "B: Blue apple" | Regular / Red, Regular / Blue; 1:6 | `vn-studio-rossi-red`, `vn-studio-rossi-blue` |
+| Night Wings Studio Yor | "Black pantyhose", "Bareleg" × 1:6, 1:4 | A, A, B, B; no colour | `night-wings-studio-yor-a-1-to-6`, `…-a-1-to-4`, `…-b-1-to-6`, `…-b-1-to-4` |
+| BanXiao Studio Phrolova | "Regular A (red)", "Regular B (white)", "EX A", "DX: EX A+Reg B" | Regular / Red, Regular / White, Exclusive / Red, Combo / Combo (both); 1:6 | `banxiao-studio-phrolova-red-regular`, `…-white-regular`, `…-red-exclusive`, `banxiao-studio-phrolova-combo` |
+
+**Origins and locks.** Everything is written through `PreparedFields#prepare`:
+edition and colour `supplier` where the value is the entry's name or the
+supplier's letter, `model` where the model named it, `derived` for
+`Regular`, a letter in the supplier's order, `Combo` and `Combo (both)`;
+the name `derived` (edition / colour / scale; the supplier's name where
+neither edition nor colour is known). A value a person set is kept, and the
+checks count it. **A variant the shop has is left alone**, nil included.
+
+**What becomes due.** The step's input is the supplier's options (ordered by
+name, so the cache key does not move with `jsonb`), the prepared variants,
+a person's values and the rule's version; for a listing with values to read
+also the title, the shop's lists and, for a mixed option, the approved
+photos. Not the reading's time, the prompt, the model or the letters given
+before. A reading with the same entries makes nothing due; a new entry makes
+the listings with option values due, and asks the model again for those it
+was asked about.
 
 Colour is an option of its own, never a part of the edition.
 
-**Scale.** The variant's own scale, else the listing's if it states exactly
-one. **A scale nobody states is not estimated** (owner, 2026-12-09): the
+**Scale** (`ReadVariants`). The variant's own scale, else the one scale the
+option values state (a value with exactly one 1:N scale among other words,
+"1:4 Deluxe", gives it, and the rest is read further), else the listing's if
+it states exactly one. A scale of the shop that is not 1:N (`POP`, `S`,
+`S plus`, `S minus`) is taken from an option value only where the value is
+exactly that entry's name (owner, 2026-12-14); never from a model. **A scale nobody states is not estimated** (owner, 2026-12-09): the
 variant has none, and so have the title, the SKU and the shop's scale field.
 A person can set one on the product's page.
 
@@ -612,6 +711,8 @@ ane-studio-reze-regular-1-to-8     two editions in two scales
 ane-studio-reze-deluxe-1-to-8
 ane-studio-reze-regular-1-to-4
 ane-studio-reze-deluxe-1-to-4
+banxiao-studio-phrolova-combo      the combination beside coloured variants
+dragon-studio-messmer-s-plus       a scale of the shop that is not 1:N
 ```
 
 Lower case, single hyphens, the edition directly before the scale, the scale
@@ -625,7 +726,19 @@ edition and scale are. Which variants count:
 * not a variant that was never offered (below the minimum price).
 
 Where the variants differ in a colour and one has none, that one stays plain
-(`studio-character` next to `studio-character-pink`). Where they differ in
+(`studio-character` next to `studio-character-pink`); since #73 the import
+reports such a product (`variant_values_missing`, check 12), so this arises
+from a person's values only.
+
+**A combination** beside coloured variants has the colour `Combo (both)`,
+written `combo`, and where its edition is `Combo` the word stands once:
+`banxiao-studio-phrolova-combo`, never `…-combo-both-combo` (owner,
+2026-12-14).
+
+**A scale of the shop that is not 1:N** is written as its slug where the
+variants differ in scale: `studio-character-pop`, `studio-character-s-plus`.
+Only an entry of the shop is written; any other word gives no SKU. The title
+names 1:N scales only, and none of these (owner, 2026-12-14). Where they differ in
 the edition and one has none, that one gets no SKU (`sku_incomplete`): its
 edition is not known.
 
@@ -827,7 +940,13 @@ no model finds one. A pair is a candidate when
 
 The pair is **complete** when every such variant on both sides is in
 exactly one pair and every pair states a scale and an edition: a scale or
-an edition neither listing states is never taken as agreeing.
+an edition neither listing states is never taken as agreeing. **A letter
+given in the supplier's order** (an edition `A`, `B`, … with the origin
+`derived`, see "Variants") means nothing across two listings: a pair where
+either variant has one is not complete, and a person decides. Rows written
+before #73 carry `derived` for every edition: until their step ran again,
+and for a variant the shop has, an "A" counts as such a letter. That is the
+careful side.
 
 How the old listing is known is stored with the pair
 (`basis["former_listing"]["known_as"]`); a row written before #68 has no
@@ -1572,7 +1691,6 @@ scheduled run"), which does nothing until the owner set its stage.
 | --- | --- | --- |
 | `IMPORT_AI_ENABLED` | `false` | Whether the preparation may ask a model. |
 | `IMPORT_STEP_MAX_ATTEMPTS` | `3` | Attempts for a failed step with the same input. |
-| `IMPORT_EDITIONS` | see above | Editions an option value may be read as. |
 | `EXCHANGE_RATE_MAX_AGE_DAYS` | `7` | How old the ECB rate may be for a calculation. |
 | `IMPORT_AUTOMATION` | `off` | The stage of the scheduled run: `off` or `dry_run`. Any other value counts as `off`. Set by the owner on the app only. |
 | `IMPORT_AUTOMATION_SINCE` | not set | The day (`YYYY-MM-DD`, business time zone) from which on a listing the feed first saw is new to the scheduled run. Without it no new listing is taken in. |
@@ -1581,7 +1699,9 @@ scheduled run"), which does nothing until the owner set its stage.
 | `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` | `24` | Age after which a ready product's dry run is made again (1 to 336). |
 | `IMPORT_JOIN_SUCCESSORS` | `false` | Whether a preparation joins a successor listing by itself where the rule and the evidence agree (see "A successor listing"). Off, a person joins every proposal. Set by the owner on the app only. |
 
-The model settings and budgets are those of `AI.md`.
+The model settings and budgets are those of `AI.md` (the variant options:
+`AI_VARIANT_MODEL`). The editions, colours and scales a variant takes are the
+shop's entries; there is no setting for them.
 
 ## Decisions that still need the owner
 
@@ -1598,7 +1718,8 @@ in the code and has tests; a different decision is a small change.
 | A product the supplier delisted is excluded. | `Steps::CheckEligibility` |
 | A bust is a case for a person, not an exclusion. | `Steps::Analyze` |
 | One image with an explicit act, a tentacle act or a possibly sexualised minor excludes the product; uncovered genitals only drop the image. | `Steps::ReviewImages` |
-| A variant without options is the "Regular" edition. Synonyms: Standard/Normal, DX, EX. | `Imports::VariantReading` |
+| A variant without options is the "Regular" edition. Spellings: Standard/Normal → Regular, EX → Exclusive; what "DX" means is read from the listing. | `Imports::VariantReading`, `Imports::ShopValues` |
+| Some values of an option name an edition and others do not: the product waits for a person unless the mixed-option rule settles it (owner, 2026-12-14). | `Imports::VariantProposal` |
 | A withdrawn variant still counts when the SKUs say what the variants differ in; an excluded one does not. | `Imports::SkuAssignment` |
 | When listing and model name different franchises of the shop, the supplier's is used and a person is asked. | `Steps::FindFranchise` |
 | A franchise the shop does not have is a proposal a person confirms. | `Steps::FindFranchise`, `Imports::State` |
@@ -1647,6 +1768,10 @@ in the code and has tests; a different decision is a small change.
 * A prepared product whose supplier listing no longer exists has no page in
   the admin interface: it appears in the overview without a link. The
   synchronisation never deletes a listing, so this needs a manual deletion.
+* The reading of variant options has met no real listing beyond the
+  owner's examples, which the specs build as rows with their verbatim
+  values: the first proposals after the deploy are to be read in the admin
+  interface before stage 2 (#28) pushes by itself.
 * The admin interface has been rendered against the local development data
   and is covered by request specs; nobody has worked a real backlog with it.
 * The preparation has run against the model stand-ins of the test suite only.

@@ -130,6 +130,7 @@ app, within the budgets below.
 | `AI_VISION_MODEL` | `gpt-6-luna` | Model for the content review of images and the product analysis. |
 | `AI_CONTENT_MODEL` | `gpt-6-luna` | Model for descriptions and translations. A model an administrator chooses on the page of the description prompt takes its place for both, until someone chooses "As configured" or goes back to the built-in text (`AI.md`, "The description prompt"). |
 | `AI_CLASSIFICATION_MODEL` | `gpt-6-luna` | Model for small text decisions (franchise names). |
+| `AI_VARIANT_MODEL` | `gpt-6.1-terra` | Model that reads a listing's option values where code does not (`AI.md`, "The variant options"). The stronger model by default, because a sure answer that passes code's checks holds without a person (owner, 2026-12-14); about 0.3 to 0.5 cent a listing. |
 | `AI_FALLBACK_MODEL` | `gpt-6.1-terra` | Stronger model, asked only about an image the vision model stayed unsure about. `none` switches it off: such images then go to a person. |
 | `AI_REASONING_EFFORT` | `low` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Not every model accepts every value. |
 | `AI_REQUEST_TIMEOUT` | `120` s | Longest wait for one answer. |
@@ -150,12 +151,15 @@ Used by the import layer only; see [`IMPORT.md`](IMPORT.md). Prices, titles
 and SKUs need no setting. An operator runs `bin/rails imports:prepare`; the
 scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly)
 prepares by itself only in the stage the owner set (`IMPORT_AUTOMATION`).
+The editions, colours and scales a variant takes are the shop's entries, as
+last read (`IMPORT.md`, "Variants"): there is no setting for them.
+`IMPORT_EDITIONS` is gone since #73; a value still set on the app is ignored
+and can be removed (`heroku config:unset IMPORT_EDITIONS`).
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `IMPORT_AI_ENABLED` | `false` | Whether the preparation may ask a model (content review, analysis, description, translation). Needs `OPENAI_API_KEY` as well. While it is off, the model steps wait and everything else is prepared. |
 | `IMPORT_STEP_MAX_ATTEMPTS` | `3` | How often a failed step is tried for the same input (1 to 10). After that it waits for a person or for changed data. |
-| `IMPORT_EDITIONS` | `Regular,Deluxe,Exclusive,Naughty,A,B,C,Combo` | The editions a supplier's option value may be read as. |
 | `EXCHANGE_RATE_MAX_AGE_DAYS` | `7` | How old the stored ECB reference rate may be for a price calculation (1 to 31). Without a rate that recent, prices wait. |
 | `IMPORT_AUTOMATION` | `off` | The stage of the scheduled run (`bin/rails imports:automate`): `off` does nothing; `dry_run` prepares what is new or due again and makes dry runs of the push, queries only. Any other value, the stages of later versions included, counts as `off`. **Set by the owner on the app only**, never in code, a seed, CI or a development environment. |
 | `IMPORT_AUTOMATION_SINCE` | – | A day, `YYYY-MM-DD` in `BUSINESS_TIME_ZONE`: a listing the feed first saw on or after it is new to the scheduled run. Without it, or with anything that is not such a day, no new listing is taken in (what is due again still is). |

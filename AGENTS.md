@@ -93,6 +93,7 @@ it works.
 | `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `MoneyAmounts` (a money amount in a description, found by code), `Photos` (the approved photos a model is shown), `Prompts::*`, `Tasks::*`, `Benchmark`. |
 | `app/models/description_instruction.rb`, `app/controllers/admin/description_instructions_controller.rb`, `app/views/admin/description_instructions/` | The wording of the description prompt an administrator saves, with the model of the descriptions and their translations (table `description_instructions`: rows only added, the latest in use), and its page under "Shop import". |
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
+| `app/services/imports/shop_values.rb`, `variant_reading.rb`, `variant_proposal.rb`, `steps/propose_variant_values.rb`, `app/services/ai/prompts/variant_options.rb`, `app/services/ai/tasks/read_variant_options.rb`, `app/jobs/shop_references_job.rb` | Edition, colour and scale of a variant from the shop's entries: `ShopValues` (the shop's editions, colours and scales from the latest reading), `VariantReading` (code's reading of one option value), `VariantProposal` (the proposal per listing and code's checks), the step `variant_values`, the model's question where code does not settle a listing, and the job of the button "Read the shop's entries again". |
 | `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb` | A successor listing (a pre-order that closed, or a listing that is gone or discontinued, that returns in stock under a new URL): `Rule` (the candidates, from the database), `Titles` (what two titles say beyond state, studio and character), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `Join` (what a join changes and its undo puts back), `Lapse` (when a proposal no longer stands, and the one-off task `bin/rails imports:lapse_proposals`), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
 | `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), and its page and panel in the admin interface. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
@@ -303,6 +304,15 @@ Read `docs/AI.md` first.
   joined is the code's (`Imports::Successors::Verdict`). Do not ask a model
   which listings may be the same statue, or where the fingerprints carry,
   and do not let its likelihood join on its own.
+* **The variant options are read by a model only where code cannot**
+  (owner, 2026-12-14; docs/AI.md, "The variant options"): one question per
+  listing, with the title, the options and their values and the names of
+  the shop's editions and colours, by `AI_VARIANT_MODEL`. Its answer
+  describes; what a variant gets is the code's. Photos only for an option
+  where one value names an edition and another does not, approved ones
+  through `Ai::Photos`, after the content review. Do not show it prices or
+  stock, do not ask it for a scale, a letter or a SKU, and do not ask it
+  where code settles the listing.
 * **A model needs a price.** A new model gets an entry in
   `config/ai_model_prices.yml`; a price change is a new entry with a later
   `valid_from`, never an edit.
@@ -372,6 +382,36 @@ Read `docs/IMPORT.md` first.
   in them (owner, 2026-12-09). Raise `Imports::Sku::VERSION` with every
   change of the SKU rule: it is part of the identity step's input, so that
   prepared products get their SKUs again.
+* **Edition, colour and scale of a variant are the shop's entries, proposed
+  in a fixed order** (owner, 2026-12-14: the fields are dropdowns with the
+  shop's values; where the shop has a similar edition it is preselected,
+  found by meaning; where no written-out edition fits, the variants get A,
+  B, C; where the difference is clearly a colour, the variant gets the
+  shop's colour; a proposal holds without a person where every check of
+  code passes and the model was sure; a combo beside coloured variants gets
+  "Combo (both)" and the SKU `…-combo`; an option where one value names an
+  edition and another does not first gives the edition's value a colour,
+  else the other value a written-out edition, else waits for a person;
+  every "ex" is `Exclusive` and the shop's `Ex` is never proposed nor
+  offered; a scale of the shop that is not 1:N (`POP`, `S`, `S plus`,
+  `S minus`) is offered, taken from an option value only by its exact name,
+  written into the SKU as its slug and never into the title; docs/IMPORT.md,
+  "Variants"). Code first (a stated scale, the entry's exact name), then
+  one question per listing to a model, then code's checks
+  (`Imports::VariantProposal`). Do not add
+  * a value that is not an entry of the latest reading: no built-in list,
+    no setting;
+  * a scale or a letter from a model, or a letter where a named edition or
+    a colour tells the variants apart;
+  * a colour that is not written in the option values, or where a variant
+    of the option has none;
+  * a proposal that holds although a check failed or the model was not
+    sure, or a threshold as a setting;
+  * a proposal that overwrites a person's value, or changes a variant the
+    shop has;
+  * a letter that moves once it was given;
+  * a reason that names a missing value among
+    `Imports::State::ACKNOWLEDGEABLE`.
 * **An exclusion for content is final for the run.** Do not add a path that
   prepares, shows or hands on an image that is not `approved`, or a product
   that was excluded for its content.
@@ -605,6 +645,12 @@ Read `docs/SHOPIFY.md` first.
   like an entry: its ID comes from the reading of the references, matched on
   that whole name only, and without exactly one such category no product is
   created.
+  The admin interface offers the shop's entries for edition, colour and
+  scale and refuses another value (owner, 2026-12-14). A value that is
+  needed is created in Shopify; the button "Read the shop's entries again"
+  reads them in a job (`ShopReferencesJob`), by queries, with a client built
+  to read. Do not add a form that creates an entry, or a reading on a
+  schedule from it.
 * **A plan only reads.** `Shopify::ProductPlan` reads the database;
   `Shopify::ExistingProducts` sends queries. What blocks a plan blocks every
   later write: do not add a path that writes a product whose plan is blocked,

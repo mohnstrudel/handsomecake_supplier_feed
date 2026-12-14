@@ -241,6 +241,19 @@ Rules of a reading:
   the references no age, and alone it is no reading of the shop.
   `bin/rails shopify:references` says which category it found, or why none.
 
+**Edition, colour and scale of a variant are these entries** (owner,
+2026-12-14; [`IMPORT.md`](IMPORT.md), "Variants"): the import proposes only
+names of the latest reading (`Imports::ShopValues`), the admin interface
+offers them in lists and refuses another value, and the shop's edition `Ex`
+is never proposed nor offered. The preparation never reads the shop: it uses
+the reading there is, whatever its age. A third reader, besides the task and
+a push, is the button **"Read the shop's entries again"** on a product's
+page: it queues `ShopReferencesJob`, which reads them by queries with a
+client built to read (`Shopify::ReferenceReading`, as a push does) and then
+prepares that product. Nothing reads them on a schedule from there, and no
+form creates an entry: a value that is needed is created in Shopify and read
+again.
+
 The same task takes the shop's franchises into the directory
 (`Franchises::ShopSync`): a franchise of the shop is confirmed by being
 there, a model's proposal that names it becomes that entry
@@ -388,7 +401,7 @@ A problem either blocks or is a note:
 | `product_category_missing` | yes | The last reading found no category in Shopify's taxonomy whose full name is exactly the standard category's, or several. The detail names the full name, the time of the reading and what was searched for. A new product is created with this category or not at all; where Shopify renamed it, the owner names the new full name (`Shopify::ProductPlan::STANDARD_CATEGORY`). It stops no product the shop has. |
 | `title_missing`, `description_missing`, `no_variant`, `sku_missing`, `price_missing`, `cost_missing`, `no_image` | yes | The prepared product lacks something. A variant from 1000 USD on has a cost per item once a person entered its shipping, where the price rules name none (owner, 2026-12-11): until then `cost_missing` says so and what to do ([`IMPORT.md`](IMPORT.md), "Prices"). |
 | `option_value_missing`, `variants_indistinct` | yes | A variant has no value for an option another variant has, or two variants have the same values. |
-| `franchise_not_in_shop`, `studio_missing`, `scale_not_in_shop`, `edition_not_in_shop`, `color_not_in_shop`, `warehouse_location_not_in_shop` | yes | The shop has no entry for the value. **No entry is created automatically**, an edition least of all. |
+| `franchise_not_in_shop`, `studio_missing`, `scale_not_in_shop`, `edition_not_in_shop`, `color_not_in_shop`, `warehouse_location_not_in_shop` | yes | The shop has no entry for the value. **No entry is created automatically**, an edition least of all. Since #73 edition, colour and scale are proposed and taken from the shop's entries, so for them this arises only where an entry is gone from a later reading or a person's value was saved without a reading. |
 | `studio_to_create` | no | The shop has no entry for the studio. This one kind of entry the import may create (owner, 2026-12-08): the plan lists it under `creates`, and the `manufacturer` metafield waits for it (`pending`). |
 | `stock_location_unclear`, `no_sales_channel` | yes | The shop does not give one clear answer. |
 | `stock_undecided` | yes | The supplier's listing of a variant is unknown or closed: no starting stock can be given. A listing that is unknown only because its last reading is too old is read again by the push itself before the plan is built (see [The starting stock](#the-starting-stock)); the detail says what became of that reading and what a person can do ("Re-fetch details" on the listing's page). |
@@ -1693,6 +1706,11 @@ page shows what the job recorded, with its time.
 | What the shop has | The products the latest reading found, what each was found by, its SKUs, and what was decided about it: this product, another statue, linked to another prepared product, or nothing yet (then it stands in the way). |
 | Stock | For a linked product, per variant: what the supplier says and when it was read, bought, offered, sold, what the shop has (and when, and how it was learned), the rule's number and why, and who keeps the stock since when (`Stock::Status`). The purchases, with "Record the purchase" and "Void"; for a product the shop had, "Take the stock over". For a closed or gone listing a sentence: the shop offers the owner's own units, otherwise 0, and the next run of keeping the stock writes it; where a successor listing is proposed, that the stock stays until it is decided, with a link to the proposal's panel. No button (see [Stock](#stock)). The discounts, for both origins once variants are paired: per variant the regular price as far as the database knows it and the open discount (amount, the price it leaves, last day, who entered it, its state and whether a run is due), with "Save the discount" and "End the discount", and the latest five closed ones (see [Discounts](#discounts)). |
 | Pushes | The latest five rows of `shop_pushes`, dry runs and writes, with status, time, who (a person's address, or `scheduled run`), the steps and what stood in the way; the notes of the latest. Under a push that creates the product, one line with the product type and Shopify's standard category it gets. |
+
+The variants' table of the same page offers the shop's entries for scale,
+edition and colour, and its button **"Read the shop's entries again"** reads
+them in a job, by queries, and prepares the product afterwards (see [The
+shop's references](#the-shops-references)).
 
 **Reading the shop** ("Read the shop (dry run)") is a dry run of the push in a
 job (`ShopPreviewJob`): queries only, recorded in `shop_pushes` with what it

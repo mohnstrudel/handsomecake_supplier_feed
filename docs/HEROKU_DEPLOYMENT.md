@@ -313,11 +313,11 @@ when a delivery waits for it.
 | `IMPORT_AUTOMATION` | `off` | You, last: `dry_run` (step 6). |
 | `AI_DAILY_BUDGET_USD`, `AI_MONTHLY_BUDGET_USD`, `AI_MAX_COST_PER_PRODUCT_USD` | `3`, `30`, `0.50` | The defaults are fine; set your own numbers where they differ (step 6). |
 | `SHOPIFY_WEBHOOK_SECRET` | the client secret | You, only for a subscription entered in the shop's admin (step 9). A credential. |
-| `AI_VISION_MODEL`, `AI_CONTENT_MODEL`, `AI_CLASSIFICATION_MODEL`, `AI_FALLBACK_MODEL`, `AI_REASONING_EFFORT` | `gpt-6-luna` (the first three), `gpt-6.1-terra`, `low` | The defaults are fine. A model needs a price in `config/ai_model_prices.yml`. |
+| `AI_VISION_MODEL`, `AI_CONTENT_MODEL`, `AI_CLASSIFICATION_MODEL`, `AI_VARIANT_MODEL`, `AI_FALLBACK_MODEL`, `AI_REASONING_EFFORT` | `gpt-6-luna` (the first three), `gpt-6.1-terra` (the next two), `low` | The defaults are fine. A model needs a price in `config/ai_model_prices.yml`. |
 | `IMPORT_AUTOMATION_LIMIT`, `IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS`, `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` | `10`, `2400`, `24` | The defaults are fine. Keep the time box below the hour. |
 | `BUSINESS_TIME_ZONE` | `Europe/Berlin` | The default is fine: the start date and the budgets' day and month count there. |
 | `STOCK_SUPPLIER_MAX_AGE_HOURS` | `72` | The default is fine: a dry run that would create a product reads an older listing again for the starting stock. |
-| `IMPORT_STEP_MAX_ATTEMPTS`, `IMPORT_EDITIONS`, `EXCHANGE_RATE_MAX_AGE_DAYS`, `IMAGE_MAX_BYTES`, `AI_REQUEST_TIMEOUT`, `AI_MAX_RETRIES` | `docs/ENVIRONMENT.md` | The defaults are fine. |
+| `IMPORT_STEP_MAX_ATTEMPTS`, `EXCHANGE_RATE_MAX_AGE_DAYS`, `IMAGE_MAX_BYTES`, `AI_REQUEST_TIMEOUT`, `AI_MAX_RETRIES` | `docs/ENVIRONMENT.md` | The defaults are fine. |
 | `SHOPIFY_API_VERSION` | `2026-10` | Nobody: raising it is a change of its own (`docs/SHOPIFY.md`, "API version"). |
 | `SHOPIFY_ADMIN_PUSH_ENABLED` | off | Not for stage 1: with it on, a person may confirm a write of one product in the admin interface (section 18). |
 | `IMPORT_JOIN_SUCCESSORS` | off | Not for stage 1: with it on, a preparation joins a successor listing into its product of the shop by itself where everything agrees (section 17, "Successor listings"). Switch it on after reading the first proposals. |
@@ -913,6 +913,34 @@ shop, no supplier, no job. A product of the shop whose proposal lapsed is
 due for the own units, otherwise 0, at its next maintenance run, which a
 person confirms; after a release the next scheduled run proposes the pair
 again where the rule still names it. Do not put the task on a schedule.
+
+**After the deploy of #73.** No migration, nothing to set. Edition and
+colour of a variant are now the shop's entries (`docs/IMPORT.md`,
+"Variants"), read in a step of their own, `variant_values`, and the SKU rule
+changed (`Imports::Sku::VERSION`). So every prepared product that is not
+held becomes due once; the scheduled run takes them up within
+`IMPORT_AUTOMATION_LIMIT` an hour. A listing without option values to read
+gets the same values and SKUs as before, by code. A model is asked
+(`AI_VARIANT_MODEL`, about 0.3 to 0.5 cent a listing, within the budgets of
+section 16) only for a listing whose option values code cannot read, and
+only with `IMPORT_AI_ENABLED=true`. A variant the shop has is left as it is.
+Without a reading of the shop's references a listing with option values
+waits for one (`variant_values_missing`); the next push or dry run reads
+them, and the button "Read the shop's entries again" on a product's page
+does so in a job, by queries. `IMPORT_EDITIONS` is ignored from now on and
+can be unset:
+
+```bash
+heroku config:unset IMPORT_EDITIONS
+```
+
+**Read the first proposals before stage 2 (#28).** A proposal that every
+check of code passes and the model was sure of holds without a person
+(note `variant_values_proposed`, which names each value and what it
+became). Before a push may rest on them by itself, read those notes and
+the products with `variant_values_missing` or `variant_values_unconfirmed`
+in `/admin/imports`: the reading has met no real listing beyond the owner's
+three examples.
 
 **The fingerprints of photos reviewed before the deploy.** The content
 review makes the visual fingerprint of every file it fetches from now on.
