@@ -20,10 +20,11 @@ RSpec.describe Shopify::ProductPlan do
     stub_openai_pipeline
   end
 
-  # A prepared product, and the stand-in shop read into the database.
+  # The stand-in shop read into the database, and a product prepared
+  # against its entries (#73: a variant's edition and colour are the shop's).
   def prepared_product(shop: {}, **changes)
-    prepared = prepare(supplier_listing(**attributes, **changes)).prepared
     read_shop_references(shop)
+    prepared = prepare(supplier_listing(**attributes, **changes)).prepared
     shopify_requests.clear
     prepared.reload
   end
@@ -154,10 +155,13 @@ RSpec.describe Shopify::ProductPlan do
     end
 
     it "are stopped by an edition the shop does not have: none is created" do
-      prepared = prepared_product(variants: [
+      # Proposed from an earlier reading of the shop; the entry is gone since.
+      store_shop_values(editions: %w[Regular Deluxe])
+      prepared = prepare(supplier_listing(**attributes, variants: [
         { variant_key: "regular", options: { "Edition" => "Regular" } }, { variant_key: "deluxe", options: { "Edition" => "Deluxe Version" } }
-      ])
-      plan = plan_for(prepared)
+      ])).prepared
+      read_shop_references
+      plan = plan_for(prepared.reload)
 
       expect(plan.blockers.map { |problem| [ problem.code, problem.detail ] }).to eq([
         [ "edition_not_in_shop", "The shop has no edition \"Deluxe\" (edition). Entries are not created automatically." ]
@@ -166,11 +170,14 @@ RSpec.describe Shopify::ProductPlan do
     end
 
     it "need a value for an option another variant has" do
+      # Code proposes a colour for all variants or none (#73): a person set this one.
       prepared = prepared_product(variants: [ { variant_key: "plain", options: {} }, { variant_key: "pink", options: { "Color" => "Pink" } } ])
-      plan = plan_for(prepared)
+      Imports::Decisions.new(prepared, by: "owner@example.com").correct_variant(prepared.variants.second, "color" => "Pink")
+      plan = plan_for(prepared.reload)
 
       expect(prepared.variants.map(&:color)).to eq([ nil, "Pink" ])
-      expect(codes_of(plan.blockers)).to eq(%w[option_value_missing])
+      # The import reports the missing colour itself (variant_values_missing), and the plan as before.
+      expect(codes_of(plan.blockers)).to eq(%w[not_ready option_value_missing])
       expect(metafield(plan, "color")).to include("value" => %w[gid://shopify/Metaobject/501], "shows" => "Pink")
     end
   end

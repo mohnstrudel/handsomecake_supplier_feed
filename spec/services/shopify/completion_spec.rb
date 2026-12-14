@@ -26,9 +26,10 @@ RSpec.describe Shopify::Completion do
   end
 
   # A prepared product that is linked to the shop's product, and its plan.
+  # The shop's entries are read first: a variant's edition is the shop's (#73).
   def linked_plan(**changes)
-    prepared = prepare(supplier_listing(**attributes, **changes)).prepared
     read_shop_references
+    prepared = prepare(supplier_listing(**attributes, **changes)).prepared
     Imports::Decisions.new(prepared, by: "owner@example.com").link_shop_product(ShopifyHelpers::SHOP_PRODUCT_ID, basis: "title")
     Shopify::ProductPlan.call(prepared.reload)
   end
