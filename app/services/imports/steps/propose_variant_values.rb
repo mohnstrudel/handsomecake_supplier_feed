@@ -11,15 +11,17 @@ module Imports
     # A listing without an option value to read needs neither the shop's
     # lists nor a model: its variants are the regular edition, as always.
     #
-    # It comes after the content review, which it requires: a model may be
-    # shown the listing's approved photos for an option that mixes an
-    # edition with another value (owner, 2026-12-14), and nothing is asked
-    # about a product the review excluded. Nothing that needs an edition or
-    # a colour runs earlier: the successor rule and the identity require the
-    # content review as well; a price needs neither.
+    # It comes after the content review and waits for it only where a
+    # model is to be asked: a model may be shown the listing's approved
+    # photos for an option that mixes an edition with another value (owner,
+    # 2026-12-14), and nothing is asked about a product the review has not
+    # passed. What code settles by itself is written without it, so that a
+    # listing whose review waits for model work has the editions the
+    # successor rule counts candidates by. A product the review excluded is
+    # not reached at all.
     class ProposeVariantValues < Base
       step "variant_values"
-      requires "variants", "image_review"
+      requires "variants"
 
       FIELDS = %w[edition color name].freeze
 
@@ -51,6 +53,7 @@ module Imports
         answer = nil
         if proposal.needs_model?
           context.require_model!
+          raise Blocked, "waiting_for_image_review" unless reviewed?
           answer = ask
         end
         result = proposal.result(answer)
@@ -66,6 +69,10 @@ module Imports
       def values = @values ||= ShopValues.new
       def listed = @listed ||= product.variants.to_a
       def proposal = @proposal ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a)
+
+      # The content review ran before this step in the same walk: its
+      # record says how it ended.
+      def reviewed? = prepared.steps.find_by(name: "image_review")&.succeeded?
 
       # Outside any transaction: one call, through Ai::Client, with the
       # product's budget.
@@ -83,7 +90,9 @@ module Imports
 
         variant.prepare(assignment.edition_origin || "derived", edition: assignment.edition)
         variant.prepare(assignment.color_origin || "derived", color: assignment.color)
-        variant.prepare("derived", name: [ variant.edition, variant.color, variant.scale ].compact.join(" / ").presence || supplier_variant.name)
+        # Without an edition or a colour the supplier's name says more than the scale alone.
+        named = [ variant.edition, variant.color ].any?(&:present?)
+        variant.prepare("derived", name: named ? [ variant.edition, variant.color, variant.scale ].compact.join(" / ") : supplier_variant.name)
         variant.unresolved_options = assignment.unresolved
         variant.save! if variant.changed?
       end
