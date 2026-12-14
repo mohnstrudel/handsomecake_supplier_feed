@@ -8,7 +8,7 @@ RSpec.describe "rake imports and pricing" do
   end
 
   before do
-    %w[imports:prepare imports:status imports:automate imports:fingerprints pricing:rates pricing:quote].each { |task| Rake::Task[task].reenable }
+    %w[imports:prepare imports:status imports:automate imports:fingerprints imports:lapse_proposals pricing:rates pricing:quote].each { |task| Rake::Task[task].reenable }
     seed_ai_prices
   end
 
@@ -154,6 +154,30 @@ RSpec.describe "rake imports and pricing" do
       expect { invoke("imports:prepare") }.not_to change(ProductChange, :count)
 
       expect([ product.reload.attributes, product.variants.map(&:attributes), product.images.map(&:attributes) ]).to eq(before)
+    end
+  end
+
+  # #71: once after the deploy, for proposals whose cause came before it.
+  describe "imports:lapse_proposals" do
+    it "lapses the open proposals that no longer stand, says which and why, and changes nothing when run again" do
+      old = closed_preorder(supplier: supplier)
+      fresh = new_listing(supplier: supplier, hold: "paused")
+      lapsing = SuccessorCandidate.create!(prepared_product: old, successor: fresh, product: fresh.supplier_product, former_product: old.supplier_product)
+      standing = SuccessorCandidate.create!(prepared_product: closed_preorder(supplier: supplier, character: "Rellana"), successor: new_listing(supplier: supplier, character: "Rellana"))
+
+      output = invoke("imports:lapse_proposals")
+
+      expect(output).to eq(
+        "Lapsed: proposal #{lapsing.id} (prepared product #{old.id}, new listing's prepared product #{fresh.id}): listing_paused, a person paused the new listing.\n" \
+        "Lapsed: 1. Still open: 1. Left because a product is being worked on: 0.\n"
+      )
+      expect([ lapsing.reload.status, standing.reload.status ]).to eq(%w[lapsed open])
+      expect(ImportDecision.where(action: "lapse_successor").pluck(:decided_by).uniq).to eq([ Imports::Successors::AUTOMATIC ])
+      expect(ActiveJob::Base.queue_adapter.enqueued_jobs).to be_empty
+
+      Rake::Task["imports:lapse_proposals"].reenable
+      expect { expect(invoke("imports:lapse_proposals")).to eq("Lapsed: 0. Still open: 1. Left because a product is being worked on: 0.\n") }
+        .not_to change { [ ImportDecision.count, SuccessorCandidate.order(:id).map(&:attributes) ] }
     end
   end
 
