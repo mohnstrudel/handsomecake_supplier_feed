@@ -15,7 +15,8 @@ module Imports
   #   photos do not carry, and its likelihood is never enough on its own.
   #
   # The step that applies them is Steps::CompareSuccessor; a join, a refusal
-  # and an undo are decisions (Imports::Decisions).
+  # and an undo are decisions (Imports::Decisions). A proposal that no
+  # longer stands lapses (Lapse; #71), and only the step opens it again.
   module Successors
     # Who a join made by itself is recorded as: a fixed text, not an address.
     AUTOMATIC = "the import itself".freeze
@@ -46,8 +47,25 @@ module Imports
       "switch_off" => "the import does not join by itself (IMPORT_JOIN_SUCCESSORS is off)"
     }.freeze
 
+    # Why a proposal lapsed (successor_candidates.lapse_reason; Lapse), as a
+    # person reads it.
+    LAPSED = {
+      "listing_paused" => "a person paused the new listing",
+      "listing_excluded" => "a person excluded the new listing",
+      "product_paused" => "a person paused the product of the shop",
+      "product_excluded" => "a person excluded the product of the shop",
+      "listing_in_shop" => "the new listing was linked to a product of the shop",
+      "product_unlinked" => "the product of the shop lost its link to the shop",
+      "product_listing_changed" => "the product of the shop reads another listing than the one proposed (a join was undone)",
+      "another_joined" => "another proposal of one of the two was joined",
+      "listing_gone" => "the new listing is gone",
+      "listing_ruled_out" => "a step excluded the new listing",
+      "no_longer_candidate" => "the rule no longer names the pair"
+    }.freeze
+
     module_function
 
+    def lapsed_text(code) = LAPSED.fetch(code.to_s, code.to_s.tr("_", " "))
     def carried_by_text(code) = CARRIED_BY.fetch(code.to_s, code.to_s.tr("_", " "))
     def not_joined_text(code) = NOT_JOINED.fetch(code.to_s, code.to_s.tr("_", " "))
 

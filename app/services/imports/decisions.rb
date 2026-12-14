@@ -9,6 +9,12 @@ module Imports
   #
   # A decision waits for nothing: when another process is preparing the
   # product at that moment, Imports::Busy is raised and nothing is changed.
+  #
+  # A pause, an exclusion, a link, an unlink and an undo end the open
+  # successor proposals they take the ground from (#71; owner, 2026-12-14;
+  # Successors::Lapse), in their transaction and under the locks of every
+  # product of those proposals. No decision opens a proposal again: only the
+  # step "successor" does, where the rule names the pair.
   class Decisions
     # Fields that are set together are handed back together.
     COMPANIONS = { "release_date" => "release_date_basis" }.freeze
@@ -103,11 +109,17 @@ module Imports
       end
     end
 
+    # A pause or an exclusion of either listing of an open successor
+    # proposal ends it (owner, 2026-12-14): the proposal lapses and holds
+    # the stock no longer.
     def pause(note = nil) = hold("paused", note)
     def exclude(note = nil) = hold("excluded", note)
 
     # Ends a pause or a person's exclusion. A joined product is released by
-    # the undo on the product it went into, and only so.
+    # the undo on the product it went into, and only so. It opens no
+    # successor proposal that lapsed: the step "successor" of the new
+    # listing is due, and its next run proposes the pair again where the
+    # rule still names it (owner, 2026-12-14).
     def release
       change("release") do
         not_joined!
@@ -121,13 +133,15 @@ module Imports
 
     # Says which product of the shop this one is. From then on the import
     # completes that product and creates no second one. id: the product's
-    # number or gid; basis: how it was recognised (ShopProduct::BASES).
+    # number or gid; basis: how it was recognised (ShopProduct::BASES). A
+    # new listing that becomes a product of the shop is no successor of
+    # another one: its open proposals lapse.
     def link_shop_product(id, title: nil, basis: "manual")
       id = ShopProduct.gid(id)
       raise Error, "\"#{id}\" is not a product of the shop." unless id.match?(ShopProduct::ID)
       raise Error, "Unknown basis." unless ShopProduct::BASES.include?(basis.to_s)
 
-      change("link_shop_product") do
+      change("link_shop_product", lapsing: true) do
         link = @prepared.shop_product
         next nil if link&.shopify_product_id == id
         raise Error, "The product is linked to #{link.shopify_product_id} already. Remove that link first." if link
@@ -144,8 +158,10 @@ module Imports
 
     # Takes a link back that a person or a match made. A product the import
     # created keeps its link: without it the product would be created again.
+    # A product that is no product of the shop takes no successor: its open
+    # proposals lapse.
     def unlink_shop_product
-      change("unlink_shop_product") do
+      change("unlink_shop_product", lapsing: true) do
         link = @prepared.shop_product or next nil
         raise Error, "The import created this product in the shop: the link stays." if link.created?
         # What the import knows of the variants' stock rests on the link.
@@ -377,12 +393,14 @@ module Imports
 
     # Takes a join back, a person's decision only: the new listing becomes
     # the listing of its own prepared product again, and the pair is refused.
-    # What a maintenance run wrote meanwhile stays.
+    # What a maintenance run wrote meanwhile stays. A proposal opened for
+    # the product since the join names the listing it no longer reads: it
+    # lapses.
     def undo_join(candidate)
       raise Error, "Only a person undoes a join." if @by == Successors::AUTOMATIC
 
       successor = side!(candidate)
-      change_both("undo_join", successor) do
+      change_both("undo_join", successor, lapsing: true) do
         candidate.reload
         raise Error, "The proposal is #{candidate.status}, not joined." unless candidate.joined?
 
@@ -441,31 +459,65 @@ module Imports
     end
 
     # Like #change, for a decision about two prepared products: under the
-    # locks of both, in one transaction, with a log entry on each (the same
-    # action) and both states worked out again. The block returns the
-    # details of the two entries, this product's first.
-    def change_both(action, other)
-      Lock.with_prepared_product(@prepared) do |acquired|
-        raise Busy, "The product is being prepared right now. Try again in a moment." unless acquired
-
-        Lock.with_prepared_product(other) do |acquired_other|
-          raise Busy, "The other product is being prepared right now. Try again in a moment." unless acquired_other
-
-          PreparedProduct.transaction do
-            @prepared.reload
-            other.reload
-            mine, theirs = yield
-            now = Time.current
-            @prepared.decisions.create!(action: action, decided_by: @by, details: mine, created_at: now)
-            other.decisions.create!(action: action, decided_by: @by, details: theirs, created_at: now)
-            State.refresh!(@prepared.reload)
-            State.refresh!(other.reload)
-            EventLog.info("import.decision", prepared_product: @prepared.id, action: action, other: other.id)
-            EventLog.info("import.decision", prepared_product: other.id, action: action, other: @prepared.id)
-            true
-          end
+    # locks of both (this product's first), in one transaction, with a log
+    # entry on each (the same action) and both states worked out again. The
+    # block returns the details of the two entries, this product's first.
+    # lapsing: as for #change, for the proposals of both products.
+    def change_both(action, other, lapsing: false)
+      products = [ @prepared, other ]
+      locked(products + (lapsing ? partners(products) : [])) do |held|
+        PreparedProduct.transaction do
+          @prepared.reload
+          other.reload
+          mine, theirs = yield
+          lapsed = lapsing ? lapse!(SuccessorCandidate.where(prepared_product_id: products.map(&:id)).or(SuccessorCandidate.where(successor_id: products.map(&:id))), action, held) : []
+          mine, theirs = [ mine, theirs ].map { |details| lapsed.any? ? details.merge("lapsed" => lapsed.map(&:id)) : details }
+          now = Time.current
+          @prepared.decisions.create!(action: action, decided_by: @by, details: mine, created_at: now)
+          other.decisions.create!(action: action, decided_by: @by, details: theirs, created_at: now)
+          State.refresh!(@prepared.reload)
+          State.refresh!(other.reload)
+          EventLog.info("import.decision", prepared_product: @prepared.id, action: action, other: other.id)
+          EventLog.info("import.decision", prepared_product: other.id, action: action, other: @prepared.id)
+          true
         end
       end
+    end
+
+    # Takes the try-locks of the products in their order and yields the
+    # products. One that is not free raises Busy, and nothing is changed:
+    # a lock is never waited for, so no order of two decisions can deadlock.
+    def locked(products, index = 0, &block)
+      return block.call(products) if index == products.size
+
+      Lock.with_prepared_product(products[index]) do |acquired|
+        unless acquired
+          raise Busy, index.zero? ? "The product is being prepared right now. Try again in a moment." : "The other product is being prepared right now. Try again in a moment."
+        end
+
+        locked(products, index + 1, &block)
+      end
+    end
+
+    # The other sides of the open successor proposals of the products, in
+    # ascending ID: the products a lapse would log on and make due.
+    def partners(products)
+      ids = products.map(&:id)
+      rows = SuccessorCandidate.open.where(prepared_product_id: ids).or(SuccessorCandidate.open.where(successor_id: ids))
+      others = rows.pluck(:prepared_product_id, :successor_id).flatten.uniq - ids
+      PreparedProduct.where(id: others).order(:id).to_a
+    end
+
+    # Lapses the open proposals among rows that no longer stand
+    # (Successors::Lapse). A proposal that would lapse and has a product
+    # that is not locked was opened since the partners were read: Busy, and
+    # the transaction changes nothing.
+    def lapse!(rows, action, held)
+      ids = held.map(&:id)
+      opened = rows.where(status: "open").where.not(prepared_product_id: ids).or(rows.where(status: "open").where.not(successor_id: ids))
+      raise Busy, "The other product is being prepared right now. Try again in a moment." if opened.any? { |row| Successors::Lapse.reason(row) }
+
+      Successors::Lapse.call(rows, by: @by, cause: action)
     end
 
     # Money is BigDecimal (rule 3): a Float is refused, a text is read as
@@ -541,7 +593,7 @@ module Imports
     end
 
     def hold(kind, note)
-      change(kind == "paused" ? "pause" : "exclude") do
+      change(kind == "paused" ? "pause" : "exclude", lapsing: true) do
         not_joined!
         @prepared.update!(hold: kind, hold_note: note.to_s.squish.truncate(500).presence)
         { "note" => @prepared.hold_note }.compact
@@ -550,15 +602,20 @@ module Imports
 
     # Runs the block under the product's lock and in one transaction. The
     # block returns what goes into the log, or nil when nothing changed.
-    def change(action)
-      Lock.with_prepared_product(@prepared) do |acquired|
-        raise Busy, "The product is being prepared right now. Try again in a moment." unless acquired
-
+    # lapsing: the decision may take the ground from open successor
+    # proposals of the product. Their other products are locked too, after
+    # this one, in ascending ID, and a proposal that no longer stands lapses
+    # in the same transaction; its candidate goes into the log entry. Without
+    # an open proposal only this product is locked, as for every decision.
+    def change(action, lapsing: false)
+      locked([ @prepared, *(lapsing ? partners([ @prepared ]) : []) ]) do |held|
         PreparedProduct.transaction do
           @prepared.reload
           details = yield
           next false if details.nil?
 
+          lapsed = lapsing ? lapse!(SuccessorCandidate.of(@prepared), action, held) : []
+          details = details.merge("lapsed" => lapsed.map(&:id)) if lapsed.any?
           @prepared.decisions.create!(action: action, decided_by: @by, details: details, created_at: Time.current)
           State.refresh!(@prepared)
           EventLog.info("import.decision", prepared_product: @prepared.id, action: action)

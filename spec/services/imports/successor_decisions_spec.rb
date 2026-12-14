@@ -263,6 +263,154 @@ RSpec.describe "Successor decisions" do
     end
   end
 
+  # #71 (owner, 2026-12-14): a pause or an exclusion of either listing ends a
+  # proposal; only the step opens it again.
+  describe "a lapse" do
+    def lapse_entries(prepared) = prepared.decisions.where(action: "lapse_successor").map(&:details)
+
+    def other_connection
+      config = ActiveRecord::Base.connection_db_config.configuration_hash
+      PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
+    end
+
+    {
+      "listing_paused" => [ :fresh, :pause, "pause" ], "listing_excluded" => [ :fresh, :exclude, "exclude" ],
+      "product_paused" => [ :old, :pause, "pause" ], "product_excluded" => [ :old, :exclude, "exclude" ]
+    }.each do |code, (side, action, logged)|
+      it "follows a person's #{action} of the #{side == :fresh ? 'new listing' : 'product of the shop'} (#{code}), logged on both products" do
+        prepared = public_send(side)
+
+        expect { decisions(prepared).public_send(action, "Look at it next week.") }.not_to change(SuccessorCandidate, :count)
+
+        expect(candidate.reload).to have_attributes(status: "lapsed", lapse_reason: code, lapsed_at: be_present, decided_by: nil)
+        expect(prepared.reload.hold).to eq(action == :pause ? "paused" : "excluded")
+        own = prepared.decisions.find_by(action: logged)
+        expect(own).to have_attributes(decided_by: admin, details: { "note" => "Look at it next week.", "lapsed" => [ candidate.id ] })
+        shared = { "candidate" => candidate.id, "reason" => code, "cause" => logged, "listing" => fresh.supplier_product.id, "former_listing" => old.supplier_product.id }
+        expect(lapse_entries(old)).to eq([ shared.merge("successor" => fresh.id) ])
+        expect(lapse_entries(fresh)).to eq([ shared.merge("product" => old.id) ])
+        expect(ImportDecision.where(action: "lapse_successor").pluck(:decided_by)).to eq([ admin, admin ])
+      end
+    end
+
+    it "follows a link of the new listing to a product of the shop (listing_in_shop)" do
+      decisions(fresh).link_shop_product("12345", basis: "manual")
+
+      expect(candidate.reload).to have_attributes(status: "lapsed", lapse_reason: "listing_in_shop")
+      expect(fresh.decisions.find_by(action: "link_shop_product").details).to include("lapsed" => [ candidate.id ])
+      expect(lapse_entries(old).sole).to include("reason" => "listing_in_shop", "cause" => "link_shop_product")
+    end
+
+    it "follows the unlink of the product of the shop (product_unlinked)" do
+      old.shop_product.shop_variants.each(&:destroy!)
+      old.shop_product.update!(origin: "existing", basis: "manual")
+      step = fresh.steps.create!(name: "successor", status: "succeeded", input_fingerprint: "abc")
+
+      decisions(old).unlink_shop_product
+
+      expect(candidate.reload).to have_attributes(status: "lapsed", lapse_reason: "product_unlinked")
+      expect(lapse_entries(fresh).sole).to include("reason" => "product_unlinked", "cause" => "unlink_shop_product")
+      expect(step.reload.input_fingerprint).to be_nil
+    end
+
+    it "follows an undo for a proposal opened since the join, which names the listing the product no longer reads (product_listing_changed)" do
+      decisions.join_successor(candidate)
+      later = new_listing(supplier: supplier)
+      since = SuccessorCandidate.create!(prepared_product: old, successor: later, product: later.supplier_product, former_product: old.reload.supplier_product)
+
+      decisions.undo_join(candidate)
+
+      expect(candidate.reload.status).to eq("refused")
+      expect(since.reload).to have_attributes(status: "lapsed", lapse_reason: "product_listing_changed")
+      expect(old.decisions.where(action: "undo_join").sole.details).to include("lapsed" => [ since.id ])
+      expect(fresh.decisions.where(action: "undo_join").sole.details).to include("lapsed" => [ since.id ])
+      expect(lapse_entries(later).sole).to include("reason" => "product_listing_changed", "cause" => "undo_join", "product" => old.id)
+    end
+
+    it "follows a join of another proposal of either product (another_joined), logged on both products of each row" do
+      other_old = closed_preorder(supplier: supplier)
+      other_new = new_listing(supplier: supplier)
+      lapsing = [ SuccessorCandidate.create!(prepared_product: other_old, successor: fresh), SuccessorCandidate.create!(prepared_product: old, successor: other_new) ]
+      step = other_new.steps.create!(name: "successor", status: "succeeded", input_fingerprint: "abc")
+
+      decisions.join_successor(candidate)
+
+      expect(lapsing.map { |row| row.reload.lapse_reason }).to eq(%w[another_joined another_joined])
+      # The other new listing's stop would otherwise stay with nobody to end it.
+      expect(step.reload.input_fingerprint).to be_nil
+      expect(lapse_entries(other_old).sole).to include("candidate" => lapsing.first.id, "reason" => "another_joined", "cause" => "join_successor")
+      expect(lapse_entries(other_new).sole).to include("candidate" => lapsing.last.id, "reason" => "another_joined")
+      expect(lapse_entries(old).map { |entry| entry["candidate"] }).to eq([ lapsing.last.id ])
+      expect(lapse_entries(fresh).map { |entry| entry["candidate"] }).to eq([ lapsing.first.id ])
+    end
+
+    it "leaves the proposals of other products open" do
+      other = SuccessorCandidate.create!(prepared_product: closed_preorder(supplier: supplier, character: "Rellana"), successor: new_listing(supplier: supplier, character: "Rellana"))
+
+      decisions(fresh).pause
+
+      expect([ candidate.reload.status, other.reload.status ]).to eq(%w[lapsed open])
+    end
+
+    it "is not undone by a release: it opens nothing, and leaves the new listing's step successor due" do
+      step = fresh.steps.create!(name: "successor", status: "succeeded", input_fingerprint: "abc",
+                                 result: { "stop" => [ { "code" => "successor_undecided", "detail" => "…" } ] })
+      decisions(fresh).pause
+
+      decisions(fresh).release
+
+      expect(fresh.reload.hold).to be_nil
+      expect(candidate.reload).to have_attributes(status: "lapsed", lapse_reason: "listing_paused")
+      expect(step.reload.input_fingerprint).to be_nil
+      expect(fresh.decisions.find_by(action: "release").details).to eq({ "was" => "paused" })
+      expect(ImportDecision.where(action: "reopen_successor")).to be_empty
+    end
+
+    it "makes the new listing's step due after the release of the product of the shop" do
+      step = fresh.steps.create!(name: "successor", status: "succeeded", input_fingerprint: "abc")
+      decisions(old).pause
+      decisions(old).release
+
+      expect([ candidate.reload.status, step.reload.input_fingerprint ]).to eq([ "lapsed", nil ])
+    end
+
+    it "changes nothing while the other product of a proposal is being worked on" do
+      other = other_connection
+      [ [ old, fresh, "The other product" ], [ fresh, old, "The other product" ], [ fresh, fresh, "The product is" ] ].each do |locked, decided_on, message|
+        other.exec("SELECT pg_advisory_lock(#{Imports::Lock::NAMESPACE}, #{locked.id})")
+        expect { decisions(decided_on).pause }.to raise_error(Imports::Busy, /\A#{message}/)
+        other.exec("SELECT pg_advisory_unlock(#{Imports::Lock::NAMESPACE}, #{locked.id})")
+      end
+
+      expect([ old.reload.hold, fresh.reload.hold ]).to eq([ nil, nil ])
+      expect(candidate.reload).to have_attributes(status: "open", lapse_reason: nil)
+      expect(ImportDecision.count).to eq(0)
+    ensure
+      other&.close
+    end
+
+    it "changes nothing where a proposal was opened after the other products were locked" do
+      allow_any_instance_of(Imports::Decisions).to receive(:partners).and_return([])
+
+      expect { decisions(fresh).pause }.to raise_error(Imports::Busy, /The other product/)
+
+      expect([ fresh.reload.hold, candidate.reload.status, ImportDecision.count ]).to eq([ nil, "open", 0 ])
+    end
+
+    it "takes no lock but the product's own without an open proposal" do
+      decisions.refuse_successor(candidate)
+      other = other_connection
+      other.exec("SELECT pg_advisory_lock(#{Imports::Lock::NAMESPACE}, #{old.id})")
+
+      decisions(fresh).pause
+
+      expect(fresh.reload.hold).to eq("paused")
+      expect(fresh.decisions.find_by(action: "pause").details).to eq({})
+    ensure
+      other&.close
+    end
+  end
+
   it "leaves a joined product to the undo: no release, pause or exclusion" do
     decisions.join_successor(candidate)
 

@@ -56,8 +56,14 @@ module Imports
         withdrawn = withdraw_successor(new_listing)
 
         candidate.update!(status: "joined", carried_by: carried_by, decided_by: by, decided_at: Time.current)
-        SuccessorCandidate.open.where("prepared_product_id = :product OR successor_id = :successor", product: @product.id, successor: @successor.id)
-                          .where.not(id: candidate.id).update_all(status: "lapsed", updated_at: Time.current)
+        # The other proposals of both no longer stand. Their third products
+        # are not locked: the join changes what their step reads, so it is
+        # due anyway, and the lapse makes it due also should the join be
+        # undone before it ran.
+        Lapse.call(
+          SuccessorCandidate.where("prepared_product_id = :product OR successor_id = :successor", product: @product.id, successor: @successor.id).where.not(id: candidate.id),
+          by: by, cause: "join_successor", reason: "another_joined", run_key: run_key
+        )
 
         shared = {
           "candidate" => candidate.id, "listing" => new_listing.id, "former_listing" => old_listing.id, "automatic" => automatic,

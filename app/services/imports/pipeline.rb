@@ -20,6 +20,11 @@ module Imports
   #   product of the shop, is not worked on at all, whoever starts the run;
   #   a product that becomes held while its steps run (a step joined it) is
   #   not worked on further.
+  # * At the end of every run, after its state, a successor proposal the
+  #   product is the new listing of lapses where it no longer stands: the
+  #   listing is gone, a step excluded it, or what a person changed was not
+  #   lapsed by their decision (Successors::Lapse; #71). Only the rows of
+  #   the new side: the run holds that product's lock and no other.
   #
   # #due_step says, without running anything, whether a run would do
   # something now: what the scheduled run takes a product up again for.
@@ -72,6 +77,8 @@ module Imports
         # A step that joined the product held it through another object.
         @prepared.reload if @held_now
         State.refresh!(@prepared)
+        # After the state: an exclusion a step reported this run is read from it.
+        Successors::Lapse.call(SuccessorCandidate.where(successor_id: @prepared.id), by: Successors::AUTOMATIC, cause: "preparation", run_key: @run_key)
         EventLog.info("import.prepared", prepared_product: @prepared.id, state: @prepared.state, ran: ran)
         Result.new(prepared: @prepared, ran: ran, locked: false, ai_stop: @ai_stop, supplier_refused: @supplier_refused)
       end

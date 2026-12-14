@@ -142,6 +142,34 @@ RSpec.describe "Admin successor listings", type: :request do
     end
   end
 
+  # #71 (owner, 2026-12-14): a pause or an exclusion of either listing ends a proposal.
+  describe "a lapsed proposal" do
+    it "follows the pause on the new listing's page, and is one paragraph on both pages, with why, without photos or buttons" do
+      patch hold_admin_product_preparation_path(fresh.supplier_product, state: "pause")
+
+      expect(candidate.reload).to have_attributes(status: "lapsed", lapse_reason: "listing_paused")
+      follow_redirect!
+      expect(notice_text).to include("Paused")
+      expect(panel.text.squish).to include("A successor listing lapsed", "The proposal of this listing as the successor of prepared product #{old.id}",
+                                           "a person paused the new listing", "It no longer holds the stock of the product of the shop",
+                                           "proposes it again where the rule still names the pair")
+      expect(panel.css("form, img")).to be_empty
+      expect(panel.css("a").map { |link| link["href"] }).to eq([ tab(old.supplier_product) ])
+
+      get tab(old.supplier_product)
+      expect(panel.text.squish).to include("The proposal of listing #{fresh.supplier_product.id} as the successor of this product", "a person paused the new listing")
+      expect(panel.css("form, img")).to be_empty
+    end
+
+    it "follows the exclusion on the page of the product of the shop" do
+      patch hold_admin_product_preparation_path(old.supplier_product, state: "exclude")
+
+      expect(candidate.reload).to have_attributes(status: "lapsed", lapse_reason: "product_excluded")
+      get tab(fresh.supplier_product)
+      expect(panel.text.squish).to include("a person excluded the product of the shop")
+    end
+  end
+
   describe "a join" do
     it "joins on the product of the shop, queues its preparation, and shows what the join rests on with its undo" do
       post join_successor_admin_product_preparation_path(fresh.supplier_product, candidate_id: candidate.id)

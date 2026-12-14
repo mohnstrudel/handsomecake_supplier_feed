@@ -628,6 +628,134 @@ RSpec.describe "A successor listing" do
     end
   end
 
+  # #71 (owner, 2026-12-14): a pause or an exclusion of either listing ends a
+  # proposal; after a release it comes back at the next run of the step
+  # where the rule still names the pair; no time limit.
+  describe "a lapse" do
+    def decide(prepared) = Imports::Decisions.new(prepared, by: by)
+    def logged(action) = ImportDecision.where(action: action).order(:id).map { |entry| [ entry.prepared_product_id, entry.decided_by, entry.details ] }
+
+    it "ends the proposal when a person pauses the new listing, and the next run after the release opens the same row again" do
+      old = closed_in_shop
+      fresh = run(in_stock, join: false)
+      row = candidate
+
+      decide(fresh).pause
+      expect(row.reload).to have_attributes(status: "lapsed", lapse_reason: "listing_paused")
+      expect(due(fresh)).to be_nil
+
+      decide(fresh).release
+      expect(row.reload.status).to eq("lapsed")
+      expect(due(fresh, join: false)).to eq("successor")
+      fresh = run(fresh, join: false)
+
+      expect(SuccessorCandidate.sole).to have_attributes(id: row.id, status: "open", lapse_reason: nil, lapsed_at: nil, reasons: %w[switch_off])
+      expect(stop_codes(fresh)).to eq(%w[successor_undecided])
+      expect(fresh.steps.find_by(name: "successor").details).to include("reopened" => [ row.id ])
+      shared = { "candidate" => row.id, "listing" => fresh.supplier_product.id, "former_listing" => old.supplier_product.id, "lapsed_for" => "listing_paused" }
+      expect(logged("reopen_successor")).to eq([ [ old.id, automatic, shared.merge("successor" => fresh.id) ], [ fresh.id, automatic, shared.merge("product" => old.id) ] ])
+      expect(due(fresh, join: false)).to be_nil
+    end
+
+    it "stays lapsed after the release where the old listing is offered again meanwhile, and the new listing is prepared on" do
+      old = closed_in_shop
+      fresh = run(in_stock, join: false)
+      decide(fresh).pause
+      old.supplier_product.update!(availability: "in_stock", delisted_at: nil)
+
+      decide(fresh).release
+      fresh = run(fresh)
+
+      expect(candidate).to have_attributes(status: "lapsed", lapse_reason: "listing_paused")
+      expect(later_steps(fresh)).to eq(%w[succeeded])
+      expect(ImportDecision.where(action: "reopen_successor")).to be_empty
+    end
+
+    it "makes the new listing's step due after a pause and a release of the product of the shop, also without a run between" do
+      old = closed_in_shop
+      fresh = run(in_stock, join: false)
+
+      decide(old).pause
+      expect(candidate).to have_attributes(status: "lapsed", lapse_reason: "product_paused")
+      decide(old).release
+
+      expect(due(fresh, join: false)).to eq("successor")
+      expect(run(fresh, join: false)).to have_attributes(state: "review")
+      expect(candidate.reload).to have_attributes(status: "open", lapse_reason: nil)
+    end
+
+    it "ends the proposal when the new listing is gone, at its next run, and the next run after it is listed again opens it again" do
+      old = closed_in_shop
+      fresh = run(in_stock, join: false)
+      fresh.supplier_product.update!(availability: "discontinued", delisted_at: Time.current)
+
+      fresh = run(fresh, join: false)
+
+      expect(fresh).to have_attributes(state: "excluded")
+      expect(codes(fresh.exclusion_reasons)).to eq(%w[supplier_delisted])
+      expect(candidate).to have_attributes(status: "lapsed", lapse_reason: "listing_gone")
+      expect(logged("lapse_successor").map { |id, who, details| [ id, who, details["reason"], details["cause"] ] })
+        .to eq([ [ old.id, automatic, "listing_gone", "preparation" ], [ fresh.id, automatic, "listing_gone", "preparation" ] ])
+
+      fresh.supplier_product.update!(availability: "in_stock", delisted_at: nil)
+      run(fresh, join: false)
+
+      expect(candidate.reload).to have_attributes(status: "open", lapse_reason: nil)
+    end
+
+    it "ends the proposal when the content review excludes the new listing, with the exclusion's code" do
+      closed_in_shop
+      fresh = run(in_stock, join: false)
+      # The supplier adds a photo to the gallery, and the content review excludes the product for it.
+      files[create(:product_image, product: fresh.supplier_product, position: 3).id] = "explicit"
+      stub_openai_pipeline("content_review" => openai_review(1 => [ "excluded", "explicit_sexual_act" ]))
+
+      fresh = run(fresh, join: false)
+
+      expect(codes(fresh.exclusion_reasons)).to eq(%w[explicit_content])
+      expect(candidate).to have_attributes(status: "lapsed", lapse_reason: "listing_ruled_out")
+      expect(fresh.decisions.find_by(action: "lapse_successor").details).to include("reason" => "listing_ruled_out", "exclusions" => %w[explicit_content])
+    end
+
+    it "lapses for no_longer_candidate once the old listing comes back, and the step is not due again afterwards" do
+      old = replaced_in_shop
+      fresh = run(in_stock(original_title: same_title, photos: %w[shop-1 shop-2]))
+
+      old.supplier_product.update!(availability: "in_stock", delisted_at: nil)
+      fresh = run(fresh)
+
+      expect(candidate).to have_attributes(status: "lapsed", lapse_reason: "no_longer_candidate")
+      expect(fresh.steps.find_by(name: "successor").details).to include("candidates" => 0, "lapsed" => [ candidate.id ])
+      expect(fresh.decisions.find_by(action: "lapse_successor").details).to include("cause" => "step")
+      expect(due(fresh)).to be_nil
+    end
+
+    it "leaves the step's input as it was: before a lapse, after it and after the reopening" do
+      closed_in_shop
+      fresh = run(in_stock, join: false)
+      bystander = run(in_stock(character: "Rellana", photos: %w[rellana-1]), join: false)
+      digest = lambda do |prepared|
+        prepared = PreparedProduct.find(prepared.id)
+        context = Imports::Context.new(prepared: prepared, product: prepared.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
+        step = Imports::Steps::CompareSuccessor.new(context)
+        [ step.input, step.fingerprint ]
+      end
+      before = digest.call(fresh)
+      expect(digest.call(bystander).first).to eq(Imports::Steps::CompareSuccessor::NONE)
+
+      Imports::Successors::Lapse.call(SuccessorCandidate.all, by: by, cause: "spec", reason: "listing_paused", rearm: false)
+      expect(digest.call(fresh)).to eq(before)
+      expect([ due(fresh, join: false), due(bystander, join: false) ]).to eq([ nil, nil ])
+
+      fresh.steps.find_by(name: "successor").update!(input_fingerprint: nil)
+      run(fresh, join: false)
+
+      expect(candidate.reload.status).to eq("open")
+      expect(digest.call(fresh)).to eq(before)
+      expect(due(bystander, join: false)).to be_nil
+    end
+  end
+
   describe "the scheduled run" do
     it "takes up neither a stopped nor a joined product, and makes a dry run of neither" do
       released = {
@@ -848,6 +976,56 @@ RSpec.describe "A successor listing" do
       expect(row.decision).to have_attributes(target: 0, reason: "listing_closed")
       expect(row).to be_due
       expect(ledger(variant)).to eq([ [ "starting_stock", 2 ], [ "refill", 2 ] ])
+    end
+
+    # #71 (owner, 2026-12-14): the hold ends with the lapse; what a run
+    # lowered meanwhile stays lowered, and a proposal that opens again holds again.
+    it "goes to 0 once the new listing is paused, and stays again once the proposal opens again after the release" do
+      old_listing = pre_order
+      old = created_in_shop(old_listing)
+      variant = ShopVariant.sole
+      sku = variant.sku
+      close(old_listing)
+      old = run(old)
+      fresh = run(in_stock, join: false)
+      expect(stock_steps(maintain(old))).to eq([])
+
+      Imports::Decisions.new(fresh, by: by).pause
+
+      expect(Stock::Supply.new.of(old.variants.sole)).to have_attributes(kind: :closed, successor_proposed: false)
+      preview, push = maintained(old)
+      expect(stock_steps(preview)).to eq([ { "sku" => sku, "rule" => "listing_closed", "from" => 2, "to" => 0 } ])
+      expect(push.status).to eq("done")
+      ShopPush.update_all(created_at: 1.hour.ago)
+
+      Imports::Decisions.new(fresh, by: by).release
+      run(fresh, join: false)
+
+      expect(candidate).to have_attributes(status: "open")
+      expect(Stock::Supply.new.of(old.reload.variants.sole)).to have_attributes(kind: :closed, successor_proposed: true)
+      expect(stock_steps(maintain(old))).to eq([])
+      expect(ledger(variant)).to eq([ [ "starting_stock", 2 ], [ "listing_closed", -2 ] ])
+      expect(shop.stock_of(sku)).to eq(0)
+    end
+
+    it "offers the own units once the new listing is excluded, and a preview a person made before the lapse no longer carries a write" do
+      old_listing = pre_order
+      old = created_in_shop(old_listing)
+      variant = ShopVariant.sole
+      sku = variant.sku
+      close(old_listing)
+      old = run(old)
+      fresh = run(in_stock, join: false)
+      Imports::Decisions.new(old, by: by).record_purchase(variant, quantity: 3, purchased_on: Date.current, reference: "PO-71")
+      preview = maintain(old)
+      expect(stock_steps(preview)).to eq([ { "sku" => sku, "rule" => "own_goods", "from" => 2, "to" => 3 } ])
+      expect(Shopify::Preview.refusal(preview, old.reload)).to be_nil
+
+      Imports::Decisions.new(fresh, by: by).exclude
+
+      expect(Shopify::Preview.refusal(preview, old.reload)).to eq("A decision about the product was made after the preview: read the shop again.")
+      variant.purchases.sole.update_columns(voided_at: Time.current, voided_by: by)
+      expect(stock_steps(maintain(old))).to eq([ { "sku" => sku, "rule" => "listing_closed", "from" => 2, "to" => 0 } ])
     end
   end
 

@@ -159,6 +159,24 @@ RSpec.describe Stock::Supply do
       end
     end
 
+    # #71 (owner, 2026-12-14): a pause of the new listing ends the proposal,
+    # and with it the hold; a proposal the step opens again holds again.
+    it "marks nothing once the proposal lapsed through a person's pause, and marks again once it is open again" do
+      prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{70_000 + prepared.id}", origin: "created", linked_by: "owner@example.com")
+      candidate = propose
+      variant = drawing(offer(listing(availability: "discontinued")), prepared: prepared)
+      expect(state(variant)).to have_attributes(kind: :closed, successor_proposed: true)
+
+      Imports::Decisions.new(successor, by: "owner@example.com").pause
+
+      expect(candidate.reload).to have_attributes(status: "lapsed", lapse_reason: "listing_paused")
+      expect(state(variant)).to have_attributes(kind: :closed, successor_proposed: false)
+
+      # As the step "successor" opens it again.
+      candidate.update!(status: "open", lapse_reason: nil, lapsed_at: nil)
+      expect(state(variant)).to have_attributes(kind: :closed, successor_proposed: true)
+    end
+
     it "marks only the product the successor is proposed for, not the new listing's" do
       propose
       expect(state(drawing(offer(listing(availability: "discontinued")), prepared: successor))).to have_attributes(kind: :closed, successor_proposed: false)

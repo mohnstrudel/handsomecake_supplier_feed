@@ -508,4 +508,48 @@ RSpec.describe Imports::Pipeline do
       end
     end
   end
+
+  # #71: at the end of a run, after the state, a successor proposal the
+  # product is the new listing of lapses where it no longer stands.
+  describe "the successor proposals at the end of a run" do
+    let(:prepared) { prepare(listing).prepared }
+
+    def product_of_the_shop
+      shop = create(:prepared_product)
+      shop.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{70_000 + shop.id}", origin: "created", linked_by: "owner@example.com")
+      shop
+    end
+
+    it "lapse where the product is the new side, and only there" do
+      as_new = SuccessorCandidate.create!(prepared_product: product_of_the_shop, successor: prepared)
+      as_old = SuccessorCandidate.create!(prepared_product: prepared, successor: create(:prepared_product))
+      # A pause that did not go through a decision, as before #71.
+      prepared.update!(hold: "paused")
+      step = prepared.steps.find_or_initialize_by(name: "successor")
+      step.update!(status: "succeeded", input_fingerprint: "abc", result: { "stop" => [ { "code" => "successor_undecided", "detail" => "…" } ] })
+
+      described_class.new(prepared, run_key: "prepare-1").run
+
+      expect(as_new.reload).to have_attributes(status: "lapsed", lapse_reason: "listing_paused")
+      expect(as_old.reload).to have_attributes(status: "open", lapse_reason: nil)
+      # Released later, the new listing runs the step again instead of keeping a stop nobody can end.
+      expect(step.reload.input_fingerprint).to be_nil
+      expect(prepared.decisions.sole.details).to include("reason" => "listing_paused", "cause" => "preparation", "run" => "prepare-1")
+    end
+
+    it "are left alone while another process holds the product, and by due_step" do
+      row = SuccessorCandidate.create!(prepared_product: product_of_the_shop, successor: prepared)
+      prepared.update!(hold: "paused")
+
+      expect(described_class.new(prepared.reload).due_step).to be_nil
+      config = ActiveRecord::Base.connection_db_config.configuration_hash
+      other = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
+      other.exec("SELECT pg_advisory_lock(#{Imports::Lock::NAMESPACE}, #{prepared.id})")
+      expect(described_class.new(prepared).run.locked).to be(true)
+
+      expect([ row.reload.status, ImportDecision.count ]).to eq([ "open", 0 ])
+    ensure
+      other&.close
+    end
+  end
 end
