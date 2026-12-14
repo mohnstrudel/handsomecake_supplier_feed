@@ -19,19 +19,22 @@ RSpec.describe Imports::Pipeline do
   end
 
   it "runs the steps in a fixed order" do
-    expect(described_class::STEP_NAMES).to eq(%w[eligibility variants pricing image_review successor analysis franchise identity copy translation])
+    expect(described_class::STEP_NAMES).to eq(%w[eligibility variants pricing image_review variant_values successor analysis franchise identity copy translation])
   end
 
   it "lists what the steps found in the order of the steps, whatever order the rows come in" do
     listing.update!(studio: nil)
+    # #73: two values to read and no reading of the shop's entries is the
+    # finding of the step variant_values.
     listing.variants.sole.update!(options: { "Style" => "Battle Damaged" })
+    create(:product_variant, product: listing, position: 1, variant_key: "clean", options: { "Style" => "Clean" }, full_price: BigDecimal("609.00"))
     stub_openai_pipeline("product_copy" => openai_http(openai_answer(AiHelpers::SAMPLE_COPY.merge("paragraph" => "Too short."))))
-    prepared = prepare(listing).prepared
+    prepared = prepare(listing.reload).prepared
 
     10.times do
       ImportStep.where(prepared_product: prepared).order("random()").limit(4).each(&:touch)
       Imports::State.refresh!(prepared)
-      expect(codes(prepared.review_reasons)).to eq(%w[variant_option_unresolved studio_missing sku_incomplete copy_length])
+      expect(codes(prepared.review_reasons)).to eq(%w[variant_values_missing studio_missing sku_incomplete copy_length])
     end
   end
 
@@ -154,11 +157,11 @@ RSpec.describe Imports::Pipeline do
 
       expect(result).to have_attributes(ran: %w[eligibility variants pricing image_review], ai_stop: "ai_disabled")
       expect(step_states(prepared)).to eq(
-        "eligibility" => "succeeded", "variants" => "succeeded", "pricing" => "succeeded", "image_review" => "blocked", "successor" => "blocked",
+        "eligibility" => "succeeded", "variants" => "succeeded", "pricing" => "succeeded", "image_review" => "blocked", "variant_values" => "blocked", "successor" => "blocked",
         "analysis" => "blocked", "franchise" => "blocked", "identity" => "blocked", "copy" => "blocked", "translation" => "blocked"
       )
       expect(prepared.steps.index_by(&:name).transform_values(&:blocked_reason).compact).to eq(
-        "image_review" => "ai_disabled", "successor" => "waiting_for_image_review", "analysis" => "waiting_for_image_review", "franchise" => "waiting_for_analysis",
+        "image_review" => "ai_disabled", "variant_values" => "waiting_for_image_review", "successor" => "waiting_for_image_review", "analysis" => "waiting_for_image_review", "franchise" => "waiting_for_analysis",
         "identity" => "waiting_for_analysis", "copy" => "waiting_for_identity", "translation" => "waiting_for_copy"
       )
       expect(prepared).to have_attributes(state: "waiting", eligibility: "undecided", prepared_at: nil)
@@ -179,7 +182,7 @@ RSpec.describe Imports::Pipeline do
 
       result = prepare(prepared)
 
-      expect(result.ran).to eq(%w[image_review successor analysis franchise identity copy translation])
+      expect(result.ran).to eq(%w[image_review variant_values successor analysis franchise identity copy translation])
       expect(prepared.reload.state).to eq("ready")
     end
 

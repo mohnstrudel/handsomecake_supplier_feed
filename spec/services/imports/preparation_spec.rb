@@ -26,6 +26,9 @@ RSpec.describe "Preparing a product for the shop" do
   def variant_of(prepared, key) = prepared.variants.reload.detect { |variant| variant.variant_key == key }
 
   describe "variants" do
+    # The shop's entries the option values below are read against (#73).
+    before { store_shop_values(editions: %w[Regular Deluxe Naughty], colours: %w[Pink Black]) }
+
     it "become the shop's variants, each with its edition, scale and SKU" do
       prepared = prepare(listing(scale: "1:4, 1:6", variants: [
         { variant_key: "regular", options: { "Edition" => "Regular", "Scale" => "1/6" }, full_price: BigDecimal("300") },
@@ -75,11 +78,15 @@ RSpec.describe "Preparing a product for the shop" do
       expect(prepared.state).to eq("ready")
     end
 
-    it "leave a variant without a colour plain next to one that has a colour" do
+    # #73, check 12: a colour some variants have and others lack is a gap
+    # (the plan's option_value_missing said so only at the push).
+    it "leave a variant without a colour plain next to one that has a colour, and report it" do
       prepared = prepare(listing(variants: [ { variant_key: "plain" }, { variant_key: "pink", options: { "Color" => "Pink" } } ])).prepared
 
       expect(prepared.variants.map(&:sku)).to eq(%w[dragon-studio-messmer dragon-studio-messmer-pink])
-      expect(prepared.state).to eq("ready")
+      expect(review_codes(prepared)).to eq(%w[variant_values_missing])
+      expect(prepared.review_reasons.first["detail"]).to include("has no colour, which other variants have")
+      expect(prepared.state).to eq("review")
     end
 
     it "never share a SKU" do
@@ -88,25 +95,31 @@ RSpec.describe "Preparing a product for the shop" do
       ])).prepared
 
       expect(prepared.variants.map(&:sku)).to eq([ nil, nil ])
-      expect(review_codes(prepared)).to eq(%w[sku_not_unique])
+      # #73, check 12: two variants alike are a gap of the variants already.
+      expect(review_codes(prepared)).to eq(%w[variant_values_missing sku_not_unique])
       expect(prepared.state).to eq("review")
     end
 
-    it "are not interpreted when an option fits no rule" do
+    # #73: a value one variant alone has tells nothing apart; it is no
+    # edition, and nobody is asked about it.
+    it "are the regular edition where the one variant has an option value nobody reads" do
       prepared = prepare(listing(variants: [ { variant_key: "odd", options: { "Style" => "Battle Damaged" } } ])).prepared
 
-      expect(prepared.variants.sole).to have_attributes(edition: nil, sku: "dragon-studio-messmer", unresolved_options: [ { "name" => "Style", "value" => "Battle Damaged" } ])
-      expect(review_codes(prepared)).to eq(%w[variant_option_unresolved])
-      expect(prepared.review_reasons.first).to include("step" => "variants", "detail" => include("Style = Battle Damaged"))
+      expect(prepared.variants.sole).to have_attributes(edition: "Regular", sku: "dragon-studio-messmer", unresolved_options: [])
+      expect(asked).not_to include("variant_options")
+      expect(review_codes(prepared)).to eq([])
+      expect(prepared.state).to eq("ready")
     end
 
     it "have no SKU where the edition is not known and other variants have one" do
+      stub_openai_pipeline("variant_options" => openai_http(openai_refusal))
       prepared = prepare(listing(variants: [
         { variant_key: "deluxe", options: { "Edition" => "Deluxe" } }, { variant_key: "odd", options: { "Style" => "Battle Damaged" } }
       ])).prepared
 
       expect(prepared.variants.map(&:sku)).to eq([ "dragon-studio-messmer-deluxe", nil ])
-      expect(review_codes(prepared)).to eq(%w[variant_option_unresolved sku_incomplete])
+      expect(variant_of(prepared, "odd").unresolved_options).to eq([ { "name" => "Style", "value" => "Battle Damaged" } ])
+      expect(review_codes(prepared)).to eq(%w[variant_values_missing sku_incomplete])
       # The variant is called by what is known of it.
       expect(prepared.review_reasons.last["detail"]).to eq("No SKU without the edition of 1:6.")
     end

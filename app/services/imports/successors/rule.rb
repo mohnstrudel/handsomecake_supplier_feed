@@ -45,7 +45,11 @@ module Imports
 
       # old: the variant of the product of the shop; new: the new listing's.
       Pair = Data.define(:old, :new) do
-        def stated? = [ old.scale, old.edition, new.scale, new.edition ].all?(&:present?)
+        # A letter code gave in the supplier's order (Imports::VariantProposal)
+        # means nothing across two listings: such a pair is a person's.
+        def stated? = [ old.scale, old.edition, new.scale, new.edition ].all?(&:present?) && [ old, new ].none? { |variant| lettered?(variant) }
+
+        def lettered?(variant) = variant.origin_of("edition") == "derived" && variant.edition.to_s.match?(VariantProposal::LETTER)
 
         def to_h
           { "old" => old.id, "new" => new.id, "old_key" => old.variant_key, "new_key" => new.variant_key, "scale" => new.scale, "edition" => new.edition, "color" => new.color }

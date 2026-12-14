@@ -27,12 +27,14 @@ module Admin
       return unless @prepared
 
       @steps = @prepared.steps.to_a
-      @variants = @prepared.variants.to_a
+      @variants = @prepared.variants.includes(:supplier_variant).to_a
       # What the supplier's page states about shipping, beside the shipping cost a person enters.
       @shipping_stated = Array(@prepared.supplier_product&.source_values&.dig("shipping_costs"))
       @images = @prepared.images.includes(:product_image).to_a
       @franchises = Franchise.order(Arel.sql("lower(name)")).to_a
       @ai_blocker = Imports::Pipeline.ai_blocker
+      # The shop's editions, colours and scales the variants' fields offer (#73).
+      @shop_values = Imports::ShopValues.new
       @shop = Shopify::Overview.new(@prepared)
       # Open proposals of a successor listing on either side, the joins the
       # product of the shop rests on, and proposals that lapsed with a reason
@@ -94,6 +96,21 @@ module Admin
       steps |= @prepared.steps.select(&:failed?).map(&:name) if params[:retry] == "failed"
       queue(@prepared, force: steps)
       redirect_to admin_product_preparation_path(@product), notice: steps.any? ? "Running again: #{steps.join(', ')}…" : "Preparing the product…"
+    end
+
+    # Reads the shop's references again, in a job: queries only, with a
+    # client built to read (ShopReferencesJob). The product is prepared
+    # afterwards, so that the steps whose input changed run.
+    def read_references
+      unless FeedSettings.shopify_configured?
+        return redirect_to(admin_product_preparation_path(@product), alert: "Shopify is not configured: the shop's entries cannot be read. See docs/SHOPIFY.md.")
+      end
+
+      held = @prepared.held?
+      @prepared.update_columns(run_requested_at: Time.current) unless held
+      ShopReferencesJob.perform_later(held ? nil : @prepared.id)
+      redirect_to admin_product_preparation_path(@product),
+                  notice: "Reading the shop's entries again… Nothing is written to the shop.#{' The product is prepared again afterwards.' unless held}"
     end
 
     def hold

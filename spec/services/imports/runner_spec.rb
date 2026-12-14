@@ -48,7 +48,7 @@ RSpec.describe Imports::Runner do
     expect(result.rows.map(&:product)).to eq(products)
     expect(result.rows.map { |row| row.prepared.state }).to eq(%w[ready ready])
     expect(result.rows.map(&:error)).to eq([ nil, nil ])
-    expect(result.rows.map { |row| row.ran.size }).to eq([ 10, 10 ])
+    expect(result.rows.map { |row| row.ran.size }).to eq([ 11, 11 ])
     expect(AiRequest.pluck(:run_key).uniq).to eq(%w[prepare-test])
   end
 

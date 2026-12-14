@@ -5,6 +5,8 @@ module Admin
       "no_variants" => "The supplier's listing has no variant. Re-fetch it on the supplier tab.",
       "full_price_unknown" => "The supplier states no full price. Nothing is priced from a deposit.",
       "currency_not_usd" => "The supplier's price is not in USD.",
+      "variant_values_missing" => "Set edition, colour or scale of the variants below from the shop's lists, or create the entry in Shopify and read the shop's entries again.",
+      "variant_values_unconfirmed" => "Check the edition and colour proposed below: correct them, or finish the review to accept them.",
       "manual_price_required" => "Set the price of the variant below.",
       "shipping_cost_required" => "Enter the shipping cost of the variant below, next to its price.",
       "no_images" => "The listing has no image.",

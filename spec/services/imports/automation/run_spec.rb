@@ -75,7 +75,7 @@ RSpec.describe Imports::Automation::Run do
 
       expect(run).to have_attributes(stage: "dry_run", status: "done", trigger: "cli", since: Date.new(2026, 12, 10), batch_limit: 10, ai_stop: nil)
       # Without the shop's credentials there is no dry run: the two ready products wait for one.
-      expect(run.counts).to eq(ImportRun::COUNTS.index_with(0).merge("listings_new" => 2, "steps_run" => 20, "ai_requests" => openai_requests.size, "dry_runs_waiting" => 2))
+      expect(run.counts).to eq(ImportRun::COUNTS.index_with(0).merge("listings_new" => 2, "steps_run" => 22, "ai_requests" => openai_requests.size, "dry_runs_waiting" => 2))
       expect(run).to have_attributes(shop_stop: "shop_not_configured")
       expect(run.notes).to eq([ { "code" => "shop_not_configured", "detail" => "No dry run was made: Shopify is not configured (SHOPIFY_SHOP_DOMAIN and the app's credentials). The ready products wait for one." } ])
       expect(openai_requests.size).to be >= 7

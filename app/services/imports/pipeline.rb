@@ -30,7 +30,7 @@ module Imports
   # something now: what the scheduled run takes a product up again for.
   class Pipeline
     STEPS = [
-      Steps::CheckEligibility, Steps::ReadVariants, Steps::CalculatePrices, Steps::ReviewImages, Steps::CompareSuccessor,
+      Steps::CheckEligibility, Steps::ReadVariants, Steps::CalculatePrices, Steps::ReviewImages, Steps::ProposeVariantValues, Steps::CompareSuccessor,
       Steps::Analyze, Steps::FindFranchise, Steps::BuildIdentity, Steps::WriteDescription, Steps::TranslateDescription
     ].freeze
     STEP_NAMES = STEPS.map(&:step_name).freeze

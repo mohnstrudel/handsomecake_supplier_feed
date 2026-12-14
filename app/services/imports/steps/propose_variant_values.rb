@@ -1,0 +1,109 @@
+module Imports
+  module Steps
+    # The edition and the colour of every variant, from the supplier's
+    # option values and the shop's entries (owner, 2026-12-14;
+    # docs/IMPORT.md, "Variants"; Imports::VariantProposal): code first,
+    # then one question per listing to a model where code does not settle
+    # the options, then code's checks. The only step that writes edition,
+    # colour and the unresolved option values of a variant.
+    #
+    # A variant the shop has is left alone, and so is a value a person set.
+    # A listing without an option value to read needs neither the shop's
+    # lists nor a model: its variants are the regular edition, as always.
+    #
+    # It comes after the content review, which it requires: a model may be
+    # shown the listing's approved photos for an option that mixes an
+    # edition with another value (owner, 2026-12-14), and nothing is asked
+    # about a product the review excluded. Nothing that needs an edition or
+    # a colour runs earlier: the successor rule and the identity require the
+    # content review as well; a price needs neither.
+    class ProposeVariantValues < Base
+      step "variant_values"
+      requires "variants", "image_review"
+
+      FIELDS = %w[edition color name].freeze
+
+      # The supplier's options by name and the variants by position, so
+      # that nothing moves with the order a jsonb column keeps. Not part of
+      # it: the time of the shop's reading, the prompt and the model, and
+      # the letters given before (they are kept, like a surcharge). The
+      # shop's lists and the photos only where they are read.
+      def input
+        data = {
+          "variants" => product.variants.map { |variant| [ variant.variant_key, VariantProposal.options_of(variant) ] },
+          "prepared" => prepared.variants.map { |variant| [ variant.variant_key, variant.status, variant.scale, variant.shop_variant.present? ] },
+          "locked" => prepared.variants.filter_map { |variant|
+            locked = (variant.locked_fields & FIELDS).sort
+            [ variant.variant_key, locked.index_with { |field| variant.public_send(field) } ] if locked.any?
+          },
+          "rule" => VariantProposal::VERSION
+        }
+        return data unless proposal.to_read?
+
+        data.merge(
+          "title" => product.original_title,
+          "shop" => (VariantProposal::KINDS_IN_INPUT.index_with { |kind| values.names(kind) } if values.read?),
+          **(proposal.photos_wanted? ? { "photos" => Ai::Photos.chosen(prepared.images).map(&:sha256) } : {})
+        )
+      end
+
+      def call
+        answer = nil
+        if proposal.needs_model?
+          context.require_model!
+          answer = ask
+        end
+        result = proposal.result(answer)
+
+        PreparedVariant.transaction do
+          listed.each { |variant| write(variant, result.assignments.fetch(variant.variant_key)) }
+        end
+        report(result, answer)
+      end
+
+      private
+
+      def values = @values ||= ShopValues.new
+      def listed = @listed ||= product.variants.to_a
+      def proposal = @proposal ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a)
+
+      # Outside any transaction: one call, through Ai::Client, with the
+      # product's budget.
+      def ask
+        photos = proposal.photos_wanted? ? Ai::Photos.parts(prepared.images.map(&:verdict), workspace: context.workspace) : []
+        Ai::Tasks::ReadVariantOptions.new(client: context.client).call(
+          product, title: product.original_title, options: proposal.asked_options, values: values, photos: photos, photo_values: proposal.edition_values
+        )
+      end
+
+      def write(supplier_variant, assignment)
+        variant = prepared.variants.detect { |row| row.variant_key == supplier_variant.variant_key } or return
+        # A variant the shop has keeps its values: only a person changes them.
+        return if variant.shop_variant.present?
+
+        variant.prepare(assignment.edition_origin || "derived", edition: assignment.edition)
+        variant.prepare(assignment.color_origin || "derived", color: assignment.color)
+        variant.prepare("derived", name: [ variant.edition, variant.color, variant.scale ].compact.join(" / ").presence || supplier_variant.name)
+        variant.unresolved_options = assignment.unresolved
+        variant.save! if variant.changed?
+      end
+
+      def report(result, answer)
+        review = []
+        notes = []
+        if result.gaps.any?
+          review << reason("variant_values_missing", result.gaps.join(" "))
+        elsif result.doubts.any?
+          review << reason("variant_values_unconfirmed", [ *result.doubts, "Proposed: #{result.lines.join('; ')}." ].join(" "))
+        end
+        notes << reason("variant_values_proposed", "#{result.lines.join('; ')}.") if result.proposed?
+
+        details = { "asked" => answer.present?, "options" => proposal.options.size }
+        details["read_at"] = values.read_at&.utc&.iso8601 if proposal.to_read?
+        details["photos"] = answer.photos if answer&.photos&.positive?
+        details["cached"] = answer.cached if answer
+        outcome(details: details, review: review, notes: notes)
+      end
+    end
+  end
+end

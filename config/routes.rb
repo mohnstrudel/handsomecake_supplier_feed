@@ -62,6 +62,9 @@ Rails.application.routes.draw do
       # The product as the shop will offer it (import layer).
       resource :preparation, only: %i[show create update] do
         post :run
+        # Reads the shop's references again in a job, by queries, so that an
+        # entry created in Shopify is offered at once (#73).
+        post :references, action: :read_references
         patch :hold
         patch :review
         patch :unlock

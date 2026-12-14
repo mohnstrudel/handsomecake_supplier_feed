@@ -104,8 +104,17 @@ module Imports
         # Among editions, a variant without one is not known, not plain.
         next nil if edition_missing?(variant)
 
-        Sku.build(studio: @prepared.studio, character: @prepared.character, theme: theme, sequel: sequel, **@differing.to_h { |name| [ name.to_sym, variant[name] ] })
+        Sku.build(
+          studio: @prepared.studio, character: @prepared.character, theme: theme, sequel: sequel, shop_scales: shop_scales,
+          **@differing.to_h { |name| [ name.to_sym, variant[name] ] }
+        )
       end
+    end
+
+    # The shop's scales that are not 1:N, read only where a variant has such
+    # a scale (Steps::BuildIdentity names them in its input then).
+    def shop_scales
+      @shop_scales ||= @prepared.variants.any? { |variant| variant.scale.present? && !ShopValues.ratio?(variant.scale) } ? ShopValues.new.names("scale").reject { |name| ShopValues.ratio?(name) } : []
     end
 
     def edition_missing?(variant) = @differing.include?("edition") && variant.edition.blank?

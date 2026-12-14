@@ -9,7 +9,7 @@ module Imports
     # decision about an image). Few images left is a doubt: the product is
     # complete with the approved images it has.
     ACKNOWLEDGEABLE = %w[
-      variant_option_unresolved few_images_left analysis_refused product_type_unclear model_concerns franchise_conflict franchise_uncertain
+      variant_option_unresolved variant_values_unconfirmed few_images_left analysis_refused product_type_unclear model_concerns franchise_conflict franchise_uncertain
       character_unconfirmed many_characters copy_length copy_money_amount translation_refused translation_incomplete possible_duplicate
     ].freeze
 
