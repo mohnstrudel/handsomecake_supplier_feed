@@ -304,11 +304,13 @@ RSpec.describe "Successor decisions" do
     it "follows the unlink of the product of the shop (product_unlinked)" do
       old.shop_product.shop_variants.each(&:destroy!)
       old.shop_product.update!(origin: "existing", basis: "manual")
+      step = fresh.steps.create!(name: "successor", status: "succeeded", input_fingerprint: "abc")
 
       decisions(old).unlink_shop_product
 
       expect(candidate.reload).to have_attributes(status: "lapsed", lapse_reason: "product_unlinked")
       expect(lapse_entries(fresh).sole).to include("reason" => "product_unlinked", "cause" => "unlink_shop_product")
+      expect(step.reload.input_fingerprint).to be_nil
     end
 
     it "follows an undo for a proposal opened since the join, which names the listing the product no longer reads (product_listing_changed)" do
@@ -329,10 +331,13 @@ RSpec.describe "Successor decisions" do
       other_old = closed_preorder(supplier: supplier)
       other_new = new_listing(supplier: supplier)
       lapsing = [ SuccessorCandidate.create!(prepared_product: other_old, successor: fresh), SuccessorCandidate.create!(prepared_product: old, successor: other_new) ]
+      step = other_new.steps.create!(name: "successor", status: "succeeded", input_fingerprint: "abc")
 
       decisions.join_successor(candidate)
 
       expect(lapsing.map { |row| row.reload.lapse_reason }).to eq(%w[another_joined another_joined])
+      # The other new listing's stop would otherwise stay with nobody to end it.
+      expect(step.reload.input_fingerprint).to be_nil
       expect(lapse_entries(other_old).sole).to include("candidate" => lapsing.first.id, "reason" => "another_joined", "cause" => "join_successor")
       expect(lapse_entries(other_new).sole).to include("candidate" => lapsing.last.id, "reason" => "another_joined")
       expect(lapse_entries(old).map { |entry| entry["candidate"] }).to eq([ lapsing.last.id ])

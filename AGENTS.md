@@ -443,8 +443,12 @@ Read `docs/IMPORT.md` first.
   the step where the rule still names the pair, and there is no time
   limit; `docs/IMPORT.md`, "When a proposal lapses"): written by
   `Imports::Successors::Lapse` alone, with a reason and a log entry on both
-  products, in the transaction of the decision that caused it and under
-  the locks of every product of its proposals. Do not add
+  products: by a decision in its transaction and under the locks of
+  every product of its proposals (a join lapses the other proposals of
+  its two products without the locks of their third products); by the
+  preparation of the new listing under that product's lock; by the step
+  `successor` in its own run; and by `bin/rails imports:lapse_proposals`
+  under the locks of both products. Do not add
   * a model that finds candidates, or a question where the title or the
     fingerprints carry;
   * a model that compares titles;

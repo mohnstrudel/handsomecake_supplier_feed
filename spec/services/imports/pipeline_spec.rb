@@ -525,11 +525,15 @@ RSpec.describe Imports::Pipeline do
       as_old = SuccessorCandidate.create!(prepared_product: prepared, successor: create(:prepared_product))
       # A pause that did not go through a decision, as before #71.
       prepared.update!(hold: "paused")
+      step = prepared.steps.find_or_initialize_by(name: "successor")
+      step.update!(status: "succeeded", input_fingerprint: "abc", result: { "stop" => [ { "code" => "successor_undecided", "detail" => "…" } ] })
 
       described_class.new(prepared, run_key: "prepare-1").run
 
       expect(as_new.reload).to have_attributes(status: "lapsed", lapse_reason: "listing_paused")
       expect(as_old.reload).to have_attributes(status: "open", lapse_reason: nil)
+      # Released later, the new listing runs the step again instead of keeping a stop nobody can end.
+      expect(step.reload.input_fingerprint).to be_nil
       expect(prepared.decisions.sole.details).to include("reason" => "listing_paused", "cause" => "preparation", "run" => "prepare-1")
     end
 

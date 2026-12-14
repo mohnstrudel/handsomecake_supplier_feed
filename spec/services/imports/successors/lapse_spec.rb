@@ -168,6 +168,7 @@ RSpec.describe Imports::Successors::Lapse do
       config = ActiveRecord::Base.connection_db_config.configuration_hash
       other = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
       other.exec("SELECT pg_advisory_lock(#{Imports::Lock::NAMESPACE}, #{busy_old.id})")
+      step = fresh.steps.create!(name: "successor", status: "succeeded", input_fingerprint: "abc")
 
       result = described_class.sweep(by: automatic)
 
@@ -175,6 +176,7 @@ RSpec.describe Imports::Successors::Lapse do
       expect([ result.standing, result.busy ]).to eq([ 1, 1 ])
       expect([ candidate.reload.lapse_reason, standing.reload.status, busy.reload.status ]).to eq(%w[listing_paused open open])
       expect(old.decisions.sole.details).to include("cause" => "sweep")
+      expect(step.reload.input_fingerprint).to be_nil
     ensure
       other&.close
     end
