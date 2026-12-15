@@ -44,6 +44,24 @@ RSpec.describe "Resolving a setting" do
     end
   end
 
+  it "says once a process and key that a saved value is no longer accepted, by the key alone" do
+    FeedSettings::Invalid.instance_variable_set(:@seen, Set.new)
+    lines = []
+    allow(Rails.logger).to receive(:warn) { |*, &block| lines << block.call }
+    store_setting_row("SYNC_MAX_PAGES", "99")
+    store_setting_row("REPORT_TO", "someone-private@example.com, nobody")
+
+    3.times { FeedSettings.sync_max_pages && FeedSettings.report_recipients && FeedSettings.source("SYNC_MAX_PAGES") }
+    save_setting("SYNC_EXTRA_PAGES", "2")
+    FeedSettings.sync_extra_pages
+
+    expect(lines.map { |line| JSON.parse(line) }).to eq([ { "event" => "settings.invalid", "key" => "SYNC_MAX_PAGES" },
+                                                          { "event" => "settings.invalid", "key" => "REPORT_TO" } ])
+    expect(lines.join).not_to include("99", "private", "nobody")
+  ensure
+    FeedSettings::Invalid.instance_variable_set(:@seen, Set.new)
+  end
+
   it "turns the empty string into each special reader's default" do
     { "BUSINESS_TIME_ZONE" => -> { FeedSettings.business_time_zone.tzinfo.name == "Europe/Berlin" },
       "REPORT_TIME" => -> { FeedSettings.report_time == "06:30" && FeedSettings.report_time_invalid.nil? },

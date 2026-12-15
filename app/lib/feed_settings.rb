@@ -24,7 +24,10 @@ module FeedSettings
     return ENV[key] if stored.nil?
 
     result = Types.cast(Registry[key], stored)
-    result.ok? ? result.value : ""
+    return result.value if result.ok?
+
+    Invalid.note(key)
+    ""
   end
 
   # Where the value in effect comes from: :page, :page_invalid (saved, no

@@ -692,5 +692,7 @@ Lograge for requests). Domain events use `EventLog` with an `event` key, e.g.
 `report.skipped`, `daily.tick`, `daily.job`, `daily.crashed`. Before Rails
 is loaded, `lib/boot_settings.rb` writes `settings.boot_unreadable` (with the
 error's class) and `settings.invalid` (with the keys) to standard error in
-the same shape. The log level is a process setting (`RAILS_LOG_LEVEL`:
+the same shape. Once Rails runs, the resolver writes `settings.invalid` once a
+process for each key whose saved value is no longer accepted, with the key
+alone. The log level is a process setting (`RAILS_LOG_LEVEL`:
 `info`, `warn` or `error`).
