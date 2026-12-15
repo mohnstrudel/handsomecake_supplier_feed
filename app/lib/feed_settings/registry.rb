@@ -28,14 +28,67 @@ module FeedSettings
       development: "Development and test only."
     }.freeze
 
+    # What a value of an owner switch does, for its confirmation page: a
+    # sentence of the value that would be in effect (its text, or nil for
+    # none). A personal value is never part of the sentence.
+    EFFECTS = {
+      "IMPORT_AUTOMATION" => lambda { |value|
+        case value
+        when "drafts" then "The scheduled run prepares, makes dry runs and creates the new products nothing stands in the way of as drafts in the shop " \
+                           "IMPORT_AUTOMATION_SHOP names, within its limits. A run that is working keeps its stage; the next run starts with this one."
+        when "dry_run" then "The scheduled run prepares what is new or due again and makes dry runs of the push: queries only, nothing is written to the shop. " \
+                            "A run that is working creates no further draft."
+        else "The scheduled run does nothing. A run that is working ends before its next product."
+        end
+      },
+      "IMPORT_AUTOMATION_SHOP" => ->(value) { value ? "The stage drafts may create drafts in #{value}." : "The stage drafts creates nothing: no shop is released." },
+      "IMPORT_AUTOMATION_DRAFTS_PER_RUN" => ->(value) { "The stage drafts creates at most #{value || 3} drafts a scheduled run, counted by attempts." },
+      "IMPORT_AUTOMATION_DRAFTS_PER_DAY" => ->(value) { "The stage drafts creates at most #{value || 10} drafts a business day, counted by attempts." },
+      "IMPORT_AUTOMATION_MODEL_VARIANTS" => lambda { |value|
+        value == "true" ? "The stage drafts also creates a product whose edition or colour a model named." : "A product whose edition or colour a model named waits for a person's push."
+      },
+      "IMPORT_AUTOMATION_SINCE" => lambda { |value|
+        value ? "Listings the feed first saw on or after #{value} are new to the scheduled run: it prepares them, spends model money on them and, " \
+                "in the stage drafts, may create them in the shop." : "No new listing is taken in by the scheduled run, and no draft is created."
+      },
+      "SHOPIFY_ADMIN_PUSH_ENABLED" => lambda { |value|
+        value == "true" ? "An administrator may push, activate and keep the stock of one product at a time, each on a dry run confirmed on its own page." : "The admin interface writes nothing to the shop."
+      },
+      "IMPORT_AI_ENABLED" => ->(value) { value == "true" ? "The preparation may ask a model, within the budgets: this costs money." : "No model is asked; the steps that need one wait." },
+      "IMPORT_JOIN_SUCCESSORS" => lambda { |value|
+        value == "true" ? "A preparation joins a successor listing into its product of the shop by itself where everything agrees." : "A person joins every successor listing."
+      },
+      "FEEDS_PUBLIC" => ->(value) { value == "true" ? "/feed.xml and /feed.json are served to anyone, without a token." : "The feeds need a token." },
+      "APP_HOST" => lambda { |value|
+        value ? "The app answers to #{value} only: a request to another host is refused. Links in mails use the first name." : "The app answers to every host."
+      },
+      "SHOPIFY_SHOP_DOMAIN" => ->(value) { value ? "Every request to Shopify, with the shop's credentials, goes to #{value}." : "Nothing is sent to Shopify." },
+      "SHOPIFY_API_VERSION" => lambda { |value|
+        "Every request to Shopify uses the Admin API version #{value || FeedSettings::SHOPIFY_API_VERSION}; every document was checked against " \
+          "#{FeedSettings::SHOPIFY_API_VERSION}."
+      },
+      "SMTP_ADDRESS" => lambda { |value|
+        value ? "Mail, with SMTP_USERNAME and SMTP_PASSWORD, goes to #{value}, from the next start of a process." : "No mail is sent, from the next start of a process."
+      },
+      "SMTP_PORT" => ->(value) { "Mail goes to port #{value || 587} of the SMTP server, from the next start of a process." },
+      "SMTP_AUTHENTICATION" => ->(value) { "The SMTP login is sent with #{value || 'plain'}, from the next start of a process." },
+      "SMTP_ENCRYPTION" => lambda { |value|
+        value == "none" ? "Mail and the SMTP credentials cross the network in clear text, from the next start of a process." : "Mail is encrypted (#{value || 'starttls'}), from the next start of a process."
+      },
+      "OAUTH_REDIRECT_HOSTS" => ->(value) { "An app an administrator registers may send authorization codes to https:// URLs of #{value || 'chatgpt.com'} only." },
+      "MCP_ALLOWED_ORIGINS" => ->(value) { "Browser pages of #{value || 'https://chatgpt.com'} may call /mcp, besides the app's own origin." },
+      "SCRAPER_USER_AGENT" => ->(value) { "Every request to a supplier says it comes from #{value || FeedSettings::DEFAULT_USER_AGENT}." },
+      "SCRAPER_CONTACT" => ->(value) { value ? "Every request to a supplier carries the contact saved here." : "Requests to a supplier carry no contact." }
+    }.freeze
+
     # A text for a cell of a Markdown table: one line, no pipe.
     def self.text(string) = string.squish.tap { |line| raise ArgumentError, "a description holds a pipe: #{line}" if line.include?("|") }
 
     def self.define(key, group:, label:, type:, description:, default: nil, accepts: nil, unit: nil, reader: nil, owner: false,
                     shop: false, production_only: false, read: :call, personal: false, stays: nil)
       Definition.new(key: key, group: group, label: label, type: type, default: default, accepts: accepts, unit: unit,
-                     description: text(description), reader: reader, owner: owner, shop: shop, production_only: production_only,
-                     read: read, personal: personal, stays: stays)
+                     description: text(description), reader: reader, effect: EFFECTS[key], owner: owner, shop: shop,
+                     production_only: production_only, read: read, personal: personal, stays: stays)
     end
 
     # The six settings read before Rails exists take type, default and range
