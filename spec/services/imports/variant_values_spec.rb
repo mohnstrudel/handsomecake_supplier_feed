@@ -210,11 +210,20 @@ RSpec.describe "Proposing edition and colour of variants" do
       expect(reason(two_colours, "variant_values_unconfirmed")["detail"]).to include("The colour White of \"Regular\" (Version) is not written in the listing.")
     end
 
-    it "shows the photos for such an option only" do
+    # The owner, 2026-12-15 (#79): the versions of an option of letters or
+    # of values code does not read are compared in the photos as well.
+    it "shows the photos for such an option and for an option of versions only" do
       stub_model("Rossi", "A: Red apple" => { "colour" => "Red" }, "B: Blue apple" => { "colour" => "Blue" })
       run(rossi)
 
-      expect(openai_images(variant_requests.sole)).to be_empty
+      expect(openai_images(variant_requests.sole).size).to eq(2)
+      expect(variant_options_compared(variant_requests.sole)).to eq([ 1 ])
+
+      stub_model("Phrolova", phrolova_readings)
+      run(phrolova)
+
+      expect(openai_images(variant_requests.last)).to be_empty
+      expect(variant_options_compared(variant_requests.last)).to be_empty
     end
   end
 
@@ -554,9 +563,12 @@ RSpec.describe "Proposing edition and colour of variants" do
   end
 
   describe "what is kept" do
+    # Without photos: with them the first question compares the versions,
+    # and one with a person's edition is not compared again (#79), so the
+    # second would be another question.
     it "keeps a person's edition and colour, and asks the cache for the same question" do
       stub_model("Rossi", "A: Red apple" => { "colour" => "Red" }, "B: Blue apple" => { "colour" => "Blue" })
-      prepared = run(rossi)
+      prepared = run(listing(studio: "VN Studio", character: "Rossi", images: 0, variants: [ [ "a", { "Version" => "A: Red apple" } ], [ "b", { "Version" => "B: Blue apple" } ] ]))
       variant = prepared.variants.first
       Imports::Decisions.new(prepared, by: "owner@example.com").correct_variant(variant, "color" => "Dark red", "edition" => "Limited")
 
