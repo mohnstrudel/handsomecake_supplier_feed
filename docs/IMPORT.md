@@ -1541,6 +1541,7 @@ the next run (`drafts_waiting`).
 | `stopped_by_person` | An administrator stopped the drafts (`automation_stops`). |
 | `doubt_today` | A draft of this business day failed, or its outcome is not known. |
 | `shop_stopped` | The shop or Seal stopped the run's dry runs. |
+| `supplier_refused` | The supplier refused the reading of a listing in this run, also one a dry run of the drafts asked for: nothing further is written in the run (`AGENTS.md`, rule 7), and the run is `blocked`. |
 | `write_incomplete` | A draft does not read back as complete (an image still processing): the next run writes again. |
 | `write_blocked` | A write was blocked (its dry run no longer held, the stock became undecided): the next run writes again. |
 | `write_failed` | A write failed, or the shop's client met an error: no further draft is created this business day, and the run is `blocked`. |

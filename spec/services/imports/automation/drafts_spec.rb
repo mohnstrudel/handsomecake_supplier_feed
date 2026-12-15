@@ -606,6 +606,52 @@ RSpec.describe Imports::Automation::Drafts do
       expect(run.write_stop).to eq("stage_changed")
     end
 
+    # The dry runs of the drafts themselves: each product's last one is an hour old, younger than a day, so the run makes them now.
+    def dry_runs_an_hour_ago(*numbers)
+      numbers.each { |number| listing(number) }
+      automate("IMPORT_AUTOMATION" => "dry_run")
+      ShopPush.where(dry_run: true).update_all(created_at: 1.hour.ago)
+      PreparedProduct.update_all(updated_at: 2.hours.ago)
+      ImportStep.update_all(finished_at: 2.hours.ago)
+    end
+
+    it "of the supplier, refusing a reading in the middle of the run, ends the writes there" do
+      open_shop
+      dry_runs_an_hour_ago(1, 2, 3)
+      # The newest listing comes first; its reading is too old for a starting stock and is asked again.
+      Product.find_by!(original_title: "Elden Ring Statue 3").update_columns(last_scraped_at: 4.days.ago)
+      asked = []
+      allow(Shopify::Maintenance).to receive(:read_listings) do |ids|
+        asked << ids
+        at = Time.current
+        Product.where(id: ids.first).update_all(last_attempted_at: at)
+        [ supplier.sync_runs.create!(mode: "refresh", trigger: "shop_push", status: "blocked", started_at: at, finished_at: at,
+                                     error_summary: [ { "scope" => "product", "type" => "Http::BlockedError", "status" => 403, "message" => "refused", "product_id" => ids.first } ]) ]
+      end
+
+      run = automate
+
+      expect(asked.size).to eq(1)
+      expect(shop.mutations).to be_empty
+      expect(attempts).to be_empty
+      expect(run).to have_attributes(status: "blocked", write_stop: "supplier_refused")
+      expect(run.counts).to include("drafts_left" => 1, "drafts_created" => 0)
+      expect(events("import.automation_drafts_stopped").last).to eq([ :warn, "import.automation_drafts_stopped", { run: run.id, code: "supplier_refused" } ])
+    end
+
+    it "of the shop, met by a dry run of the drafts, ends the writes before the next product" do
+      open_shop
+      dry_runs_an_hour_ago(1, 2, 3)
+      shop.on("ExistingProducts") { raise Faraday::ConnectionFailed, "reset" }
+
+      run = automate
+
+      expect(shop.mutations).to be_empty
+      expect(attempts).to be_empty
+      expect(run).to have_attributes(status: "blocked", shop_stop: "shop_unreadable", write_stop: "shop_stopped")
+      expect(run.counts).to include("drafts_left" => 1)
+    end
+
     it "of the shop's dry runs means no draft at all" do
       open_shop
       listing(1)

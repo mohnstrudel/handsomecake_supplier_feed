@@ -129,6 +129,7 @@ module Imports
         elsif ScheduledDraft.where(import_run_id: @run.id).count >= FeedSettings.import_automation_drafts_per_run then "drafts_run_limit"
         elsif over_time? then "time_box"
         elsif @dry_runs.stop then "shop_stopped"
+        elsif @dry_runs.reading_refused? then "supplier_refused"
         end
       end
 
@@ -141,7 +142,7 @@ module Imports
         @stop ||= code
         @run.write_stop ||= code
         @run.note(code, detail)
-        level = %w[write_failed doubt_today].include?(code) ? :warn : :info
+        level = %w[write_failed doubt_today supplier_refused].include?(code) ? :warn : :info
         EventLog.public_send(level, "import.automation_drafts_stopped", run: @run.id, code: code)
       end
 

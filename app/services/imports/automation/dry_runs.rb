@@ -104,6 +104,10 @@ module Imports
       # Why the dry runs stopped (SHOP_STOPS), or nil.
       def stop = @stop
 
+      # Whether the supplier refused a listing's reading in this run: nothing
+      # further is written in it either (AGENTS.md, rule 7).
+      def reading_refused? = @reading_stop == "reading_refused"
+
       # Whether a host refused or failed, so far: what makes the run blocked.
       def blocked? = STOPS_THAT_BLOCK.include?(@stop) || @reading_stop == "reading_refused"
 

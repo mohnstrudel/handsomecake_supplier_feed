@@ -41,6 +41,7 @@ module Imports
       "stopped_by_person" => "an administrator stopped the writes of the scheduled run",
       "doubt_today" => "a draft of this business day failed, or its outcome is not known: a person looks first",
       "shop_stopped" => "the shop or Seal stopped the dry runs",
+      "supplier_refused" => "the supplier refused the reading of a listing in this run",
       "write_incomplete" => "a draft does not read back as complete",
       "write_blocked" => "a write was blocked",
       "write_failed" => "a write failed"
