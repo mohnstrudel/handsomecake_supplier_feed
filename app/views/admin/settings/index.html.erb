@@ -10,7 +10,9 @@
       as owner, on a confirmation page with the password. A secret stays in Heroku and is shown as "set" or "not set", never its value.
     </p>
   </div>
-  <%= link_to "Take over from Heroku", takeover_admin_settings_path, class: "rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50" %>
+  <% if current_admin.owner? %>
+    <%= link_to "Take over from Heroku", takeover_admin_settings_path, class: "rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50" %>
+  <% end %>
 </div>
 
 <p class="mt-4 rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700" id="owners">
@@ -24,7 +26,7 @@
   <% end %>
 </p>
 
-<% if @takeover.positive? %>
+<% if @takeover.positive? && current_admin.owner? %>
   <p class="mt-4 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800" id="takeover">
     Heroku holds <%= pluralize(@takeover, "value") %> this page could take over without changing what is in effect:
     <%= link_to "take them over", takeover_admin_settings_path, class: "underline" %>.

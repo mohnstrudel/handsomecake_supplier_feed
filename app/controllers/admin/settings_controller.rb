@@ -34,7 +34,7 @@ module Admin
       @refused = entries.select(&:heroku_refused?)
       @waiting = entries.select(&:waits_for_restart?)
       @overridden = entries.select { |entry| entry.movable? && entry.saved? && entry.heroku_set }
-      @takeover = FeedSettings::Takeover.new(by: current_admin).candidates.count(&:ready?)
+      @takeover = current_admin.owner? ? FeedSettings::Takeover.new(by: current_admin).candidates.count(&:ready?) : 0
       @groups = FeedSettings::Registry.grouped(entries.select { |entry| entry.matches?(@query) }.map(&:definition)).map do |group, title, definitions|
         [ group, title, definitions.map { |definition| entries.find { |entry| entry.definition == definition } } ]
       end
@@ -91,13 +91,18 @@ module Admin
       render :confirm, status: :unprocessable_content
     end
 
-    # What the takeover would copy, or why not.
+    # What the takeover would copy, or why not. Owners only (the plan of #76, section 10).
     def takeover
+      return redirect_to(admin_settings_path, alert: NOT_OWNER, status: :see_other) unless current_admin.owner?
+
       load_takeover
     end
 
+    # The owner switches among it need the password; a takeover without one copies nothing.
     def take_over
-      owners = current_admin.owner? && pending_owner_switches?
+      return redirect_to(admin_settings_path, alert: NOT_OWNER, status: :see_other) unless current_admin.owner?
+
+      owners = pending_owner_switches?
       return wrong_password { load_takeover } if owners && !password?
 
       outcome = takeover_service.call(basis: text_param(:basis), owners: owners, domain: params[:shop].to_s)

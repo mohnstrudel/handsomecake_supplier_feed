@@ -1,7 +1,7 @@
 require "rails_helper"
 
-# A value saved for a setting (#76). Nothing in this version writes a row;
-# the model refuses what the page will refuse.
+# A value saved for a setting (#76). The model refuses what the page
+# refuses, and a write outside FeedSettings::Save.
 RSpec.describe Setting do
   it "takes a value the page accepts for a setting the page takes" do
     expect(described_class.new(key: "SYNC_MAX_PAGES", value: "4", saved_by: "owner@example.com")).to be_valid
@@ -23,9 +23,20 @@ RSpec.describe Setting do
 end
 
 RSpec.describe SettingChange do
+  # A row as FeedSettings::Save writes it, inside its writing scope (#76, part 2: the model refuses a row written elsewhere).
   def change(**attributes)
+    FeedSettings::Save.new(by: "spec").send(:writing) { written(**attributes) }
+  end
+
+  def written(**attributes)
     described_class.create!({ key: "SYNC_MAX_PAGES", action: "saved", old_value: "10", new_value: "4", source_before: "default",
                               source_after: "page", changed_by: "owner@example.com" }.merge(attributes))
+  end
+
+  it "is written by FeedSettings::Save only" do
+    expect { written }.to raise_error(ActiveRecord::ReadOnlyRecord)
+    expect { Setting.create!(key: "SYNC_MAX_PAGES", value: "4", saved_by: "owner@example.com") }.to raise_error(ActiveRecord::ReadOnlyRecord)
+    expect(described_class.count + Setting.count).to eq(0)
   end
 
   it "is kept as it was written: never changed, never deleted" do

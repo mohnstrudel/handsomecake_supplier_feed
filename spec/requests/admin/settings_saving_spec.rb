@@ -314,17 +314,22 @@ RSpec.describe "Admin settings: saving", type: :request do
       end
     end
 
-    it "copies only what is not an owner switch for an administrator who is not an owner, without a password" do
+    it "is the owners': an administrator who is not one gets neither the page nor the copy" do
       helper!
       with_environment(heroku) do
-        get "/admin/settings/takeover"
-        expect(page.at_css("#candidate-IMPORT_AUTOMATION").text).to include("Stays in Heroku", "Only an administrator marked as owner")
-        expect(page.at_css("input[name='password']")).to be_nil
+        get "/admin/settings"
+        expect(page.at_css("a[href='/admin/settings/takeover']")).to be_nil
+        expect(page.at_css("#takeover")).to be_nil
 
-        post "/admin/settings/takeover", params: { basis: page.at_css("input[name='basis']")["value"] }
+        get "/admin/settings/takeover"
+        expect(response).to redirect_to("/admin/settings")
+        expect(flash[:alert]).to eq(Admin::SettingsController::NOT_OWNER)
+
+        post "/admin/settings/takeover", params: { basis: FeedSettings::Takeover.new(by: AdminUser.last).basis(FeedSettings::Takeover.new(by: AdminUser.last).candidates), password: password }
+        expect(response).to redirect_to("/admin/settings")
       end
 
-      expect(Setting.order(:key).pluck(:key)).to eq(%w[REPORT_TO SYNC_MAX_PAGES])
+      expect(Setting.count + SettingChange.count).to eq(0)
     end
 
     it "copies nothing with a wrong password, or where the values changed since the page was shown" do

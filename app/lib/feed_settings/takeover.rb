@@ -7,8 +7,9 @@ module FeedSettings
   # stays in Heroku, and the page says why. Running it again copies what is
   # new and changes nothing else.
   #
-  # Any administrator takes over what is not an owner switch; an owner
-  # switch needs an owner who confirmed with the password (owners:).
+  # Owners only (the plan of #76, section 10): an administrator who is not
+  # one copies nothing. An owner switch is copied only where the owner
+  # confirmed with the password (owners:).
   class Takeover
     Candidate = Data.define(:definition, :text, :reason) do
       delegate :key, :label, :owner?, :personal?, to: :definition
@@ -43,6 +44,8 @@ module FeedSettings
     # so that owner switches are copied too. domain: the shop's domain the
     # page named.
     def call(basis:, owners: false, domain: nil)
+      return Outcome.new(copied: [], skipped: [], stale: false) unless owner?
+
       copied = []
       skipped = []
       stale = false
@@ -62,5 +65,9 @@ module FeedSettings
       end
       Outcome.new(copied: copied, skipped: skipped, stale: stale)
     end
+
+    private
+
+    def owner? = @by.is_a?(AdminUser) && AdminUser.where(id: @by.id, owner: true).exists?
   end
 end
