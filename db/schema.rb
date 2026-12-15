@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_14_140000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_15_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -99,6 +99,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_140000) do
     t.datetime "updated_at", null: false
     t.index ["ai_request_id"], name: "index_ai_results_on_ai_request_id"
     t.index ["fingerprint"], name: "index_ai_results_on_fingerprint", unique: true
+  end
+
+  create_table "automation_stops", force: :cascade do |t|
+    t.string "stopped_by", null: false
+    t.string "note", limit: 200
+    t.string "released_by"
+    t.datetime "released_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index "((released_at IS NULL))", name: "index_automation_stops_one_in_force", unique: true, where: "(released_at IS NULL)"
+    t.check_constraint "(released_by IS NULL) = (released_at IS NULL)", name: "automation_stops_released_by_someone"
   end
 
   create_table "daily_job_runs", force: :cascade do |t|
@@ -302,11 +313,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_140000) do
     t.jsonb "notes", default: [], null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "write_stop"
     t.index ["started_at"], name: "index_import_runs_on_started_at"
     t.check_constraint "(status::text = 'running'::text) = (finished_at IS NULL)", name: "import_runs_finished_once_ended"
     t.check_constraint "batch_limit > 0 AND ai_cost_usd >= 0::numeric", name: "import_runs_numbers_valid"
     t.check_constraint "jsonb_typeof(counts) = 'object'::text AND jsonb_typeof(notes) = 'array'::text", name: "import_runs_record_shapes"
-    t.check_constraint "stage::text = 'dry_run'::text", name: "import_runs_stage_known"
+    t.check_constraint "stage::text = ANY (ARRAY['dry_run'::character varying, 'drafts'::character varying]::text[])", name: "import_runs_stage_known"
     t.check_constraint "status::text = ANY (ARRAY['running'::character varying, 'done'::character varying, 'time_box'::character varying, 'blocked'::character varying, 'failed'::character varying, 'skipped'::character varying, 'interrupted'::character varying]::text[])", name: "import_runs_status_known"
     t.check_constraint "trigger::text = ANY (ARRAY['scheduler'::character varying, 'cli'::character varying]::text[])", name: "import_runs_trigger_known"
   end
@@ -704,6 +716,26 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_140000) do
     t.check_constraint "(voided_at IS NULL) = (voided_by IS NULL)", name: "purchases_voided_says_who"
     t.check_constraint "quantity > 0", name: "purchases_quantity_positive"
     t.check_constraint "source::text = ANY (ARRAY['manual'::character varying, 'file'::character varying, 'take_over'::character varying]::text[])", name: "purchases_source_known"
+  end
+
+  create_table "scheduled_drafts", force: :cascade do |t|
+    t.bigint "prepared_product_id", null: false
+    t.bigint "import_run_id", null: false
+    t.bigint "preview_id", null: false
+    t.bigint "shop_push_id"
+    t.string "shop_domain", null: false
+    t.string "status"
+    t.datetime "started_at", null: false
+    t.datetime "finished_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["import_run_id"], name: "index_scheduled_drafts_on_import_run_id"
+    t.index ["prepared_product_id"], name: "index_scheduled_drafts_on_prepared_product_id", unique: true
+    t.index ["preview_id"], name: "index_scheduled_drafts_on_preview_id", unique: true
+    t.index ["shop_push_id"], name: "index_scheduled_drafts_on_shop_push_id"
+    t.index ["started_at"], name: "index_scheduled_drafts_on_started_at"
+    t.check_constraint "(status IS NULL) = (finished_at IS NULL)", name: "scheduled_drafts_finished_with_an_outcome"
+    t.check_constraint "status IS NULL OR (status::text = ANY (ARRAY['done'::character varying, 'incomplete'::character varying, 'failed'::character varying, 'blocked'::character varying, 'unknown'::character varying]::text[]))", name: "scheduled_drafts_status_known"
   end
 
   create_table "shop_products", force: :cascade do |t|
@@ -1114,6 +1146,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_140000) do
   add_foreign_key "product_variants", "products", on_delete: :cascade
   add_foreign_key "products", "suppliers"
   add_foreign_key "purchases", "shop_variants", on_delete: :restrict
+  add_foreign_key "scheduled_drafts", "import_runs", on_delete: :restrict
+  add_foreign_key "scheduled_drafts", "prepared_products", on_delete: :restrict
+  add_foreign_key "scheduled_drafts", "shop_pushes", column: "preview_id", on_delete: :restrict
+  add_foreign_key "scheduled_drafts", "shop_pushes", on_delete: :nullify
   add_foreign_key "shop_products", "prepared_products", on_delete: :restrict
   add_foreign_key "shop_push_requests", "prepared_products", on_delete: :cascade
   add_foreign_key "shop_push_requests", "shop_pushes", column: "confirms_id", on_delete: :cascade
