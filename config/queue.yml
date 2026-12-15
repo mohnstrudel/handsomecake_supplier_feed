@@ -1,13 +1,14 @@
 # Solid Queue processes, started by the Puma plugin (config/puma.rb) or by
 # bin/jobs. One worker with a few threads is enough: the jobs are few and
 # spend their time waiting (supplier requests are spaced seconds apart).
+# JOB_THREADS is read through BootSettings (lib/boot_settings.rb).
 default: &default
   dispatchers:
     - polling_interval: 1
       batch_size: 100
   workers:
     - queues: "*"
-      threads: <%= ENV.fetch("JOB_THREADS", 3) %>
+      threads: <%= BootSettings.fetch("JOB_THREADS", 3) %>
       processes: 1
       polling_interval: 1
 
