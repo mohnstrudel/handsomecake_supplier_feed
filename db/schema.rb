@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_15_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_15_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -31,6 +31,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_15_100000) do
     t.datetime "last_sign_in_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.boolean "owner", default: false, null: false
     t.index "lower((email)::text)", name: "index_admin_users_on_lower_email", unique: true
   end
 
@@ -736,6 +737,38 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_15_100000) do
     t.index ["started_at"], name: "index_scheduled_drafts_on_started_at"
     t.check_constraint "(status IS NULL) = (finished_at IS NULL)", name: "scheduled_drafts_finished_with_an_outcome"
     t.check_constraint "status IS NULL OR (status::text = ANY (ARRAY['done'::character varying, 'incomplete'::character varying, 'failed'::character varying, 'blocked'::character varying, 'unknown'::character varying]::text[]))", name: "scheduled_drafts_status_known"
+  end
+
+  create_table "setting_changes", force: :cascade do |t|
+    t.string "key", null: false
+    t.string "action", null: false
+    t.text "old_value"
+    t.text "new_value"
+    t.string "source_before"
+    t.string "source_after"
+    t.boolean "owner_switch", default: false, null: false
+    t.boolean "values_kept", default: true, null: false
+    t.string "changed_by", null: false
+    t.string "note", limit: 200
+    t.datetime "created_at", null: false
+    t.index ["created_at"], name: "index_setting_changes_of_owner_switches", where: "owner_switch"
+    t.index ["key", "created_at"], name: "index_setting_changes_on_key_and_created_at"
+    t.check_constraint "(source_before IS NULL OR (source_before::text = ANY (ARRAY['page'::character varying, 'heroku'::character varying, 'default'::character varying]::text[]))) AND (source_after IS NULL OR (source_after::text = ANY (ARRAY['page'::character varying, 'heroku'::character varying, 'default'::character varying]::text[])))", name: "setting_changes_source_known"
+    t.check_constraint "action::text = ANY (ARRAY['saved'::character varying, 'cleared'::character varying, 'taken_over'::character varying]::text[])", name: "setting_changes_action_known"
+    t.check_constraint "key::text !~ '(SECRET|TOKEN|PASSWORD|_KEY|CLIENT_ID|USERNAME|DATABASE_URL|ADMIN_EMAIL)'::text", name: "setting_changes_hold_no_secret"
+    t.check_constraint "key::text ~ '^[A-Z][A-Z0-9_]*$'::text", name: "setting_changes_key_is_a_name"
+    t.check_constraint "values_kept OR old_value IS NULL AND new_value IS NULL", name: "setting_changes_personal_values_not_kept"
+  end
+
+  create_table "settings", force: :cascade do |t|
+    t.string "key", null: false
+    t.text "value", null: false
+    t.string "saved_by", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["key"], name: "index_settings_on_key", unique: true
+    t.check_constraint "key::text !~ '(SECRET|TOKEN|PASSWORD|_KEY|CLIENT_ID|USERNAME|DATABASE_URL|ADMIN_EMAIL)'::text", name: "settings_hold_no_secret"
+    t.check_constraint "key::text ~ '^[A-Z][A-Z0-9_]*$'::text", name: "settings_key_is_a_name"
   end
 
   create_table "shop_products", force: :cascade do |t|
