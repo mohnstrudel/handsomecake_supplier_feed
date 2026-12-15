@@ -389,6 +389,23 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
       expect(ShopPush.count).to eq(0)
     end
 
+    # #28: the scheduled run's name carries the scheduled run's writes.
+    it "takes no push, a dry run or a write, under the scheduled run's name" do
+      prepared, shop = pushable
+      product = { "PRODUCTS" => prepared.supplier_product.id.to_s }
+
+      [ configured.merge("BY" => Imports::Automation::BY), configured.merge(product, "WRITE" => "yes", "BY" => " Scheduled RUN ", "CONFIRM" => ShopifyHelpers::SHOP) ].each do |env|
+        expect { invoke("shopify:push", env) }.to raise_error(SystemExit).and output(/BY names the scheduled run, which no person pushes under: BY=<your name>\. Nothing was sent\./).to_stderr
+      end
+      expect(shop.mutations).to be_empty
+      expect(shopify_requests).to be_empty
+      expect(ShopPush.count).to eq(0)
+      # An administrator's address is never the name (ShopPushJob takes requested_by, the session's e-mail address).
+      admin = AdminUser.new(email: Imports::Automation::BY, password: "a long enough password")
+      expect(admin).not_to be_valid
+      expect(admin.errors[:email]).to be_present
+    end
+
     # Owner, 2026-12-11.
     it "reads the shop's references again before a write where they are too old: by queries, and it says so" do
       prepared, shop = pushable

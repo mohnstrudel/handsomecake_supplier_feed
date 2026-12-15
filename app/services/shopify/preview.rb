@@ -1,12 +1,15 @@
 module Shopify
-  # The dry run a person looked at before a write from the admin interface,
-  # and whether a write may still rest on it (docs/SHOPIFY.md, "In the admin
-  # interface"). It may while
+  # The dry run a write rests on, and whether it still may (docs/SHOPIFY.md,
+  # "In the admin interface"): the one a person looked at before a write
+  # from the admin interface, or the one the scheduled run made itself
+  # before it creates a draft (Imports::Automation::Drafts). It may while
   #
   # * it is a dry run of this product that found nothing in the way and
   #   something to send,
-  # * a person asked for it: a dry run of the scheduled run
-  #   (Imports::Automation) is a report, and a write never rests on it,
+  # * it is the writer's kind: a person's write rests on a dry run a person
+  #   asked for, never on one of the scheduled run (Imports::Automation),
+  #   which is a report for them; the scheduled run's write rests on a dry
+  #   run of the scheduled run and on no person's (by:),
   # * it is the product's latest push: a later dry run or write replaces it,
   # * it is younger than MAX_AGE,
   # * no decision about the product was made after it and no preparation is
@@ -21,15 +24,22 @@ module Shopify
     MAX_AGE = 30.minutes
     CHANGED = "The product changed after the preview: read the shop again.".freeze
     SCHEDULED = "The scheduled run made this dry run: read the shop yourself before a write.".freeze
+    PERSONS = "A person made this dry run: the scheduled run writes on its own dry runs only.".freeze
 
     module_function
 
     # Why a write may not rest on the preview, as a sentence; nil when it may.
-    # The plan is not built here (see .changed?).
-    def refusal(preview, prepared, now: Time.current)
+    # The plan is not built here (see .changed?). by: who writes; the
+    # scheduled run's name (Imports::Automation::BY) takes only its own dry
+    # runs, any other name, or none, only a person's.
+    def refusal(preview, prepared, now: Time.current, by: nil)
       return "There is no preview of this product: read the shop first." if preview.nil?
       return "That is not a preview of this product." unless preview.dry_run? && preview.prepared_product_id == prepared.id
-      return SCHEDULED if Imports::Automation.scheduled?(preview)
+      if Imports::Automation.scheduled_name?(by)
+        return PERSONS unless Imports::Automation.scheduled?(preview)
+      elsif Imports::Automation.scheduled?(preview)
+        return SCHEDULED
+      end
       return "The preview found something in the way: settle it and read the shop again." unless preview.planned?
       return "The preview found nothing to send." unless sends?(preview)
       return "The product was read or pushed again after this preview: use the latest one." if prepared.shop_pushes.where("id > ?", preview.id).exists?

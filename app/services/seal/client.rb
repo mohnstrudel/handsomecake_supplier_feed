@@ -6,8 +6,9 @@ module Seal
   #   header and nowhere else.
   # * The client reads only. Adding products to a rule is refused before
   #   anything is sent, unless the client was built with allow_writes: true.
-  #   Two places do that, for a write a person confirmed: the task
-  #   shopify:push and ShopPushJob (AGENTS.md).
+  #   Three places do that: the task shopify:push and ShopPushJob, for a
+  #   write a person confirmed, and Imports::Automation::Drafts, the
+  #   scheduled run's creation of a draft in the stage drafts (AGENTS.md).
   # * Only "append" exists as a change. Seal's "edit rule" replaces the
   #   products of a rule with the list it is given; this client has no call
   #   for it, so that a mistake cannot empty the rule.

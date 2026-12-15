@@ -4,11 +4,13 @@ module Shopify
   #   Shopify::Push.new(by: "anna@example.com").call(prepared)   # a dry run
   #
   # A dry run is the default and sends queries only. A write needs
-  # `write: true` and a client that was built to write. Exactly two places
-  # build one, each for a write a person confirmed with their name, the
-  # products and the shop (Shopify::WriteConfirmation): the task
-  # bin/rails shopify:push and ShopPushJob, which the confirmed admin action
-  # queues (docs/SHOPIFY.md, AGENTS.md).
+  # `write: true` and a client that was built to write. Exactly three
+  # places build one, each from Shopify::WriteConfirmation (who, which
+  # products, which shop): the task bin/rails shopify:push and ShopPushJob,
+  # which the confirmed admin action queues, each for a write a person
+  # confirmed, and Imports::Automation::Drafts, the scheduled run in the
+  # stage drafts, for the creation of one new product as a draft on its own
+  # dry run (docs/SHOPIFY.md, AGENTS.md).
   #
   # What happens, in this order:
   #
@@ -97,10 +99,11 @@ module Shopify
 
     # Returns the ShopPush that records what happened.
     #
-    # confirms: the dry run a person confirmed in the admin interface. The
-    # push then goes ahead only while that preview still holds
-    # (Shopify::Preview), checked under the product's lock, so that no
-    # decision or run can come between the check and the write.
+    # confirms: the dry run a person confirmed in the admin interface, or
+    # the scheduled run's own dry run its write rests on. The push then goes
+    # ahead only while that preview still holds (Shopify::Preview, for the
+    # push's name), checked under the product's lock, so that no decision or
+    # run can come between the check and the write.
     def call(prepared, confirms: nil)
       Imports::Lock.with_prepared_product(prepared) do |acquired|
         raise Imports::Busy, "The product is being worked on right now. Try again in a moment." unless acquired
@@ -120,9 +123,10 @@ module Shopify
       @problems = []
       @matches = @digest = @shop_status = nil
       @creation_mapped = false
+      @finished = nil
       @sent_stock = nil
       @reading = @references_reading = nil
-      if @confirms && (refusal = Preview.refusal(@confirms, @prepared, now: @now.call) || other_kind)
+      if @confirms && (refusal = Preview.refusal(@confirms, @prepared, now: @now.call, by: @by) || other_kind)
         blocker("preview_outdated", refusal)
         return finish("blocked", nil)
       end
@@ -169,6 +173,15 @@ module Shopify
       # Whatever broke: the steps that were sent before it are not lost.
       step("push", "failed", errors: [ { "message" => "#{e.class}: #{e.message}".truncate(300) } ])
       finish(@write ? "failed" : "blocked", plan)
+      raise
+    rescue SignalException => e
+      # Heroku stops a dyno with SIGTERM, a person with Ctrl-C: what was
+      # sent so far is recorded, once, and the signal goes on. What the
+      # request that was under way did is not known.
+      unless @finished
+        step("push", "failed", errors: [ { "message" => "The run was stopped by a signal (#{e.class}): what the request under way did is not known." } ])
+        finish(@write ? "failed" : "blocked", plan)
+      end
       raise
     end
 
@@ -635,7 +648,7 @@ module Shopify
       problems = (plan&.problems.to_a + @problems).uniq
       # What the shop was found to have and the digest of the plan the push
       # started from: what a person decides about, and confirms, later.
-      push = @prepared.shop_pushes.create!(
+      push = @finished = @prepared.shop_pushes.create!(
         action: @action, dry_run: !@write, status: status, started_by: @by, shopify_product_id: @prepared.reload.shop_product&.shopify_product_id, run_id: @run_id,
         product_status: @shop_status, steps: @steps, problems: problems.map(&:to_h), matches: @matches, plan_digest: @digest, finished_at: @now.call
       )

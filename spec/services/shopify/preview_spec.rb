@@ -35,6 +35,28 @@ RSpec.describe Shopify::Preview do
     expect(described_class.refusal_with_plan(scheduled, prepared, now: now)).to eq(described_class::SCHEDULED)
   end
 
+  # #28: the scheduled run writes in the stage drafts, and only on a dry run
+  # it made itself; a person's write still rests on a person's dry run only.
+  it "carries the write of whoever made it: the scheduled run's its own, a person's theirs" do
+    scheduled = push(started_by: Imports::Automation::BY)
+    persons = push(started_by: "owner@example.com", at: now - 30.seconds)
+
+    expect(described_class.refusal(scheduled, prepared, now: now, by: "owner@example.com")).to eq(described_class::SCHEDULED)
+    expect(described_class.refusal(persons, prepared, now: now, by: Imports::Automation::BY)).to eq(described_class::PERSONS)
+    expect(described_class.refusal(persons, prepared, now: now, by: " Scheduled  RUN ")).to eq(described_class::PERSONS)
+    expect(described_class.refusal(persons, prepared, now: now, by: "owner@example.com")).to be_nil
+    expect(described_class.refusal(persons, prepared, now: now)).to be_nil
+
+    own = push(started_by: Imports::Automation::BY, at: now - 10.seconds)
+    expect(described_class.refusal(own, prepared, now: now, by: Imports::Automation::BY)).to be_nil
+    expect(described_class.refusal(own, prepared, now: now)).to eq(described_class::SCHEDULED)
+    # Everything else holds for both: a later push replaces it, a blocked one carries nothing.
+    expect(described_class.refusal(scheduled, prepared, now: now, by: Imports::Automation::BY)).to eq("The product was read or pushed again after this preview: use the latest one.")
+    expect(described_class.refusal(push(started_by: Imports::Automation::BY, status: "blocked"), prepared, now: now, by: Imports::Automation::BY)).to eq(
+      "The preview found something in the way: settle it and read the shop again."
+    )
+  end
+
   it "needs a preview that found nothing in the way and something to send" do
     expect(refusal(push(status: "blocked"))).to eq("The preview found something in the way: settle it and read the shop again.")
     expect(refusal(push(steps: [ { "name" => "selling_plan", "status" => "ok" } ]))).to eq("The preview found nothing to send.")

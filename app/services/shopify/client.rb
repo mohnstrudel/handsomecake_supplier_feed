@@ -9,8 +9,10 @@ module Shopify
   # * The API version is pinned in the URL (SHOPIFY_API_VERSION).
   # * The client reads only. A document that contains a mutation is refused
   #   before anything is sent, unless the client was built with
-  #   allow_mutations: true. Two places do that, for a write a person
-  #   confirmed: the task shopify:push and ShopPushJob (AGENTS.md).
+  #   allow_mutations: true. Three places do that: the task shopify:push
+  #   and ShopPushJob, for a write a person confirmed, and
+  #   Imports::Automation::Drafts, the scheduled run's creation of a draft
+  #   in the stage drafts (AGENTS.md).
   # * "Throttled" is waited out as the API's own cost report says, a limited
   #   number of times.
   # * An answer with errors is an error, also when it carries part of the
