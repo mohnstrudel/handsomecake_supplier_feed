@@ -6,8 +6,13 @@ module Seal
   #   header and nowhere else.
   # * The client reads only. Adding products to a rule is refused before
   #   anything is sent, unless the client was built with allow_writes: true.
-  #   Two places do that, for a write a person confirmed: the task
-  #   shopify:push and ShopPushJob (AGENTS.md).
+  #   Three places do that: the task shopify:push and ShopPushJob, for a
+  #   write a person confirmed, and Imports::Automation::Drafts, the
+  #   scheduled run's creation of a draft in the stage drafts (AGENTS.md).
+  # * A change is sent once at the transport level: its HTTP client retries
+  #   nothing after a timeout, a failed connection or a 5xx, since the
+  #   request may have been carried out (max_retries: 0). Reading keeps the
+  #   HTTP client's retries.
   # * Only "append" exists as a change. Seal's "edit rule" replaces the
   #   products of a rule with the list it is given; this client has no call
   #   for it, so that a mistake cannot empty the rule.
@@ -20,7 +25,7 @@ module Seal
 
     def initialize(token: FeedSettings.seal_api_token, http: nil, allow_writes: false)
       @token = token
-      @http = http
+      @given_http = http
       @allow_writes = allow_writes
     end
 
@@ -42,7 +47,7 @@ module Seal
       raise ArgumentError, "No product was given." if ids.empty?
 
       body = { "id" => Integer(rule_id), "product_variants" => ids.map { |id| { "product_id" => id, "variant_id" => nil } } }
-      answer = request { http.put_json("#{BASE}/subscription-rule/append-product-variants", body, headers: headers) }
+      answer = request { http_once.put_json("#{BASE}/subscription-rule/append-product-variants", body, headers: headers) }
       EventLog.info("seal.append", rule: Integer(rule_id), products: ids.size)
       answer
     end
@@ -50,7 +55,12 @@ module Seal
     private
 
     def http
-      @http ||= Http::Client.for_service(hosts: [ HOST ], max_response_bytes: MAX_RESPONSE_BYTES, user_agent: USER_AGENT)
+      @http ||= @given_http || Http::Client.for_service(hosts: [ HOST ], max_response_bytes: MAX_RESPONSE_BYTES, user_agent: USER_AGENT)
+    end
+
+    # For a change: no retry. A client given an HTTP client of its own (specs) uses that one.
+    def http_once
+      @http_once ||= @given_http || Http::Client.for_service(hosts: [ HOST ], max_retries: 0, max_response_bytes: MAX_RESPONSE_BYTES, user_agent: USER_AGENT)
     end
 
     def headers = { "X-Seal-Token" => @token }

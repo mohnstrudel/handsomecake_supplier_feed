@@ -222,6 +222,33 @@ Successor listings proposed (<%= successors["total"] %>):
 <% end %>
 <% end %>
 <% end %>
+<% if (drafts = @content["scheduled_drafts"]) && report_drafts?(drafts) %>
+
+SCHEDULED DRAFTS
+Stage <%= report_code(drafts["stage"]) %>: at most <%= drafts.dig("limits", "per_run") %> a run and <%= drafts.dig("limits", "per_day") %> a business day; <%= drafts["today"] %> attempted today.
+<% if (stop = drafts["stop"]) %>
+Stopped by an administrator since <%= report_time(stop["since"], zone) %>: no draft is created until the stop is released.
+<% end %>
+<% if drafts["write_stops"].present? %>
+The writes ended: <%= report_counts(drafts["write_stops"]) %>.
+<% end %>
+<% [ [ "Created", drafts["created"] ], [ "Not done", drafts["unfinished"] ] ].each do |label, list| %>
+<% next if list.nil? || list["total"].to_i.zero? %>
+<%= label %> (<%= list["total"] %>):
+<% list["items"].each do |item| %>
+* <%= report_line(item, report_draft(item)) %><%= " Shop: #{item['url']}" if item["url"] %>
+<% end %>
+<% if (more = report_more(list)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% if (waiting_drafts = drafts["waiting"]) %>
+Would be created now: <%= waiting_drafts["would_create"] %><%= "; waiting: #{report_counts(waiting_drafts['by_reason'])}" if waiting_drafts["by_reason"].present? %>.
+<% waiting_drafts.dig("next", "items").to_a.each do |item| %>
+* next: <%= report_line(item) %>
+<% end %>
+<% end %>
+<% end %>
 <% if (plan = @content["instalment_plan"]) %>
 
 INSTALMENT PLAN

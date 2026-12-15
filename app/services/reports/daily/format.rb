@@ -123,6 +123,21 @@ module Reports
       DAILY_JOBS = { "stock_listings" => "the listings behind the stock", "listings" => "the other known listings", "shop_stock" => "the shop's stock" }.freeze
       DAILY_STATUSES = { "waiting" => "not finished yet", "running" => "still running", "failed" => "failed", "blocked" => "stopped, the supplier refused" }.freeze
 
+      # What came of the scheduled run's attempt to create a draft.
+      def report_draft(item)
+        parts = [ item["status"] == "unknown" ? "unknown: its process stopped during the write, look in the shop for it before anything is pushed" : report_code(item["status"]) ]
+        parts << report_codes(item["codes"]) if item["codes"].present?
+        parts << item["steps"].map { |step| "#{report_code(step['step'])} #{step['status']}" }.join(", ") if item["steps"].present?
+        parts.join("; ")
+      end
+
+      # Whether the section of the scheduled drafts says anything: in the
+      # stage drafts always, otherwise only where something happened.
+      def report_drafts?(drafts)
+        drafts["stage"] == "drafts" || drafts["stop"] || drafts["write_stops"].present? ||
+          [ drafts["created"], drafts["unfinished"] ].any? { |list| list && list["total"].to_i.positive? }
+      end
+
       def report_daily_job(job)
         what = "#{DAILY_JOBS.fetch(job['job'], report_code(job['job']))}: #{DAILY_STATUSES.fetch(job['status'], report_code(job['status']))}"
         job["error_class"] ? "#{what} (#{job['error_class']})" : what

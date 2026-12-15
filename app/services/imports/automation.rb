@@ -4,9 +4,11 @@ module Imports
   # it may do is the stage the owner set on the app (IMPORT_AUTOMATION); off
   # is the default and does nothing.
   module Automation
-    # Who a dry run of the scheduled run was made by, in shop_pushes. Not an
-    # e-mail address, so no administrator has this name; a write from the
-    # admin interface never rests on such a dry run (Shopify::Preview).
+    # Who a dry run or a write of the scheduled run was made by, in
+    # shop_pushes. Not an e-mail address, so no administrator has this name,
+    # and the task shopify:push refuses it. A person's write never rests on
+    # such a dry run, and the scheduled run's write rests on nothing else
+    # (Shopify::Preview).
     BY = "scheduled run".freeze
 
     # Why the run asked no model, or stopped asking: the pipeline's reasons
@@ -31,9 +33,27 @@ module Imports
       "seal_failed" => "Seal could not be asked whether its rule lists a product"
     }.freeze
 
+    # Why the run's writes (stage drafts, Drafts) ended. The limits and the
+    # time end them too, and are notes only.
+    WRITE_STOPS = {
+      "stage_changed" => "the stage is not drafts (IMPORT_AUTOMATION)",
+      "shop_not_named" => "IMPORT_AUTOMATION_SHOP does not name the configured shop",
+      "stopped_by_person" => "an administrator stopped the writes of the scheduled run",
+      "doubt_today" => "a draft of this business day failed, or its outcome is not known: a person looks first",
+      "shop_stopped" => "the shop or Seal stopped the dry runs",
+      "supplier_refused" => "the supplier refused the reading of a listing in this run",
+      "write_incomplete" => "a draft does not read back as complete",
+      "write_blocked" => "a write was blocked",
+      "write_failed" => "a write failed"
+    }.freeze
+
     module_function
 
     def scheduled?(push) = push&.started_by == BY
+
+    # Whether a name is the scheduled run's, spaces and case aside: a name no
+    # person may write under.
+    def scheduled_name?(name) = name.to_s.squish.casecmp?(BY)
 
     # Whether a person is at the prepared product, so that the code leaves
     # it alone: a preparation a person queued, a dry run or a write a person

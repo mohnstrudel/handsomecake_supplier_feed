@@ -55,11 +55,11 @@ RSpec.describe Imports::Automation::Run do
     it "counts a value that is not a stage of this version as off, the stages of the next tickets included, and says which" do
       listing(1)
 
-      %w[drafts activate yes].each do |value|
+      %w[activate draft yes].each do |value|
         result = automate(model.merge("IMPORT_AUTOMATION" => value))
 
         expect(result).to have_attributes(stage: "off", unknown: value, run: nil)
-        expect(events("import.automation_off").last).to eq([ :warn, "import.automation_off", { setting: value, stages: %w[off dry_run] } ])
+        expect(events("import.automation_off").last).to eq([ :warn, "import.automation_off", { setting: value, stages: %w[off dry_run drafts] } ])
       end
       expect([ ImportRun.count, PreparedProduct.count ]).to eq([ 0, 0 ])
       expect(openai_requests).to be_empty

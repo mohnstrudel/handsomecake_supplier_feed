@@ -23,14 +23,18 @@ and, once the owner switched it on, pushes, activates or keeps the stock of
 one product a person confirmed.
 
 **What runs by itself** is the scheduled run of the import, once the owner
-set its stage (`IMPORT_AUTOMATION=dry_run`; [`IMPORT.md`](IMPORT.md), "The
-scheduled run"): it makes dry runs of the push, queries only, and writes
-nothing to the shop; like every push that would create a product, a dry run
-of it may read the supplier's listing again for the starting stock (see
-[The starting stock](#the-starting-stock)). **What does not exist yet**: anything that writes by itself, and the
-rest listed under [Not built yet](#not-built-yet). The client refuses a
-mutation unless it was built to write, which two places do (see
-[Reading only](#reading-only)).
+set its stage ([`IMPORT.md`](IMPORT.md), "The scheduled run"). In the stage
+`dry_run` it makes dry runs of the push, queries only, and writes nothing to
+the shop; like every push that would create a product, a dry run of it may
+read the supplier's listing again for the starting stock (see
+[The starting stock](#the-starting-stock)). In the stage `drafts` (#28) it
+also creates the new products nothing stands in the way of as drafts, each
+on a dry run it made itself, within its limits, in the shop
+`IMPORT_AUTOMATION_SHOP` names ([`IMPORT.md`](IMPORT.md), "The drafts").
+**What does not exist yet**: anything else that writes by itself (a
+completion, an activation, the stock), and the rest listed under
+[Not built yet](#not-built-yet). The client refuses a mutation unless it
+was built to write, which three places do (see [Reading only](#reading-only)).
 
 Statements about Shopify's API in this document were read in Shopify's
 documentation on 2026-12-07. The inspection, the references and the plan ran
@@ -611,7 +615,7 @@ Decided by the owner on 2026-12-09:
 | A person says that a product of the shop is another statue; then it no longer stops the prepared one. | `Imports::Decisions#declare_other_statue`, `shopify:link ANOTHER_STATUE=yes` and the admin interface (see [Another statue](#another-statue)). |
 | A second statue of a character is created as the "2.0": the number stands in the SKU and in the title (`… - Reze 2.0 \| …`). | `Imports::SkuAssignment`, `Imports::Title`. A product that would have the SKU or the whole title of a statue a person said is another one is numbered on its next preparation; until then the plan is stopped (`sku_of_other_statue`, `title_of_other_statue`). |
 | A push from the admin interface is confirmed with the button of the page that names the product and the shop; the domain is not typed. | `Admin::ShopController#confirm`: the form carries the domain the page showed, and the write is refused when another one is configured by then. |
-| The admin interface may push one product a person confirmed: the second and last place that writes, beside the task. | `ShopPushJob`, off until the owner sets `SHOPIFY_ADMIN_PUSH_ENABLED` (see [Pushing from the admin interface](#pushing-from-the-admin-interface)); not run against the live shop yet. |
+| The admin interface may push one product a person confirmed: the second place that writes, beside the task; the third is the scheduled run's stage `drafts` (#28). | `ShopPushJob`, off until the owner sets `SHOPIFY_ADMIN_PUSH_ENABLED` (see [Pushing from the admin interface](#pushing-from-the-admin-interface)); not run against the live shop yet. |
 
 Decided by the owner on 2026-12-10:
 
@@ -622,7 +626,7 @@ Decided by the owner on 2026-12-10:
 | The stock of a product the shop had is written only after a person took it over and stated the owner's own units per variant. | `Imports::Decisions#take_over_stock`, the section "Shop" (see [Taking the stock over](#taking-the-stock-over)). |
 | A closed pre-order or a listing that is gone keeps its stock and gets no refill, until a person says it is sold out or the supplier shows it again. | Replaced by the decision of 2026-12-11, confirmed on 2026-12-13 (below): such a listing is like one that sold out. The person's word and its decisions are gone; `import_decisions` keeps the words given. |
 | Price (upward only), cost (both ways) and warehouse location are kept only for products the import created. | The maintenance run (`prices`, `warehouse_location`). A discount a person entered is the one way a price is lowered, for both origins (see [Discounts](#discounts)). |
-| Nothing runs by itself; the maintenance run is written only in the two places that write, with their confirmations. | `MAINTAIN=yes`, `ShopPushJob`; no entry in `config/recurring.yml`. |
+| Nothing runs by itself; the maintenance run is written only by the task and `ShopPushJob`, with their confirmations (the scheduled run never maintains). | `MAINTAIN=yes`, `ShopPushJob`; no entry in `config/recurring.yml`. |
 | The owner enters the webhook subscription himself; the app registers none. | The receiver `POST /webhooks/shopify` (see [What the shop has](#what-the-shop-has)). |
 | No StoreMate connector now: a person keeps the purchases up (admin interface, file import) until StoreMate is connected. | Table `purchases`, `bin/rails stock:purchases` (see [Purchases](#purchases)). |
 | A discount on a product's price is made in this application, not by hand in the shop; the shop's discount codes and automatic discounts are not meant and stay untouched. | A fixed amount off a variant's price, entered in the section "Shop" (`Imports::Decisions#set_discount`, table `discounts`) and written by the maintenance run (`Discounts::Policy`, the step `prices`), for both origins; see [Discounts](#discounts). No discount scope and no discount mutation. Not run against the live shop yet; the questions still open, with the defaults built, are under [Decisions that are open](#decisions-that-are-open). A price a person lowered in the shop without a discount is still raised to the plan's again by a maintenance run of a product the import created (the dry run shows it before anyone confirms). |
@@ -665,10 +669,19 @@ bin/rails shopify:push PRODUCTS=1 MAINTAIN=yes           # DRY RUN of keeping th
 would send. **A dry run is the default** and sends queries only. A write
 needs three things said: who (`BY`), which products (`PRODUCTS`) and which
 shop (`CONFIRM`, the configured domain, typed out). Only then the task builds
-a client that may write, for that run. The admin interface is the second and
-last way to write: one product at a time, resting on a dry run a person
-confirmed (see [Pushing from the admin interface](#pushing-from-the-admin-interface)).
-Both ask `Shopify::WriteConfirmation` whether the three were said.
+a client that may write, for that run. The admin interface is the second way
+to write: one product at a time, resting on a dry run a person confirmed
+(see [Pushing from the admin interface](#pushing-from-the-admin-interface)).
+The third and last is the scheduled run in the stage `drafts`
+(`Imports::Automation::Drafts`, #28): who is the scheduled run, which product
+the one whose dry run the run has just made, which shop
+`IMPORT_AUTOMATION_SHOP`, which the owner sets on the app and which must be
+the configured domain. It creates a new product as a draft, at most
+`IMPORT_AUTOMATION_DRAFTS_PER_RUN` a run and `IMPORT_AUTOMATION_DRAFTS_PER_DAY`
+a business day, and nothing else: no completion, activation, maintenance run
+or `REPLACE_OWN_SKUS` ([`IMPORT.md`](IMPORT.md), "The drafts"). All three ask
+`Shopify::WriteConfirmation` whether the three were said. The task refuses
+`BY` with the scheduled run's name, and no administrator can have it.
 
 **The first writes** (2026-12-08, each with the owner's word for that run,
 from a development machine):
@@ -748,11 +761,19 @@ shop again, and what a write can be checked against.
 A write can be told which dry run it rests on (`Push#call(prepared,
 confirms: preview)`). It then checks, under the product's lock and before it
 sends anything, that the preview still holds (`Shopify::Preview`): it is the
-product's latest push, a dry run a person asked for (not one of the scheduled
-run) that found nothing in the way and something to send, younger than 30
-minutes, with no decision about the product after it and no preparation
-waiting; and the plan, built again, has the preview's digest. Otherwise the push ends `blocked` with `preview_outdated`, and
-nothing is sent. The task does not use this: it confirms by its options.
+product's latest push, a dry run of the writer's kind (a person's write rests
+on a dry run a person asked for, never on one of the scheduled run; the
+scheduled run's write rests on a dry run of the scheduled run, never on a
+person's: `Preview.refusal(…, by:)`, the push's own name) that found nothing
+in the way and something to send, younger than 30 minutes, with no decision
+about the product after it and no preparation waiting; and the plan, built
+again, has the preview's digest. Otherwise the push ends `blocked` with
+`preview_outdated`, and nothing is sent. The task does not use this: it
+confirms by its options.
+
+A push that a signal stops (SIGTERM, Ctrl-C) records what it had sent, as
+`failed` for a write and `blocked` for a dry run, and lets the signal go on:
+"Every push is recorded" holds also for a run Heroku stops.
 
 If the shop created the product and the row that links it could not be
 written, the next plan finds the product by its SKU and title and stops
@@ -1203,7 +1224,8 @@ cost and everything else stay the shop's.
 `Shopify::Push` with `maintain` (`MAINTAIN=yes`, or "Check stock and prices
 (dry run)" in the admin interface) is a run of its own, like an activation:
 the action `maintain` in `shop_pushes`, a dry run unless it was told to
-write, written only in the two places that write, read back. It creates
+write, written only by the task and `ShopPushJob` (the scheduled run never
+maintains), read back. It creates
 nothing and completes nothing. A run maintains or activates or replaces SKUs,
 never two of these.
 
@@ -1526,15 +1548,20 @@ database (nothing was written to the shop, to Seal or anywhere else):
   (`Shopify::Document`). A document with a mutation or a subscription raises
   `Shopify::ReadOnlyError`; no request is made.
 * A client that may write has to be built with `allow_mutations: true`, and
-  a Seal client that may write with `allow_writes: true`. Two places do that,
-  each only when `Shopify::WriteConfirmation` says that who, which products
-  and which shop were said: the task `shopify:push` with `WRITE=yes`, a name,
-  the products and the shop's domain typed out; and `ShopPushJob`, which a
-  push confirmed in the admin interface queues (the button of a page that
-  names the product and the shop), with
-  `SHOPIFY_ADMIN_PUSH_ENABLED` on. Both write pushes, activations and
-  maintenance runs. `spec/services/shopify/push_spec.rb` checks that there is
-  no third place. The scheduled run of the import builds clients that read
+  a Seal client that may write with `allow_writes: true`. Three places do
+  that, each only when `Shopify::WriteConfirmation` says that who, which
+  products and which shop were said: the task `shopify:push` with
+  `WRITE=yes`, a name, the products and the shop's domain typed out;
+  `ShopPushJob`, which a push confirmed in the admin interface queues (the
+  button of a page that names the product and the shop), with
+  `SHOPIFY_ADMIN_PUSH_ENABLED` on; and `Imports::Automation::Drafts`, the
+  scheduled run in the stage `drafts`, with `IMPORT_AUTOMATION_SHOP` naming
+  the configured shop. The first two write pushes, activations and
+  maintenance runs; the third creates new products as drafts and nothing
+  else. `spec/services/shopify/push_spec.rb` checks that there is no fourth
+  place, that the third is called by the scheduled run alone and not from a
+  job, and that it names no activation, maintenance run or SKU replacement.
+  In the stage `dry_run` the scheduled run builds clients that read
   (`Shopify::Client.new`, `Seal::Client.new`) and makes dry runs only.
 * `spec/services/shopify/document_spec.rb` checks that every document of the
   inspection is a query, and `spec/tasks/shopify_rake_spec.rb` checks what
@@ -1555,7 +1582,7 @@ Shopify's cost report, or raises:
 | `ReadOnlyError` | The document is not a query. Nothing was sent. |
 | `AuthenticationError` | No token could be obtained, or Shopify rejected it (after one attempt with a new token, where the token can be renewed). |
 | `AccessDeniedError` | The app lacks a scope for a field. |
-| `ThrottledError` | Shopify still throttled after six waits, or answered HTTP 429 after the HTTP client's own retries. |
+| `ThrottledError` | Shopify still throttled after six waits, or answered HTTP 429 (after the HTTP client's own retries for a query; at once for a mutation). |
 | `GraphqlError` | Any other error in the answer, also when part of the data came with it: a caller never works with half an answer unknowingly. |
 | `RequestError` | Network failure, an unexpected HTTP status, a body that is not JSON. |
 
@@ -1566,6 +1593,27 @@ the only allowed host: SSRF guard, no redirects, size limit, no SDK
 **Rate limit.** The API charges points per query and refills them per second
 (100 on the standard plans). A throttled query is repeated after the time the
 API's own cost report implies, at least one second and at most thirty.
+
+**A mutation is sent once** (#28), also at the transport level. A query keeps
+the HTTP client's retries after a timeout, a failed connection, a 5xx or a 429.
+A document that changes something goes through an HTTP client that retries
+nothing (`max_retries: 0`), and so does Seal's append: a request whose answer
+timed out or came back 502 or 504 may have been carried out, and a
+`productSet` sent again would create a second product, since the link row is
+written only once an answer arrived. Such a request raises `RequestError`,
+and the push records the step as `failed`. A 429 on a mutation is not sent
+again either: it raises `ThrottledError`, the push fails and is recorded, and
+an attempt of the scheduled run is closed and never tried again. Two answers
+are repeated for a mutation all the same, because Shopify refused the request
+before it ran it: `THROTTLED` in the answer (waited out as above), and a
+rejected token (401 or 403: one new token, one more try).
+
+After a failed or unknown write, a person looks in the shop before anything
+is pushed again. The product's next dry run finds a product that was created
+without an answer by its SKU or its title (`sku_in_shop`, `title_in_shop`)
+and stops; the person links it (`Imports::Decisions#link_shop_product`) and
+completes it with a push of their own. An append to Seal that failed is
+checked in Seal's rule, which the next push asks before it appends.
 
 **Logs.** `shopify.request` carries the operation name, the cost and the
 points left; `shopify.token` the shop and the lifetime. Never a token, a
@@ -1905,9 +1953,10 @@ dry runs".
 
 ## Not built yet
 
-Pushes, activations or maintenance runs on a schedule or of several products
-at once from the admin interface: releasing those is the owner's (the staged
-rollout; the scheduled run's stage `dry_run` reads only). An image the shop could not process is reported and not replaced:
+Completions, activations or maintenance runs on a schedule, or pushes of
+several products at once from the admin interface: releasing those is the
+owner's (the staged rollout; the scheduled run's stage `dry_run` reads only,
+and its stage `drafts` creates new products as drafts and nothing else). An image the shop could not process is reported and not replaced:
 sending it again, or removing one that was left out later, is a person's
 work in the shop.
 

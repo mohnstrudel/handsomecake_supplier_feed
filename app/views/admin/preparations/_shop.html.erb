@@ -32,6 +32,19 @@
       <% end %>
     </div>
 
+    <% if (draft = shop.scheduled_draft) %>
+      <div class="flex flex-wrap items-center gap-2" id="scheduled-draft">
+        <span class="text-zinc-500">Scheduled run</span>
+        <span>set out to create it as a draft <%= timestamp(draft.started_at) %>:</span>
+        <%= draft.open? ? badge("under way", :warn) : badge(draft.status, draft.status == "done" ? :good : :bad) %>
+        <% if draft.status == "unknown" %>
+          <span class="text-xs font-medium text-rose-700">Its process stopped during the write. Look in the shop for it before anything is pushed.</span>
+        <% elsif draft.status && draft.status != "done" %>
+          <span class="text-xs text-zinc-500">The scheduled run does not try again: what is left is a person's push.</span>
+        <% end %>
+      </div>
+    <% end %>
+
     <%= render "stock", shop: shop, small: small if link %>
 
     <% if shop.other_statues.any? %>

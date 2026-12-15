@@ -4,13 +4,14 @@
 # codes and the sentences the run said, never a prompt, a supplier's text or
 # a credential.
 class ImportRun < ApplicationRecord
-  STAGES = %w[dry_run].freeze
+  STAGES = %w[dry_run drafts].freeze
   # running:     not finished yet, or its process died (the next run says so)
   # done:        it did what was due, as far as its limit reached
   # time_box:    it stopped at its time box; the rest waits for the next run
   # blocked:     a host refused: the supplier's (AGENTS.md, rule 7), which
   #              ends the run, or ends the readings of listings where it
-  #              refused one, or the shop's, which ends its dry runs
+  #              refused one, or the shop's, which ends its dry runs; or a
+  #              draft it set out to create failed, or its outcome is not known
   # failed:      an error it did not expect
   # skipped:     another run was working; this one did nothing
   # interrupted: its process stopped before it finished
@@ -35,11 +36,21 @@ class ImportRun < ApplicationRecord
   #                    supplier for again, for a starting stock: one
   #                    reading of the synchronisation each, a refused or
   #                    failed one too (at most the run's limit)
+  # drafts_created, drafts_incomplete, drafts_failed, drafts_blocked:
+  #                    the drafts it set out to create (stage drafts), by
+  #                    what the write came to
+  # drafts_left:       products it could have created and left: a person
+  #                    or another process held them, or they were no longer
+  #                    eligible when it came to them
+  # drafts_waiting:    products it would create that it did not reach (the
+  #                    limits, the time, a stop)
   COUNTS = %w[
     listings_new listings_waiting products_again products_waiting products_left products_failed steps_run ai_requests
     dry_runs_create dry_runs_complete dry_runs_blocked dry_runs_nothing dry_runs_left dry_runs_waiting listings_read
+    drafts_created drafts_incomplete drafts_failed drafts_blocked drafts_left drafts_waiting
   ].freeze
   DRY_RUNS = %w[dry_runs_create dry_runs_complete dry_runs_blocked dry_runs_nothing].freeze
+  DRAFTS = %w[drafts_created drafts_incomplete drafts_failed drafts_blocked].freeze
 
   validates :stage, inclusion: { in: STAGES }
   validates :status, inclusion: { in: STATUSES }
@@ -67,6 +78,8 @@ class ImportRun < ApplicationRecord
   def noted?(code) = notes.any? { |entry| entry["code"] == code.to_s }
 
   def dry_runs = DRY_RUNS.sum { |name| number(name) }
+  # The drafts it set out to create, whatever came of them.
+  def drafts = DRAFTS.sum { |name| number(name) }
   def duration = finished_at && (finished_at - started_at)
   def readonly? = persisted? && finished_at_in_database.present?
 end

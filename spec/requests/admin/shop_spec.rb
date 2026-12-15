@@ -55,6 +55,20 @@ RSpec.describe "Admin shop section", type: :request do
     get tab(prepared)
   end
 
+  # #28: the scheduled run's one attempt, and what came of it.
+  it "says when the scheduled run set out to create the product, and to look in the shop where that is not known" do
+    prepared = prepared_in
+    run = ImportRun.create!(stage: "drafts", status: "blocked", trigger: "scheduler", started_at: 1.hour.ago, finished_at: 50.minutes.ago, batch_limit: 10)
+    dry_run = prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "create", started_by: Imports::Automation::BY, finished_at: 1.hour.ago)
+    ScheduledDraft.create!(prepared_product: prepared, import_run: run, preview: dry_run, shop_domain: ShopifyHelpers::SHOP, started_at: 1.hour.ago,
+                           status: "unknown", finished_at: 50.minutes.ago)
+
+    get tab(prepared)
+
+    expect(html.at_css("#scheduled-draft").text.squish).to include("Scheduled run set out to create it as a draft", "unknown",
+                                                                   "Its process stopped during the write. Look in the shop for it before anything is pushed.")
+  end
+
   it "reads the shop in a job, and the page shows what the job recorded" do
     prepared = prepared_in
 

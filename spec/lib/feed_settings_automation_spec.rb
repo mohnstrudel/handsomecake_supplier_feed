@@ -17,8 +17,19 @@ RSpec.describe FeedSettings do
       with_env("IMPORT_AUTOMATION" => "off") { expect(described_class.import_automation_stage).to eq("off") }
     end
 
+    it "is drafts, the only stage that writes, when the owner set it, whatever the case and spacing" do
+      expect(described_class.import_automation_writes?).to be(false)
+      with_env("IMPORT_AUTOMATION" => " DRAFTS ") do
+        expect(described_class.import_automation_stage).to eq("drafts")
+        expect(described_class.import_automation_writes?).to be(true)
+      end
+      %w[off dry_run activate draft yes true].each do |value|
+        with_env("IMPORT_AUTOMATION" => value) { expect(described_class.import_automation_writes?).to be(false) }
+      end
+    end
+
     it "counts anything that is not a stage of this version as off, the stages of later versions included, and keeps the value to say so" do
-      %w[drafts activate on true dry-run].each do |value|
+      %w[activate draft on true dry-run].each do |value|
         with_env("IMPORT_AUTOMATION" => value) do
           expect(described_class.import_automation_stage).to eq("off")
           expect(described_class.import_automation_unknown).to eq(value)
@@ -59,5 +70,50 @@ RSpec.describe FeedSettings do
       expect(described_class.import_automation_dry_run_after_hours).to eq(336)
     end
     with_env("IMPORT_AUTOMATION_LIMIT" => "many") { expect(described_class.import_automation_limit).to eq(10) }
+  end
+
+  describe "the shop the scheduled run writes to" do
+    let(:configured) { { "SHOPIFY_SHOP_DOMAIN" => "handsome-test.myshopify.com" } }
+
+    it "is not named unless IMPORT_AUTOMATION_SHOP is the configured domain" do
+      expect(described_class.import_automation_shop).to be_nil
+      expect(described_class.import_automation_shop_named?).to be(false)
+      with_env(configured) { expect(described_class.import_automation_shop_named?).to be(false) }
+      with_env(configured.merge("IMPORT_AUTOMATION_SHOP" => "another-shop.myshopify.com")) do
+        expect(described_class.import_automation_shop).to eq("another-shop.myshopify.com")
+        expect(described_class.import_automation_shop_named?).to be(false)
+      end
+      with_env(configured.merge("IMPORT_AUTOMATION_SHOP" => "handsomecake.com")) { expect(described_class.import_automation_shop).to be_nil }
+      with_env("IMPORT_AUTOMATION_SHOP" => "handsome-test.myshopify.com") { expect(described_class.import_automation_shop_named?).to be(false) }
+    end
+
+    it "is named with a scheme, a slash, spaces or capitals around the configured domain" do
+      with_env(configured.merge("IMPORT_AUTOMATION_SHOP" => " https://Handsome-Test.myshopify.com/ ")) do
+        expect(described_class.import_automation_shop).to eq("handsome-test.myshopify.com")
+        expect(described_class.import_automation_shop_named?).to be(true)
+      end
+    end
+  end
+
+  describe "the limits of the drafts" do
+    it "are 3 a run and 10 a business day unless set, and never none" do
+      expect([ described_class.import_automation_drafts_per_run, described_class.import_automation_drafts_per_day ]).to eq([ 3, 10 ])
+      with_env("IMPORT_AUTOMATION_DRAFTS_PER_RUN" => "1", "IMPORT_AUTOMATION_DRAFTS_PER_DAY" => "1") do
+        expect([ described_class.import_automation_drafts_per_run, described_class.import_automation_drafts_per_day ]).to eq([ 1, 1 ])
+      end
+      with_env("IMPORT_AUTOMATION_DRAFTS_PER_RUN" => "0", "IMPORT_AUTOMATION_DRAFTS_PER_DAY" => "-4") do
+        expect([ described_class.import_automation_drafts_per_run, described_class.import_automation_drafts_per_day ]).to eq([ 1, 1 ])
+      end
+      with_env("IMPORT_AUTOMATION_DRAFTS_PER_RUN" => "500", "IMPORT_AUTOMATION_DRAFTS_PER_DAY" => "5000") do
+        expect([ described_class.import_automation_drafts_per_run, described_class.import_automation_drafts_per_day ]).to eq([ 20, 100 ])
+      end
+    end
+  end
+
+  describe "the values a model named" do
+    it "hold a product back unless the owner set the switch" do
+      expect(described_class.import_automation_model_variants?).to be(false)
+      with_env("IMPORT_AUTOMATION_MODEL_VARIANTS" => "true") { expect(described_class.import_automation_model_variants?).to be(true) }
+    end
   end
 end

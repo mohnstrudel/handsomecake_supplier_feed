@@ -76,7 +76,7 @@ It ends with a verdict and the next steps, for example:
 ```
 == Verdict
 !!  Stage 1 (dry_run)                       not ready. Missing: SEAL_API_TOKEN, IMPORT_AUTOMATION_SINCE
---  Stage 2 (drafts)                        not a stage of this version (#28): IMPORT_AUTOMATION=drafts counts as off
+--  Stage 2 (drafts)                        not ready. Missing: SEAL_API_TOKEN, IMPORT_AUTOMATION_SINCE, IMPORT_AUTOMATION_SHOP
 --  Stage 3 (activate)                      not a stage of this version (#29): IMPORT_AUTOMATION=activate counts as off
 ```
 
@@ -86,8 +86,11 @@ price for each configured model, budgets above zero, libvips, the start
 date, the hourly sync and, once the stage is on, the hourly import. Every
 other `!!` (an old daily entry, failed jobs, no administrator) is listed
 under "Needs a look". The webhook, the jobs and mail are reported but never
-hold stage 1 back. "Next steps" names the open steps of this checklist in
-order. Run it again after each step.
+hold stage 1 back. Stage 2 needs what stage 1 needs, and `IMPORT_AUTOMATION_SHOP`
+naming the configured shop, no administrator's stop in force and no dry run
+of the last day that noted a missing scope; its lines are `--` until the
+stage is `drafts`, `!!` afterwards. "Next steps" names the open steps of
+this checklist in order. Run it again after each step.
 
 **Too old.** A Scheduler entry counts as too old when its last run started
 more than twice its interval and a quarter of an hour ago: 2 h 15 min for an
@@ -266,7 +269,11 @@ The log is JSON lines (section 11). What to look for:
 | `import.automation_off` | The stage is off, or set to a value that is not a stage (then a warning that names it). Nothing was done or recorded. | `/admin/imports`: the panel says "Off" and names a value that is not a stage. |
 | `import.automation_finished` with `"ai_stop":"ai_budget"` | A budget, the day's or the month's, is used up: no model was asked, or model work stopped during the run. The steps that need a model wait; the run goes on with the rest and is not `blocked`. Other codes: `ai_disabled`, `ai_not_configured`, `ai_account` (the provider rejected the key, or no credit), `ai_price_unknown`. | `/admin/imports`: the model cost of today and of this month with what is left, and the tile "Model work" with the reason. `/admin/import_runs`: "model work stopped". |
 | `shopify.push` with `"dry_run":true` | One dry run, the scheduled run's or one a person asked for: `status` `planned` (what a push would send) or `blocked` (what stands in its way). | The product's "Prepared data" tab, section "Shop". The panel on `/admin/imports`: what the latest dry runs say. |
-| `shopify.push` with `"dry_run":false` | A write: `done`, `incomplete` or `failed`. Stage 1 makes none; only a push a person confirmed and the task `shopify:push` write (section 18). | The product's section "Shop". |
+| `shopify.push` with `"dry_run":false` | A write: `done`, `incomplete` or `failed`. Stage 1 makes none. A push a person confirmed and the task `shopify:push` write (section 18), and in stage 2 the scheduled run's drafts (`started_by` "scheduled run"). | The product's section "Shop". |
+| `import.automation_draft` | Stage 2: the scheduled run set out to create a product as a draft. `status` is the write's (`done`, `incomplete`, `failed`, `blocked`) or `error`, with the steps; nothing of what was sent. | `/admin/import_runs`: the column "Drafts". The product's section "Shop": "Scheduled run set out to create it as a draft". |
+| `import.automation_drafts_stopped` | Stage 2: the drafts of this run ended before every product was reached. `code`: `stage_changed`, `shop_not_named`, `stopped_by_person`, `doubt_today`, `shop_stopped`, `supplier_refused` (the run is `blocked`), `write_incomplete`, `write_blocked` or `write_failed` (the run is `blocked`, and no draft is created that business day). | `/admin/import_runs`: the run's badge and notes. |
+| `import.automation_draft_unknown` | Stage 2: an attempt that a process left without an outcome (it was stopped during the write) is closed as `unknown`. The run is `blocked`, and no draft is created that business day. Look in the shop for the product before anything is pushed. | The product's section "Shop", the daily report, and `ops:check` ("Drafts not known"). |
+| `import.automation_stop`, `import.automation_stop_released` | An administrator stopped the drafts, or released the stop; the line names the row, not the person. | `/admin/import_runs` and the panel on `/admin/imports`. |
 | No event | A dry run or a write the admin interface asked for, refused by its job before it began: a `blocked` push with its reason. A dry run is refused while another run works on the product; a write also when `SHOPIFY_ADMIN_PUSH_ENABLED` is off, the person is no longer an administrator, or the confirmed product or shop is not the one the job finds. | The product's section "Shop": the blocked push and why. |
 | `sync.finished` | A synchronisation ended: `status` (`succeeded`, `partial`, `failed`, `blocked`, …) and its counts. `failed` and `blocked` exit with status 1. | `/admin`: the last successful synchronisation and the failures of 7 days. `/admin/sync_runs`. |
 | `sync.refused` | The supplier refused access (HTTP 401, 403 or 451, a CAPTCHA or bot challenge, robots.txt): the run is `blocked` (section 11). | `/admin/sync_runs`: `blocked`. `/admin`: the last failure. |
@@ -384,6 +391,62 @@ the 20 that Essential-0 allows (section 14). Basic allows one dyno per
 process type, which is one web and one worker dyno
 ([Dyno tiers](https://devcenter.heroku.com/articles/dyno-tiers)). Section 14
 says how to start it and how to go back.
+
+## Switching on stage 2 of the scheduled run
+
+Stage 2 (`IMPORT_AUTOMATION=drafts`, #28) does what stage 1 does and then
+creates the new products nothing stands in the way of as drafts, each on a
+dry run it made itself minutes before, in the shop `IMPORT_AUTOMATION_SHOP`
+names ([`IMPORT.md`](IMPORT.md), "The drafts"). It creates and does nothing
+else: no completion, no activation, no stock or price of a product the shop
+has. It is the first time the app writes to the live shop by itself: every
+step is the owner's.
+
+1. **Deploy**, then `heroku run bin/rails ops:check`. Stage 1 is on and
+   ready, and the verdict says "Stage 2 (drafts): not ready. Missing:
+   IMPORT_AUTOMATION_SHOP" and nothing else. Anything more in that line
+   (a stop in force, a dry run of the last day that noted `scopes_missing`)
+   is settled first.
+2. **Read `/admin/import_runs`**: "What stage 2 would create now", and what
+   waits for which reason, each count a link to the products. Two reasons
+   are the owner's decisions of #28: a product whose edition or colour a
+   model named waits until `IMPORT_AUTOMATION_MODEL_VARIANTS=true`, and a
+   product whose studio the shop lacks waits for a person's push, which
+   creates the studio. Read the first of them before you switch the
+   setting on.
+3. **Both limits at 1, and the shop named**:
+   `heroku config:set IMPORT_AUTOMATION_DRAFTS_PER_RUN=1 IMPORT_AUTOMATION_DRAFTS_PER_DAY=1 IMPORT_AUTOMATION_SHOP=<the shop's domain>`.
+   `ops:check` now says "Stage 2 (drafts): ready to be switched on".
+4. **With the owner's word for that run**: `heroku config:set
+   IMPORT_AUTOMATION=drafts`, then, while no scheduled run is going,
+   `heroku run bin/rails imports:automate`. It prints the line
+   "Drafts: created 1, …".
+5. **Look at the draft in Shopify** against the push's row (the product's
+   section "Shop"): status draft, the title with "Resin Statue", the SKU,
+   price and cost, a stock of 2, the metafields, every image processed,
+   German and French, six channels, and Partial Payments in Seal for a
+   pre-order.
+6. **Leave it at 1 and 1 for a day** and read the daily report's section
+   "Scheduled drafts". Then unset the two limits (3 a run and 10 a day) or
+   set the owner's numbers.
+
+**What to watch first**: `import.automation_draft` and
+`import.automation_drafts_stopped` in `heroku logs --process-type
+scheduler`; `shopify.push` with `"dry_run":false`; `/admin/import_runs`; the
+report's section; Seal's rule "Partial Payments". Step 8 of the first
+checklist lists the events.
+
+**Switching it off**: `heroku config:set IMPORT_AUTOMATION=dry_run` (or
+`off`): no run that starts afterwards writes. At once, also for a run that
+is going: the button "Stop creating drafts" on `/admin/import_runs` or the
+panel on `/admin/imports`, read before every product; a write that has
+begun is finished (seconds to about a minute). It stays in force until an
+administrator releases it, and releasing it gives back what the stage
+allows, never more. `heroku ps:stop` on the Scheduler's dyno stops the
+process itself: a run between two products records itself as
+`interrupted`; one in a write records the push as `failed`, leaves the
+attempt without an outcome, and the next run closes it as `unknown` and
+creates no draft that business day. Nothing is created twice.
 
 ## What is in the repository
 
@@ -984,12 +1047,16 @@ nothing is sent to the shop before.
 `bin/rails imports:automate` prepares, every hour, the listings the feed first
 saw since a start date and the prepared products whose steps are due again,
 and then reads in dry runs what a push would do for the ready products
-(`docs/IMPORT.md`, "The scheduled run"). It writes nothing to the shop or to
-Seal. What it does is the stage set on the app; the default, `off`, does
+(`docs/IMPORT.md`, "The scheduled run"). In the stage `dry_run` it writes
+nothing to the shop or to Seal; in the stage `drafts` it then creates the new
+products nothing stands in the way of as drafts (`docs/IMPORT.md`, "The
+drafts"). What it does is the stage set on the app; the default, `off`, does
 nothing. Only the owner sets it.
 
 **Switching it on** has a checklist of its own at the top of this guide:
-[Switching on stage 1 of the scheduled run](#switching-on-stage-1-of-the-scheduled-run).
+[Switching on stage 1 of the scheduled run](#switching-on-stage-1-of-the-scheduled-run),
+and stage 2 one of its own:
+[Switching on stage 2 of the scheduled run](#switching-on-stage-2-of-the-scheduled-run).
 `heroku run bin/rails ops:check` says which of its steps are still open.
 
 **The Scheduler entry.** Nothing in the repository creates it. In the
@@ -1020,6 +1087,7 @@ so that it finds what the sync has just read. What it uses, by config var
 | `IMPORT_AI_ENABLED`, `OPENAI_API_KEY` | Model work (section 16); without them the steps that need a model wait. |
 | `SHOPIFY_SHOP_DOMAIN` and the shop's credentials (section 18) | The dry runs; without them the run makes none and says so. |
 | `SEAL_API_TOKEN` | The dry run of a pre-order, whose instalment plan belongs to Seal; without it such a product gets none. |
+| `IMPORT_AUTOMATION_SHOP`, `IMPORT_AUTOMATION_DRAFTS_PER_RUN`, `IMPORT_AUTOMATION_DRAFTS_PER_DAY`, `IMPORT_AUTOMATION_MODEL_VARIANTS` | Stage 2: the shop the drafts are created in, the limits, and whether a value a model named may go in a draft ([`ENVIRONMENT.md`](ENVIRONMENT.md)). |
 
 **While the stage is off**, each run logs `import.automation_off` and does
 nothing else, and `heroku run bin/rails imports:automate` prints
@@ -1028,11 +1096,14 @@ budgets and then the stage are step 6 of the checklist; after a
 `suppliers:initial_sync`, move the start date past it.
 
 **Switching it off**: `heroku config:set IMPORT_AUTOMATION=off` (or
-`heroku config:unset IMPORT_AUTOMATION`). A run reads the stage once, when it
-starts: one under way finishes as it started, or is stopped and records
+`heroku config:unset IMPORT_AUTOMATION`). A run reads the stage when it
+starts, and in the stage `drafts` again before every product it would
+create: one under way finishes as it started, or is stopped and records
 itself as `interrupted`; the next run does nothing. Removing the Scheduler
-entry stops the runs altogether. Any other value, `drafts` and `activate`
-included, counts as `off` in this version.
+entry stops the runs altogether. Any other value, `activate` included,
+counts as `off` in this version. The drafts of a run that is going stop at
+once with the button "Stop creating drafts" (see "Switching on stage 2 of
+the scheduled run").
 
 **Watching it**: `heroku logs --tail --process-type scheduler`. Each run logs
 `import.automation_started` and `import.automation_finished` (its status,

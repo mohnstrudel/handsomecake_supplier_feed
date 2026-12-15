@@ -174,6 +174,56 @@ RSpec.describe Shopify::Client do
       stub_request(:post, shopify_url).to_return(status: 503, body: "")
 
       expect { client.query(document) }.to raise_error(Shopify::RequestError, "Shopify answered HTTP 503.")
+      # A query only reads: it is sent again.
+      expect(a_request(:post, shopify_url)).to have_been_made.times(FeedSettings.http_max_retries + 1)
+    end
+  end
+
+  # A request that timed out or got a 5xx may have been carried out: a
+  # productSet sent again would create a second product (#28).
+  describe "a document that changes something" do
+    let(:writer) { shopify_client(allow_mutations: true) }
+    let(:create) { "mutation CreateProduct($input: ProductSetInput!) { productSet(input: $input, synchronous: true) { product { id } userErrors { message } } }" }
+
+    it "is sent once after a 502" do
+      stub_request(:post, shopify_url).to_return(status: 502, body: "")
+
+      expect { writer.query(create, { "input" => {} }) }.to raise_error(Shopify::RequestError, "Shopify answered HTTP 502.")
+      expect(a_request(:post, shopify_url)).to have_been_made.once
+    end
+
+    it "is sent once after a timeout" do
+      stub_request(:post, shopify_url).to_raise(Faraday::TimeoutError)
+
+      expect { writer.query(create, { "input" => {} }) }.to raise_error(Shopify::RequestError, /TimeoutError|RequestFailedError/)
+      expect(a_request(:post, shopify_url)).to have_been_made.once
+    end
+
+    it "is sent once after a 429, and reported as throttled" do
+      stub_request(:post, shopify_url).to_return(status: 429, body: "", headers: { "Retry-After" => "1" })
+
+      expect { writer.query(create, { "input" => {} }) }.to raise_error(Shopify::ThrottledError, /HTTP 429/)
+      expect(a_request(:post, shopify_url)).to have_been_made.once
+    end
+
+    it "is sent again where Shopify throttled it, which it does before it runs a request" do
+      stub_shopify(shopify_throttled, shopify_ok({ "productSet" => { "product" => { "id" => "gid://shopify/Product/1" }, "userErrors" => [] } }))
+
+      expect(writer.query(create, { "input" => {} }).data.dig("productSet", "product", "id")).to eq("gid://shopify/Product/1")
+      expect(a_request(:post, shopify_url)).to have_been_made.twice
+    end
+
+    it "keeps the retries of a query by the same client" do
+      stub_request(:post, shopify_url).to_return({ status: 503, body: "" }, shopify_ok({ "shop" => { "name" => "X" } }))
+
+      expect(writer.query(document).data).to eq("shop" => { "name" => "X" })
+      expect(a_request(:post, shopify_url)).to have_been_made.twice
+
+      # And a mutation after those queries is still sent once.
+      WebMock.reset!
+      stub_request(:post, shopify_url).to_return(status: 504, body: "")
+      expect { writer.query(create, { "input" => {} }) }.to raise_error(Shopify::RequestError, "Shopify answered HTTP 504.")
+      expect(a_request(:post, shopify_url)).to have_been_made.once
     end
 
     it "reports an answer that is not JSON" do

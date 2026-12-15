@@ -46,8 +46,8 @@ RSpec.describe "rake imports and pricing" do
     end
 
     it "says that a value that is not a stage of this version counts as off" do
-      expect(invoke("imports:automate", "IMPORT_AUTOMATION" => "drafts")).to eq(
-        "IMPORT_AUTOMATION=drafts is not a stage of this version (off, dry_run): it counts as off. Nothing was done.\n"
+      expect(invoke("imports:automate", "IMPORT_AUTOMATION" => "activate")).to eq(
+        "IMPORT_AUTOMATION=activate is not a stage of this version (off, dry_run, drafts): it counts as off. Nothing was done.\n"
       )
       expect(ImportRun.count).to eq(0)
     end
@@ -64,6 +64,22 @@ RSpec.describe "rake imports and pricing" do
         "Prepared: new listings 1 (0 wait), taken up again 0 (0 wait), left to a person 0, failed 0; steps run 5.",
         "Model: 0 calls, 0.0000 USD.",
         "  - No model was asked: model work is switched off (IMPORT_AI_ENABLED). The steps that need a model wait for a later run."
+      )
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
+    # #28.
+    it "reports the drafts of the stage drafts, and why its writes ended" do
+      listing(1, first_seen_at: Time.utc(2026, 12, 10, 12))
+
+      output = invoke("imports:automate", released.merge("IMPORT_AUTOMATION" => "drafts"))
+
+      run = ImportRun.sole
+      expect(run).to have_attributes(stage: "drafts", status: "done", write_stop: "shop_not_named")
+      expect(output).to include(
+        "Run #{run.id} (drafts, cli): done after",
+        "Drafts: created 0, incomplete 0, failed 0, blocked 0; left to a person 0, waiting 0.",
+        "The writes ended: IMPORT_AUTOMATION_SHOP does not name the configured shop (shop_not_named)."
       )
       expect(a_request(:any, //)).not_to have_been_made
     end

@@ -218,9 +218,16 @@ module FeedSettings
   # app, never in code, a seed, CI or a development environment. Off unless
   # it names a stage this version has. dry_run: prepare what is new or due
   # again and read what a push would do; nothing is written to the shop.
-  IMPORT_AUTOMATION_STAGES = %w[off dry_run].freeze
+  # drafts: the same, and then create new products as drafts
+  # (Imports::Automation::Drafts, #28), where IMPORT_AUTOMATION_SHOP names
+  # the configured shop.
+  IMPORT_AUTOMATION_STAGES = %w[off dry_run drafts].freeze
 
   def import_automation_stage = IMPORT_AUTOMATION_STAGES.include?(import_automation_value) ? import_automation_value : "off"
+
+  # Whether the scheduled run may write: the stage is exactly drafts. No
+  # "or higher": a later stage names what it includes.
+  def import_automation_writes? = import_automation_stage == "drafts"
 
   # The value of IMPORT_AUTOMATION when it is not a stage of this version,
   # so that the run can say why it counts as off; nil otherwise.
@@ -252,6 +259,33 @@ module FeedSettings
   # After how many hours the scheduled run reads the shop again for a ready
   # product nothing happened to since its latest dry run.
   def import_automation_dry_run_after_hours = integer("IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS", 24).clamp(1, 24 * 14)
+
+  # The shop the owner released the scheduled run's writes for (stage
+  # drafts), normalised as SHOPIFY_SHOP_DOMAIN is: the schedule's
+  # CONFIRM=<the shop's domain>. Not set, or not the configured domain: the
+  # stage drafts writes nothing and says so. Set by the owner on the app only.
+  def import_automation_shop
+    domain = ENV["IMPORT_AUTOMATION_SHOP"].to_s.strip.downcase.delete_prefix("https://").delete_suffix("/")
+    domain if domain.match?(SHOPIFY_DOMAIN)
+  end
+
+  # Whether IMPORT_AUTOMATION_SHOP names the shop the application is configured for.
+  def import_automation_shop_named?
+    shop = import_automation_shop
+    shop.present? && shop == shopify_shop_domain
+  end
+
+  # How many drafts the scheduled run creates at most, a run and a business
+  # day (BUSINESS_TIME_ZONE), counted by attempts, not by successes (owner,
+  # 2026-12-15, #28, decision A): 3 and 10 unless set; the first live run
+  # uses 1 and 1 (docs/HEROKU_DEPLOYMENT.md). There is no "no limit".
+  def import_automation_drafts_per_run = integer("IMPORT_AUTOMATION_DRAFTS_PER_RUN", 3).clamp(1, 20)
+  def import_automation_drafts_per_day = integer("IMPORT_AUTOMATION_DRAFTS_PER_DAY", 10).clamp(1, 100)
+
+  # Whether the scheduled run creates a product whose edition or colour a
+  # model named (#73). Off: such a product waits for a person's push (owner,
+  # 2026-12-15, #28, decision B). Set by the owner on the app only.
+  def import_automation_model_variants? = boolean("IMPORT_AUTOMATION_MODEL_VARIANTS", false)
 
   # The shop (docs/SHOPIFY.md). The domain is the permanent one,
   # "<name>.myshopify.com"; anything else is taken as not set, so that a

@@ -121,8 +121,8 @@ secret. Without it no model is called. A model is called when an operator
 starts the benchmark (`bin/rails ai:benchmark`, with a confirmation) or the
 preparation of products (`bin/rails imports:prepare`, only with
 `IMPORT_AI_ENABLED=true`, see below), and by the scheduled run only where the
-owner set both `IMPORT_AUTOMATION=dry_run` and `IMPORT_AI_ENABLED=true` on the
-app, within the budgets below.
+owner set both a stage (`IMPORT_AUTOMATION=dry_run` or `drafts`) and
+`IMPORT_AI_ENABLED=true` on the app, within the budgets below.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -161,8 +161,12 @@ and can be removed (`heroku config:unset IMPORT_EDITIONS`).
 | `IMPORT_AI_ENABLED` | `false` | Whether the preparation may ask a model (content review, analysis, description, translation). Needs `OPENAI_API_KEY` as well. While it is off, the model steps wait and everything else is prepared. |
 | `IMPORT_STEP_MAX_ATTEMPTS` | `3` | How often a failed step is tried for the same input (1 to 10). After that it waits for a person or for changed data. |
 | `EXCHANGE_RATE_MAX_AGE_DAYS` | `7` | How old the stored ECB reference rate may be for a price calculation (1 to 31). Without a rate that recent, prices wait. |
-| `IMPORT_AUTOMATION` | `off` | The stage of the scheduled run (`bin/rails imports:automate`): `off` does nothing; `dry_run` prepares what is new or due again and makes dry runs of the push, queries only. Any other value, the stages of later versions included, counts as `off`. **Set by the owner on the app only**, never in code, a seed, CI or a development environment. |
-| `IMPORT_AUTOMATION_SINCE` | – | A day, `YYYY-MM-DD` in `BUSINESS_TIME_ZONE`: a listing the feed first saw on or after it is new to the scheduled run. Without it, or with anything that is not such a day, no new listing is taken in (what is due again still is). |
+| `IMPORT_AUTOMATION` | `off` | The stage of the scheduled run (`bin/rails imports:automate`): `off` does nothing; `dry_run` prepares what is new or due again and makes dry runs of the push, queries only; `drafts` does the same and then creates the new products nothing stands in the way of as drafts in the shop `IMPORT_AUTOMATION_SHOP` names (`IMPORT.md`, "The drafts"). Only the exact value `drafts` writes. Any other value, the stages of later versions included, counts as `off`. **Set by the owner on the app only**, never in code, a seed, CI or a development environment. |
+| `IMPORT_AUTOMATION_SHOP` | – | The shop the stage `drafts` writes to: the `<name>.myshopify.com` domain (a scheme, a slash and capitals are ignored), which must be `SHOPIFY_SHOP_DOMAIN`. Not set, or another shop: no draft is created, and the run says so. The schedule's `CONFIRM`. **Set by the owner on the app only**, with the stage. |
+| `IMPORT_AUTOMATION_DRAFTS_PER_RUN` | `3` | Drafts one scheduled run creates at most, counted by attempts, not by successes (1 to 20). The first live run uses 1. There is no value for "no limit". |
+| `IMPORT_AUTOMATION_DRAFTS_PER_DAY` | `10` | Drafts a business day (`BUSINESS_TIME_ZONE`), counted by attempts (1 to 100). The first live day uses 1. |
+| `IMPORT_AUTOMATION_MODEL_VARIANTS` | `false` | Whether the stage `drafts` creates a product whose edition or colour a model named (`IMPORT.md`, "Variants"). Off: such a product waits for a person's push; a value a person set passes. **Set by the owner on the app only.** |
+| `IMPORT_AUTOMATION_SINCE` | – | A day, `YYYY-MM-DD` in `BUSINESS_TIME_ZONE`: a listing the feed first saw on or after it is new to the scheduled run. Without it, or with anything that is not such a day, no new listing is taken in (what is due again still is). It bounds the drafts of the stage `drafts` the same way: only a product whose listing was first seen on or after it is created, and without it none is. |
 | `IMPORT_AUTOMATION_LIMIT` | `10` | Products one scheduled run prepares, dry runs it makes, and supplier listings its dry runs read again for a starting stock, at most (1 to 100). The rest waits for the next run. |
 | `IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS` | `2400` | Time box of a scheduled run (60 to 3300). Keep it below the scheduler's interval. |
 | `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` | `24` | A ready product's dry run is made again when it is older than this (1 to 336), or older than the product's last preparation or decision. |

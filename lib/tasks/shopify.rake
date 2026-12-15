@@ -199,6 +199,9 @@ namespace :shopify do
     limit = ENV["LIMIT"].to_s.match?(/\A\d+\z/) ? ENV["LIMIT"].to_i : 20
     domain = FeedSettings.shopify_shop_domain
     abort "Shopify is not configured. Nothing was sent. See docs/SHOPIFY.md." unless Shopify::Client.new.configured?
+    # The scheduled run's name is no person's: a dry run under it would carry
+    # the scheduled run's write, a write under it would pass for the run's.
+    abort "BY names the scheduled run, which no person pushes under: BY=<your name>. Nothing was sent." if Imports::Automation.scheduled_name?(by)
 
     # Three things a person has to say for a write: who, which products, which shop.
     confirmation = Shopify::WriteConfirmation.new(by: by, products: ids, shop: ENV["CONFIRM"], domain: domain)
@@ -220,8 +223,9 @@ namespace :shopify do
     products = scope.limit(limit).to_a
     abort "No prepared product was found#{ids.any? ? ' for these IDs' : (maintain ? ' that the shop has' : ' that is ready')}. Nothing was sent." if products.empty?
 
-    # One of the two places a client that may write is built (the other is
-    # ShopPushJob), and only for this run, once all three were said.
+    # One of the three places a client that may write is built (the others
+    # are ShopPushJob and Imports::Automation::Drafts), and only for this
+    # run, once all three were said.
     confirmed = write && confirmation.confirmed?
     replace = ENV["REPLACE_OWN_SKUS"].to_s.strip.downcase == "yes"
     # An activation is a run of its own: it sends the status of a draft and nothing else.

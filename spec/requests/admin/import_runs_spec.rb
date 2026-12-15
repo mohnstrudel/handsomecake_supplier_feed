@@ -21,9 +21,9 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
   end
 
   # A ready product whose latest push is the given one.
-  def pushed(status:, action:, steps: [], dry_run: true, by: Imports::Automation::BY)
-    prepared = create(:prepared_product, supplier_product: create(:product, :published), state: "ready")
-    prepared.shop_pushes.create!(dry_run: dry_run, status: status, action: action, started_by: by, steps: steps, finished_at: now)
+  def pushed(status:, action:, steps: [], dry_run: true, by: Imports::Automation::BY, problems: [])
+    prepared = create(:prepared_product, supplier_product: create(:product, :published), state: "ready", eligibility: "eligible")
+    prepared.shop_pushes.create!(dry_run: dry_run, status: status, action: action, started_by: by, steps: steps, problems: problems, finished_at: now)
     prepared
   end
 
@@ -76,6 +76,63 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
       expect(page.css("#automation form, #automation button")).to be_empty
     end
 
+    it "offers in the stages that are on the stop of the drafts and nothing else" do
+      run("done", stage: "drafts")
+
+      with_env("IMPORT_AUTOMATION" => "drafts") { get admin_import_runs_path }
+      expect(page.css("main form[method='post']").map { |form| form["action"] }).to eq([ admin_automation_stop_path ])
+      with_env("IMPORT_AUTOMATION" => "drafts") { get admin_imports_path }
+      expect(page.css("#automation form").map { |form| form["action"] }).to eq([ admin_automation_stop_path ])
+    end
+
+    # #28.
+    it "shows what each run of the stage drafts created, and why its writes ended" do
+      run("blocked", stage: "drafts", write_stop: "write_failed",
+                     counts: ImportRun::COUNTS.index_with(0).merge("drafts_created" => 2, "drafts_failed" => 1, "drafts_left" => 1, "drafts_waiting" => 4))
+      run("done", started_at: now - 2.hours)
+
+      get admin_import_runs_path
+
+      expect(rows[0]).to include("2 created · 0 incomplete · 1 failed · 0 blocked", "1 left to a person · 4 wait", "write failed")
+      expect(rows[1]).not_to include("created")
+
+      with_env("IMPORT_AUTOMATION" => "drafts") { get admin_imports_path }
+      expect(page.at_css("#last-run").text.squish).to include("Drafts: 2 created, 1 not, the writes ended: write failed.")
+    end
+
+    it "says what stage 2 would create now and what waits for which reason, each count a link to the products" do
+      since = "2000-01-01"
+      created = pushed(status: "planned", action: "create", steps: planned)
+      busy = pushed(status: "planned", action: "create", steps: planned)
+      busy.shop_push_requests.create!(dry_run: true, requested_by: "owner@example.com", created_at: now - 1.minute)
+      lacking = pushed(status: "planned", action: "create", steps: planned, problems: [ { "code" => "translation_missing", "detail" => "fr", "blocks" => false } ])
+
+      get admin_import_runs_path
+      expect(page.at_css("#stage-two")).to be_nil
+
+      with_env("IMPORT_AUTOMATION" => "dry_run", "IMPORT_AUTOMATION_SINCE" => since) { get admin_import_runs_path }
+      section = page.at_css("#stage-two")
+      expect(section.text.squish).to include("What stage 2 would create now", "at most 3 a run and 10 a business day (0 attempted today)",
+                                             "The stage now is dry_run: no draft is created", "Would be created 1",
+                                             "Only listings the feed first saw on or after 2000-01-01 (IMPORT_AUTOMATION_SINCE).",
+                                             "Waits: a person is at it 1", "Waits: the draft would lack something 1")
+      expect(section.css("a").map { |link| link["href"] }).to include(admin_imports_path(draft: "would_create"), admin_imports_path(draft: "person_at"),
+                                                                     admin_imports_path(draft: "draft_would_lack"))
+
+      with_env("IMPORT_AUTOMATION_SINCE" => since) { get admin_imports_path(draft: "would_create") }
+      expect(page.css("table tbody tr a").map { |link| link["href"] }.join).to include(created.supplier_product.id.to_s)
+      expect(page.at_css("#draft-filter").text).to include("Stage 2: would be created")
+      with_env("IMPORT_AUTOMATION_SINCE" => since) { get admin_imports_path(draft: "draft_would_lack") }
+      expect(page.css("table tbody tr").size).to eq(1)
+      expect(page.css("table tbody tr a").map { |link| link["href"] }.join).to include(lacking.supplier_product.id.to_s)
+
+      with_env("IMPORT_AUTOMATION" => "drafts") { get admin_import_runs_path }
+      expect(page.at_css("#stage-two").text.squish).to include("IMPORT_AUTOMATION_SHOP does not name the configured shop: no draft is created.",
+                                                              "IMPORT_AUTOMATION_SINCE is not set: no product is created.", "Would be created 0")
+      with_env("IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_SHOP" => "test-shop.myshopify.com", "SHOPIFY_SHOP_DOMAIN" => "test-shop.myshopify.com") { get admin_import_runs_path }
+      expect(page.at_css("#stage-two").text.squish).to include("The writes are released for the configured shop (IMPORT_AUTOMATION_SHOP).")
+    end
+
     it "says so when there is none" do
       get admin_import_runs_path
 
@@ -93,8 +150,15 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
       expect(page.at_css("#automation").text.squish).to include("Prepares and makes dry runs IMPORT_AUTOMATION=dry_run",
                                                                "those the feed first saw on or after 2026-12-01", "At most 5 products and 5 dry runs a run")
 
-      with_env("IMPORT_AUTOMATION" => "drafts") { get admin_imports_path }
-      expect(page.at_css("#automation").text.squish).to include("Off IMPORT_AUTOMATION=off", "The setting says \"drafts\", which is not a stage of this version: it counts as off.")
+      with_env("IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_DRAFTS_PER_RUN" => "1", "IMPORT_AUTOMATION_DRAFTS_PER_DAY" => "2") { get admin_imports_path }
+      expect(page.at_css("#automation").text.squish).to include("Prepares, makes dry runs and creates drafts IMPORT_AUTOMATION=drafts",
+                                                               "at most 1 a run and 2 a business day (0 attempted today), and nothing else: it completes, activates and maintains nothing.",
+                                                               "IMPORT_AUTOMATION_SHOP does not name the configured shop: it creates no draft.",
+                                                               "the scheduled run's draft only on a dry run it made itself", "Stop creating drafts")
+      expect(page.at_css("#automation").text).not_to include("It writes nothing to the shop.")
+
+      with_env("IMPORT_AUTOMATION" => "activate") { get admin_imports_path }
+      expect(page.at_css("#automation").text.squish).to include("Off IMPORT_AUTOMATION=off", "The setting says \"activate\", which is not a stage of this version: it counts as off.")
     end
 
     it "shows the last run" do

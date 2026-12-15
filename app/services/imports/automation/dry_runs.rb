@@ -5,7 +5,9 @@ module Imports
     # is missing or out of date. The same path as a person's preview:
     # Shopify::Push without a write, recorded in shop_pushes, with the
     # schedule as who (BY). The clients it builds read only; nothing here
-    # writes to the shop or to Seal.
+    # writes to the shop or to Seal. In the stage drafts, Drafts creates the
+    # products whose dry run would create, each on a dry run of this run
+    # (make_for); it builds its own clients.
     #
     # A dry run is due for a ready product nobody holds when the product's
     # latest push is not a dry run, is older than
@@ -19,7 +21,8 @@ module Imports
     # person asked for a dry run or a write that is waiting, a person's push
     # is younger than Shopify::Preview::MAX_AGE (a preview that may be being
     # confirmed: a later push would make it unconfirmable), or a person
-    # queued a preparation. A write never rests on a dry run of the schedule
+    # queued a preparation. A person's write never rests on a dry run of the
+    # schedule, and the schedule's write rests on nothing else
     # (Shopify::Preview).
     #
     # The run makes no dry run without the shop's credentials, nor one that
@@ -93,14 +96,46 @@ module Imports
         due = due_ids
         return Result.new(stop: nil, out_of_time: false, refused: false) if due.empty?
 
-        if @client.configured?
-          @watch = Watch.new(@client)
-          work(due.first(@run.batch_limit)) if shop_answers? && references_read?
-        else
-          stop("shop_not_configured", "No dry run was made: #{SHOP_STOPS['shop_not_configured']}. The ready products wait for one.")
-        end
+        work(due.first(@run.batch_limit)) if ready?
         @run.bump(:dry_runs_waiting, due.size - @handled)
         Result.new(stop: @stop, out_of_time: @out_of_time == true, refused: @reading_stop == "reading_refused")
+      end
+
+      # Why the dry runs stopped (SHOP_STOPS), or nil.
+      def stop = @stop
+
+      # Whether the supplier refused a listing's reading in this run: nothing
+      # further is written in it either (AGENTS.md, rule 7).
+      def reading_refused? = @reading_stop == "reading_refused"
+
+      # Whether a host refused or failed, so far: what makes the run blocked.
+      def blocked? = STOPS_THAT_BLOCK.include?(@stop) || @reading_stop == "reading_refused"
+
+      # Whether dry runs can be made: the shop's credentials are there, it
+      # answers, and its references are fresh enough. Asked once a run.
+      def ready?
+        return @ready unless @ready.nil?
+
+        @ready = if @client.configured?
+          @watch = Watch.new(@client)
+          shop_answers? && references_read?
+        else
+          stop_dry_runs("shop_not_configured", "No dry run was made: #{SHOP_STOPS['shop_not_configured']}. The ready products wait for one.")
+          false
+        end
+      end
+
+      # One dry run of a product, now, with the checks of the run's own (a
+      # person first, still ready and not held, Seal where it is needed),
+      # under the product's lock: the dry run a draft of this run rests on
+      # (Drafts). It counts as the run's dry runs do and reads a listing
+      # within the run's limit; it is no part of the due list. Returns the
+      # ShopPush, or nil where none was made.
+      def make_for(prepared)
+        return nil if @stop || !ready?
+
+        made = dry_run(prepared)
+        made if made.is_a?(ShopPush)
       end
 
       # The IDs of the ready products whose dry run is due, in the order to make them.
@@ -139,21 +174,32 @@ module Imports
         end
       end
 
-      # The push takes the product's lock again, which the same session may:
-      # the checks and the dry run are one piece.
       def make(prepared)
-        Imports::Lock.with_prepared_product(prepared) do |acquired|
-          next left if !acquired || person_first?(prepared.reload)
-          # It changed since it was selected: nothing is due for it.
-          next @handled += 1 if !prepared.ready? || prepared.held?
-          next if needs_seal?(prepared)
+        case dry_run(prepared)
+        when :left then left
+        # Without Seal the product waits for a dry run.
+        when :seal then nil
+        # A dry run, or it changed since it was selected: nothing is due for it.
+        else @handled += 1
+        end
+      end
 
-          count(Shopify::Push.new(by: BY, client: @watch, seal: @seal, now: @now, supplier_reader: @reader, may_read: method(:may_read),
-                                  may_read_references: -> { NO_REFERENCE_READING }).call(prepared))
-          @handled += 1
+      # The push takes the product's lock again, which the same session may:
+      # the checks and the dry run are one piece. Returns the ShopPush, or
+      # why none was made: :left, :changed, :seal.
+      def dry_run(prepared)
+        Imports::Lock.with_prepared_product(prepared) do |acquired|
+          next :left if !acquired || person_first?(prepared.reload)
+          next :changed if !prepared.ready? || prepared.held?
+          next :seal if needs_seal?(prepared)
+
+          push = Shopify::Push.new(by: BY, client: @watch, seal: @seal, now: @now, supplier_reader: @reader, may_read: method(:may_read),
+                                   may_read_references: -> { NO_REFERENCE_READING }).call(prepared)
+          count(push)
+          push
         end
       rescue Imports::Busy
-        left
+        :left
       end
 
       def left
@@ -182,9 +228,9 @@ module Imports
         @run.bump(outcome(push))
         listings_read(push)
         if (error = @watch.error)
-          stop(code_of(error), "The dry runs stopped: #{SHOP_STOPS[code_of(error)]} (#{error.class.name}). The rest wait for the next run.", error)
+          stop_dry_runs(code_of(error), "The dry runs stopped: #{SHOP_STOPS[code_of(error)]} (#{error.class.name}). The rest wait for the next run.", error)
         elsif push.steps.any? { |step| step["name"] == "selling_plan" && step["status"] == "failed" }
-          stop("seal_failed", "The dry runs stopped: #{SHOP_STOPS['seal_failed']}. The rest wait for the next run.")
+          stop_dry_runs("seal_failed", "The dry runs stopped: #{SHOP_STOPS['seal_failed']}. The rest wait for the next run.")
         end
       end
 
@@ -244,7 +290,7 @@ module Imports
         @watch.query(Shopify::Mutations::GRANTED_SCOPES)
         true
       rescue Shopify::Error => e
-        stop(code_of(e), "No dry run was made: #{SHOP_STOPS[code_of(e)]} (#{e.class.name}). They wait for the next run.", e)
+        stop_dry_runs(code_of(e), "No dry run was made: #{SHOP_STOPS[code_of(e)]} (#{e.class.name}). They wait for the next run.", e)
         false
       end
 
@@ -265,11 +311,11 @@ module Imports
         end
 
         code = code_of(reading.error)
-        stop(code, "No dry run was made: the shop's references could not be read, #{SHOP_STOPS[code]} (#{reading.error.class.name}). What was stored is unchanged.", reading.error)
+        stop_dry_runs(code, "No dry run was made: the shop's references could not be read, #{SHOP_STOPS[code]} (#{reading.error.class.name}). What was stored is unchanged.", reading.error)
         false
       end
 
-      def stop(code, detail, error = nil)
+      def stop_dry_runs(code, detail, error = nil)
         @stop = code
         @run.shop_stop = code
         @run.note(code, detail)

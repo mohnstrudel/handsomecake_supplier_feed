@@ -12,6 +12,7 @@
 #   shop.stock!("dragon-studio-messmer", 5)          # the stock of a variant, as a person set it in the shop
 #   shop.sell("dragon-studio-messmer")               # a sale
 #   shop.sell_before_write("dragon-studio-messmer")  # a sale between the run's reading and its write
+#   shop.on("CreateProduct") { raise SignalException, "TERM" }   # what happens once the shop took an operation
 class WritableShop
   include ShopifyHelpers
 
@@ -34,6 +35,7 @@ class WritableShop
     @category_lost = false
     @held_back = []
     @sales_before_write = []
+    @hooks = {}
     @clock = Time.utc(2026, 12, 2, 9)
     @sequence = 8_000
     shop = self
@@ -42,6 +44,9 @@ class WritableShop
 
   def refuse(operation, message, field: nil) = @refused[operation] = [ { "field" => field, "message" => message, "code" => "INVALID" } ]
   def forget(operation) = @forgotten << operation
+  # Called with the variables after the shop answered the operation, before
+  # the answer arrives: a person presses a button, the dyno gets a signal.
+  def on(operation, &block) = @hooks[operation] = block
 
   def lose_stock! = @stock_lost = true
   def lose_category! = @category_lost = true
@@ -59,9 +64,13 @@ class WritableShop
     written = Shopify::Document.operations(body["query"]).include?("mutation")
     @mutations << [ name, variables ] if written
     return shopify_ok({ payload(name) => { "userErrors" => @refused[name] } }) if written && @refused[name]
-    return shopify_ok({ payload(name) => accepted(name, variables) }) if written && @forgotten.include?(name)
-
-    shopify_ok(public_send(name.underscore, variables))
+    answered = if written && @forgotten.include?(name)
+      shopify_ok({ payload(name) => accepted(name, variables) })
+    else
+      shopify_ok(public_send(name.underscore, variables))
+    end
+    @hooks[name]&.call(variables)
+    answered
   end
 
   # --- queries ----------------------------------------------------------------

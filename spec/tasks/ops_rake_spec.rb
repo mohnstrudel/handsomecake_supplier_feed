@@ -123,11 +123,67 @@ RSpec.describe "rake ops:check" do
     end
 
     it "lists the later stages, and names a value that is not a stage of this version" do
-      output = check("IMPORT_AUTOMATION" => "drafts")
+      output = check("IMPORT_AUTOMATION" => "activate")
 
-      expect(line(output, "IMPORT_AUTOMATION")).to match(/\A!!  IMPORT_AUTOMATION\s+drafts: not a stage of this version \(off, dry_run\), so it counts as off\z/)
-      expect(line(output, "Stage 2 (drafts)")).to match(/\A--  Stage 2 \(drafts\)\s+not a stage of this version \(#28\): IMPORT_AUTOMATION=drafts counts as off\z/)
+      expect(line(output, "IMPORT_AUTOMATION")).to match(/\A!!  IMPORT_AUTOMATION\s+activate: not a stage of this version \(off, dry_run, drafts\), so it counts as off\z/)
+      expect(line(output, "Stage 2 (drafts)")).to match(/\A--  Stage 2 \(drafts\)\s+not ready\. Missing: .*IMPORT_AUTOMATION_SHOP\z/)
       expect(line(output, "Stage 3 (activate)")).to match(/\A--  Stage 3 \(activate\)\s+not a stage of this version \(#29\): IMPORT_AUTOMATION=activate counts as off\z/)
+    end
+
+    # #28: stage 2 needs what stage 1 needs, the shop named, no stop and no
+    # missing scope; the shop's domain is never printed.
+    describe "stage 2" do
+      let(:supplier) { create(:fnc_supplier) }
+
+      it "is ready to be switched on once stage 1 is and the shop is named, and says what it waits for otherwise" do
+        seed_ai_prices
+        scheduled_runs(supplier)
+
+        output = check(stage_one)
+        expect(line(output, "IMPORT_AUTOMATION_SHOP")).to match(/\A--  IMPORT_AUTOMATION_SHOP\s+not set: stage 2 creates no draft\z/)
+        expect(line(output, "Stage 2 (drafts)")).to match(/\A--  Stage 2 \(drafts\)\s+not ready\. Missing: IMPORT_AUTOMATION_SHOP\z/)
+        expect(line(output, "IMPORT_AUTOMATION_DRAFTS_PER_RUN")).to match(/\Aok  IMPORT_AUTOMATION_DRAFTS_PER_RUN\s+3 \(default\)\z/)
+        expect(line(output, "IMPORT_AUTOMATION_DRAFTS_PER_DAY")).to match(/\Aok  IMPORT_AUTOMATION_DRAFTS_PER_DAY\s+10 \(default\)\z/)
+        expect(line(output, "IMPORT_AUTOMATION_MODEL_VARIANTS")).to match(/\A--  IMPORT_AUTOMATION_MODEL_VARIANTS\s+off \(default\): a product whose edition or colour a model named waits for a person\z/)
+
+        output = check(stage_one.merge("IMPORT_AUTOMATION_SHOP" => "https://another-shop.myshopify.com/"))
+        expect(line(output, "IMPORT_AUTOMATION_SHOP")).to match(/\A--  IMPORT_AUTOMATION_SHOP\s+names another shop: stage 2 creates no draft\z/)
+        expect(output).not_to include("another-shop")
+
+        output = check(stage_one.merge("IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP, "IMPORT_AUTOMATION_DRAFTS_PER_RUN" => "1", "IMPORT_AUTOMATION_DRAFTS_PER_DAY" => "1"))
+        expect(line(output, "IMPORT_AUTOMATION_SHOP")).to match(/\Aok  IMPORT_AUTOMATION_SHOP\s+names the configured shop\z/)
+        expect(line(output, "Stage 2 (drafts)")).to match(/\Aok  Stage 2 \(drafts\)\s+ready to be switched on: the owner's word, then IMPORT_AUTOMATION=drafts/)
+        expect(line(output, "IMPORT_AUTOMATION_DRAFTS_PER_RUN")).to match(/1 \(set\)\z/)
+        expect(output.lines.grep(/IMPORT_AUTOMATION_SHOP/).join).not_to include(ShopifyHelpers::SHOP)
+      end
+
+      it "is on in the stage drafts, and a stop, a missing scope or an unknown attempt is a !!" do
+        seed_ai_prices
+        scheduled_runs(supplier)
+        released = stage_one.merge("IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP)
+
+        output = check(released)
+        expect(line(output, "IMPORT_AUTOMATION")).to match(/\Aok  IMPORT_AUTOMATION\s+drafts: stage 2 is on\z/)
+        expect(line(output, "Stage 1 (dry_run)")).to match(/ready: it is on, and the Scheduler runs it\z/)
+        expect(line(output, "Stage 2 (drafts)")).to match(/\Aok  Stage 2 \(drafts\)\s+on: it creates drafts, at most 3 a run and 10 a business day\z/)
+        expect(line(output, "Drafts today")).to match(/0 of 10 attempted\z/)
+        expect(line(output, "Last draft")).to match(/none attempted yet\z/)
+
+        AutomationStop.stop!(by: "owner@example.com")
+        prepared = create(:prepared_product)
+        preview = prepared.shop_pushes.create!(dry_run: true, status: "planned", started_by: Imports::Automation::BY, steps: [], finished_at: 1.hour.ago,
+                                               problems: [ { "code" => "scopes_missing", "detail" => "write_products", "blocks" => false } ])
+        ScheduledDraft.create!(prepared_product: prepared, import_run: ImportRun.last, preview: preview, shop_domain: ShopifyHelpers::SHOP,
+                               started_at: 50.minutes.ago, status: "unknown", finished_at: 10.minutes.ago)
+
+        output = check(released)
+        expect(line(output, "Drafts stop")).to match(/\A!!  Drafts stop\s+in force since .*: no draft is created until an administrator releases it\z/)
+        expect(line(output, "Scopes for a write")).to match(/\A!!  Scopes for a write\s+a dry run of the last day noted scopes_missing/)
+        expect(line(output, "Last draft")).to match(/\A!!  Last draft\s+prepared product #{prepared.id}, unknown, begun/)
+        expect(line(output, "Drafts not known")).to match(/prepared product #{prepared.id}: the process stopped during the write/)
+        expect(line(output, "Stage 2 (drafts)")).to match(/\A!!  Stage 2 \(drafts\)\s+not ready\. Missing: Drafts stop, Scopes for a write: it creates no draft\z/)
+        expect(output).not_to include("owner@example.com")
+      end
     end
   end
 
