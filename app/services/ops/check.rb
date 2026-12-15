@@ -315,7 +315,8 @@ module Ops
       unknown = ScheduledDraft.where(status: "unknown", finished_at: (@now - UNKNOWN_DRAFTS)..).pluck(:prepared_product_id)
       return if unknown.empty?
 
-      missing("Drafts not known", "prepared #{unknown.size == 1 ? 'product' : 'products'} #{unknown.join(', ')}: the process stopped during the write; "                                   "look in the shop before anything is pushed", need: :health)
+      missing("Drafts not known", "prepared #{unknown.size == 1 ? 'product' : 'products'} #{unknown.join(', ')}: the process stopped during the write; " \
+                                  "look in the shop before anything is pushed", need: :health)
     end
 
     # A write needs scopes a dry run only notes as missing: read from the

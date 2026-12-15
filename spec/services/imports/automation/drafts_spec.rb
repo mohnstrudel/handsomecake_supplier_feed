@@ -474,7 +474,7 @@ RSpec.describe Imports::Automation::Drafts do
       expect(attempts.count).to eq(2)
     end
 
-    it "ends the writes when the shop's client met an error, whatever the push says" do
+    it "ends the writes for the day when Seal failed after the creation" do
       open_shop
       listing(1)
       listing(2, availability: "preorder")
@@ -501,6 +501,23 @@ RSpec.describe Imports::Automation::Drafts do
         expect(run).to have_attributes(write_stop: "doubt_today")
         expect(attempts.count).to eq(1)
       end
+    end
+  end
+
+  describe "the shop's client" do
+    it "ends the writes for the day when it met an error, whatever the push says" do
+      open_shop
+      listing(1)
+      listing(2)
+      shop.on("Publish") { raise Faraday::ConnectionFailed, "reset" }
+
+      run = automate
+
+      expect(created).to eq(1)
+      expect(run).to have_attributes(status: "blocked", write_stop: "write_failed")
+      expect(run.counts).to include("drafts_failed" => 1)
+      expect(attempts.sole.prepared_product.shop_product).to be_created
+      expect(run.notes.find { |note| note["code"] == "write_failed" }["detail"]).to include("met an error of the shop (Shopify::RequestError)")
     end
   end
 
