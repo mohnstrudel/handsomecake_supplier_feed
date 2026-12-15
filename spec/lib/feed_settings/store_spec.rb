@@ -31,6 +31,29 @@ RSpec.describe FeedSettings::Store do
     expect(FeedSettings.sync_max_pages).to eq(5)
   end
 
+  # A write by another process, which does not clear this connection's
+  # query cache as a write through Active Record would.
+  def saved_elsewhere(key, value)
+    Setting.connection.raw_connection.exec_params("UPDATE settings SET value = $1 WHERE key = $2", [ value, key ])
+  end
+
+  it "reads past the query cache, which a job runs with: a value saved by another process holds at the next read" do
+    save_setting("SYNC_MAX_PAGES", "4")
+
+    ActiveRecord::Base.cache do
+      expect(FeedSettings.sync_max_pages).to eq(4)
+      saved_elsewhere("SYNC_MAX_PAGES", "6")
+      expect(FeedSettings.sync_max_pages).to eq(6)
+
+      FeedSettings.with_snapshot do
+        expect(FeedSettings.sync_max_pages).to eq(6)
+        saved_elsewhere("SYNC_MAX_PAGES", "7")
+        expect(FeedSettings.sync_max_pages).to eq(6)
+      end
+      FeedSettings.with_snapshot { expect(FeedSettings.sync_max_pages).to eq(7) }
+    end
+  end
+
   it "keeps no set in a job: a job reads fresh" do
     stub_const("SettingsReadingJob", Class.new(ApplicationJob) do
       def perform(values) = values << FeedSettings.sync_max_pages

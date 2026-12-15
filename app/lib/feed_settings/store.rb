@@ -7,11 +7,13 @@ module FeedSettings
   module Store
     module_function
 
-    # The saved text of a key, or nil.
+    # The saved text of a key, or nil. Past Active Record's query cache,
+    # which a job runs with: a value another process saved holds at the
+    # next read, not at the end of the job.
     def value(key)
-      return Setting.where(key: key).pick(:value) unless Current.memo
+      return Setting.uncached { Setting.where(key: key).pick(:value) } unless Current.memo
 
-      (Current.values ||= Setting.pluck(:key, :value).to_h)[key]
+      (Current.values ||= Setting.uncached { Setting.pluck(:key, :value).to_h })[key]
     end
 
     # Within the block every read takes one set, loaded once.
