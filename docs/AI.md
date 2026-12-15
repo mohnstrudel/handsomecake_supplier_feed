@@ -481,11 +481,12 @@ value of an option names an edition of the shop and another does not
 ("Regular" beside "Pink"), the listing's approved photos follow the text
 (`Ai::Photos`, the first five), with a paragraph of the instructions about
 them (`PHOTOS`), so that the edition's value may get the colour its statue
-shows. An option of versions (owner, 2026-12-15, #79): two to four values
-(three versions and a set), at least one a letter ("A"), a supplier's letter
-("A: …") or a value code does not read, none worded Regular, Deluxe or
-Exclusive by the supplier or a spelling of one, and not every value a
-colour; compared only while none of its listed variants is the shop's, has
+shows. An option of versions (owner, 2026-12-15, #79): two or three values
+that are no set and at most one set beside them, at least one a letter
+("A"), a supplier's letter ("A: …") or a value code does not read, none
+worded Regular, Deluxe or Exclusive by the supplier, a spelling of one or
+an abbreviation (`DX`, `EX`, `Reg`), and not every value a colour; four
+versions are not compared; compared only while none of its listed variants is the shop's, has
 an edition a person set or holds an edition already. "A" / "B",
 "A" / "B (with LED)", "Without LED" / "With LED" and "Black pantyhose" /
 "Bareleg" are compared; "Regular" / "Pink" and "No LED" / "With LED", which
@@ -538,7 +539,8 @@ no call, a person sets them.
 description leaves a value of a compared option out, describes one twice
 or another, names a photo that was not shown, or says a version contains
 something that is no other value of the option (13); the compared option
-then gets no edition, and no letter. The versions, combinations aside, are
+then gets no edition, and no letter. Where no option was to be compared,
+a description of versions is not read at all. The versions, combinations aside, are
 told only where each is in a photo, is identified (`remaining` at most
 once, and only of two), has no scope fact `unclear` and is described with
 certainty `high` (14). They are tiers only where they form a strict chain,
@@ -546,7 +548,11 @@ each at least equal in base, backdrop, further figures and extra parts and
 greater in one (base: none < plain < scenic), and `exceeds` states the same
 order; facts alone or `exceeds` alone are not enough (15). Level is every
 scope fact the same and nothing exceeding anything. `Exclusive` only for
-the third of exactly three versions of such a chain (16).
+the third of exactly three versions of such a chain (16). Where the model
+reads a compared value's words as Regular, Deluxe or Exclusive, that
+reading stands only where the versions are tiers and the chain gives the
+value the same edition; level, another order or not told, and the option
+waits for a person.
 
 | The photos say | Every value worded ("Without LED" / "With LED") | Letters only ("A" / "B") | A letter beside a worded value ("A" / "B (with LED)") |
 | --- | --- | --- | --- |

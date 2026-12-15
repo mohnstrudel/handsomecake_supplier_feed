@@ -47,7 +47,7 @@ RSpec.describe Ai::Prompts::VariantOptions do
     without_photos = request(compare: [ 1 ])
 
     expect(compared.instructions).to eq(described_class::INSTRUCTIONS + described_class::COMPARE)
-    expect(compared.texts.sole.text).to end_with("</shop_colours>\n\nCompare the versions of option 1.\nThe 1 photos that follow are numbered 1 to 1.")
+    expect(compared.texts.sole.text).to end_with("</shop_colours>\n\nCompare the versions of option 1.\nThe photo that follows is numbered 1.")
     expect(compared.fingerprint).not_to eq(request(photos: [ photo ]).fingerprint)
     expect(without_photos.instructions).to eq(described_class::INSTRUCTIONS)
     expect(without_photos.texts.sole.text).not_to include("Compare the versions")

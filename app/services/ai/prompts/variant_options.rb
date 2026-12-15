@@ -121,9 +121,11 @@ module Ai
           option.values.each { |value| fields["Value #{option.number}.#{value.number}"] = value.text }
         end
         parts = [ Prompts.data_block("listing", fields), list("shop_editions", editions), list("shop_colours", colours) ]
-        parts << compare.map { |number| "Compare the versions of option #{number}." }.join("\n") + "\nThe #{photos} photos that follow are numbered 1 to #{photos}." if compare.any?
+        parts << compare.map { |number| "Compare the versions of option #{number}." }.join("\n") + "\n#{photos_line(photos)}" if compare.any?
         parts.join("\n\n")
       end
+
+      def photos_line(count) = count == 1 ? "The photo that follows is numbered 1." : "The #{count} photos that follow are numbered 1 to #{count}."
 
       def list(tag, names) = "<#{tag}>\n#{names.first(MAX_ENTRIES).map { |name| name.to_s.tr('<>', '‹›') }.join("\n")}\n</#{tag}>"
     end

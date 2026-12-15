@@ -93,7 +93,11 @@ module Ai
       # compared option once, no other; photos among those shown; exceeds
       # other values of the same option. Whether it tells anything is
       # Imports::VariantScope's.
+      # Where no option was to be compared, a description of versions is
+      # not read at all (review of #79, F12).
       def versions(output, faults, photos)
+        return {} if @compare.empty?
+
         described = Array(output.is_a?(Hash) ? output["versions"] : nil).select { |version| version.is_a?(Hash) }
         asked = @options.select { |option| @compare.include?(option.number) }.flat_map { |option| option.values.map { |value| [ option.number, value.number ] } }
         given = described.map { |version| [ version["option"], version["value"] ] }
