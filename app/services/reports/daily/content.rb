@@ -26,7 +26,8 @@ module Reports
       # 3: "joined_listings", and "successors" under "waiting" (#20).
       # 4: "titles" on each item of "successors" (#68).
       # 5: "scheduled_drafts", the drafts of the scheduled run's stage 2 (#28).
-      VERSION = 5
+      # 6: "settings", the changes of owner switches (#76).
+      VERSION = 6
       # The most rows a list holds: the new products, and every other list.
       NEW_PRODUCTS = 50
       LIST = 30
@@ -116,7 +117,8 @@ module Reports
           "instalment_plan" => instalment_plan,
           "stock" => stock,
           "model_work" => model_work,
-          "scheduled_drafts" => scheduled_drafts
+          "scheduled_drafts" => scheduled_drafts,
+          "settings" => settings
         }
       end
 
@@ -459,6 +461,19 @@ module Reports
           "today" => ScheduledDraft.today(@end).count,
           "stop" => (stop && { "since" => time(stop.created_at) }),
           "write_stops" => ImportRun.where(updated_at: @period).where.not(write_stop: nil).group(:write_stop).count.sort.to_h
+        }
+      end
+
+      # The changes of owner switches in the period, newest first, from the
+      # reader the settings page uses (FeedSettings::History), and the keys
+      # whose saved value is no longer accepted (their default holds). Who
+      # changed a switch is not part of it, and a personal value is not
+      # kept: a change of SCRAPER_CONTACT is "changed", without values.
+      def settings
+        {
+          "owner_switches" => FeedSettings::History.owner_switches(@period, limit: LIST),
+          "count" => FeedSettings::History.owner_switch_count(@period),
+          "invalid" => FeedSettings::History.invalid_keys
         }
       end
 

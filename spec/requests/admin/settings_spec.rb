@@ -1,8 +1,9 @@
 require "rails_helper"
 
-# The settings page (#76, part 1): every setting with its description, the
-# value in effect, its source, its default and what the page accepts. It
-# reads only, and shows no secret.
+# The settings page (#76): every setting with its description, the value in
+# effect, its source, its default and what the page accepts, and no secret.
+# The reading of part 1; the forms, the confirmation of an owner switch with
+# the password, and the takeover of part 2 are in settings_saving_spec.rb.
 RSpec.describe "Admin settings", type: :request do
   def queue_adapter_for_test = ActiveJob::QueueAdapters::TestAdapter.new
 
@@ -147,23 +148,16 @@ RSpec.describe "Admin settings", type: :request do
     end
   end
 
-  describe "reading only" do
-    it "has no route that writes" do
-      routes = Rails.application.routes.routes.select { |route| route.defaults[:controller] == "admin/settings" }
-
-      expect(routes.map(&:verb).uniq).to eq([ "GET" ])
-      expect(routes.map { |route| route.defaults[:action] }).to contain_exactly("index", "show")
-    end
-
-    it "changes nothing, sends nothing and queues nothing" do
+  # Part 1 had no route that writes; part 2 adds the forms, and a GET of
+  # the page still writes nothing.
+  describe "reading" do
+    it "writes nothing, sends nothing and queues nothing on a GET" do
       before = [ Setting.count, SettingChange.count, AdminUser.pluck(:owner) ]
 
       get "/admin/settings"
       get "/admin/settings/IMPORT_AUTOMATION"
-      [ :post, :patch, :put, :delete ].each do |verb|
-        public_send(verb, "/admin/settings/IMPORT_AUTOMATION", params: { value: "drafts" })
-        expect(response).to have_http_status(:not_found)
-      end
+      get "/admin/settings/takeover"
+      get "/admin/settings/IMPORT_AUTOMATION/confirm", params: { value: "drafts" }
 
       expect([ Setting.count, SettingChange.count, AdminUser.pluck(:owner) ]).to eq(before)
       expect(enqueued_jobs).to be_empty

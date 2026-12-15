@@ -260,6 +260,19 @@
     <% end %>
   <% end %>
 <% end %>
+<% if (settings = @content["settings"]) && report_settings?(settings) %>
+  <h2>Settings</h2>
+  <% if settings["count"].to_i.positive? %>
+    <p>Owner switches changed (<%= settings["count"] %>):</p>
+    <ul>
+      <% settings["owner_switches"].each do |change| %><li><%= report_setting_change(change, zone) %></li><% end %>
+    </ul>
+    <% if (more = report_more("items" => settings["owner_switches"], "total" => settings["count"])) %><p><%= more %>.</p><% end %>
+  <% end %>
+  <% if settings["invalid"].present? %>
+    <p>Saved values no longer accepted, so their default holds: <%= settings["invalid"].join(", ") %>.</p>
+  <% end %>
+<% end %>
 <% if (plan = @content["instalment_plan"]) %>
   <h2>Instalment plan</h2>
   <% open = plan["open"] %>

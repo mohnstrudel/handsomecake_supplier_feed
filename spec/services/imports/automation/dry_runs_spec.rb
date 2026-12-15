@@ -88,6 +88,24 @@ RSpec.describe Imports::Automation::DryRuns do
       expect(scheduled.count).to eq(1)
     end
 
+    # #76: the stage saved as off on the settings page during the dry runs.
+    it "makes no further dry run once the stage was switched off on the settings page" do
+      open_shop
+      listing(1)
+      listing(2)
+      owner = create_owner
+      allow_any_instance_of(Shopify::Push).to receive(:call).and_wrap_original do |call, *arguments|
+        call.call(*arguments).tap { confirmed_save("IMPORT_AUTOMATION", "off", owner: owner) unless Setting.exists?(key: "IMPORT_AUTOMATION") }
+      end
+
+      run = automate
+
+      expect(scheduled.count).to eq(1)
+      expect(run.counts).to include("listings_new" => 2, "dry_runs_create" => 1, "dry_runs_waiting" => 1)
+      expect(codes(run)).to include("stage_off")
+      expect(shop.mutations).to be_empty
+    end
+
     it "is not what a write may rest on" do
       open_shop
       listing(1)

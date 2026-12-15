@@ -34,7 +34,7 @@ RSpec.describe "Admin stop of the scheduled run's drafts", type: :request do
     expect(stop.reload).to have_attributes(released_by: admin.email)
     expect(stop.released_at).to be_present
     expect(AutomationStop.active).to be_nil
-    expect(flash[:notice]).to include("does what the stage on the app allows")
+    expect(flash[:notice]).to include("does what the stage allows (IMPORT_AUTOMATION=")
 
     delete admin_automation_stop_path
     expect(flash[:alert]).to eq("No stop is in force.")

@@ -42,6 +42,12 @@ module FeedSettings
     def self.shown(definition, value)
       return (value.blank? ? "not set" : "set") if definition.personal?
 
+      text(definition, value)
+    end
+
+    # A value as text, whatever it is: for the page, shown only where it is
+    # not personal (.shown).
+    def self.text(definition, value)
       case value
       when nil then definition.key == "AI_FALLBACK_MODEL" ? "none" : "not set"
       when Array then value.empty? ? "none" : value.join(", ")

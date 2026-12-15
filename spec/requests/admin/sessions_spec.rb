@@ -5,7 +5,8 @@ RSpec.describe "Admin authentication", type: :request do
   def queue_adapter_for_test = ActiveJob::QueueAdapters::TestAdapter.new
 
   let(:password) { AdminHelpers::ADMIN_PASSWORD }
-  let!(:admin) { create(:admin_user, email: "owner@example.com", password: password) }
+  # Marked as owner (bin/rails admin:owner), so that the confirmation page of an owner switch is one of the pages it opens.
+  let!(:admin) { create(:admin_user, email: "owner@example.com", password: password).tap { |user| user.update_column(:owner, true) } }
   let(:supplier) { create(:fnc_supplier) }
   let(:product_url) { "https://www.fanaticanimestore.com/pre-order-singularity-studio-messmer-with-led/" }
   let!(:product) do
@@ -60,7 +61,9 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/franchises
     /admin/description_instructions
     /admin/settings
+    /admin/settings/takeover
     /admin/settings/:key
+    /admin/settings/:key/confirm
     /admin/sync_runs
     /admin/sync_runs/:sync_run_id
     /admin/connected_apps
@@ -107,6 +110,12 @@ RSpec.describe "Admin authentication", type: :request do
     [ :post, "/admin/description_instructions" ],
     [ :post, "/admin/description_instructions/reuse/:text_id" ],
     [ :post, "/admin/description_instructions/built_in" ],
+    [ :patch, "/admin/settings/:key" ],
+    [ :put, "/admin/settings/:key" ],
+    [ :delete, "/admin/settings/:key" ],
+    [ :post, "/admin/settings/:key/review" ],
+    [ :post, "/admin/settings/:key/confirm" ],
+    [ :post, "/admin/settings/takeover" ],
     [ :post, "/admin/sync_runs" ],
     [ :post, "/admin/connected_apps" ],
     [ :patch, "/admin/connected_apps/:app_id" ],
@@ -141,6 +150,7 @@ RSpec.describe "Admin authentication", type: :request do
     when %r{/preparation\z} then { prepared: { title: "Changed", character: "Changed" } }
     when %r{/admin/franchises/:franchise_id/merge\z} then { target_id: other_franchise.id }
     when %r{\A/admin/franchises} then { franchise: { name: "Changed" } }
+    when %r{\A/admin/settings} then { value: "drafts", password: password, basis: "0", shop: "test-shop.myshopify.com" }
     when "/admin/description_instructions" then { description_instruction: Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(audience: "for someone else.") }
     else {}
     end
@@ -160,7 +170,7 @@ RSpec.describe "Admin authentication", type: :request do
       description_instructions: DescriptionInstruction.order(:id).map(&:attributes),
       import_runs: ImportRun.order(:id).map(&:attributes),
       automation: [ AutomationStop, ScheduledDraft ].map { |model| model.order(:id).map(&:attributes) },
-      settings: [ Setting, SettingChange ].map { |model| model.order(:id).map(&:attributes) },
+      settings: [ Setting, SettingChange, ReauthFailure ].map { |model| model.order(:id).map(&:attributes) },
       admin_owners: AdminUser.where(owner: true).count,
       oauth_clients: Doorkeeper::Application.order(:id).map(&:attributes),
       oauth_access: Doorkeeper::AccessToken.order(:id).map(&:attributes)

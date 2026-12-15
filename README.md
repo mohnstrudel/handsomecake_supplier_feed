@@ -33,7 +33,8 @@ enters. A scheduled run (`bin/rails
 imports:automate`, hourly) prepares new listings and what is due again, asking
 a model only where model work is switched on and within the budgets, and reads
 in dry runs what a push would do; it does nothing until the owner sets its
-stage on the app (`IMPORT_AUTOMATION`), and it writes to no shop. A daily
+stage (`IMPORT_AUTOMATION`, on the settings page or on the app), and it
+writes to no shop. A daily
 run (`bin/rails daily:run`, hourly) does each daily job once a business day
 at a time of the shop's day, summer and winter: it reads the known listings
 and the shop's stock again, and at 06:30 it sends the daily report, which

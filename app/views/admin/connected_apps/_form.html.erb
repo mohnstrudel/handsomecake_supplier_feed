@@ -20,7 +20,7 @@
           placeholder: "https://chatgpt.com/connector/oauth/…" %>
     <p class="mt-1 text-xs text-zinc-500">
       The callback URL the app shows when you add the MCP server, copied exactly. One per line. Only https URLs on
-      <span class="font-mono"><%= FeedSettings.oauth_redirect_hosts.join(", ") %></span> are accepted (setting <span class="font-mono">OAUTH_REDIRECT_HOSTS</span>).
+      <span class="font-mono"><%= FeedSettings.oauth_redirect_hosts.join(", ") %></span> are accepted (<%= link_to "OAUTH_REDIRECT_HOSTS", admin_setting_path("OAUTH_REDIRECT_HOSTS"), class: "font-mono underline" %>, an owner switch on the settings page).
     </p>
   </div>
   <% unless app.persisted? %>

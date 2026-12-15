@@ -5,8 +5,8 @@
   <div>
     <h1 class="text-xl font-semibold text-zinc-900">Scheduled runs of the import</h1>
     <p class="mt-1 text-sm text-zinc-500">
-      Each run as it recorded itself. Heroku Scheduler starts one every hour (bin/rails imports:automate); what it does is the stage the owner set on the app
-      (IMPORT_AUTOMATION, now <span class="font-mono"><%= FeedSettings.import_automation_stage %></span>). Nothing here starts a run.
+      Each run as it recorded itself. Heroku Scheduler starts one every hour (bin/rails imports:automate); what it does is the stage an owner set
+      (<%= link_to "IMPORT_AUTOMATION", admin_setting_path("IMPORT_AUTOMATION"), class: "font-mono underline" %>, now <span class="font-mono"><%= FeedSettings.import_automation_stage %></span>, on the settings page or on the app). Nothing here starts a run.
     </p>
   </div>
   <%= link_to "Shop import", admin_imports_path, class: "rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50" %>

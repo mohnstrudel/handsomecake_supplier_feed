@@ -1,8 +1,8 @@
 module Imports
   # The scheduled run of the import (bin/rails imports:automate, which Heroku
   # Scheduler starts every hour; docs/IMPORT.md, "The scheduled run"). What
-  # it may do is the stage the owner set on the app (IMPORT_AUTOMATION); off
-  # is the default and does nothing.
+  # it may do is the stage an owner set on the settings page or on the app
+  # (IMPORT_AUTOMATION); off is the default and does nothing.
   module Automation
     # Who a dry run or a write of the scheduled run was made by, in
     # shop_pushes. Not an e-mail address, so no administrator has this name,
@@ -20,6 +20,9 @@ module Imports
       "ai_account" => "the model provider rejected the key, or the account has no credit",
       "ai_price_unknown" => "the model has no price in config/ai_model_prices.yml"
     }.freeze
+
+    # What a run says when the stage was switched off while it worked (#76).
+    STAGE_OFF = "The stage was switched off (IMPORT_AUTOMATION) while the run worked: it ended there, and the rest waits.".freeze
 
     # What a run says when it reached its time box.
     TIME_BOX = "The run reached its time box (IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS); the rest waits for the next run.".freeze

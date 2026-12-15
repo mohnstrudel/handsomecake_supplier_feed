@@ -70,7 +70,7 @@ RSpec.describe "rake ops:check" do
         "2. Run heroku run bin/rails db:seed: it creates the FNC supplier row and copies the model prices",
         "3. Run heroku run bin/rails images:check PRODUCT=<supplier product ID> once",
         "4. Add or repair the Scheduler entries suppliers:sync (every hour) (step 5).",
-        "5. Set the settings of stage 1: heroku config:set IMPORT_AI_ENABLED=true IMPORT_AUTOMATION_SINCE=<YYYY-MM-DD> (step 6)."
+        "5. Save the settings of stage 1 on the settings page (/admin/settings), or set them on the app: heroku config:set IMPORT_AI_ENABLED=true IMPORT_AUTOMATION_SINCE=<YYYY-MM-DD> (step 6)."
       )
     end
 
@@ -117,7 +117,7 @@ RSpec.describe "rake ops:check" do
       expect(line(output, "imports:automate (every hour)")).to match(/\A--  .*cannot be seen from here while the stage is off/)
       expect(output).to include(
         "1. Run heroku run bin/rails images:check PRODUCT=<supplier product ID> once",
-        "2. Add the Scheduler entry bin/rails imports:automate (every hour at :30) if it is not there, then set the stage: heroku config:set IMPORT_AUTOMATION=dry_run (steps 5 and 6).",
+        "2. Add the Scheduler entry bin/rails imports:automate (every hour at :30) if it is not there, then set the stage on the settings page (/admin/settings), or on the app: heroku config:set IMPORT_AUTOMATION=dry_run (steps 5 and 6).",
         "3. Run it once by hand and read what it prints: heroku run bin/rails imports:automate (step 7)."
       )
     end
@@ -271,7 +271,8 @@ RSpec.describe "rake ops:check" do
       expect(line(output, "REPORT_TO")).to match(/\Aok  REPORT_TO\s+set\z/)
       expect(line(output, "Report recipients")).to match(/\Aok  Report recipients\s+2 valid addresses\z/)
       expect(line(output, "Last daily report")).to match(/\Aok  Last daily report\s+#{Date.current.iso8601}: sent at .* \(1 h ago\) to 2 recipients\z/)
-      expect(output).not_to match(/owner|shop@|no address/i)
+      # Not an address of REPORT_TO (the line "Owners" of #76 names the word "owner" alone).
+      expect(output).not_to match(/owner@|shop@|no address/i)
       expect(output).not_to include("For the daily report")
     end
 
@@ -488,6 +489,29 @@ RSpec.describe "rake ops:check" do
       expect(output).not_to include("contact.example.com")
 
       expect(line(check, "Heroku values")).to match(/\Aok  Heroku values\s+the settings page would accept each\z/)
+    end
+
+    it "counts the owners, names none of them, and says what it means to have none" do
+      expect(line(check, "Owners")).to match(/\A--  Owners\s+none: owner switches can be changed in Heroku only \(bin\/rails admin:owner\)\z/)
+
+      create_owner(email: "owner@example.com")
+      create_owner(email: "second@example.com")
+      create(:admin_user, email: "helper@example.com")
+      output = check
+
+      expect(line(output, "Owners")).to match(/\Aok  Owners\s+2\z/)
+      expect(output).not_to include("owner@example.com", "second@example.com", "helper@example.com")
+    end
+
+    it "shows no personal value saved on the page, as it shows none from Heroku" do
+      save_setting("REPORT_TO", "someone@example.com")
+      save_setting("MAIL_FROM", "Feed <feed@example.com>")
+      save_setting("SCRAPER_CONTACT", "contact@example.com")
+
+      output = check
+
+      expect(output).not_to include("someone@example.com", "feed@example.com", "contact@example.com")
+      expect(line(output, "REPORT_TO")).to include("set")
     end
 
     it "says where Heroku's APP_HOST is set but names no host" do

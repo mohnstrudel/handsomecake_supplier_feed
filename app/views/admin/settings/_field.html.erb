@@ -1,0 +1,18 @@
+<%# The field of a value: a list to choose from for a choice, a switch and the shop of the drafts, else a text. A personal value is typed anew, never shown. %>
+<% definition = entry.definition %>
+<% field = "rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900" %>
+<% current = typed.nil? ? (entry.personal? ? nil : entry.saved) : typed %>
+<% if definition.key == "IMPORT_AUTOMATION_SHOP" %>
+  <% if (domain = FeedSettings.shopify_shop_domain) %>
+    <%= select_tag :value, options_for_select([ domain ], current), class: "#{field} font-mono", id: "setting-value" %>
+  <% else %>
+    <p class="text-sm text-zinc-600">No shop is configured (SHOPIFY_SHOP_DOMAIN): there is no shop to release.</p>
+  <% end %>
+<% elsif definition.type == :boolean %>
+  <%= select_tag :value, options_for_select(%w[true false], current), class: "#{field} font-mono", id: "setting-value" %>
+<% elsif definition.choices %>
+  <%= select_tag :value, options_for_select(definition.choices, current), class: "#{field} font-mono", id: "setting-value" %>
+<% else %>
+  <%= text_field_tag :value, current, class: "#{field} w-full max-w-xl font-mono", id: "setting-value", autocomplete: "off",
+                     placeholder: (entry.personal? ? "Type the whole value: the saved one is not shown" : entry.default_text) %>
+<% end %>

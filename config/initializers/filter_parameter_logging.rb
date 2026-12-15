@@ -12,5 +12,11 @@ Rails.application.config.filter_parameters += [
   # "The description prompt"): no prompt text in the log, neither in the
   # form's parameters nor in the SQL that stores it (Active Record filters its
   # bind values with this list as well). The rules are prompt text too.
-  /\A(audience|heading_guidance|paragraph_guidance|features_guidance|rules)\z/
+  /\A(audience|heading_guidance|paragraph_guidance|features_guidance|rules)\z/,
+  # A value saved on the settings page (#76): the form's value, also in the
+  # query string of a confirmation page, and the SQL that stores it and its
+  # change. A personal value (REPORT_TO, MAIL_FROM, SCRAPER_CONTACT) is in
+  # the table `settings` and on the settings page, nowhere else. The
+  # password a confirmation asks for is covered by :passw.
+  /\A(value|old_value|new_value)\z/
 ]

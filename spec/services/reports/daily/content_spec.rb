@@ -603,7 +603,7 @@ RSpec.describe Reports::Daily::Content do
     report = with_env("IMPORT_AUTOMATION" => "dry_run") { content }
 
     expect(report.slice("version", "day", "period", "time_zone")).to eq(
-      "version" => 5, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
+      "version" => 6, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
     )
     expect(report["header"]).to eq("stage" => "dry_run", "suppliers" => [ { "name" => "FNC", "last_successful_sync_at" => (now - 40.minutes).iso8601 } ])
   end
@@ -646,5 +646,50 @@ RSpec.describe Reports::Daily::Content do
 
     expect(written).to eq([])
     expect(a_request(:any, //)).not_to have_been_made
+  end
+
+  # #76: the changes of owner switches in the period, from the reader of the
+  # settings page, with no address: not who changed them, and no personal value.
+  describe "settings" do
+    let(:owner) { create_owner(email: "owner@example.com") }
+
+    # A change at a time of the period: the row is written now, and its time
+    # set by SQL (a change is never changed through its model).
+    def change(key, value, at:)
+      confirmed_save(key, value, owner: owner)
+      SettingChange.where(id: SettingChange.maximum(:id)).update_all(created_at: at)
+    end
+
+    it "lists the changes of owner switches in the period, newest first, and no other setting" do
+      change("IMPORT_AI_ENABLED", "true", at: now - 2.hours)
+      change("IMPORT_AUTOMATION_DRAFTS_PER_RUN", "2", at: now - 1.hour)
+      change("IMPORT_AI_ENABLED", "false", at: start - 1.minute)
+      change("SYNC_MAX_PAGES", "12", at: now - 1.hour)
+
+      settings = content["settings"]
+
+      expect(settings["count"]).to eq(2)
+      expect(settings["owner_switches"].map { |entry| entry.slice("key", "action", "old_value", "new_value", "source_before", "source_after") }).to eq(
+        [ { "key" => "IMPORT_AUTOMATION_DRAFTS_PER_RUN", "action" => "saved", "old_value" => "3", "new_value" => "2", "source_before" => "default", "source_after" => "page" },
+          { "key" => "IMPORT_AI_ENABLED", "action" => "saved", "old_value" => "false", "new_value" => "true", "source_before" => "default", "source_after" => "page" } ]
+      )
+      expect(settings["owner_switches"].first["at"]).to eq((now - 1.hour).iso8601)
+      expect(settings["invalid"]).to eq([])
+    end
+
+    it "names no one and keeps a personal value out" do
+      change("SCRAPER_CONTACT", "contact@example.com", at: now - 1.hour)
+
+      settings = content["settings"]
+
+      expect(settings["owner_switches"].sole).to include("key" => "SCRAPER_CONTACT", "values_kept" => false, "old_value" => nil, "new_value" => nil)
+      expect(content.to_json).not_to include("contact@example.com", "owner@example.com")
+    end
+
+    it "names a saved value that is no longer accepted" do
+      store_setting_row("SYNC_MAX_PAGES", "99")
+
+      expect(content["settings"]["invalid"]).to eq([ "SYNC_MAX_PAGES" ])
+    end
   end
 end

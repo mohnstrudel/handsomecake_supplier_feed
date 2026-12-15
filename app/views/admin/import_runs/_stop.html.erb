@@ -5,7 +5,7 @@
     <span class="text-zinc-700">An administrator stopped the drafts <%= timestamp(stop.created_at) %><% if stop.note %>: <%= stop.note %><% end %>. No run creates a draft until it is released.</span>
     <%= button_to "Release the stop", admin_automation_stop_path, method: :delete, form_class: "inline",
           class: "cursor-pointer rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50",
-          title: "The next scheduled run does what the stage on the app allows, and no more." %>
+          title: "The next scheduled run does what the stage allows (IMPORT_AUTOMATION, on the settings page), and no more." %>
   <% else %>
     <%= button_to "Stop creating drafts", admin_automation_stop_path, method: :post, form_class: "inline",
           class: "cursor-pointer rounded-md bg-rose-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-rose-600",

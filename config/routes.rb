@@ -121,8 +121,19 @@ Rails.application.routes.draw do
       post "reuse/:text_id", action: :reuse, as: :reuse
       post :built_in
     end
-    # The settings (#76; docs/ENVIRONMENT.md): read only in this version.
-    resources :settings, only: %i[index show], param: :key, constraints: { key: /[A-Z][A-Z0-9_]*/ }
+    # The settings (#76; docs/ENVIRONMENT.md). An owner switch is changed on
+    # its confirmation page (GET), by that page's POST with the password.
+    resources :settings, only: %i[index show update destroy], param: :key, constraints: { key: /[A-Z][A-Z0-9_]*/ } do
+      collection do
+        get :takeover
+        post :takeover, action: :take_over
+      end
+      member do
+        get :confirm
+        post :review
+        post :confirm, action: :commit
+      end
+    end
     resources :sync_runs, only: %i[index show create]
     resources :connected_apps, only: %i[index new create edit update destroy] do
       member { post :revoke }

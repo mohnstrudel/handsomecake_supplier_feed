@@ -114,6 +114,17 @@ RSpec.describe FeedSettings::Registry do
     expect(described_class.at_start.map(&:key)).to contain_exactly(*BootSettings::KEYS, *FeedSettings::Started::SMTP)
   end
 
+  it "says for every owner switch what a value does, without a personal value, and for nothing else" do
+    described_class.owner_switches.each do |definition|
+      expect(definition.effect).to respond_to(:call), definition.key
+      expect(definition.effect_of(nil)).to match(/\A[A-Z\/].+\.\z/), definition.key
+      expect(definition.effect_of("a-value@example.com")).to be_present
+    end
+    expect(described_class["SCRAPER_CONTACT"].effect_of("bot@example.com")).not_to include("bot@example.com")
+    expect(described_class::EFFECTS.keys).to match_array(described_class.owner_switches.map(&:key))
+    expect(described_class.all.reject(&:owner?).map(&:effect).compact).to eq([])
+  end
+
   it "takes the six process settings from BootSettings, and both agree on what is accepted" do
     BootSettings::DEFINITIONS.each_value do |boot|
       definition = described_class[boot.key]

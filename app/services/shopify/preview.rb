@@ -13,7 +13,8 @@ module Shopify
   # * it is the product's latest push: a later dry run or write replaces it,
   # * it is younger than MAX_AGE,
   # * no decision about the product was made after it and no preparation is
-  #   waiting to run, and
+  #   waiting to run,
+  # * the shop's domain was not changed on the settings page after it, and
   # * the plan, built again, would write the same (Plan#digest).
   #
   # Everything here reads the database; the shop is asked by the push itself,
@@ -25,6 +26,7 @@ module Shopify
     CHANGED = "The product changed after the preview: read the shop again.".freeze
     SCHEDULED = "The scheduled run made this dry run: read the shop yourself before a write.".freeze
     PERSONS = "A person made this dry run: the scheduled run writes on its own dry runs only.".freeze
+    DOMAIN_CHANGED = "The shop's domain (SHOPIFY_SHOP_DOMAIN) changed after the preview: read the shop again.".freeze
 
     module_function
 
@@ -45,6 +47,7 @@ module Shopify
       return "The product was read or pushed again after this preview: use the latest one." if prepared.shop_pushes.where("id > ?", preview.id).exists?
       return "The preview is older than #{MAX_AGE.in_minutes.to_i} minutes: read the shop again." if preview.created_at < now - MAX_AGE
       return "A decision about the product was made after the preview: read the shop again." if prepared.decisions.where("created_at >= ?", preview.created_at).exists?
+      return DOMAIN_CHANGED if domain_changed_since?(preview)
       return "The product is being prepared: read the shop again once that is done." if prepared.run_pending?(now)
 
       nil
@@ -56,6 +59,12 @@ module Shopify
     def refusal_with_plan(preview, prepared, now: Time.current)
       refusal(preview, prepared, now: now) || (CHANGED if changed?(preview, ProductPlan.call(prepared, now: now)))
     end
+
+    # A preview read before the shop's domain was changed on the settings
+    # page (#76) read another shop, or the same one under another name:
+    # either way no basis. Any change of the row counts, a takeover and a
+    # clear included.
+    def domain_changed_since?(preview) = SettingChange.where(key: "SHOPIFY_SHOP_DOMAIN").where("created_at >= ?", preview.created_at).exists?
 
     # Whether the plan would write something else than the preview's did.
     def changed?(preview, plan) = preview.plan_digest.nil? || plan.digest != preview.plan_digest

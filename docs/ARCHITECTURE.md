@@ -650,12 +650,53 @@ why. `docs/ENVIRONMENT.md` is written from it (`bin/rails settings:docs`).
   its connection, and allows every host while the list is empty; `/up` is
   excluded and costs at most one small read.
 
-The settings page (**Admin → Settings**) reads only in this version.
+* **One writer.** `FeedSettings::Save` is the only code that writes
+  `settings` and `setting_changes` (the two models refuse a write outside
+  it): in one transaction, under an advisory lock, the row and an
+  append-only change, then one `settings.changed` event. It validates
+  strictly and never clamps, and refuses what would lock the page out or
+  point the app at another shop: an `APP_HOST` without every host the
+  request came in under (the `Host` header and a forwarded host), a list
+  with an empty entry or with none, a `SHOPIFY_SHOP_DOMAIN` other than the
+  one the app wrote to once it holds or wrote a product of the shop (none
+  included, so that a clearing does not open a move in two steps), an
+  `IMPORT_AUTOMATION_SHOP` that is not the configured domain, a user agent
+  with another product token, a range of the four settings that protect FNC
+  past today's defaults or of the volume settings past the clamps Heroku's
+  values had, pairs that contradict each other. A save starts nothing: no job, no request, no run.
+* **Owner switches.** The 21 settings that release writes, model work or
+  joins, or that name the app's host, shop, mail server, OAuth hosts and
+  crawler identity, are changed only by an administrator marked as owner
+  (`admin_users.owner`, set by `bin/rails admin:owner` alone): the form is
+  a POST to a confirmation page that names the change and what it does (a
+  personal value as "not shown"; it never travels in an address), and
+  that page's POST carries the password, the value, a digest of the row
+  the page was shown with and, for a switch of the shop, the domain it
+  named; `Save` checks all of them again, the password first
+  (`FeedSettings::Reauth`: `AdminUser#authenticate`, and wrong passwords
+  counted in the table `reauth_failures` per administrator, five in
+  fifteen minutes; the count lives in the database so that every dyno and
+  process sees it and a restart does not reset it). Switches marked
+  "production only" are refused in a development environment.
+* **The takeover and the way back.** "Take over from Heroku" copies each
+  config var the page has no value for, as the value in effect today, and
+  checks inside the transaction that nothing in effect changed.
+  `bin/rails settings:clear KEY=… BY=…` removes a page's value, so that the
+  config var or the default holds again; for an owner switch only with
+  `CONFIRM=yes`, after a first step that says what would hold.
+* **Who reads a change when.** A web request sees a saved value at its next
+  request; a job, a task and the scheduled run at their next read (the run
+  reads its stage and the model switch before each product and each dry
+  run); the settings read when a process starts at its next start. The
+  daily report lists the changes of owner switches of its day
+  (`FeedSettings::History`), never who made them.
 
 ## Mail
 
 Action Mailer sends through the SMTP server the settings name
-(`SMTP_ADDRESS`, `docs/ENVIRONMENT.md`), with STARTTLS or TLS and timeouts.
+(`SMTP_ADDRESS`, an owner switch of the settings page or a config var,
+`docs/ENVIRONMENT.md`), with STARTTLS or TLS and timeouts; the user name
+and the password come from the environment.
 They are read when the process starts. Links in mails use the first host
 of `APP_HOST`, read at each mail.
 Without `SMTP_ADDRESS` nothing leaves the application: development writes
@@ -689,7 +730,11 @@ Lograge for requests). Domain events use `EventLog` with an `event` key, e.g.
 `mcp.tool_call`, `mcp.error`, `oauth.client_created`, `oauth.client_updated`,
 `oauth.access_revoked`, `oauth.client_deleted`, `report.built`,
 `report.sent`, `report.not_sent`, `report.failed`, `report.unknown`,
-`report.skipped`, `daily.tick`, `daily.job`, `daily.crashed`. Before Rails
+`report.skipped`, `daily.tick`, `daily.job`, `daily.crashed`,
+`settings.changed` (the key, the action, the administrator's ID, and the old
+and new value of a setting that is not personal), `settings.reauth_failed`
+(the administrator's ID alone), `admin.owner` (the administrator's ID).
+Before Rails
 is loaded, `lib/boot_settings.rb` writes `settings.boot_unreadable` (with the
 error's class) and `settings.invalid` (with the keys) to standard error in
 the same shape. Once Rails runs, the resolver writes `settings.invalid` once a

@@ -1,9 +1,8 @@
-# One change of a setting on the settings page: saved, cleared or taken over,
-# by whom, from which value and source to which. Rows are only added, never
-# changed or deleted. A personal value is not kept (values_kept false): the
-# row says who and when.
-#
-# Nothing in this version writes a row: the page reads only (#76, part 1).
+# One change of a setting: saved or cleared on the settings page, cleared by
+# bin/rails settings:clear, or taken over from Heroku; by whom, from which
+# value and source to which. Written by FeedSettings::Save only, with the
+# change itself; never changed or deleted afterwards. A personal value is
+# not kept (values_kept false): the row says who and when.
 class SettingChange < ApplicationRecord
   ACTIONS = %w[saved cleared taken_over].freeze
   SOURCES = %w[page heroku default].freeze
@@ -15,6 +14,7 @@ class SettingChange < ApplicationRecord
   validates :changed_by, presence: true
   validates :note, length: { maximum: NOTE }
 
+  before_create { raise ActiveRecord::ReadOnlyRecord, "A change of a setting is written by FeedSettings::Save only." unless FeedSettings::Save.writing? }
   before_destroy { raise ActiveRecord::ReadOnlyRecord, "A change of a setting is kept, never deleted." }
 
   def readonly? = persisted?

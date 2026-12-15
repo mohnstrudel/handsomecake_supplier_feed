@@ -1,9 +1,9 @@
 module Admin
   # The scheduled runs of the import (Imports::Automation::Run), as each
   # recorded itself, and what stage 2 would create now (DraftCheck). It
-  # changes nothing: no run is started here, and the stage is the owner's
-  # setting on the app (IMPORT_AUTOMATION). The button that stops the drafts
-  # is AutomationStopsController's.
+  # changes nothing: no run is started here, and the stage is an owner's
+  # setting (IMPORT_AUTOMATION, an owner switch). The button that stops the
+  # drafts is AutomationStopsController's.
   class ImportRunsController < BaseController
     def index
       @status = params[:status] if ImportRun::STATUSES.include?(params[:status])

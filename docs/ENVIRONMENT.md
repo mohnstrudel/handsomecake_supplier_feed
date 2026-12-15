@@ -15,8 +15,7 @@ when they disagree with it.
 A setting's value comes from, in this order:
 
 1. **the settings page** (**Admin → Settings**, table `settings`): a value
-   saved there. This version of the page reads only; values are still set
-   in Heroku. A saved value that a later release no longer accepts gives
+   saved there. A saved value that a later release no longer accepts gives
    the **default**, never Heroku's value, and the page and `ops:check` say
    so;
 2. **Heroku**: the config var of the same name (`heroku config:set
@@ -28,9 +27,64 @@ settings page existed. The page and `bin/rails ops:check` name the source
 of every value, and mark a Heroku value the page would not accept: such a
 value is read as before (clamped or defaulted as each setting says).
 
-The variables of the last table stay in Heroku: a secret, a value about a
-person, or what is needed before the database can be read. The page shows
-them as "set" or "not set", never their value.
+The variables of the last table stay in Heroku: a secret, or what is
+needed before the database can be read. The page shows them as "set" or
+"not set", never their value.
+
+## Saving a value
+
+* **A setting that is not an owner switch** is saved or cleared on its
+  page by any signed-in administrator. The page refuses a value outside
+  what it accepts, with the reason, and never clamps.
+* **An owner switch** (marked in the tables) is changed only by an
+  administrator marked as owner: its form leads to a confirmation page
+  that names the change, what it does and, for a switch of the shop, the
+  shop's domain, and changes nothing; that page's button saves, with the
+  owner's password. A wrong password saves nothing and is counted in the
+  database (table `reauth_failures`), per administrator: after five in
+  fifteen minutes the next attempt, the right password included, is
+  refused until fifteen minutes have passed since them. The confirmation
+  page shows the value as it will be saved (`yes` as `true`). An
+  administrator who is not an owner sees the switches read-only. Switches
+  marked "production only" are never saved in a development environment
+  (the specs save them against the stand-ins).
+* **Who is an owner**: `bin/rails admin:owner EMAIL=<address>` marks an
+  administrator that exists, `REVOKE=yes` takes the mark away, on the app.
+  No page, seed or migration marks one. Without an owner the owner
+  switches are changed in Heroku only.
+* **Guards**: `APP_HOST` keeps the host the page is open on, both the
+  `Host` header and a host a proxy forwarded; `SHOPIFY_SHOP_DOMAIN` stays
+  the domain the app wrote to once it holds or wrote a product of the shop,
+  through a clearing too (and a dry run read before a change of it is no
+  basis for a write); a list with an empty entry, or with none, is
+  refused; `IMPORT_AUTOMATION_SHOP` is the configured domain or nothing; the
+  user agent keeps its product token; the four settings that protect FNC
+  (retries, base delay, request interval, robots.txt cache) go no further
+  than today's defaults, and the volume settings keep the clamps Heroku's
+  values had; `HTTP_MAX_BACKOFF` is not below
+  `HTTP_RETRY_BASE_DELAY`, `API_PAGE_SIZE_DEFAULT` not above
+  `API_PAGE_SIZE_MAX`, and `DB_POOL` covers `RAILS_MAX_THREADS` and
+  `JOB_THREADS`.
+* **A personal value** (`REPORT_TO`, `MAIL_FROM`, `SCRAPER_CONTACT`) is
+  kept in `settings` alone: the page asks for it anew and never shows it,
+  not on the confirmation page of `SCRAPER_CONTACT` either ("a new value
+  (not shown)"), where it travels in a POST and a hidden field, never in
+  an address; the history, the logs, the daily report and `ops:check` say
+  only that it changed or is set.
+* **The history**: every save, clearing and takeover is a row of
+  `setting_changes`, which is only added to. The daily report lists the
+  changes of owner switches of its day, without who.
+* **The takeover** ("Take over from Heroku") copies each config var the
+  page has no value for, as the value in effect, once; afterwards the page
+  lists the config vars a saved value overrides, as a `heroku config:unset`
+  line to copy ([`HEROKU_DEPLOYMENT.md`](HEROKU_DEPLOYMENT.md), "Taking the
+  settings over").
+* **The way back**: `heroku run bin/rails settings:clear KEY=<KEY>
+  BY=<who>` removes the page's value of one setting, so that the config
+  var or the default holds again. It only clears, records who, and prints
+  the value now in effect (a personal one as "set"). For an owner switch it
+  first prints what would be in effect afterwards and from where (Heroku or
+  the default) and changes nothing; `CONFIRM=yes` clears.
 
 ## When a value is read
 
@@ -226,7 +280,8 @@ The hourly entry `bin/rails daily:run` (Heroku Scheduler) does each daily
 job once a business day, from a time of the shop's day: see
 [`HEROKU_DEPLOYMENT.md`](HEROKU_DEPLOYMENT.md), step 5. Neither `REPORT_TIME`
 nor `DAILY_MAX_RUNTIME_SECONDS` is a secret; the Scheduler entry is the
-switch.
+switch. A `REPORT_TIME` or `BUSINESS_TIME_ZONE` saved on the settings page
+holds from the next tick.
 
 ### Mail
 
@@ -256,7 +311,8 @@ starts the benchmark (`bin/rails ai:benchmark`, with a confirmation) or the
 preparation of products (`bin/rails imports:prepare`, only with
 `IMPORT_AI_ENABLED=true`), and by the scheduled run only where the owner set
 both a stage (`IMPORT_AUTOMATION=dry_run` or `drafts`) and
-`IMPORT_AI_ENABLED=true` on the app, within the budgets.
+`IMPORT_AI_ENABLED=true`, on the settings page or on the app, within the
+budgets.
 
 A model can be configured only if `config/ai_model_prices.yml` has a price for
 it. Per-invocation options of `ai:benchmark`: `LIMIT`, `PRODUCTS`, `MODELS`,

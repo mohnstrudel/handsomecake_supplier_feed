@@ -626,6 +626,32 @@ RSpec.describe Imports::Automation::Drafts do
       expect(run.write_stop).to eq("stage_changed")
     end
 
+    # #76: the same, saved on the settings page by an owner while the run is going.
+    it "of the stage, set back to dry_run on the settings page while a run is going, holds before the next product" do
+      open_shop
+      listing(1)
+      listing(2)
+      shop.on("CreateProduct") { confirmed_save("IMPORT_AUTOMATION", "dry_run", owner: create_owner) unless Setting.exists?(key: "IMPORT_AUTOMATION") }
+
+      run = automate
+
+      expect(created).to eq(1)
+      expect(run.write_stop).to eq("stage_changed")
+      expect(ScheduledDraft.count).to eq(1)
+    end
+
+    it "of the stage, switched off on the settings page while a run is going, ends the run before the next draft" do
+      open_shop
+      listing(1)
+      listing(2)
+      shop.on("CreateProduct") { confirmed_save("IMPORT_AUTOMATION", "off", owner: create_owner) unless Setting.exists?(key: "IMPORT_AUTOMATION") }
+
+      run = automate
+
+      expect(created).to eq(1)
+      expect(run.write_stop).to eq("stage_changed")
+    end
+
     # The dry runs of the drafts themselves: each product's last one is an hour old, younger than a day, so the run makes them now.
     def dry_runs_an_hour_ago(*numbers)
       numbers.each { |number| listing(number) }

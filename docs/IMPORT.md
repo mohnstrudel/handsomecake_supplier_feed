@@ -1309,7 +1309,7 @@ run", and the checklists "Switching on stage 1 of the scheduled run" and
 "Switching on stage 2 of the scheduled run"). Nothing in the repository
 creates that entry. `bin/rails ops:check` says, from the environment and the
 database alone, what stage 1 and stage 2 still lack. What a run does is the
-stage the owner set on the app (owner, 2026-12-10):
+stage the owner set, on the settings page or on the app (owner, 2026-12-10):
 
 | `IMPORT_AUTOMATION` | What a run does |
 | --- | --- |
@@ -1317,8 +1317,13 @@ stage the owner set on the app (owner, 2026-12-10):
 | `dry_run` | Prepares what is new and what is due again, then reads what a push would do for the ready products whose dry run is due. It writes nothing to the shop or to Seal. |
 | `drafts` | What `dry_run` does, and then creates the new products nothing stands in the way of as drafts, in the shop `IMPORT_AUTOMATION_SHOP` names, within its limits (see "The drafts"). It creates and does nothing else: no completion, activation, stock or price. |
 
-Only the owner sets the stage, on the app; never code, a seed, CI or a
-development environment (`AGENTS.md`). Only the exact value `drafts` writes
+Only the owner sets the stage, on the settings page (an administrator marked
+as owner, on its confirmation page with the password) or on the app; never
+code, a seed, a migration, CI or a development environment (`AGENTS.md`). A
+run reads the stage again before each product and each dry run: a stage set
+to `off` on the settings page while a run works ends the run there (the note
+`stage_off`; the rest waits), and `drafts` set back to `dry_run` creates no
+further draft. Model work switched off there holds from the next product. Only the exact value `drafts` writes
 (spaces and capitals aside): there is no "drafts or higher". The stage that
 activates (#29) is a later ticket and is not accepted here.
 
@@ -1694,6 +1699,7 @@ never filled in.
 | Stock | The counts of the stock status, when the shop's levels were last read, the variants whose stock is due to be written (a closed or gone listing among them, with the reason `listing_closed`), and the products with a closed or gone listing that are still on offer: the shop does not state 0 for a variant of theirs. At 0 a product leaves that list by itself. | `Stock::Status`, `shop_variants` |
 | Model work | Images reviewed, by status; paid requests by purpose, and cache hits; the period's cost; what the business day before cost against the day's budget; the month's spending against its budget; why model work stops, if it does. | `image_reviews`, `ai_requests`, `Ai::Budget` (`#summary`, `#spent_on`), `Imports::Pipeline.ai_blocker` |
 | Scheduled drafts (version 5, #28) | The drafts the scheduled run created in the period, with the link to the shop's admin; those whose attempt did not end `done`, with the push's codes and the steps that did not go through (`unknown`: look in the shop); what stage 2 would create now, what waits for which reason, and the first the next run would take; the two limits and today's attempts; an administrator's stop in force; why the runs' writes ended. Shown in the stage `drafts`, and in another stage where something happened. A stored report of version 4 has no such section and renders without it. | `scheduled_drafts`, `Imports::Automation::DraftCheck`, `automation_stops`, `import_runs.write_stop` |
+| Settings (version 6, #76) | The owner switches changed in the period, newest first (at most 30, with how many more): the key and its label, saved, cleared or taken over from Heroku, when, and the values in effect before and after with their sources; a personal value (`SCRAPER_CONTACT`) as "changed", without values. Never who changed it. Then the saved values that are no longer accepted, so that their default holds. Shown where there is something. A stored report of version 5 or older has no such section and renders without it. | `setting_changes`, `FeedSettings::History` (the reader of the settings page) |
 
 Each product links to its page in the admin interface, at the host of the
 mailer's URL options (`APP_HOST`; without it the links point to localhost),
@@ -1832,16 +1838,16 @@ scheduled run"), which does nothing until the owner set its stage.
 | `IMPORT_AI_ENABLED` | `false` | Whether the preparation may ask a model. |
 | `IMPORT_STEP_MAX_ATTEMPTS` | `3` | Attempts for a failed step with the same input. |
 | `EXCHANGE_RATE_MAX_AGE_DAYS` | `7` | How old the ECB rate may be for a calculation. |
-| `IMPORT_AUTOMATION` | `off` | The stage of the scheduled run: `off`, `dry_run` or `drafts` (the one that writes). Any other value counts as `off`. Set by the owner on the app only. |
-| `IMPORT_AUTOMATION_SHOP` | not set | The shop the stage `drafts` writes to: its `<name>.myshopify.com` domain, which must be the configured one. Not set, or another: no draft. Set by the owner on the app only. |
+| `IMPORT_AUTOMATION` | `off` | The stage of the scheduled run: `off`, `dry_run` or `drafts` (the one that writes). Any other value counts as `off`. Set by an owner only, on the settings page or on the app. |
+| `IMPORT_AUTOMATION_SHOP` | not set | The shop the stage `drafts` writes to: its `<name>.myshopify.com` domain, which must be the configured one. Not set, or another: no draft. Set by an owner only, on the settings page or on the app. |
 | `IMPORT_AUTOMATION_DRAFTS_PER_RUN` | `3` | Drafts a scheduled run creates at most, counted by attempts (1 to 20). |
 | `IMPORT_AUTOMATION_DRAFTS_PER_DAY` | `10` | Drafts a business day, counted by attempts (1 to 100). |
-| `IMPORT_AUTOMATION_MODEL_VARIANTS` | `false` | Whether the stage `drafts` creates a product whose edition or colour a model named. Off: it waits for a person. Set by the owner on the app only. |
+| `IMPORT_AUTOMATION_MODEL_VARIANTS` | `false` | Whether the stage `drafts` creates a product whose edition or colour a model named. Off: it waits for a person. Set by an owner only, on the settings page or on the app. |
 | `IMPORT_AUTOMATION_SINCE` | not set | The day (`YYYY-MM-DD`, business time zone) from which on a listing the feed first saw is new to the scheduled run. Without it no new listing is taken in, and in the stage `drafts` no product is created: the drafts are bounded by the same day. |
 | `IMPORT_AUTOMATION_LIMIT` | `10` | Products a scheduled run prepares, dry runs it makes, and listings its dry runs read again, at most (1 to 100). |
 | `IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS` | `2400` | Time box of a scheduled run (60 to 3300). Keep it below the scheduler's interval. |
 | `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` | `24` | Age after which a ready product's dry run is made again (1 to 336). |
-| `IMPORT_JOIN_SUCCESSORS` | `false` | Whether a preparation joins a successor listing by itself where the rule and the evidence agree (see "A successor listing"). Off, a person joins every proposal. Set by the owner on the app only. |
+| `IMPORT_JOIN_SUCCESSORS` | `false` | Whether a preparation joins a successor listing by itself where the rule and the evidence agree (see "A successor listing"). Off, a person joins every proposal. Set by an owner only, on the settings page or on the app. |
 
 The model settings and budgets are those of `AI.md` (the variant options:
 `AI_VARIANT_MODEL`). The editions, colours and scales a variant takes are the

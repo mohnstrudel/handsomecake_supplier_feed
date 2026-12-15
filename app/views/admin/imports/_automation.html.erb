@@ -1,4 +1,4 @@
-<%# The scheduled run (docs/IMPORT.md, "The scheduled run"): the stage the owner set on the app, and what the runs recorded. Nothing here starts a run or changes the stage. %>
+<%# The scheduled run (docs/IMPORT.md, "The scheduled run"): the stage an owner set (the settings page, else the app), and what the runs recorded. Nothing here starts a run or changes the stage. %>
 <%
   stage = FeedSettings.import_automation_stage
   unknown = FeedSettings.import_automation_unknown
@@ -28,7 +28,7 @@
         <% else %>
           It writes nothing to the shop.
         <% end %>
-        The owner sets the stage on the app.
+        An owner sets the stage on the <%= link_to "settings page", admin_setting_path("IMPORT_AUTOMATION"), class: "underline" %>, with the password.
       </div>
     </div>
     <%= link_to "All runs", admin_import_runs_path, class: "rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50" %>

@@ -131,6 +131,20 @@ module Reports
         parts.join("; ")
       end
 
+      # The section "Settings" (version 6 on): a change of an owner switch in
+      # the period, or a saved value that is no longer accepted.
+      def report_settings?(settings) = settings.present? && (settings["count"].to_i.positive? || settings["invalid"].present?)
+
+      # One change of an owner switch: what was done and the values in effect
+      # before and after with their sources; a personal value as "changed".
+      def report_setting_change(change, zone_name)
+        action = { "saved" => "saved", "cleared" => "cleared", "taken_over" => "taken over from Heroku" }.fetch(change["action"], report_code(change["action"]))
+        line = "#{change['key']}#{" (#{change['label']})" if change['label']} #{action} at #{report_time(change['at'], zone_name)}"
+        return "#{line}: changed" unless change["values_kept"]
+
+        "#{line}: #{change['old_value'] || 'none'} (#{change['source_before']}) → #{change['new_value'] || 'none'} (#{change['source_after']})"
+      end
+
       # Whether the section of the scheduled drafts says anything: in the
       # stage drafts always, otherwise only where something happened.
       def report_drafts?(drafts)

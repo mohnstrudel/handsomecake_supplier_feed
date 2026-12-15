@@ -30,7 +30,7 @@ module Admin
   class ShopController < BaseController
     NOT_FOUND = "That product of the shop is not among those the latest reading found. Read the shop again.".freeze
     NOT_CONFIGURED = "Shopify is not configured: the shop cannot be read. See docs/SHOPIFY.md.".freeze
-    NOT_RELEASED = "Pushes from the admin interface are not released (SHOPIFY_ADMIN_PUSH_ENABLED): a dry run shows what a push would send, and the task bin/rails shopify:push writes.".freeze
+    NOT_RELEASED = "Pushes from the admin interface are not released (SHOPIFY_ADMIN_PUSH_ENABLED, an owner switch on the settings page): a dry run shows what a push would send, and the task bin/rails shopify:push writes.".freeze
     BUSY = "The shop is being read or written for this product already. Wait for it to finish.".freeze
     NOT_OURS = "Only a draft the import created is activated from here. A product the shop had before keeps the status a person gave it.".freeze
     NOT_LINKED = "The product is not linked to a product of the shop: there is no stock to keep yet.".freeze

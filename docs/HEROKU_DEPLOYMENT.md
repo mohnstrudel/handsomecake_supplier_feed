@@ -201,6 +201,10 @@ report's section "Stock" says what `stock:status` prints.
 
 ### Step 6. The settings, then the stage
 
+On the settings page (`/admin/settings`; an owner switch on its confirmation
+page, with your password, see "Taking the settings over" below), or as
+config vars:
+
 ```bash
 heroku config:set IMPORT_AUTOMATION_SINCE=<YYYY-MM-DD>
 heroku config:set IMPORT_AI_ENABLED=true
@@ -220,7 +224,8 @@ heroku config:set AI_DAILY_BUDGET_USD=<amount> AI_MONTHLY_BUDGET_USD=<amount>   
   run goes on with what needs no model and says so (step 8). `0` allows no
   paid call.
 
-Then the stage, last:
+Then the stage, last: `IMPORT_AUTOMATION` on the settings page, set to
+`dry_run`, or
 
 ```bash
 heroku config:set IMPORT_AUTOMATION=dry_run
@@ -414,10 +419,13 @@ step is the owner's.
    product whose studio the shop lacks waits for a person's push, which
    creates the studio. Read the first of them before you switch the
    setting on.
-3. **Both limits at 1, and the shop named**:
+3. **Both limits at 1, and the shop named**: on the settings page (each an
+   owner switch; `IMPORT_AUTOMATION_SHOP` is chosen there, the configured
+   domain or nothing), or
    `heroku config:set IMPORT_AUTOMATION_DRAFTS_PER_RUN=1 IMPORT_AUTOMATION_DRAFTS_PER_DAY=1 IMPORT_AUTOMATION_SHOP=<the shop's domain>`.
    `ops:check` now says "Stage 2 (drafts): ready to be switched on".
-4. **With the owner's word for that run**: `heroku config:set
+4. **With the owner's word for that run**: `IMPORT_AUTOMATION` set to
+   `drafts` on the settings page, or `heroku config:set
    IMPORT_AUTOMATION=drafts`, then, while no scheduled run is going,
    `heroku run bin/rails imports:automate`. It prints the line
    "Drafts: created 1, …".
@@ -436,8 +444,10 @@ scheduler`; `shopify.push` with `"dry_run":false`; `/admin/import_runs`; the
 report's section; Seal's rule "Partial Payments". Step 8 of the first
 checklist lists the events.
 
-**Switching it off**: `heroku config:set IMPORT_AUTOMATION=dry_run` (or
-`off`): no run that starts afterwards writes. At once, also for a run that
+**Switching it off**: `IMPORT_AUTOMATION` set to `dry_run` (or `off`) on
+the settings page, or `heroku config:set IMPORT_AUTOMATION=dry_run`: no run
+that starts afterwards writes. Saved on the page, it holds from the next
+product of a run that is going too (`off` ends the run there). At once, also for a run that
 is going: the button "Stop creating drafts" on `/admin/import_runs` or the
 panel on `/admin/imports`, read before every product; a write that has
 begun is finished (seconds to about a minute). It stays in force until an
@@ -541,10 +551,61 @@ makes the app answer every request with "Blocked hosts". All variables are descr
 **Admin → Settings** lists every setting with its description, the value in
 effect and where it comes from: a value saved on the page, else the config
 var, else the default (`docs/ENVIRONMENT.md`, "Where a value comes from").
-This version of the page reads only, so every value is still set here with
-`heroku config:set`. It marks a config var the page would not accept, and
-`bin/rails ops:check` names the source of each value in its section
-"Settings". The secrets of the command above stay in Heroku in any case.
+A value saved there wins over the config var; an owner switch is changed only
+by an administrator marked as owner, on its confirmation page with the
+password (see "Taking the settings over" below). The page marks a config
+var it would not accept, and `bin/rails ops:check` names the source of each
+value in its section "Settings". The secrets of the command above stay in
+Heroku in any case.
+
+### Taking the settings over
+
+The settings page can hold every setting that is not a secret. Moving them
+there is done once, by the owner:
+
+1. **Mark the first owner**, on the app, for an administrator that exists:
+
+   ```bash
+   heroku run bin/rails admin:owner EMAIL=<address>
+   ```
+
+   No page, seed, migration or deploy marks an owner; `REVOKE=yes` takes the
+   mark away. Without an owner the owner switches are read-only on the page
+   and are changed in Heroku only (`ops:check` says "Owners").
+2. **Press "Take over from Heroku"** on `/admin/settings`, signed in as that
+   owner. The page lists each config var it would copy and the value it
+   would save: the value in effect today, as the page writes it (`" 7 "` as
+   `7`, `yes` as `true`, a domain without `https://`). A value the page would
+   not accept stays in Heroku, with the reason; save a value for it yourself.
+   Owner switches need your password. No value in effect changes, and
+   pressing it again copies only what is new.
+3. **Remove the config vars a saved value overrides.** The settings page
+   lists them as one line to copy:
+
+   ```bash
+   heroku config:unset <KEY> <KEY> …
+   ```
+
+   The app never runs it. Removing config vars restarts the dynos, which also
+   applies the settings read when a process starts. A restored database
+   backup brings back the settings of its day.
+4. **The way back**, if a saved value locks you out (an `APP_HOST` without
+   your domain, say): remove the page's value, so that the config var or the
+   default holds again. It only clears, and records who:
+
+   ```bash
+   heroku run bin/rails settings:clear KEY=<KEY> BY=<your name>
+   ```
+
+   For an owner switch (`APP_HOST` is one) this first prints what would be
+   in effect afterwards and where it comes from (the config var or the
+   default; a personal value as "set") and changes nothing: Heroku may still
+   hold a value the page held back, such as a stage `drafts` behind a saved
+   `off`. If that is what you want, run it again with `CONFIRM=yes`:
+
+   ```bash
+   heroku run bin/rails settings:clear KEY=<KEY> BY=<your name> CONFIRM=yes
+   ```
 
 The process settings (`WEB_CONCURRENCY`, `RAILS_MAX_THREADS`, `JOB_THREADS`,
 `DB_POOL`, `SOLID_QUEUE_IN_PUMA`, `RAILS_LOG_LEVEL`) and the SMTP settings are
@@ -1066,7 +1127,8 @@ and then reads in dry runs what a push would do for the ready products
 (`docs/IMPORT.md`, "The scheduled run"). In the stage `dry_run` it writes
 nothing to the shop or to Seal; in the stage `drafts` it then creates the new
 products nothing stands in the way of as drafts (`docs/IMPORT.md`, "The
-drafts"). What it does is the stage set on the app; the default, `off`, does
+drafts"). What it does is the stage an owner set, on the settings page or on
+the app; the default, `off`, does
 nothing. Only the owner sets it.
 
 **Switching it on** has a checklist of its own at the top of this guide:
@@ -1111,11 +1173,15 @@ nothing else, and `heroku run bin/rails imports:automate` prints
 budgets and then the stage are step 6 of the checklist; after a
 `suppliers:initial_sync`, move the start date past it.
 
-**Switching it off**: `heroku config:set IMPORT_AUTOMATION=off` (or
-`heroku config:unset IMPORT_AUTOMATION`). A run reads the stage when it
-starts, and in the stage `drafts` again before every product it would
-create: one under way finishes as it started, or is stopped and records
-itself as `interrupted`; the next run does nothing. Removing the Scheduler
+**Switching it off**: `IMPORT_AUTOMATION` set to `off` on the settings page,
+or `heroku config:set IMPORT_AUTOMATION=off` (or `heroku config:unset
+IMPORT_AUTOMATION`, where no value is saved on the page). A run reads the
+stage when it starts and again before every product and every dry run (and
+in the stage `drafts` before every product it would create): a value saved
+on the page ends a run that is going before its next product (the note
+`stage_off`). A config var changed with `heroku config:set` restarts the
+dynos, so a run under way is stopped and records itself as `interrupted`;
+the next run does nothing. Removing the Scheduler
 entry stops the runs altogether. Any other value, `activate` included,
 counts as `off` in this version. The drafts of a run that is going stop at
 once with the button "Stop creating drafts" (see "Switching on stage 2 of

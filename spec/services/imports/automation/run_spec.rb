@@ -210,6 +210,51 @@ RSpec.describe Imports::Automation::Run do
     end
   end
 
+  # #76: an owner may change the stage or the model work on the settings
+  # page while a run works; the run reads them again before each product.
+  describe "settings saved while it works" do
+    # Saves a setting the way the settings page does, after the first product was prepared.
+    def after_first_product(key, value)
+      prepared = 0
+      allow(Imports::Runner).to receive(:new).and_wrap_original do |original, **arguments|
+        original.call(**arguments).tap do |runner|
+          allow(runner).to receive(:call).and_wrap_original do |call|
+            call.call.tap { confirmed_save(key, value, owner: create_owner) if (prepared += 1) == 1 }
+          end
+        end
+      end
+    end
+
+    it "ends the run before the next product where the stage was switched off: nothing further is prepared, and no dry run made" do
+      listing(1)
+      listing(2)
+      listing(3)
+      after_first_product("IMPORT_AUTOMATION", "off")
+
+      run = automate(model.merge("SHOPIFY_SHOP_DOMAIN" => "test-shop.myshopify.com")).run
+
+      expect(run).to have_attributes(stage: "dry_run", status: "done", shop_stop: nil)
+      expect(run.counts).to include("listings_new" => 1, "listings_waiting" => 2, "dry_runs_waiting" => 0)
+      expect(run.notes).to include({ "code" => "stage_off", "detail" => Imports::Automation::STAGE_OFF })
+      expect(PreparedProduct.count).to eq(1)
+      expect(ShopPush.count).to eq(0)
+      expect(a_request(:any, /myshopify/)).not_to have_been_made
+    end
+
+    it "asks no model from the next product on where model work was switched off" do
+      listing(1)
+      listing(2)
+      after_first_product("IMPORT_AI_ENABLED", "false")
+
+      run = automate(model).run
+
+      expect(run).to have_attributes(status: "done", ai_stop: "ai_disabled")
+      expect(run.notes.map { |note| note["detail"] }).to include(a_string_starting_with("Model work stopped during the run: model work is switched off"))
+      expect(run.counts).to include("listings_new" => 2)
+      expect(PreparedProduct.order(:id).map(&:state)).to eq(%w[ready waiting])
+    end
+  end
+
   describe "one run at a time" do
     it "records a run that finds another one working as skipped; it does nothing" do
       listing(1)

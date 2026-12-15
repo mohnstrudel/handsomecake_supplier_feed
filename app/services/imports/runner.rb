@@ -39,6 +39,9 @@ module Imports
       rows = []
 
       @products.each do |product|
+        # Model work switched off on the settings page during the batch
+        # holds from the next product on (#76): the setting is read again.
+        blocker ||= Pipeline.ai_blocker
         row, result = prepare(product, blocker)
         rows << row
         next unless result

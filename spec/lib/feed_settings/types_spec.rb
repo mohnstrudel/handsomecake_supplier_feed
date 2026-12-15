@@ -143,6 +143,20 @@ RSpec.describe FeedSettings::Types do
     expect(refused("REPORT_TO", (1..11).map { |n| "p#{n}@example.com" }.join(","))).to eq([ "holds more than 10 entries" ])
   end
 
+  # Every list type: an empty entry anywhere, also at the end, and a list of
+  # empty entries alone, are refused with a message, never dropped.
+  it "refuses a list with an empty entry or with none, for every list type" do
+    { "APP_HOST" => "a.example.com", "OAUTH_REDIRECT_HOSTS" => "claude.ai", "MCP_ALLOWED_ORIGINS" => "https://claude.ai",
+      "REPORT_TO" => "a@example.com" }.each do |key, entry|
+      expect(accepted(key, entry)).to be_present
+      expect(refused(key, ",")).to eq([ "holds no entry" ]), key
+      expect(refused(key, " , ")).to eq([ "holds no entry" ]), key
+      expect(refused(key, ",,")).to eq([ "holds no entry" ]), key
+      expect(refused(key, "#{entry},")).to eq([ "holds an empty entry" ]), key
+      expect(refused(key, ",#{entry}")).to eq([ "holds an empty entry" ]), key
+    end
+  end
+
   it "takes host names for APP_HOST, a leading dot as Rails reads it" do
     expect(accepted("APP_HOST", "Feed.Example.com, .example.org")).to eq("feed.example.com, .example.org")
     expect(refused("APP_HOST", "https://feed.example.com")).to be_present
