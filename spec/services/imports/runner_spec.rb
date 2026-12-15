@@ -39,6 +39,24 @@ RSpec.describe Imports::Runner do
     end
   end
 
+  # #76: a job or a task that prepares several products sees model work
+  # switched off on the settings page from the next product on.
+  it "reads the model switch again before each product" do
+    products = [ listing(1), listing(2) ]
+    allow(Imports::Pipeline).to receive(:new).and_wrap_original do |original, *arguments, **options|
+      original.call(*arguments, **options).tap do |pipeline|
+        allow(pipeline).to receive(:run).and_wrap_original do |call|
+          call.call.tap { store_setting_row("IMPORT_AI_ENABLED", "false") unless Setting.exists?(key: "IMPORT_AI_ENABLED") }
+        end
+      end
+    end
+
+    result = run(products)
+
+    expect(result.ai_stop).to eq("ai_disabled")
+    expect(result.rows.map { |row| row.prepared.state }).to eq(%w[ready waiting])
+  end
+
   it "prepares each listing, one after the other" do
     products = [ listing(1), listing(2) ]
 

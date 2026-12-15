@@ -75,6 +75,19 @@ RSpec.describe Shopify::Preview do
     expect(refusal(push(at: now - 31.minutes))).to eq("The preview is older than 30 minutes: read the shop again.")
   end
 
+  # #76: the shop's domain saved, taken over or cleared on the settings page after the preview.
+  it "ends with a change of the shop's domain on the settings page, and with no other setting's" do
+    preview = push
+    owner = create_owner
+    confirmed_save("SYNC_MAX_PAGES", "12", owner: owner)
+    expect(refusal(preview)).to be_nil
+
+    confirmed_save("SHOPIFY_SHOP_DOMAIN", "test-shop.myshopify.com", owner: owner)
+
+    expect(refusal(preview)).to eq(described_class::DOMAIN_CHANGED)
+    expect(refusal(push(at: Time.current + 1.second))).to be_nil
+  end
+
   it "ends with any decision about the product, also one that changes nothing it would write" do
     preview = push
     prepared.decisions.create!(action: "flag", decided_by: "owner@example.com", details: {}, created_at: now)

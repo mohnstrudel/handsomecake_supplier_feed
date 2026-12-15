@@ -78,12 +78,14 @@ module Imports
       end
 
       # reader: what reads a listing again (Shopify::Push's supplier_reader, the synchronisation).
-      def initialize(run:, now:, over_time:, client: Shopify::Client.new, seal: Seal::Client.new, reader: Shopify::Maintenance.method(:read_listings),
+      # stage_off: whether the stage was switched off since the run started, asked before each dry run.
+      def initialize(run:, now:, over_time:, stage_off: -> { false }, client: Shopify::Client.new, seal: Seal::Client.new, reader: Shopify::Maintenance.method(:read_listings),
                      after: FeedSettings.import_automation_dry_run_after_hours.hours,
                      margin: FeedSettings.import_automation_max_runtime_seconds.seconds)
         @run = run
         @now = now
         @over_time = over_time
+        @stage_off = stage_off
         @client = client
         @seal = seal
         @reader = reader
@@ -163,6 +165,7 @@ module Imports
       def work(ids)
         loaded = PreparedProduct.where(id: ids).index_by(&:id)
         ids.filter_map { |id| loaded[id] }.each do |prepared|
+          break if @stage_off.call
           if @over_time.call
             @out_of_time = true
             @run.note("time_box", TIME_BOX) unless @run.noted?("time_box")

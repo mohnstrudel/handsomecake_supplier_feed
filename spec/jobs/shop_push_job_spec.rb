@@ -189,6 +189,19 @@ RSpec.describe ShopPushJob do
       expect(request.reload.shop_push).to eq(write_of(request))
     end
 
+    # #76: the switch saved off on the settings page after the request, while Heroku still says on.
+    it "writes nothing where the switch was saved off on the settings page after the request" do
+      request = confirmed_request
+      spy_on_clients
+      confirmed_save("SHOPIFY_ADMIN_PUSH_ENABLED", "false", owner: create_owner)
+
+      described_class.perform_now(request.id)
+
+      expect(write_of(request)).to have_attributes(status: "blocked", problems: [ { "code" => "push_not_released", "detail" => ShopPushJob::NOT_RELEASED, "blocks" => true } ])
+      expect(Shopify::Client).not_to have_received(:new)
+      expect(shopify_requests).to be_empty
+    end
+
     it "writes nothing when the shop configured now is not the one that was confirmed" do
       request = confirmed_request(shop: "another-shop.myshopify.com")
       spy_on_clients

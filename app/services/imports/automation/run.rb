@@ -20,6 +20,12 @@ module Imports
     #   the third place a client that may write is built, called from here
     #   and from nowhere else. It completes, activates and maintains nothing.
     #
+    # The stage and the model work are read again before each product and
+    # before each dry run (#76: an owner may change them on the settings page
+    # while a run works): off ends the run there (stage_off), and model work
+    # switched off holds from the next product on. Drafts reads the stage
+    # again before each draft.
+    #
     # One run at a time (Lock): a run that finds another one working is
     # recorded as skipped and does nothing. A run is time-boxed
     # (IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS) and may be stopped at any point:
@@ -82,8 +88,8 @@ module Imports
       def outcome
         prepare
         # A run the supplier refused ends there (AGENTS.md, rule 7).
-        unless @supplier_refused
-          dry_runs = DryRuns.new(run: @run, now: @now, over_time: -> { over_time? })
+        unless @supplier_refused || @stage_off
+          dry_runs = DryRuns.new(run: @run, now: @now, over_time: -> { over_time? }, stage_off: -> { stage_off? })
           made = dry_runs.call
           # The drafts rest on dry runs of this run: none after the shop, Seal or the supplier refused.
           drafts = Drafts.new(run: @run, dry_runs: dry_runs, now: @now, elapsed: -> { elapsed }).call if drafts?(made)
@@ -111,10 +117,15 @@ module Imports
 
         queue = batch.listings.map { |listing| [ :listings, listing ] } + batch.prepared.map { |prepared| [ :products, prepared ] }
         queue.each_with_index do |(kind, item), index|
+          if stage_off?
+            wait(queue.drop(index), "stage_off", STAGE_OFF)
+            break
+          end
           if over_time?
             wait(queue.drop(index))
             break
           end
+          @blocker ||= Imports::Pipeline.ai_blocker
           prepare_one(kind, item)
           @run.save!
           break if @supplier_refused
@@ -145,11 +156,20 @@ module Imports
         EventLog.error("import.automation_refused", run: @run.id)
       end
 
-      # What the time box left: for the next run.
-      def wait(rest)
-        @out_of_time = true
+      # What the time box, or the stage switched off, left: for the next run.
+      def wait(rest, code = "time_box", detail = TIME_BOX)
+        code == "time_box" ? @out_of_time = true : @stage_off = true
         rest.each { |kind, _item| @run.bump(kind == :listings ? :listings_waiting : :products_waiting) }
-        @run.note("time_box", TIME_BOX)
+        @run.note(code, detail) unless @run.noted?(code)
+      end
+
+      # The stage as it is saved now: off ends the run (#76).
+      def stage_off?
+        return true if @stage_off
+
+        @stage_off = FeedSettings.import_automation_stage == "off"
+        @run.note("stage_off", STAGE_OFF) if @stage_off && !@run.noted?("stage_off")
+        @stage_off
       end
 
       # A budget that is used up when the run starts: no model is asked at all,
@@ -175,7 +195,7 @@ module Imports
       def over_time? = elapsed > FeedSettings.import_automation_max_runtime_seconds
 
       # The stage drafts writes after dry runs that did not stop.
-      def drafts?(made) = @run.stage == "drafts" && made.stop.nil? && !made.refused
+      def drafts?(made) = @run.stage == "drafts" && !@stage_off && made.stop.nil? && !made.refused
 
       # --- the record -------------------------------------------------------------
 
