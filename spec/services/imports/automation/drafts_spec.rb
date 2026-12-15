@@ -490,6 +490,30 @@ RSpec.describe Imports::Automation::Drafts do
   end
 
   describe "one attempt per product" do
+    # The shop carried the creation out, and its answer never came.
+    it "is a create that timed out: sent once, the attempt closed, nothing created a second time" do
+      open_shop
+      listing(1)
+      shop.on("CreateProduct") { raise Faraday::TimeoutError, "execution expired" }
+
+      run = automate
+
+      expect(created).to eq(1)
+      expect(shop.products.size).to eq(1)
+      expect(run).to have_attributes(status: "blocked", write_stop: "write_failed")
+      expect(attempts.sole).to have_attributes(status: "failed", finished_at: be_present)
+      expect(attempts.sole.prepared_product.shop_product).to be_nil
+
+      # The next business day nothing is sent for it: the attempt was made, and the draft stands in the way of its plan.
+      shop.on("CreateProduct") { }
+      ScheduledDraft.update_all(started_at: 1.day.ago, finished_at: 1.day.ago)
+      automate
+      expect(created).to eq(1)
+      expect(attempts.count).to eq(1)
+      expect(scheduled.where(prepared_product: attempts.sole.prepared_product, dry_run: true).last.blockers.map { |problem| problem["code"] })
+        .to include("sku_in_shop").or include("title_in_shop")
+    end
+
     it "is all there is: the database refuses a second" do
       open_shop
       listing(1)

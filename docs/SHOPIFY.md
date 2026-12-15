@@ -1582,7 +1582,7 @@ Shopify's cost report, or raises:
 | `ReadOnlyError` | The document is not a query. Nothing was sent. |
 | `AuthenticationError` | No token could be obtained, or Shopify rejected it (after one attempt with a new token, where the token can be renewed). |
 | `AccessDeniedError` | The app lacks a scope for a field. |
-| `ThrottledError` | Shopify still throttled after six waits, or answered HTTP 429 after the HTTP client's own retries. |
+| `ThrottledError` | Shopify still throttled after six waits, or answered HTTP 429 (after the HTTP client's own retries for a query; at once for a mutation). |
 | `GraphqlError` | Any other error in the answer, also when part of the data came with it: a caller never works with half an answer unknowingly. |
 | `RequestError` | Network failure, an unexpected HTTP status, a body that is not JSON. |
 
@@ -1593,6 +1593,27 @@ the only allowed host: SSRF guard, no redirects, size limit, no SDK
 **Rate limit.** The API charges points per query and refills them per second
 (100 on the standard plans). A throttled query is repeated after the time the
 API's own cost report implies, at least one second and at most thirty.
+
+**A mutation is sent once** (#28), also at the transport level. A query keeps
+the HTTP client's retries after a timeout, a failed connection, a 5xx or a 429.
+A document that changes something goes through an HTTP client that retries
+nothing (`max_retries: 0`), and so does Seal's append: a request whose answer
+timed out or came back 502 or 504 may have been carried out, and a
+`productSet` sent again would create a second product, since the link row is
+written only once an answer arrived. Such a request raises `RequestError`,
+and the push records the step as `failed`. A 429 on a mutation is not sent
+again either: it raises `ThrottledError`, the push fails and is recorded, and
+an attempt of the scheduled run is closed and never tried again. Two answers
+are repeated for a mutation all the same, because Shopify refused the request
+before it ran it: `THROTTLED` in the answer (waited out as above), and a
+rejected token (401 or 403: one new token, one more try).
+
+After a failed or unknown write, a person looks in the shop before anything
+is pushed again. The product's next dry run finds a product that was created
+without an answer by its SKU or its title (`sku_in_shop`, `title_in_shop`)
+and stops; the person links it (`Imports::Decisions#link_shop_product`) and
+completes it with a push of their own. An append to Seal that failed is
+checked in Seal's rule, which the next push asks before it appends.
 
 **Logs.** `shopify.request` carries the operation name, the cost and the
 points left; `shopify.token` the shop and the lifetime. Never a token, a

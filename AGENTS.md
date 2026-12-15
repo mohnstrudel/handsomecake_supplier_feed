@@ -685,7 +685,12 @@ Read `docs/SHOPIFY.md` first.
   (`ProductState#media`), and a run that sent images is done only when
   every one is `READY`. The starting stock is read back once, by the push
   that created the product, and a maintenance run reads back every number
-  it wrote.
+  it wrote. Nor does a request that failed prove that nothing happened: a
+  document that changes something, and Seal's append, are sent once, with
+  no retry at the transport level (`max_retries: 0`) after a timeout, a
+  failed connection, a 5xx or a 429 (#28); only `THROTTLED` and a rejected
+  token, which Shopify answers before it runs a request, are sent again. Do
+  not give a mutation the HTTP client's retries.
 * **Every push is recorded** in `shop_pushes` with its steps, dry runs
   included, and a finished row is never changed.
 * **Nothing about the shop is a constant.** IDs of locations, sales channels,

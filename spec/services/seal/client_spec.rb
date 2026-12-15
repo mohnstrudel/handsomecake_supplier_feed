@@ -44,6 +44,26 @@ RSpec.describe Seal::Client do
     expect(described_class.instance_methods(false)).not_to include(:edit_rule, :update_rule)
   end
 
+  # The append may have been carried out when the answer is a 5xx or never comes: it is not sent again.
+  it "sends an append once, also after a 503 or a timeout, and still reads again after a 503" do
+    put = stub_request(:put, "#{base}/subscription-rule/append-product-variants").to_return({ status: 503, body: "" })
+    stub_request(:get, "#{base}/subscription-rule?id=4711").to_return(answer({ "success" => true }))
+    writer = client(allow_writes: true)
+    writer.rule(4711) # a reading first, as a push asks Seal before it appends
+
+    expect { writer.append_products(rule_id: 4711, product_ids: [ 9003 ]) }.to raise_error(Seal::RequestError, /503/)
+    expect(put).to have_been_made.once
+
+    WebMock.reset!
+    put = stub_request(:put, "#{base}/subscription-rule/append-product-variants").to_raise(Faraday::TimeoutError)
+    expect { client(allow_writes: true).append_products(rule_id: 4711, product_ids: [ 9003 ]) }.to raise_error(Seal::RequestError)
+    expect(put).to have_been_made.once
+
+    get = stub_request(:get, "#{base}/subscription-rules?page=1").to_return({ status: 503, body: "" }, answer({ "success" => true }))
+    expect(client(allow_writes: true).rules_page).to eq("success" => true)
+    expect(get).to have_been_made.twice
+  end
+
   it "takes only numbers for a rule and a product" do
     writer = client(allow_writes: true)
 
