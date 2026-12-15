@@ -106,6 +106,8 @@ Rails.application.routes.draw do
     # The scheduled runs of the import, as they recorded themselves. Nothing
     # here starts one: Heroku Scheduler does, in the stage the owner set.
     resources :import_runs, only: :index
+    # The stop of the scheduled run's drafts, and its release (#28).
+    resource :automation_stop, only: %i[create destroy]
     resources :franchises, only: %i[index update] do
       member do
         patch :confirm

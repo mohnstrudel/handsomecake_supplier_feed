@@ -96,6 +96,8 @@ RSpec.describe "Admin authentication", type: :request do
     [ :post, "/admin/products/:listing_id/shop/discount" ],
     [ :delete, "/admin/products/:listing_id/shop/discount" ],
     [ :post, "/admin/imports/reconcile_stock" ],
+    [ :post, "/admin/automation_stop" ],
+    [ :delete, "/admin/automation_stop" ],
     [ :patch, "/admin/franchises/:franchise_id" ],
     [ :put, "/admin/franchises/:franchise_id" ],
     [ :patch, "/admin/franchises/:franchise_id/confirm" ],
@@ -155,6 +157,7 @@ RSpec.describe "Admin authentication", type: :request do
       stock: [ ShopVariant, StockEntry, Purchase, Discount, StockWebhookEvent ].map { |model| model.order(:id).map(&:attributes) },
       description_instructions: DescriptionInstruction.order(:id).map(&:attributes),
       import_runs: ImportRun.order(:id).map(&:attributes),
+      automation: [ AutomationStop, ScheduledDraft ].map { |model| model.order(:id).map(&:attributes) },
       oauth_clients: Doorkeeper::Application.order(:id).map(&:attributes),
       oauth_access: Doorkeeper::AccessToken.order(:id).map(&:attributes)
     }

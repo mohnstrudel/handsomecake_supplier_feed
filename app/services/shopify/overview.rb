@@ -15,6 +15,8 @@ module Shopify
     def configured? = FeedSettings.shopify_configured?
     def domain = FeedSettings.shopify_shop_domain
     def link = prepared.shop_product
+    # The scheduled run's one attempt to create it as a draft (stage drafts), or nil.
+    def scheduled_draft = ScheduledDraft.find_by(prepared_product_id: prepared.id)
     def other_statues = @other_statues ||= prepared.other_statues.to_a
 
     # The latest push that read what the shop has for the product.
