@@ -249,6 +249,22 @@ Would be created now: <%= waiting_drafts["would_create"] %><%= "; waiting: #{rep
 <% end %>
 <% end %>
 <% end %>
+<% if (settings = @content["settings"]) && report_settings?(settings) %>
+
+SETTINGS
+<% if settings["count"].to_i.positive? %>
+Owner switches changed (<%= settings["count"] %>):
+<% settings["owner_switches"].each do |change| %>
+* <%= report_setting_change(change, zone) %>
+<% end %>
+<% if (more = report_more("items" => settings["owner_switches"], "total" => settings["count"])) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% if settings["invalid"].present? %>
+Saved values no longer accepted, so their default holds: <%= settings["invalid"].join(", ") %>.
+<% end %>
+<% end %>
 <% if (plan = @content["instalment_plan"]) %>
 
 INSTALMENT PLAN

@@ -232,4 +232,29 @@ RSpec.describe DailyReportMailer do
 
     expect(sources.join).not_to match(/\braw\b|html_safe|<%==/)
   end
+
+  # #76.
+  it "tells the changes of owner switches in both parts, a personal one without values, and renders stored reports of versions 4 and 5" do
+    owner = create_owner(email: "owner@example.com")
+    confirmed_save("IMPORT_AI_ENABLED", "true", owner: owner)
+    confirmed_save("SCRAPER_CONTACT", "contact@example.com", owner: owner)
+    SettingChange.update_all(created_at: now - 1.hour)
+    report = stored_report
+    expect(report.content["version"]).to eq(6)
+    mail = mail_of(report).message
+
+    [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|
+      expect(body).to match(/settings/i)
+      expect(body).to include("Owner switches changed (2)", "IMPORT_AI_ENABLED (Model work in the preparation) saved at 13.12.2026 05:30: false (default) → true (page)")
+      expect(body).to match(/SCRAPER_CONTACT \([^)]*\) saved at 13\.12\.2026 05:30: changed/)
+      expect(body).not_to include("contact@example.com")
+    end
+
+    [ 4, 5 ].each_with_index do |version, index|
+      older = DailyReport.create!(day: Date.new(2026, 12, 14) + index, period_start: now, period_end: now + 1.day,
+                                  content: report.content.except("settings").merge("version" => version))
+      mail = mail_of(DailyReport.find(older.id)).message
+      [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each { |body| expect(body).not_to include("Owner switches changed") }
+    end
+  end
 end
