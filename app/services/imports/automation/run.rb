@@ -14,6 +14,11 @@ module Imports
     #   (DryRuns), and the supplier's listing of a product it would create
     #   where its reading is too old for the starting stock, within its
     #   limit. It writes nothing to the shop.
+    # * drafts (#28): what dry_run does, and then, where its dry runs did not
+    #   stop and the supplier did not refuse, it creates the new products
+    #   nothing stands in the way of as drafts (Drafts), within its limits:
+    #   the third place a client that may write is built, called from here
+    #   and from nowhere else. It completes, activates and maintains nothing.
     #
     # One run at a time (Lock): a run that finds another one working is
     # recorded as skipped and does nothing. A run is time-boxed
@@ -77,9 +82,14 @@ module Imports
       def outcome
         prepare
         # A run the supplier refused ends there (AGENTS.md, rule 7).
-        dry_runs = DryRuns.new(run: @run, now: @now, over_time: -> { over_time? }).call unless @supplier_refused
-        if @supplier_refused || dry_runs&.blocked? then "blocked"
-        elsif @out_of_time || dry_runs&.out_of_time then "time_box"
+        unless @supplier_refused
+          dry_runs = DryRuns.new(run: @run, now: @now, over_time: -> { over_time? })
+          made = dry_runs.call
+          # The drafts rest on dry runs of this run: none after the shop, Seal or the supplier refused.
+          drafts = Drafts.new(run: @run, dry_runs: dry_runs, now: @now, elapsed: -> { elapsed }).call if drafts?(made)
+        end
+        if @supplier_refused || dry_runs&.blocked? || drafts&.blocked? then "blocked"
+        elsif @out_of_time || made&.out_of_time || drafts&.out_of_time then "time_box"
         else "done"
         end
       rescue StandardError => e
@@ -161,7 +171,11 @@ module Imports
       end
 
       def run_key = "automation-#{@run.id}"
-      def over_time? = @clock.call - @started > FeedSettings.import_automation_max_runtime_seconds
+      def elapsed = @clock.call - @started
+      def over_time? = elapsed > FeedSettings.import_automation_max_runtime_seconds
+
+      # The stage drafts writes after dry runs that did not stop.
+      def drafts?(made) = @run.stage == "drafts" && made.stop.nil? && !made.refused
 
       # --- the record -------------------------------------------------------------
 
@@ -171,6 +185,7 @@ module Imports
         EventLog.public_send(
           level, "import.automation_finished",
           run: @run.id, stage: @run.stage, status: status, duration_ms: (@run.duration * 1000).round, ai_stop: @run.ai_stop, shop_stop: @run.shop_stop,
+          write_stop: @run.write_stop,
           ai_cost_usd: @run.ai_cost_usd.to_s("F"), **@run.counts.symbolize_keys
         )
         @run

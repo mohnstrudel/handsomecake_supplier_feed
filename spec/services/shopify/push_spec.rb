@@ -48,24 +48,6 @@ RSpec.describe Shopify::Push do
   def codes(push) = push.problems.map { |problem| problem["code"] }
   def sent_operations = shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq
 
-  # Seal with one rule. Appending a product makes Seal add it to its group
-  # in the shop, as Seal does.
-  def seal_with(products: [], writes: true, name: "Partial Payments")
-    listed = products.map { |id| { "product_id" => id.to_s, "variant_id" => nil } }
-    rule = -> { { "id" => 4711, "name" => name, "selling_plans" => [ { "selling_plan_id" => 1 } ], "product_variants" => listed } }
-    answer = ->(body) { { status: 200, body: JSON.generate(body), headers: { "Content-Type" => "application/json" } } }
-    stub_request(:get, /#{Regexp.escape(seal_base)}\/subscription-rules\?page=\d+/).to_return { answer.call({ "success" => true, "payload" => { "subscription_rules" => [ rule.call.except("product_variants").merge("product_variants" => []) ] } }) }
-    stub_request(:get, "#{seal_base}/subscription-rule?id=4711").to_return { answer.call({ "success" => true, "payload" => rule.call }) }
-    @seal_append = stub_request(:put, "#{seal_base}/subscription-rule/append-product-variants").to_return do |request|
-      JSON.parse(request.body)["product_variants"].each do |entry|
-        listed << entry
-        shop.join_group("gid://shopify/Product/#{entry['product_id']}", group)
-      end
-      answer.call({ "success" => true })
-    end
-    Seal::Client.new(token: "seal_test_token", allow_writes: writes)
-  end
-
   describe "a dry run" do
     it "is what a push is unless it is told otherwise: it sends queries only and records what would be sent" do
       prepared = prepared_for
@@ -424,6 +406,45 @@ RSpec.describe Shopify::Push do
       expect(push).to have_attributes(status: "failed", dry_run: false, shopify_product_id: shop.product["id"])
       expect(steps(push)).to eq([ %w[create_product ok], %w[push failed] ])
       expect(prepared.reload.shop_product).to be_created
+    end
+
+    # Heroku stops a dyno with SIGTERM (#28): a write stopped halfway is
+    # recorded with what it sent, once, and the signal goes on.
+    it "records a write a signal stopped, once, and lets the signal go on" do
+      prepared = prepared_for
+      shop.on("RegisterTranslations") { raise SignalException, "TERM" }
+
+      expect { write(prepared) }.to raise_error(SignalException)
+
+      push = ShopPush.sole
+      expect(push).to have_attributes(status: "failed", dry_run: false, shopify_product_id: shop.product["id"])
+      expect(steps(push).first).to eq(%w[create_product ok])
+      expect(steps(push).last).to eq(%w[push failed])
+      expect(step(push, "push")["errors"]).to eq([ { "message" => "The run was stopped by a signal (SignalException): what the request under way did is not known." } ])
+      expect(prepared.reload.shop_product).to be_created
+    end
+
+    it "records a write a signal stopped in the creating call, though the shop's answer never came" do
+      prepared = prepared_for
+      shop.on("CreateProduct") { raise SignalException, "TERM" }
+
+      expect { write(prepared) }.to raise_error(SignalException)
+
+      expect(ShopPush.sole).to have_attributes(status: "failed", dry_run: false, shopify_product_id: nil)
+      expect(steps(ShopPush.sole)).to eq([ %w[push failed] ])
+      # The shop has it, unlinked: the next plan finds it by its SKU and title.
+      expect(shop.products.size).to eq(1)
+      expect(prepared.reload.shop_product).to be_nil
+    end
+
+    it "records a dry run a signal stopped as blocked: nothing was written" do
+      prepared = prepared_for
+      allow(Shopify::ProductPlan).to receive(:new).and_raise(Interrupt)
+
+      expect { dry_run(prepared) }.to raise_error(Interrupt)
+
+      expect(ShopPush.sole).to have_attributes(status: "blocked", dry_run: true)
+      expect(shop.mutations).to be_empty
     end
 
     it "is an answer that names no product: nothing is linked to a guess, and the push says to look" do
@@ -1079,21 +1100,33 @@ RSpec.describe Shopify::Push do
     end
   end
 
-  # By the owner's decision there are exactly two places (AGENTS.md): the
-  # task, and the job the confirmed admin action queues. Each builds both
-  # clients from what Shopify::WriteConfirmation says, and nothing else.
-  it "builds a writing client nowhere but in the push task and the push job, and only for a confirmed write" do
+  # By the owner's decisions there are exactly three places (AGENTS.md): the
+  # task, the job the confirmed admin action queues, and the scheduled run
+  # in the stage drafts (#28; owner, 2026-12-10: the automation also pushes
+  # products that have no problem). Each builds both clients from what
+  # Shopify::WriteConfirmation says, and nothing else.
+  it "builds a writing client nowhere but in the push task, the push job and the scheduled run's drafts, and only for a confirmed write" do
     relative = ->(file) { Pathname(file).relative_path_from(Rails.root).to_s }
     sources = Dir[Rails.root.join("{app,lib,config}/**/*.{rb,rake,erb,yml}")].reject { |file| file.end_with?("shopify/client.rb", "seal/client.rb") }
     writing = sources.select { |file| File.read(file).match?(/allow_mutations|allow_writes/) }
 
-    expect(writing.map(&relative).sort).to eq([ "app/jobs/shop_push_job.rb", "lib/tasks/shopify.rake" ])
+    expect(writing.map(&relative).sort).to eq([ "app/jobs/shop_push_job.rb", "app/services/imports/automation/drafts.rb", "lib/tasks/shopify.rake" ])
     writing.each do |file|
       source = File.read(file)
       expect(source.scan(/allow_(?:mutations|writes)/).size).to eq(2)
       expect(source.scan(/allow_(?:mutations|writes): (\w+)\)/).flatten).to eq(%w[confirmed confirmed])
       expect(source.scan(/^\s*confirmed = .*$/).map(&:strip)).to contain_exactly(end_with("confirmation.confirmed?"))
     end
+
+    # The third place writes only in the stage drafts, creates and does
+    # nothing else, and is called by the scheduled run in the task's
+    # process: not from a job, not from a recurring task.
+    drafts = File.read(Rails.root.join("app/services/imports/automation/drafts.rb"))
+    expect(drafts.scan(/^\s*confirmed = .*$/).sole).to include("FeedSettings.import_automation_writes?")
+    expect(drafts).not_to match(/\b(?:activate|maintain|replace_own_skus):/)
+    expect(sources.select { |file| File.read(file).match?(/Drafts\s*\.\s*new/) }.map(&relative)).to eq([ "app/services/imports/automation/run.rb" ])
+    expect(sources.select { |file| File.read(file).match?(/(?:Automation::)?Run\s*\.\s*new/) && File.read(file).include?("Automation") }.map(&relative)).to eq([ "lib/tasks/imports.rake" ])
+    expect(Dir[Rails.root.join("app/jobs/**/*.rb")].push(Rails.root.join("config/recurring.yml").to_s).select { |file| File.read(file).include?("Imports::Automation") }).to be_empty
 
     # The job is queued by the confirmed admin action and by nothing else: no
     # other caller, no schedule.

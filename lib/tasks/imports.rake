@@ -34,7 +34,9 @@ namespace :imports do
   end
 
   desc "The scheduled run (Heroku Scheduler, every hour). IMPORT_AUTOMATION says what it does: off by default; " \
-       "dry_run prepares what is new or due again and reads what a push would do, and writes nothing to the shop."
+       "dry_run prepares what is new or due again and reads what a push would do, and writes nothing to the shop; " \
+       "drafts does the same and then creates the new products nothing stands in the way of as drafts in the shop IMPORT_AUTOMATION_SHOP names, " \
+       "at most IMPORT_AUTOMATION_DRAFTS_PER_RUN a run and IMPORT_AUTOMATION_DRAFTS_PER_DAY a day."
   task automate: :environment do
     trigger = ENV["DYNO"].to_s.start_with?("scheduler") ? "scheduler" : "cli"
     result = Imports::Automation::Run.new(trigger: trigger).call
@@ -53,6 +55,11 @@ namespace :imports do
       puts "Model: #{run.number(:ai_requests)} calls, #{Ai::Cost.format(run.ai_cost_usd)} USD."
       puts format("Dry runs: would create %d, would complete %d, blocked %d, nothing to send %d; left to a person %d, waiting %d.",
                   *numbers.call(:dry_runs_create, :dry_runs_complete, :dry_runs_blocked, :dry_runs_nothing, :dry_runs_left, :dry_runs_waiting))
+      if run.stage == "drafts"
+        puts format("Drafts: created %d, incomplete %d, failed %d, blocked %d; left to a person %d, waiting %d.",
+                    *numbers.call(:drafts_created, :drafts_incomplete, :drafts_failed, :drafts_blocked, :drafts_left, :drafts_waiting))
+        puts "The writes ended: #{Imports::Automation::WRITE_STOPS.fetch(run.write_stop, run.write_stop)} (#{run.write_stop})." if run.write_stop
+      end
     end
     run.notes.each { |note| puts "  - #{note['detail']}" }
     # A non-zero exit makes such a run visible in `heroku logs --process-type scheduler`.
