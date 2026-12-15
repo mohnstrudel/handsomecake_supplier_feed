@@ -234,6 +234,32 @@
   <% end %>
 <% end %>
 
+<% if (drafts = @content["scheduled_drafts"]) && report_drafts?(drafts) %>
+  <h2>Scheduled drafts</h2>
+  <p>Stage <%= report_code(drafts["stage"]) %>: at most <%= drafts.dig("limits", "per_run") %> a run and <%= drafts.dig("limits", "per_day") %> a business day; <%= drafts["today"] %> attempted today.</p>
+  <% if (stop = drafts["stop"]) %>
+    <p><strong>Stopped by an administrator</strong> since <%= report_time(stop["since"], zone) %>: no draft is created until the stop is released.</p>
+  <% end %>
+  <% if drafts["write_stops"].present? %><p>The writes ended: <%= report_counts(drafts["write_stops"]) %>.</p><% end %>
+  <% [ [ "Created", drafts["created"] ], [ "Not done", drafts["unfinished"] ] ].each do |label, list| %>
+    <% next if list.nil? || list["total"].to_i.zero? %>
+    <p><%= label %> (<%= list["total"] %>):</p>
+    <ul>
+      <% list["items"].each do |item| %>
+        <li><%= render "product", item: item, extra: report_draft(item) %><% if item["url"] %> <a href="<%= item["url"] %>">Shop</a><% end %></li>
+      <% end %>
+    </ul>
+    <% if (more = report_more(list)) %><p><%= more %>.</p><% end %>
+  <% end %>
+  <% if (waiting_drafts = drafts["waiting"]) %>
+    <p>Would be created now: <%= waiting_drafts["would_create"] %><%= "; waiting: #{report_counts(waiting_drafts['by_reason'])}" if waiting_drafts["by_reason"].present? %>.</p>
+    <% if waiting_drafts.dig("next", "items").present? %>
+      <ul>
+        <% waiting_drafts.dig("next", "items").each do |item| %><li>next: <%= render "product", item: item, extra: nil %></li><% end %>
+      </ul>
+    <% end %>
+  <% end %>
+<% end %>
 <% if (plan = @content["instalment_plan"]) %>
   <h2>Instalment plan</h2>
   <% open = plan["open"] %>

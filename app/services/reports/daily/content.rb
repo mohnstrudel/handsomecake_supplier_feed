@@ -12,7 +12,8 @@ module Reports
     # Seal or the supplier, builds no client and writes no row. The numbers
     # come from the readers the admin interface uses (Admin::ShopLinks,
     # Admin::ShopNumbers, Stock::Status, Ai::Budget,
-    # Imports::Automation::Selection), counted no second way. Nothing is
+    # Imports::Automation::Selection, Imports::Automation::DraftCheck),
+    # counted no second way. Nothing is
     # filled in: a value that is not known is nil, and a list holds the
     # first rows and how many there are.
     #
@@ -24,7 +25,8 @@ module Reports
       # 2: problems.daily_jobs, the daily run's unfinished jobs (#31).
       # 3: "joined_listings", and "successors" under "waiting" (#20).
       # 4: "titles" on each item of "successors" (#68).
-      VERSION = 4
+      # 5: "scheduled_drafts", the drafts of the scheduled run's stage 2 (#28).
+      VERSION = 5
       # The most rows a list holds: the new products, and every other list.
       NEW_PRODUCTS = 50
       LIST = 30
@@ -107,7 +109,8 @@ module Reports
           "waiting" => waiting,
           "instalment_plan" => instalment_plan,
           "stock" => stock,
-          "model_work" => model_work
+          "model_work" => model_work,
+          "scheduled_drafts" => scheduled_drafts
         }
       end
 
@@ -426,6 +429,43 @@ module Reports
           named(id).merge("url" => Shopify::Overview.admin_url(shop_id), "read_at" => time(states[id].read_at), "activation" => activations[id])
         end
         { "items" => items, "total" => drafts.size }
+      end
+
+      # The scheduled run's drafts (stage drafts): what it created in the
+      # period, what did not end done (a draft that exists lacks something,
+      # or the outcome is not known), what waits for which reason, the
+      # limits, and an administrator's stop. Read from scheduled_drafts and
+      # DraftCheck; nothing about the shop is asked.
+      def scheduled_drafts
+        attempts = ScheduledDraft.where(finished_at: @period).includes(:shop_push).order(:finished_at, :id).to_a
+        done, unfinished = attempts.partition { |attempt| attempt.status == "done" }
+        links = ShopProduct.where(prepared_product_id: attempts.map(&:prepared_product_id)).pluck(:prepared_product_id, :shopify_product_id).to_h
+        url = ->(attempt) { links[attempt.prepared_product_id]&.then { |shop_id| Shopify::Overview.admin_url(shop_id) } }
+        summary = Imports::Automation::DraftCheck.new.summary
+        stop = AutomationStop.active
+        {
+          "stage" => FeedSettings.import_automation_stage,
+          "created" => capped(done.map(&:prepared_product_id)) { |id| draft_entry(id, attempts, url) },
+          "unfinished" => capped(unfinished.map(&:prepared_product_id)) { |id| draft_entry(id, attempts, url) },
+          "waiting" => {
+            "would_create" => summary["would_create"], "by_reason" => summary["waiting"],
+            "next" => capped(summary["first"]) { |id| named(id) }
+          },
+          "limits" => { "per_run" => FeedSettings.import_automation_drafts_per_run, "per_day" => FeedSettings.import_automation_drafts_per_day },
+          "today" => ScheduledDraft.today(@end).count,
+          "stop" => (stop && { "since" => time(stop.created_at) }),
+          "write_stops" => ImportRun.where(updated_at: @period).where.not(write_stop: nil).group(:write_stop).count.sort.to_h
+        }
+      end
+
+      def draft_entry(id, attempts, url)
+        attempt = attempts.detect { |row| row.prepared_product_id == id }
+        push = attempt.shop_push
+        named(id).merge(
+          "status" => attempt.status, "at" => time(attempt.finished_at), "url" => url.call(attempt),
+          "codes" => Array(push&.problems).map { |problem| problem["code"] }.uniq,
+          "steps" => Array(push&.steps).reject { |step| %w[ok planned].include?(step["status"]) }.map { |step| { "step" => step["name"], "status" => step["status"] } }
+        )
       end
 
       def shop_entry(link, state)

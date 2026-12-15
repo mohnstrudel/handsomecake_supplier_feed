@@ -195,6 +195,29 @@ RSpec.describe DailyReportMailer do
     end
   end
 
+  # #28.
+  it "tells the scheduled drafts in both parts, and renders a stored report of version 4, which has none" do
+    prepared = create(:prepared_product, title: "Messmer", state: "ready", supplier_product: create(:product, :published))
+    run = ImportRun.create!(stage: "drafts", status: "blocked", trigger: "scheduler", started_at: now - 1.hour, finished_at: now - 50.minutes, batch_limit: 10)
+    preview = prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "create", started_by: Imports::Automation::BY, finished_at: now - 1.hour)
+    ScheduledDraft.create!(prepared_product: prepared, import_run: run, preview: preview, shop_domain: "handsomecake.myshopify.com", started_at: now - 1.hour,
+                           status: "unknown", finished_at: now - 50.minutes)
+
+    report = with_env("IMPORT_AUTOMATION" => "drafts") { stored_report }
+    mail = mail_of(report).message
+
+    [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|
+      expect(body).to match(/scheduled drafts/i)
+      expect(body).to include("at most 3 a run and 10 a business day", "Not done (1)", "Messmer",
+                              "unknown: its process stopped during the write, look in the shop for it before anything is pushed")
+    end
+
+    older = DailyReport.create!(day: Date.new(2026, 12, 14), period_start: now, period_end: now + 1.day,
+                                content: report.content.except("scheduled_drafts").merge("version" => 4))
+    mail = mail_of(DailyReport.find(older.id)).message
+    [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each { |body| expect(body).not_to match(/scheduled drafts/i) }
+  end
+
   it "writes a value that is not known as a dash, never as another value" do
     create(:prepared_product, import_key: "fnc:1", state: "review", created_at: now - 1.hour)
 

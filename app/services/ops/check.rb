@@ -1,7 +1,8 @@
 module Ops
-  # Where the app stands for stage 1 of the scheduled run (IMPORT_AUTOMATION
-  # =dry_run), from the environment and the database alone:
-  # bin/rails ops:check (docs/HEROKU_DEPLOYMENT.md, "Switching on stage 1").
+  # Where the app stands for the stages of the scheduled run: stage 1
+  # (IMPORT_AUTOMATION=dry_run) and stage 2 (drafts), from the environment and
+  # the database alone: bin/rails ops:check (docs/HEROKU_DEPLOYMENT.md,
+  # "Switching on stage 1" and "Switching on stage 2").
   #
   # It sends no request: it builds no Shopify::Client, Seal::Client,
   # Ai::Client or Http::Client, and asks libvips on this machine only. It
@@ -11,8 +12,9 @@ module Ops
   #
   # Every line starts with a mark: ok (in place), !! (missing, too old or
   # failing) or -- (not needed for stage 1, or optional and not set). A !!
-  # line says whether stage 1 needs it; only those make the verdict "not
-  # ready", the others are listed as needing a look.
+  # line says whether stage 1 or stage 2 needs it; only those make a stage's
+  # verdict "not ready" (stage 2 needs what stage 1 needs), the others are
+  # listed as needing a look.
   class Check
     Line = Data.define(:mark, :label, :text, :need)
 
@@ -56,6 +58,11 @@ module Ops
     # been taken by now.
     UNRECORDED = 5.minutes
     WAITING = 15.minutes
+    # How far back ops:check looks for an attempt of the scheduled run whose
+    # outcome is not known, and for a dry run that noted a missing scope.
+    UNKNOWN_DRAFTS = 7.days
+    SCOPES_NOTED = 1.day
+
     # A daily report still being sent after this long: its process died.
     SENDING = 10.minutes
     # The daily run's report begun later than this after its time: the
@@ -266,8 +273,60 @@ module Ops
       whole("IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS", FeedSettings.import_automation_max_runtime_seconds, "60 to 3300", "s")
       whole("IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS", FeedSettings.import_automation_dry_run_after_hours, "1 to 336", "h")
       join_successors
+      drafts
       exchange_rate
       last_import_run
+    end
+
+    # Stage 2 (docs/IMPORT.md, "The drafts"): the shop the writes are
+    # released for, the limits, the owner's switch, the stop, and what the
+    # attempts and the dry runs recorded. The shop's domain is never shown:
+    # it "names the configured shop" or does not.
+    def drafts
+      if FeedSettings.import_automation_shop_named? then ok("IMPORT_AUTOMATION_SHOP", "names the configured shop")
+      elsif set?("IMPORT_AUTOMATION_SHOP") then for_stage_two("IMPORT_AUTOMATION_SHOP", "names another shop: stage 2 creates no draft")
+      else for_stage_two("IMPORT_AUTOMATION_SHOP", "not set: stage 2 creates no draft")
+      end
+      whole("IMPORT_AUTOMATION_DRAFTS_PER_RUN", FeedSettings.import_automation_drafts_per_run, "1 to 20")
+      whole("IMPORT_AUTOMATION_DRAFTS_PER_DAY", FeedSettings.import_automation_drafts_per_day, "1 to 100")
+      if FeedSettings.import_automation_model_variants?
+        ok("IMPORT_AUTOMATION_MODEL_VARIANTS", "on: a product whose edition or colour a model named is created too")
+      else
+        optional("IMPORT_AUTOMATION_MODEL_VARIANTS", "off#{origin('IMPORT_AUTOMATION_MODEL_VARIANTS')}: a product whose edition or colour a model named waits for a person")
+      end
+      stop = AutomationStop.active
+      if stop then for_stage_two("Drafts stop", "in force since #{at(stop.created_at)}: no draft is created until an administrator releases it")
+      else ok("Drafts stop", "none")
+      end
+      drafts_recorded
+      scopes_noted
+    end
+
+    def drafts_recorded
+      ok("Drafts today", "#{ScheduledDraft.today(@now).count} of #{FeedSettings.import_automation_drafts_per_day} attempted")
+      last = ScheduledDraft.order(:started_at, :id).last
+      if last
+        outcome = last.open? ? "under way" : last.status
+        text = "prepared product #{last.prepared_product_id}, #{outcome}, begun #{at(last.started_at)}"
+        ScheduledDraft::DOUBTFUL.include?(last.status) ? missing("Last draft", text, need: :health) : ok("Last draft", text)
+      else
+        optional("Last draft", "none attempted yet")
+      end
+      unknown = ScheduledDraft.where(status: "unknown", finished_at: (@now - UNKNOWN_DRAFTS)..).pluck(:prepared_product_id)
+      return if unknown.empty?
+
+      missing("Drafts not known", "prepared #{unknown.size == 1 ? 'product' : 'products'} #{unknown.join(', ')}: the process stopped during the write; "                                   "look in the shop before anything is pushed", need: :health)
+    end
+
+    # A write needs scopes a dry run only notes as missing: read from the
+    # dry runs of the last day, never from the shop.
+    def scopes_noted
+      recent = ShopPush.where(dry_run: true, created_at: (@now - SCOPES_NOTED)..)
+      if !recent.exists? then optional("Scopes for a write", "no dry run in the last day: not known")
+      elsif recent.where(%(problems @> '[{"code": "scopes_missing"}]')).exists?
+        for_stage_two("Scopes for a write", "a dry run of the last day noted scopes_missing: the shop's app lacks a scope a write needs")
+      else ok("Scopes for a write", "no dry run of the last day noted a missing one")
+      end
     end
 
     # The owner's switch (docs/IMPORT.md, "A successor listing"): no secret.
@@ -281,7 +340,8 @@ module Ops
 
     def stage
       unknown = FeedSettings.import_automation_unknown
-      if stage_on? then ok("IMPORT_AUTOMATION", "dry_run: stage 1 is on")
+      if drafts_on? then ok("IMPORT_AUTOMATION", "drafts: stage 2 is on")
+      elsif stage_on? then ok("IMPORT_AUTOMATION", "dry_run: stage 1 is on")
       elsif unknown
         missing("IMPORT_AUTOMATION", "#{unknown}: not a stage of this version (#{FeedSettings::IMPORT_AUTOMATION_STAGES.join(', ')}), so it counts as off",
                 need: :health)
@@ -562,18 +622,32 @@ module Ops
     # [the verdict's lines, [the next steps, what comes later]]
     def conclusion(lines)
       blocking = lines.select { |line| line.mark == :missing && line.need == :stage_one }
-      others = lines.select { |line| line.mark == :missing && line.need != :stage_one }
+      for_drafts = lines.select { |line| line.mark != :ok && line.need == :stage_two }
+      others = lines.select { |line| line.mark == :missing && %i[stage_one stage_two].exclude?(line.need) }
       stage = "Stage 1 (dry_run)"
       verdict = [
         if blocking.any? then Line.new(:missing, stage, "not ready. Missing: #{blocking.map(&:label).uniq.join(', ')}", :stage_one)
         elsif stage_on? then Line.new(:ok, stage, "ready: it is on, and the Scheduler runs it", nil)
         else Line.new(:ok, stage, "ready to be switched on: IMPORT_AUTOMATION is off", nil)
         end,
-        Line.new(:optional, "Stage 2 (drafts)", "not a stage of this version (#28): IMPORT_AUTOMATION=drafts counts as off", nil),
+        stage_two_verdict(blocking + for_drafts),
         Line.new(:optional, "Stage 3 (activate)", "not a stage of this version (#29): IMPORT_AUTOMATION=activate counts as off", nil)
       ]
       verdict << Line.new(:missing, "Needs a look", "#{others.map(&:label).uniq.join(', ')} (not needed for stage 1)", :health) if others.any?
       [ verdict, next_steps(blocking.map(&:label).uniq) ]
+    end
+
+    # Stage 2 needs what stage 1 needs, and its own: the shop named, no stop,
+    # no missing scope. Not ready is a !! only where the stage is drafts.
+    def stage_two_verdict(open)
+      label = "Stage 2 (drafts)"
+      missing_text = "not ready. Missing: #{open.map(&:label).uniq.join(', ')}"
+      if open.any? && drafts_on? then Line.new(:missing, label, "#{missing_text}: it creates no draft", :stage_two)
+      elsif open.any? then Line.new(:optional, label, missing_text, nil)
+      elsif drafts_on? then Line.new(:ok, label, "on: it creates drafts, at most #{FeedSettings.import_automation_drafts_per_run} a run and " \
+                                                 "#{FeedSettings.import_automation_drafts_per_day} a business day", nil)
+      else Line.new(:ok, label, "ready to be switched on: the owner's word, then IMPORT_AUTOMATION=drafts (docs/HEROKU_DEPLOYMENT.md, \"Switching on stage 2\")", nil)
+      end
     end
 
     # The checklist's steps (docs/HEROKU_DEPLOYMENT.md, "Switching on stage 1")
@@ -667,6 +741,9 @@ module Ops
     end
 
     def ok(label, text) = @lines << Line.new(:ok, label, text, nil)
+    # What stage 2 needs: a !! while it is on, otherwise a -- that still
+    # makes its verdict "not ready".
+    def for_stage_two(label, text) = drafts_on? ? missing(label, text, need: :stage_two) : @lines << Line.new(:optional, label, text, :stage_two)
     def optional(label, text) = @lines << Line.new(:optional, label, text, nil)
     def missing(label, text, need:) = @lines << Line.new(:missing, label, text, need)
 
@@ -697,7 +774,9 @@ module Ops
     def set?(name) = ENV[name].to_s.strip.present?
     def origin(name) = set?(name) ? " (set)" : " (default)"
     def production? = Rails.env.production?
-    def stage_on? = FeedSettings.import_automation_stage == "dry_run"
+    # Stage 2 includes what stage 1 does: its dry runs come first.
+    def stage_on? = %w[dry_run drafts].include?(FeedSettings.import_automation_stage)
+    def drafts_on? = FeedSettings.import_automation_writes?
 
     def described(run)
       took = run.finished_at && " in #{duration(run.finished_at - run.started_at)}"

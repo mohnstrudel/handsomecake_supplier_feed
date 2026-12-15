@@ -554,13 +554,56 @@ RSpec.describe Reports::Daily::Content do
     end
   end
 
+  # #28.
+  describe "the scheduled drafts" do
+    def attempt(prepared, status:, at:, push: nil)
+      run = ImportRun.create!(stage: "drafts", status: "done", trigger: "scheduler", started_at: at - 2.minutes, finished_at: at, updated_at: at, batch_limit: 10,
+                              write_stop: (status == "done" ? nil : "write_failed"))
+      preview = prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "create", started_by: Imports::Automation::BY, steps: sends, finished_at: at - 1.minute,
+                                             created_at: at - 1.minute)
+      ScheduledDraft.create!(prepared_product: prepared, import_run: run, preview: preview, shop_domain: "handsomecake.myshopify.com", started_at: at - 1.minute,
+                             status: status, shop_push: push, finished_at: at)
+    end
+
+    it "are those of the period: what was created, what did not end done, what waits, the limits and the stop" do
+      created = link(prepare(title: "Created", state: "ready"), 7101)
+      write = push(created, status: "done", dry_run: false, steps: [ { "name" => "create_product", "status" => "ok" } ])
+      attempt(created, status: "done", at: now - 2.hours, push: write)
+      failed = link(prepare(title: "Failed", state: "ready"), 7102)
+      broken = push(failed, status: "failed", dry_run: false, problems: [ blocker("seal_failed") ],
+                            steps: [ { "name" => "create_product", "status" => "ok" }, { "name" => "selling_plan", "status" => "failed" } ])
+      attempt(failed, status: "failed", at: now - 1.hour, push: broken)
+      unknown = prepare(title: "Unknown", state: "ready")
+      attempt(unknown, status: "unknown", at: now - 30.minutes)
+      earlier = prepare(title: "Earlier", state: "ready")
+      attempt(earlier, status: "done", at: now - 30.hours)
+      waiting = prepare(title: "Waiting", state: "ready", eligibility: "eligible")
+      push(waiting, status: "planned", steps: sends, problems: [ note("translation_missing") ])
+      AutomationStop.stop!(by: "owner@example.com", now: now - 10.minutes)
+
+      drafts = with_env("IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_DRAFTS_PER_RUN" => "1", "IMPORT_AUTOMATION_DRAFTS_PER_DAY" => "2") { content["scheduled_drafts"] }
+
+      expect(drafts.slice("stage", "limits", "today", "stop", "write_stops")).to eq(
+        "stage" => "drafts", "limits" => { "per_run" => 1, "per_day" => 2 }, "today" => 3,
+        "stop" => { "since" => (now - 10.minutes).iso8601 }, "write_stops" => { "write_failed" => 2 }
+      )
+      expect(drafts["created"]["items"].map { |item| item.values_at("title", "status", "url") }).to eq([ [ "Created", "done", "https://handsomecake.myshopify.com/admin/products/7101" ] ])
+      expect(drafts["unfinished"]["items"].map { |item| item.values_at("title", "status", "codes", "steps") }).to eq([
+        [ "Failed", "failed", [ "seal_failed" ], [ { "step" => "selling_plan", "status" => "failed" } ] ],
+        [ "Unknown", "unknown", [], [] ]
+      ])
+      expect(drafts["waiting"]).to eq("would_create" => 0, "by_reason" => { "draft_would_lack" => 1 }, "next" => { "items" => [], "total" => 0 })
+      expect(drafts.to_json).not_to include("owner@example.com")
+    end
+  end
+
   it "has a header with the period, the stage and the last successful synchronisation" do
     create(:supplier, name: "FNC", last_successful_sync_at: now - 40.minutes)
 
     report = with_env("IMPORT_AUTOMATION" => "dry_run") { content }
 
     expect(report.slice("version", "day", "period", "time_zone")).to eq(
-      "version" => 4, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
+      "version" => 5, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
     )
     expect(report["header"]).to eq("stage" => "dry_run", "suppliers" => [ { "name" => "FNC", "last_successful_sync_at" => (now - 40.minutes).iso8601 } ])
   end
