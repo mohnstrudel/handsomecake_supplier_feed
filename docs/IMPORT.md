@@ -448,7 +448,9 @@ JavaScript; the shop's edition `Ex` is not offered), names under each value
 where it came from, and under each variant's name the supplier's own option
 values. A value the variant holds that is not an entry (an older value, or
 `Ex`) is offered once more, marked "not an entry of the shop", so that
-saving another field keeps it.
+saving another field keeps it. Text typed and left without a choice takes
+the one entry it names (case and accents ignored), and otherwise the value
+chosen before.
 Saving a changed value that is not an entry is refused with what to do
 instead; an entry is stored under its own name ("deluxe" becomes
 "Deluxe"); an unchanged value is not checked, so that another field can be

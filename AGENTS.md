@@ -736,8 +736,8 @@ Read `docs/SHOPIFY.md` first.
   The admin interface offers the shop's entries for edition, colour and
   scale in a searchable list that shows every entry of the latest reading,
   whatever the field holds, and never `Ex` (owner, 2026-12-14 and
-  2026-12-15, #79); the server refuses another value, whatever the browser
-  sent. A value that is
+  2026-12-15, #79); the server refuses a changed value that is not an
+  entry, whatever the browser sent. A value that is
   needed is created in Shopify; the button "Read the shop's entries again"
   reads them in a job (`ShopReferencesJob`), by queries, with a client built
   to read. Do not add a form that creates an entry, a reading on a

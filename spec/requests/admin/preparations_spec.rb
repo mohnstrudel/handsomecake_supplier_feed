@@ -423,6 +423,7 @@ RSpec.describe "Admin prepared product", type: :request do
           expect(input["name"]).to be_nil
           expect(listbox["role"]).to eq("listbox")
           expect(parts.at_css("[data-combobox-part='option']")["role"]).to eq("option")
+          expect(parts.at_css("[data-combobox-part='empty']").to_h).to include("role" => "status", "aria-live" => "polite", "data-message" => "No entry of the shop matches.")
           expect(parts.css("[data-combobox-part='popup'], [data-combobox-part='empty'], [data-combobox-part='label']").size).to eq(3)
           # The Content Security Policy refuses a style attribute; the list is placed by script.
           expect(parts.css("[style]")).to be_empty

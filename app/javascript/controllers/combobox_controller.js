@@ -6,7 +6,14 @@ import { Controller } from "@hotwired/stimulus"
 // typing filters it anywhere in the name, case and accents ignored. The
 // select stays the form control, hidden, so that the request is the same as
 // without JavaScript, and text that is no option is never kept: leaving the
-// field puts the chosen value back. The server checks the value again.
+// field takes the one entry the typed text names, case and accents ignored
+// (so that "deluxe" typed and Save clicked saves Deluxe), and otherwise
+// puts the chosen value back. The server checks the value again.
+//
+// The option the arrows point at is aria-selected and named by the field's
+// aria-activedescendant, as the ARIA Authoring Practices have it; the
+// variant's current value is marked apart (data-current). "No entry
+// matches" is said in a live region.
 //
 // The markup is cloned from a <template> in the page, so that every class is
 // in a file the Tailwind build reads and no HTML is built from strings. The
@@ -47,7 +54,7 @@ export default class extends Controller {
       [this.input, "click", () => { if (!this.isOpen()) this.open("") }],
       [this.input, "input", () => this.open(this.input.value)],
       [this.input, "keydown", (event) => this.key(event)],
-      [this.input, "blur", () => this.close()],
+      [this.input, "blur", () => this.leave()],
       // A press on the list must not take the focus from the field.
       [this.popup, "mousedown", (event) => event.preventDefault()],
       [this.listbox, "click", (event) => this.pick(event)]
@@ -89,7 +96,7 @@ export default class extends Controller {
     const current = this.chosen()
     this.shown = this.options().filter((option) => option.value === "" || this.fold(option.value).includes(wanted))
     this.listbox.replaceChildren(...this.shown.map((option, index) => this.item(option, index, option === current)))
-    this.empty.classList.toggle("hidden", this.shown.some((option) => option.value !== ""))
+    this.empty.textContent = this.shown.some((option) => option.value !== "") ? "" : this.empty.dataset.message
 
     this.popup.classList.remove("hidden")
     this.input.setAttribute("aria-expanded", "true")
@@ -113,25 +120,37 @@ export default class extends Controller {
     window.removeEventListener("resize", this.dismissed)
   }
 
+  // Leaving the field: the one entry the typed text names, else the value
+  // chosen before.
+  leave() {
+    if (!this.popup) return
+    const typed = this.fold(this.input.value)
+    const current = this.chosen()?.value ?? ""
+    const named = typed === "" || typed === this.fold(current) ? [] : this.options().filter((option) => option.value !== "" && this.fold(option.value) === typed)
+    if (named.length === 1) this.choose(named[0])
+    else this.close()
+  }
+
   item(option, index, current) {
     const item = this.optionTemplate.cloneNode(true)
     item.id = `${this.listbox.id}-${index}`
     item.dataset.index = index
-    item.setAttribute("aria-selected", current ? "true" : "false")
+    item.setAttribute("aria-selected", "false")
+    if (current) item.dataset.current = ""
     this.part(item, "label").textContent = option.textContent.trim()
     return item
   }
 
   highlight(index) {
     const items = Array.from(this.listbox.children)
-    items.forEach((item) => delete item.dataset.active)
+    items.forEach((item) => item.setAttribute("aria-selected", "false"))
     this.active = items[index] ? index : -1
     if (this.active < 0) {
       this.input.removeAttribute("aria-activedescendant")
       return
     }
     const item = items[this.active]
-    item.dataset.active = ""
+    item.setAttribute("aria-selected", "true")
     this.input.setAttribute("aria-activedescendant", item.id)
     item.scrollIntoView({ block: "nearest" })
   }
@@ -177,7 +196,7 @@ export default class extends Controller {
         this.close()
         break
       case "Tab":
-        this.close()
+        this.leave()
         break
     }
   }
