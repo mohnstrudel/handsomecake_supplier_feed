@@ -6,11 +6,36 @@
     <h1 class="text-xl font-semibold text-zinc-900">Settings</h1>
     <p class="mt-1 max-w-3xl text-sm text-zinc-500">
       Every setting the app reads, with what it does, the value in effect and where it comes from: a value saved on this page, else
-      Heroku's config var, else the default. This version reads only: nothing on this page changes a value. A secret stays in Heroku
-      and is shown as "set" or "not set", never its value.
+      Heroku's config var, else the default. A value saved here wins over Heroku's. An owner switch is changed by an administrator marked
+      as owner, on a confirmation page with the password. A secret stays in Heroku and is shown as "set" or "not set", never its value.
     </p>
   </div>
+  <%= link_to "Take over from Heroku", takeover_admin_settings_path, class: "rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50" %>
 </div>
+
+<p class="mt-4 rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700" id="owners">
+  <% if @owners.zero? %>
+    No administrator is an owner yet: the owner switches are read-only here and are changed in Heroku, until one is marked on the app
+    (<span class="font-mono">heroku run bin/rails admin:owner EMAIL=&lt;address&gt;</span>).
+  <% elsif current_admin.owner? %>
+    You are an owner: you change the owner switches, each on a confirmation page with your password.
+  <% else %>
+    The owner switches are read-only for you: only an administrator marked as owner changes them.
+  <% end %>
+</p>
+
+<% if @takeover.positive? %>
+  <p class="mt-4 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800" id="takeover">
+    Heroku holds <%= pluralize(@takeover, "value") %> this page could take over without changing what is in effect:
+    <%= link_to "take them over", takeover_admin_settings_path, class: "underline" %>.
+  </p>
+<% end %>
+<% if @overridden.any? %>
+  <div class="mt-4 rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700" id="overridden">
+    A value saved here overrides these config vars, which may be removed (it restarts the dynos, which also applies what waits for a restart):
+    <pre class="mt-1 overflow-x-auto rounded bg-zinc-50 px-2 py-1 font-mono text-xs">heroku config:unset <%= @overridden.map(&:key).join(" ") %></pre>
+  </div>
+<% end %>
 
 <% if @boot_state == :unreadable %>
   <p class="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
@@ -31,6 +56,21 @@
   <p class="mt-4 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800">
     Saved and waiting for the next restart of the process: <%= @waiting.map(&:key).join(", ") %>.
   </p>
+<% end %>
+
+<% if @owner_changes.any? %>
+  <section class="mt-4" id="owner-changes">
+    <h2 class="text-sm font-semibold text-zinc-900">Changes of owner switches</h2>
+    <ul class="mt-1 space-y-0.5 text-sm text-zinc-700">
+      <% @owner_changes.each do |change| %>
+        <li>
+          <span class="text-xs text-zinc-500"><%= timestamp(Time.iso8601(change["at"])) %></span>
+          <%= link_to change["key"], admin_setting_path(change["key"]), class: "font-mono hover:underline" %> <%= change["action"].tr("_", " ") %><% if change["values_kept"] %>:
+            <span class="font-mono"><%= change["old_value"] || "none" %></span> (<%= change["source_before"] %>) → <span class="font-mono"><%= change["new_value"] || "none" %></span> (<%= change["source_after"] %>)<% end %>
+        </li>
+      <% end %>
+    </ul>
+  </section>
 <% end %>
 
 <%= form_with url: admin_settings_path, method: :get, class: "mt-4 flex flex-wrap items-end gap-2" do |form| %>

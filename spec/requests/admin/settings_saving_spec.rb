@@ -1,0 +1,402 @@
+require "rails_helper"
+
+# Saving on the settings page (#76, part 2): a setting that is not an owner
+# switch is saved with one request; an owner switch only by an
+# administrator marked as owner, on its confirmation page, by that page's
+# POST with the password (owner, 2026-12-15); the takeover from Heroku; and
+# nothing of a password or a personal value in a log.
+RSpec.describe "Admin settings: saving", type: :request do
+  def queue_adapter_for_test = ActiveJob::QueueAdapters::TestAdapter.new
+
+  let(:password) { AdminHelpers::ADMIN_PASSWORD }
+  let(:host) { "www.example.com" }
+
+  def page = Nokogiri::HTML(response.body)
+  def text = page.text.squish
+
+  def owner! = sign_in_admin(create_owner(email: "owner@example.com", password: password))
+  def helper! = sign_in_admin(create(:admin_user, email: "helper@example.com", password: password))
+
+  def state = [ Setting.order(:id).map(&:attributes), SettingChange.order(:id).map(&:attributes), AdminUser.where(owner: true).count ]
+
+  # The confirming POST as the confirmation page sends it.
+  def confirm(key, value: nil, clear: false, password: self.password, basis: FeedSettings::Save.basis(key), shop: FeedSettings.shopify_shop_domain.to_s)
+    params = { basis: basis, shop: shop, password: password }
+    params.merge!(clear ? { clear: "1" } : { value: value })
+    post "/admin/settings/#{key}/confirm", params: params.compact
+  end
+
+  def capture_log(level: :info)
+    log = StringIO.new
+    logger = ActiveSupport::TaggedLogging.new(ActiveSupport::Logger.new(log, level: level))
+    allow(Rails).to receive(:logger).and_return(logger)
+    allow(ActionController::Base).to receive(:logger).and_return(logger)
+    allow(ActiveRecord::Base).to receive(:logger).and_return(logger)
+    log
+  end
+
+  def events(log) = log.string.scan(/\{"event".*\}/).map { |line| JSON.parse(line) }
+
+  describe "a setting that is not an owner switch" do
+    before { helper! }
+
+    it "is saved with one request, which redirects to the setting's page and says what holds now" do
+      patch "/admin/settings/SYNC_MAX_PAGES", params: { value: "12", basis: FeedSettings::Save.basis("SYNC_MAX_PAGES") }
+
+      expect(response).to redirect_to("/admin/settings/SYNC_MAX_PAGES")
+      expect(response).to have_http_status(:see_other)
+      expect(flash[:notice]).to eq("Saved: SYNC_MAX_PAGES is 12 now (from page).")
+      expect(FeedSettings.sync_max_pages).to eq(12)
+      expect(SettingChange.sole).to have_attributes(changed_by: "helper@example.com", owner_switch: false)
+
+      follow_redirect!
+      expect(page.at_css("#history").text).to include("saved", "10", "12", "helper@example.com")
+    end
+
+    it "is refused outside what the page accepts: the page again with the reason, and nothing saved" do
+      patch "/admin/settings/SYNC_MAX_PAGES", params: { value: "31" }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(page.at_css("#refusal").text).to include("SYNC_MAX_PAGES is not between 1 and 30")
+      expect(page.at_css("#setting-value")["value"]).to eq("31")
+      expect(Setting.count + SettingChange.count).to eq(0)
+    end
+
+    it "is cleared, so that Heroku's value holds again" do
+      FeedSettings::Save.new(by: AdminUser.last).save("SYNC_MAX_PAGES", "12")
+
+      with_environment("SYNC_MAX_PAGES" => "7") do
+        delete "/admin/settings/SYNC_MAX_PAGES", params: { basis: FeedSettings::Save.basis("SYNC_MAX_PAGES") }
+
+        expect(flash[:notice]).to eq("Cleared: SYNC_MAX_PAGES is 7 now (from heroku).")
+        expect(FeedSettings.sync_max_pages).to eq(7)
+      end
+    end
+
+    it "refuses a form shown before another save" do
+      stale = FeedSettings::Save.basis("SYNC_MAX_PAGES")
+      FeedSettings::Save.new(by: AdminUser.last).save("SYNC_MAX_PAGES", "12")
+
+      patch "/admin/settings/SYNC_MAX_PAGES", params: { value: "13", basis: stale }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(page.at_css("#refusal").text).to include(FeedSettings::Save::STALE)
+      expect(FeedSettings.sync_max_pages).to eq(12)
+    end
+
+    it "keeps a personal value off the page: the form is empty, and a refusal does not echo it" do
+      FeedSettings::Save.new(by: AdminUser.last).save("REPORT_TO", "someone@example.com")
+
+      get "/admin/settings/REPORT_TO"
+      expect(page.at_css("#setting-value")["value"]).to be_nil
+      patch "/admin/settings/REPORT_TO", params: { value: "other@example.com, not-an-address" }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).not_to include("someone@example.com", "other@example.com", "not-an-address")
+      patch "/admin/settings/REPORT_TO", params: { value: "other@example.com" }
+      expect(flash[:notice]).to eq("Saved: REPORT_TO.")
+    end
+  end
+
+  describe "an owner switch, for an administrator who is not an owner" do
+    before { helper! }
+
+    it "is shown read-only, with no form" do
+      get "/admin/settings/IMPORT_AUTOMATION"
+
+      expect(page.at_css("#read-only").text).to include("only an administrator marked as owner changes it")
+      expect(page.at_css("#change-form")).to be_nil
+      expect(page.at_css("#clear-form")).to be_nil
+    end
+
+    it "cannot be changed by any route, a crafted POST with the right password included" do
+      before = state
+      with_environment("SHOPIFY_SHOP_DOMAIN" => "test-shop.myshopify.com") do
+        patch "/admin/settings/IMPORT_AUTOMATION", params: { value: "drafts" }
+        expect(response).to redirect_to("/admin/settings/IMPORT_AUTOMATION")
+        put "/admin/settings/IMPORT_AUTOMATION", params: { value: "drafts" }
+        delete "/admin/settings/IMPORT_AUTOMATION"
+        get "/admin/settings/IMPORT_AUTOMATION/confirm", params: { value: "drafts" }
+        expect(response).to redirect_to("/admin/settings/IMPORT_AUTOMATION")
+        expect(flash[:alert]).to eq(Admin::SettingsController::NOT_OWNER)
+        confirm("IMPORT_AUTOMATION", value: "drafts")
+        expect(response).to redirect_to("/admin/settings/IMPORT_AUTOMATION")
+        confirm("IMPORT_AUTOMATION", clear: true)
+        post "/admin/settings/takeover", params: { basis: "x", password: password }
+      end
+
+      expect(state).to eq(before)
+      expect(FeedSettings.import_automation_stage).to eq("off")
+    end
+  end
+
+  describe "an owner switch, for an owner" do
+    before { owner! }
+
+    it "goes from its form to the confirmation page, which saves nothing" do
+      patch "/admin/settings/IMPORT_AI_ENABLED", params: { value: "true" }
+
+      expect(response).to redirect_to("/admin/settings/IMPORT_AI_ENABLED/confirm?value=true")
+      expect(Setting.count).to eq(0)
+      delete "/admin/settings/IMPORT_AI_ENABLED"
+      expect(response).to redirect_to("/admin/settings/IMPORT_AI_ENABLED/confirm?clear=1")
+    end
+
+    it "names the change on the confirmation page: the value in effect, the new one, what it does and the shop" do
+      with_environment("SHOPIFY_SHOP_DOMAIN" => "test-shop.myshopify.com", "IMPORT_AUTOMATION" => "dry_run") do
+        before = state
+        get "/admin/settings/IMPORT_AUTOMATION/confirm", params: { value: "drafts" }
+
+        expect(response).to have_http_status(:ok)
+        expect(page.at_css("#proposal").text.squish).to include("In effect now dry_run from Heroku", "drafts, saved on this page")
+        expect(page.at_css("#effect").text).to include("creates the new products nothing stands in the way of as drafts")
+        expect(page.at_css("#shop").text).to eq("test-shop.myshopify.com")
+        form = page.at_css("#confirm-form")
+        expect(form["method"]).to eq("post")
+        expect(form.at_css("input[name='shop']")["value"]).to eq("test-shop.myshopify.com")
+        expect(form.at_css("input[name='basis']")["value"]).to eq(FeedSettings::Save.basis("IMPORT_AUTOMATION"))
+        expect(form.at_css("input[name='password'][type='password']")["value"]).to be_nil
+        expect(state).to eq(before)
+      end
+    end
+
+    it "lists the hosts a list adds and takes out, and the connected apps that lose their redirect host" do
+      create(:oauth_application)
+
+      get "/admin/settings/OAUTH_REDIRECT_HOSTS/confirm", params: { value: "claude.ai" }
+
+      entries = page.at_css("#entries").text.squish
+      expect(entries).to include("added: claude.ai: an app an administrator registers may then send authorization codes to https://claude.ai/…")
+      expect(entries).to include("removed: chatgpt.com", "1 connected app redirect to a host that is removed")
+    end
+
+    it "says on the confirmation page what would be refused, and offers no button" do
+      get "/admin/settings/IMPORT_AUTOMATION_DRAFTS_PER_RUN/confirm", params: { value: "21" }
+
+      expect(page.at_css("#refusal").text).to include("IMPORT_AUTOMATION_DRAFTS_PER_RUN is not between 1 and 20")
+      expect(page.at_css("#confirm-form")).to be_nil
+    end
+
+    it "is saved by the confirming POST with the password, which redirects" do
+      log = capture_log
+      with_environment("SHOPIFY_SHOP_DOMAIN" => "test-shop.myshopify.com") do
+        confirm("SHOPIFY_ADMIN_PUSH_ENABLED", value: "true")
+
+        expect(response).to redirect_to("/admin/settings/SHOPIFY_ADMIN_PUSH_ENABLED")
+        expect(response).to have_http_status(:see_other)
+        expect(FeedSettings.shopify_admin_push_enabled?).to be(true)
+      end
+      expect(SettingChange.sole).to have_attributes(owner_switch: true, changed_by: "owner@example.com", new_value: "true")
+      expect(events(log).map { |event| event["event"] }).to include("settings.changed")
+      expect(enqueued_jobs).to be_empty
+    end
+
+    it "clears by the confirming POST" do
+      confirm("IMPORT_AI_ENABLED", value: "true")
+      confirm("IMPORT_AI_ENABLED", clear: true)
+
+      expect(flash[:notice]).to eq("Cleared: IMPORT_AI_ENABLED is false now (from default).")
+      expect(Setting.count).to eq(0)
+    end
+
+    it "saves nothing with a wrong or missing password, shows the page again, and logs the attempt with the ID alone" do
+      log = capture_log
+      before = state
+
+      confirm("IMPORT_AI_ENABLED", value: "true", password: "wrong-horse-battery-staple")
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(page.at_css("[role='alert']").text).to include("The password is not right. Nothing was saved.")
+      expect(page.at_css("input[name='password']")["value"]).to be_nil
+      expect(response.body).not_to include("wrong-horse-battery-staple")
+      confirm("IMPORT_AI_ENABLED", value: "true", password: nil)
+      expect(response).to have_http_status(:unprocessable_content)
+
+      expect(state).to eq(before)
+      failed = events(log).select { |event| event["event"] == "settings.reauth_failed" }
+      expect(failed).to eq([ { "event" => "settings.reauth_failed", "admin" => AdminUser.find_by(email: "owner@example.com").id } ] * 2)
+      expect(log.string).not_to include("wrong-horse-battery-staple", "owner@example.com")
+    end
+
+    it "checks everything again: a basis that went stale and a shop's domain that changed are refused" do
+      with_environment("SHOPIFY_SHOP_DOMAIN" => "test-shop.myshopify.com") do
+        stale = FeedSettings::Save.basis("IMPORT_AUTOMATION_DRAFTS_PER_RUN")
+        confirm("IMPORT_AUTOMATION_DRAFTS_PER_RUN", value: "1")
+
+        confirm("IMPORT_AUTOMATION_DRAFTS_PER_RUN", value: "2", basis: stale)
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(page.at_css("#refusal").text).to include(FeedSettings::Save::STALE)
+
+        confirm("IMPORT_AUTOMATION_DRAFTS_PER_RUN", value: "2", shop: "other-shop.myshopify.com")
+        expect(page.at_css("#refusal").text).to include(FeedSettings::Save::OTHER_SHOP)
+        expect(FeedSettings.import_automation_drafts_per_run).to eq(1)
+      end
+    end
+
+    it "is refused where the owner's mark was taken away after the page was shown" do
+      get "/admin/settings/IMPORT_AI_ENABLED/confirm", params: { value: "true" }
+      AdminUser.update_all(owner: false)
+
+      confirm("IMPORT_AI_ENABLED", value: "true")
+
+      expect(response).to redirect_to("/admin/settings/IMPORT_AI_ENABLED")
+      expect(Setting.count).to eq(0)
+    end
+
+    it "keeps the host this page came in on in APP_HOST" do
+      confirm("APP_HOST", value: "feed.example.com")
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(page.at_css("#refusal").text).to include("APP_HOST must keep #{host}")
+
+      confirm("APP_HOST", value: "feed.example.com, #{host}")
+      expect(FeedSettings.app_hosts).to eq([ "feed.example.com", host ])
+    end
+
+    it "is never saved in a development environment where it is marked for production" do
+      allow(Rails).to receive(:env).and_return(ActiveSupport::EnvironmentInquirer.new("development"))
+
+      get "/admin/settings/IMPORT_JOIN_SUCCESSORS/confirm", params: { value: "true" }
+      expect(page.at_css("#refusal").text).to include("IMPORT_JOIN_SUCCESSORS is saved in production only")
+      expect(page.at_css("#confirm-form")).to be_nil
+
+      confirm("IMPORT_JOIN_SUCCESSORS", value: "true")
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(Setting.count).to eq(0)
+    end
+
+    it "limits the confirming POSTs per administrator and address: the sixth in 15 minutes is refused, even with the right password" do
+      store = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails.cache).to receive(:increment) { |*args, **options| store.increment(*args, **options) }
+
+      5.times { confirm("IMPORT_AI_ENABLED", value: "true", password: "wrong-horse-battery-staple") }
+      confirm("IMPORT_AI_ENABLED", value: "true")
+
+      expect(response).to redirect_to("/admin/settings")
+      expect(flash[:alert]).to eq("Too many attempts. Try again in a few minutes.")
+      expect(Setting.count).to eq(0)
+      expect(Rails.cache).to have_received(:increment).with(a_string_including("#{AdminUser.last.id}:127.0.0.1"), 1, expires_in: 15.minutes).at_least(:once)
+    end
+  end
+
+  describe "the takeover" do
+    let(:heroku) do
+      { "SYNC_MAX_PAGES" => " 7 ", "SYNC_EXTRA_PAGES" => "45", "IMPORT_AUTOMATION" => " Dry_Run ", "FEEDS_PUBLIC" => "yes",
+        "SHOPIFY_SHOP_DOMAIN" => "https://Test-Shop.myshopify.com/", "REPORT_TO" => "someone@example.com" }
+    end
+
+    def readings = FeedSettings::Registry.movable.to_h { |definition| [ definition.key, FeedSettings::Save.in_effect(definition) ] }
+
+    it "copies every value Heroku holds that the page would accept, as the page would save it, and changes no value in effect" do
+      owner!
+      with_environment(heroku) do
+        before = readings
+        get "/admin/settings/takeover"
+        expect(page.at_css("#candidate-SYNC_MAX_PAGES").text).to include("7")
+        expect(page.at_css("#candidate-SYNC_EXTRA_PAGES").text).to include("Stays in Heroku")
+        expect(page.at_css("#candidate-REPORT_TO").text.squish).to include("set")
+        expect(response.body).not_to include("someone@example.com")
+
+        post "/admin/settings/takeover", params: { basis: page.at_css("input[name='basis']")["value"], shop: "test-shop.myshopify.com", password: password }
+
+        expect(response).to redirect_to("/admin/settings#takeover")
+        expect(flash[:notice]).to include("Taken over from Heroku:", "No value in effect changed.", "Stays in Heroku: SYNC_EXTRA_PAGES")
+        expect(Setting.order(:key).pluck(:key, :value)).to eq([ %w[FEEDS_PUBLIC true], %w[IMPORT_AUTOMATION dry_run], [ "REPORT_TO", "someone@example.com" ],
+                                                               %w[SHOPIFY_SHOP_DOMAIN test-shop.myshopify.com], %w[SYNC_MAX_PAGES 7] ])
+        expect(readings).to eq(before)
+        expect(SettingChange.pluck(:action).uniq).to eq([ "taken_over" ])
+
+        follow_redirect!
+        expect(page.at_css("#overridden pre").text).to eq("heroku config:unset IMPORT_AUTOMATION FEEDS_PUBLIC SHOPIFY_SHOP_DOMAIN SYNC_MAX_PAGES REPORT_TO")
+
+        # Again: nothing new, nothing changes.
+        get "/admin/settings/takeover"
+        post "/admin/settings/takeover", params: { basis: page.at_css("input[name='basis']")&.[]("value").to_s, password: password }
+        expect(SettingChange.count).to eq(5)
+      end
+    end
+
+    it "copies only what is not an owner switch for an administrator who is not an owner, without a password" do
+      helper!
+      with_environment(heroku) do
+        get "/admin/settings/takeover"
+        expect(page.at_css("#candidate-IMPORT_AUTOMATION").text).to include("Stays in Heroku", "Only an administrator marked as owner")
+        expect(page.at_css("input[name='password']")).to be_nil
+
+        post "/admin/settings/takeover", params: { basis: page.at_css("input[name='basis']")["value"] }
+      end
+
+      expect(Setting.order(:key).pluck(:key)).to eq(%w[REPORT_TO SYNC_MAX_PAGES])
+    end
+
+    it "copies nothing with a wrong password, or where the values changed since the page was shown" do
+      owner!
+      with_environment(heroku) do
+        get "/admin/settings/takeover"
+        basis = page.at_css("input[name='basis']")["value"]
+
+        post "/admin/settings/takeover", params: { basis: basis, shop: "test-shop.myshopify.com", password: "wrong-horse-battery-staple" }
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(Setting.count).to eq(0)
+
+        with_environment("SYNC_DETAIL_LIMIT" => "30") do
+          post "/admin/settings/takeover", params: { basis: basis, shop: "test-shop.myshopify.com", password: password }
+        end
+        expect(flash[:alert]).to include("The values changed since the page was shown")
+        expect(Setting.count).to eq(0)
+      end
+    end
+  end
+
+  describe "the logs" do
+    # Debug logging, SQL included (AGENTS.md: no personal value and no
+    # password in a log): the value is filtered in the parameters, the query
+    # string and the SQL; the password is never there.
+    it "keeps a personal value and the password out of them, at debug level" do
+      log = capture_log(level: :debug)
+      owner!
+
+      patch "/admin/settings/REPORT_TO", params: { value: "someone@example.com" }
+      get "/admin/settings/SCRAPER_CONTACT/confirm", params: { value: "contact@example.com" }
+      confirm("SCRAPER_CONTACT", value: "contact@example.com")
+      confirm("SCRAPER_CONTACT", value: "other@example.com", password: "wrong-horse-battery-staple")
+
+      expect(Setting.order(:key).pluck(:key)).to eq(%w[REPORT_TO SCRAPER_CONTACT])
+      output = log.string
+      expect(output).to include('INSERT INTO "settings"', 'INSERT INTO "setting_changes"', "settings.changed", "settings.reauth_failed")
+      expect(output).to match(/Parameters: \{.*"value"\s*=>\s*"\[FILTERED\]"/)
+      expect(output).to match(/INSERT INTO "settings".*\["value", "\[FILTERED\]"\]/)
+      expect(output).to include("/admin/settings/SCRAPER_CONTACT/confirm?value=[FILTERED]")
+      expect(output).not_to include("someone@example.com", "contact@example.com", "other@example.com", "contact%40example.com", "someone%40")
+      expect(output).not_to include(password, "wrong-horse-battery-staple")
+    end
+  end
+
+  describe "no lock-out" do
+    it "lets an administrator sign in and open the page whatever the OAuth hosts and MCP origins say" do
+      owner!
+      confirm("OAUTH_REDIRECT_HOSTS", value: "claude.ai")
+      confirm("MCP_ALLOWED_ORIGINS", value: "https://claude.ai")
+      delete admin_logout_path
+
+      sign_in_admin(AdminUser.find_by(email: "owner@example.com"))
+      get "/admin/settings"
+
+      expect(response).to have_http_status(:ok)
+      expect(FeedSettings.oauth_redirect_hosts).to eq([ "claude.ai" ])
+    end
+  end
+
+  describe "secrets on the new pages" do
+    it "shows no secret's value on the confirmation and takeover pages" do
+      owner!
+      secrets = FeedSettings::Registry.secrets.to_h { |definition| [ definition.key, "MARKER#{definition.key.delete('_')}VALUE" ] }
+      with_environment(secrets.merge("DATABASE_URL" => nil, "SYNC_MAX_PAGES" => "7")) do
+        bodies = []
+        get "/admin/settings/takeover"
+        bodies << response.body
+        get "/admin/settings/SMTP_ADDRESS/confirm", params: { value: "smtp.example.com" }
+        bodies << response.body
+        bodies.each { |body| expect(body).not_to include("MARKER") }
+      end
+    end
+  end
+end

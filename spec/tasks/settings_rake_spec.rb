@@ -126,10 +126,13 @@ RSpec.describe "rake settings:clear and admin:owner" do
 
     it "is no migration, seed or task but admin:owner: no other code sets the mark" do
       files = Rails.root.glob("{app,config,lib,db}/**/*.{rb,rake,erb}").reject { |path| path.to_s.end_with?("db/schema.rb") }
-      setters = files.select { |path| File.read(path).match?(/owner:\s*true|\.owner\s*=|update_column\(:owner|update_columns\([^)]*owner|owner"\s*=>\s*true/) }
-                     .map { |path| path.relative_path_from(Rails.root).to_s }
+      writes = /\.owner\s*=(?!=)|\bupdate(?:_column|_columns|_all|_attribute|!)?\(\s*(?:[^)]*[\s,(])?:?owner\b|\b(?:create|new|insert_all|upsert_all)!?\([^)]*\bowner:|SET\s+owner\b/i
+      setters = files.select { |path| File.read(path).match?(writes) }.map { |path| path.relative_path_from(Rails.root).to_s }
 
-      expect(setters - %w[lib/tasks/settings.rake app/lib/feed_settings/registry.rb]).to eq([])
+      expect(setters).to eq([ "lib/tasks/settings.rake" ])
+      expect("admin.update_column(:owner, true)").to match(writes)
+      expect("AdminUser.update_all(owner: true)").to match(writes)
+      expect("AdminUser.where(owner: true).count").not_to match(writes)
     end
   end
 end

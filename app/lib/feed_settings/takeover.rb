@@ -1,0 +1,66 @@
+module FeedSettings
+  # The takeover (#76; docs/HEROKU_DEPLOYMENT.md, "Taking the settings
+  # over"): every value Heroku holds for a setting the page takes and has no
+  # value for is copied to the page once, as the page would save the value
+  # in effect, through FeedSettings::Save. No value in effect changes: Save
+  # refuses a copy that would change one. A value the page would not accept
+  # stays in Heroku, and the page says why. Running it again copies what is
+  # new and changes nothing else.
+  #
+  # Any administrator takes over what is not an owner switch; an owner
+  # switch needs an owner who confirmed with the password (owners:).
+  class Takeover
+    Candidate = Data.define(:definition, :text, :reason) do
+      delegate :key, :label, :owner?, :personal?, to: :definition
+
+      def ready? = reason.nil?
+      def shown = personal? ? "set" : text
+    end
+    Outcome = Data.define(:copied, :skipped, :stale) do
+      def stale? = stale
+    end
+
+    def initialize(by:, host: nil)
+      @by = by
+      @save = Save.new(by: by, host: host)
+    end
+
+    # Every setting Heroku holds a value for and the page does not, with the
+    # text it would be saved as, or why it stays in Heroku.
+    def candidates
+      Store.fresh do
+        Registry.movable.select { |definition| FeedSettings.heroku(definition.key).to_s.strip.present? && Store.value(definition.key).nil? }.map do |definition|
+          result = @save.check(definition.key, nil, take_over: true)
+          Candidate.new(definition: definition, text: (Save.in_effect(definition) if result.ok?), reason: result.errors.first)
+        end
+      end
+    end
+
+    # The digest of the list a page was shown with.
+    def basis(list = candidates) = Save.digest([ "takeover", list.map { |candidate| [ candidate.key, candidate.text, candidate.reason ] } ])
+
+    # Copies what is ready. owners: the owner confirmed with the password,
+    # so that owner switches are copied too. domain: the shop's domain the
+    # page named.
+    def call(basis:, owners: false, domain: nil)
+      copied = []
+      skipped = []
+      stale = false
+      ActiveRecord::Base.transaction do
+        ActiveRecord::Base.connection.execute("SELECT pg_advisory_xact_lock(#{Save::LOCK})")
+        list = candidates
+        stale = !ActiveSupport::SecurityUtils.secure_compare(basis.to_s, basis(list))
+        list = [] if stale
+
+        list.each do |candidate|
+          next skipped << [ candidate.key, candidate.reason ] unless candidate.ready?
+          next skipped << [ candidate.key, Save::OWNER_ONLY ] if candidate.owner? && !owners
+
+          result = @save.take_over(candidate.key, domain: domain, confirmed: owners)
+          result.ok? ? copied << candidate.key : skipped << [ candidate.key, result.message ]
+        end
+      end
+      Outcome.new(copied: copied, skipped: skipped, stale: stale)
+    end
+  end
+end
