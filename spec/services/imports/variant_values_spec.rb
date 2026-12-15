@@ -1019,8 +1019,12 @@ RSpec.describe "Proposing edition and colour of variants" do
       lettered = run(listing(studio: "Some Studio", character: "Pair", external_id: "lettered", variants: ab))
       expect(editions(lettered)).to eq(%w[A B])
 
+      # A new question, were it asked: the comparison before it is not in the cache.
+      AiResult.delete_all
       stub_model("Pair", {}, "B" => richer)
+      requests = variant_requests.size
       prepare(lettered, force: %w[variant_values])
+      expect(variant_requests.size).to eq(requests)
       expect(editions(lettered)).to eq(%w[A B])
 
       stub_model("Pair", {}, "B" => richer.merge("identified_by" => "unclear"))
