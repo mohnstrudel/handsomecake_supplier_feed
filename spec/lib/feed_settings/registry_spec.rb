@@ -4,24 +4,45 @@ require "rails_helper"
 # reads is in it, every reader goes through FeedSettings.raw, and what the
 # page would save is what the app reads.
 RSpec.describe FeedSettings::Registry do
-  env_read = /ENV(?:\[\s*"([A-Z0-9_]+)"\s*\]|\.fetch\(\s*"([A-Z0-9_]+)"|\.key\?\(\s*"([A-Z0-9_]+)")/
-  # Where the environment is read by a name in a variable: the resolver, the
-  # boot reader and its comparison of sources, the options of a task call.
-  variable_reads = {
-    "app/lib/feed_settings.rb" => 4, "app/services/ops/check.rb" => 1,
-    "lib/tasks/imports.rake" => 2, "lib/tasks/shopify.rake" => 2
-  }.freeze
+  # A read of the environment by a literal name: ENV["X"], ENV['X'],
+  # ENV.fetch("X" …) or ENV.key?("X").
+  literal = /\AENV(?:\[\s*["']([A-Z0-9_]+)["']\s*\]|\.fetch\(\s*["']([A-Z0-9_]+)["']|\.key\?\(\s*["']([A-Z0-9_]+)["']\s*\))/
+  # Every other use of ENV, by file: the resolver and its comparison of
+  # sources, ops:check's presence of a secret, the boot reader's default
+  # environment, and the options of two tasks. Anything else (ENV.to_h,
+  # ENV.slice, ENV.values_at, ENV.each, a name in a variable elsewhere)
+  # fails the scan.
+  allowed = [
+    [ "app/lib/feed_settings.rb", /\AENV\[key\]/ ],
+    [ "app/services/ops/check.rb", /\AENV\[name\]/ ],
+    [ "lib/boot_settings.rb", /\AENV,/ ],
+    [ "lib/tasks/imports.rake", /\AENV\[name\]/ ],
+    [ "lib/tasks/shopify.rake", /\AENV\[key\]/ ]
+  ].freeze
 
-  define_method(:env_read) { env_read }
-  define_method(:variable_reads) { variable_reads }
+  define_method(:literal) { literal }
+  define_method(:allowed) { allowed }
 
-  def code_files = Rails.root.glob("{app,config,lib,db}/**/*.{rb,rake,yml,erb}").reject { |path| path.to_s.include?("/node_modules/") }
+  # The code the scan reads: every file of app, config, lib, db, bin and
+  # script, and config.ru; comment lines left out.
+  def code_files
+    Rails.root.glob("{app,config,lib,db,bin,script}/**/*").select(&:file?).push(Rails.root.join("config.ru"))
+               .reject { |path| path.to_s.include?("/node_modules/") || path.extname.in?(%w[.png .jpg .ico .svg .woff2]) }
+  end
 
-  def env_reads
-    code_files.flat_map do |path|
-      File.read(path).scan(env_read).map { |match| [ path.relative_path_from(Rails.root).to_s, match.compact.first ] }
+  # [file, the text from ENV on] for every use of ENV.
+  def env_uses(files = code_files)
+    files.flat_map do |path|
+      relative = path.relative_path_from(Rails.root).to_s
+      File.read(path).lines.reject { |line| line.lstrip.start_with?("#") }.flat_map do |line|
+        line.to_enum(:scan, /\bENV\b/).map { [ relative, line[Regexp.last_match.begin(0)..] ] }
+      end
     end
   end
+
+  def env_reads(uses = env_uses) = uses.filter_map { |file, text| (match = text.match(literal)) && [ file, match.captures.compact.first ] }
+
+  def unexplained(uses) = uses.reject { |file, text| text.match?(literal) || allowed.any? { |path, pattern| path == file && text.match?(pattern) } }
 
   it "knows every name the code reads from the environment, or lists it as a task option or a platform name" do
     names = env_reads.map(&:last).uniq
@@ -36,11 +57,25 @@ RSpec.describe FeedSettings::Registry do
     expect(direct).to eq([])
   end
 
-  it "reads the environment by a variable name only where that is the resolver or a task's options" do
-    variable = code_files.to_h { |path| [ path.relative_path_from(Rails.root).to_s, File.read(path).scan(/ENV(?:\[\s*[a-z@]|\.fetch\(\s*[a-z@])/).size ] }
-                         .reject { |_path, count| count.zero? }
+  it "uses ENV otherwise only where the list says so, and every entry of the list is still needed" do
+    uses = env_uses
 
-    expect(variable).to eq(variable_reads)
+    expect(unexplained(uses)).to eq([])
+    expect(allowed.reject { |path, pattern| uses.any? { |file, text| file == path && text.match?(pattern) } }).to eq([])
+  end
+
+  it "finds a read of a setting that goes around the resolver in any form" do
+    Dir.mktmpdir do |directory|
+      file = Pathname(directory).join("reader.rb")
+      [ 'ENV.to_h["SMTP_ADDRESS"]', "ENV.slice('SMTP_PORT')", 'ENV.values_at("APP_HOST")', 'ENV.dig("X")', "ENV.each { }", "ENV[name]",
+        "ENV['SYNC_MAX_PAGES']" ].each do |code|
+        file.write("value = #{code}\n")
+        uses = env_uses([ file ])
+
+        expect(uses).not_to be_empty, code
+        expect(unexplained(uses).any? || env_reads(uses).any? { |_path, name| described_class[name]&.movable? }).to be(true), code
+      end
+    end
   end
 
   it "has a definition for every key FeedSettings reads, and a reader for every definition" do
