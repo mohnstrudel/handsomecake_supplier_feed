@@ -20,6 +20,16 @@ RSpec.describe FeedSettings::Hosts do
     expect(described_class.allowed?("feed.example.com.evil.net")).to be(false)
   end
 
+  it "refuses every host where Heroku's APP_HOST is set but names none, as before the settings page" do
+    with_environment("APP_HOST" => " , ") do
+      expect(described_class.allowed?("feed.example.com")).to be(false)
+      expect(described_class.allowed?("")).to be(false)
+    end
+    with_environment("APP_HOST" => "  ") do
+      expect(described_class.allowed?("feed.example.com")).to be(true)
+    end
+  end
+
   it "reads the page's value before Heroku's, fresh at every call" do
     with_environment("APP_HOST" => "old.example.com") do
       expect(described_class.allowed?("old.example.com")).to be(true)
@@ -115,7 +125,18 @@ RSpec.describe "The host check of production" do
     expect(queries.size).to eq(1)
 
     allow(FeedSettings::Store).to receive(:value).and_raise(ActiveRecord::ConnectionNotEstablished, "no database")
-    expect(status("10.1.2.3", "/up")).to eq(200)
+    with_environment("APP_HOST" => "feed.example.com") do
+      expect(status("10.1.2.3", "/up")).to eq(200)
+      expect(status("10.1.2.3")).to eq(403)
+      expect(status("feed.example.com")).to eq(200)
+    end
+  end
+
+  it "refuses every host but /up where Heroku's APP_HOST names none" do
+    with_environment("APP_HOST" => " , ") do
+      expect(status("feed.example.com")).to eq(403)
+      expect(status("10.1.2.3", "/up")).to eq(200)
+    end
   end
 
   it "sets the log level from BootSettings" do

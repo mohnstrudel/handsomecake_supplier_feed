@@ -490,6 +490,10 @@ RSpec.describe "rake ops:check" do
       expect(line(check, "Heroku values")).to match(/\Aok  Heroku values\s+the settings page would accept each\z/)
     end
 
+    it "says where Heroku's APP_HOST is set but names no host" do
+      expect(line(check("APP_HOST" => " , "), "APP_HOST")).to match(/\A!!  APP_HOST\s+set, but names no host: every request is refused but \/up\z/)
+    end
+
     it "says of a setting read at the start what this process started with, and from where" do
       expect(line(check("RAILS_MAX_THREADS" => "7"), "RAILS_MAX_THREADS")).to match(/\Aok  RAILS_MAX_THREADS\s+7 \(Heroku\)\z/)
       expect(line(check, "RAILS_MAX_THREADS")).to match(/\Aok  RAILS_MAX_THREADS\s+3 \(default\)\z/)

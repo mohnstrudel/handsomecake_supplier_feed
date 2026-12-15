@@ -175,7 +175,10 @@ module FeedSettings
 
   # The host names the app answers to (APP_HOST), read at every request by
   # the host check of production (FeedSettings::Hosts). None: every host.
-  def app_hosts = raw("APP_HOST").to_s.split(",").filter_map { |host| host.strip.presence }
+  def app_hosts = host_names(raw("APP_HOST"))
+
+  # The host names of an APP_HOST value: its entries that are not blank.
+  def host_names(value) = value.to_s.split(",").filter_map { |host| host.strip.presence }
 
   # Host for links in mails: the first name in APP_HOST.
   def app_host = app_hosts.first

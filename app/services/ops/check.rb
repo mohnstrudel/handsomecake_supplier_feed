@@ -96,6 +96,7 @@ module Ops
       end
       hosts = FeedSettings.app_hosts
       if hosts.any? then ok("APP_HOST", "#{hosts.join(', ')}#{origin('APP_HOST')}")
+      elsif set?("APP_HOST") then missing("APP_HOST", "set, but names no host: every request is refused but /up", need: :health)
       else optional("APP_HOST", "not set: host authorization is off (recommended in production), and links in mails point to localhost")
       end
       presence("SCRAPER_CONTACT", absent: "not set: recommended, a contact in the User-Agent the supplier sees")
