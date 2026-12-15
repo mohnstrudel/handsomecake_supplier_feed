@@ -166,7 +166,11 @@ module Imports
       entries = options.to_h do |option|
         asked = usable && asked_options.include?(option)
         described = asked && compared_options.include?(option) ? answer.versions.fetch(option.number, nil) : nil
-        [ option.number, decide(option, asked ? answer.values : {}, described) ]
+        list = decide(option, asked ? answer.values : {}, described)
+        # Versions that were to be compared get no edition from the words
+        # where nothing of the answer is used: no letter is given meanwhile.
+        withhold(list) if answer && !usable && compared_options.include?(option)
+        [ option.number, list ]
       end
       assignments = assign(entries)
       complete(assignments)
@@ -435,6 +439,14 @@ module Imports
         entry.answered = false
       end
       true
+    end
+
+    def withhold(entries)
+      entries.each do |entry|
+        entry.edition = entry.edition_origin = nil
+        entry.answered = false
+        entry.unresolved = true
+      end
     end
 
     def quoted(entries) = entries.map { |entry| "\"#{entry.text}\"" }.join(" and ")
