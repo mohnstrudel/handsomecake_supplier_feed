@@ -48,20 +48,29 @@ module Imports
       ].freeze
 
       # now: a time, or what tells it (the run's clock: a run takes minutes).
-      def initialize(now: Time.current)
+      # since: IMPORT_AUTOMATION_SINCE, the start date in force.
+      def initialize(now: Time.current, since: FeedSettings.import_automation_since)
         @now = now
+        @since = since
       end
 
       # The ready products nobody holds, eligible, without a product in the
-      # shop, whose latest dry run would create: newest listing first, as
-      # Selection takes listings, since a fresh pre-order matters most.
+      # shop, whose latest dry run would create, and whose listing the feed
+      # first saw on or after IMPORT_AUTOMATION_SINCE (in BUSINESS_TIME_ZONE,
+      # as Selection takes new listings): a product a person prepared before
+      # the start date, and may have left unpushed on purpose, is not the
+      # schedule's. Without a start date there are none. Newest listing
+      # first, since a fresh pre-order matters most.
       def candidates
+        return PreparedProduct.none unless @since
+
         ready = PreparedProduct.in_state("ready").where(hold: nil, eligibility: "eligible").where.not(id: ShopProduct.select(:prepared_product_id))
         Admin::ShopLinks.prepared(ready, "would_create")
-                        .joins("LEFT JOIN prepared_product_sources primary_sources ON primary_sources.prepared_product_id = prepared_products.id " \
+                        .joins("JOIN prepared_product_sources primary_sources ON primary_sources.prepared_product_id = prepared_products.id " \
                                "AND primary_sources.role = 'primary'")
-                        .joins("LEFT JOIN products primary_listings ON primary_listings.id = primary_sources.product_id")
-                        .order(Arel.sql("primary_listings.first_seen_at DESC NULLS LAST"), "prepared_products.id")
+                        .joins("JOIN products primary_listings ON primary_listings.id = primary_sources.product_id")
+                        .where("primary_listings.first_seen_at >= ?", @since.in_time_zone(FeedSettings.business_time_zone))
+                        .order(Arel.sql("primary_listings.first_seen_at DESC"), "prepared_products.id")
       end
 
       # Why the scheduled run does not create the product now, or nil.

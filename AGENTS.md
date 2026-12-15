@@ -566,11 +566,12 @@ Read `docs/IMPORT.md` first.
   product's lock: the stage is exactly `drafts`, and
   `IMPORT_AUTOMATION_SHOP` names the configured shop; no administrator
   stopped it (`automation_stops`); the product is `ready`, not held, has no
-  product in the shop and no open successor proposal, and nobody is at it
-  (`Imports::Automation.person_at?`); its dry run is the run's own, minutes
-  old, would create, found nothing in the way, plans every step and notes
-  nothing but what `DraftCheck::NOTES_THAT_PASS` names; and the scheduled
-  run never set out to create it before (`scheduled_drafts`: one row per
+  product in the shop and no open successor proposal, its listing was first
+  seen on or after `IMPORT_AUTOMATION_SINCE` (none without it), and nobody
+  is at it (`Imports::Automation.person_at?`); its dry run is one this run
+  made, minutes old, would create, found nothing in the way, plans every
+  step and notes nothing but what `DraftCheck::NOTES_THAT_PASS` names; and
+  the scheduled run never set out to create it before (`scheduled_drafts`: one row per
   product, written before anything is sent, never deleted). The write is
   `Shopify::Push` as it is, told which dry run it rests on. At most
   `IMPORT_AUTOMATION_DRAFTS_PER_RUN` a run and

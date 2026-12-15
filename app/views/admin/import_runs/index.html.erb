@@ -19,6 +19,11 @@
       In the stage drafts the run creates, after its dry runs, the new products nothing stands in the way of, as drafts: at most
       <%= FeedSettings.import_automation_drafts_per_run %> a run and <%= FeedSettings.import_automation_drafts_per_day %> a business day
       (<%= @attempts_today %> attempted today), each on a dry run it made itself minutes before, and nothing else.
+      <% if (since = FeedSettings.import_automation_since) %>
+        Only listings the feed first saw on or after <%= since.iso8601 %> (IMPORT_AUTOMATION_SINCE).
+      <% else %>
+        IMPORT_AUTOMATION_SINCE is not set: no product is created.
+      <% end %>
       <% if FeedSettings.import_automation_writes? %>
         <%= FeedSettings.import_automation_shop_named? ? "The writes are released for the configured shop (IMPORT_AUTOMATION_SHOP)." : "IMPORT_AUTOMATION_SHOP does not name the configured shop: no draft is created." %>
       <% else %>

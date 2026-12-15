@@ -581,7 +581,7 @@ RSpec.describe Reports::Daily::Content do
       push(waiting, status: "planned", steps: sends, problems: [ note("translation_missing") ])
       AutomationStop.stop!(by: "owner@example.com", now: now - 10.minutes)
 
-      drafts = with_env("IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_DRAFTS_PER_RUN" => "1", "IMPORT_AUTOMATION_DRAFTS_PER_DAY" => "2") { content["scheduled_drafts"] }
+      drafts = with_env("IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_SINCE" => "2000-01-01", "IMPORT_AUTOMATION_DRAFTS_PER_RUN" => "1", "IMPORT_AUTOMATION_DRAFTS_PER_DAY" => "2") { content["scheduled_drafts"] }
 
       expect(drafts.slice("stage", "limits", "today", "stop", "write_stops")).to eq(
         "stage" => "drafts", "limits" => { "per_run" => 1, "per_day" => 2 }, "today" => 3,

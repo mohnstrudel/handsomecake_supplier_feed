@@ -1489,8 +1489,14 @@ the run's lock, one product after the other. No job and no recurring task
 calls it.
 
 **What it creates.** A product it would create is a ready product nobody
-holds, eligible, without a product in the shop, whose latest dry run would
-create (`Imports::Automation::DraftCheck#candidates`), newest listing first.
+holds, eligible, without a product in the shop, whose listing the feed first
+saw on or after `IMPORT_AUTOMATION_SINCE` (in the business time zone, as the
+new listings the run prepares) and whose latest dry run would create
+(`Imports::Automation::DraftCheck#candidates`), newest listing first. A
+product prepared from an older listing, which a person may have left
+unpushed on purpose, is not the schedule's, and without a start date no
+product is created. The page of the scheduled runs and the daily report
+count by the same rule.
 For each, under the product's lock, `DraftCheck` says whether it waits for
 a person:
 
@@ -1510,7 +1516,8 @@ a person:
 | `draft_would_lack` | Its dry run noted something other than `selling_plan_through_seal` and `other_statue_in_shop` (`DraftCheck::NOTES_THAT_PASS`, an allow-list): a missing translation, metafield, type or warehouse location, an instalment plan a person adds, a missing scope, a studio the shop lacks (decision E), a new listing that is sold out, or any note added later. |
 
 The write rests on a dry run of this run: the product's latest push where
-it is the scheduled run's and at most 10 minutes old (`Drafts::FRESH`), or
+this run made it, at most 10 minutes ago (`Drafts::FRESH`), never one of an
+earlier run however young, or
 one the run makes now (`DryRuns#make_for`, which may read the listing again
 within the run's limit). A product whose dry run is not the run's own and
 fresh, or that waits for one of the reasons above after it, is left
@@ -1830,7 +1837,7 @@ scheduled run"), which does nothing until the owner set its stage.
 | `IMPORT_AUTOMATION_DRAFTS_PER_RUN` | `3` | Drafts a scheduled run creates at most, counted by attempts (1 to 20). |
 | `IMPORT_AUTOMATION_DRAFTS_PER_DAY` | `10` | Drafts a business day, counted by attempts (1 to 100). |
 | `IMPORT_AUTOMATION_MODEL_VARIANTS` | `false` | Whether the stage `drafts` creates a product whose edition or colour a model named. Off: it waits for a person. Set by the owner on the app only. |
-| `IMPORT_AUTOMATION_SINCE` | not set | The day (`YYYY-MM-DD`, business time zone) from which on a listing the feed first saw is new to the scheduled run. Without it no new listing is taken in. |
+| `IMPORT_AUTOMATION_SINCE` | not set | The day (`YYYY-MM-DD`, business time zone) from which on a listing the feed first saw is new to the scheduled run. Without it no new listing is taken in, and in the stage `drafts` no product is created: the drafts are bounded by the same day. |
 | `IMPORT_AUTOMATION_LIMIT` | `10` | Products a scheduled run prepares, dry runs it makes, and listings its dry runs read again, at most (1 to 100). |
 | `IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS` | `2400` | Time box of a scheduled run (60 to 3300). Keep it below the scheduler's interval. |
 | `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` | `24` | Age after which a ready product's dry run is made again (1 to 336). |

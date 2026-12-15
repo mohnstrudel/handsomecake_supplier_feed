@@ -4,7 +4,8 @@ require "rails_helper"
 # drafts (#28), read from the database alone.
 RSpec.describe Imports::Automation::DraftCheck do
   let(:now) { Time.utc(2026, 12, 15, 12) }
-  let(:check) { described_class.new(now: now) }
+  let(:since) { Date.new(2026, 12, 1) }
+  let(:check) { described_class.new(now: now, since: since) }
   let(:created) { [ { "name" => "create_product", "status" => "planned", "operation" => "CreateProduct" } ] }
 
   around { |example| travel_to(now) { example.run } }
@@ -140,5 +141,19 @@ RSpec.describe Imports::Automation::DraftCheck do
     with_env("IMPORT_AUTOMATION_DRAFTS_PER_RUN" => "1") { expect(check.summary["first"]).to eq([ newer.id ]) }
     expect(check.ids_with("would_create")).to eq([ newer.id, older.id ])
     expect(check.ids_with("draft_would_lack")).to eq([ lacking.id ])
+  end
+
+  # Like the new listings the run prepares: from the start date on, in the business time zone (#28).
+  it "takes only listings the feed first saw on or after IMPORT_AUTOMATION_SINCE, and none without it" do
+    before = ready(first_seen: Time.utc(2026, 11, 30, 22, 59)) # 23:59 on 30 November in Berlin
+    on_the_day = ready(first_seen: Time.utc(2026, 11, 30, 23, 0)) # 00:00 on 1 December in Berlin
+    [ before, on_the_day ].each { |prepared| dry_run(prepared) }
+
+    expect(check.candidates.pluck(:id)).to eq([ on_the_day.id ])
+    expect(check.summary).to include("would_create" => 1, "first" => [ on_the_day.id ])
+    expect(described_class.new(now: now, since: nil).candidates).to be_empty
+    expect(described_class.new(now: now, since: nil).summary).to include("would_create" => 0, "waiting" => {})
+    with_env("IMPORT_AUTOMATION_SINCE" => "2026-12-01") { expect(described_class.new(now: now).candidates.pluck(:id)).to eq([ on_the_day.id ]) }
+    with_env("IMPORT_AUTOMATION_SINCE" => "not a day") { expect(described_class.new(now: now).candidates).to be_empty }
   end
 end

@@ -195,7 +195,7 @@ RSpec.describe Imports::Automation::Drafts do
       expect(shop.mutations).to be_empty
       expect(attempts).to be_empty
       expect(run.counts).to include("drafts_created" => 0, "drafts_waiting" => 0)
-      expect(Imports::Automation::DraftCheck.new.summary["waiting"]).to include("successor_open" => 1, "variant_values_from_model" => 1, "draft_would_lack" => 1)
+      expect(Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 10)).summary["waiting"]).to include("successor_open" => 1, "variant_values_from_model" => 1, "draft_would_lack" => 1)
       expect(scheduled.where(prepared_product: studio).last.notes.map { |note| note["code"] }).to include("studio_to_create")
     end
 
@@ -226,7 +226,7 @@ RSpec.describe Imports::Automation::Drafts do
       expect(shop.mutations).to be_empty
       expect(attempts).to be_empty
       expect(run.counts).to include("drafts_created" => 0)
-      expect(Imports::Automation::DraftCheck.new.summary["waiting"]).to include("step_not_planned" => 1)
+      expect(Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 10)).summary["waiting"]).to include("step_not_planned" => 1)
     end
 
     it "is a pre-order without Seal: it gets no dry run, so no draft" do
