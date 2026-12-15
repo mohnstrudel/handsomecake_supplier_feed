@@ -1,0 +1,19 @@
+<%# The value in effect, its source, and what the page or Heroku hold besides. %>
+<div class="font-mono text-sm text-zinc-900 break-all"><%= entry.shown %></div>
+<div class="mt-0.5 text-xs text-zinc-500">from <span class="<%= entry.invalid? ? "font-medium text-red-700" : "" %>"><%= entry.source_text %></span></div>
+<% if entry.start? && entry.started %>
+  <div class="mt-0.5 text-xs text-zinc-500">
+    In effect in this process<%= " since #{entry.started_at.utc.strftime('%H:%M UTC')}" if entry.started_at %>: <span class="font-mono"><%= entry.started %></span>
+  </div>
+<% end %>
+<% if entry.waits_for_restart? %>
+  <div class="mt-0.5 text-xs font-medium text-sky-800">Saved: <span class="font-mono"><%= entry.saved %></span>. Takes effect after the next restart.</div>
+<% end %>
+<% if entry.invalid? %>
+  <div class="mt-0.5 text-xs font-medium text-red-700">The value saved on the page is no longer accepted: the default holds, not Heroku's value.</div>
+<% end %>
+<% if entry.heroku_refused? %>
+  <div class="mt-0.5 text-xs font-medium text-amber-800" data-mark="not-accepted">
+    <% if entry.heroku_shown %>Heroku says <span class="font-mono"><%= entry.heroku_shown %></span>; <% else %>Heroku's value: <% end %>the page would not accept it (<%= entry.heroku_refusal %>). It is read as before.
+  </div>
+<% end %>

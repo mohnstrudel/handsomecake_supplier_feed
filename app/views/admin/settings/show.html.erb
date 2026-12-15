@@ -1,0 +1,41 @@
+<% content_for :title, @entry.key %>
+
+<div class="flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <h1 class="font-mono text-xl font-semibold text-zinc-900"><%= @entry.key %></h1>
+    <p class="mt-1 text-sm text-zinc-600"><%= @entry.label %> · <%= FeedSettings::Registry::GROUPS.fetch(@entry.group) %></p>
+    <div class="mt-1"><%= render "admin/settings/marks", entry: @entry %></div>
+  </div>
+  <%= link_to "All settings", admin_settings_path, class: "rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50" %>
+</div>
+
+<section class="mt-4 rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
+  <p class="max-w-3xl text-sm text-zinc-700"><%= @entry.description %></p>
+  <dl class="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-[12rem_1fr]">
+    <dt class="text-zinc-500">In effect</dt>
+    <dd><%= render "admin/settings/value", entry: @entry %></dd>
+    <% if @entry.movable? %>
+      <dt class="text-zinc-500">Saved on this page</dt>
+      <dd class="font-mono"><%= @entry.saved || "nothing" %></dd>
+      <dt class="text-zinc-500">Heroku's config var</dt>
+      <dd class="font-mono"><%= @entry.heroku_set ? (@entry.heroku_shown || "set") : "not set" %></dd>
+      <dt class="text-zinc-500">Default</dt>
+      <dd class="font-mono"><%= @entry.default_text %></dd>
+      <dt class="text-zinc-500">The page accepts</dt>
+      <dd><%= @entry.accepts_text %></dd>
+      <dt class="text-zinc-500">Read</dt>
+      <dd>
+        <% if @entry.start? %>
+          When a process starts: a Scheduler run at its next start, the web and worker dynos after a restart (heroku restart, a deploy, or
+          Heroku's daily restart). The app cannot restart a dyno.
+        <% else %>
+          Where it is used: a web request reads the settings once, a run at its next read.
+        <% end %>
+      </dd>
+    <% else %>
+      <dt class="text-zinc-500">Stays in Heroku</dt>
+      <dd><%= FeedSettings::Registry::STAYS.fetch(@entry.stays, "") %></dd>
+    <% end %>
+  </dl>
+  <p class="mt-4 text-xs text-zinc-500">This version of the page reads only: the value is changed in Heroku (heroku config:set).</p>
+</section>
