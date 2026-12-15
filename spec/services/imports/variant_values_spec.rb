@@ -1143,7 +1143,8 @@ RSpec.describe "Proposing edition and colour of variants" do
       stub_model("Pair", {}, "B" => richer.merge("identified_by" => "unclear"))
       prepared = run(listing(studio: "Some Studio", character: "Pair", variants: [ [ "a", { "Version" => "A" } ], [ "b", { "Version" => "B" } ] ]))
       expect(editions(prepared)).to eq([ nil, nil ])
-      prepared.variants.each { |variant| variant.prepare("derived", edition: "Regular") }
+      prepared.variants.each { |variant| variant.prepare("derived", edition: "Regular") && variant.save! }
+      expect(origins(prepared)).to eq([ { "edition" => "derived" } ] * 2)
 
       AiResult.delete_all
       stub_model("Pair", {}, "B" => richer)
