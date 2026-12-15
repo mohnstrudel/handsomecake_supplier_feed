@@ -1,0 +1,35 @@
+<%# One of a variant's fields for scale, edition and colour (#73, #79): every entry of the latest reading of the shop's references, whatever the field holds, never the shop's "Ex" (Imports::ShopValues#names).
+    A plain select is the form control and works without JavaScript; combobox_controller.js makes it searchable from the template below.
+    A value the variant holds that is not an entry is offered once more, marked, so that saving another field keeps it: the server checks a changed value only (Imports::CorrectionForm).
+    Without a reading the field is a text input, and nothing is refused for it. %>
+<% held = variant.public_send(kind) %>
+<% placeholder = local_assigns[:placeholder] %>
+<% id = "#{form_id}-#{kind}" %>
+<% if shop_values.read? %>
+  <% names = shop_values.names(kind) %>
+  <div data-controller="combobox">
+    <select name="variant[<%= kind %>]" id="<%= id %>" form="<%= form_id %>" aria-label="<%= label %>" class="<%= field %> bg-white" data-combobox-target="select">
+      <option value=""<%= " selected" if held.blank? %>>(none)</option>
+      <% if held.present? && !names.include?(held) %>
+        <option value="<%= held %>" selected data-foreign="true"><%= held %> (not an entry of the shop)</option>
+      <% end %>
+      <% names.each do |name| %>
+        <option value="<%= name %>"<%= " selected" if name == held %>><%= name %></option>
+      <% end %>
+    </select>
+    <template data-combobox-target="template">
+      <div data-combobox-part="widget">
+        <input type="text" form="<%= form_id %>" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="<%= id %>-list" aria-label="<%= label %>" autocomplete="off" spellcheck="false" placeholder="<%= placeholder %>" class="<%= field %>" data-combobox-part="input">
+        <div class="fixed z-50 hidden max-h-64 min-w-40 overflow-y-auto rounded-md border border-zinc-300 bg-white py-1 text-sm text-zinc-900 shadow-lg" data-combobox-part="popup">
+          <ul id="<%= id %>-list" role="listbox" aria-label="<%= label %>: the shop's entries" data-combobox-part="listbox"></ul>
+          <p class="hidden px-2.5 py-1 text-xs text-zinc-500" data-combobox-part="empty">No entry of the shop matches.</p>
+        </div>
+      </div>
+      <li role="option" aria-selected="false" class="group flex cursor-pointer items-baseline justify-between gap-3 px-2.5 py-1 data-active:bg-zinc-100 aria-selected:font-semibold" data-combobox-part="option">
+        <span data-combobox-part="label"></span><span class="hidden text-xs font-normal text-zinc-500 group-aria-selected:inline">current</span>
+      </li>
+    </template>
+  </div>
+<% else %>
+  <%= text_field_tag "variant[#{kind}]", held, id: id, form: form_id, placeholder: placeholder, autocomplete: "off", class: field, aria: { label: label } %>
+<% end %>
