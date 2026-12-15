@@ -32,6 +32,9 @@ RSpec.describe ScheduledDraft do
   it "is checked by the database: one per product and per dry run, a known status, an outcome with its time" do
     attempt
     refused { attempt }.to raise_error(ActiveRecord::RecordNotUnique)
+    # A second attempt for the product, on a dry run of its own, is refused as well.
+    later = prepared.shop_pushes.create!(dry_run: true, status: "planned", started_by: Imports::Automation::BY, finished_at: Time.current)
+    refused { attempt(preview: later) }.to raise_error(ActiveRecord::RecordNotUnique, /index_scheduled_drafts_on_prepared_product_id/)
     other = create(:prepared_product)
     refused { attempt(prepared_product: other) }.to raise_error(ActiveRecord::RecordNotUnique)
     second = other.shop_pushes.create!(dry_run: true, status: "planned", started_by: Imports::Automation::BY, finished_at: Time.current)

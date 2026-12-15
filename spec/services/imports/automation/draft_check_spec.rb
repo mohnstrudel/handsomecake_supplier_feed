@@ -114,6 +114,16 @@ RSpec.describe Imports::Automation::DraftCheck do
     expect(check.write_refusal(prepared.reload, fresh)).to be_nil
   end
 
+  it "never lets the writer rest on a person's dry run, also one of a few minutes" do
+    prepared = ready
+    persons = dry_run(prepared, by: "owner@example.com", at: now - 5.minutes)
+    expect(check.write_refusal(prepared.reload, persons).code).to eq("person_at")
+
+    # Where nobody counted as being at the product, it is still not the run's own.
+    allow(Imports::Automation).to receive(:person_at?).and_return(false)
+    expect(check.write_refusal(prepared, persons).code).to eq("not_own_dry_run")
+  end
+
   it "counts what stage 2 would create and what waits for which reason, newest listing first" do
     older = ready(first_seen: now - 3.days)
     newer = ready(first_seen: now - 1.day)

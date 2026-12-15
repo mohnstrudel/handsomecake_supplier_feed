@@ -287,6 +287,49 @@ RSpec.describe Imports::Automation::Drafts do
       expect(write.status).to eq("done")
     end
 
+    it "is never a person's, also one of a few minutes that nothing else would hold back" do
+      open_shop
+      prepared = ready(1)
+      persons = Shopify::Push.new(by: person, client: shopify_client, seal: Seal::Client.new(token: nil)).call(prepared)
+      ShopPush.where(id: persons.id).update_all(created_at: 5.minutes.ago)
+      allow(Imports::Automation).to receive(:person_at?).and_return(false)
+
+      # Where the person's dry run is the latest push, the drafts make their own.
+      run = ImportRun.create!(stage: "drafts", status: "running", trigger: "cli", started_at: Time.current, batch_limit: 1)
+      own = instance_double(Imports::Automation::DryRuns)
+      expect(own).to receive(:make_for).with(prepared).and_return(:made_by_the_run)
+      drafts = described_class.new(run: run, dry_runs: own, now: -> { Time.current }, elapsed: -> { 0 })
+      expect(with_env(released) { drafts.send(:own_dry_run, prepared.reload) }).to eq(:made_by_the_run)
+      run.destroy!
+
+      automate
+
+      expect(attempts.sole.preview).to have_attributes(started_by: "scheduled run", dry_run: true)
+      expect(attempts.sole.preview_id).to be > persons.id
+      expect(writes.sole.status).to eq("done")
+    end
+
+    it "is checked by the write itself: another product's dry run, or another shop, sends nothing" do
+      open_shop
+      first = ready(1)
+      second = ready(2)
+      automate("IMPORT_AUTOMATION" => "dry_run")
+      run = ImportRun.order(:id).last
+      drafts = described_class.new(run: run, dry_runs: nil, now: -> { Time.current }, elapsed: -> { 0 })
+      own = scheduled.where(prepared_product: first).last
+      others = scheduled.where(prepared_product: second).last
+      expect([ own, others ]).to all(have_attributes(dry_run: true, status: "planned"))
+
+      refused = with_env(released) { drafts.send(:write, first, others) }
+      elsewhere = with_env(released.merge("IMPORT_AUTOMATION_SHOP" => "another-shop.myshopify.com")) { drafts.send(:write, first, own) }
+
+      [ refused, elsewhere ].each do |push|
+        expect(push).to have_attributes(dry_run: false, status: "blocked", prepared_product_id: first.id)
+        expect(push.problems.map { |problem| problem["code"] }).to eq([ "push_not_confirmed" ])
+      end
+      expect(shop.mutations).to be_empty
+    end
+
     it "is outdated by a decision made after it: the write is blocked and sends nothing" do
       open_shop
       prepared = ready(1)
@@ -429,6 +472,20 @@ RSpec.describe Imports::Automation::Drafts do
       expect(run).to have_attributes(status: "blocked", write_stop: "write_failed")
       expect(attempts.sole.status).to eq("failed")
       expect(attempts.sole.prepared_product.shop_product).to be_created
+    end
+    it "holds for the business day, not the day in UTC: a failure after midnight in Berlin holds a run after midnight in UTC" do
+      travel_to(Time.utc(2026, 12, 10, 0, 45)) do
+        open_shop
+        listing(1)
+        # 00:30 on 2026-12-10 in the business time zone; 2026-12-09 in UTC.
+        earlier_attempts(Time.utc(2026, 12, 9, 23, 30), status: "failed")
+
+        run = automate
+
+        expect(shop.mutations).to be_empty
+        expect(run).to have_attributes(write_stop: "doubt_today")
+        expect(attempts.count).to eq(1)
+      end
     end
   end
 
