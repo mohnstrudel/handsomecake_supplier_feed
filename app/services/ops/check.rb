@@ -180,6 +180,7 @@ module Ops
       chosen = DescriptionInstruction.latest&.model
       priced("Description model", chosen, "descriptions and translations, chosen on the page of the description prompt") if chosen
       priced("AI_CLASSIFICATION_MODEL", FeedSettings.ai_classification_model, "franchise names")
+      priced("AI_VARIANT_MODEL", FeedSettings.ai_variant_model, "the variant options code does not read")
       if (fallback = FeedSettings.ai_fallback_model)
         priced("AI_FALLBACK_MODEL", fallback, "a second opinion on an image")
       else

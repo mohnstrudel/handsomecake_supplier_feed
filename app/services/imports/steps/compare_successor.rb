@@ -27,7 +27,7 @@ module Imports
     #    preparation ends here until a person decided.
     class CompareSuccessor < Base
       step "successor"
-      requires "variants", "image_review"
+      requires "variants", "image_review", "variant_values"
 
       # Pairs the model compares in one run, at most.
       MAX_QUESTIONS = 3

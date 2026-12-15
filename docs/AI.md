@@ -2,8 +2,10 @@
 
 The import engine uses a model API for work that cannot be done by parsing:
 looking at images, recognising a franchise and its characters, writing a
-description, translating it, and comparing two listings where the photos'
-fingerprints do not tell whether they show the same statue. This document describes that part: what a model is
+description, translating it, comparing two listings where the photos'
+fingerprints do not tell whether they show the same statue, and reading which
+of the shop's editions and colours a supplier's option value means where code
+cannot. This document describes that part: what a model is
 asked, what it is never asked, what a call costs and how the cost is limited.
 
 **Nothing calls a model unless the owner or an operator said so.** A model
@@ -35,7 +37,8 @@ what follows from it.
 | write the English description | database queries, JSON transformations, HTML |
 | translate it into German and French | whether something was saved correctly in a shop |
 | say which known franchise name is meant | which listings may be the same statue, or whether two are joined |
-| say whether two listings show the same statue, where the photos' fingerprints do not tell ([The listing comparison](#the-listing-comparison)) | |
+| say whether two listings show the same statue, where the photos' fingerprints do not tell ([The listing comparison](#the-listing-comparison)) | a scale, a letter, a SKU, or an edition or colour the shop lacks |
+| say which of the shop's editions and colours an option value means, where code cannot ([The variant options](#the-variant-options)) | |
 
 Consequences in the code:
 
@@ -71,6 +74,10 @@ A request contains the instructions, the JSON schema, and the material:
   ([The description prompt](#the-description-prompt));
 * for the listing comparison: the two titles and up to three approved photos
   of each listing, scaled as for the analysis. Nothing else of the listings;
+* for the variant options: the listing's title, its options with their
+  values, and the names of the shop's editions and colours; the approved
+  photos only for an option where one value names an edition and another
+  does not ([The variant options](#the-variant-options));
 * for translation and franchise name: text only.
 
 It never contains prices, deposits, stock figures, dates, tokens, e-mail
@@ -100,12 +107,16 @@ Without `OPENAI_API_KEY` no model is called.
 | `AI_VISION_MODEL` | `gpt-6-luna` | content review, product analysis, listing comparison |
 | `AI_CONTENT_MODEL` | `gpt-6-luna` | description, translations; a model chosen on the page of the description prompt takes its place for both ([The description prompt](#the-description-prompt)) |
 | `AI_CLASSIFICATION_MODEL` | `gpt-6-luna` | franchise names |
+| `AI_VARIANT_MODEL` | `gpt-6.1-terra` | the variant options ([The variant options](#the-variant-options)) |
 | `AI_FALLBACK_MODEL` | `gpt-6.1-terra` | a second opinion on an image the vision model stayed unsure about |
 | `AI_REASONING_EFFORT` | `low` | all calls |
 
-The default is the cheapest model for everything. A stronger model is asked
-only where the first answer leaves a documented doubt, never as a matter of
-course.
+The default is the cheapest model for everything but the variant options. A
+stronger model is asked only where the first answer leaves a documented
+doubt, never as a matter of course. The variant options are the exception
+(owner, 2026-12-14): a sure answer that passes code's checks holds without a
+person, and a call is small, so their first and only model is the stronger
+one.
 
 ## Prices
 
@@ -437,12 +448,60 @@ fetched anyway (`prepared_images.visual_hash`), and
 | `Ai::Tasks::WriteCopy`: English heading, one paragraph, up to five features, from the product block and, where the text in use says so, the analysis' photos | content, or the model chosen for the descriptions | the paragraph's length in words (55 to 85), against the numbers of the text that was sent; the model's own count is not trusted. Features beyond the number are dropped. Whether the text names a money amount (`Ai::MoneyAmounts`). See [The description prompt](#the-description-prompt). |
 | `Ai::Tasks::Translate`: German and French, in one call | the model of the description | every part of the English text has its counterpart |
 | `Ai::Tasks::ResolveFranchise`: which name the shop already uses | classification | the answer names an entry that really is in the list |
+| `Ai::Tasks::ReadVariantOptions`: which of the shop's editions and colours each option value means | variant | every asked value answered once; every edition and colour an entry of the shop; a combination names other values; a letter is not taken; the model was sure; a colour is written. See [The variant options](#the-variant-options). |
 
 `ResolveFranchise` needs no model when the recognised name is literally in the
 list, or when the list is empty and the name is short. A title of four words
 or more is always asked about, because fans may have an established short form
 for it ("Tensura"); that short form is what a title uses, and the full title
 stays in the description.
+
+## The variant options
+
+Edition, colour and scale of a variant are the shop's entries (owner,
+2026-12-14; [`IMPORT.md`](IMPORT.md), "Variants"). Code reads what it can:
+an entry's exact name, a few spellings, a stated scale. **A model is asked
+only where code does not settle a listing**: one question per listing
+(`Ai::Prompts::VariantOptions`, purpose `variant_options`, version 1;
+`Ai::Tasks::ReadVariantOptions`), through `Ai::Client` with the product's
+budget, after `context.require_model!` and outside any transaction. Without
+`IMPORT_AI_ENABLED` the step waits (`ai_disabled`) and prices are made all
+the same.
+
+**What is sent:** the listing's title; the options that hold a value code
+did not read (also a value every variant has, which is not taken for the
+regular edition without a sure answer), with all their values, numbered (those code read too, as
+context); the names of the shop's editions (without `Ex`, which is never
+proposed) and colours. No price, stock, date or scale option. **Photos only
+for a mixed option** (owner, 2026-12-14): where one value of an option names
+an edition of the shop and another does not ("Regular" beside "Pink"), the
+listing's approved photos follow the text (`Ai::Photos`, at most five), with
+a paragraph of the instructions about them, so that the edition's value may
+get the colour its statue shows. A listing without such an option is asked
+text only. Where a model is to be asked at all, the step waits for the
+content review, so that nothing is asked about a product it has not passed.
+
+**What it answers,** per value: `edition` and `colour` (an entry's name or
+null), `combines` (the other values a set offers together) and `certainty`
+(`high`, `medium`, `low`). It is never asked for a scale, a letter or a SKU.
+
+**What code makes of it** (`IMPORT.md`, "Variants", checks 1 to 12). Nothing
+of an answer is used that is refused, leaves a value out or answers one
+twice, names an edition or colour the shop lacks ("Ex" counts as
+`Exclusive`), or a combination of fewer than two other values. A
+single-letter edition counts as none: code letters the values itself. A
+value the model was not sure of, or a colour whose words are not in the
+listing, is written and left to a person (`variant_values_unconfirmed`); a
+proposal holds without a person only where every check passed and the model
+was sure (`SURE = "high"`, a constant). For a value every variant has,
+an answer the model was not sure of is a gap, not a doubt. More than 24 values to ask about:
+no call, a person sets them.
+
+**Cost.** About 1,200 to 1,500 input tokens and 300 to 600 output tokens
+text only: 0.3 to 0.5 cent a listing at `gpt-6.1-terra`. With photos, the
+images' tokens are added, as for an analysis. The answer is cached on the
+title, the values and the shop's lists: a new entry in the shop asks again,
+a price or stock change does not.
 
 ## The description prompt
 
@@ -762,6 +821,7 @@ and a `VERSION`.
 | `Translation` | `translation` | 1 |
 | `FranchiseResolution` | `franchise_resolution` | 1 |
 | `ListingComparison` | `listing_comparison` | 1 |
+| `VariantOptions` | `variant_options` | 1 |
 
 **Change the version with every change of instructions or schema.** It is part
 of the cache key and stored with every request, so an answer can always be
@@ -858,6 +918,12 @@ says how long it took and the memory it needed
 scheduled run", step 4).
 
 The scheduled run has asked only the stand-in model of the test suite.
+
+The variant options have met no real listing: the specs build the owner's
+three examples and "Regular | Pink" as rows with their verbatim values, and
+the benchmark does not cover the prompt. The note `variant_values_proposed`
+names each value and what it became, so that the first proposals can be
+read before stage 2 (#28) pushes by itself.
 
 No description has been written with photos by a real model. What the photos
 change in a description, and what they cost, is for a benchmark run with a

@@ -74,9 +74,11 @@ RSpec.describe "The shipping cost a person enters" do
 
       expect(variant(prepared)).to have_attributes(price_status: "manual_required", shipping_cost_eur: nil, shipping_cost_basis: nil, cost_per_item_eur: nil)
       expect(review_codes(prepared)).to eq(%w[manual_price_required shipping_cost_required])
+      # #73: on the first run "pricing" comes before the step that names the
+      # variant by what distinguishes it, and calls it as the supplier does.
       expect(prepared.review_reasons.last).to eq(
         "code" => "shipping_cost_required", "step" => "pricing",
-        "detail" => "Regular / 1:6: 1395.0 USD at the supplier; from 1000 USD on the price rules name no shipping. " \
+        "detail" => "Regular: 1395.0 USD at the supplier; from 1000 USD on the price rules name no shipping. " \
                     "Enter the shipping cost in EUR: the cost per item is the purchase price plus it."
       )
       expect(blockers(prepared)).to include("price_missing")
@@ -168,8 +170,9 @@ RSpec.describe "The shipping cost a person enters" do
       prepared = prepared_at("1395.00")
       decisions(prepared).correct_variant(variant(prepared), manual_shipping_cost_eur: BigDecimal("400"))
 
-      # "variants" names the fields a person locked in its input, as for a person's price.
-      expect(prepare(prepared).ran).to eq(%w[variants pricing])
+      # #73: "variants" names only the fields it writes (scale, measurements)
+      # among a person's locks, so the shipping makes "pricing" alone due.
+      expect(prepare(prepared).ran).to eq(%w[pricing])
       expect(variant(prepared)).to have_attributes(manual_shipping_cost_eur: BigDecimal("400"), cost_per_item_eur: BigDecimal("1713.94"))
 
       expect(prepare(prepared).ran).to be_empty
@@ -196,7 +199,7 @@ RSpec.describe "The shipping cost a person enters" do
       expect(variant(prepared)).to have_attributes(manual_shipping_cost_eur: BigDecimal("400"), locked_fields: [ "price_eur" ])
       expect(prepared.decisions.last).to have_attributes(action: "unlock", details: { "field" => "manual_shipping_cost_eur", "variant" => "only" })
 
-      expect(prepare(prepared).ran).to eq(%w[variants pricing])
+      expect(prepare(prepared).ran).to eq(%w[pricing])
       expect(variant(prepared)).to have_attributes(
         manual_shipping_cost_eur: nil, shipping_cost_eur: nil, shipping_cost_basis: nil, cost_per_item_eur: nil, price_eur: BigDecimal("3290"), price_status: "manual"
       )

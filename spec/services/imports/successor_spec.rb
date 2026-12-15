@@ -30,6 +30,8 @@ RSpec.describe "A successor listing" do
     seed_ai_prices
     store_rate
     create(:franchise, name: "Elden Ring")
+    # The shop's editions the variants' option values are read against (#73).
+    store_shop_values(editions: %w[Regular Deluxe])
     stub_openai_pipeline
   end
 

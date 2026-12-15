@@ -7,9 +7,12 @@ module Imports
     # other reason names something that is missing or undecided, and goes
     # away only when that is settled (a price, a character, a franchise, a
     # decision about an image). Few images left is a doubt: the product is
-    # complete with the approved images it has.
+    # complete with the approved images it has. A variant value the model
+    # was not sure of is a doubt; a value that is missing is not
+    # (variant_values_missing). variant_option_unresolved is no longer
+    # reported (#73) and stays for records written before.
     ACKNOWLEDGEABLE = %w[
-      variant_option_unresolved few_images_left analysis_refused product_type_unclear model_concerns franchise_conflict franchise_uncertain
+      variant_option_unresolved variant_values_unconfirmed few_images_left analysis_refused product_type_unclear model_concerns franchise_conflict franchise_uncertain
       character_unconfirmed many_characters copy_length copy_money_amount translation_refused translation_incomplete possible_duplicate
     ].freeze
 

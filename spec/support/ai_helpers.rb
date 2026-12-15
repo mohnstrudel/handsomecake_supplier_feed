@@ -111,8 +111,26 @@ module AiHelpers
       when "product_copy" then openai_http(openai_answer(SAMPLE_COPY))
       when "translation" then openai_http(openai_answer(SAMPLE_TRANSLATION))
       when "listing_comparison" then openai_http(openai_answer(SAMPLE_COMPARISON))
+      when "variant_options" then openai_variant_options(body)
       end
     end
+  end
+
+  # The values a variant options request asks about: { [option, value] => text }.
+  def variant_values_asked(body)
+    openai_text(body).scan(/^Value (\d+)\.(\d+): (.+)$/).to_h { |option, value, text| [ [ option.to_i, value.to_i ], text ] }
+  end
+
+  # Answers a variant options request: every asked value with what the
+  # block, or readings, give it ({ text => { "edition" => …, "colour" => …,
+  # "combines" => […], "certainty" => … } }), else no edition and no
+  # colour, sure of it.
+  def openai_variant_options(body, readings = {})
+    values = variant_values_asked(body).map do |(option, value), text|
+      reading = readings.fetch(text, {})
+      { "option" => option, "value" => value, "edition" => nil, "colour" => nil, "combines" => [], "certainty" => "high" }.merge(reading.stringify_keys)
+    end
+    openai_http(openai_answer({ "values" => values }))
   end
 
   # Images::Workspace for a benchmark or a rake task, without downloads.

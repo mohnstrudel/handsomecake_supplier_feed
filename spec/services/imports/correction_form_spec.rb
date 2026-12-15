@@ -123,4 +123,52 @@ RSpec.describe Imports::CorrectionForm do
       expect(described_class.name_of("price_eur")).to eq("price eur")
     end
   end
+
+  # The owner, 2026-12-14 (#73): the fields are the shop's lists, and another value is refused.
+  describe "edition, colour and scale of a variant, where the shop's entries were read" do
+    before do
+      store_shop_values(editions: [ "Regular", "Deluxe", "Ex" ], colours: [ "Pink", "Dark red" ], scales: [ "1:4", "1:6", "POP", "S plus" ])
+      variant.update!(edition: "Regular", color: nil)
+    end
+
+    it "takes an entry of the shop under its own name" do
+      expect(variant_form("edition" => "deluxe", "color" => "dark-red").attributes).to eq("edition" => "Deluxe", "color" => "Dark red")
+      expect(variant_form("scale" => "s plus").attributes).to eq("scale" => "S plus")
+      expect(variant_form("scale" => "1/4").attributes).to eq("scale" => "1:4")
+      expect(variant_form("edition" => "", "color" => "").attributes).to eq("edition" => nil)
+    end
+
+    it "refuses a value that is not one of the shop's entries, with what to do instead" do
+      form = variant_form("edition" => "Maid", "color" => "Beige", "scale" => "1:7")
+
+      expect(form).not_to be_valid
+      expect(form.errors).to eq([
+        "Edition: \"Maid\" is not one of the shop's editions. Choose one from the list, or create it in Shopify and read the shop's entries again.",
+        "Colour: \"Beige\" is not one of the shop's colours. Choose one from the list, or create it in Shopify and read the shop's entries again.",
+        "Scale: \"1:7\" is not one of the shop's scales. Choose one from the list, or create it in Shopify and read the shop's entries again."
+      ])
+      expect(form.attributes).to eq({})
+    end
+
+    # The owner, 2026-12-14: the shop's "Ex" is never offered; "Ex" is Exclusive, which this shop lacks.
+    it "refuses the shop's edition Ex" do
+      expect(variant_form("edition" => "Ex").errors).to eq([
+        "Edition: \"Ex\" is not one of the shop's editions. Choose one from the list, or create it in Shopify and read the shop's entries again."
+      ])
+    end
+
+    it "does not check a value that was not changed, so that another field can be saved" do
+      variant.update!(edition: "Maid")
+
+      form = variant_form("edition" => "Maid", "sku" => "DRA-MESS-MAID")
+      expect(form).to be_valid
+      expect(form.attributes).to eq("sku" => "DRA-MESS-MAID")
+    end
+
+    it "refuses nothing for it without a reading" do
+      form = described_class.for_variant(variant, { "edition" => "Maid" }, Imports::ShopValues.new(Shopify::References.new([])))
+
+      expect(form.attributes).to eq("edition" => "Maid")
+    end
+  end
 end

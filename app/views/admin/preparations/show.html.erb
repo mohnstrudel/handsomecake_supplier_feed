@@ -167,6 +167,18 @@
 
     <section class="mt-4 <%= card %>">
       <h2 class="<%= heading %>">Variants and prices</h2>
+      <%# The shop's entries the fields for scale, edition and colour offer (#73): a native list, searched as one types. %>
+      <% { "shop-scales" => "scale", "shop-editions" => "edition", "shop-colours" => "color" }.each do |list_id, kind| %>
+        <datalist id="<%= list_id %>"><% @shop_values.names(kind).each do |name| %><option value="<%= name %>"></option><% end %></datalist>
+      <% end %>
+      <div class="flex flex-wrap items-center gap-3 border-b border-zinc-200 px-4 py-2.5 text-xs text-zinc-500" id="shop-entries">
+        <% if @shop_values.read? %>
+          <span>Scale, edition and colour are the shop's entries, read at <%= @shop_values.read_at&.utc&.iso8601 %>: <%= @shop_values.names("scale").size %> scales, <%= @shop_values.names("edition").size %> editions, <%= @shop_values.names("color").size %> colours. Another value is refused; one that is needed is created in Shopify first.</span>
+        <% else %>
+          <span class="text-amber-700">The shop's entries have not been read: scale, edition and colour offer no list, and option values a person has to read are not proposed.</span>
+        <% end %>
+        <%= button_to "Read the shop's entries again", references_admin_product_preparation_path(@product), method: :post, class: small, disabled: busy, title: "Reads the shop's editions, colours and scales by queries, in a job, and prepares the product again. Nothing is written to the shop." %>
+      </div>
       <div class="overflow-x-auto">
         <table class="min-w-full text-sm">
           <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
@@ -187,12 +199,23 @@
                     <% Array(variant.status_reasons).each do |entry| %><span><%= entry["code"].to_s.tr("_", " ") %></span><% end %>
                     <% if variant.unresolved_options.any? %><span class="text-amber-700">unresolved: <%= variant.unresolved_options.map { |option| option.is_a?(Hash) ? option.values.join(" ") : option }.join(", ") %></span><% end %>
                   </div>
+                  <% supplier_options = variant.supplier_variant&.options.to_h %>
+                  <% if supplier_options.any? %>
+                    <div class="mt-1 text-xs text-zinc-500">At the supplier: <%= supplier_options.sort.map { |name, value| "#{name}: #{value}" }.join(" · ") %></div>
+                  <% end %>
                 </td>
                 <td class="w-24 px-2 py-2">
-                  <%= text_field_tag "variant[scale]", variant.scale, form: form_id, placeholder: "1:4", class: field, aria: { label: "Scale" } %>
+                  <%= text_field_tag "variant[scale]", variant.scale, form: form_id, placeholder: "1:4", list: "shop-scales", autocomplete: "off", class: field, aria: { label: "Scale" } %>
+                  <%= origin_note(variant, "scale") %>
                 </td>
-                <td class="w-28 px-2 py-2"><%= text_field_tag "variant[edition]", variant.edition, form: form_id, class: field, aria: { label: "Edition" } %></td>
-                <td class="w-28 px-2 py-2"><%= text_field_tag "variant[color]", variant.color, form: form_id, class: field, aria: { label: "Colour" } %></td>
+                <td class="w-28 px-2 py-2">
+                  <%= text_field_tag "variant[edition]", variant.edition, form: form_id, list: "shop-editions", autocomplete: "off", class: field, aria: { label: "Edition" } %>
+                  <%= origin_note(variant, "edition") %>
+                </td>
+                <td class="w-28 px-2 py-2">
+                  <%= text_field_tag "variant[color]", variant.color, form: form_id, list: "shop-colours", autocomplete: "off", class: field, aria: { label: "Colour" } %>
+                  <%= origin_note(variant, "color") %>
+                </td>
                 <td class="px-2 py-2">
                   <%= text_field_tag "variant[sku]", variant.sku, form: form_id, class: "#{field} font-mono", aria: { label: "SKU" } %>
                   <%= origin_note(variant, "sku") %>

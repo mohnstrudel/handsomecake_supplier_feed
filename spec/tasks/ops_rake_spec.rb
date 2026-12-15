@@ -60,7 +60,7 @@ RSpec.describe "rake ops:check" do
       output = check
 
       expect(line(output, "Stage 1 (dry_run)")).to match(
-        /\A!!  Stage 1 \(dry_run\)\s+not ready\. Missing: Active suppliers, SHOPIFY_SHOP_DOMAIN, SHOPIFY_CLIENT_ID, SHOPIFY_CLIENT_SECRET, SEAL_API_TOKEN, OPENAI_API_KEY, IMPORT_AI_ENABLED, AI_VISION_MODEL, AI_CONTENT_MODEL, AI_CLASSIFICATION_MODEL, AI_FALLBACK_MODEL, IMPORT_AUTOMATION_SINCE, suppliers:sync \(every hour\)\z/
+        /\A!!  Stage 1 \(dry_run\)\s+not ready\. Missing: Active suppliers, SHOPIFY_SHOP_DOMAIN, SHOPIFY_CLIENT_ID, SHOPIFY_CLIENT_SECRET, SEAL_API_TOKEN, OPENAI_API_KEY, IMPORT_AI_ENABLED, AI_VISION_MODEL, AI_CONTENT_MODEL, AI_CLASSIFICATION_MODEL, AI_VARIANT_MODEL, AI_FALLBACK_MODEL, IMPORT_AUTOMATION_SINCE, suppliers:sync \(every hour\)\z/
       )
       expect(line(output, "SEAL_API_TOKEN")).to match(/\A!!  SEAL_API_TOKEN\s+not set: a pre-order, whose instalment plan belongs to Seal, gets no dry run\z/)
       expect(line(output, "suppliers:sync (every hour)")).to match(/never run by the Scheduler: the entry is missing, or the app is new\z/)

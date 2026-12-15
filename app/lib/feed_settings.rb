@@ -124,6 +124,11 @@ module FeedSettings
   def ai_vision_model = text("AI_VISION_MODEL", "gpt-6-luna")
   def ai_content_model = text("AI_CONTENT_MODEL", "gpt-6-luna")
   def ai_classification_model = text("AI_CLASSIFICATION_MODEL", "gpt-6-luna")
+  # The variant options (docs/AI.md, "The variant options"): not the
+  # cheapest model, because its answer holds without a person where it was
+  # sure and every check of code passed, and a call is small (owner,
+  # 2026-12-14).
+  def ai_variant_model = text("AI_VARIANT_MODEL", "gpt-6.1-terra")
 
   # nil when AI_FALLBACK_MODEL is "none": uncertain cases then go to a person.
   def ai_fallback_model
@@ -195,8 +200,6 @@ module FeedSettings
   # The import layer's preparation of products (docs/IMPORT.md). The
   # deterministic steps need no setting. A model is asked during the
   # preparation only when this switch is on, and a key is set.
-  IMPORT_EDITIONS = %w[Regular Deluxe Exclusive Naughty A B C Combo].freeze
-
   def import_ai_enabled? = boolean("IMPORT_AI_ENABLED", false)
   def import_step_max_attempts = integer("IMPORT_STEP_MAX_ATTEMPTS", 3).clamp(1, 10)
 
@@ -205,9 +208,6 @@ module FeedSettings
   # docs/IMPORT.md, "A successor listing"). Off: everything is found, compared
   # and shown, and a person joins. Only the owner sets it, on the app.
   def import_join_successors? = boolean("IMPORT_JOIN_SUCCESSORS", false)
-
-  # The editions a supplier's option may be read as: the values the shop uses.
-  def import_editions = list("IMPORT_EDITIONS", IMPORT_EDITIONS)
 
   # How old the latest ECB reference rate may be for a price calculation.
   # Rates appear on working days only, so a few days are normal.

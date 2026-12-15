@@ -256,6 +256,9 @@ RSpec.describe "Admin prepared product", type: :request do
         )
       end
       let(:big) { prepared.variants.find_by!(variant_key: "big") }
+
+      # The shop's editions the option values are read against (#73).
+      before { store_shop_values(editions: %w[Regular Deluxe]) }
       let(:small) { prepared.variants.find_by!(variant_key: "small") }
 
       def shipping_field(variant) = page.at_css("input[name='variant[manual_shipping_cost_eur]'][form='variant-#{variant.id}']")
@@ -345,6 +348,101 @@ RSpec.describe "Admin prepared product", type: :request do
         run_queued
         expect(big.reload).to have_attributes(manual_shipping_cost_eur: nil, cost_per_item_eur: nil, locked_fields: %w[price_eur])
         expect(codes(prepared.reload.review_reasons)).to include("shipping_cost_required")
+      end
+    end
+
+    # The owner, 2026-12-14 (#73): the fields are dropdowns with the shop's values.
+    describe "edition, colour and scale of a variant" do
+      let(:configured) { { "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN } }
+
+      before { store_shop_values(editions: [ "Regular", "Deluxe", "Ex" ], colours: [ "Pink", "Black" ], scales: [ "1:6", "1:4", "POP", "S plus" ]) }
+
+      def options(list) = page.css("datalist##{list} option").map { |option| option["value"] }
+
+      it "offer the shop's entries in native lists, and say where each value came from" do
+        prepared
+        get tab(product)
+
+        expect(options("shop-editions")).to eq(%w[Deluxe Regular])
+        expect(options("shop-colours")).to eq(%w[Black Pink])
+        expect(options("shop-scales")).to eq([ "1:4", "1:6", "POP", "S plus" ])
+        expect(%w[scale edition color].map { |field| page.at_css("input[name='variant[#{field}]']")["list"] }).to eq(%w[shop-scales shop-editions shop-colours])
+        row = page.at_css("input[name='variant[edition]']").ancestors("td").first.text.squish
+        expect(row).to include("derived")
+        expect(page_text).to include("Scale, edition and colour are the shop's entries", "2 editions, 2 colours", "Read the shop's entries again")
+      end
+
+      it "show the supplier's own option values under the variant's name" do
+        product.variants.sole.update!(options: { "Version" => "Battle Damaged" })
+        prepared
+        get tab(product)
+
+        expect(page_text).to include("At the supplier: Version: Battle Damaged")
+      end
+
+      it "refuse a value that is not one of the shop's entries, and save nothing" do
+        variant = prepared.variants.first
+
+        patch variant_admin_product_preparation_path(product, variant), params: { variant: { edition: "Maid", color: "", scale: variant.scale } }
+        follow_redirect!
+
+        expect(alert_text).to eq("Edition: \"Maid\" is not one of the shop's editions. Choose one from the list, or create it in Shopify and read the shop's entries again.")
+        expect(variant.reload).to have_attributes(edition: "Regular", locked_fields: [])
+        expect(enqueued_jobs).to be_empty
+      end
+
+      it "store an entry under its own name, and lock it" do
+        variant = prepared.variants.first
+
+        patch variant_admin_product_preparation_path(product, variant), params: { variant: { edition: "deluxe", color: "pink", scale: "s plus" } }
+
+        expect(variant.reload).to have_attributes(edition: "Deluxe", color: "Pink", scale: "S plus")
+        expect(variant.locked_fields).to match_array(%w[edition color scale])
+      end
+
+      it "say so where the shop's entries have not been read, and refuse nothing for it" do
+        ShopReference.delete_all
+        variant = prepared.variants.first
+        get tab(product)
+
+        expect(page_text).to include("The shop's entries have not been read")
+        expect(options("shop-editions")).to eq([])
+
+        patch variant_admin_product_preparation_path(product, variant), params: { variant: { edition: "Maid" } }
+        expect(variant.reload.edition).to eq("Maid")
+      end
+
+      it "are read again from the shop in a job, by a button, and the product is prepared afterwards" do
+        prepared
+
+        post references_admin_product_preparation_path(product)
+        follow_redirect!
+        expect(alert_text).to eq("Shopify is not configured: the shop's entries cannot be read. See docs/SHOPIFY.md.")
+        expect(enqueued_jobs).to be_empty
+
+        with_env(configured) do
+          expect { post references_admin_product_preparation_path(product) }.to have_enqueued_job(ShopReferencesJob).with(prepared.id)
+          follow_redirect!
+        end
+        expect(notice_text).to eq("Reading the shop's entries again… Nothing is written to the shop. The product is prepared again afterwards.")
+        expect(prepared.reload.run_requested_at).to be_present
+        expect(a_request(:any, /myshopify/)).not_to have_been_made
+      end
+
+      it "are read again for a held product without preparing it" do
+        Imports::Decisions.new(prepared, by: admin.email).pause
+
+        with_env(configured) do
+          expect { post references_admin_product_preparation_path(product) }.to have_enqueued_job(ShopReferencesJob).with(nil)
+        end
+        expect(prepared.reload.run_requested_at).to be_nil
+      end
+
+      it "are not read by a GET" do
+        prepared
+
+        expect { get "#{tab(product)}/references" }.to raise_error(ActionController::RoutingError).or(change { enqueued_jobs.size }.by(0))
+        expect(enqueued_jobs).to be_empty
       end
     end
 

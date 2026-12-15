@@ -10,7 +10,7 @@ module Imports
     # field a person corrected is used as corrected.
     class BuildIdentity < Base
       step "identity"
-      requires "variants", "analysis", "franchise"
+      requires "variants", "analysis", "franchise", "variant_values"
 
       LISTING = %w[
         studio character material original_title availability release_date release_date_precision
@@ -30,7 +30,7 @@ module Imports
           # Not a value the step reads, but what it makes of them: a product
           # prepared under an older SKU rule gets its SKUs again.
           "sku_rule" => Sku::VERSION
-        }.merge(other_statues)
+        }.merge(other_statues).merge(shop_scales)
       end
 
       def call
@@ -78,6 +78,15 @@ module Imports
       end
 
       def analysis = prepared.analysis.to_h
+
+      # The shop's scales that are not 1:N, where a variant has such a scale:
+      # a SKU writes one only where the shop has it (Imports::Sku). Named
+      # only then, so that the input of every other product stays what it was.
+      def shop_scales
+        return {} unless prepared.variants.any? { |variant| variant.scale.present? && !ShopValues.ratio?(variant.scale) }
+
+        { "shop_scales" => ShopValues.new.names("scale").reject { |name| ShopValues.ratio?(name) } }
+      end
 
       # [ name, where it comes from ]
       def character(review)

@@ -336,6 +336,8 @@ RSpec.describe Shopify::Push do
     end
 
     it "gets its options and their names in every language when its variants differ" do
+      # The shop's editions the option values are read against (#73).
+      store_shop_values(editions: %w[Regular Naughty])
       prepared = prepared_for(scale: "1:4, 1:6", variants: [
         { variant_key: "regular", options: { "Edition" => "Regular", "Scale" => "1/6" }, full_price: BigDecimal("300") },
         { variant_key: "naughty", options: { "Edition" => "Naughty", "Scale" => "1/4 Scale" }, full_price: BigDecimal("520") }

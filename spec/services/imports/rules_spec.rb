@@ -1,6 +1,13 @@
 require "rails_helper"
 
 RSpec.describe "the import layer's naming rules" do
+  # The version is part of the identity step's input: it changes with every
+  # change of the SKU rule, so that prepared products get their SKUs again.
+  # Change this line with the rule, never alone.
+  it "names the version of the SKU rule" do
+    expect(Imports::Sku::VERSION).to eq("2026-12-14.1")
+  end
+
   describe Imports::Title do
     describe ".localize" do
       it "writes the title as the shop's German and French products have it, and translates no name" do
@@ -105,6 +112,29 @@ RSpec.describe "the import layer's naming rules" do
     it "numbers another statue of the character after its name" do
       expect(described_class.build(studio: "ANE Studio", character: "Reze", sequel: 2)).to eq("ane-studio-reze-2.0")
       expect(described_class.build(studio: "ANE Studio", character: "Reze", sequel: 3, edition: "Deluxe", scale: "1:4")).to eq("ane-studio-reze-3.0-deluxe-1-to-4")
+    end
+
+    # The owner, 2026-12-14 (#73, decision 3): a combo beside coloured variants.
+    it "writes the colour Combo (both) of a combination as combo, and the word once" do
+      sku = ->(**parts) { described_class.build(studio: "BanXiao Studio", character: "Phrolova", **parts) }
+
+      expect(sku.call(color: "Combo (both)", edition: "Combo")).to eq("banxiao-studio-phrolova-combo")
+      expect(sku.call(color: "Combo (both)", edition: "Combo (both)")).to eq("banxiao-studio-phrolova-combo")
+      expect(sku.call(color: "Combo (both)", edition: "Deluxe")).to eq("banxiao-studio-phrolova-combo-deluxe")
+      expect(sku.call(color: "Combo (both)")).to eq("banxiao-studio-phrolova-combo")
+      expect(sku.call(color: "Red", edition: "Combo")).to eq("banxiao-studio-phrolova-red-combo")
+    end
+
+    # The owner, 2026-12-14 (#73): "some-studio-some-statue-s-plus works, doesn't it?"
+    it "writes a scale of the shop that is not 1:N as its slug at the scale's place" do
+      shop = [ "1:6", "POP", "S", "S plus", "S minus" ]
+      sku = ->(scale) { described_class.build(studio: "Some Studio", character: "Some Statue", edition: "A", scale: scale, shop_scales: shop) }
+
+      expect([ "POP", "S", "S plus", "S minus", "1:6" ].map(&sku)).to eq(%w[
+        some-studio-some-statue-a-pop some-studio-some-statue-a-s some-studio-some-statue-a-s-plus some-studio-some-statue-a-s-minus some-studio-some-statue-a-1-to-6
+      ])
+      expect(described_class.build(studio: "Some Studio", character: "Some Statue", scale: "S plus")).to be_nil
+      expect(described_class.build(studio: "Some Studio", character: "Some Statue", scale: "1:4.5", shop_scales: shop)).to be_nil
     end
 
     it "is not built from a guess, and not without a part it was given" do

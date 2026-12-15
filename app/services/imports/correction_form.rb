@@ -10,6 +10,11 @@ module Imports
   class CorrectionForm
     TEXT = %w[title character theme studio material warehouse_location].freeze
     VARIANT_TEXT = %w[name edition color sku].freeze
+    # A variant's edition, colour and scale are the shop's entries (owner,
+    # 2026-12-14): a changed value must be one, and the entry's own name is
+    # stored. An unchanged value is not checked, so that another field can
+    # still be saved; without a reading of the shop nothing is refused for it.
+    SHOP_FIELDS = { "edition" => [ "edition", "Edition", "editions" ], "color" => [ "color", "Colour", "colours" ], "scale" => [ "scale", "Scale", "scales" ] }.freeze
     SIDES = %w[height width depth].freeze
     COPY_PARTS = %w[heading paragraph features].freeze
     SCALE = /\A1:\d{1,3}(\.\d)?\z/
@@ -23,11 +28,12 @@ module Imports
     attr_reader :attributes, :errors
 
     def self.for_product(prepared, input) = new(prepared, input).tap(&:read_product)
-    def self.for_variant(variant, input) = new(variant, input).tap(&:read_variant)
+    def self.for_variant(variant, input, values = ShopValues.new) = new(variant, input, values: values).tap(&:read_variant)
     def self.name_of(field) = NAMES.fetch(field.to_s) { field.to_s.humanize.downcase }
 
-    def initialize(record, input)
+    def initialize(record, input, values: nil)
       @record = record
+      @values = values
       @input = input.to_h.deep_stringify_keys
       @attributes = {}
       @errors = []
@@ -48,13 +54,15 @@ module Imports
     end
 
     def read_variant
-      VARIANT_TEXT.each { |name| take(name, text(@input[name])) if @input.key?(name) }
+      VARIANT_TEXT.each { |name| take(name, shop_value(name, text(@input[name]))) if @input.key?(name) }
       if @input.key?("scale")
-        scale = text(@input["scale"])&.tr("/", ":")
-        if scale && !scale.match?(SCALE)
-          @errors << "Scale: write it as 1:4."
-        elsif scale != @record.scale
-          @attributes["scale"] = scale
+        scale = text(@input["scale"])
+        ratio = scale&.tr("/", ":")
+        shop = scale && @values&.read? && @values.name("scale", scale)
+        if scale && !ratio.match?(SCALE) && !shop
+          @errors << (@values&.read? ? shop_refusal("scale", scale) : "Scale: write it as 1:4.")
+        elsif (wanted = shop_value("scale", shop || ratio)) != :invalid && wanted != @record.scale
+          @attributes["scale"] = wanted
         end
       end
       take("price_eur", price(@input["price_eur"])) if @input.key?("price_eur")
@@ -63,6 +71,23 @@ module Imports
     end
 
     private
+
+    # The entry's own name for a changed edition, colour or scale, or
+    # :invalid with a message where the shop has no such entry.
+    def shop_value(name, value)
+      return value unless SHOP_FIELDS.key?(name) && value && @values&.read? && value != @record.public_send(name)
+
+      found = @values.name(name, value)
+      return found if found
+
+      @errors << shop_refusal(name, value)
+      :invalid
+    end
+
+    def shop_refusal(name, value)
+      _kind, label, plural = SHOP_FIELDS.fetch(name)
+      "#{label}: \"#{value.truncate(60)}\" is not one of the shop's #{plural}. Choose one from the list, or create it in Shopify and read the shop's entries again."
+    end
 
     def take(name, value)
       return if value == :invalid

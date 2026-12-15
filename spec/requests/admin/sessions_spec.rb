@@ -75,6 +75,7 @@ RSpec.describe "Admin authentication", type: :request do
     [ :patch, "/admin/products/:listing_id/preparation" ],
     [ :put, "/admin/products/:listing_id/preparation" ],
     [ :post, "/admin/products/:listing_id/preparation/run" ],
+    [ :post, "/admin/products/:listing_id/preparation/references" ],
     [ :patch, "/admin/products/:listing_id/preparation/hold" ],
     [ :patch, "/admin/products/:listing_id/preparation/review" ],
     [ :patch, "/admin/products/:listing_id/preparation/unlock" ],

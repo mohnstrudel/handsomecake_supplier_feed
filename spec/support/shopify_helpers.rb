@@ -355,6 +355,29 @@ module ShopifyHelpers
     end
   end
 
+  # The types the shop's metafields for edition, colour and scale point to,
+  # as the stand-in shop's definitions name them.
+  SHOP_VALUE_TYPES = { "edition" => [ 4, "edition" ], "color" => [ 5, "shopify--color-pattern" ], "scale" => [ 3, "scale" ] }.freeze
+
+  # Stores editions, colours and scales as a reading of the shop's entries
+  # would (Imports::ShopValues), beside what is stored already: the
+  # definitions of hsmc_meta.edition, .color and .scale and their entries.
+  # Nothing is sent.
+  def store_shop_values(editions: %w[Regular], colours: [], scales: %w[1:6 1:4], read_at: Time.current)
+    { "edition" => editions, "color" => colours, "scale" => scales }.each do |kind, names|
+      id, type = SHOP_VALUE_TYPES.fetch(kind)
+      definition = ShopReference.find_or_initialize_by(shop_id: "gid://shopify/MetafieldDefinition/#{id}")
+      definition.update!(kind: "metafield_definition", name: kind.humanize, name_key: Shopify::References.key(kind), handle: "hsmc_meta.#{kind}",
+                         data: { "type" => "list.metaobject_reference", "points_to" => type }, read_at: definition.read_at || read_at)
+      names.each do |name|
+        next if ShopReference.exists?(kind: "entry", reference_type: type, name_key: Shopify::References.key(name), handle: Imports::Names.slug(name))
+
+        ShopReference.create!(kind: "entry", reference_type: type, shop_id: "gid://shopify/Metaobject/#{type}-#{Imports::Names.slug(name).presence || name}",
+                              handle: Imports::Names.slug(name), name: name, name_key: Shopify::References.key(name), data: {}, read_at: read_at)
+      end
+    end
+  end
+
   # Reads the stand-in shop into the database as the application would.
   def read_shop_references(overrides = {})
     stub_shop_references(overrides)

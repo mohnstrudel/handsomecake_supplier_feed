@@ -22,7 +22,7 @@ module Imports
     # "identity" (a product's) or "variants" (a variant's) writes.
     STEP_OF = {
       "franchise_id" => "franchise", "copy" => "copy", "translations" => "translation", "sku" => "identity", "price_eur" => "pricing",
-      "manual_shipping_cost_eur" => "pricing"
+      "manual_shipping_cost_eur" => "pricing", "edition" => "variant_values", "color" => "variant_values", "name" => "variant_values"
     }.freeze
 
     # What a join the import makes by itself may rest on (Successors::Verdict).
