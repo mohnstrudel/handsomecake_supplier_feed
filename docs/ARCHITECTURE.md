@@ -13,7 +13,8 @@ deterministic although that layer uses a model API (`AGENTS.md`, rule 1). Two
 parts of it exist: the model work ([`AI.md`](AI.md)) and the preparation of
 products, with prices, titles and SKUs ([`IMPORT.md`](IMPORT.md)). A
 scheduled run prepares products and reads what a push would do, once the
-owner set its stage (`IMPORT_AUTOMATION`); nothing writes to the shop by
+owner set its stage (`IMPORT_AUTOMATION`); in the stage `drafts` it also
+creates new products as drafts, and nothing else writes to the shop by
 itself. What reaches the shop, and how its stock is kept, is under
 [Shop connection](#shop-connection). This document describes
 what exists. (The diagram leaves out the shop: its receiver of webhooks,
@@ -441,8 +442,14 @@ rather than repaired.
   One run at a time (`Imports::Automation::Lock`, an advisory lock of its
   own), time-boxed below the hour, recorded in `import_runs`. A person comes
   first: a product a person is at is left alone, under the product's lock, and
-  no write rests on a dry run of the schedule. It needs nothing beyond what
-  the synchronisation uses: a rake task in a one-off dyno and PostgreSQL.
+  no person's write rests on a dry run of the schedule. In the stage `drafts`
+  (#28) it then creates the new products nothing stands in the way of as
+  drafts (`Imports::Automation::Drafts`, the third place that writes, on a
+  dry run it made itself): one attempt per product, recorded before anything
+  is sent (`scheduled_drafts`), within limits per run and per business day,
+  stopped by a failure, by a doubt or by an administrator
+  (`automation_stops`). It needs nothing beyond what the synchronisation
+  uses: a rake task in a one-off dyno and PostgreSQL.
 
 Why tables of its own instead of columns on `products`: rule 1 of `AGENTS.md`.
 What the API, the feeds and the MCP endpoint deliver must stay what the
@@ -500,7 +507,8 @@ the supplier replaced with a new one).
 
 * **The stock** (`SHOPIFY.md`, "Stock") is kept by a run of the push of its
   own kind (`Shopify::Push` with `maintain`, `Shopify::Maintenance`), written
-  in the same two places as every write. `Stock::Policy` is the owner's rule
+  in the task and `ShopPushJob`, the two places that write but for the
+  scheduled run's drafts, which never keep the stock. `Stock::Policy` is the owner's rule
   as a function of numbers; `shop_variants` says which variant of the shop a
   prepared variant is; `stock_entries` is the ledger of every number the shop
   accepted, and what was sold follows from it and the shop's number, so no
