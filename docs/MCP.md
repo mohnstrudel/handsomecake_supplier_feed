@@ -304,8 +304,8 @@ Tool results and error messages contain no credentials. Events:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `OAUTH_REDIRECT_HOSTS` | `chatgpt.com` | Comma-separated hosts an OAuth redirect URI may point to. |
-| `MCP_ALLOWED_ORIGINS` | `https://chatgpt.com` | Comma-separated browser origins that may call `/mcp` besides the application's own. |
+| `OAUTH_REDIRECT_HOSTS` | `chatgpt.com` | Comma-separated hosts an OAuth redirect URI may point to. An owner switch: on the settings page only an administrator marked as owner changes it, on a confirmation page with the password that names each host added and the connected apps that lose theirs. |
+| `MCP_ALLOWED_ORIGINS` | `https://chatgpt.com` | Comma-separated browser origins that may call `/mcp` besides the application's own. An owner switch, like `OAUTH_REDIRECT_HOSTS`. |
 | `MCP_CHANGE_SETTLE_SECONDS` | `5` | Age a change must have before `list_product_changes` delivers it. |
 
 The defaults suit ChatGPT; nothing has to be set. `APP_HOST` should be set in

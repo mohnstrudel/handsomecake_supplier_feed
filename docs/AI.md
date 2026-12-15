@@ -15,7 +15,8 @@ confirmation (see [Benchmark](#benchmark)); the preparation of products
 [`IMPORT.md`](IMPORT.md)) when `IMPORT_AI_ENABLED=true` is set; and the
 scheduled run of the import (`bin/rails imports:automate`, hourly), which asks
 a model by itself only where the owner set both its stage
-(`IMPORT_AUTOMATION=dry_run`) and `IMPORT_AI_ENABLED=true` on the app (owner,
+(`IMPORT_AUTOMATION=dry_run`) and `IMPORT_AI_ENABLED=true`, on the settings
+page or on the app (owner,
 2026-12-10; [`IMPORT.md`](IMPORT.md), "The scheduled run"). Both settings are
 off by default. The scheduled run has no budget of its own: the daily, the
 monthly and the per-product budget below apply to it as to every call, and

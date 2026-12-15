@@ -128,8 +128,10 @@ set -a; . ./.env.local; set +a
 bin/rails shopify:inspect
 ```
 
-On Heroku they are config vars (`heroku config:set …`). Never put them into
-the repository, a URL or a chat.
+On Heroku the credentials are config vars (`heroku config:set …`); the shop's
+domain and the API version are owner switches of the settings page, or config
+vars. Never put a credential into the repository, a URL, the settings page or
+a chat.
 
 ## The inspection
 
@@ -675,7 +677,8 @@ to write: one product at a time, resting on a dry run a person confirmed
 The third and last is the scheduled run in the stage `drafts`
 (`Imports::Automation::Drafts`, #28): who is the scheduled run, which product
 the one whose dry run the run has just made, which shop
-`IMPORT_AUTOMATION_SHOP`, which the owner sets on the app and which must be
+`IMPORT_AUTOMATION_SHOP`, which the owner sets on the settings page or on the
+app and which must be
 the configured domain. It creates a new product as a draft, at most
 `IMPORT_AUTOMATION_DRAFTS_PER_RUN` a run and `IMPORT_AUTOMATION_DRAFTS_PER_DAY`
 a business day, and nothing else: no completion, activation, maintenance run
