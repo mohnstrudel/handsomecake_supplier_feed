@@ -287,6 +287,21 @@ RSpec.describe Imports::Automation::Drafts do
       expect(write.status).to eq("done")
     end
 
+    it "is one of this run: a dry run of an earlier run, minutes old, is not written on" do
+      open_shop
+      prepared = ready(1)
+      automate("IMPORT_AUTOMATION" => "dry_run")
+      earlier = scheduled.where(prepared_product: prepared).sole
+      ShopPush.where(id: earlier.id).update_all(created_at: 5.minutes.ago)
+
+      run = automate
+
+      expect(writes.sole.status).to eq("done")
+      expect(attempts.sole.preview_id).not_to eq(earlier.id)
+      expect(attempts.sole.preview).to have_attributes(started_by: "scheduled run", dry_run: true)
+      expect(attempts.sole.preview.created_at).to be >= run.started_at
+    end
+
     it "is never a person's, also one of a few minutes that nothing else would hold back" do
       open_shop
       prepared = ready(1)

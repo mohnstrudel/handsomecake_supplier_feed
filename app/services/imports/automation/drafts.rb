@@ -157,7 +157,7 @@ module Imports
           next if @check.refusal(prepared, prepared.shop_pushes.order(:id).last)
 
           preview = own_dry_run(prepared)
-          next left(prepared) if preview.nil? || @check.write_refusal(prepared.reload, preview)
+          next left(prepared) if preview.nil? || !this_run?(preview) || @check.write_refusal(prepared.reload, preview)
           next if gate
 
           write_once(prepared, preview)
@@ -166,16 +166,20 @@ module Imports
         left(prepared)
       end
 
-      # The latest push where it is this run's kind of dry run and fresh;
-      # otherwise one made now, at most the run's limit of them.
+      # The latest push where it is a dry run of this run, made at most FRESH
+      # ago; otherwise one made now, at most the run's limit of them. One of
+      # an earlier run, however young, is not taken: the write rests on what
+      # this run read.
       def own_dry_run(prepared)
         latest = prepared.shop_pushes.order(:id).last
-        return latest if latest&.dry_run? && Automation.scheduled?(latest) && latest.created_at >= @now.call - FRESH
+        return latest if latest&.dry_run? && Automation.scheduled?(latest) && latest.created_at >= @now.call - FRESH && this_run?(latest)
         return nil if @made >= @run.batch_limit
 
         @made += 1
         @dry_runs.make_for(prepared)
       end
+
+      def this_run?(push) = push.created_at >= @run.started_at
 
       # The attempt row first, committed, outside any transaction: the
       # guard against a second attempt holds also when the process dies
