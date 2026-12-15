@@ -14,12 +14,18 @@ RSpec.describe "rake settings:clear and admin:owner" do
 
   let(:owner) { create_owner(email: "owner@example.com") }
 
-  def invoke(task, env)
+  # A task that aborts where the example does not expect it fails the
+  # example: an abort that got through would end the whole run silently.
+  def invoke(task, env, aborts = false)
     output = StringIO.new
     original_stdout = $stdout
     $stdout = output
     with_environment(env) { Rake::Task[task].invoke }
     output.string
+  rescue SystemExit => e
+    raise if aborts
+
+    raise "#{task} aborted: #{e.message}"
   ensure
     $stdout = original_stdout
   end
@@ -66,9 +72,9 @@ RSpec.describe "rake settings:clear and admin:owner" do
     end
 
     it "needs the key and who clears it, and takes no secret and no unknown key" do
-      expect { invoke("settings:clear", "KEY" => "APP_HOST") }.to raise_error(SystemExit).and output(/Name the setting and who clears it/).to_stderr
+      expect { invoke("settings:clear", { "KEY" => "APP_HOST" }, true) }.to raise_error(SystemExit).and output(/Name the setting and who clears it/).to_stderr
       Rake::Task["settings:clear"].reenable
-      expect { invoke("settings:clear", "KEY" => "SMTP_PASSWORD", "BY" => "operator") }.to raise_error(SystemExit).and output(/not a setting the page takes/).to_stderr
+      expect { invoke("settings:clear", { "KEY" => "SMTP_PASSWORD", "BY" => "operator" }, true) }.to raise_error(SystemExit).and output(/not a setting the page takes/).to_stderr
       expect(SettingChange.count).to eq(0)
     end
 
@@ -77,7 +83,7 @@ RSpec.describe "rake settings:clear and admin:owner" do
       create(:prepared_product).create_shop_product!(shopify_product_id: "gid://shopify/Product/1", origin: "created", linked_by: "owner@example.com")
 
       with_environment("SHOPIFY_SHOP_DOMAIN" => "other-shop.myshopify.com") do
-        expect { invoke("settings:clear", "KEY" => "SHOPIFY_SHOP_DOMAIN", "BY" => "operator") }
+        expect { invoke("settings:clear", { "KEY" => "SHOPIFY_SHOP_DOMAIN", "BY" => "operator" }, true) }
           .to raise_error(SystemExit).and output(/Another shop is a migration/).to_stderr
       end
       expect(Setting.pluck(:value)).to eq([ "test-shop.myshopify.com" ])
@@ -103,11 +109,11 @@ RSpec.describe "rake settings:clear and admin:owner" do
     it "marks nobody without an address, for an unknown address, or with another REVOKE" do
       create(:admin_user, email: "admin@example.com")
 
-      expect { invoke("admin:owner", {}) }.to raise_error(SystemExit).and output(/Name the administrator/).to_stderr
+      expect { invoke("admin:owner", {}, true) }.to raise_error(SystemExit).and output(/Name the administrator/).to_stderr
       Rake::Task["admin:owner"].reenable
-      expect { invoke("admin:owner", "EMAIL" => "nobody@example.com") }.to raise_error(SystemExit).and output(/No administrator has that address/).to_stderr
+      expect { invoke("admin:owner", { "EMAIL" => "nobody@example.com" }, true) }.to raise_error(SystemExit).and output(/No administrator has that address/).to_stderr
       Rake::Task["admin:owner"].reenable
-      expect { invoke("admin:owner", "EMAIL" => "admin@example.com", "REVOKE" => "no") }.to raise_error(SystemExit).and output(/REVOKE takes yes/).to_stderr
+      expect { invoke("admin:owner", { "EMAIL" => "admin@example.com", "REVOKE" => "no" }, true) }.to raise_error(SystemExit).and output(/REVOKE takes yes/).to_stderr
       expect(AdminUser.where(owner: true).count).to eq(0)
     end
   end
