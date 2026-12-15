@@ -44,9 +44,17 @@ RSpec.describe "docs/ENVIRONMENT.md" do
   it "is written by the task, which changes nothing when the file is current" do
     Rake.application = Rake::Application.new
     Rails.application.load_tasks
-    before = path.mtime
+    Dir.mktmpdir do |directory|
+      copy = Pathname(directory).join("ENVIRONMENT.md")
+      allow(FeedSettings::Docs).to receive(:path).and_return(copy)
 
-    expect { Rake::Task["settings:docs"].invoke }.to output("docs/ENVIRONMENT.md is current.\n").to_stdout
-    expect(path.mtime).to eq(before)
+      copy.write(path.read)
+      expect { Rake::Task["settings:docs"].execute }.to output("docs/ENVIRONMENT.md is current.\n").to_stdout
+      expect(copy.read).to eq(path.read)
+
+      copy.write(path.read.sub("| `HTTP_MAX_RETRIES`", "| `HTTP_MAX_RETRIES` "))
+      expect { Rake::Task["settings:docs"].execute }.to output("docs/ENVIRONMENT.md written from the registry.\n").to_stdout
+      expect(copy.read).to eq(path.read)
+    end
   end
 end

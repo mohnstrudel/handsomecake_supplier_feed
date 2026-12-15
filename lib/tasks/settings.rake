@@ -1,7 +1,7 @@
 namespace :settings do
   desc "Write the settings part of docs/ENVIRONMENT.md from the registry (FeedSettings::Registry)"
   task docs: :environment do
-    path = Rails.root.join(FeedSettings::Docs::PATH)
+    path = FeedSettings::Docs.path
     text = path.read
     written = FeedSettings::Docs.written(text)
     if written == text

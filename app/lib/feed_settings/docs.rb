@@ -10,6 +10,8 @@ module FeedSettings
 
     module_function
 
+    def path = Rails.root.join(PATH)
+
     def render
       movable = Registry.grouped(Registry.movable).map { |_group, title, definitions| section(title, definitions) }
       [ BEGIN_MARK, "", *movable, stays, END_MARK ].join("\n")
