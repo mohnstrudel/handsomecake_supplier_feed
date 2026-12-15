@@ -57,6 +57,15 @@ RSpec.describe FeedSettings do
       end
       expect(described_class.app_host).to be_nil
     end
+
+    # #76: a leading dot stands for the subdomains (Rails' host check), not for a host a link can name.
+    it "is the first exact name, never an entry with a leading dot" do
+      with_env("APP_HOST" => ".example.com, feed.example.com") do
+        expect(described_class.app_host).to eq("feed.example.com")
+        expect(described_class.mail_url_options).to eq(host: "feed.example.com", protocol: "https", port: nil)
+      end
+      with_env("APP_HOST" => ".example.com") { expect(described_class.app_host).to be_nil }
+    end
   end
 
   describe ".report_recipients" do

@@ -228,8 +228,11 @@ module FeedSettings
       refused("is not between #{format_number(range.begin)} and #{format_number(range.end)}")
     end
 
+    # Every entry counts: "a.example.com," holds an empty one, and "," two
+    # (split with -1, which keeps the empty entries at the end).
     def list(text)
-      entries = text.split(",").map(&:strip)
+      entries = text.split(",", -1).map(&:strip)
+      return refused("holds no entry") if entries.all?(&:empty?)
       return refused("holds an empty entry") if entries.any?(&:empty?)
       return refused("holds more than #{LIST_MAX} entries") if entries.size > LIST_MAX
 

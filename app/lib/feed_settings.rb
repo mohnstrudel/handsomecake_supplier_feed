@@ -183,8 +183,9 @@ module FeedSettings
   # The host names of an APP_HOST value: its entries that are not blank.
   def host_names(value) = value.to_s.split(",").filter_map { |host| host.strip.presence }
 
-  # Host for links in mails: the first name in APP_HOST.
-  def app_host = app_hosts.first
+  # Host for links in mails: the first exact name in APP_HOST. An entry with
+  # a leading dot stands for its subdomains, not for a host a link can name.
+  def app_host = app_hosts.find { |host| !host.start_with?(".") }
 
   # The links in mails, read at every mail (ApplicationMailer): nil without
   # APP_HOST, so that the mailer's configured default holds.
