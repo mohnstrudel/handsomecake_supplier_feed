@@ -1,7 +1,8 @@
 module Ai
   # The product's photos as a model is shown them: by the product analysis,
-  # and by the description where the text in use sends photos (owner,
-  # 2026-12-11). Approved images only, the first MAX_IMAGES in gallery
+  # by the description where the text in use sends photos (owner,
+  # 2026-12-11), and by the variant options (owner, 2026-12-14 and
+  # 2026-12-15). Approved images only, the first MAX_IMAGES in gallery
   # order, scaled to IMAGE_SIDE (Prompts::ProductAnalysis). An image the
   # content review excluded or could not decide about, and one a person
   # left out, is never among them (AGENTS.md, "Only approved images are
@@ -18,6 +19,17 @@ module Ai
     # images: in gallery order, anything that says whether it is approved
     # (Ai::Tasks::ReviewGallery::Verdict, PreparedImage).
     def chosen(images) = images.select(&:approved?).first(Prompts::ProductAnalysis::MAX_IMAGES)
+
+    # At most count approved images, spread evenly over the approved ones in
+    # gallery order, the first and the last among them: for a comparison of
+    # versions, which the first few photos often show one of only (#79).
+    def spread(images, count)
+      approved = images.select(&:approved?)
+      return approved if approved.size <= count
+      return approved.first(count) if count < 2
+
+      (0...count).map { |index| approved[Rational(index * (approved.size - 1), count - 1).round] }.uniq
+    end
 
     # verdicts: Ai::Tasks::ReviewGallery::Verdict, in gallery order.
     def parts(verdicts, workspace:) = chosen(verdicts).map { |verdict| part(verdict, workspace: workspace) }

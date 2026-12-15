@@ -21,6 +21,16 @@ module Imports
     DEFAULT_EDITION = "Regular".freeze
     COMBO_EDITION = "Combo".freeze
     COMBO_COLOR = "Combo (both)".freeze
+    # The editions of versions of increasing scope the photos show, by how
+    # many there are (owner, 2026-12-15, #79), and of versions that differ
+    # in their lighting alone, each with its counterpart.
+    DELUXE_EDITION = "Deluxe".freeze
+    EXCLUSIVE_EDITION = "Exclusive".freeze
+    SCOPE_EDITIONS = [ DELUXE_EDITION, EXCLUSIVE_EDITION ].freeze
+    SCOPE_EDITIONS_BY_COUNT = { 2 => [ DEFAULT_EDITION, DELUXE_EDITION ], 3 => [ DEFAULT_EDITION, DELUXE_EDITION, EXCLUSIVE_EDITION ] }.freeze
+    WITH_LED = "With LED".freeze
+    NO_LED = "No LED".freeze
+    LIGHTING = { WITH_LED => NO_LED, NO_LED => WITH_LED }.freeze
     LETTERS = ("A".."Z").to_a.freeze
     # Other spellings suppliers use for an edition the shop has, by key
     # (Shopify::References.key): "EX" is always "Exclusive" (owner,
