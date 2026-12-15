@@ -42,7 +42,7 @@ RSpec.describe "rake settings:clear and admin:owner" do
 
       output = nil
       with_environment("APP_HOST" => "app.herokuapp.com") do
-        output = invoke("settings:clear", "KEY" => "APP_HOST", "BY" => "operator")
+        output = invoke("settings:clear", "KEY" => "APP_HOST", "BY" => "operator", "CONFIRM" => "yes")
 
         expect(FeedSettings.app_hosts).to eq([ "app.herokuapp.com" ])
         expect(FeedSettings.source("APP_HOST")).to eq(:heroku)
@@ -51,6 +51,46 @@ RSpec.describe "rake settings:clear and admin:owner" do
       expect(SettingChange.order(:id).last).to have_attributes(key: "APP_HOST", action: "cleared", changed_by: "operator", old_value: "feed.example.com",
                                                                new_value: "app.herokuapp.com", note: "bin/rails settings:clear")
       expect(output).to eq("APP_HOST cleared. In effect now: app.herokuapp.com (heroku).\n")
+    end
+
+    # Review of #76, fix 5: Heroku may hold what the page held back.
+    it "first says, for an owner switch, what would be in effect afterwards and from where, and changes nothing" do
+      with_environment("SHOPIFY_SHOP_DOMAIN" => "test-shop.myshopify.com") { confirmed_save("IMPORT_AUTOMATION", "off", owner: owner) }
+      before = [ Setting.order(:id).map(&:attributes), SettingChange.order(:id).map(&:attributes) ]
+
+      with_environment("IMPORT_AUTOMATION" => "drafts") do
+        output = invoke("settings:clear", "KEY" => "IMPORT_AUTOMATION", "BY" => "operator")
+
+        expect(output).to eq("IMPORT_AUTOMATION is an owner switch. Cleared, it would be: drafts (from Heroku). Nothing was changed.\n" \
+                             "To clear it: bin/rails settings:clear KEY=IMPORT_AUTOMATION BY=<who> CONFIRM=yes\n")
+        expect([ Setting.order(:id).map(&:attributes), SettingChange.order(:id).map(&:attributes) ]).to eq(before)
+        expect(FeedSettings.import_automation_stage).to eq("off")
+
+        Rake::Task["settings:clear"].reenable
+        output = invoke("settings:clear", "KEY" => "IMPORT_AUTOMATION", "BY" => "operator", "CONFIRM" => "yes")
+        expect(output).to eq("IMPORT_AUTOMATION cleared. In effect now: drafts (heroku).\n")
+        expect(Setting.count).to eq(0)
+      end
+    end
+
+    it "shows a personal owner switch as set in the first step, says when there is nothing to clear, and takes CONFIRM=yes only" do
+      confirmed_save("SCRAPER_CONTACT", "contact@example.com", owner: owner)
+
+      output = with_environment("SCRAPER_CONTACT" => "other@example.com") { invoke("settings:clear", "KEY" => "SCRAPER_CONTACT", "BY" => "operator") }
+      expect(output).to include("Cleared, it would be: set (from Heroku). Nothing was changed.")
+      expect(output).not_to include("example.com")
+      Rake::Task["settings:clear"].reenable
+      output = with_environment("SCRAPER_CONTACT" => nil) { invoke("settings:clear", "KEY" => "SCRAPER_CONTACT", "BY" => "operator") }
+      expect(output).to include("Cleared, it would be: not set (from default).")
+
+      Rake::Task["settings:clear"].reenable
+      expect { invoke("settings:clear", { "KEY" => "SCRAPER_CONTACT", "BY" => "operator", "CONFIRM" => "y" }, true) }
+        .to raise_error(SystemExit).and output(/CONFIRM takes yes or nothing/).to_stderr
+      expect(Setting.pluck(:key)).to eq([ "SCRAPER_CONTACT" ])
+
+      Setting.where(key: "SCRAPER_CONTACT").delete_all
+      Rake::Task["settings:clear"].reenable
+      expect(invoke("settings:clear", "KEY" => "SCRAPER_CONTACT", "BY" => "operator")).to eq("SCRAPER_CONTACT has no value saved on the page: nothing to clear.\n")
     end
 
     it "only removes: it writes no value, and says when there was none" do
@@ -84,7 +124,10 @@ RSpec.describe "rake settings:clear and admin:owner" do
 
       with_environment("SHOPIFY_SHOP_DOMAIN" => "other-shop.myshopify.com") do
         expect { invoke("settings:clear", { "KEY" => "SHOPIFY_SHOP_DOMAIN", "BY" => "operator" }, true) }
-          .to raise_error(SystemExit).and output(/Another shop is a migration/).to_stderr
+          .to raise_error(SystemExit).and output(/would not be cleared: Another shop is a migration/).to_stderr
+        Rake::Task["settings:clear"].reenable
+        expect { invoke("settings:clear", { "KEY" => "SHOPIFY_SHOP_DOMAIN", "BY" => "operator", "CONFIRM" => "yes" }, true) }
+          .to raise_error(SystemExit).and output(/was not cleared: Another shop is a migration/).to_stderr
       end
       expect(Setting.pluck(:value)).to eq([ "test-shop.myshopify.com" ])
     end
