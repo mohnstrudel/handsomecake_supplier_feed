@@ -292,7 +292,10 @@ RSpec.describe Imports::Automation::Drafts do
       prepared = ready(1)
       automate("IMPORT_AUTOMATION" => "dry_run")
       earlier = scheduled.where(prepared_product: prepared).sole
+      # Younger than a day and than the product's last change: the dry runs of the run do not make it again.
       ShopPush.where(id: earlier.id).update_all(created_at: 5.minutes.ago)
+      PreparedProduct.update_all(updated_at: 10.minutes.ago)
+      ImportStep.update_all(finished_at: 10.minutes.ago)
 
       run = automate
 
