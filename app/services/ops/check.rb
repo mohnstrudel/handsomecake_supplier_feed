@@ -631,7 +631,18 @@ module Ops
                 need: :health)
       end
       not_accepted(movable.select { |definition| sources[definition.key] == :heroku })
+      owners
       boot_reading
+    end
+
+    # How many administrators are marked as owner: a count, never who.
+    def owners
+      count = AdminUser.where(owner: true).count
+      if count.zero?
+        optional("Owners", "none: owner switches can be changed in Heroku only (bin/rails admin:owner)")
+      else
+        ok("Owners", count.to_s)
+      end
     end
 
     def not_accepted(from_heroku)
@@ -712,10 +723,12 @@ module Ops
       steps << "Add or repair the Scheduler entries #{entries.join(', ')} (step 5)." if entries.any?
       if settings.any?
         values = { "IMPORT_AUTOMATION_SINCE" => "<YYYY-MM-DD>", "IMPORT_AI_ENABLED" => "true" }
-        steps << "Set the settings of stage 1: heroku config:set #{settings.map { |name| "#{name}=#{values.fetch(name, '<amount>')}" }.join(' ')} (step 6)."
+        steps << "Save the settings of stage 1 on the settings page (/admin/settings), or set them on the app: " \
+                 "heroku config:set #{settings.map { |name| "#{name}=#{values.fetch(name, '<amount>')}" }.join(' ')} (step 6)."
       end
       if open.empty? && !stage_on?
-        steps << "Add the Scheduler entry bin/rails imports:automate (every hour at :30) if it is not there, then set the stage: heroku config:set IMPORT_AUTOMATION=dry_run (steps 5 and 6)."
+        steps << "Add the Scheduler entry bin/rails imports:automate (every hour at :30) if it is not there, then set the stage " \
+                 "on the settings page (/admin/settings), or on the app: heroku config:set IMPORT_AUTOMATION=dry_run (steps 5 and 6)."
         steps << "Run it once by hand and read what it prints: heroku run bin/rails imports:automate (step 7)."
       end
       steps << "Watch it: heroku logs --tail --process-type scheduler, and /admin/import_runs (step 8)." if open.empty? && stage_on?

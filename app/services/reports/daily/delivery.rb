@@ -92,7 +92,7 @@ module Reports
 
         def not_sent
           case detail
-          when "no_recipient" then FeedSettings.raw("REPORT_TO").to_s.strip.empty? ? "REPORT_TO is not set" : "REPORT_TO holds no valid address"
+          when "no_recipient" then FeedSettings.raw("REPORT_TO").to_s.strip.empty? ? "REPORT_TO is not set (the settings page)" : "REPORT_TO holds no valid address (the settings page)"
           when "mail_not_configured" then "mail is not configured (SMTP_ADDRESS)"
           end
         end

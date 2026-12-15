@@ -296,7 +296,8 @@ module FeedSettings
   # Whether a preparation joins a successor listing into its product of the
   # shop by itself where the rule and the evidence agree (owner, 2026-12-13;
   # docs/IMPORT.md, "A successor listing"). Off: everything is found, compared
-  # and shown, and a person joins. Only the owner sets it, on the app.
+  # and shown, and a person joins. Only an owner sets it: on the settings page
+  # (an administrator marked as owner, with the password) or on the app.
   def import_join_successors? = boolean("IMPORT_JOIN_SUCCESSORS", false)
 
   # How old the latest ECB reference rate may be for a price calculation.
@@ -353,7 +354,8 @@ module FeedSettings
   # The shop the owner released the scheduled run's writes for (stage
   # drafts), normalised as SHOPIFY_SHOP_DOMAIN is: the schedule's
   # CONFIRM=<the shop's domain>. Not set, or not the configured domain: the
-  # stage drafts writes nothing and says so. Set by the owner on the app only.
+  # stage drafts writes nothing and says so. Set by an owner only: on the
+  # settings page (with the password) or on the app.
   def import_automation_shop
     domain = raw("IMPORT_AUTOMATION_SHOP").to_s.strip.downcase.delete_prefix("https://").delete_suffix("/")
     domain if domain.match?(SHOPIFY_DOMAIN)
@@ -374,7 +376,8 @@ module FeedSettings
 
   # Whether the scheduled run creates a product whose edition or colour a
   # model named (#73). Off: such a product waits for a person's push (owner,
-  # 2026-12-15, #28, decision B). Set by the owner on the app only.
+  # 2026-12-15, #28, decision B). Set by an owner only: on the settings page
+  # (with the password) or on the app.
   def import_automation_model_variants? = boolean("IMPORT_AUTOMATION_MODEL_VARIANTS", false)
 
   # The shop (docs/SHOPIFY.md). The domain is the permanent one,
@@ -408,7 +411,8 @@ module FeedSettings
   # Whether the admin interface may push a product into the shop, after a
   # person confirmed it (docs/SHOPIFY.md, "Pushing from the admin interface").
   # Off by default: then the interface previews and decides, and ShopPushJob
-  # builds no client that may write. Set by the owner on the app, never in code.
+  # builds no client that may write. Set by an owner on the settings page
+  # (with the password) or on the app, never in code, a seed or a migration.
   def shopify_admin_push_enabled? = boolean("SHOPIFY_ADMIN_PUSH_ENABLED", false)
 
   # Seal Subscriptions owns the shop's instalment plan ("Partial Payments").

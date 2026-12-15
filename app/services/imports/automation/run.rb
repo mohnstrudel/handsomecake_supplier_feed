@@ -3,7 +3,8 @@ module Imports
     # One scheduled run of the import (bin/rails imports:automate, which
     # Heroku Scheduler starts every hour; docs/IMPORT.md, "The scheduled run").
     #
-    # What it does is the stage the owner set on the app (IMPORT_AUTOMATION):
+    # What it does is the stage an owner set on the settings page or on the
+    # app (IMPORT_AUTOMATION):
     #
     # * off, the default, and every value that is not a stage of this
     #   version: nothing. It says so, and records no run.

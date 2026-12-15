@@ -19,7 +19,7 @@ module Admin
       stop.release!(by: current_admin.email)
       EventLog.info("import.automation_stop_released", stop: stop.id)
       redirect_back fallback_location: admin_import_runs_path,
-                    notice: "The stop is released: the next scheduled run does what the stage on the app allows (IMPORT_AUTOMATION=#{FeedSettings.import_automation_stage})."
+                    notice: "The stop is released: the next scheduled run does what the stage allows (IMPORT_AUTOMATION=#{FeedSettings.import_automation_stage})."
     end
   end
 end

@@ -128,11 +128,11 @@ RSpec.describe "rake report" do
 
     it "builds and stores the report without a recipient or without mail, and says why it was not sent" do
       output, status = run_task("report:send", "SMTP_ADDRESS" => "smtp.example.com")
-      expect(output).to end_with(": built and stored; not sent: REPORT_TO is not set.\n")
+      expect(output).to end_with(": built and stored; not sent: REPORT_TO is not set (the settings page).\n")
       expect(status).to be_nil
 
       output, = run_task("report:send", "SMTP_ADDRESS" => "smtp.example.com", "REPORT_TO" => "owner, nobody@")
-      expect(output).to end_with(": stored; not sent: REPORT_TO holds no valid address.\n")
+      expect(output).to end_with(": stored; not sent: REPORT_TO holds no valid address (the settings page).\n")
 
       output, = run_task("report:send", "REPORT_TO" => "owner@example.com")
       expect(output).to end_with(": stored; not sent: mail is not configured (SMTP_ADDRESS).\n")
