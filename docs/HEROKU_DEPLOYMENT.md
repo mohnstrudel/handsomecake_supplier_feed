@@ -597,6 +597,16 @@ there is done once, by the owner:
    heroku run bin/rails settings:clear KEY=<KEY> BY=<your name>
    ```
 
+   For an owner switch (`APP_HOST` is one) this first prints what would be
+   in effect afterwards and where it comes from (the config var or the
+   default; a personal value as "set") and changes nothing: Heroku may still
+   hold a value the page held back, such as a stage `drafts` behind a saved
+   `off`. If that is what you want, run it again with `CONFIRM=yes`:
+
+   ```bash
+   heroku run bin/rails settings:clear KEY=<KEY> BY=<your name> CONFIRM=yes
+   ```
+
 The process settings (`WEB_CONCURRENCY`, `RAILS_MAX_THREADS`, `JOB_THREADS`,
 `DB_POOL`, `SOLID_QUEUE_IN_PUMA`, `RAILS_LOG_LEVEL`) and the SMTP settings are
 read when a process starts. In production a process reads the six with one

@@ -40,27 +40,37 @@ needed before the database can be read. The page shows them as "set" or
   administrator marked as owner: its form leads to a confirmation page
   that names the change, what it does and, for a switch of the shop, the
   shop's domain, and changes nothing; that page's button saves, with the
-  owner's password. Five attempts in fifteen minutes per administrator and
-  address; a wrong password saves nothing. An administrator who is not an
-  owner sees the switches read-only. Switches marked "production only" are
-  never saved in a development environment.
+  owner's password. A wrong password saves nothing and is counted in the
+  database (table `reauth_failures`), per administrator: after five in
+  fifteen minutes the next attempt, the right password included, is
+  refused until fifteen minutes have passed since them. The confirmation
+  page shows the value as it will be saved (`yes` as `true`). An
+  administrator who is not an owner sees the switches read-only. Switches
+  marked "production only" are never saved in a development environment
+  (the specs save them against the stand-ins).
 * **Who is an owner**: `bin/rails admin:owner EMAIL=<address>` marks an
   administrator that exists, `REVOKE=yes` takes the mark away, on the app.
   No page, seed or migration marks one. Without an owner the owner
   switches are changed in Heroku only.
-* **Guards**: `APP_HOST` keeps the host the page is open on;
-  `SHOPIFY_SHOP_DOMAIN` does not move once the app holds or wrote a product
-  of the shop (and a dry run read before a change of it is no basis for a
-  write); `IMPORT_AUTOMATION_SHOP` is the configured domain or nothing; the
-  user agent keeps its product token; the supplier ranges are no more
-  insistent than today's defaults; `HTTP_MAX_BACKOFF` is not below
+* **Guards**: `APP_HOST` keeps the host the page is open on, both the
+  `Host` header and a host a proxy forwarded; `SHOPIFY_SHOP_DOMAIN` stays
+  the domain the app wrote to once it holds or wrote a product of the shop,
+  through a clearing too (and a dry run read before a change of it is no
+  basis for a write); a list with an empty entry, or with none, is
+  refused; `IMPORT_AUTOMATION_SHOP` is the configured domain or nothing; the
+  user agent keeps its product token; the four settings that protect FNC
+  (retries, base delay, request interval, robots.txt cache) go no further
+  than today's defaults, and the volume settings keep the clamps Heroku's
+  values had; `HTTP_MAX_BACKOFF` is not below
   `HTTP_RETRY_BASE_DELAY`, `API_PAGE_SIZE_DEFAULT` not above
   `API_PAGE_SIZE_MAX`, and `DB_POOL` covers `RAILS_MAX_THREADS` and
   `JOB_THREADS`.
 * **A personal value** (`REPORT_TO`, `MAIL_FROM`, `SCRAPER_CONTACT`) is
   kept in `settings` alone: the page asks for it anew and never shows it,
-  and the history, the logs, the daily report and `ops:check` say only
-  that it changed or is set.
+  not on the confirmation page of `SCRAPER_CONTACT` either ("a new value
+  (not shown)"), where it travels in a POST and a hidden field, never in
+  an address; the history, the logs, the daily report and `ops:check` say
+  only that it changed or is set.
 * **The history**: every save, clearing and takeover is a row of
   `setting_changes`, which is only added to. The daily report lists the
   changes of owner switches of its day, without who.
@@ -72,7 +82,9 @@ needed before the database can be read. The page shows them as "set" or
 * **The way back**: `heroku run bin/rails settings:clear KEY=<KEY>
   BY=<who>` removes the page's value of one setting, so that the config
   var or the default holds again. It only clears, records who, and prints
-  the value now in effect (a personal one as "set").
+  the value now in effect (a personal one as "set"). For an owner switch it
+  first prints what would be in effect afterwards and from where (Heroku or
+  the default) and changes nothing; `CONFIRM=yes` clears.
 
 ## When a value is read
 

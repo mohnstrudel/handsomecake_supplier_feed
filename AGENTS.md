@@ -121,7 +121,7 @@ it works.
 | `app/services/reports/`, `app/models/daily_report.rb`, `app/mailers/daily_report_mailer.rb`, `app/views/daily_report_mailer/`, `lib/tasks/report.rake` | The daily report: `Daily::Content` (what it shows, from the database alone), `Daily::Delivery` (at most once a day, the only way it is sent), `Daily::Lock`, `Daily::Format` (the mail's helpers), table `daily_reports` (one row a day, its content and the outcome of its delivery), the mail, and `report:show` and `report:send`. |
 | `app/services/daily/`, `app/models/daily_job_run.rb`, `lib/tasks/daily.rake` | The daily run (`bin/rails daily:run`, Heroku Scheduler, hourly at :30): `Schedule` (the business day and each job's local time, from `REPORT_TIME`), `Run` (one tick: each job once a business day, a missed hour made up, the report on time), `Lock` (one tick at a time), `Status` (the day's jobs, for `ops:check` and the report), table `daily_job_runs` (one row per day and job). |
 | `lib/tasks/suppliers.rake` | Entry points for Heroku Scheduler and the command line. |
-| `app/lib/feed_settings.rb`, `app/lib/feed_settings/`, `lib/boot_settings.rb`, `app/models/setting.rb`, `setting_change.rb`, `app/controllers/admin/settings_controller.rb`, `app/views/admin/settings/`, `lib/tasks/settings.rake` | The settings: `FeedSettings` (every reader, through `raw`: the page's value, else the environment's, else the default), `Registry` (every setting with its type, default, what the page accepts and its description), `Types` (what the page accepts), `Store` (one read a request), `Hosts` (the host check of production), `Started` (what this process started with), `Docs` (`bin/rails settings:docs`); `BootSettings` (the six process settings, read with the pg gem before Rails exists, in production only); `Save` (the one writer of `settings` and `setting_changes`, with its guards), `History` (the changes, for the page and the daily report), `Takeover` (Heroku's values copied once), `Proposal` (what a confirmation page shows); tables `settings` and `setting_changes`; the settings page, its confirmation of an owner switch with the password, and the takeover; `settings:clear` (the way back to Heroku's value) and `admin:owner` (the only way to mark an owner). |
+| `app/lib/feed_settings.rb`, `app/lib/feed_settings/`, `lib/boot_settings.rb`, `app/models/setting.rb`, `setting_change.rb`, `reauth_failure.rb`, `app/controllers/admin/settings_controller.rb`, `app/views/admin/settings/`, `lib/tasks/settings.rake` | The settings: `FeedSettings` (every reader, through `raw`: the page's value, else the environment's, else the default), `Registry` (every setting with its type, default, what the page accepts and its description), `Types` (what the page accepts), `Store` (one read a request), `Hosts` (the host check of production), `Started` (what this process started with), `Docs` (`bin/rails settings:docs`); `BootSettings` (the six process settings, read with the pg gem before Rails exists, in production only); `Save` (the one writer of `settings` and `setting_changes`, with its guards), `History` (the changes, for the page and the daily report), `Takeover` (Heroku's values copied once), `Proposal` (what a confirmation page shows), `Reauth` (the owner's password, and the count of wrong ones); tables `settings`, `setting_changes` and `reauth_failures`; the settings page, its confirmation of an owner switch with the password, and the takeover; `settings:clear` (the way back to Heroku's value) and `admin:owner` (the only way to mark an owner). |
 | `app/services/ops/`, `lib/tasks/ops.rake` | `Check` (`bin/rails ops:check`): where the app stands for the stages of the scheduled run, from the settings, the environment and the database alone. It sends no request, writes nothing and prints no credential or personal value (`SECRETS`, `PERSONAL`): such a value is "set" or "not set". |
 | `docs/` | Architecture, FNC integration, API, OpenAPI, MCP, model work (`AI.md`), preparation of products (`IMPORT.md`), Shopify (`SHOPIFY.md`), environment, Heroku guide. |
 | `spec/fixtures/fnc/` | Recorded, sanitised supplier pages and their auxiliary responses. |
@@ -937,23 +937,32 @@ Read `docs/ENVIRONMENT.md` first.
   page or in a log. A personal value (`REPORT_TO`, `MAIL_FROM`,
   `SCRAPER_CONTACT`) is in `settings` and on the settings page, and nowhere
   else: not in `setting_changes`, a log, a flash, the daily report or
-  `ops:check`. The page shows it to nobody: it is typed anew.
+  `ops:check`. The page shows it to nobody: it is typed anew, and an owner
+  switch's value goes from its form to the confirmation page in a POST,
+  never in an address, and is not shown there.
 * **An owner switch is changed by an administrator marked as owner, on its
   confirmation page, by that page's POST with the password** (owner,
-  2026-12-15). The POST checks the password with `AdminUser#authenticate`
-  before anything is saved, is limited per administrator and address, and
-  a wrong password saves nothing and logs `settings.reauth_failed` with the
-  administrator's ID alone; the password is never stored, logged or shown.
-  `Save` checks again that the administrator is an owner, the value, the
-  basis the page was shown with and, for a switch of the shop, the domain.
-  An administrator is marked on the app (`bin/rails admin:owner`), never by
-  a page, a seed or a migration. `bin/rails settings:clear KEY=… BY=…` is
-  the way back to Heroku's value; it only clears.
-* **No lock-out and no other shop.** `APP_HOST` keeps the host of the
-  request that saves it; `SHOPIFY_SHOP_DOMAIN` does not move once the app
-  holds a product of the shop or wrote to it, and a preview older than a
-  change of it is no basis for a write; `IMPORT_AUTOMATION_SHOP` is the
-  configured domain or nothing.
+  2026-12-15). `Save` checks the password itself (`FeedSettings::Reauth`,
+  `AdminUser#authenticate`) before anything else; no caller decides it. A
+  wrong password saves nothing, is a row of `reauth_failures` (per
+  administrator, in the database, so that every process sees it) and logs
+  `settings.reauth_failed` with the administrator's ID alone; after five in
+  fifteen minutes the next attempt is refused before any password is
+  checked (`settings.reauth_locked`). A right password counts nothing and
+  resets nothing. The password is never stored, logged or shown. `Save`
+  checks again that the administrator is an owner, the value, the basis the
+  page was shown with and, for a switch of the shop, the domain. An
+  administrator is marked on the app (`bin/rails admin:owner`), never by a
+  page, a seed or a migration. `bin/rails settings:clear KEY=… BY=…` is the
+  way back to Heroku's value; it only clears, and for an owner switch it
+  first says what would hold afterwards and from where, and clears only
+  with `CONFIRM=yes`.
+* **No lock-out and no other shop.** `APP_HOST` keeps every host the
+  request that saves it came in under (the `Host` header and a forwarded
+  host); `SHOPIFY_SHOP_DOMAIN`, once the app holds a product of the shop or
+  wrote to it, stays the domain it wrote to, also through a clearing (none
+  is refused too), and a preview older than a change of it is no basis for
+  a write; `IMPORT_AUTOMATION_SHOP` is the configured domain or nothing.
 
 Do not add:
 
@@ -961,17 +970,25 @@ Do not add:
   `setting_changes` row;
 * a default, a seed, a migration, a task or a takeover that switches on what
   an owner switch holds back, or a takeover that changes a value in effect;
-* a way to save a switch marked P (production only) outside production;
-* an owner switch saved without the password, or a way to mark an owner
-  other than `bin/rails admin:owner`;
+* a way to save a switch marked P (production only) outside production
+  (the one exception is the test environment, where specs set them against
+  the stand-ins only);
+* an owner switch saved without the password checked by `Save`, a count
+  of wrong passwords outside the database or one a right password resets,
+  or a way to mark an owner other than `bin/rails admin:owner`;
+* a personal value in an address, a redirect or on a page;
+* a `settings:clear` of an owner switch without its first step;
 * a cache of settings beyond one request;
 * a setting read before Rails that does not go through `BootSettings`;
 * a page value for `SCRAPER_USER_AGENT` with another product token than
   `HandsomeCakeSupplierFeed/`;
-* a range that lets the page be more insistent towards a supplier than
-  today's defaults (`spec/lib/feed_settings/supplier_ranges_spec.rb`);
+* a range of the four settings that protect FNC (retries, base delay,
+  request interval, robots.txt cache) that goes past today's defaults, or a
+  range of the volume settings (pages, details, batches) wider than the
+  clamp Heroku's value had
+  (`spec/lib/feed_settings/supplier_ranges_spec.rb`);
 * a change of `SHOPIFY_SHOP_DOMAIN` once the app holds a product of the
-  shop or wrote to it;
+  shop or wrote to it, in one step or in two;
 * a secret in the table, on a page or in a log, or a personal value in a
   log, a change, the report or `ops:check`;
 * a Heroku token, or anything that restarts a dyno.

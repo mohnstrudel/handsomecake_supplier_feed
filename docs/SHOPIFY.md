@@ -717,8 +717,8 @@ is no longer estimated. On 2026-12-09, with the owner's word for each run:
 
 Every further write to the live shop needs the owner's word: for a run of
 the task, the word for that run; in the admin interface, the switch
-`SHOPIFY_ADMIN_PUSH_ENABLED`, which only the owner sets, and then a person's
-confirmation of each push.
+`SHOPIFY_ADMIN_PUSH_ENABLED`, which only the owner sets, on the settings page
+or on the app, and then a person's confirmation of each push.
 
 What a push does, in this order:
 

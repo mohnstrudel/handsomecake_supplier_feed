@@ -3,8 +3,8 @@ module Shopify
   # shop: who, which products, and which shop (AGENTS.md). The shop is the
   # configured domain as it was named: typed for the task (CONFIRM), read on
   # the page whose button a person pressed in the admin interface, or set by
-  # the owner on the app for the scheduled run (IMPORT_AUTOMATION_SHOP). The
-  # three places that build a client that may write ask this and nothing
+  # the owner on the settings page or on the app for the scheduled run
+  # (IMPORT_AUTOMATION_SHOP). The three places that build a client that may write ask this and nothing
   # else for it: the task shopify:push, ShopPushJob and
   # Imports::Automation::Drafts.
   #
