@@ -130,6 +130,7 @@ Rails.application.routes.draw do
       end
       member do
         get :confirm
+        post :review
         post :confirm, action: :commit
       end
     end

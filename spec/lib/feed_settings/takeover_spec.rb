@@ -4,24 +4,37 @@ require "rails_helper"
 RSpec.describe FeedSettings::Takeover do
   let(:heroku) { { "SYNC_MAX_PAGES" => " 7 ", "SYNC_EXTRA_PAGES" => "45", "IMPORT_AUTOMATION" => " Dry_Run ", "FEEDS_PUBLIC" => "yes" } }
 
-  def take_over(by, owners: false)
-    takeover = described_class.new(by: by)
-    takeover.call(basis: takeover.basis, owners: owners)
+  def take_over(by, password: nil)
+    takeover = described_class.new(by: by, password: password)
+    takeover.call(basis: takeover.basis)
   end
 
-  it "copies what the page accepts, the owner switches only where the owner confirmed them, and says what stays in Heroku" do
+  # Review of #76, fix 8: the password is Save's to check; with an owner
+  # switch among the values, a wrong or missing one copies nothing at all.
+  it "copies what the page accepts with the owner's password, owner switches included, and says what stays in Heroku" do
     owner = create_owner
     with_environment(heroku) do
-      outcome = take_over(owner)
+      [ nil, "wrong-horse-battery-staple" ].each do |password|
+        outcome = take_over(owner, password: password)
+        expect(outcome).to have_attributes(copied: [], skipped: [], refusal: FeedSettings::Reauth::WRONG)
+      end
+      expect(Setting.count + SettingChange.count).to eq(0)
+      expect(ReauthFailure.where(admin_user: owner).count).to eq(2)
 
-      expect(outcome.copied).to eq(%w[SYNC_MAX_PAGES])
-      expect(outcome.skipped.to_h.keys).to contain_exactly("FEEDS_PUBLIC", "IMPORT_AUTOMATION", "SYNC_EXTRA_PAGES")
-      expect(outcome.skipped.to_h.fetch("IMPORT_AUTOMATION")).to eq(FeedSettings::Save::OWNER_ONLY)
-
-      expect(take_over(owner, owners: true).copied).to contain_exactly("FEEDS_PUBLIC", "IMPORT_AUTOMATION")
+      outcome = take_over(owner, password: AdminHelpers::ADMIN_PASSWORD)
+      expect(outcome.copied).to contain_exactly("FEEDS_PUBLIC", "IMPORT_AUTOMATION", "SYNC_MAX_PAGES")
+      expect(outcome.skipped.to_h.keys).to eq([ "SYNC_EXTRA_PAGES" ])
       expect(Setting.order(:key).pluck(:key, :value)).to eq([ %w[FEEDS_PUBLIC true], %w[IMPORT_AUTOMATION dry_run], %w[SYNC_MAX_PAGES 7] ])
-      expect(take_over(owner, owners: true).copied).to eq([])
+      expect(take_over(owner, password: AdminHelpers::ADMIN_PASSWORD).copied).to eq([])
     end
+  end
+
+  it "needs no password where no owner switch is among the values" do
+    owner = create_owner
+    with_environment("SYNC_MAX_PAGES" => "7") do
+      expect(take_over(owner).copied).to eq(%w[SYNC_MAX_PAGES])
+    end
+    expect(ReauthFailure.count).to eq(0)
   end
 
   it "copies nothing for an administrator who is not an owner, or a task" do
@@ -36,7 +49,7 @@ RSpec.describe FeedSettings::Takeover do
   it "copies nothing where the list changed since its basis was taken" do
     owner = create_owner
     with_environment(heroku) do
-      takeover = described_class.new(by: owner)
+      takeover = described_class.new(by: owner, password: AdminHelpers::ADMIN_PASSWORD)
       basis = takeover.basis
       with_environment("SYNC_DETAIL_LIMIT" => "30") { expect(takeover.call(basis: basis)).to have_attributes(stale: true, copied: []) }
     end

@@ -38,7 +38,7 @@ RSpec.describe "rake settings:clear and admin:owner" do
 
   describe "settings:clear" do
     it "removes the page's value, so that Heroku's value holds again, records it, and prints what is in effect" do
-      confirmed_save("APP_HOST", "feed.example.com", owner: owner, host: "feed.example.com")
+      confirmed_save("APP_HOST", "feed.example.com", owner: owner, hosts: "feed.example.com")
 
       output = nil
       with_environment("APP_HOST" => "app.herokuapp.com") do

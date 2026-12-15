@@ -14,7 +14,9 @@ RSpec.describe FeedSettings::Save do
   let(:owner) { create_owner(email: "owner@example.com") }
   let(:helper) { create(:admin_user, email: "helper@example.com") }
 
-  def plain(by = helper, host: nil) = described_class.new(by: by, host: host)
+  let(:password) { AdminHelpers::ADMIN_PASSWORD }
+
+  def plain(by = helper, hosts: nil, password: nil) = described_class.new(by: by, hosts: hosts, password: password)
 
   def tables
     [ Setting, SettingChange, AdminUser, ImportRun, SyncRun, ShopPush, ShopProduct, ScheduledDraft, PreparedProduct, Product,
@@ -123,41 +125,68 @@ RSpec.describe FeedSettings::Save do
     end
 
     it "is refused for an administrator who is not an owner, whatever the request says" do
-      save = plain(helper)
-      options = { basis: described_class.basis("IMPORT_AI_ENABLED"), confirmed: true }
+      save = plain(helper, password: password)
+      options = { basis: described_class.basis("IMPORT_AI_ENABLED") }
 
       expect(save.save("IMPORT_AI_ENABLED", "true", **options).message).to eq(described_class::OWNER_ONLY)
       expect(save.clear("APP_HOST", **options)).not_to be_ok
       expect(Setting.count + SettingChange.count).to eq(0)
     end
 
-    it "is refused for an owner without the confirmation, and for an owner whose mark was taken away meanwhile" do
-      expect(plain(owner).save("IMPORT_AI_ENABLED", "true", basis: described_class.basis("IMPORT_AI_ENABLED")).message).to eq(described_class::OWNER_ONLY)
+    # Review of #76, fix 8: Save checks the password itself; nothing a caller says stands in for it.
+    it "is refused for an owner without the password or with a wrong one, and for an owner whose mark was taken away meanwhile" do
+      basis = described_class.basis("IMPORT_AI_ENABLED")
+      expect(plain(owner).save("IMPORT_AI_ENABLED", "true", basis: basis).message).to eq(FeedSettings::Reauth::WRONG)
+      expect(plain(owner, password: "").save("IMPORT_AI_ENABLED", "true", basis: basis).message).to eq(FeedSettings::Reauth::WRONG)
+      expect(plain(owner, password: "wrong-horse-battery-staple").clear("IMPORT_AI_ENABLED", basis: basis)).to be_reauth_failed
+      expect { plain(owner).save("IMPORT_AI_ENABLED", "true", basis: basis, confirmed: true) }.to raise_error(ArgumentError, /confirmed/)
+      expect(ReauthFailure.where(admin_user: owner).count).to eq(3)
 
-      save = plain(owner)
+      save = plain(owner, password: password)
       AdminUser.where(id: owner.id).update_all(owner: false)
-      expect(save.save("IMPORT_AI_ENABLED", "true", basis: described_class.basis("IMPORT_AI_ENABLED"), confirmed: true).message)
-        .to eq(described_class::OWNER_ONLY)
-      expect(Setting.count).to eq(0)
+      expect(save.save("IMPORT_AI_ENABLED", "true", basis: basis).message).to eq(described_class::OWNER_ONLY)
+      expect(Setting.count + SettingChange.count).to eq(0)
+    end
+
+    it "keeps the password out of what it shows of itself, and out of the log" do
+      log = StringIO.new
+      allow(Rails).to receive(:logger).and_return(ActiveSupport::Logger.new(log))
+      save = plain(owner, password: "wrong-horse-battery-staple")
+      result = save.save("IMPORT_AI_ENABLED", "true", basis: described_class.basis("IMPORT_AI_ENABLED"))
+
+      expect([ save.inspect, save.to_s, result.inspect, result.message, log.string ].join).not_to include("horse")
+      expect(log.string).to include("settings.reauth_failed", %("admin":#{owner.id}))
+    end
+
+    it "checks the password once per save, before it reads the value, and counts nothing for a setting that needs none" do
+      allow(owner).to receive(:authenticate).and_call_original
+      save = plain(owner, password: password)
+      save.save("IMPORT_AI_ENABLED", "true", basis: described_class.basis("IMPORT_AI_ENABLED"))
+      save.save("IMPORT_AI_ENABLED", "nonsense", basis: described_class.basis("IMPORT_AI_ENABLED"))
+      plain(owner, password: "wrong").save("SYNC_MAX_PAGES", "12")
+
+      expect(owner).to have_received(:authenticate).once
+      expect(ReauthFailure.count).to eq(0)
+      expect(FeedSettings.sync_max_pages).to eq(12)
     end
 
     it "needs the basis: none, or a stale one, is refused" do
-      save = plain(owner)
+      save = plain(owner, password: password)
 
-      expect(save.save("IMPORT_AI_ENABLED", "true", confirmed: true).message).to eq(described_class::STALE)
+      expect(save.save("IMPORT_AI_ENABLED", "true").message).to eq(described_class::STALE)
       stale = described_class.basis("IMPORT_AI_ENABLED")
       confirmed_save("IMPORT_AI_ENABLED", "true", owner: owner)
-      expect(save.save("IMPORT_AI_ENABLED", "false", basis: stale, confirmed: true).message).to eq(described_class::STALE)
+      expect(save.save("IMPORT_AI_ENABLED", "false", basis: stale).message).to eq(described_class::STALE)
       expect(FeedSettings.import_ai_enabled?).to be(true)
     end
 
     it "needs the shop's domain the page named, for a switch that names the shop" do
       with_environment("SHOPIFY_SHOP_DOMAIN" => "test-shop.myshopify.com") do
-        options = { basis: described_class.basis("SHOPIFY_ADMIN_PUSH_ENABLED"), confirmed: true }
+        options = { basis: described_class.basis("SHOPIFY_ADMIN_PUSH_ENABLED") }
 
-        expect(plain(owner).save("SHOPIFY_ADMIN_PUSH_ENABLED", "true", **options, domain: "other-shop.myshopify.com").message).to eq(described_class::OTHER_SHOP)
-        expect(plain(owner).save("SHOPIFY_ADMIN_PUSH_ENABLED", "true", **options).message).to eq(described_class::OTHER_SHOP)
-        expect(plain(owner).save("SHOPIFY_ADMIN_PUSH_ENABLED", "true", **options, domain: "test-shop.myshopify.com")).to be_ok
+        expect(plain(owner, password: password).save("SHOPIFY_ADMIN_PUSH_ENABLED", "true", **options, domain: "other-shop.myshopify.com").message).to eq(described_class::OTHER_SHOP)
+        expect(plain(owner, password: password).save("SHOPIFY_ADMIN_PUSH_ENABLED", "true", **options).message).to eq(described_class::OTHER_SHOP)
+        expect(plain(owner, password: password).save("SHOPIFY_ADMIN_PUSH_ENABLED", "true", **options, domain: "test-shop.myshopify.com")).to be_ok
       end
     end
 
@@ -174,22 +203,32 @@ RSpec.describe FeedSettings::Save do
 
   describe "the guards" do
     it "keeps the host of the request in APP_HOST, and refuses a list that would leave it out" do
-      expect(confirmed_save("APP_HOST", "other.example.com", owner: owner, host: "feed.example.com").message)
+      expect(confirmed_save("APP_HOST", "other.example.com", owner: owner, hosts: "feed.example.com").message)
         .to include("APP_HOST must keep feed.example.com")
-      expect(confirmed_save("APP_HOST", "feed.example.com, other.example.com", owner: owner, host: "feed.example.com")).to be_ok
-      expect(confirmed_save("APP_HOST", ".example.com", owner: owner, host: "feed.example.com")).to be_ok
-      expect(confirmed_save("APP_HOST", "a.example.com", owner: owner, host: nil).message).to include("without the host of the request")
-      expect(confirmed_save("APP_HOST", "feed.example.com, , x.example.com", owner: owner, host: "feed.example.com").message).to include("holds an empty entry")
+      expect(confirmed_save("APP_HOST", "feed.example.com, other.example.com", owner: owner, hosts: "feed.example.com")).to be_ok
+      expect(confirmed_save("APP_HOST", ".example.com", owner: owner, hosts: "feed.example.com")).to be_ok
+      expect(confirmed_save("APP_HOST", "a.example.com", owner: owner, hosts: nil).message).to include("without the host of the request")
+      expect(confirmed_save("APP_HOST", "feed.example.com, , x.example.com", owner: owner, hosts: "feed.example.com").message).to include("holds an empty entry")
+    end
+
+    # Review of #76, fix 3: Rails' host check asks for the Host header and a forwarded host alike.
+    it "keeps every host the request came in under: the Host header and a forwarded host" do
+      hosts = [ "internal.example.com:8080", "feed.example.com" ]
+
+      expect(confirmed_save("APP_HOST", "feed.example.com", owner: owner, hosts: hosts).message)
+        .to include("APP_HOST must keep internal.example.com, the host this page came in under")
+      expect(confirmed_save("APP_HOST", "internal.example.com", owner: owner, hosts: hosts).message).to include("APP_HOST must keep feed.example.com")
+      expect(confirmed_save("APP_HOST", "feed.example.com, internal.example.com", owner: owner, hosts: hosts)).to be_ok
     end
 
     it "refuses a clearing of APP_HOST that leaves Heroku's list without the host, and takes one with it or with no list" do
-      confirmed_save("APP_HOST", "feed.example.com", owner: owner, host: "feed.example.com")
+      confirmed_save("APP_HOST", "feed.example.com", owner: owner, hosts: "feed.example.com")
 
       with_environment("APP_HOST" => "old.example.com") do
-        expect(confirmed_save("APP_HOST", nil, owner: owner, host: "feed.example.com", clear: true).message).to include("APP_HOST must keep feed.example.com")
+        expect(confirmed_save("APP_HOST", nil, owner: owner, hosts: "feed.example.com", clear: true).message).to include("APP_HOST must keep feed.example.com")
       end
       with_environment("APP_HOST" => nil) do
-        expect(confirmed_save("APP_HOST", nil, owner: owner, host: "feed.example.com", clear: true)).to be_ok
+        expect(confirmed_save("APP_HOST", nil, owner: owner, hosts: "feed.example.com", clear: true)).to be_ok
       end
     end
 
@@ -222,6 +261,39 @@ RSpec.describe FeedSettings::Save do
       expect(confirmed_save("SHOPIFY_SHOP_DOMAIN", "fourth-shop.myshopify.com", owner: owner).message).to eq(described_class::MIGRATION)
       with_environment("SHOPIFY_SHOP_DOMAIN" => "fourth-shop.myshopify.com") do
         expect(confirmed_save("SHOPIFY_SHOP_DOMAIN", nil, owner: owner, clear: true).message).to eq(described_class::MIGRATION)
+      end
+    end
+
+    # Review of #76, fix 6: a clearing to none and a save of another domain afterwards is the same move.
+    it "refuses moving the shop in two steps: a clearing to none, then another domain" do
+      expect(confirmed_save("SHOPIFY_SHOP_DOMAIN", "test-shop.myshopify.com", owner: owner)).to be_ok
+      push(dry_run: false)
+
+      expect(confirmed_save("SHOPIFY_SHOP_DOMAIN", nil, owner: owner, clear: true).message).to eq(described_class::MIGRATION)
+      expect(FeedSettings.shopify_shop_domain).to eq("test-shop.myshopify.com")
+
+      # Heroku held none when the app wrote; a clearing to Heroku's same domain passes, another one does not.
+      with_environment("SHOPIFY_SHOP_DOMAIN" => "Test-Shop.myshopify.com") do
+        expect(confirmed_save("SHOPIFY_SHOP_DOMAIN", nil, owner: owner, clear: true)).to be_ok
+        expect(confirmed_save("SHOPIFY_SHOP_DOMAIN", "other-shop.myshopify.com", owner: owner).message).to eq(described_class::MIGRATION)
+      end
+      with_environment("SHOPIFY_SHOP_DOMAIN" => nil) do
+        expect(FeedSettings.shopify_shop_domain).to be_nil
+        expect(confirmed_save("SHOPIFY_SHOP_DOMAIN", "other-shop.myshopify.com", owner: owner).message).to eq(described_class::MIGRATION)
+        expect(confirmed_save("SHOPIFY_SHOP_DOMAIN", "test-shop.myshopify.com", owner: owner)).to be_ok
+      end
+    end
+
+    it "takes the shop the app wrote to from its newest write, also where the settings never named it" do
+      with_environment("SHOPIFY_SHOP_DOMAIN" => "test-shop.myshopify.com") do
+        preview = push(dry_run: true)
+        ShopPushRequest.create!(prepared_product: preview.prepared_product, requested_by: "owner@example.com", confirms: preview,
+                                shop_domain: "test-shop.myshopify.com", dry_run: false)
+        push(dry_run: false)
+      end
+      with_environment("SHOPIFY_SHOP_DOMAIN" => nil) do
+        expect(confirmed_save("SHOPIFY_SHOP_DOMAIN", "other-shop.myshopify.com", owner: owner).message).to eq(described_class::MIGRATION)
+        expect(confirmed_save("SHOPIFY_SHOP_DOMAIN", "test-shop.myshopify.com", owner: owner)).to be_ok
       end
     end
 
@@ -288,8 +360,8 @@ RSpec.describe FeedSettings::Save do
 
         expect(plain.take_over("SYNC_MAX_PAGES")).to be_ok
         expect(plain.take_over("IMPORT_AUTOMATION_LIMIT")).to be_ok
-        expect(plain(owner).take_over("FEEDS_PUBLIC", confirmed: true)).to be_ok
-        expect(plain(owner).take_over("SHOPIFY_SHOP_DOMAIN", confirmed: true, domain: "test-shop.myshopify.com")).to be_ok
+        expect(plain(owner, password: password).take_over("FEEDS_PUBLIC")).to be_ok
+        expect(plain(owner, password: password).take_over("SHOPIFY_SHOP_DOMAIN", domain: "test-shop.myshopify.com")).to be_ok
 
         expect(Setting.order(:key).pluck(:key, :value)).to eq([ %w[FEEDS_PUBLIC true], %w[IMPORT_AUTOMATION_LIMIT 100], %w[SHOPIFY_SHOP_DOMAIN test-shop.myshopify.com],
                                                                %w[SYNC_MAX_PAGES 7] ])
@@ -314,8 +386,9 @@ RSpec.describe FeedSettings::Save do
     it "needs the owner for an owner switch" do
       with_environment("IMPORT_AI_ENABLED" => "true") do
         expect(plain.take_over("IMPORT_AI_ENABLED").message).to eq(described_class::OWNER_ONLY)
-        expect(plain(owner).take_over("IMPORT_AI_ENABLED").message).to eq(described_class::OWNER_ONLY)
-        expect(plain(owner).take_over("IMPORT_AI_ENABLED", confirmed: true)).to be_ok
+        expect(plain(helper, password: password).take_over("IMPORT_AI_ENABLED").message).to eq(described_class::OWNER_ONLY)
+        expect(plain(owner).take_over("IMPORT_AI_ENABLED").message).to eq(FeedSettings::Reauth::WRONG)
+        expect(plain(owner, password: password).take_over("IMPORT_AI_ENABLED")).to be_ok
       end
     end
   end

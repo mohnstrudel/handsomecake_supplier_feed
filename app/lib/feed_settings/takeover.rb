@@ -8,8 +8,10 @@ module FeedSettings
   # new and changes nothing else.
   #
   # Owners only (the plan of #76, section 10): an administrator who is not
-  # one copies nothing. An owner switch is copied only where the owner
-  # confirmed with the password (owners:).
+  # one copies nothing. Where an owner switch is among the values, the
+  # password is asked (FeedSettings::Reauth, through Save, with the count of
+  # wrong ones the confirmation page shares), and without the right one
+  # nothing is copied.
   class Takeover
     Candidate = Data.define(:definition, :text, :reason) do
       delegate :key, :label, :owner?, :personal?, to: :definition
@@ -17,13 +19,15 @@ module FeedSettings
       def ready? = reason.nil?
       def shown = personal? ? "set" : text
     end
-    Outcome = Data.define(:copied, :skipped, :stale) do
+    Outcome = Data.define(:copied, :skipped, :stale, :refusal) do
       def stale? = stale
+      # The password was wrong or not checked: nothing was copied.
+      def refused? = !refusal.nil?
     end
 
-    def initialize(by:, host: nil)
+    def initialize(by:, hosts: nil, password: nil)
       @by = by
-      @save = Save.new(by: by, host: host)
+      @save = Save.new(by: by, hosts: hosts, password: password)
     end
 
     # Every setting Heroku holds a value for and the page does not, with the
@@ -40,11 +44,16 @@ module FeedSettings
     # The digest of the list a page was shown with.
     def basis(list = candidates) = Save.digest([ "takeover", list.map { |candidate| [ candidate.key, candidate.text, candidate.reason ] } ])
 
-    # Copies what is ready. owners: the owner confirmed with the password,
-    # so that owner switches are copied too. domain: the shop's domain the
-    # page named.
-    def call(basis:, owners: false, domain: nil)
-      return Outcome.new(copied: [], skipped: [], stale: false) unless owner?
+    # Copies what is ready. domain: the shop's domain the page named.
+    def call(basis:, domain: nil)
+      return Outcome.new(copied: [], skipped: [], stale: false, refusal: nil) unless owner?
+
+      # The password, before the lock and outside the transaction: a wrong
+      # one is counted whatever follows.
+      owners = candidates.any? { |candidate| candidate.ready? && candidate.owner? }
+      if owners && @save.reauth != :ok
+        return Outcome.new(copied: [], skipped: [], stale: false, refusal: Reauth.message(@save.reauth))
+      end
 
       copied = []
       skipped = []
@@ -59,11 +68,11 @@ module FeedSettings
           next skipped << [ candidate.key, candidate.reason ] unless candidate.ready?
           next skipped << [ candidate.key, Save::OWNER_ONLY ] if candidate.owner? && !owners
 
-          result = @save.take_over(candidate.key, domain: domain, confirmed: owners)
+          result = @save.take_over(candidate.key, domain: domain)
           result.ok? ? copied << candidate.key : skipped << [ candidate.key, result.message ]
         end
       end
-      Outcome.new(copied: copied, skipped: skipped, stale: stale)
+      Outcome.new(copied: copied, skipped: skipped, stale: stale, refusal: nil)
     end
 
     private

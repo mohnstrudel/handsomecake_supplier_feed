@@ -23,10 +23,10 @@
       <% if proposal.clear %>
         The page's value is removed: <span class="font-mono"><%= proposal.refused? ? "?" : proposal.shown(proposal.after) %></span> holds, from <%= proposal.after_source %>.
       <% else %>
-        <span class="font-mono" id="new-value"><%= proposal.input.presence || "nothing" %></span>, saved on this page.
+        <span class="font-mono" id="new-value"><%= proposal.new_value %></span>, saved on this page.
       <% end %>
     </dd>
-    <% if proposal.list? && (proposal.added.any? || proposal.removed.any?) %>
+    <% if proposal.list? && !proposal.personal? && (proposal.added.any? || proposal.removed.any?) %>
       <dt class="text-zinc-500">Entries</dt>
       <dd id="entries">
         <% proposal.added.each do |entry| %><div class="text-emerald-800">added: <span class="font-mono"><%= entry %></span><% if proposal.key == "OAUTH_REDIRECT_HOSTS" %>: an app an administrator registers may then send authorization codes to https://<%= entry %>/…<% end %></div><% end %>

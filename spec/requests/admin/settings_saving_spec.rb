@@ -262,18 +262,170 @@ RSpec.describe "Admin settings: saving", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
       expect(Setting.count).to eq(0)
     end
+  end
 
-    it "limits the confirming POSTs per administrator and address: the sixth in 15 minutes is refused, even with the right password" do
-      store = ActiveSupport::Cache::MemoryStore.new
-      allow(Rails.cache).to receive(:increment) { |*args, **options| store.increment(*args, **options) }
+  # Review of #76, fix 1: wrong passwords are counted in the database, per
+  # administrator, and nothing else is: the real database, no cache.
+  describe "the count of wrong passwords" do
+    before { owner! }
 
-      5.times { confirm("IMPORT_AI_ENABLED", value: "true", password: "wrong-horse-battery-staple") }
+    let(:owner) { AdminUser.find_by!(email: "owner@example.com") }
+
+    def wrong(times) = times.times { confirm("IMPORT_AI_ENABLED", value: "true", password: "wrong-horse-battery-staple") }
+
+    it "refuses the sixth attempt in 15 minutes after five wrong passwords, the right one included, without checking it" do
+      log = capture_log
+      wrong(5)
+      expect(ReauthFailure.where(admin_user: owner).count).to eq(5)
+
+      expect_any_instance_of(AdminUser).not_to receive(:authenticate)
       confirm("IMPORT_AI_ENABLED", value: "true")
 
-      expect(response).to redirect_to("/admin/settings")
-      expect(flash[:alert]).to eq("Too many attempts. Try again in a few minutes.")
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(page.at_css("[role='alert']").text).to include(FeedSettings::Reauth::LOCKED)
       expect(Setting.count).to eq(0)
-      expect(Rails.cache).to have_received(:increment).with(a_string_including("#{AdminUser.last.id}:127.0.0.1"), 1, expires_in: 15.minutes).at_least(:once)
+      expect(ReauthFailure.count).to eq(5)
+      locked = events(log).select { |event| event["event"] == "settings.reauth_locked" }
+      expect(locked).to eq([ { "event" => "settings.reauth_locked", "admin" => owner.id } ])
+    end
+
+    it "lets ten correct saves in a row through, and does not reset the count with one" do
+      wrong(4)
+      10.times do |n|
+        confirm("IMPORT_AUTOMATION_DRAFTS_PER_RUN", value: (n + 1).to_s)
+        expect(response).to redirect_to("/admin/settings/IMPORT_AUTOMATION_DRAFTS_PER_RUN")
+      end
+      expect(FeedSettings.import_automation_drafts_per_run).to eq(10)
+      expect(ReauthFailure.count).to eq(4)
+
+      wrong(1)
+      confirm("IMPORT_AI_ENABLED", value: "true")
+      expect(page.at_css("[role='alert']").text).to include(FeedSettings::Reauth::LOCKED)
+    end
+
+    it "allows an attempt again once 15 minutes have passed" do
+      wrong(5)
+      travel(14.minutes, with_usec: true) do
+        confirm("IMPORT_AI_ENABLED", value: "true")
+        expect(page.at_css("[role='alert']").text).to include(FeedSettings::Reauth::LOCKED)
+      end
+      # with_usec: travel would otherwise truncate to the second, just short of 15 minutes.
+      travel(15.minutes, with_usec: true) do
+        confirm("IMPORT_AI_ENABLED", value: "true")
+        expect(response).to redirect_to("/admin/settings/IMPORT_AI_ENABLED")
+      end
+      expect(FeedSettings.import_ai_enabled?).to be(true)
+    end
+
+    it "is one count for the confirmation page and the takeover, per administrator" do
+      with_environment("IMPORT_AUTOMATION" => "dry_run") do
+        get "/admin/settings/takeover"
+        basis = page.at_css("input[name='basis']")["value"]
+        3.times { post "/admin/settings/takeover", params: { basis: basis, password: "wrong-horse-battery-staple" } }
+        wrong(2)
+
+        post "/admin/settings/takeover", params: { basis: basis, password: password }
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(page.at_css("[role='alert']").text).to include(FeedSettings::Reauth::LOCKED)
+        expect(Setting.count).to eq(0)
+      end
+
+      other = create_owner(email: "other@example.com", password: password)
+      sign_in_admin(other)
+      confirm("IMPORT_AI_ENABLED", value: "true")
+      expect(response).to redirect_to("/admin/settings/IMPORT_AI_ENABLED")
+    end
+  end
+
+  # Review of #76, fix 2: a personal owner switch never travels in an
+  # address and is never shown, on the way to the confirmation or back.
+  describe "a personal owner switch" do
+    before { owner! }
+
+    def personal_owner_switches = %w[SCRAPER_CONTACT SCRAPER_USER_AGENT]
+
+    def values = { "SCRAPER_CONTACT" => "contact-person@example.com", "SCRAPER_USER_AGENT" => "HandsomeCakeSupplierFeed/7.3 (markeragent)" }
+
+    # The value, escaped, and its distinctive parts (not the domain or the app's name every page carries).
+    def parts(value) = [ value, CGI.escape(value), *value.split(/[@ ()\/]/).reject { |part| part.size < 4 || %w[example.com HandsomeCakeSupplierFeed].include?(part) } ]
+
+    before do
+      allow(FeedSettings::Registry).to receive(:[]).and_wrap_original do |original, key|
+        definition = original.call(key)
+        key.to_s == "SCRAPER_USER_AGENT" ? definition.with(personal: true) : definition
+      end
+    end
+
+    it "goes from its form to the confirmation by a POST, is not shown there, and is saved from a hidden field" do
+      personal_owner_switches.each do |key|
+        value = values.fetch(key)
+        expect(FeedSettings::Registry[key]).to be_personal
+
+        get "/admin/settings/#{key}"
+        form = page.at_css("#change-form")
+        expect(form["method"]).to eq("post")
+        expect(form["action"]).to eq("/admin/settings/#{key}/review")
+        expect(form["data-turbo"]).to eq("false")
+
+        post "/admin/settings/#{key}/review", params: { value: value }
+        expect(response).to have_http_status(:ok)
+        expect(request.fullpath).to eq("/admin/settings/#{key}/review")
+        expect(page.at_css("#new-value").text).to eq("a new value (not shown)")
+        shown = page.dup.tap { |doc| doc.css("#confirm-form input[type='hidden']").each(&:remove) }.to_html
+        expect(shown).not_to include(*parts(value))
+        expect(page.at_css("#refusal")).to be_nil, -> { "#{key}: #{page.at_css("#refusal")&.text}" }
+        expect(page.at_css("#confirm-form input[name='value']")["value"]).to eq(value)
+
+        patch "/admin/settings/#{key}", params: { value: value }
+        expect(response).to have_http_status(:ok)
+        expect(response.headers["Location"]).to be_nil
+        expect(page.at_css("#new-value").text).to eq("a new value (not shown)")
+
+        get "/admin/settings/#{key}/confirm", params: { value: value }
+        expect(response).to redirect_to("/admin/settings/#{key}")
+        expect(response.headers["Location"]).not_to include(*parts(value))
+        expect(flash[:alert]).to eq(Admin::SettingsController::TYPE_AGAIN)
+
+        confirm(key, value: value)
+        expect(response).to have_http_status(:see_other)
+        expect(response.headers["Location"]).to eq("http://#{host}/admin/settings/#{key}")
+        expect(request.fullpath).to eq("/admin/settings/#{key}/confirm")
+        expect(flash[:notice]).to eq("Saved: #{key}.")
+        expect(Setting.find_by!(key: key).value).to eq(value)
+
+        follow_redirect!
+        expect(response.body).not_to include(*parts(value))
+        confirm(key, value: "#{value}x", password: "wrong-horse-battery-staple")
+        expect(response.body.sub(/<input[^>]*name="value"[^>]*>/, "")).not_to include(*parts(value))
+      end
+    end
+
+    it "shows the canonical value a save would store for one that is not personal" do
+      get "/admin/settings/IMPORT_AI_ENABLED/confirm", params: { value: "yes" }
+      expect(page.at_css("#new-value").text).to eq("true")
+
+      post "/admin/settings/IMPORT_AUTOMATION/review", params: { value: " Dry_Run " }
+      expect(page.at_css("#new-value").text).to eq("dry_run")
+    end
+  end
+
+  # Review of #76, fix 3: Rails' host check asks for the Host header and the
+  # forwarded host alike, so APP_HOST keeps both.
+  describe "APP_HOST behind a proxy" do
+    before { owner! }
+
+    it "refuses a list without the Host header the request came in with, and takes one with both" do
+      headers = { "HTTP_HOST" => "internal.example.com:3000", "HTTP_X_FORWARDED_HOST" => "feed.example.com" }
+
+      post "/admin/settings/APP_HOST/confirm", params: { value: "feed.example.com", basis: FeedSettings::Save.basis("APP_HOST"), password: password }, headers: headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(page.at_css("#refusal").text).to include("APP_HOST must keep internal.example.com")
+      expect(Setting.count).to eq(0)
+
+      post "/admin/settings/APP_HOST/confirm", params: { value: "feed.example.com, internal.example.com", basis: FeedSettings::Save.basis("APP_HOST"), password: password },
+                                              headers: headers
+      expect(response).to have_http_status(:see_other)
+      expect(FeedSettings.app_hosts).to eq(%w[feed.example.com internal.example.com])
     end
   end
 

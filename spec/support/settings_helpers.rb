@@ -44,10 +44,11 @@ module SettingsHelpers
     create(:admin_user, **attributes).tap { |admin| admin.update_column(:owner, true) }
   end
 
-  # A save as an owner on the confirmation page would make it.
-  def confirmed_save(key, value, owner:, host: nil, clear: false)
-    save = FeedSettings::Save.new(by: owner, host: host)
-    options = { basis: FeedSettings::Save.basis(key), domain: FeedSettings.shopify_shop_domain, confirmed: true }
+  # A save as an owner on the confirmation page would make it: with the
+  # password of the factory (AdminHelpers::ADMIN_PASSWORD).
+  def confirmed_save(key, value, owner:, hosts: nil, clear: false, password: AdminHelpers::ADMIN_PASSWORD)
+    save = FeedSettings::Save.new(by: owner, hosts: hosts, password: password)
+    options = { basis: FeedSettings::Save.basis(key), domain: FeedSettings.shopify_shop_domain }
     clear ? save.clear(key, **options) : save.save(key, value, **options)
   end
 end

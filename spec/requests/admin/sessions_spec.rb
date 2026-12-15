@@ -113,6 +113,7 @@ RSpec.describe "Admin authentication", type: :request do
     [ :patch, "/admin/settings/:key" ],
     [ :put, "/admin/settings/:key" ],
     [ :delete, "/admin/settings/:key" ],
+    [ :post, "/admin/settings/:key/review" ],
     [ :post, "/admin/settings/:key/confirm" ],
     [ :post, "/admin/settings/takeover" ],
     [ :post, "/admin/sync_runs" ],
@@ -169,7 +170,7 @@ RSpec.describe "Admin authentication", type: :request do
       description_instructions: DescriptionInstruction.order(:id).map(&:attributes),
       import_runs: ImportRun.order(:id).map(&:attributes),
       automation: [ AutomationStop, ScheduledDraft ].map { |model| model.order(:id).map(&:attributes) },
-      settings: [ Setting, SettingChange ].map { |model| model.order(:id).map(&:attributes) },
+      settings: [ Setting, SettingChange, ReauthFailure ].map { |model| model.order(:id).map(&:attributes) },
       admin_owners: AdminUser.where(owner: true).count,
       oauth_clients: Doorkeeper::Application.order(:id).map(&:attributes),
       oauth_access: Doorkeeper::AccessToken.order(:id).map(&:attributes)

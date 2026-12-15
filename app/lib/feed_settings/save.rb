@@ -10,10 +10,12 @@ module FeedSettings
   # A save checks, under one lock for every save and in one transaction:
   #
   # * who: an administrator that still exists; for an owner switch one that
-  #   is marked as owner now, on its confirmation page (confirmed: the
-  #   confirming POST, after the password), with the basis (the digest of
-  #   the row the page was shown with) and, for a switch that names the shop,
-  #   the domain the page named. The task clears and does nothing else.
+  #   is marked as owner now and gave the password again (password:,
+  #   checked here by FeedSettings::Reauth, before the lock: a wrong one is
+  #   counted, and after five in fifteen minutes none is checked), with the
+  #   basis (the digest of the row the page was shown with) and, for a
+  #   switch that names the shop, the domain the page named. The task
+  #   clears and does nothing else.
   # * the value: strictly what the page accepts (FeedSettings::Types),
   #   refused, never clamped; a model with a price for today.
   # * a switch saved in production only (AGENTS.md: never in a development
@@ -32,6 +34,8 @@ module FeedSettings
       def ok? = errors.empty?
       def changed? = !change.nil?
       def message = errors.join("; ")
+      # The password was wrong, or too many were: nothing else was checked.
+      def reauth_failed? = errors.any? { |error| Reauth::MESSAGES.include?(error) }
     end
 
     # Raised inside a takeover's savepoint where the copy would change what
@@ -94,28 +98,40 @@ module FeedSettings
     end
 
     # by: the AdminUser of the session, or for `bin/rails settings:clear` the
-    # name the operator gave (BY). host: the host the request came in on,
-    # which APP_HOST must keep.
-    def initialize(by:, host: nil)
+    # name the operator gave (BY). hosts: every host the request came in
+    # under (the Host header and a forwarded host), each of which APP_HOST
+    # must keep. password: what the owner typed on the confirmation page,
+    # for an owner switch; checked once per Save, kept in memory only and
+    # never shown (#inspect).
+    def initialize(by:, hosts: nil, password: nil)
       @by = by
-      @host = host.to_s.downcase.presence
+      @hosts = Array(hosts).filter_map { |host| host.to_s.downcase.sub(/:\d+\z/, "").presence }.uniq
+      @password = password
     end
 
-    # Saves a value. confirmed: the confirming POST of an owner switch, after
-    # the password.
-    def save(key, input, basis: nil, domain: nil, confirmed: false)
-      write(:saved, key, input, basis: basis, domain: domain, confirmed: confirmed)
+    def inspect = "#<#{self.class.name} by=#{@by.is_a?(AdminUser) ? "admin #{@by.id}" : 'task'}>"
+    alias_method :to_s, :inspect
+
+    # Saves a value.
+    def save(key, input, basis: nil, domain: nil)
+      write(:saved, key, input, basis: basis, domain: domain)
     end
 
     # Removes the saved value: Heroku's value, else the default, holds again.
-    def clear(key, basis: nil, domain: nil, confirmed: false)
-      write(:cleared, key, nil, basis: basis, domain: domain, confirmed: confirmed)
+    def clear(key, basis: nil, domain: nil)
+      write(:cleared, key, nil, basis: basis, domain: domain)
     end
 
     # Copies the value in effect, as the page would save it, from Heroku to
     # the page; refused where that would change what is in effect.
-    def take_over(key, domain: nil, confirmed: false)
-      write(:taken_over, key, nil, basis: nil, domain: domain, confirmed: confirmed)
+    def take_over(key, domain: nil)
+      write(:taken_over, key, nil, basis: nil, domain: domain)
+    end
+
+    # Whether the owner gave the right password: checked once, the first
+    # time an owner switch needs it, and then known. :ok, :wrong or :locked.
+    def reauth
+      @reauth ||= Reauth.check(@by, @password)
     end
 
     # What a save or a clearing would refuse, without the lock and without a
@@ -123,7 +139,7 @@ module FeedSettings
     # for the confirmation page, which says it and offers no button.
     def check(key, input, clear: false, take_over: false)
       action = clear ? :cleared : (take_over ? :taken_over : :saved)
-      Store.fresh { decide(action, key, input, basis: nil, domain: nil, confirmed: true, checking: true) }.first
+      Store.fresh { decide(action, key, input, basis: nil, domain: nil, checking: true) }.first
     end
 
     # The value a save would leave in effect (as text) and what a value of an
@@ -136,12 +152,16 @@ module FeedSettings
 
     private
 
-    def write(action, key, input, basis:, domain:, confirmed:)
+    def write(action, key, input, basis:, domain:)
+      # Before the lock and the transaction: a wrong password is counted
+      # whatever else happens, and a refused one checks nothing further.
+      return refused(key, Reauth.message(reauth)).first if password_needed?(key) && reauth != :ok
+
       result = nil
       ActiveRecord::Base.transaction(requires_new: true) do
         ActiveRecord::Base.connection.execute("SELECT pg_advisory_xact_lock(#{LOCK})")
         Store.fresh do
-          result, plan = decide(action, key, input, basis: basis, domain: domain, confirmed: confirmed, checking: false)
+          result, plan = decide(action, key, input, basis: basis, domain: domain, checking: false)
           result = apply(action, key, plan) if result.ok? && plan
         end
       end
@@ -152,11 +172,11 @@ module FeedSettings
     end
 
     # [a Result, and what to write (nil: nothing)].
-    def decide(action, key, input, basis:, domain:, confirmed:, checking:)
+    def decide(action, key, input, basis:, domain:, checking:)
       definition = Registry[key.to_s]
       return refused(key, "#{key} is not a setting the page takes") unless definition&.movable?
 
-      errors = who_errors(definition, action, confirmed: confirmed, checking: checking)
+      errors = who_errors(definition, action, checking: checking)
       return refused(key, *errors) if errors.any?
 
       value, errors = value_for(action, definition, input)
@@ -173,12 +193,21 @@ module FeedSettings
 
     # --- who ------------------------------------------------------------------------
 
-    def who_errors(definition, action, confirmed:, checking:)
+    # An owner switch, saved by an administrator who is an owner now: the
+    # password is asked. Anyone else is refused in who_errors without one.
+    def password_needed?(key)
+      definition = Registry[key.to_s]
+      definition&.movable? && definition.owner? && @by.is_a?(AdminUser) && AdminUser.where(id: @by.id, owner: true).exists?
+    end
+
+    # checking: the confirmation page asks what would be refused, before the
+    # password is typed.
+    def who_errors(definition, action, checking:)
       return (action == :cleared ? [] : [ "A value is saved on the settings page only; the task clears." ]) unless @by.is_a?(AdminUser)
 
       admin = checking ? AdminUser.find_by(id: @by.id) : AdminUser.lock.find_by(id: @by.id)
       return [ "The administrator no longer exists." ] if admin.nil?
-      return [ OWNER_ONLY ] if definition.owner? && !(admin.owner? && confirmed)
+      return [ OWNER_ONLY ] if definition.owner? && !(admin.owner? && (checking || @reauth == :ok))
       return [ "#{definition.key} #{PRODUCTION_ONLY}" ] if definition.production_only && action != :cleared && !production?
 
       []
@@ -254,28 +283,54 @@ module FeedSettings
       end
     end
 
-    # The page the owner is on stays reachable: the list keeps the host the
-    # request came in on (or none: every host). The task has no request.
+    # The page the owner is on stays reachable: the list keeps every host
+    # the request came in under, the Host header and a forwarded host alike,
+    # as Rails' host check asks for both (or none: every host). The task has
+    # no request.
     def app_host_errors(key)
       return [] unless key == "APP_HOST" && @by.is_a?(AdminUser)
-      return [ "APP_HOST cannot be changed without the host of the request" ] if @host.nil?
+      return [ "APP_HOST cannot be changed without the host of the request" ] if @hosts.empty?
 
       hosts = Hosts.list
-      return [] if hosts.nil? || (hosts.any? && ActionDispatch::HostAuthorization::Permissions.new(hosts).allows?(@host))
+      return [] if hosts.nil?
 
-      [ "APP_HOST must keep #{@host}, the host this page came in on: without it the settings page could not be reached" ]
+      permissions = ActionDispatch::HostAuthorization::Permissions.new(hosts)
+      missing = @hosts.reject { |host| hosts.any? && permissions.allows?(host) }
+      return [] if missing.empty?
+
+      [ "APP_HOST must keep #{missing.join(' and ')}, the #{missing.size == 1 ? 'host' : 'hosts'} this page came in under: " \
+        "without it the settings page could not be reached" ]
     end
 
     # Another shop is a migration once the app holds a product of the shop
-    # or wrote to it. The first value, the same one, and none pass.
+    # or wrote to it: the domain in effect after a save or a clearing,
+    # Heroku's value included, must be the one the app wrote to, and "none"
+    # is refused too. Before that, the first value and every other pass.
     def shop_domain_errors(key, before)
       return [] unless key == "SHOPIFY_SHOP_DOMAIN"
-
-      after = FeedSettings.shopify_shop_domain
-      return [] if before.nil? || after.nil? || after == before
       return [] unless ShopProduct.exists? || ShopPush.where(dry_run: false).exists?
 
+      written = written_domain || before
+      after = FeedSettings.shopify_shop_domain
+      return [] if written.nil? || after == written
+
       [ MIGRATION ]
+    end
+
+    # The shop the app wrote to: the newest domain a write named (a confirmed
+    # push, a scheduled draft) or that was in effect at a change of the
+    # setting (its value afterwards, else before), whichever is newest. A
+    # clearing in between ("none") does not reset it: the next save of
+    # another domain is still a move.
+    def written_domain
+      change = SettingChange.where(key: "SHOPIFY_SHOP_DOMAIN").order(created_at: :desc, id: :desc)
+                            .pluck(:created_at, :new_value, :old_value).find { |_, after, before| after || before }
+      records = [
+        ShopPushRequest.where(dry_run: false).where.not(shop_domain: nil).order(created_at: :desc).pick(:created_at, :shop_domain),
+        ScheduledDraft.order(started_at: :desc).pick(:started_at, :shop_domain),
+        ([ change[0], change[1] || change[2] ] if change)
+      ].compact
+      records.max_by(&:first)&.last&.downcase
     end
 
     # The shop of the drafts is chosen, not typed: the configured domain.

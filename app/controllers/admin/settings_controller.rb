@@ -7,24 +7,23 @@ module Admin
   # Every value is written by FeedSettings::Save, which checks everything
   # again. A setting that is not an owner switch is saved or cleared with
   # one request. An owner switch is shown on a confirmation page of its own
-  # (a GET that changes nothing), and written by that page's POST, which
-  # needs the signed-in owner's password (owner, 2026-12-15): a wrong one
-  # saves nothing and is logged with the administrator's ID alone, and the
-  # attempts are limited per administrator and address. An administrator
+  # (reached by a POST from its form, which changes nothing), and written by
+  # that page's POST, which needs the signed-in owner's password (owner,
+  # 2026-12-15). FeedSettings::Save checks it (FeedSettings::Reauth): a wrong
+  # one saves nothing and is counted in the database per administrator, and
+  # after five in fifteen minutes no password is checked. An administrator
   # who is not marked as owner sees the owner switches without a form.
   #
   # A secret is "set" or "not set", never a value; so is a personal value,
-  # which a person types anew to change it. The development-only variables
-  # are listed in docs/ENVIRONMENT.md alone.
+  # which a person types anew to change it, and which never travels in a
+  # URL: it goes from the form to the confirmation page in a POST body and
+  # stays in a hidden field there. The development-only variables are listed
+  # in docs/ENVIRONMENT.md alone.
   class SettingsController < BaseController
-    # The confirming POSTs that take the password.
-    rate_limit to: 5, within: 15.minutes, only: %i[commit take_over], by: -> { "#{current_admin&.id}:#{request.remote_ip}" },
-               with: -> { redirect_to admin_settings_path, alert: "Too many attempts. Try again in a few minutes.", status: :see_other }
-
     NOT_OWNER = "Only an administrator marked as owner changes an owner switch (bin/rails admin:owner, on the app).".freeze
-    WRONG_PASSWORD = "The password is not right. Nothing was saved.".freeze
+    TYPE_AGAIN = "Type the value on this page: a personal value is not taken from an address.".freeze
 
-    before_action :load_definition, only: %i[show update destroy confirm commit]
+    before_action :load_definition, only: %i[show update destroy confirm review commit]
 
     def index
       @query = text_param(:q)
@@ -53,6 +52,7 @@ module Admin
     # A setting that is not an owner switch: saved at once. An owner switch
     # goes to its confirmation page, and nothing is saved here.
     def update
+      return review if @definition.owner? && @definition.personal?
       return to_confirmation(value: value_param) if @definition.owner?
 
       result = saver.save(@definition.key, value_param, basis: text_param(:basis))
@@ -67,27 +67,41 @@ module Admin
     end
 
     # The confirmation page of an owner switch: names the change and
-    # changes nothing.
+    # changes nothing. A personal value is never read from the address.
     def confirm
       return redirect_to(admin_setting_path(@definition.key), alert: "#{@definition.key} needs no confirmation.") unless @definition.owner?
       return redirect_to(admin_setting_path(@definition.key), alert: NOT_OWNER) unless current_admin.owner?
+      return redirect_to(admin_setting_path(@definition.key), alert: TYPE_AGAIN) if @definition.personal? && !clearing?
 
       @proposal = proposal
     end
 
-    # The confirmed change of an owner switch: the owner, the password, then
-    # FeedSettings::Save checks the owner, the value, the basis and the
-    # domain again.
+    # The same page from the form's POST, so that the value travels in the
+    # body: what the form of an owner switch sends.
+    def review
+      return redirect_to(admin_setting_path(@definition.key), alert: "#{@definition.key} needs no confirmation.", status: :see_other) unless @definition.owner?
+      return redirect_to(admin_setting_path(@definition.key), alert: NOT_OWNER, status: :see_other) unless current_admin.owner?
+
+      @proposal = proposal
+      render :confirm
+    end
+
+    # The confirmed change of an owner switch: FeedSettings::Save checks the
+    # password, then the owner, the value, the basis and the domain again.
     def commit
       return redirect_to(admin_setting_path(@definition.key), alert: NOT_OWNER, status: :see_other) unless @definition.owner? && current_admin.owner?
-      return wrong_password { @proposal = proposal } unless password?
 
-      options = { basis: text_param(:basis), domain: params[:shop].to_s, confirmed: true }
-      result = clearing? ? saver.clear(@definition.key, **options) : saver.save(@definition.key, value_param, **options)
+      save = saver(password: password_param)
+      options = { basis: text_param(:basis), domain: params[:shop].to_s }
+      result = clearing? ? save.clear(@definition.key, **options) : save.save(@definition.key, value_param, **options)
       return done(result) if result.ok?
 
       @proposal = proposal
-      @refusal = result.errors
+      if result.reauth_failed?
+        flash.now[:alert] = result.message
+      else
+        @refusal = result.errors
+      end
       render :confirm, status: :unprocessable_content
     end
 
@@ -102,10 +116,12 @@ module Admin
     def take_over
       return redirect_to(admin_settings_path, alert: NOT_OWNER, status: :see_other) unless current_admin.owner?
 
-      owners = pending_owner_switches?
-      return wrong_password { load_takeover } if owners && !password?
-
-      outcome = takeover_service.call(basis: text_param(:basis), owners: owners, domain: params[:shop].to_s)
+      outcome = takeover_service(password: password_param).call(basis: text_param(:basis), domain: params[:shop].to_s)
+      if outcome.refused?
+        load_takeover
+        flash.now[:alert] = outcome.refusal
+        return render(:takeover, status: :unprocessable_content)
+      end
       if outcome.stale?
         return redirect_to(takeover_admin_settings_path, alert: "The values changed since the page was shown: look at it again. Nothing was copied.", status: :see_other)
       end
@@ -122,26 +138,19 @@ module Admin
       raise ActiveRecord::RecordNotFound, "No such setting" if @definition.nil? || @definition.stays == :development
     end
 
-    def saver = FeedSettings::Save.new(by: current_admin, host: request.host)
-    def takeover_service = FeedSettings::Takeover.new(by: current_admin, host: request.host)
+    def saver(password: nil) = FeedSettings::Save.new(by: current_admin, hosts: request_hosts, password: password)
+    def takeover_service(password: nil) = FeedSettings::Takeover.new(by: current_admin, hosts: request_hosts, password: password)
+
+    # Every host the request came in under: the Host header and the host
+    # Rails reads (a forwarded host where a proxy sent one). Rails' host
+    # check asks for both, so APP_HOST must keep both.
+    def request_hosts = [ request.get_header("HTTP_HOST"), request.host ]
 
     # The value as typed: a String, or nothing.
     def value_param = params[:value].is_a?(String) ? params[:value] : nil
     def clearing? = params[:clear] == "1"
 
-    def password?
-      password = params[:password]
-      password.is_a?(String) && password.present? && current_admin.authenticate(password).present?
-    end
-
-    # Nothing is saved; the page is shown again with a message, and the
-    # attempt is logged with the administrator's ID alone.
-    def wrong_password
-      EventLog.warn("settings.reauth_failed", admin: current_admin.id)
-      yield
-      flash.now[:alert] = WRONG_PASSWORD
-      render(action_name == "take_over" ? :takeover : :confirm, status: :unprocessable_content)
-    end
+    def password_param = params[:password].is_a?(String) ? params[:password] : nil
 
     def proposal = FeedSettings::Proposal.for(@definition, input: value_param, clear: clearing?, save: saver)
 
@@ -179,7 +188,5 @@ module Admin
       @basis = takeover_service.basis(@candidates)
       @domain = FeedSettings.shopify_shop_domain
     end
-
-    def pending_owner_switches? = takeover_service.candidates.any? { |candidate| candidate.ready? && candidate.owner? }
   end
 end

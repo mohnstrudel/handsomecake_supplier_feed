@@ -57,7 +57,8 @@
       </p>
     <% elsif owner_switch %>
       <p class="mt-1 text-xs text-zinc-500">An owner switch: the next page names the change and asks for your password.</p>
-      <%= form_with url: confirm_admin_setting_path(@entry.key), method: :get, class: "mt-3 flex flex-wrap items-end gap-2", id: "change-form" do %>
+      <%# A POST, so that the value is in the body and never in an address; the confirmation page is a page of its own, not a Turbo answer. %>
+      <%= form_with url: review_admin_setting_path(@entry.key), method: :post, data: { turbo: false }, class: "mt-3 flex flex-wrap items-end gap-2", id: "change-form" do %>
         <%= render "admin/settings/field", entry: @entry, typed: @typed %>
         <%= submit_tag "Review the change", name: nil, class: primary %>
       <% end %>
