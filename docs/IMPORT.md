@@ -557,11 +557,14 @@ The three examples of the owner, as the specs build them:
 **A simpler and a richer version** (owner, 2026-12-15, #79: Yunyu Studio's
 Caleb, "A" / "B (with LED)", one version the character on a simple base,
 the other on a large, elaborate base with a background: "a classic case of
-Regular / Deluxe / Exclusive"). An **option of versions** has two to four
-values (three versions and a set), at least one a letter, a supplier's
-letter or a value code does not read, none worded Regular, Deluxe or
-Exclusive by the supplier or a spelling of one, and not every value a
-colour. Where the supplier writes the shop's entries exactly ("No LED" /
+Regular / Deluxe / Exclusive"). An **option of versions** has two or three
+values that are no set, and at most one set beside them (a value code
+reads as the shop's `Combo`, or with "+", "set", "combo", "bundle" or
+"both" in it); at least one a letter, a supplier's letter or a value code
+does not read; none worded Regular, Deluxe or Exclusive by the supplier, a
+spelling of one or an abbreviation (`DX`, `EX`, `Reg`:
+`VariantProposal::SCOPE_ABBREVIATIONS`, a closed list); and not every
+value a colour. Four versions without a set are read as before. Where the supplier writes the shop's entries exactly ("No LED" /
 "With LED", "Bikini" / "Nude") nothing is compared (the owner's decision
 1). Such an option is **compared** while none of its listed variants is the
 shop's, has an edition a person set or holds an edition already: after the
@@ -576,8 +579,14 @@ values that are no combination, where there are two or three:
 | Not told | as worded, with a note | wait for a person | wait for a person |
 
 Where the colours tell the values apart ("A: Red apple" / "B: Blue
-apple"), the colours carry and the verdict is not used; so do words the
-model reads as Regular, Deluxe or Exclusive. Regular/Deluxe wins over a
+apple"), the colours carry and the verdict is not used. **A model's
+Regular, Deluxe or Exclusive is a claim, not the supplier's word** (review
+of #79): where the model reads the words of a compared option ("Collector",
+"Fan") as one of the three, it stands only where the photos show tiers and
+give that value the same edition; where they show versions of the same
+scope, tiers in another order, or do not tell, the option waits for a
+person and no edition is written for it. The supplier's own words and
+abbreviations ("Reg" / "DX") are not compared and stand. Regular/Deluxe wins over a
 feature the words name: "With LED" is not written, stays visible under the
 variant's name ("At the supplier: Version: B (with LED)"), and the note
 says it was not used. The names are the shop's entries, looked up before
@@ -2000,8 +2009,9 @@ in the code and has tests; a different decision is a small change.
   interface before stage 2 (#28) pushes by itself.
 * The comparison of versions sees at most ten approved photos; a version
   shown only in a photo beyond them is not seen, and the versions are then
-  not told. An option of four versions without a set gets no verdict, and
-  is read as before. A product prepared before the rule keeps what it was
+  not told. An option of four versions without a set, or of two sets, is
+  not compared and is read as before; a set code does not recognise by its
+  words makes the option one of four values. A product prepared before the rule keeps what it was
   proposed and is corrected by a person.
 * The admin interface has been rendered against the local development data
   and is covered by request specs; nobody has worked a real backlog with it.

@@ -319,9 +319,10 @@ Read `docs/AI.md` first.
   describes; what a variant gets is the code's. Photos for two kinds of
   option only, approved ones through `Ai::Photos`, after the content
   review: an option where one value names an edition and another does not;
-  and an option of two or three versions of which at least one is a letter
-  or a value code does not read, and none is worded Regular, Deluxe or
-  Exclusive by the supplier (owner, 2026-12-15, #79). For the second the
+  and an option of two or three versions (and at most one set beside
+  them) of which at least one is a letter or a value code does not read,
+  and none is worded Regular, Deluxe or Exclusive by the supplier, or
+  abbreviated (`DX`, `EX`, `Reg`) (owner, 2026-12-15, #79). For the second the
   model describes what each version contains (its base, a backdrop,
   further figures, extra parts, lighting) and how it knows which value a
   photo shows. It is never asked which version is Regular, Deluxe or
@@ -447,6 +448,11 @@ Read `docs/IMPORT.md` first.
     photos, where the model was not sure, or where the facts it described
     and the order it stated disagree; lighting alone as more scope;
     `Exclusive` for a third version that is not more than the second;
+  * a model's reading of a compared value as `Regular`, `Deluxe` or
+    `Exclusive` that stands without photos showing the same order of
+    increasing scope, or an abbreviation in `SCOPE_ABBREVIATIONS` without
+    an example in the spec;
+  * a comparison of four versions, or of two sets;
   * an edition from the photos for an option one of whose variants holds
     an edition, is the shop's or has a person's value;
   * a fact, a rank or a number of versions as a setting.
