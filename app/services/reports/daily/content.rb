@@ -93,7 +93,13 @@ module Reports
         @named = {}
       end
 
-      def call
+      # One set of settings for the whole report (FeedSettings.with_snapshot):
+      # a value saved while it is built does not split it.
+      def call = FeedSettings.with_snapshot { content }
+
+      private
+
+      def content
         {
           "version" => VERSION,
           "day" => @day.iso8601,
@@ -113,8 +119,6 @@ module Reports
           "scheduled_drafts" => scheduled_drafts
         }
       end
-
-      private
 
       # --- the sections -------------------------------------------------------------
 

@@ -1,13 +1,78 @@
-# Central, environment-driven settings. Every value has a safe default so the
-# application boots without configuration; see docs/ENVIRONMENT.md.
+# Central settings. Every value has a safe default so the application boots
+# without configuration; see docs/ENVIRONMENT.md.
+#
+# Each reader parses the text raw(key) gives (#76): the value saved on the
+# settings page, else the environment's (Heroku's config var), else nothing,
+# so that the reader's default holds. With no row in `settings` every reader
+# reads the environment, as it always did. The registry
+# (FeedSettings::Registry) describes every setting; the secrets are read from
+# the environment only (AGENTS.md, rule 10).
 module FeedSettings
   module_function
 
   DEFAULT_USER_AGENT = "HandsomeCakeSupplierFeed/1.0 (supplier catalog synchronisation)".freeze
 
+  # The text a reader parses: the page's value where the page would still
+  # accept it; the empty string where it would not any more, so that the
+  # reader's default holds and never the environment's value (a release that
+  # narrows a range must not switch something on); else the environment's.
+  # A key the registry does not know reads the environment alone.
+  def raw(key)
+    return ENV[key] if environment_only? || !Registry[key]&.movable?
+
+    stored = Store.value(key)
+    return ENV[key] if stored.nil?
+
+    result = Types.cast(Registry[key], stored)
+    result.ok? ? result.value : ""
+  end
+
+  # Where the value in effect comes from: :page, :page_invalid (saved, no
+  # longer accepted: the default holds), :heroku or :default.
+  def source(key)
+    if !environment_only? && Registry[key]&.movable? && !(stored = Store.value(key)).nil?
+      Types.valid?(Registry[key], stored) ? :page : :page_invalid
+    elsif ENV[key].to_s.strip.present? then :heroku
+    else :default
+    end
+  end
+
+  # The environment's value of a setting, as Heroku holds it: for the page
+  # and ops:check, which say where it differs from what is in effect.
+  def heroku(key) = ENV[key]
+
+  # Reads the environment alone within the block: for what reads a setting
+  # while the process starts, when the table may not exist yet.
+  def environment_only
+    previous = ActiveSupport::IsolatedExecutionState[:feed_settings_environment_only]
+    ActiveSupport::IsolatedExecutionState[:feed_settings_environment_only] = true
+    yield
+  ensure
+    ActiveSupport::IsolatedExecutionState[:feed_settings_environment_only] = previous
+  end
+
+  def environment_only? = ActiveSupport::IsolatedExecutionState[:feed_settings_environment_only] == true
+
+  # What a process reads while it starts (config/initializers/mail.rb): the
+  # settings, or the environment alone where the database or the table
+  # cannot be read (db:create, assets:precompile, the first db:migrate).
+  def at_start
+    yield
+  rescue ActiveRecord::ActiveRecordError
+    environment_only { yield }
+  end
+
+  # One set of saved values for a bounded piece of work that reads many
+  # settings and must be consistent (Reports::Daily::Content). It never
+  # outlives its block.
+  def with_snapshot(&) = Store.with_snapshot(&)
+
+  def scraper_user_agent = raw("SCRAPER_USER_AGENT").presence || DEFAULT_USER_AGENT
+  def scraper_contact = raw("SCRAPER_CONTACT").presence
+
   def user_agent
-    base = ENV["SCRAPER_USER_AGENT"].presence || DEFAULT_USER_AGENT
-    contact = ENV["SCRAPER_CONTACT"].presence
+    base = scraper_user_agent
+    contact = scraper_contact
     contact && !base.include?(contact) ? "#{base} (+#{contact})" : base
   end
 
@@ -72,17 +137,24 @@ module FeedSettings
   # Outgoing mail. Without SMTP_ADDRESS nothing is sent (config/initializers/mail.rb).
   SMTP_ENCRYPTIONS = %w[starttls tls none].freeze
 
-  def mail_from = ENV["MAIL_FROM"].presence || "HandsomeCake Supplier Feed <no-reply@localhost>"
+  def mail_from = raw("MAIL_FROM").presence || "HandsomeCake Supplier Feed <no-reply@localhost>"
   def mail_configured? = smtp_settings.present?
 
+  def smtp_address = raw("SMTP_ADDRESS").presence
+  def smtp_port = integer("SMTP_PORT", 587)
+  def smtp_domain = raw("SMTP_DOMAIN").presence
+  def smtp_authentication = raw("SMTP_AUTHENTICATION").presence || "plain"
+
+  # The server's settings come from FeedSettings; the user name and the
+  # password from the environment only (AGENTS.md, rule 10).
   def smtp_settings
-    address = ENV["SMTP_ADDRESS"].presence or return nil
-    port = integer("SMTP_PORT", 587)
+    address = smtp_address or return nil
+    port = smtp_port
     user = ENV["SMTP_USERNAME"].presence
     settings = {
-      address: address, port: port, domain: ENV["SMTP_DOMAIN"].presence,
+      address: address, port: port, domain: smtp_domain,
       user_name: user, password: (ENV["SMTP_PASSWORD"].presence if user),
-      authentication: (ENV["SMTP_AUTHENTICATION"].presence || "plain" if user),
+      authentication: (smtp_authentication if user),
       open_timeout: 10, read_timeout: 30
     }.compact
 
@@ -95,21 +167,33 @@ module FeedSettings
   end
 
   def smtp_encryption(port)
-    value = ENV["SMTP_ENCRYPTION"].to_s.strip.downcase
+    value = raw("SMTP_ENCRYPTION").to_s.strip.downcase
     return value if SMTP_ENCRYPTIONS.include?(value)
 
     port == 465 ? "tls" : "starttls"
   end
 
+  # The host names the app answers to (APP_HOST), read at every request by
+  # the host check of production (FeedSettings::Hosts). None: every host.
+  def app_hosts = raw("APP_HOST").to_s.split(",").filter_map { |host| host.strip.presence }
+
   # Host for links in mails: the first name in APP_HOST.
-  def app_host = ENV["APP_HOST"].to_s.split(",").filter_map { |host| host.strip.presence }.first
+  def app_host = app_hosts.first
+
+  # The links in mails, read at every mail (ApplicationMailer): nil without
+  # APP_HOST, so that the mailer's configured default holds.
+  def mail_url_options
+    host = app_host
+    { host: host, protocol: "https", port: nil } if host
+  end
 
   # The recipients of the daily report (REPORT_TO, comma separated): the
   # entries that are addresses, each once. Anything else is dropped; with
   # none left nothing is sent. There is no fallback to another address. A
-  # personal value: it appears in no log, no row and no output.
+  # personal value: it appears in no log, no report and no output; its one
+  # row is `settings`.
   def report_recipients
-    ENV["REPORT_TO"].to_s.split(",").filter_map { |entry| entry.strip.presence }
+    raw("REPORT_TO").to_s.split(",").filter_map { |entry| entry.strip.presence }
                     .select { |entry| entry.match?(URI::MailTo::EMAIL_REGEXP) }.uniq(&:downcase)
   end
 
@@ -137,7 +221,7 @@ module FeedSettings
   end
 
   def ai_reasoning_effort
-    value = ENV["AI_REASONING_EFFORT"].to_s.strip.downcase
+    value = raw("AI_REASONING_EFFORT").to_s.strip.downcase
     AI_REASONING_EFFORTS.include?(value) ? value : "low"
   end
 
@@ -153,7 +237,7 @@ module FeedSettings
   # The shop's time zone: where a day of the business, a budget day and a
   # budget month begin.
   def business_time_zone
-    ActiveSupport::TimeZone[ENV["BUSINESS_TIME_ZONE"].to_s.strip] || ActiveSupport::TimeZone["Europe/Berlin"]
+    ActiveSupport::TimeZone[raw("BUSINESS_TIME_ZONE").to_s.strip] || ActiveSupport::TimeZone["Europe/Berlin"]
   end
 
   # "Today" for a day the owner counts (a purchase's date, the day of the
@@ -180,12 +264,12 @@ module FeedSettings
   # A REPORT_TIME that is set and counts as the default, to say so
   # (ops:check); nil otherwise.
   def report_time_invalid
-    value = ENV["REPORT_TIME"].to_s.strip
+    value = raw("REPORT_TIME").to_s.strip
     value.present? && report_time_value.nil? ? value.truncate(20) : nil
   end
 
   def report_time_value
-    match = ENV["REPORT_TIME"].to_s.strip.match(/\A(\d{1,2}):(\d{2})\z/)
+    match = raw("REPORT_TIME").to_s.strip.match(/\A(\d{1,2}):(\d{2})\z/)
     return nil unless match && match[1].to_i <= 23 && match[2].to_i <= 59
 
     value = format("%02d:%02d", match[1].to_i, match[2].to_i)
@@ -236,14 +320,14 @@ module FeedSettings
     value.truncate(40) unless value.nil? || IMPORT_AUTOMATION_STAGES.include?(value)
   end
 
-  def import_automation_value = ENV["IMPORT_AUTOMATION"].to_s.strip.downcase.presence
+  def import_automation_value = raw("IMPORT_AUTOMATION").to_s.strip.downcase.presence
 
   # The first day (YYYY-MM-DD, in BUSINESS_TIME_ZONE) on which a listing the
   # feed saw for the first time is new to the scheduled run. Without it no
   # new listing is taken in: the historical catalog is never prepared by
   # accident.
   def import_automation_since
-    value = ENV["IMPORT_AUTOMATION_SINCE"].to_s.strip
+    value = raw("IMPORT_AUTOMATION_SINCE").to_s.strip
     Date.iso8601(value) if value.match?(/\A\d{4}-\d{2}-\d{2}\z/)
   rescue Date::Error
     nil
@@ -265,7 +349,7 @@ module FeedSettings
   # CONFIRM=<the shop's domain>. Not set, or not the configured domain: the
   # stage drafts writes nothing and says so. Set by the owner on the app only.
   def import_automation_shop
-    domain = ENV["IMPORT_AUTOMATION_SHOP"].to_s.strip.downcase.delete_prefix("https://").delete_suffix("/")
+    domain = raw("IMPORT_AUTOMATION_SHOP").to_s.strip.downcase.delete_prefix("https://").delete_suffix("/")
     domain if domain.match?(SHOPIFY_DOMAIN)
   end
 
@@ -296,12 +380,12 @@ module FeedSettings
   SHOPIFY_API_VERSION = "2026-10".freeze
 
   def shopify_shop_domain
-    domain = ENV["SHOPIFY_SHOP_DOMAIN"].to_s.strip.downcase.delete_prefix("https://").delete_suffix("/")
+    domain = raw("SHOPIFY_SHOP_DOMAIN").to_s.strip.downcase.delete_prefix("https://").delete_suffix("/")
     domain if domain.match?(SHOPIFY_DOMAIN)
   end
 
   def shopify_api_version
-    version = ENV["SHOPIFY_API_VERSION"].to_s.strip
+    version = raw("SHOPIFY_API_VERSION").to_s.strip
     version.match?(/\A20\d\d-(01|04|07|10)\z/) ? version : SHOPIFY_API_VERSION
   end
 
@@ -347,31 +431,31 @@ module FeedSettings
   end
 
   def list(key, default)
-    values = ENV[key].to_s.split(",").filter_map { |value| value.strip.presence }
+    values = raw(key).to_s.split(",").filter_map { |value| value.strip.presence }
     values.empty? ? default : values.uniq
   end
 
-  def text(key, default) = ENV[key].to_s.strip.presence || default
+  def text(key, default) = raw(key).to_s.strip.presence || default
 
   def integer(key, default)
-    value = ENV[key].to_s.strip
+    value = raw(key).to_s.strip
     value.match?(/\A-?\d+\z/) ? value.to_i : default
   end
 
   def float(key, default)
-    value = ENV[key].to_s.strip
+    value = raw(key).to_s.strip
     value.match?(/\A-?\d+(\.\d+)?\z/) ? value.to_f : default.to_f
   end
 
   # Money: never a Float. Anything that is not a plain non-negative number
   # falls back to the default.
   def decimal(key, default)
-    value = ENV[key].to_s.strip
+    value = raw(key).to_s.strip
     BigDecimal(value.match?(/\A\d+(\.\d+)?\z/) ? value : default.to_s)
   end
 
   def boolean(key, default)
-    value = ENV[key].to_s.strip.downcase
+    value = raw(key).to_s.strip.downcase
     return default if value.empty?
 
     %w[1 true yes on].include?(value)
