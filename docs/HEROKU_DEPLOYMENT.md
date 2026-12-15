@@ -538,6 +538,22 @@ deployment does not depend on what the buildpack may or may not set by default.
 that does not match, such as `your-app-name.herokuapp.com` without the suffix,
 makes the app answer every request with "Blocked hosts". All variables are described in `docs/ENVIRONMENT.md`.
 
+**Admin → Settings** lists every setting with its description, the value in
+effect and where it comes from: a value saved on the page, else the config
+var, else the default (`docs/ENVIRONMENT.md`, "Where a value comes from").
+This version of the page reads only, so every value is still set here with
+`heroku config:set`. It marks a config var the page would not accept, and
+`bin/rails ops:check` names the source of each value in its section
+"Settings". The secrets of the command above stay in Heroku in any case.
+
+The process settings (`WEB_CONCURRENCY`, `RAILS_MAX_THREADS`, `JOB_THREADS`,
+`DB_POOL`, `SOLID_QUEUE_IN_PUMA`, `RAILS_LOG_LEVEL`) and the SMTP settings are
+read when a process starts. In production a process reads the six with one
+short query of its own before Rails is loaded (`lib/boot_settings.rb`); when
+that fails, as on the very first deploy before the release phase migrated,
+it starts with the config vars, else the defaults, and logs
+`settings.boot_unreadable`.
+
 The FNC supplier row is created by the seed with the robots policy
 `permission_granted`, because the operator confirmed FNC's permission (see
 `docs/FNC_INTEGRATION.md`). To deploy in the strict mode instead, set
