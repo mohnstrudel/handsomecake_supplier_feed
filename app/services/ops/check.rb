@@ -1,8 +1,10 @@
 module Ops
   # Where the app stands for the stages of the scheduled run: stage 1
-  # (IMPORT_AUTOMATION=dry_run) and stage 2 (drafts), from the environment and
-  # the database alone: bin/rails ops:check (docs/HEROKU_DEPLOYMENT.md,
-  # "Switching on stage 1" and "Switching on stage 2").
+  # (IMPORT_AUTOMATION=dry_run) and stage 2 (drafts), from the settings, the
+  # environment and the database alone: bin/rails ops:check
+  # (docs/HEROKU_DEPLOYMENT.md, "Switching on stage 1" and "Switching on
+  # stage 2"). A setting is read as the app reads it (FeedSettings.raw), and
+  # its line ends in its source: (page), (Heroku) or (default).
   #
   # It sends no request: it builds no Shopify::Client, Seal::Client,
   # Ai::Client or Http::Client, and asks libvips on this machine only. It
@@ -20,31 +22,14 @@ module Ops
 
     MARKS = { ok: "ok", missing: "!!", optional: "--" }.freeze
 
-    # The settings whose values are credentials, by what the code does with
-    # them. Their values are never read for anything but whether they are set.
-    SECRETS = {
-      "DATABASE_URL" => "carries the database's password (config/database.yml)",
-      "SECRET_KEY_BASE" => "signs the admin session cookie",
-      "API_TOKEN" => "a bearer token of the REST API and the feeds (FeedSettings.api_tokens)",
-      "API_TOKENS" => "further bearer tokens, for rotation",
-      "ADMIN_PASSWORD" => "the first administrator's password (db/seeds.rb)",
-      "OPENAI_API_KEY" => "sent in the Authorization header to the model API (Ai::Providers::OpenAi)",
-      "SHOPIFY_CLIENT_ID" => "half of the app's client credentials, which FeedSettings calls secrets",
-      "SHOPIFY_CLIENT_SECRET" => "asks the shop for an access token, and checks the app's webhooks",
-      "SHOPIFY_ADMIN_TOKEN" => "sent in the X-Shopify-Access-Token header",
-      "SHOPIFY_WEBHOOK_SECRET" => "the key the shop signs its webhooks with (Stock::Webhook)",
-      "SEAL_API_TOKEN" => "sent in the X-Seal-Token header (Seal::Client)",
-      "SMTP_USERNAME" => "the SMTP login; at some providers an API token",
-      "SMTP_PASSWORD" => "the SMTP password"
-    }.freeze
+    # The settings whose values are credentials, from the registry. Their
+    # values are never read for anything but whether they are set.
+    SECRETS = FeedSettings::Registry.secrets.reject(&:personal?).to_h { |definition| [ definition.key, definition.description ] }.freeze
 
     # Values about a person or an address: said to be set, never shown.
-    PERSONAL = {
-      "ADMIN_EMAIL" => "the first administrator's address (db/seeds.rb)",
-      "MAIL_FROM" => "the sender's address",
-      "SCRAPER_CONTACT" => "a contact URL or address in the User-Agent",
-      "REPORT_TO" => "the daily report's recipients (FeedSettings.report_recipients)"
-    }.freeze
+    PERSONAL = FeedSettings::Registry.personal.to_h { |definition| [ definition.key, definition.description ] }.freeze
+
+    SOURCES = { page: "page", heroku: "Heroku", default: "default" }.freeze
 
     # A Scheduler entry is too old when its last run started longer ago than
     # twice its interval and a quarter of an hour: Heroku runs a scheduled
@@ -88,6 +73,7 @@ module Ops
       section("The webhook (not needed for stage 1)") { webhook }
       section("Jobs (not needed for stage 1)") { jobs }
       section("Mail (not needed for stage 1)") { mail }
+      section("Settings") { settings }
       render
     end
 
@@ -108,8 +94,9 @@ module Ops
       if admins.positive? then ok("Administrators", admins.to_s)
       else missing("Administrators", "none: nobody can sign in to the admin interface (bin/rails admin:create)", need: :health)
       end
-      hosts = ENV["APP_HOST"].to_s.split(",").filter_map { |host| host.strip.presence }
-      if hosts.any? then ok("APP_HOST", hosts.join(", "))
+      hosts = FeedSettings.app_hosts
+      if hosts.any? then ok("APP_HOST", "#{hosts.join(', ')}#{origin('APP_HOST')}")
+      elsif set?("APP_HOST") then missing("APP_HOST", "set, but names no host: every request is refused but /up", need: :health)
       else optional("APP_HOST", "not set: host authorization is off (recommended in production), and links in mails point to localhost")
       end
       presence("SCRAPER_CONTACT", absent: "not set: recommended, a contact in the User-Agent the supplier sees")
@@ -121,7 +108,7 @@ module Ops
 
     def shop
       domain = FeedSettings.shopify_shop_domain
-      if domain then ok("SHOPIFY_SHOP_DOMAIN", domain)
+      if domain then ok("SHOPIFY_SHOP_DOMAIN", "#{domain}#{origin('SHOPIFY_SHOP_DOMAIN')}")
       elsif set?("SHOPIFY_SHOP_DOMAIN") then missing("SHOPIFY_SHOP_DOMAIN", "set, but not a <name>.myshopify.com domain: taken as not set", need: :stage_one)
       else missing("SHOPIFY_SHOP_DOMAIN", "not set: the scheduled run makes no dry run", need: :stage_one)
       end
@@ -151,9 +138,9 @@ module Ops
       effective = FeedSettings.shopify_api_version
       if !set?("SHOPIFY_API_VERSION") then ok("SHOPIFY_API_VERSION", "#{pinned} (default: the pinned version)")
       elsif effective != pinned
-        missing("SHOPIFY_API_VERSION", "#{effective} (set): every document was checked against #{pinned}; raising it is a change of its own (docs/SHOPIFY.md)",
+        missing("SHOPIFY_API_VERSION", "#{effective}#{origin('SHOPIFY_API_VERSION')}: every document was checked against #{pinned}; raising it is a change of its own (docs/SHOPIFY.md)",
                 need: :health)
-      elsif ENV["SHOPIFY_API_VERSION"].strip == pinned then ok("SHOPIFY_API_VERSION", "#{pinned} (set: the pinned version)")
+      elsif FeedSettings.raw("SHOPIFY_API_VERSION").strip == pinned then ok("SHOPIFY_API_VERSION", "#{pinned}#{origin('SHOPIFY_API_VERSION')}: the pinned version")
       else missing("SHOPIFY_API_VERSION", "set, but not a version (YYYY-MM): #{pinned} is used", need: :health)
       end
     end
@@ -191,7 +178,7 @@ module Ops
       if (fallback = FeedSettings.ai_fallback_model)
         priced("AI_FALLBACK_MODEL", fallback, "a second opinion on an image")
       else
-        ok("AI_FALLBACK_MODEL", "none (set): an image the vision model stays unsure about goes to a person")
+        ok("AI_FALLBACK_MODEL", "none#{origin('AI_FALLBACK_MODEL')}: an image the vision model stays unsure about goes to a person")
       end
       ok("AI_REASONING_EFFORT", "#{FeedSettings.ai_reasoning_effort}#{origin('AI_REASONING_EFFORT')}")
       budgets
@@ -215,7 +202,7 @@ module Ops
         "AI_MAX_COST_PER_PRODUCT_USD" => FeedSettings.ai_max_cost_per_product_usd
       }.each do |name, amount|
         text = "#{Ai::Cost.format(amount, 2)} USD"
-        if set?(name) && !ENV[name].strip.match?(/\A\d+(\.\d+)?\z/)
+        if set?(name) && !FeedSettings.raw(name).strip.match?(/\A\d+(\.\d+)?\z/)
           missing(name, "set, but not an amount: #{text} (the default) is used", need: :health)
         elsif amount.zero?
           missing(name, "#{text}#{origin(name)}: no paid call is allowed", need: :stage_one)
@@ -264,7 +251,7 @@ module Ops
       stage
       since
       zone = FeedSettings.business_time_zone.tzinfo.name
-      if set?("BUSINESS_TIME_ZONE") && ActiveSupport::TimeZone[ENV["BUSINESS_TIME_ZONE"].strip].nil?
+      if set?("BUSINESS_TIME_ZONE") && ActiveSupport::TimeZone[FeedSettings.raw("BUSINESS_TIME_ZONE").strip].nil?
         missing("BUSINESS_TIME_ZONE", "set, but not a time zone: #{zone} is used", need: :health)
       else
         ok("BUSINESS_TIME_ZONE", "#{zone}#{origin('BUSINESS_TIME_ZONE')}")
@@ -354,7 +341,7 @@ module Ops
       date = FeedSettings.import_automation_since
       if date
         later = date > FeedSettings.business_day(@now) ? ": a day to come, nothing is new before it" : ""
-        ok("IMPORT_AUTOMATION_SINCE", "#{date.iso8601}#{later}")
+        ok("IMPORT_AUTOMATION_SINCE", "#{date.iso8601}#{origin('IMPORT_AUTOMATION_SINCE')}#{later}")
       elsif set?("IMPORT_AUTOMATION_SINCE")
         missing("IMPORT_AUTOMATION_SINCE", "set, but not a day (YYYY-MM-DD): no new listing is taken in", need: :stage_one)
       else
@@ -516,15 +503,17 @@ module Ops
     end
 
     def jobs
-      raw = ENV["SOLID_QUEUE_IN_PUMA"].to_s.strip
-      in_puma = %w[0 false no off].exclude?(raw.downcase)
-      if in_puma then ok("SOLID_QUEUE_IN_PUMA", "#{raw.presence || 'not set'}: the web dyno runs the jobs, in Puma (the default)")
-      else ok("SOLID_QUEUE_IN_PUMA", "#{raw}: the web dyno does not run them; a worker dyno does (bin/jobs)")
+      raw = BootSettings.raw("SOLID_QUEUE_IN_PUMA").to_s.strip
+      in_puma = BootSettings.solid_queue_in_puma?
+      started = started_source("SOLID_QUEUE_IN_PUMA")
+      if in_puma then ok("SOLID_QUEUE_IN_PUMA", "#{raw.presence || 'not set'}#{started}: the web dyno runs the jobs, in Puma (the default)")
+      else ok("SOLID_QUEUE_IN_PUMA", "#{raw}#{started}: the web dyno does not run them; a worker dyno does (bin/jobs)")
       end
-      plain("JOB_THREADS", 3)
-      plain("WEB_CONCURRENCY", 0)
-      plain("RAILS_MAX_THREADS", 3)
-      ok("DB_POOL", "#{ActiveRecord::Base.connection_pool.size} connections a process#{set?('DB_POOL') ? ' (set)' : ': RAILS_MAX_THREADS + JOB_THREADS + 5'}")
+      plain("JOB_THREADS")
+      plain("WEB_CONCURRENCY")
+      plain("RAILS_MAX_THREADS")
+      pool = BootSettings.source("DB_POOL") == :default ? ": RAILS_MAX_THREADS + JOB_THREADS + 5" : started_source("DB_POOL")
+      ok("DB_POOL", "#{ActiveRecord::Base.connection_pool.size} connections a process#{pool}")
       processes(in_puma)
       failed_jobs
       waiting_jobs
@@ -568,13 +557,13 @@ module Ops
     end
 
     def mail
-      address = ENV["SMTP_ADDRESS"].to_s.strip
+      address = FeedSettings.smtp_address.to_s.strip
       if address.empty?
         optional("SMTP_ADDRESS", "not set: no mail is sent (not needed for stage 1; the daily report is stored, not sent)")
       else
-        ok("SMTP_ADDRESS", address.truncate(80))
-        port = FeedSettings.integer("SMTP_PORT", 587)
-        ok("SMTP_PORT", "#{port}, #{FeedSettings.smtp_encryption(port)}")
+        ok("SMTP_ADDRESS", "#{address.truncate(80)}#{origin('SMTP_ADDRESS')}")
+        port = FeedSettings.smtp_port
+        ok("SMTP_PORT", "#{port}, #{FeedSettings.smtp_encryption(port)}#{origin('SMTP_PORT')}")
       end
       presence("SMTP_USERNAME")
       presence("SMTP_PASSWORD")
@@ -616,6 +605,56 @@ module Ops
       when "failed" then "refused after #{report.attempts} #{report.attempts == 1 ? 'attempt' : 'attempts'} (#{report.error&.dig('class')})"
       when "unknown" then "the outcome of its delivery is unknown: it may have arrived (bin/rails report:send AGAIN=yes sends it again)"
       end
+    end
+
+    # Where the settings come from (FeedSettings::Registry): how many from
+    # the settings page and from Heroku, the Heroku variables a saved value
+    # overrides, a saved value that is no longer accepted (its default
+    # holds), a Heroku value the page would not accept (read as before), and
+    # what this process started with. A secret is never among them, and a
+    # personal value is named, never shown.
+    def settings
+      movable = FeedSettings::Registry.movable
+      sources = movable.to_h { |definition| [ definition.key, FeedSettings.source(definition.key) ] }
+      counts = sources.values.tally
+      ok("Sources", "#{counts.fetch(:page, 0) + counts.fetch(:page_invalid, 0)} saved on the settings page, #{counts.fetch(:heroku, 0)} from Heroku, " \
+                    "#{counts.fetch(:default, 0)} at their default (of #{movable.size})")
+      overridden = movable.select { |definition| %i[page page_invalid].include?(sources[definition.key]) && FeedSettings.heroku(definition.key).to_s.strip.present? }
+      if overridden.any?
+        optional("Overridden in Heroku", "#{overridden.map(&:key).join(', ')}: a value saved on the page holds; the config vars can be removed")
+      else
+        ok("Overridden in Heroku", "none")
+      end
+      invalid = movable.select { |definition| sources[definition.key] == :page_invalid }
+      if invalid.any?
+        missing("Saved values", "#{invalid.map(&:key).join(', ')}: no longer accepted, so each one's default holds, not Heroku's value; save a valid one",
+                need: :health)
+      end
+      not_accepted(movable.select { |definition| sources[definition.key] == :heroku })
+      boot_reading
+    end
+
+    def not_accepted(from_heroku)
+      refused = from_heroku.reject { |definition| FeedSettings::Types.valid?(definition, FeedSettings.heroku(definition.key)) }
+      return ok("Heroku values", "the settings page would accept each") if refused.empty?
+
+      optional("Heroku values", "the settings page would not accept #{refused.map(&:key).join(', ')}: each is read as before; save a valid value on the page")
+    end
+
+    # The settings read when a process starts: whether this one read them
+    # from the table, and where a saved value waits for the next start.
+    def boot_reading
+      label = "Read at the start"
+      case BootSettings.state
+      when :read then ok(label, "this process read the six process settings from the settings table")
+      when :environment then ok(label, "outside production the process settings come from the environment")
+      else missing(label, "the settings table could not be read (#{BootSettings.reason}): the process settings come from Heroku, else their default", need: :health)
+      end
+      waiting = FeedSettings::Registry.at_start.select do |definition|
+        FeedSettings::Started.recorded?(definition.key) && FeedSettings.source(definition.key) == :page &&
+          FeedSettings::Started.value(definition.key).to_s != FeedSettings.raw(definition.key).to_s
+      end
+      optional("After a restart", "#{waiting.map(&:key).join(', ')}: saved on the page, in effect from the next start of the process") if waiting.any?
     end
 
     # --- the verdict ----------------------------------------------------------------
@@ -759,21 +798,40 @@ module Ops
     # A whole number with a default and a range.
     def whole(name, effective, range, unit = nil)
       shown = [ effective, unit ].compact.join(" ")
-      raw = ENV[name].to_s.strip
-      if raw.empty? then ok(name, "#{shown} (default)")
-      elsif raw.match?(/\A-?\d+\z/) && raw.to_i == effective then ok(name, "#{shown} (set)")
-      else missing(name, "set to #{raw.truncate(24)}: in effect #{shown} (#{range})", need: :health)
+      raw = FeedSettings.raw(name).to_s.strip
+      case FeedSettings.source(name)
+      when :default then ok(name, "#{shown} (default)")
+      when :page_invalid then missing(name, "the saved value is no longer accepted: in effect #{shown} (default, #{range})", need: :health)
+      else
+        if raw.match?(/\A-?\d+\z/) && raw.to_i == effective then ok(name, "#{shown}#{origin(name)}")
+        # Only Heroku holds a value outside the range: the page refuses one,
+        # and a saved value it no longer accepts is the branch above.
+        else missing(name, "set to #{raw.truncate(24)}: in effect #{shown} (#{range})", need: :health)
+        end
       end
     end
 
-    # A setting read by the configuration files, not by FeedSettings.
-    def plain(name, default)
-      raw = ENV[name].to_s.strip
-      ok(name, raw.empty? ? "#{default} (default)" : "#{raw.truncate(24)} (set)")
+    # A setting read when the process starts (BootSettings): what this
+    # process started with, and from where.
+    def plain(name) = ok(name, "#{BootSettings.value(name).truncate(24)}#{started_source(name)}")
+
+    def started_source(name)
+      source = BootSettings.source(name)
+      source == :page_invalid ? " (default: the saved value is no longer accepted)" : " (#{SOURCES.fetch(source)})"
     end
 
-    def set?(name) = ENV[name].to_s.strip.present?
-    def origin(name) = set?(name) ? " (set)" : " (default)"
+    # Whether a setting has a value in effect other than its default: the
+    # environment's for a secret, as the app reads it for any other.
+    def set?(name)
+      definition = FeedSettings::Registry[name]
+      value = definition&.movable? ? FeedSettings.raw(name) : ENV[name]
+      value.to_s.strip.present?
+    end
+
+    def origin(name)
+      source = FeedSettings.source(name)
+      source == :page_invalid ? " (default: the saved value is no longer accepted)" : " (#{SOURCES.fetch(source)})"
+    end
     def production? = Rails.env.production?
     # Stage 2 includes what stage 1 does: its dry runs come first.
     def stage_on? = %w[dry_run drafts].include?(FeedSettings.import_automation_stage)

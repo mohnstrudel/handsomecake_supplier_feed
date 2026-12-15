@@ -115,11 +115,12 @@ it works.
 | `app/services/admin/` | What the lists and the dashboard of the admin interface read about the shop, from the database alone: `ShopLinks` (whether a listing or a prepared product is in the shop, as a lookup for a page and as a filter), `ShopNumbers` (the dashboard's numbers). They take the status by the rules of the section "Shop" (`ShopPush.latest_states`, `#status_of`); `Product` gets no association to the import layer, and nothing here reaches the API, the feeds or the MCP endpoint. |
 | `app/controllers/feeds_controller.rb`, `app/services/feeds/` | RSS and JSON Feed. |
 | `app/jobs/`, `config/queue.yml`, `config/recurring.yml`, `bin/jobs` | Background jobs, stored in PostgreSQL by Solid Queue. |
-| `app/mailers/`, `config/initializers/mail.rb` | Outgoing mail (SMTP settings from the environment). |
+| `app/mailers/`, `config/initializers/mail.rb` | Outgoing mail (SMTP settings from `FeedSettings`; the credentials from the environment). |
 | `app/services/reports/`, `app/models/daily_report.rb`, `app/mailers/daily_report_mailer.rb`, `app/views/daily_report_mailer/`, `lib/tasks/report.rake` | The daily report: `Daily::Content` (what it shows, from the database alone), `Daily::Delivery` (at most once a day, the only way it is sent), `Daily::Lock`, `Daily::Format` (the mail's helpers), table `daily_reports` (one row a day, its content and the outcome of its delivery), the mail, and `report:show` and `report:send`. |
 | `app/services/daily/`, `app/models/daily_job_run.rb`, `lib/tasks/daily.rake` | The daily run (`bin/rails daily:run`, Heroku Scheduler, hourly at :30): `Schedule` (the business day and each job's local time, from `REPORT_TIME`), `Run` (one tick: each job once a business day, a missed hour made up, the report on time), `Lock` (one tick at a time), `Status` (the day's jobs, for `ops:check` and the report), table `daily_job_runs` (one row per day and job). |
 | `lib/tasks/suppliers.rake` | Entry points for Heroku Scheduler and the command line. |
-| `app/services/ops/`, `lib/tasks/ops.rake` | `Check` (`bin/rails ops:check`): where the app stands for the stages of the scheduled run, from the environment and the database alone. It sends no request, writes nothing and prints no credential or personal value (`SECRETS`, `PERSONAL`): such a value is "set" or "not set". |
+| `app/lib/feed_settings.rb`, `app/lib/feed_settings/`, `lib/boot_settings.rb`, `app/models/setting.rb`, `setting_change.rb`, `app/controllers/admin/settings_controller.rb`, `app/views/admin/settings/`, `lib/tasks/settings.rake` | The settings: `FeedSettings` (every reader, through `raw`: the page's value, else the environment's, else the default), `Registry` (every setting with its type, default, what the page accepts and its description), `Types` (what the page accepts), `Store` (one read a request), `Hosts` (the host check of production), `Started` (what this process started with), `Docs` (`bin/rails settings:docs`); `BootSettings` (the six process settings, read with the pg gem before Rails exists, in production only); tables `settings` and `setting_changes`; the settings page, which reads only in this version. |
+| `app/services/ops/`, `lib/tasks/ops.rake` | `Check` (`bin/rails ops:check`): where the app stands for the stages of the scheduled run, from the settings, the environment and the database alone. It sends no request, writes nothing and prints no credential or personal value (`SECRETS`, `PERSONAL`): such a value is "set" or "not set". |
 | `docs/` | Architecture, FNC integration, API, OpenAPI, MCP, model work (`AI.md`), preparation of products (`IMPORT.md`), Shopify (`SHOPIFY.md`), environment, Heroku guide. |
 | `spec/fixtures/fnc/` | Recorded, sanitised supplier pages and their auxiliary responses. |
 
@@ -170,6 +171,9 @@ Both must be clean.
   call `perform_now` when they need it to run.
 * Mail uses the `:test` delivery method: specs read
   `ActionMailer::Base.deliveries`, nothing is sent.
+* A spec sets a setting through `ENV`, or through a row of `settings`
+  (`save_setting` in `spec/support/settings_helpers.rb`, a value the page
+  accepts); the `settings` table is empty when an example starts.
 * To run several suites side by side, give each its own database:
   `TEST_ENV_NUMBER=_a bundle exec rspec …` uses
   `handsomecake_supplier_feed_test_a` (create it once with
@@ -897,6 +901,24 @@ Read `docs/SHOPIFY.md` first.
   Seal's "edit rule", which replaces the products of a rule.
 * Update `docs/SHOPIFY.md` in the same change.
 
+## Changing the settings
+
+Read `docs/ENVIRONMENT.md` first.
+
+* **A setting is read through `FeedSettings`**, which reads the page's
+  value, then the environment, then the default (`FeedSettings.raw`). No
+  `ENV[` for a setting elsewhere; before Rails exists, through
+  `BootSettings`. `spec/lib/feed_settings/registry_spec.rb` finds every
+  read of the environment.
+* **The page is strict and never clamps**; a stored value that is no
+  longer valid gives the default, never the environment's value. No range
+  of the page is wider than its reader's clamp: the round trip of the
+  registry spec is the guard; do not weaken it per key.
+* **Nothing in this version writes `settings` or `setting_changes`**: the
+  page reads only, and no migration or seed writes a row. The one writer
+  to come is `FeedSettings::Save` (#76, part 2), which writes those two
+  tables and nothing else: no job, no request, no run.
+
 ## Changing the MCP endpoint or the OAuth server
 
 Read `docs/MCP.md` first.
@@ -1002,8 +1024,10 @@ the same change.
 * Small plain Ruby objects in `app/services`; value objects with `Data.define`.
 * Comments say why, not what. Log through `EventLog` (one JSON line per event,
   no secrets, no page bodies).
-* New settings go into `FeedSettings` with a safe default and a row in
-  `docs/ENVIRONMENT.md`.
+* A new setting is a row of `FeedSettings::Registry` (type, a safe default,
+  what the page accepts, its description) and a reader in `FeedSettings`;
+  `docs/ENVIRONMENT.md` is written from the registry (`bin/rails
+  settings:docs`).
 * Infrastructure is PostgreSQL, Solid Queue (jobs in PostgreSQL) and SMTP for
   mail. Before adding more, check what PostgreSQL and Rails already provide,
   and write the reason for an addition into `docs/ARCHITECTURE.md`. Still no

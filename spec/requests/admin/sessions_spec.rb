@@ -59,6 +59,8 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/import_runs
     /admin/franchises
     /admin/description_instructions
+    /admin/settings
+    /admin/settings/:key
     /admin/sync_runs
     /admin/sync_runs/:sync_run_id
     /admin/connected_apps
@@ -118,7 +120,7 @@ RSpec.describe "Admin authentication", type: :request do
       ":product_id" => product, ":listing_id" => product, ":sync_run_id" => sync_run, ":app_id" => connected_app,
       ":franchise_id" => franchise, ":variant_id" => prepared_variant, ":image_id" => prepared_image, ":purchase_id" => purchase,
       ":text_id" => description_text, ":candidate_id" => successor_candidate
-    }.reduce(template) { |path, (placeholder, record)| path.sub(placeholder, record.id.to_s) }
+    }.reduce(template) { |path, (placeholder, record)| path.sub(placeholder, record.id.to_s) }.sub(":key", "IMPORT_AUTOMATION")
   end
 
   def action_params(path)
@@ -158,6 +160,8 @@ RSpec.describe "Admin authentication", type: :request do
       description_instructions: DescriptionInstruction.order(:id).map(&:attributes),
       import_runs: ImportRun.order(:id).map(&:attributes),
       automation: [ AutomationStop, ScheduledDraft ].map { |model| model.order(:id).map(&:attributes) },
+      settings: [ Setting, SettingChange ].map { |model| model.order(:id).map(&:attributes) },
+      admin_owners: AdminUser.where(owner: true).count,
       oauth_clients: Doorkeeper::Application.order(:id).map(&:attributes),
       oauth_access: Doorkeeper::AccessToken.order(:id).map(&:attributes)
     }

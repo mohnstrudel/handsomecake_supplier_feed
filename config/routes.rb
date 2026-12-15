@@ -121,6 +121,8 @@ Rails.application.routes.draw do
       post "reuse/:text_id", action: :reuse, as: :reuse
       post :built_in
     end
+    # The settings (#76; docs/ENVIRONMENT.md): read only in this version.
+    resources :settings, only: %i[index show], param: :key, constraints: { key: /[A-Z][A-Z0-9_]*/ }
     resources :sync_runs, only: %i[index show create]
     resources :connected_apps, only: %i[index new create edit update destroy] do
       member { post :revoke }

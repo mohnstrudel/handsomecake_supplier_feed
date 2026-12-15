@@ -19,7 +19,8 @@ Rails.application.configure do
   logger = ActiveSupport::Logger.new($stdout)
   logger.formatter = JsonLogFormatter.new
   config.logger = ActiveSupport::TaggedLogging.new(logger)
-  config.log_level = ENV.fetch("RAILS_LOG_LEVEL", "info")
+  # Read once when the process starts (lib/boot_settings.rb).
+  config.log_level = BootSettings.fetch("RAILS_LOG_LEVEL", "info")
   config.silence_healthcheck_path = "/up"
 
   config.lograge.enabled = true
@@ -38,9 +39,11 @@ Rails.application.configure do
   config.active_record.dump_schema_after_migration = false
   config.active_record.attributes_for_inspect = [ :id ]
 
-  # Optional DNS-rebinding protection: set APP_HOST to the public hostname(s), comma separated.
-  if ENV["APP_HOST"].present?
-    config.hosts = ENV["APP_HOST"].split(",").map(&:strip)
-    config.host_authorization = { exclude: ->(request) { request.path == "/up" } }
-  end
+  # DNS-rebinding protection: the host names in APP_HOST, read at every
+  # request (FeedSettings::Hosts), so that a value saved on the settings page
+  # holds without a restart. Every host is allowed while APP_HOST names none.
+  # Rails asks the lambda before it looks at the exclusion, so the health
+  # check costs one small read, and still answers when that read fails.
+  config.hosts = [ ->(host) { FeedSettings::Hosts.allowed?(host) } ]
+  config.host_authorization = { exclude: ->(request) { request.path == "/up" } }
 end

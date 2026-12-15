@@ -153,7 +153,7 @@ RSpec.describe "rake ops:check" do
         output = check(stage_one.merge("IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP, "IMPORT_AUTOMATION_DRAFTS_PER_RUN" => "1", "IMPORT_AUTOMATION_DRAFTS_PER_DAY" => "1"))
         expect(line(output, "IMPORT_AUTOMATION_SHOP")).to match(/\Aok  IMPORT_AUTOMATION_SHOP\s+names the configured shop\z/)
         expect(line(output, "Stage 2 (drafts)")).to match(/\Aok  Stage 2 \(drafts\)\s+ready to be switched on: the owner's word, then IMPORT_AUTOMATION=drafts/)
-        expect(line(output, "IMPORT_AUTOMATION_DRAFTS_PER_RUN")).to match(/1 \(set\)\z/)
+        expect(line(output, "IMPORT_AUTOMATION_DRAFTS_PER_RUN")).to match(/1 \(Heroku\)\z/)
         expect(output.lines.grep(/IMPORT_AUTOMATION_SHOP/).join).not_to include(ShopifyHelpers::SHOP)
       end
 
@@ -356,7 +356,7 @@ RSpec.describe "rake ops:check" do
     it "says what REPORT_TIME is in UTC today, summer and winter, and that 06:30 is used for one that is not a time" do
       travel_to(at("12:00", on: Date.new(2027, 7, 15))) do
         expect(line(check, "REPORT_TIME")).to match(/\Aok  REPORT_TIME\s+06:30 Europe\/Berlin, 04:30 UTC today \(default\)\z/)
-        expect(line(check("REPORT_TIME" => "7:15"), "REPORT_TIME")).to match(/\Aok  REPORT_TIME\s+07:15 Europe\/Berlin, 05:15 UTC today \(set\)\z/)
+        expect(line(check("REPORT_TIME" => "7:15"), "REPORT_TIME")).to match(/\Aok  REPORT_TIME\s+07:15 Europe\/Berlin, 05:15 UTC today \(Heroku\)\z/)
         expect(line(check("REPORT_TIME" => "02:30"), "REPORT_TIME")).to match(
           /\A!!  REPORT_TIME\s+set to 02:30: not a time from 03:00 to 23:30, so 06:30 Europe\/Berlin, 04:30 UTC today is used\z/
         )
@@ -447,6 +447,67 @@ RSpec.describe "rake ops:check" do
       output = check
       expect(line(output, "Visual fingerprints")).to match(/\Aok  Visual fingerprints\s+all 3 approved photos of products in the shop have one\z/)
       expect(output).not_to include("imports:fingerprints, again")
+    end
+  end
+
+  describe "the settings (#76)" do
+    it "names the source of each value: the page, Heroku or the default" do
+      save_setting("STOCK_CHECK_BATCH_SIZE", "40")
+      save_setting("APP_HOST", "feed.example.com")
+
+      output = check("IMPORT_AUTOMATION_LIMIT" => "20", "APP_HOST" => "old.example.com", "STOCK_CHECK_BATCH_SIZE" => "80")
+
+      expect(line(output, "STOCK_CHECK_BATCH_SIZE")).to match(/\Aok  STOCK_CHECK_BATCH_SIZE\s+40 \(page\)\z/)
+      expect(line(output, "IMPORT_AUTOMATION_LIMIT")).to match(/\Aok  IMPORT_AUTOMATION_LIMIT\s+20 \(Heroku\)\z/)
+      expect(line(output, "STOCK_CHECK_AFTER_HOURS")).to match(/\Aok  STOCK_CHECK_AFTER_HOURS\s+\d+ h \(default\)\z/)
+      expect(line(output, "APP_HOST")).to match(/\Aok  APP_HOST\s+feed\.example\.com \(page\)\z/)
+      expect(line(output, "Sources")).to match(/\Aok  Sources\s+2 saved on the settings page, 1 from Heroku, \d+ at their default \(of 80\)\z/)
+      expect(line(output, "Overridden in Heroku")).to match(/\A--  Overridden in Heroku\s+APP_HOST, STOCK_CHECK_BATCH_SIZE: a value saved on the page holds; the config vars can be removed\z/)
+      expect(line(output, "Read at the start")).to match(/\Aok  Read at the start\s+outside production the process settings come from the environment\z/)
+    end
+
+    it "says where a saved value is no longer accepted, and that its default holds, not Heroku's value" do
+      store_setting_row("STOCK_CHECK_BATCH_SIZE", "999")
+      store_setting_row("BUSINESS_TIME_ZONE", "Mars/Olympus")
+
+      output = check("STOCK_CHECK_BATCH_SIZE" => "80", "BUSINESS_TIME_ZONE" => "Asia/Tokyo")
+
+      expect(line(output, "STOCK_CHECK_BATCH_SIZE")).to match(/\A!!  STOCK_CHECK_BATCH_SIZE\s+the saved value is no longer accepted: in effect \d+ \(default, 1 to 500\)\z/)
+      expect(line(output, "BUSINESS_TIME_ZONE")).to match(%r{\Aok  BUSINESS_TIME_ZONE\s+Europe/Berlin \(default: the saved value is no longer accepted\)\z})
+      expect(line(output, "Saved values")).to match(
+        /\A!!  Saved values\s+(STOCK_CHECK_BATCH_SIZE, BUSINESS_TIME_ZONE|BUSINESS_TIME_ZONE, STOCK_CHECK_BATCH_SIZE): no longer accepted, so each one's default holds, not Heroku's value; save a valid one\z/
+      )
+      expect(output).not_to include("Mars", "Tokyo")
+      expect(line(output, "Needs a look")).to include("STOCK_CHECK_BATCH_SIZE", "Saved values")
+    end
+
+    it "marks the Heroku values the page would not accept, by name only" do
+      output = check("SYNC_MAX_PAGES" => "45", "SCRAPER_CONTACT" => "http://contact.example.com/(me)", "RAILS_LOG_LEVEL" => "debug")
+
+      expect(line(output, "Heroku values")).to match(/\A--  Heroku values\s+the settings page would not accept SCRAPER_CONTACT, SYNC_MAX_PAGES, RAILS_LOG_LEVEL: each is read as before; save a valid value on the page\z/)
+      expect(output).not_to include("contact.example.com")
+
+      expect(line(check, "Heroku values")).to match(/\Aok  Heroku values\s+the settings page would accept each\z/)
+    end
+
+    it "says where Heroku's APP_HOST is set but names no host" do
+      expect(line(check("APP_HOST" => " , "), "APP_HOST")).to match(/\A!!  APP_HOST\s+set, but names no host: every request is refused but \/up\z/)
+    end
+
+    it "says of a setting read at the start what this process started with, and from where" do
+      expect(line(check("RAILS_MAX_THREADS" => "7"), "RAILS_MAX_THREADS")).to match(/\Aok  RAILS_MAX_THREADS\s+7 \(Heroku\)\z/)
+      expect(line(check, "RAILS_MAX_THREADS")).to match(/\Aok  RAILS_MAX_THREADS\s+3 \(default\)\z/)
+    end
+
+    it "prints no saved secret or personal value either" do
+      save_setting("REPORT_TO", "someone-private@example.com")
+      save_setting("MAIL_FROM", "Private Sender <sender-private@example.com>")
+      save_setting("SCRAPER_CONTACT", "https://private-contact.example.com/bot")
+
+      output = check
+
+      expect(output).not_to include("private")
+      expect(line(output, "REPORT_TO")).to match(/\Aok  REPORT_TO\s+set\z/)
     end
   end
 

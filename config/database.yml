@@ -2,11 +2,13 @@
 #
 # Connections per process: web threads, job threads (config/queue.yml) and a
 # few for Solid Queue's own polling and heartbeats. The pool fills on demand,
-# so a process that runs no jobs does not use the job share.
+# so a process that runs no jobs does not use the job share. DB_POOL,
+# RAILS_MAX_THREADS and JOB_THREADS are read through BootSettings
+# (lib/boot_settings.rb): the settings page, else the environment.
 default: &default
   adapter: postgresql
   encoding: unicode
-  max_connections: <%= ENV.fetch("DB_POOL") { ENV.fetch("RAILS_MAX_THREADS", 3).to_i + ENV.fetch("JOB_THREADS", 3).to_i + 5 } %>
+  max_connections: <%= BootSettings.db_pool %>
 
 development:
   <<: *default

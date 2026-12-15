@@ -607,10 +607,57 @@ twice), and half an hour or more of supplier reads a day does not belong in
 the web process. The price is 24 one-off dynos a day, most of which find
 nothing due.
 
+## Settings
+
+Every setting the application reads is a row of the registry
+`FeedSettings::Registry` (`app/lib/feed_settings/registry.rb`): its key,
+group, type, default, what the settings page accepts, an English
+description, whether it is an owner switch, whether it is read where it is
+used or when a process starts, and, for a variable that stays in Heroku,
+why. `docs/ENVIRONMENT.md` is written from it (`bin/rails settings:docs`).
+
+* **One way to read.** `FeedSettings.raw(key)` gives the value saved on the
+  settings page (table `settings`), else the environment's, else nothing,
+  and each reader of `FeedSettings` keeps its own parsing, clamp and
+  default on top of it. A saved value that a later release no longer
+  accepts (`FeedSettings::Types`) reads as empty, so that the reader's
+  default holds, not the environment's: the owner chose the page, and a
+  config var left behind must not come back by itself. A secret is read
+  from the environment alone; the registry, the model and a check
+  constraint keep it out of the table. With an empty table the application
+  reads exactly what it read before.
+* **When.** A web request loads the saved settings once
+  (`FeedSettings::Store`, `ActiveSupport::CurrentAttributes`); everything
+  else reads at each read, one query by the unique index, so that a job or
+  a run sees a change at its next read. The daily report takes one set for
+  its whole content (`FeedSettings.with_snapshot`).
+* **At the start.** Puma, `config/database.yml`, `config/queue.yml` and the
+  log level need six settings before Rails exists. `lib/boot_settings.rb`
+  reads them in production with one query through the pg gem (a timeout of
+  three seconds for the connection and the statement), mirrors
+  `ENV.fetch` so that the configuration files keep their parsing, and falls
+  back to the environment, else the default, where the read fails, with a
+  log line (`settings.boot_unreadable`). It is the one place besides Active
+  Record that opens a database connection, because nothing else exists at
+  that point; it is plain Ruby, defines nothing under `FeedSettings` and is
+  not autoloaded. The SMTP settings are read when the mail initializer
+  runs (`FeedSettings.at_start`, which reads the environment alone where
+  the table cannot be read). `FeedSettings::Started` keeps what this
+  process started with, so that the settings page and `ops:check` can say
+  that a saved value waits for a restart.
+* **The host check.** `config.hosts` holds a lambda
+  (`FeedSettings::Hosts`) that reads `APP_HOST` at every request, returns
+  its connection, and allows every host while the list is empty; `/up` is
+  excluded and costs at most one small read.
+
+The settings page (**Admin → Settings**) reads only in this version.
+
 ## Mail
 
-Action Mailer sends through the SMTP server named in the environment
+Action Mailer sends through the SMTP server the settings name
 (`SMTP_ADDRESS`, `docs/ENVIRONMENT.md`), with STARTTLS or TLS and timeouts.
+They are read when the process starts. Links in mails use the first host
+of `APP_HOST`, read at each mail.
 Without `SMTP_ADDRESS` nothing leaves the application: development writes
 messages to `tmp/mails`, production skips the delivery. `bin/rails mail:test
 TO=<address>` sends a test message. Action Mailer's own log lines are off in
@@ -642,4 +689,10 @@ Lograge for requests). Domain events use `EventLog` with an `event` key, e.g.
 `mcp.tool_call`, `mcp.error`, `oauth.client_created`, `oauth.client_updated`,
 `oauth.access_revoked`, `oauth.client_deleted`, `report.built`,
 `report.sent`, `report.not_sent`, `report.failed`, `report.unknown`,
-`report.skipped`, `daily.tick`, `daily.job`, `daily.crashed`.
+`report.skipped`, `daily.tick`, `daily.job`, `daily.crashed`. Before Rails
+is loaded, `lib/boot_settings.rb` writes `settings.boot_unreadable` (with the
+error's class) and `settings.invalid` (with the keys) to standard error in
+the same shape. Once Rails runs, the resolver writes `settings.invalid` once a
+process for each key whose saved value is no longer accepted, with the key
+alone. The log level is a process setting (`RAILS_LOG_LEVEL`:
+`info`, `warn` or `error`).
