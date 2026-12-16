@@ -18,8 +18,17 @@ module Imports
     # * drafts (#28): what dry_run does, and then, where its dry runs did not
     #   stop and the supplier did not refuse, it creates the new products
     #   nothing stands in the way of as drafts (Drafts), within its limits:
-    #   the third place a client that may write is built, called from here
-    #   and from nowhere else. It completes, activates and maintains nothing.
+    #   through Writer, the third place a client that may write is built,
+    #   called from here and from nowhere else. It completes and activates
+    #   nothing.
+    #
+    # The stock is no stage (#30, part 1): where an owner switched
+    # IMPORT_AUTOMATION_STOCK on, a run in dry_run or drafts first keeps the
+    # stock (Maintenances), before anything else: maintenance runs of the
+    # stock alone, each on a dry run of the run, within its own limits,
+    # through Writer as well. A refusal of the supplier during a refill's
+    # reading ends the run there, as one during the preparation does. With
+    # the switch off the run is what it was, request for request.
     #
     # The stage and the model work are read again before each product and
     # before each dry run (#76: an owner may change them on the settings page
@@ -87,22 +96,36 @@ module Imports
       end
 
       def outcome
-        prepare
+        # The stock first: it must not wait behind the model work (#30).
+        stock = keep_stock if FeedSettings.import_automation_keeps_stock?
+        prepare unless @supplier_refused
         # A run the supplier refused ends there (AGENTS.md, rule 7).
         unless @supplier_refused || @stage_off
-          dry_runs = DryRuns.new(run: @run, now: @now, over_time: -> { over_time? }, stage_off: -> { stage_off? })
           made = dry_runs.call
           # The drafts rest on dry runs of this run: none after the shop, Seal or the supplier refused.
           drafts = Drafts.new(run: @run, dry_runs: dry_runs, now: @now, elapsed: -> { elapsed }).call if drafts?(made)
         end
-        if @supplier_refused || dry_runs&.blocked? || drafts&.blocked? then "blocked"
-        elsif @out_of_time || made&.out_of_time || drafts&.out_of_time then "time_box"
+        if @supplier_refused || @dry_runs&.blocked? || drafts&.blocked? || stock&.blocked? then "blocked"
+        elsif @out_of_time || made&.out_of_time || drafts&.out_of_time || stock&.out_of_time then "time_box"
         else "done"
         end
       rescue StandardError => e
         @run.note("error", "The run broke off: #{e.class.name}.")
         EventLog.error("import.automation_failed", run: @run.id, error: e.class.name, message: e.message.to_s.truncate(200), backtrace: e.backtrace&.first(5))
         "failed"
+      end
+
+      # The run's dry runs: the shop's reading clients, its readiness and its
+      # limit of listings, which the stock, the dry runs and the drafts share.
+      def dry_runs = @dry_runs ||= DryRuns.new(run: @run, now: @now, over_time: -> { over_time? }, stage_off: -> { stage_off? })
+
+      # --- the stock ----------------------------------------------------------------
+
+      def keep_stock
+        stock = Maintenances.new(run: @run, dry_runs: dry_runs, now: @now, elapsed: -> { elapsed }).call
+        refused("The supplier refused the reading of a listing for a refill.") if dry_runs.reading_refused?
+        @run.save!
+        stock
       end
 
       # --- the preparation ------------------------------------------------------
@@ -206,7 +229,7 @@ module Imports
         EventLog.public_send(
           level, "import.automation_finished",
           run: @run.id, stage: @run.stage, status: status, duration_ms: (@run.duration * 1000).round, ai_stop: @run.ai_stop, shop_stop: @run.shop_stop,
-          write_stop: @run.write_stop,
+          write_stop: @run.write_stop, stock_stop: @run.stock_stop,
           ai_cost_usd: @run.ai_cost_usd.to_s("F"), **@run.counts.symbolize_keys
         )
         @run

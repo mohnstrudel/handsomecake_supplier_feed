@@ -50,6 +50,20 @@ module Imports
       "write_failed" => "a write failed"
     }.freeze
 
+    # Why the run's stock writes (IMPORT_AUTOMATION_STOCK, Maintenances, #30)
+    # ended. The limits and the time end them too, and are notes only.
+    STOCK_STOPS = {
+      "stock_not_released" => "the stock is not released (IMPORT_AUTOMATION_STOCK is off, or the stage is off)",
+      "shop_not_named" => "IMPORT_AUTOMATION_SHOP does not name the configured shop",
+      "stopped_by_person" => "an administrator stopped the writes of the scheduled run",
+      "doubts_today" => "three stock writes of this business day failed, or their outcome is not known: a person looks first",
+      "shop_stopped" => "the shop stopped the run's readings",
+      "supplier_refused" => "the supplier refused the reading of a listing in this run",
+      "write_blocked" => "a stock write was blocked",
+      "write_differs" => "the shop does not show what a stock write wrote",
+      "write_failed" => "a stock write failed"
+    }.freeze
+
     module_function
 
     def scheduled?(push) = push&.started_by == BY

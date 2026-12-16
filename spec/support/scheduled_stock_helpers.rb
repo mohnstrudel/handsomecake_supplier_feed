@@ -37,7 +37,8 @@ module ScheduledStockHelpers
   def kept_product(number, supplier:, **attributes)
     listing = supplier_listing(
       supplier: supplier, original_title: "Elden Ring Statue #{number}", franchise: "Elden Ring", studio: "Dragon Studio", scale: "1:6",
-      release_date: Date.new(2027, 6, 30), release_date_precision: "day", variants: [ { full_price: BigDecimal("609.00") } ], **attributes
+      release_date: Date.new(2027, 6, 30), release_date_precision: "day", variants: [ { full_price: BigDecimal("609.00") } ], last_scraped_at: Time.current,
+      **attributes
     )
     prepared = prepare(listing).prepared
     raise "not ready: #{prepared.state}" unless prepared.ready?

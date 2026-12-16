@@ -1131,11 +1131,13 @@ RSpec.describe Shopify::Push do
     expect(Imports::Automation::Writer::RELEASES.keys).to eq(%i[draft stock])
     expect(writer.scan(/FeedSettings\.(\w+\??)/).flatten.uniq - %w[import_automation_shop]).to eq(%w[import_automation_writes? import_automation_keeps_stock?])
     expect(writer).to include("values: false")
-    expect([ writer, automation.call("drafts") ]).to all(satisfy { |source| !source.match?(/\b(?:activate|replace_own_skus):/) })
+    expect([ writer, automation.call("drafts"), automation.call("maintenances") ]).to all(satisfy { |source| !source.match?(/\b(?:activate|replace_own_skus):/) })
     expect(automation.call("drafts")).not_to match(/\bmaintain:/)
-    expect(sources.select { |file| File.read(file).match?(/Writer\s*\.\s*new/) }.map(&relative)).to eq([ "app/services/imports/automation/drafts.rb" ])
+    expect(sources.select { |file| File.read(file).match?(/Writer\s*\.\s*new/) }.map(&relative).sort).to eq(%w[app/services/imports/automation/drafts.rb app/services/imports/automation/maintenances.rb])
     expect(sources.select { |file| File.read(file).match?(/\.draft\(/) }.map(&relative)).to eq([ "app/services/imports/automation/drafts.rb" ])
+    expect(sources.select { |file| File.read(file).match?(/\.stock\(/) }.map(&relative)).to eq([ "app/services/imports/automation/maintenances.rb" ])
     expect(sources.select { |file| File.read(file).match?(/Drafts\s*\.\s*new/) }.map(&relative)).to eq([ "app/services/imports/automation/run.rb" ])
+    expect(sources.select { |file| File.read(file).match?(/Maintenances\s*\.\s*new/) }.map(&relative)).to eq([ "app/services/imports/automation/run.rb" ])
     expect(sources.select { |file| File.read(file).match?(/(?:Automation::)?Run\s*\.\s*new/) && File.read(file).include?("Automation") }.map(&relative)).to eq([ "lib/tasks/imports.rake" ])
     expect(Dir[Rails.root.join("app/jobs/**/*.rb")].push(Rails.root.join("config/recurring.yml").to_s).select { |file| File.read(file).include?("Imports::Automation") }).to be_empty
 

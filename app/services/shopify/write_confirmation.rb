@@ -6,7 +6,7 @@ module Shopify
   # the owner on the settings page or on the app for the scheduled run
   # (IMPORT_AUTOMATION_SHOP). The three places that build a client that may write ask this and nothing
   # else for it: the task shopify:push, ShopPushJob and
-  # Imports::Automation::Drafts.
+  # Imports::Automation::Writer (a draft, or the stock alone; #28, #30).
   #
   #   confirmation = Shopify::WriteConfirmation.new(by: "Anna", products: [ 12 ], shop: "example.myshopify.com")
   #   confirmation.confirmed?   # all three said, and the shop is the configured one

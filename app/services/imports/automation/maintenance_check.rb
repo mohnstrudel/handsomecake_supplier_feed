@@ -120,8 +120,8 @@ module Imports
       # this run (since: when the run started), at most FRESH old, a
       # maintenance run that found nothing in the way, would send stock steps
       # and nothing else, and notes nothing but what NOTES_THAT_PASS names.
-      def write_refusal(prepared, preview, since:)
-        refusal(prepared) || dry_run_refusal(prepared, preview, since)
+      def write_refusal(prepared, preview, since:, item: due.detect { |entry| entry.prepared_id == prepared.id })
+        refusal(prepared, item) || dry_run_refusal(prepared, preview, since)
       end
 
       # What the page of the scheduled runs, ops:check and the daily report

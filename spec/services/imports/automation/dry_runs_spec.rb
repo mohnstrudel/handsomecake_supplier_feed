@@ -154,6 +154,21 @@ RSpec.describe Imports::Automation::DryRuns do
       expect(due.call).to eq([ prepared.id ])
     end
 
+    # A maintenance run says nothing of what a push would do (#30): where it
+    # became the product's latest push, the dry run is made again.
+    it "is where the latest push is a maintenance run, also a dry one of the schedule" do
+      open_shop
+      prepared = ready(1)
+      automate
+      prepared.steps.update_all(finished_at: 2.days.ago)
+      prepared.update_columns(updated_at: 2.days.ago)
+      due = -> { described_class.new(run: ImportRun.new(batch_limit: 10), now: -> { Time.current }, over_time: -> { false }).due_ids }
+      expect(due.call).to eq([])
+
+      prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: Imports::Automation::BY, finished_at: Time.current)
+      expect(due.call).to eq([ prepared.id ])
+    end
+
     it "is for ready products nobody holds, those without a dry run first, then the oldest, at most the limit" do
       open_shop
       first, second, third = ready(1), ready(2), ready(3)
