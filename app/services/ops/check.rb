@@ -502,9 +502,9 @@ module Ops
       end
       today = ScheduledMaintenance.today(@now)
       ok("Stock writes today", "#{today.counted.count} of #{FeedSettings.import_automation_stock_per_day} counted (#{today.count} attempted, cuts to 0 included)")
-      doubtful = today.doubtful.count
-      if doubtful >= Imports::Automation::Maintenances::DOUBTS_A_DAY
-        missing("Stock doubts today", "#{doubtful} failed or not known: no further stock is written today", need: :health)
+      doubts = ScheduledMaintenance.doubts_on(FeedSettings.business_day(@now))
+      if doubts >= Imports::Automation::Maintenances::DOUBTS_A_DAY
+        missing("Stock doubts today", "#{doubts} failed, not known or not shown as written: no further stock is written today", need: :health)
       end
       doubts = Imports::Automation::MaintenanceCheck.new(now: @now).in_doubt
       return if doubts.empty?

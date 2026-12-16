@@ -31,9 +31,9 @@ module Imports
     #    checks again under the lock against the dry run; its outcome.
     #
     # A write that failed, or whose outcome is not known, ends the stock
-    # writes of the run and leaves the product in doubt; the third of a
-    # business day ends them for the day. One the shop does not show as
-    # written ends them for the run. One a sale came between is no doubt:
+    # writes of the run and leaves the product in doubt; so does one the
+    # shop does not show as written. The third such write of a business day
+    # ends them for the day. One a sale came between is no doubt:
     # nothing was overwritten, and the next run reads again.
     #
     # An error of one product outside its write (its dry run, the checks)
@@ -41,11 +41,19 @@ module Imports
     # until the next business day (import_runs.stock_errors,
     # MaintenanceCheck: stock_error), and the run goes on with the next.
     class Maintenances
-      # The failed or unknown stock writes a business day takes before it
-      # ends the day's stock writes (decision D of #30).
+      # The stock writes a business day takes that failed, whose outcome is
+      # not known, or that the shop did not show as written, before it ends
+      # the day's stock writes (decision D of #30).
       DOUBTS_A_DAY = 3
       # No product is begun later in a run, as for the drafts.
       LATEST_START = Drafts::LATEST_START
+      # What a run notes, once, where a limit holds.
+      LIMITS = {
+        "stock_day_limit" => -> { "The scheduled run wrote the stock of as many products as a business day allows, cuts to 0 aside " \
+                                  "(IMPORT_AUTOMATION_STOCK_PER_DAY, #{FeedSettings.import_automation_stock_per_day}): the rest wait for the next day." },
+        "stock_run_limit" => -> { "The scheduled run wrote the stock of as many products as a run allows (IMPORT_AUTOMATION_STOCK_PER_RUN, " \
+                                  "#{FeedSettings.import_automation_stock_per_run}): the rest wait for the next run." }
+      }.freeze
 
       # stop: why the stock writes ended (STOCK_STOPS), or nil; out_of_time:
       # the time ended them; closed_unknown: the run closed an attempt a
@@ -121,12 +129,8 @@ module Imports
       def gate(item = nil)
         code = gate_code(item) or return nil
         case code
-        when "stock_day_limit"
-          @run.note(code, "The scheduled run wrote the stock of as many products as a business day allows, cuts to 0 aside " \
-                          "(IMPORT_AUTOMATION_STOCK_PER_DAY, #{FeedSettings.import_automation_stock_per_day}): the rest wait for the next day.")
-        when "stock_run_limit"
-          @run.note(code, "The scheduled run wrote the stock of as many products as a run allows (IMPORT_AUTOMATION_STOCK_PER_RUN, " \
-                          "#{FeedSettings.import_automation_stock_per_run}): the rest wait for the next run.")
+        # A limit is noted once a run, however often it is met.
+        when "stock_day_limit", "stock_run_limit" then note_limit(code)
         when "time_box"
           @out_of_time = true
           @run.note("time_box", TIME_BOX) unless @run.noted?("time_box")
@@ -135,12 +139,14 @@ module Imports
         code
       end
 
+      def note_limit(code) = (@run.note(code, LIMITS.fetch(code).call) unless @run.noted?(code))
+
       def gate_code(item)
         day = FeedSettings.business_day(@now.call)
         if !FeedSettings.import_automation_keeps_stock? then "stock_not_released"
         elsif !FeedSettings.import_automation_shop_named? then "shop_not_named"
         elsif AutomationStop.active then "stopped_by_person"
-        elsif ScheduledMaintenance.doubtful.on_day(day, by: :finished_at).count >= DOUBTS_A_DAY then "doubts_today"
+        elsif ScheduledMaintenance.doubts_on(day) >= DOUBTS_A_DAY then "doubts_today"
         elsif @dry_runs.stop then "shop_stopped"
         elsif @dry_runs.reading_refused? then "supplier_refused"
         elsif ScheduledMaintenance.where(import_run_id: @run.id).count >= FeedSettings.import_automation_stock_per_run then "stock_run_limit"

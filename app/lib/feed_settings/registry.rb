@@ -42,7 +42,7 @@ module FeedSettings
         end
       },
       "IMPORT_AUTOMATION_SHOP" => lambda { |value|
-        value ? "The scheduled run may write to #{value}: the drafts of the stage drafts, and the stock under IMPORT_AUTOMATION_STOCK." : "The scheduled run writes nothing: no shop is released."
+        value ? "The scheduled run may write to #{value}: the drafts of the stage drafts, and the stock under IMPORT_AUTOMATION_STOCK in dry_run and drafts." : "The scheduled run writes nothing: no shop is released."
       },
       "IMPORT_AUTOMATION_DRAFTS_PER_RUN" => ->(value) { "The stage drafts creates at most #{value || 3} drafts a scheduled run, counted by attempts." },
       "IMPORT_AUTOMATION_DRAFTS_PER_DAY" => ->(value) { "The stage drafts creates at most #{value || 10} drafts a business day, counted by attempts." },
@@ -54,7 +54,7 @@ module FeedSettings
           "The scheduled run writes no stock: every stock write is a person's maintenance run."
         end
       },
-      "IMPORT_AUTOMATION_STOCK_PER_RUN" => ->(value) { "The scheduled run writes the stock of at most #{value || 10} products a run, counted by attempts; what lowers comes first." },
+      "IMPORT_AUTOMATION_STOCK_PER_RUN" => ->(value) { "The scheduled run writes the stock of at most #{value || 10} products a run, counted by attempts; a cut to 0 comes first, then what else lowers." },
       "IMPORT_AUTOMATION_STOCK_PER_DAY" => lambda { |value|
         "The scheduled run writes the stock of at most #{value || 40} products a business day, counted by attempts; a product the rule only cuts to 0 is taken beyond it."
       },
@@ -130,9 +130,10 @@ module FeedSettings
                of later versions included, counts as `off`. An owner switch, never set in code, a seed, a migration, CI or a
                development environment.
              TEXT
-      define("IMPORT_AUTOMATION_SHOP", group: :releases, label: "Shop the drafts are written to", type: :shop_domain,
+      define("IMPORT_AUTOMATION_SHOP", group: :releases, label: "Shop the scheduled run writes to", type: :shop_domain,
              reader: :import_automation_shop, owner: true, shop: true, production_only: true, description: <<~TEXT),
-               The shop the scheduled run writes to: the drafts of the stage `drafts`, and the stock under `IMPORT_AUTOMATION_STOCK`.
+               The shop the scheduled run writes to: the drafts of the stage `drafts`, and the stock under `IMPORT_AUTOMATION_STOCK`
+               (in the stages `dry_run` and `drafts`).
                The `<name>.myshopify.com` domain (in the environment a scheme, a slash and capitals are ignored), which must be
                `SHOPIFY_SHOP_DOMAIN`. Not set, or another shop: no draft is created and no stock is written, and the run says so. The
                schedule's `CONFIRM`. An owner switch, set with the stage.

@@ -734,11 +734,15 @@ Read `docs/IMPORT.md` first.
   back a product the rule only cuts to 0 (every variant due goes to 0, none
   is raised: `cuts_to_zero`), and counts every other, a cut to a number
   above 0 and a product that lowers one variant and raises another
-  included. A write that failed, or whose outcome is not
-  known, ends the stock writes of the run, and the third of a business day
-  ends them for the day. Its product is taken again only where a later
-  reading shows the number the write started from, and waits for a person
-  otherwise (`stock_in_doubt`; owner, 2026-12-16, decision D of #30). An
+  included. A write that failed, whose outcome is not known, or that the
+  shop does not show as written ends the stock writes of the run, and the
+  third such write of a business day ends them for the day. A product
+  whose write failed or has no known outcome is taken again only where a
+  later reading shows the number the write started from; otherwise, and
+  after a write the shop did not show as written, it waits
+  (`stock_in_doubt`; owner, 2026-12-16, decision D of #30) until a person
+  runs a maintenance run of it, a dry run included ("Check stock and
+  prices"). An
   error outside a write is noted by its class, and its product waits until
   the next business day (`stock_error`); the run goes on. Do
   not add

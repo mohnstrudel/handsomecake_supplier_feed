@@ -177,7 +177,7 @@ module Imports
       # does (nothing arrived), so that the next run writes it anew.
       def in_doubt?(prepared)
         attempt = prepared.scheduled_maintenances.order(:id).last or return false
-        return false unless attempt.open? || attempt.doubtful? || differed?(attempt)
+        return false unless attempt.open? || attempt.doubt?
         return false if person_after?(prepared, attempt)
 
         !(attempt.doubtful? && starting_numbers_shown?(attempt))
@@ -192,10 +192,6 @@ module Imports
       # A run of this business day noted an error of the product's stock work.
       def errored?(prepared)
         ImportRun.where(started_at: ScheduledDraft.business_day(FeedSettings.business_day(now))).where("? = ANY(stock_errors)", prepared.id).exists?
-      end
-
-      def differed?(attempt)
-        attempt.status == "incomplete" && Array(attempt.shop_push&.problems).any? { |problem| problem["code"] == "differs_after_write" }
       end
 
       def person_after?(prepared, attempt)

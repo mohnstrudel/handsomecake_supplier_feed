@@ -44,6 +44,18 @@ class ScheduledMaintenance < ApplicationRecord
   def open? = status.nil?
   def doubtful? = DOUBTFUL.include?(status)
 
+  # The shop accepted the write and did not show what it wrote.
+  def differed?
+    status == "incomplete" && Array(shop_push&.problems).any? { |problem| problem["code"] == "differs_after_write" }
+  end
+
+  # A doubt of the business day: a write that failed, whose outcome is not
+  # known, or that the shop did not show as written (decision D of #30).
+  def doubt? = doubtful? || differed?
+
+  # How many doubts the writes whose outcome was written on the business day left.
+  def self.doubts_on(day) = on_day(day, by: :finished_at).where(status: [ *DOUBTFUL, "incomplete" ]).includes(:shop_push).count(&:doubt?)
+
   # The outcome, once: the status of the write, or unknown without one.
   def finish!(push, now: Time.current)
     update!(status: push ? push.status : "unknown", shop_push: push, finished_at: now)

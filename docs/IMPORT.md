@@ -1880,7 +1880,7 @@ longest ago first, then by ID.
 | Code | It waits because |
 | --- | --- |
 | `person_at` | A person is at it: a waiting request, a push of theirs younger than 30 minutes, a queued preparation. |
-| `stock_in_doubt` | A stock write of the scheduled run failed, did not read back, or has no outcome, and no maintenance run of a person came after it. Where it failed or has no outcome, a later reading of the shop that shows every number the write started from lifts it: the next run writes it anew (decision D). |
+| `stock_in_doubt` | A stock write of the scheduled run failed, did not read back, or has no outcome, and no maintenance run of a person came after it: any push of a person with `maintain` started after the write, a dry run ("Check stock and prices") included, lifts it. Where it failed or has no outcome, a later reading of the shop that shows every number the write started from lifts it: the next run writes it anew (decision D). |
 | `restless` | The scheduled run wrote its stock six times this business day: something else changes the number back, and a person looks. |
 | `stock_error` | A run of this business day met an error in its stock work for the product outside a write (its dry run, the checks; `import_runs.stock_errors`): it waits until the next business day, so that it does not come first again every hour. |
 | `looked_at` | The run's latest look at it, less than `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` ago, had nothing to send for a reason only a person lifts: blocked for `shop_product_missing` or `stock_location_unclear`, or noted `scopes_missing`, or `stock_location_changed`, `stock_item_missing` or `stock_not_at_location` for the variant that is due. |
@@ -1909,7 +1909,7 @@ limits and the time are notes only:
 | `stock_not_released` | The switch is off, or the stage is `off`. |
 | `shop_not_named` | `IMPORT_AUTOMATION_SHOP` is not the configured domain. |
 | `stopped_by_person` | An administrator stopped the scheduled run's writes. |
-| `doubts_today` | Three stock writes of this business day ended `failed` or `unknown`. |
+| `doubts_today` | Three stock writes of this business day ended `failed` or `unknown`, or `incomplete` with `differs_after_write` (the shop did not show what they wrote). |
 | `shop_stopped` | The shop is not configured, does not answer, its references or its levels could not be read, or a request met a refusal, a throttle or an unusable answer. |
 | `supplier_refused` | The supplier refused a reading in this run: nothing further is written in it. |
 | `stock_run_limit`, `stock_day_limit`, `time_box` | The limits (the day's not for a product the rule only cuts to 0) and the run's time box. |
@@ -1936,7 +1936,7 @@ on the row, in an `ensure`:
 | `done` | `stock_written`; on to the next product. |
 | `blocked` with `preview_outdated`, or `incomplete` with `stock_changed_meanwhile` | Something came in between (a sale, a decision). Nothing was overwritten. On to the next product; the next run reads again. |
 | `blocked` for anything else | Nothing was sent. The run's stock writes end (`write_blocked`). |
-| `incomplete` with `differs_after_write` | The shop does not show what the run wrote: the product is in doubt, and the run's stock writes end (`write_differs`). |
+| `incomplete` with `differs_after_write` | The shop does not show what the run wrote: the product is in doubt, and the run's stock writes end (`write_differs`). It counts among the day's doubts: the third ends them for the day. |
 | `failed`, an error, no push | The product is in doubt; the run's stock writes end (`write_failed`); the run is `blocked`. The third of a business day ends them for the day. |
 | The process died | The row stays open; the next run closes it as `unknown`, which counts like `failed`. |
 
@@ -2314,7 +2314,7 @@ in the code and has tests; a different decision is a small change.
 | #30 A: the scheduled run keeps the stock once the owner switches `IMPORT_AUTOMATION_STOCK` on; 10 a run and 40 a business day, counted by attempts; a cut is not counted against the day; the first live run uses 1 and 1 (owner, 2026-12-16). | `FeedSettings.import_automation_stock_per_run`, `…_per_day`, `Imports::Automation::Maintenances#gate_code` |
 | #30 B: part 1 keeps the stock alone (`values: false`); prices, cost, warehouse location and discounts follow under a switch of their own (owner, 2026-12-16). | `Imports::Automation::Writer` |
 | #30 C: the stock runs in the stages `dry_run` and `drafts`, never in `off` (owner, 2026-12-16). | `FeedSettings.import_automation_keeps_stock?` |
-| #30 D: a failed or unknown write is written again only where a later reading shows the number it started from; otherwise the product waits for a person (`stock_in_doubt`); the third in a business day ends the day's stock writes (owner, 2026-12-16). | `Imports::Automation::MaintenanceCheck#in_doubt?`, `Maintenances::DOUBTS_A_DAY` |
+| #30 D: a failed or unknown write is written again only where a later reading shows the number it started from; otherwise the product waits for a person (`stock_in_doubt`); the third in a business day, a write the shop did not show as written counted too, ends the day's stock writes (owner, 2026-12-16). | `Imports::Automation::MaintenanceCheck#in_doubt?`, `Maintenances::DOUBTS_A_DAY` |
 | #30 E: an entered discount goes live at the next run and ends by itself, and a price lowered by hand is raised back to the plan's: part 2, not built (owner, 2026-12-16). | — |
 
 ## Known limits
