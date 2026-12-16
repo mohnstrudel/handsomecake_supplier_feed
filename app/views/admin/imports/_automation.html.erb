@@ -23,7 +23,7 @@
         <% if stage == "drafts" %>
           It creates the new products nothing stands in the way of as drafts, each on a dry run it made itself, at most
           <%= FeedSettings.import_automation_drafts_per_run %> a run and <%= FeedSettings.import_automation_drafts_per_day %> a business day
-          (<%= ScheduledDraft.today.count %> attempted today), and nothing else: it completes, activates and maintains nothing.
+          (<%= ScheduledDraft.today.count %> attempted today), and nothing else: it completes and activates nothing.
           <%= FeedSettings.import_automation_shop_named? ? "The writes are released for the configured shop." : "IMPORT_AUTOMATION_SHOP does not name the configured shop: it creates no draft." %>
         <% else %>
           It creates nothing in the shop.

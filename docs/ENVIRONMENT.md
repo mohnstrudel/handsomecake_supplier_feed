@@ -343,7 +343,7 @@ needed.
 
 Without the shop's domain and credentials nothing is sent to Shopify. Most
 of what exists reads only (`bin/rails shopify:inspect`); see
-[`SHOPIFY.md`](SHOPIFY.md) for the app, its access scopes and the two ways a
+[`SHOPIFY.md`](SHOPIFY.md) for the app, its access scopes and the ways a
 write is made.
 
 Per-invocation options of `shopify:inspect`: `PRODUCTS`, `SAMPLE_QUERY`,
@@ -362,8 +362,10 @@ maintenance run of one product, in the admin interface.
 ### Stock
 
 The stock of the shop's products (see [`SHOPIFY.md`](SHOPIFY.md), "Stock").
-None of its settings releases a write: they say how fresh the supplier's
-word has to be, and how much a check reads at a time.
+None of the settings below releases a write; the one that does is the
+owner switch `IMPORT_AUTOMATION_STOCK` (the scheduled run keeps the stock by
+itself, #30; [`IMPORT.md`](IMPORT.md), "The stock, by itself"). They say how
+fresh the supplier's word has to be, and how much a check reads at a time.
 
 ### MCP endpoint and OAuth
 

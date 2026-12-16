@@ -152,7 +152,7 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
 
       with_env("IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_DRAFTS_PER_RUN" => "1", "IMPORT_AUTOMATION_DRAFTS_PER_DAY" => "2") { get admin_imports_path }
       expect(page.at_css("#automation").text.squish).to include("Prepares, makes dry runs and creates drafts IMPORT_AUTOMATION=drafts",
-                                                               "at most 1 a run and 2 a business day (0 attempted today), and nothing else: it completes, activates and maintains nothing.",
+                                                               "at most 1 a run and 2 a business day (0 attempted today), and nothing else: it completes and activates nothing.",
                                                                "IMPORT_AUTOMATION_SHOP does not name the configured shop: it creates no draft.",
                                                                "the scheduled run's draft only on a dry run it made itself", "Stop the scheduled run's writes")
       expect(page.at_css("#automation").text).not_to include("It writes nothing to the shop.")

@@ -628,7 +628,7 @@ Decided by the owner on 2026-12-10:
 | The stock of a product the shop had is written only after a person took it over and stated the owner's own units per variant. | `Imports::Decisions#take_over_stock`, the section "Shop" (see [Taking the stock over](#taking-the-stock-over)). |
 | A closed pre-order or a listing that is gone keeps its stock and gets no refill, until a person says it is sold out or the supplier shows it again. | Replaced by the decision of 2026-12-11, confirmed on 2026-12-13 (below): such a listing is like one that sold out. The person's word and its decisions are gone; `import_decisions` keeps the words given. |
 | Price (upward only), cost (both ways) and warehouse location are kept only for products the import created. | The maintenance run (`prices`, `warehouse_location`). A discount a person entered is the one way a price is lowered, for both origins (see [Discounts](#discounts)). |
-| Nothing runs by itself; the maintenance run is written only by the task and `ShopPushJob`, with their confirmations (the scheduled run never maintains). | `MAINTAIN=yes`, `ShopPushJob`; no entry in `config/recurring.yml`. |
+| Nothing runs by itself; the maintenance run is written only by the task and `ShopPushJob`, with their confirmations (the scheduled run never maintains). | Replaced for the stock by the owner's decision of 2026-12-16 (#30): where he switched `IMPORT_AUTOMATION_STOCK` on, the scheduled run keeps the stock by itself, the stock alone (`Imports::Automation::Maintenances`; [`IMPORT.md`](IMPORT.md), "The stock, by itself"). Prices, cost, warehouse location and discounts still only by the task and `ShopPushJob`; no entry in `config/recurring.yml`. |
 | The owner enters the webhook subscription himself; the app registers none. | The receiver `POST /webhooks/shopify` (see [What the shop has](#what-the-shop-has)). |
 | No StoreMate connector now: a person keeps the purchases up (admin interface, file import) until StoreMate is connected. | Table `purchases`, `bin/rails stock:purchases` (see [Purchases](#purchases)). |
 | A discount on a product's price is made in this application, not by hand in the shop; the shop's discount codes and automatic discounts are not meant and stay untouched. | A fixed amount off a variant's price, entered in the section "Shop" (`Imports::Decisions#set_discount`, table `discounts`) and written by the maintenance run (`Discounts::Policy`, the step `prices`), for both origins; see [Discounts](#discounts). No discount scope and no discount mutation. Not run against the live shop yet; the questions still open, with the defaults built, are under [Decisions that are open](#decisions-that-are-open). A price a person lowered in the shop without a discount is still raised to the plan's again by a maintenance run of a product the import created (the dry run shows it before anyone confirms). |
@@ -879,10 +879,14 @@ bin/rails stock:purchases FILE=purchases.csv             # DRY RUN of recording 
 
 The import keeps the stock of the products it created, and of a product the
 shop had once a person took it over. Nobody changes that stock by hand in the
-shop (owner, 2026-12-08). Nothing of it runs by itself (owner, 2026-12-10):
-every write is a maintenance run that a person started with the task or
-confirmed in the admin interface. What happens each morning without a person
-is reading: the daily run (`bin/rails daily:run`) reads the listings behind
+shop (owner, 2026-12-08). A write is a maintenance run: one a person
+started with the task or confirmed in the admin interface, or, where the
+owner switched it on (`IMPORT_AUTOMATION_STOCK`, owner, 2026-12-16,
+[#30](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/30)),
+one the scheduled run makes by itself for the stock alone, every hour, on
+its own dry run ([`IMPORT.md`](IMPORT.md), "The stock, by itself"). Without
+that switch nothing of it runs by itself (owner, 2026-12-10). What the daily
+run does each morning is reading: the daily run (`bin/rails daily:run`) reads the listings behind
 the stock from three hours before `REPORT_TIME` (03:30 in
 `BUSINESS_TIME_ZONE` by default) and the shop's stock an hour before it
 (05:30), and writes nothing to the shop.
@@ -906,9 +910,10 @@ of four numbers and of what the supplier says:
   (owner, 2026-12-11, confirmed 2026-12-13; it replaces the decision of
   2026-12-10, under which such a listing kept its stock until a person said
   it was sold out): the owner's own units, otherwise 0. Nobody has to say
-  so; the next maintenance run writes it, which until
-  [#30](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/30)
-  is a run a person confirms. It holds for a closed and a deleted listing
+  so; the next maintenance run writes it: a person's, or the scheduled
+  run's where the stock is released
+  ([#30](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/30)).
+  It holds for a closed and a deleted listing
   alike. Gone is `NOT_FOUND_THRESHOLD` "not found" answers and nothing less
   (`AGENTS.md`, rule 9), and a listing that could not be read is unknown,
   never closed. A listing that delivers again (a restock) makes the rule
@@ -1227,8 +1232,10 @@ cost and everything else stay the shop's.
 `Shopify::Push` with `maintain` (`MAINTAIN=yes`, or "Check stock and prices
 (dry run)" in the admin interface) is a run of its own, like an activation:
 the action `maintain` in `shop_pushes`, a dry run unless it was told to
-write, written only by the task and `ShopPushJob` (the scheduled run never
-maintains), read back. It creates
+write, written by the task, by `ShopPushJob`, and by the scheduled run where
+the owner released the stock; that run is told to keep the stock alone
+(`values: false`): no `prices` and no `warehouse_location` step, and the
+note `values_left`. Read back. It creates
 nothing and completes nothing. A run maintains or activates or replaces SKUs,
 never two of these.
 
@@ -1274,7 +1281,8 @@ run says so (`still_in_instalment_plan`) and a person takes it out in Seal if
 it should not be. Nothing is sent to Seal.
 
 A write from the admin interface rests on its dry run, like every write
-from there: the run reads again and sends nothing when what it would send is
+from there, and so does a write of the scheduled run, on a dry run of the
+same run: the run reads again and sends nothing when what it would send is
 not what the dry run showed (`preview_outdated`: a sale, a purchase, a new
 reading). A write of the task reads and decides in the same run. Either way
 the numbers it wrote, and the prices, compare-at prices and the warehouse
@@ -1298,6 +1306,7 @@ location, are read back afterwards (`differs_after_write`).
 | `still_in_instalment_plan` | no | Goods in stock, and the product is still in the instalment plan. |
 | `stock_changed_meanwhile` | no | A write was refused because the shop's number changed; the run is `incomplete`. |
 | `differs_after_write` | no | The shop does not show what the run wrote; the run is `incomplete`. |
+| `values_left` | no | A run of the stock alone (the scheduled run's, `values: false`): price, cost, warehouse location and discounts are left as they are; a person's maintenance run writes them. |
 | `scopes_missing` | yes (a write) | The shop has not granted `read_inventory`, `write_inventory` or `write_products`. |
 
 ### Discounts
@@ -1419,7 +1428,9 @@ import" queues. The daily run runs it every morning, an hour before
 `REPORT_TIME` (its job `shop_stock`), in its own process and not as a job;
 without the shop's settings that job is `not_configured`, and without a
 reading of the shop's references it fails (it reads none itself: see "Not
-built yet"). Nothing else schedules it.
+built yet"). Nothing else schedules it. With the stock released, the
+scheduled run reads the levels of the variants the import keeps at its
+start, every hour, by the same queries.
 
 **The webhook receiver** takes what the shop announces at once. It is the one
 endpoint without a session or a token (`AGENTS.md`, rule 11):
@@ -1475,7 +1486,9 @@ closed or gone and for which the shop does not state 0 (units on offer, or a
 number not known). At 0 the product leaves the count by itself. A variant
 that will go to 0 needs no line of its own: it is not at the rule's number,
 `bin/rails stock:status` prints `WRITE 2 -> 0 (listing_closed)`, and the
-daily report lists it among the variants due.
+daily report lists it among the variants due. Where the stock is released,
+the scheduled run writes what `Stock::Status` shows as due, within the hour
+([`IMPORT.md`](IMPORT.md), "The stock, by itself").
 
 ### Chosen where the rule leaves room
 
@@ -1507,6 +1520,10 @@ is a small change.
 | A discount may be entered for a draft; the activation then refuses the draft, as it refuses every difference (`draft_differs`). | `Shopify::Push` |
 | A variant the import has not paired gets no discount. | `Imports::Decisions#set_discount` |
 | A link stays once a variant had a discount, open or closed, as it stays once purchases were recorded. | `Imports::Decisions#unlink_shop_product` |
+| The scheduled run writes the stock of what lowers first, then of the product it looked at longest ago, then by ID. | `Imports::Automation::MaintenanceCheck#due` |
+| The scheduled run writes one product's stock at most six times a business day (`restless`): something else changes the number back, and a person looks. | `Imports::Automation::MaintenanceCheck::PER_PRODUCT` |
+| Three failed or unknown stock writes of the scheduled run in a business day end its stock writes for the day. | `Imports::Automation::Maintenances::DOUBTS_A_DAY` |
+| A stock write of the scheduled run rests on its own dry run of at most ten minutes ago, of the same run. | `Imports::Automation::MaintenanceCheck::FRESH` |
 
 ### Checked against the live shop
 
@@ -1956,10 +1973,12 @@ dry runs".
 
 ## Not built yet
 
-Completions, activations or maintenance runs on a schedule, or pushes of
-several products at once from the admin interface: releasing those is the
-owner's (the staged rollout; the scheduled run's stage `dry_run` reads only,
-and its stage `drafts` creates new products as drafts and nothing else). An image the shop could not process is reported and not replaced:
+Completions, activations, or prices, costs, warehouse locations and
+discounts on a schedule (#30, part 2), or pushes of several products at
+once from the admin interface: releasing those is the owner's (the staged
+rollout; the scheduled run's stage `dry_run` creates nothing, its stage
+`drafts` creates new products as drafts and nothing else, and its stock,
+under `IMPORT_AUTOMATION_STOCK`, is the stock alone). An image the shop could not process is reported and not replaced:
 sending it again, or removing one that was left out later, is a person's
 work in the shop.
 
