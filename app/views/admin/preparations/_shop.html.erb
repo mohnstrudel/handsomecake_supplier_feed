@@ -185,6 +185,13 @@
               title: "Reads the shop's stock and prices of each variant, and the supplier's listing where a refill is due, and says what keeping the stock and prices would write. Nothing is written to the shop." %>
         <span class="text-xs text-zinc-500">Keeping the stock writes what the owner's rule wants<%= ", for a product the import created a higher price, its cost and warehouse location," if link.created? %> and the discounts entered below, the one way a price is lowered, and nothing else, and only from this dry run.</span>
       </div>
+      <%# A stock write of the scheduled run left the stock in doubt (#30, decision D): it waits for this button. %>
+      <% if Imports::Automation::MaintenanceCheck.new.in_doubt?(shop.prepared) %>
+        <p class="text-xs text-rose-700" id="stock-in-doubt">
+          A stock write of the scheduled run failed, did not read back, or has no outcome, and the shop does not show the number it started from:
+          the scheduled run leaves this product's stock alone until a person ran "Check stock and prices" for it.
+        </p>
+      <% end %>
     <% end %>
 
     <% if shop.activation_offered? %>

@@ -89,7 +89,11 @@
     <span class="rounded-md border border-zinc-300 px-2 py-1 text-xs text-zinc-600" id="draft-filter">Stage 2: <%= Imports::Automation::DraftCheck::LABELS.fetch(@draft) %></span>
   <% end %>
   <%= submit_tag "Filter", name: nil, class: "cursor-pointer rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700" %>
-  <% if @state || @hold || @shop || @successor || @draft || text_param(:q) %><%= link_to "Reset", admin_imports_path, class: "text-sm text-zinc-500 underline" %><% end %>
+  <% if @stock_filter %>
+    <%= hidden_field_tag :stock, @stock_filter %>
+    <span class="rounded-md border border-zinc-300 px-2 py-1 text-xs text-zinc-600" id="stock-filter">Stock: <%= Imports::Automation::MaintenanceCheck::LABELS.fetch(@stock_filter) %></span>
+  <% end %>
+  <% if @state || @hold || @shop || @successor || @draft || @stock_filter || text_param(:q) %><%= link_to "Reset", admin_imports_path, class: "text-sm text-zinc-500 underline" %><% end %>
   <span class="ml-auto text-xs text-zinc-500">
     <% if @successors_proposed.positive? %><%= link_to "#{@successors_proposed} with a successor proposed", admin_imports_path(successor: "proposed"), class: "text-sky-700 underline" %><% end %>
     <% if @successors_proposed.positive? && @held.any? %> · <% end %>
@@ -130,7 +134,7 @@
             <td class="whitespace-nowrap px-4 py-2 text-xs text-zinc-500"><%= timestamp(prepared.updated_at) %></td>
           </tr>
         <% end %>
-        <% if @prepared.empty? %><tr><td colspan="8" class="px-4 py-8 text-center text-zinc-500">No prepared product<%= " matches" if @state || @hold || @shop || @successor || @draft || text_param(:q) %>. A listing is prepared from its "Prepared data" tab, or with <code class="font-mono text-xs">bin/rails imports:prepare</code>.</td></tr><% end %>
+        <% if @prepared.empty? %><tr><td colspan="8" class="px-4 py-8 text-center text-zinc-500">No prepared product<%= " matches" if @state || @hold || @shop || @successor || @draft || @stock_filter || text_param(:q) %>. A listing is prepared from its "Prepared data" tab, or with <code class="font-mono text-xs">bin/rails imports:prepare</code>.</td></tr><% end %>
       </tbody>
     </table>
   </div>

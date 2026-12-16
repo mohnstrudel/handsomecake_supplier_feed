@@ -26,7 +26,14 @@
           (<%= ScheduledDraft.today.count %> attempted today), and nothing else: it completes, activates and maintains nothing.
           <%= FeedSettings.import_automation_shop_named? ? "The writes are released for the configured shop." : "IMPORT_AUTOMATION_SHOP does not name the configured shop: it creates no draft." %>
         <% else %>
-          It writes nothing to the shop.
+          It creates nothing in the shop.
+        <% end %>
+        <% if FeedSettings.import_automation_keeps_stock? %>
+          It keeps the stock by itself (IMPORT_AUTOMATION_STOCK): what the stock rule wants, at most <%= FeedSettings.import_automation_stock_per_run %> products a run and
+          <%= FeedSettings.import_automation_stock_per_day %> a business day where nothing is lowered (<%= ScheduledMaintenance.today.count %> attempted today), and no price, cost or discount.
+          <%= "IMPORT_AUTOMATION_SHOP does not name the configured shop: it writes no stock." unless FeedSettings.import_automation_shop_named? %>
+        <% else %>
+          It writes no stock<%= ": the stage is off" if FeedSettings.import_automation_stock? %> (IMPORT_AUTOMATION_STOCK<%= " is off" unless FeedSettings.import_automation_stock? %>).
         <% end %>
         An owner sets the stage on the <%= link_to "settings page", admin_setting_path("IMPORT_AUTOMATION"), class: "underline" %>, with the password.
       </div>
@@ -50,7 +57,10 @@
       <span class="text-xs text-zinc-500">Drafts: <%= last_run.number(:drafts_created) %> created, <%= last_run.drafts - last_run.number(:drafts_created) %> not<% if last_run.write_stop %>, the writes ended: <%= last_run.write_stop.tr("_", " ") %><% end %>.</span>
     <% end %>
   </div>
-  <% if stage == "drafts" || stop %><div class="mt-2"><%= render "admin/import_runs/stop", stop: stop %></div><% end %>
+  <% if last_run&.keeps_stock && !last_run.skipped? && !last_run.running? %>
+    <div class="text-xs text-zinc-500" id="last-run-stock">Stock: <%= last_run.number(:stock_written) %> written, <%= last_run.stock_writes - last_run.number(:stock_written) %> not<% if last_run.stock_stop %>, the stock writes ended: <%= last_run.stock_stop.tr("_", " ") %><% end %>.</div>
+  <% end %>
+  <% if stage == "drafts" || FeedSettings.import_automation_keeps_stock? || stop %><div class="mt-2"><%= render "admin/import_runs/stop", stop: stop %></div><% end %>
 
   <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4" id="dry-runs">
     <% outcomes.each do |filter, text| %>

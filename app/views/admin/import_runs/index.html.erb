@@ -44,8 +44,50 @@
     </div>
     <div class="mt-3"><%= render "admin/import_runs/stop", stop: @stop %></div>
   </section>
-<% elsif @stop %>
+<% elsif @stop && !@stock %>
   <div class="mt-4"><%= render "admin/import_runs/stop", stop: @stop %></div>
+<% end %>
+
+<% if @stock %>
+  <section class="mt-4 rounded-lg border border-zinc-200 bg-white p-4 shadow-sm" id="scheduled-stock">
+    <h2 class="text-sm font-semibold text-zinc-900">What the scheduled run would write of the stock now</h2>
+    <p class="mt-1 text-xs text-zinc-500">
+      Where an owner switched the stock on (<%= link_to "IMPORT_AUTOMATION_STOCK", admin_setting_path("IMPORT_AUTOMATION_STOCK"), class: "font-mono underline" %>), a run in the stage
+      dry_run or drafts first keeps the stock of the variants the import keeps, by the stock rule: what lowers first, each product on a maintenance dry run of the
+      stock alone it made minutes before, and nothing else (no price, cost, warehouse location or discount). At most
+      <%= FeedSettings.import_automation_stock_per_run %> products a run and <%= FeedSettings.import_automation_stock_per_day %> a business day where nothing is
+      lowered (<%= @stock_today.count %> attempted today, <%= @stock_today.where(lowers: false).count %> of them counted).
+      <% if FeedSettings.import_automation_keeps_stock? %>
+        <%= FeedSettings.import_automation_shop_named? ? "The stock writes are released for the configured shop (IMPORT_AUTOMATION_SHOP)." : "IMPORT_AUTOMATION_SHOP does not name the configured shop: no stock is written." %>
+      <% elsif FeedSettings.import_automation_stock? %>
+        The switch is on, but the stage is off: no stock is written.
+      <% else %>
+        The switch is off: no stock is written; these are the numbers it would start from.
+      <% end %>
+    </p>
+    <div class="mt-3 flex flex-wrap gap-2 text-sm">
+      <% [ Imports::Automation::MaintenanceCheck::LOWERS, Imports::Automation::MaintenanceCheck::RAISES ].each do |code| %>
+        <%= link_to admin_imports_path(stock: code), class: "rounded-md border border-zinc-200 px-3 py-2 hover:border-zinc-400" do %>
+          <div class="text-xs uppercase tracking-wide text-zinc-500"><%= Imports::Automation::MaintenanceCheck::LABELS.fetch(code).capitalize %></div>
+          <div class="mt-0.5 text-lg font-semibold tabular-nums text-zinc-900"><%= @stock[code] %></div>
+        <% end %>
+      <% end %>
+      <% @stock["waiting"].each do |code, count| %>
+        <%= link_to admin_imports_path(stock: code), class: "rounded-md border border-zinc-200 px-3 py-2 hover:border-zinc-400", title: code do %>
+          <div class="text-xs uppercase tracking-wide text-zinc-500">Waits: <%= Imports::Automation::MaintenanceCheck::LABELS.fetch(code, code) %></div>
+          <div class="mt-0.5 text-lg font-semibold tabular-nums text-zinc-900"><%= count %></div>
+        <% end %>
+      <% end %>
+    </div>
+    <% if @stock_doubts.any? %>
+      <p class="mt-2 text-sm text-rose-700" id="stock-doubts">
+        Stock in doubt (a write failed, did not read back, or has no outcome): prepared <%= @stock_doubts.size == 1 ? "product" : "products" %>
+        <%= safe_join(@stock_doubts.map { |prepared| link_to(prepared.id, prepared_product_path(prepared), class: "underline") }, ", ") %>. A person runs "Check stock and prices" for each.
+      </p>
+    <% end %>
+    <%# One stop for both: it is shown with stage 2 where that section is there. %>
+    <% unless @stage_two %><div class="mt-3"><%= render "admin/import_runs/stop", stop: @stop %></div><% end %>
+  </section>
 <% end %>
 
 <%= form_with url: admin_import_runs_path, method: :get, class: "mt-4 flex flex-wrap items-end gap-2", data: { controller: "autosubmit" } do |form| %>
@@ -64,6 +106,7 @@
         <th class="px-2 py-2 font-medium">Model</th>
         <th class="px-2 py-2 font-medium" title="Would create, would complete, blocked, nothing to send; left to a person, waiting; the supplier's listings read again for a starting stock">Dry runs</th>
         <th class="px-2 py-2 font-medium" title="Created, incomplete, failed, blocked; left to a person, waiting; why the writes ended">Drafts</th>
+        <th class="px-2 py-2 font-medium" title="Written, incomplete, failed, blocked; nothing to send, left, waiting; why the stock writes ended">Stock</th>
         <th class="px-4 py-2 font-medium">What it said</th>
       </tr>
     </thead>
@@ -75,7 +118,7 @@
           <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums"><%= duration(run.duration && (run.duration * 1000).round) %></td>
           <td class="px-2 py-2"><%= badge run.status %></td>
           <% if run.skipped? %>
-            <td colspan="4" class="px-2 py-2 text-xs text-zinc-500">—</td>
+            <td colspan="5" class="px-2 py-2 text-xs text-zinc-500">—</td>
           <% else %>
             <td class="whitespace-nowrap px-2 py-2 text-xs text-zinc-600 tabular-nums">
               <%= run.number(:listings_new) %> new (<%= run.number(:listings_waiting) %> wait) · <%= run.number(:products_again) %> again (<%= run.number(:products_waiting) %> wait)
@@ -102,11 +145,21 @@
                 <span class="text-zinc-400">—</span>
               <% end %>
             </td>
+            <td class="whitespace-nowrap px-2 py-2 text-xs text-zinc-600 tabular-nums">
+              <% if run.keeps_stock %>
+                <%= run.number(:stock_written) %> written · <%= run.number(:stock_incomplete) %> incomplete ·
+                <span class="<%= 'font-semibold text-rose-600' if run.number(:stock_failed).positive? %>"><%= run.number(:stock_failed) %> failed</span> · <%= run.number(:stock_blocked) %> blocked
+                <div><%= run.number(:stock_nothing) %> nothing · <%= run.number(:stock_left) %> left · <%= run.number(:stock_waiting) %> wait</div>
+                <% if run.stock_stop %><div><%= badge run.stock_stop, %w[write_failed write_differs doubts_today supplier_refused].include?(run.stock_stop) ? :bad : :warn %></div><% end %>
+              <% else %>
+                <span class="text-zinc-400">—</span>
+              <% end %>
+            </td>
           <% end %>
           <td class="px-4 py-2 text-xs text-zinc-600"><%= safe_join(run.notes.map { |note| tag.div(note["detail"]) }) %></td>
         </tr>
       <% end %>
-      <% if @runs.empty? %><tr><td colspan="8" class="px-4 py-10 text-center text-zinc-500">No scheduled run recorded<%= " with this status" if @status %>.</td></tr><% end %>
+      <% if @runs.empty? %><tr><td colspan="9" class="px-4 py-10 text-center text-zinc-500">No scheduled run recorded<%= " with this status" if @status %>.</td></tr><% end %>
     </tbody>
   </table>
 </div>
