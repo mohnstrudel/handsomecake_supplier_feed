@@ -17,8 +17,10 @@ Heroku account when this guide was written.
 Stage 1 (`IMPORT_AUTOMATION=dry_run`) prepares, every hour, the listings the
 feed first saw since a start date and the prepared products whose steps are
 due again. Then it reads in dry runs what a push would do. It writes nothing
-to the shop or to Seal (section 17, "The scheduled run"; `docs/IMPORT.md`,
-"The scheduled run").
+to Seal, and nothing to the shop unless the owner also switched the stock on
+(`IMPORT_AUTOMATION_STOCK`, "Letting the scheduled run keep the stock"):
+then it keeps the stock, and nothing else (section 17, "The scheduled run";
+`docs/IMPORT.md`, "The scheduled run").
 
 This is the checklist for switching it on, for an app that is deployed and
 synchronises (sections 1 to 7; a first deploy starts at section 1). Follow
@@ -1252,8 +1254,12 @@ bin/rails ai:costs` shows what the model work cost.
 The application can read how the Shopify shop is set up, and bring prepared
 products into it. `docs/SHOPIFY.md` describes the app, its access scopes and
 every step. Nothing here writes by itself: a write is a run of the task that
-names who, which products and which shop, or a push a person confirmed in
-the admin interface once the last variable below is set.
+names who, which products and which shop, a push a person confirmed in
+the admin interface once the last variable below is set, or the scheduled
+run, which creates new products as drafts in the stage `drafts` and keeps
+the stock where the owner switched that on (`IMPORT_AUTOMATION_STOCK`, in
+the stages `dry_run` and `drafts`), each with `IMPORT_AUTOMATION_SHOP`
+naming the shop.
 
 ```bash
 heroku config:set SHOPIFY_SHOP_DOMAIN=<name>.myshopify.com

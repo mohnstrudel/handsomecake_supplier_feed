@@ -7,14 +7,17 @@ understood, and writes a *prepared product* with variants, prices, names, SKUs,
 reviewed images and a description, together with everything a person has to
 look at before the product is offered.
 
-The preparation writes to no shop. A prepared product reaches the shop only
+The preparation writes to no shop. A prepared product reaches the shop
 through a push a person confirmed ([`SHOPIFY.md`](SHOPIFY.md)): the task
 `bin/rails shopify:push`, or the section "Shop" of the admin interface once
-the owner released that. A scheduled run prepares what is new and what is
-due again, and reads what a push would do, once the owner released its stage;
-it writes to no shop either (see "The scheduled run"). Its stock is kept afterwards by the owner's rule,
-in a maintenance run, written in the same two places as a push
-([`SHOPIFY.md`](SHOPIFY.md), "Stock"). A mail once a day says what the
+the owner released that; or, in the stage `drafts`, through the scheduled
+run, which creates it as a draft. A scheduled run prepares what is new and
+what is due again, and reads what a push would do, once the owner released
+its stage (see "The scheduled run"). Its stock is kept afterwards by the
+owner's rule, in a maintenance run, written in the same two places as a
+push, and by the scheduled run where the owner switched that on
+(`IMPORT_AUTOMATION_STOCK`, in the stages `dry_run` and `drafts`; "The
+stock, by itself") ([`SHOPIFY.md`](SHOPIFY.md), "Stock"). A mail once a day says what the
 import did and what waits for a person (see "The daily report"). A
 pre-order that returns in stock under a new URL, and a listing in stock the
 supplier replaces with a new one, joins the product of the shop it was (see
