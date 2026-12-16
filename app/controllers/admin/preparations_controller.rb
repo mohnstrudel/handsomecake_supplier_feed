@@ -30,7 +30,10 @@ module Admin
       @variants = @prepared.variants.includes(:supplier_variant).to_a
       # What the supplier's page states about shipping, beside the shipping cost a person enters.
       @shipping_stated = Array(@prepared.supplier_product&.source_values&.dig("shipping_costs"))
-      @images = @prepared.images.includes(:product_image).to_a
+      # Through the association, so that the shop's order is read by its
+      # one reader (PreparedProduct#shop_images, #80).
+      ActiveRecord::Associations::Preloader.new(records: [ @prepared ], associations: { images: :product_image }).call
+      @images = @prepared.images.to_a
       @franchises = Franchise.order(Arel.sql("lower(name)")).to_a
       @ai_blocker = Imports::Pipeline.ai_blocker
       # The shop's editions, colours and scales the variants' fields offer (#73).
@@ -85,8 +88,27 @@ module Admin
     def image
       image = @prepared.images.find(params[:image_id])
       decision = { "approve" => "approved", "exclude" => "excluded", "undo" => nil }.fetch(params[:decision].to_s) { return head(:unprocessable_content) }
+      placed = places
       decisions.decide_image(image, decision)
-      redirect_to admin_product_preparation_path(@product, anchor: "images"), notice: "Image #{image.position + 1}: #{decision ? decision : 'decision taken back'}."
+      # An image that gave up its place in the shop's order: the step
+      # chooses again among the photos that are left.
+      freed = places != placed
+      queue(@prepared) if freed
+      notice = "Image #{image.position + 1}: #{decision ? decision : 'decision taken back'}.#{' Its place in the shop is chosen again…' if freed && !@prepared.held?}"
+      redirect_to admin_product_preparation_path(@product, anchor: "images"), notice: notice
+    end
+
+    # The first or the second image of a new product in the shop (#80): a
+    # person's place, locked; the step chooses the other around it.
+    def place_image
+      image = @prepared.images.find(params[:image_id])
+      place = text_param(:place).to_s
+      return head(:unprocessable_content) unless Imports::Decisions::PLACES.key?(place)
+      return redirect_to(admin_product_preparation_path(@product, anchor: "images"), notice: "Nothing was changed.") unless decisions.place_image(image, place)
+
+      queue(@prepared)
+      named = place == "first" ? "first in the shop" : "second in the shop, shown on hover"
+      redirect_to admin_product_preparation_path(@product, anchor: "images"), notice: "Image #{image.position + 1}: #{named}, locked.#{' Preparing again…' unless @prepared.held?}"
     end
 
     def run
@@ -185,6 +207,7 @@ module Admin
     end
 
     def decisions = Imports::Decisions.new(@prepared, by: current_admin.email)
+    def places = Imports::Decisions::PLACES.values.map { |name| @prepared.public_send(name) }
 
     # A franchise typed into the form is one the person vouches for.
     def with_new_franchise(attributes)

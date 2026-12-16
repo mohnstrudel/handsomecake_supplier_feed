@@ -23,7 +23,7 @@ module Imports
     LIMIT = 255
     # What a field is called where a person reads it, where its name says
     # something else.
-    NAMES = { "manual_shipping_cost_eur" => "shipping cost" }.freeze
+    NAMES = { "manual_shipping_cost_eur" => "shipping cost", "first_image_sha256" => "first image in the shop", "second_image_sha256" => "second image (hover)" }.freeze
 
     attr_reader :attributes, :errors
 

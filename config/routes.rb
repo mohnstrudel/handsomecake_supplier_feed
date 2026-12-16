@@ -70,6 +70,9 @@ Rails.application.routes.draw do
         patch :unlock
         patch "variants/:variant_id", action: :variant, as: :variant
         patch "images/:image_id", action: :image, as: :image
+        # The first or the second image of a new product in the shop (#80;
+        # docs/IMPORT.md, "The image order"): place=first|second.
+        patch "images/:image_id/place", action: :place_image, as: :place_image
         # A successor listing (docs/IMPORT.md, "A successor listing"): the
         # page of either listing shows the proposal; joined, refused and
         # undone on the product of the shop.

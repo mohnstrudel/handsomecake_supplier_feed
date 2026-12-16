@@ -157,7 +157,7 @@
         <ul class="flex flex-wrap gap-2 px-4 py-3 text-sm">
           <% locked.each do |name| %>
             <li class="flex items-center gap-2 rounded-md bg-sky-50 px-2.5 py-1 text-sky-800 ring-1 ring-inset ring-sky-200">
-              <%= name.humanize %>
+              <%= Imports::CorrectionForm.name_of(name).upcase_first %>
               <%= button_to "unlock", unlock_admin_product_preparation_path(@product, field: name), method: :patch, class: "cursor-pointer text-xs underline", disabled: busy, title: "Hands the field back to the automatic preparation" %>
             </li>
           <% end %>
@@ -269,12 +269,38 @@
       <p class="border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500">A calculated price only ever goes up. A price you set stays as it is.</p>
     </section>
 
+    <%
+      # The shop's order (#80, docs/IMPORT.md "The image order"): the approved
+      # images as PreparedProduct#shop_images gives them, then the others.
+      shop_order = prepared.shop_images
+      in_shop = prepared.shop_product.present?
+      placing = !in_shop && shop_order.size >= 2
+      order_step = @steps.detect { |step| step.name == "image_order" }
+      shots = order_step&.succeeded? ? order_step.details["shots"].to_h : {}
+      kept = prepared.notes.find { |note| note["code"] == "image_order_kept" }
+      places = { 0 => [ "1st in shop", "first_image_sha256" ], 1 => [ "On hover", "second_image_sha256" ] }
+      placed = places.to_h { |index, (_mark, field)| [ index, shop_order[index] && prepared.public_send(field) == shop_order[index].sha256 ? prepared.origin_of(field) : nil ] }
+      numbers = shop_order.first(2).map { |image| "##{image.position + 1}" }
+    %>
     <section class="mt-4 <%= card %>" id="images">
       <h2 class="<%= heading %>">Images <span class="font-normal text-zinc-500">(<%= @images.count(&:approved?) %> of <%= @images.size %> approved; only approved images are used)</span></h2>
+      <% if shop_order.any? %>
+        <p class="border-b border-zinc-200 px-4 py-2.5 text-xs text-zinc-600" id="image-order">
+          <% if in_shop %>
+            The shop has this product: its images keep the order they have there.
+          <% elsif placed.values.any? %>
+            In the shop: first <%= numbers[0] %><%= ", on hover #{numbers[1]}" if numbers[1] %>, the rest in the supplier's order.
+          <% else %>
+            The supplier's order<%= ": #{kept['detail']}" if kept %><%= "." unless kept %>
+          <% end %>
+          The push still sends the supplier's order (#80, part 2).
+        </p>
+      <% end %>
       <% if @images.any? %>
         <ul class="grid gap-3 p-4 sm:grid-cols-3 lg:grid-cols-5">
-          <% @images.each do |image| %>
+          <% (shop_order + (@images - shop_order)).each do |image| %>
             <% source = image.product_image %>
+            <% place = shop_order.index(image) if image.approved? %>
             <li class="flex flex-col rounded-md border border-zinc-200 p-2 text-xs">
               <% if image.approved? %>
                 <%= image_tag source.thumbnail_url.presence || source.original_url, alt: "Image #{image.position + 1}", loading: "lazy", referrerpolicy: "no-referrer", class: "aspect-[3/4] w-full rounded object-cover" %>
@@ -288,6 +314,13 @@
                 <span class="text-zinc-400">#<%= image.position + 1 %></span> <%= badge image.status %>
                 <% if image.decision %><span class="text-sky-700">by <%= image.decided_by %></span><% end %>
               </div>
+              <% if place && places.key?(place) && !in_shop %>
+                <p class="mt-1 text-sky-800" data-place="<%= place.zero? ? 'first' : 'second' %>">
+                  <span class="font-medium"><%= places.fetch(place).first %></span>
+                  <span class="text-zinc-500">(<%= { "manual" => "set by a person", "model" => "chosen from the photos" }.fetch(placed[place].to_s, "the supplier's order") %>)</span>
+                </p>
+              <% end %>
+              <% if image.approved? && shots[image.sha256] %><p class="mt-1 text-zinc-500" data-shot>Photo: <%= shots[image.sha256] %></p><% end %>
               <% if image.reasons.any? || image.note.present? %>
                 <p class="mt-1 text-zinc-600"><%= Array(image.reasons).map { |reason| reason.to_s.tr("_", " ") }.join(", ") %><%= " – " if image.reasons.any? && image.note.present? %><%= image.note %></p>
               <% end %>
@@ -306,10 +339,21 @@
                   <% end %>
                 <% end %>
               </div>
+              <% if placing && image.approved? %>
+                <div class="flex flex-wrap gap-1.5 pt-1.5" data-place-buttons>
+                  <% { "first" => [ "First in shop", "first_image_sha256" ], "second" => [ "Second (hover)", "second_image_sha256" ] }.each do |name, (label, field)| %>
+                    <% next if prepared.locked?(field) && prepared.public_send(field) == image.sha256 %>
+                    <%= button_to label, place_image_admin_product_preparation_path(@product, image, place: name), method: :patch, class: small, disabled: busy %>
+                  <% end %>
+                </div>
+              <% end %>
             </li>
           <% end %>
         </ul>
         <p class="border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500">An image the content review excluded stays excluded. You can approve an image the review could not decide about, and leave out any image. An image that may show a minor in a sexualised way can only be left out. If the review excluded an image and fewer than half of the images, or only one, are approved, the product waits for "Finish review"; leaving out another one makes it wait again.</p>
+        <% if placing %>
+          <p class="border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500" id="image-places">"First in shop" sets the first image of the product in the shop, "Second (hover)" the one shown when a customer hovers over it: the next run keeps your choice and chooses the other place around it. Leaving out a placed image frees its place; "Locked fields" hands a place back.</p>
+        <% end %>
       <% else %>
         <p class="px-4 py-8 text-center text-sm text-zinc-500">No image has been reviewed yet<%= @ai_blocker ? ": the content review needs a model" : "" %>.</p>
       <% end %>
@@ -331,7 +375,8 @@
                   <td class="px-2 py-2 text-xs text-zinc-600">
                     <% if step.blocked? %><%= blocked_reason_text(step.blocked_reason) %><% end %>
                     <% if step.failed? %><span class="text-rose-700"><%= step.error.to_h["class"] %>: <%= step.error.to_h["message"] %></span> (attempt <%= step.attempts %> of <%= FeedSettings.import_step_max_attempts %>)<% end %>
-                    <% if step.succeeded? && step.details.any? %><%= step.details.map { |key, value| "#{key.tr('_', ' ')}: #{value.is_a?(Array) ? value.join(', ') : value}" }.join(" · ").truncate(160) %><% end %>
+                    <% shown = step.details.reject { |_key, value| value.is_a?(Hash) } %>
+                    <% if step.succeeded? && shown.any? %><%= shown.map { |key, value| "#{key.tr('_', ' ')}: #{value.is_a?(Array) ? value.join(', ') : value}" }.join(" · ").truncate(160) %><% end %>
                   </td>
                   <td class="px-4 py-2 text-right text-xs text-zinc-500"><%= timestamp(step.finished_at) %></td>
                 </tr>
