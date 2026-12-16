@@ -688,6 +688,58 @@ RSpec.describe Imports::Automation::Maintenances do
     end
   end
 
+  it "reads no listing for a product that lowers, also where another variant of it waits for a refill" do
+    p1 = product(0, read: at(3, 40))
+    travel_to(at(11, 10)) { 2.times { shop.sell(sku_of(0)) } }
+    asked = supplier_answers(:read)
+    # As if another variant of the product were lowered: the product counts as one that lowers.
+    allow_any_instance_of(Imports::Automation::MaintenanceCheck).to receive(:due).and_wrap_original do |original|
+      original.call.map { |item| item.with(lowers: true) }
+    end
+
+    run = automate(time: at(11, 30))
+
+    expect(asked).to be_empty
+    expect(shop.mutations).to be_empty
+    expect(maintenances(p1).sole.notes.map { |note| note["code"] }).to include("refill_waits")
+    expect(run.number(:stock_nothing)).to eq(1)
+  end
+
+  describe "the reading for a refill" do
+    def dry_runs(limit: 10)
+      run = ImportRun.create!(stage: "dry_run", status: "running", trigger: "cli", started_at: Time.current, batch_limit: limit, counts: ImportRun::COUNTS.index_with(0))
+      Imports::Automation::DryRuns.new(run: run, now: -> { Time.current }, over_time: -> { false })
+    end
+
+    it "reads no more listings than the run's limit" do
+      p1 = product(0)
+      p2 = product(1)
+      asked = supplier_answers(:read)
+      reading = dry_runs(limit: 1)
+
+      reading.read_for_refill([ listing_of(p1).id ])
+      reading.read_for_refill([ listing_of(p2).id ])
+
+      expect(asked).to eq([ [ listing_of(p1).id ] ])
+    end
+
+    it "reads nothing of a supplier that refused its latest synchronisation, and nothing further after a refusal" do
+      p1 = product(0)
+      p2 = product(1)
+      asked = supplier_answers(:refused)
+      reading = dry_runs
+
+      reading.read_for_refill([ listing_of(p1).id ])
+      expect(reading.reading_refused?).to be(true)
+      reading.read_for_refill([ listing_of(p2).id ])
+      expect(asked).to eq([ [ listing_of(p1).id ] ])
+
+      fresh = dry_runs
+      fresh.read_for_refill([ listing_of(p2).id ])
+      expect(asked.size).to eq(1)
+    end
+  end
+
   it "ends the run where the supplier refused a refill's reading: blocked, nothing prepared, nothing further written" do
     p1 = product(0, read: at(3, 40))
     travel_to(at(11, 10)) { 2.times { shop.sell(sku_of(0)) } }
