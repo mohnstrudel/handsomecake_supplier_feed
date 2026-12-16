@@ -8,9 +8,11 @@ module Shopify
   # places build one, each from Shopify::WriteConfirmation (who, which
   # products, which shop): the task bin/rails shopify:push and ShopPushJob,
   # which the confirmed admin action queues, each for a write a person
-  # confirmed, and Imports::Automation::Drafts, the scheduled run in the
-  # stage drafts, for the creation of one new product as a draft on its own
-  # dry run (docs/SHOPIFY.md, AGENTS.md).
+  # confirmed, and Imports::Automation::Writer, the scheduled run, for one
+  # product on its own dry run: the creation of a new product as a draft in
+  # the stage drafts, and a maintenance run of the stock alone where the
+  # owner released it (IMPORT_AUTOMATION_STOCK, #30) (docs/SHOPIFY.md,
+  # AGENTS.md).
   #
   # What happens, in this order:
   #
@@ -59,6 +61,12 @@ module Shopify
   # shop had. It creates and completes nothing either. supplier_reader: what reads the
   # supplier's listings again before a refill (the synchronisation).
   #
+  # `values: false` keeps a maintenance run to the stock alone: no price,
+  # cost, warehouse location or discount is asked for or sent, and the note
+  # values_left says so. The scheduled run's maintenance runs are such runs
+  # (Imports::Automation::Maintenances, #30); a person's run keeps the
+  # default and is what it always was.
+  #
   # Every push, dry runs included, is a row of shop_pushes with its steps.
   class Push
     include Maintenance
@@ -78,7 +86,7 @@ module Shopify
 
     def initialize(by:, client: Client.new, seal: Seal::Client.new, write: false, replace_own_skus: false, activate: false, maintain: false,
                    now: -> { Time.current }, sleeper: Http::Client.default_sleeper, supplier_reader: Maintenance.method(:read_listings), may_read: nil,
-                   may_read_references: nil)
+                   may_read_references: nil, values: true)
       @by = by.to_s.strip.presence or raise ArgumentError, "A push needs a name."
       raise ReadOnlyError, "A write needs a client that was built to write. Nothing was sent." if write && client.read_only?
       raise ArgumentError, "A run activates a draft or replaces SKUs, not both." if activate && replace_own_skus
@@ -90,6 +98,7 @@ module Shopify
       @replace_own_skus = replace_own_skus
       @activate = activate
       @maintain = maintain
+      @values = values
       @supplier_reader = supplier_reader
       @may_read = may_read
       @may_read_references = may_read_references

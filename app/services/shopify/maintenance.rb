@@ -35,6 +35,11 @@ module Shopify
   # works from the shop's variants, so it reaches an excluded product too:
   # one whose listing is gone is excluded (supplier_delisted).
   #
+  # Told `values: false`, it sends the stock and nothing else: no price,
+  # cost, warehouse location or discount is asked for, and the note
+  # values_left says so. The scheduled run keeps the stock that way where
+  # the owner released it (Imports::Automation::Maintenances, #30).
+  #
   # Like every push it is a dry run unless it was built to write, and a
   # write sends exactly what the dry run it confirms showed. What was sent
   # is read back.
@@ -50,6 +55,8 @@ module Shopify
     }.freeze
     # The shop's answer when the number changed after it was read.
     STALE = "CHANGE_FROM_QUANTITY_STALE".freeze
+    # What a run that keeps the stock alone (values: false) says it left.
+    VALUES_LEFT = "This run keeps the stock alone: price, cost, warehouse location and discounts are left as they are; a person's maintenance run writes them.".freeze
     # The namespace of the idempotency keys of stock writes: one key per run and inventory item.
     KEYS = "0c6b1f4e-8a52-4d1b-9f37-6e2a9d0b5c18".freeze
 
@@ -94,7 +101,8 @@ module Shopify
       pairs = plan.variants.any? ? Completion.call(plan, state, references: references).variants : {}
       Stock::Mapping.from_reading!(@prepared, plan, state, pairs) if pairs.any?
 
-      intents = stock_intents(link.reload, location, ready) + value_intents(link, plan, state, pairs, ready)
+      intents = stock_intents(link.reload, location, ready) + (@values ? value_intents(link, plan, state, pairs, ready) : [])
+      note("values_left", VALUES_LEFT) unless @values
       instalment_note(state)
       unless @write
         intents.each { |intent| step(intent.name, "planned", operation: Document.name(intent.document), variables: intent.variables, about: intent.about) }
