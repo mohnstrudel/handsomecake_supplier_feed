@@ -312,7 +312,8 @@ module FeedSettings
   # again and read what a push would do; nothing is written to the shop.
   # drafts: the same, and then create new products as drafts
   # (Imports::Automation::Drafts, #28), where IMPORT_AUTOMATION_SHOP names
-  # the configured shop.
+  # the configured shop. The stock is no stage: IMPORT_AUTOMATION_STOCK
+  # releases it in dry_run and drafts (#30).
   IMPORT_AUTOMATION_STAGES = %w[off dry_run drafts].freeze
 
   def import_automation_stage = IMPORT_AUTOMATION_STAGES.include?(import_automation_value) ? import_automation_value : "off"
@@ -352,10 +353,11 @@ module FeedSettings
   # product nothing happened to since its latest dry run.
   def import_automation_dry_run_after_hours = integer("IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS", 24).clamp(1, 24 * 14)
 
-  # The shop the owner released the scheduled run's writes for (stage
-  # drafts), normalised as SHOPIFY_SHOP_DOMAIN is: the schedule's
-  # CONFIRM=<the shop's domain>. Not set, or not the configured domain: the
-  # stage drafts writes nothing and says so. Set by an owner only: on the
+  # The shop the owner released the scheduled run's writes for (the drafts
+  # of the stage drafts, and the stock under IMPORT_AUTOMATION_STOCK),
+  # normalised as SHOPIFY_SHOP_DOMAIN is: the schedule's CONFIRM=<the shop's
+  # domain>. Not set, or not the configured domain: the scheduled run writes
+  # nothing and says so. Set by an owner only: on the
   # settings page (with the password) or on the app.
   def import_automation_shop
     domain = raw("IMPORT_AUTOMATION_SHOP").to_s.strip.downcase.delete_prefix("https://").delete_suffix("/")
@@ -374,6 +376,25 @@ module FeedSettings
   # uses 1 and 1 (docs/HEROKU_DEPLOYMENT.md). There is no "no limit".
   def import_automation_drafts_per_run = integer("IMPORT_AUTOMATION_DRAFTS_PER_RUN", 3).clamp(1, 20)
   def import_automation_drafts_per_day = integer("IMPORT_AUTOMATION_DRAFTS_PER_DAY", 10).clamp(1, 100)
+
+  # Whether the owner released the stock to the scheduled run (#30): it
+  # keeps the stock of the variants the import keeps by itself, in every
+  # stage that runs (Imports::Automation::Maintenances). Only the exact
+  # value true: a switch that writes to the shop is not read loosely. Set by
+  # an owner only: on the settings page (with the password) or on the app.
+  def import_automation_stock? = raw("IMPORT_AUTOMATION_STOCK").to_s.strip.downcase == "true"
+
+  # Whether the scheduled run keeps the stock now: the switch is on and the
+  # stage runs. Off stays the one stage that does nothing (decision C of #30).
+  def import_automation_keeps_stock? = import_automation_stock? && import_automation_stage != "off"
+
+  # How many products the scheduled run writes the stock of at most, a run
+  # and a business day (BUSINESS_TIME_ZONE), counted by attempts (owner,
+  # 2026-12-16, #30, decision A): 10 and 40 unless set; the day's limit
+  # counts no product the rule lowers. The first live run uses 1 and 1
+  # (docs/HEROKU_DEPLOYMENT.md). There is no "no limit".
+  def import_automation_stock_per_run = integer("IMPORT_AUTOMATION_STOCK_PER_RUN", 10).clamp(1, 50)
+  def import_automation_stock_per_day = integer("IMPORT_AUTOMATION_STOCK_PER_DAY", 40).clamp(1, 500)
 
   # Whether the scheduled run creates a product whose edition or colour a
   # model named (#73). Off: such a product waits for a person's push (owner,

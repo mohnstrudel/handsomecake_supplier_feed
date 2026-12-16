@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_16_100100) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_16_110000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -315,6 +315,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_100100) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.string "write_stop"
+    t.string "stock_stop"
+    t.boolean "keeps_stock", default: false, null: false
     t.index ["started_at"], name: "index_import_runs_on_started_at"
     t.check_constraint "(status::text = 'running'::text) = (finished_at IS NULL)", name: "import_runs_finished_once_ended"
     t.check_constraint "batch_limit > 0 AND ai_cost_usd >= 0::numeric", name: "import_runs_numbers_valid"
@@ -748,6 +750,28 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_100100) do
     t.index ["started_at"], name: "index_scheduled_drafts_on_started_at"
     t.check_constraint "(status IS NULL) = (finished_at IS NULL)", name: "scheduled_drafts_finished_with_an_outcome"
     t.check_constraint "status IS NULL OR (status::text = ANY (ARRAY['done'::character varying, 'incomplete'::character varying, 'failed'::character varying, 'blocked'::character varying, 'unknown'::character varying]::text[]))", name: "scheduled_drafts_status_known"
+  end
+
+  create_table "scheduled_maintenances", force: :cascade do |t|
+    t.bigint "prepared_product_id", null: false
+    t.bigint "import_run_id", null: false
+    t.bigint "preview_id", null: false
+    t.bigint "shop_push_id"
+    t.string "shop_domain", null: false
+    t.boolean "lowers", null: false
+    t.string "status"
+    t.datetime "started_at", null: false
+    t.datetime "finished_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["import_run_id"], name: "index_scheduled_maintenances_on_import_run_id"
+    t.index ["prepared_product_id"], name: "index_scheduled_maintenances_on_prepared_product_id"
+    t.index ["prepared_product_id"], name: "index_scheduled_maintenances_one_open_a_product", unique: true, where: "(status IS NULL)"
+    t.index ["preview_id"], name: "index_scheduled_maintenances_on_preview_id", unique: true
+    t.index ["shop_push_id"], name: "index_scheduled_maintenances_on_shop_push_id"
+    t.index ["started_at"], name: "index_scheduled_maintenances_on_started_at"
+    t.check_constraint "(status IS NULL) = (finished_at IS NULL)", name: "scheduled_maintenances_finished_with_an_outcome"
+    t.check_constraint "status IS NULL OR (status::text = ANY (ARRAY['done'::character varying, 'incomplete'::character varying, 'failed'::character varying, 'blocked'::character varying, 'unknown'::character varying]::text[]))", name: "scheduled_maintenances_status_known"
   end
 
   create_table "setting_changes", force: :cascade do |t|
@@ -1195,6 +1219,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_100100) do
   add_foreign_key "scheduled_drafts", "prepared_products", on_delete: :restrict
   add_foreign_key "scheduled_drafts", "shop_pushes", column: "preview_id", on_delete: :restrict
   add_foreign_key "scheduled_drafts", "shop_pushes", on_delete: :nullify
+  add_foreign_key "scheduled_maintenances", "import_runs", on_delete: :restrict
+  add_foreign_key "scheduled_maintenances", "prepared_products", on_delete: :restrict
+  add_foreign_key "scheduled_maintenances", "shop_pushes", column: "preview_id", on_delete: :restrict
+  add_foreign_key "scheduled_maintenances", "shop_pushes", on_delete: :nullify
   add_foreign_key "shop_products", "prepared_products", on_delete: :restrict
   add_foreign_key "shop_push_requests", "prepared_products", on_delete: :cascade
   add_foreign_key "shop_push_requests", "shop_pushes", column: "confirms_id", on_delete: :cascade

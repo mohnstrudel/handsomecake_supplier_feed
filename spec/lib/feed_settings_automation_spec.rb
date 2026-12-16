@@ -110,6 +110,37 @@ RSpec.describe FeedSettings do
     end
   end
 
+  # The stock by itself (#30): an owner switch read strictly, which needs a
+  # stage that runs, and two limits that are never none.
+  describe "the stock" do
+    it "is kept only where the switch is exactly true and the stage runs" do
+      expect([ described_class.import_automation_stock?, described_class.import_automation_keeps_stock? ]).to eq([ false, false ])
+      { "true" => true, " TRUE " => true, "yes" => false, "1" => false, "on" => false, "false" => false, "" => false }.each do |value, on|
+        with_env("IMPORT_AUTOMATION_STOCK" => value, "IMPORT_AUTOMATION" => "dry_run") do
+          expect([ described_class.import_automation_stock?, described_class.import_automation_keeps_stock? ]).to eq([ on, on ]), value
+        end
+      end
+      { "dry_run" => true, "drafts" => true, "off" => false, "activate" => false, nil => false }.each do |stage, keeps|
+        with_env("IMPORT_AUTOMATION_STOCK" => "true", "IMPORT_AUTOMATION" => stage) do
+          expect(described_class.import_automation_keeps_stock?).to eq(keeps), stage.inspect
+        end
+      end
+    end
+
+    it "has the limits 10 a run and 40 a business day unless set, and never none" do
+      expect([ described_class.import_automation_stock_per_run, described_class.import_automation_stock_per_day ]).to eq([ 10, 40 ])
+      with_env("IMPORT_AUTOMATION_STOCK_PER_RUN" => "1", "IMPORT_AUTOMATION_STOCK_PER_DAY" => "1") do
+        expect([ described_class.import_automation_stock_per_run, described_class.import_automation_stock_per_day ]).to eq([ 1, 1 ])
+      end
+      with_env("IMPORT_AUTOMATION_STOCK_PER_RUN" => "0", "IMPORT_AUTOMATION_STOCK_PER_DAY" => "-4") do
+        expect([ described_class.import_automation_stock_per_run, described_class.import_automation_stock_per_day ]).to eq([ 1, 1 ])
+      end
+      with_env("IMPORT_AUTOMATION_STOCK_PER_RUN" => "500", "IMPORT_AUTOMATION_STOCK_PER_DAY" => "5000") do
+        expect([ described_class.import_automation_stock_per_run, described_class.import_automation_stock_per_day ]).to eq([ 50, 500 ])
+      end
+    end
+  end
+
   describe "the values a model named" do
     it "hold a product back unless the owner set the switch" do
       expect(described_class.import_automation_model_variants?).to be(false)

@@ -50,6 +50,8 @@ class PreparedProduct < ApplicationRecord
   # The scheduled run's one attempt to create it (stage drafts, #28): kept
   # for good, so that the run never sets out to create it again.
   has_one :scheduled_draft, dependent: :restrict_with_exception, inverse_of: :prepared_product
+  # The scheduled run's attempts to keep its stock (#30), kept for good.
+  has_many :scheduled_maintenances, dependent: :restrict_with_exception, inverse_of: :prepared_product
   # Products of the shop a person said are other statues than this one.
   # Losing them only brings back what they lifted.
   has_many :other_statues, -> { order(:id) }, dependent: :delete_all, inverse_of: :prepared_product

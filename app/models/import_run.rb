@@ -11,7 +11,8 @@ class ImportRun < ApplicationRecord
   # blocked:     a host refused: the supplier's (AGENTS.md, rule 7), which
   #              ends the run, or ends the readings of listings where it
   #              refused one, or the shop's, which ends its dry runs; or a
-  #              draft it set out to create failed, or its outcome is not known
+  #              draft it set out to create failed, or its outcome is not known;
+  #              or a stock write failed, or its outcome is not known (#30)
   # failed:      an error it did not expect
   # skipped:     another run was working; this one did nothing
   # interrupted: its process stopped before it finished
@@ -44,13 +45,27 @@ class ImportRun < ApplicationRecord
   #                    eligible when it came to them
   # drafts_waiting:    products it would create that it did not reach (the
   #                    limits, the time, a stop)
+  # stock_written, stock_incomplete, stock_failed, stock_blocked:
+  #                    the stock writes it set out to make (IMPORT_AUTOMATION_STOCK,
+  #                    #30), by what the write came to
+  # stock_nothing:     products whose stock was due and whose dry run found
+  #                    nothing to send (the shop's number was right after
+  #                    all, or a refill waits for a reading)
+  # stock_left:        products whose stock was due and that it left: a person
+  #                    or another process held them, or their dry run was
+  #                    blocked or not one a write may rest on
+  # stock_waiting:     products whose stock is due that it did not reach (the
+  #                    limits, the time, a stop) or that wait for a person
+  #                    (Imports::Automation::MaintenanceCheck)
   COUNTS = %w[
     listings_new listings_waiting products_again products_waiting products_left products_failed steps_run ai_requests
     dry_runs_create dry_runs_complete dry_runs_blocked dry_runs_nothing dry_runs_left dry_runs_waiting listings_read
     drafts_created drafts_incomplete drafts_failed drafts_blocked drafts_left drafts_waiting
+    stock_written stock_incomplete stock_failed stock_blocked stock_nothing stock_left stock_waiting
   ].freeze
   DRY_RUNS = %w[dry_runs_create dry_runs_complete dry_runs_blocked dry_runs_nothing].freeze
   DRAFTS = %w[drafts_created drafts_incomplete drafts_failed drafts_blocked].freeze
+  STOCK = %w[stock_written stock_incomplete stock_failed stock_blocked].freeze
 
   validates :stage, inclusion: { in: STAGES }
   validates :status, inclusion: { in: STATUSES }
@@ -80,6 +95,8 @@ class ImportRun < ApplicationRecord
   def dry_runs = DRY_RUNS.sum { |name| number(name) }
   # The drafts it set out to create, whatever came of them.
   def drafts = DRAFTS.sum { |name| number(name) }
+  # The stock writes it set out to make, whatever came of them.
+  def stock_writes = STOCK.sum { |name| number(name) }
   def duration = finished_at && (finished_at - started_at)
   def readonly? = persisted? && finished_at_in_database.present?
 end
