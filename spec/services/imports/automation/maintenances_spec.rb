@@ -455,6 +455,17 @@ RSpec.describe Imports::Automation::Maintenances do
       expect(run.number(:stock_waiting)).to eq(0)
     end
 
+    it "reads the shop's levels of the variants the import keeps and of no other" do
+      kept = product
+      had = stocked_product(skus: [ "other-studio-statue" ], origin: "existing", managed: false)
+
+      automate(time: at(10, 30))
+
+      asked = shopify_requests.select { |body| Shopify::Document.name(body["query"]) == "StockLevels" }.flat_map { |body| body.dig("variables", "ids") }
+      expect(asked).to eq([ kept_variant(kept).inventory_item_id ])
+      expect(asked).not_to include(had.shop_variants.sole.inventory_item_id)
+    end
+
     it "writes what lowers first, also where the limit is 2 and the third was due longest, and asks the supplier nothing for a cut" do
       raised = product(0)
       Imports::Decisions.new(raised, by: ScheduledStockHelpers::PERSON).record_purchase(kept_variant(raised), quantity: 4, purchased_on: Date.new(2026, 12, 16))
