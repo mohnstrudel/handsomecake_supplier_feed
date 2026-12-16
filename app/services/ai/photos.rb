@@ -1,12 +1,13 @@
 module Ai
   # The product's photos as a model is shown them: by the product analysis,
   # by the description where the text in use sends photos (owner,
-  # 2026-12-11), and by the variant options (owner, 2026-12-14 and
-  # 2026-12-15). Approved images only, the first MAX_IMAGES in gallery
-  # order, scaled to IMAGE_SIDE (Prompts::ProductAnalysis). An image the
-  # content review excluded or could not decide about, and one a person
-  # left out, is never among them (AGENTS.md, "Only approved images are
-  # handed on").
+  # 2026-12-11), by the variant options (owner, 2026-12-14 and
+  # 2026-12-15), and on numbered contact sheets by the image framing
+  # (#sheets; owner, 2026-12-15, #80). Approved images only, the first
+  # MAX_IMAGES in gallery order, scaled to IMAGE_SIDE
+  # (Prompts::ProductAnalysis). An image the content review excluded or
+  # could not decide about, and one a person left out, is never among them
+  # (AGENTS.md, "Only approved images are handed on").
   #
   # A part fetches its file only when its request is really sent
   # (Ai::ImagePart): a question answered before needs no download, and the
@@ -34,19 +35,47 @@ module Ai
     # verdicts: Ai::Tasks::ReviewGallery::Verdict, in gallery order.
     def parts(verdicts, workspace:) = chosen(verdicts).map { |verdict| part(verdict, workspace: workspace) }
 
+    # The numbered contact sheets of a gallery (Images::ContactSheet), nine
+    # photos a sheet, the numbers running on across the sheets: numbers are
+    # the photos' numbers on their tiles, verdicts the photos in that order.
+    Sheet = Data.define(:numbers, :verdicts, :part)
+
+    # verdicts: in gallery order. The first max approved ones, on sheets.
+    # A sheet's identity is known from the hashes of its files: its files
+    # are fetched, each checked against the file the content review
+    # approved, only when its request is really sent.
+    def sheets(verdicts, workspace:, max:)
+      approved = verdicts.select(&:approved?).first(max)
+      approved.each_with_index.each_slice(Images::ContactSheet::MAX_TILES).map do |slice|
+        tiles = slice.map { |verdict, index| Images::ContactSheet::Tile.new(path: nil, number: index + 1, sha256: verdict.sha256) }
+        part = ImagePart.new(identity: Images::ContactSheet.identity(tiles)) do
+          workspace.contact_sheet(slice.to_h { |verdict, index| [ index + 1, approved_file(verdict, workspace) ] })
+        end
+        Sheet.new(numbers: tiles.map(&:number), verdicts: slice.map(&:first), part: part)
+      end
+    end
+
     def part(verdict, workspace:)
       raise ArgumentError, "Image #{verdict.image.id} is not approved; only an approved image is shown to a model." unless verdict.approved?
 
       side = Prompts::ProductAnalysis::IMAGE_SIDE
       ImagePart.new(identity: "image:#{side}:#{verdict.sha256}") do
-        entry = workspace.fetch(verdict.image)
-        # The verdict belongs to the file that was reviewed, not to its URL.
-        unless entry.sha256 == verdict.sha256
-          raise Images::Error, "Image #{verdict.image.id} changed at the supplier after its content review; it has to be reviewed again."
-        end
-
-        workspace.rendition(entry, max_side: side)
+        workspace.rendition(approved_file(verdict, workspace), max_side: side)
       end
+    end
+
+    # The workspace's file of an approved image, which must be the one the
+    # content review approved: the verdict belongs to the file that was
+    # reviewed, not to its URL.
+    def approved_file(verdict, workspace)
+      raise ArgumentError, "Image #{verdict.image.id} is not approved; only an approved image is shown to a model." unless verdict.approved?
+
+      entry = workspace.fetch(verdict.image)
+      unless entry.sha256 == verdict.sha256
+        raise Images::Error, "Image #{verdict.image.id} changed at the supplier after its content review; it has to be reviewed again."
+      end
+
+      entry
     end
   end
 end

@@ -112,6 +112,7 @@ module AiHelpers
       when "translation" then openai_http(openai_answer(SAMPLE_TRANSLATION))
       when "listing_comparison" then openai_http(openai_answer(SAMPLE_COMPARISON))
       when "variant_options" then openai_variant_options(body)
+      when "image_framing" then openai_framing(body)
       end
     end
   end
@@ -149,6 +150,24 @@ module AiHelpers
       { "option" => option, "value" => value }.merge(PLAIN_VERSION).merge(versions.fetch(text, {}).stringify_keys)
     end
     openai_http(openai_answer({ "values" => values, "versions" => described }))
+  end
+
+  # The photo numbers an image framing request shows, across its sheets.
+  def framing_numbers(body) = openai_text(body).scan(/^Sheet \d+: photos ([\d, ]+)\.$/).flatten.flat_map { |list| list.split(", ").map(&:to_i) }
+
+  # What a photo is described as where a spec says nothing of it: the whole
+  # statue from the front, centred and large, sure of it. So the supplier's
+  # first photo stays first and the next one follows it.
+  FRAMED = {
+    "kind" => "statue", "framing" => "whole", "position" => "centre", "fill" => "large", "detail" => "none", "view" => "front",
+    "closer_view_of" => nil, "confidence" => "high"
+  }.freeze
+
+  # Answers an image framing request: every photo it shows with what
+  # described gives it ({ number => { "framing" => "detail", … } }), else FRAMED.
+  def openai_framing(body, described = {})
+    photos = framing_numbers(body).map { |number| FRAMED.merge("number" => number).merge(described.fetch(number, {}).stringify_keys) }
+    openai_http(openai_answer({ "photos" => photos }))
   end
 
   # Images::Workspace for a benchmark or a rake task, without downloads.

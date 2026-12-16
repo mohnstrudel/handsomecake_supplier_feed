@@ -382,7 +382,7 @@ module FeedSettings
       # --- Model work ---------------------------------------------------------------------
       define("AI_VISION_MODEL", group: :ai, label: "Vision model", type: :model, default: "gpt-6-luna", reader: :ai_vision_model,
              description: <<~TEXT),
-               Model for the content review of images and the product analysis.
+               Model for the content review of images, the product analysis and the image framing.
              TEXT
       define("AI_CONTENT_MODEL", group: :ai, label: "Content model", type: :model, default: "gpt-6-luna", reader: :ai_content_model,
              description: <<~TEXT),

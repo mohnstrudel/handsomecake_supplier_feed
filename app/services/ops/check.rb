@@ -169,7 +169,7 @@ module Ops
         missing("IMPORT_AI_ENABLED", "off#{origin('IMPORT_AI_ENABLED')}: the content review waits, so no product becomes ready for a dry run",
                 need: :stage_one)
       end
-      priced("AI_VISION_MODEL", FeedSettings.ai_vision_model, "the content review and the analysis")
+      priced("AI_VISION_MODEL", FeedSettings.ai_vision_model, "the content review, the analysis and the image framing")
       priced("AI_CONTENT_MODEL", FeedSettings.ai_content_model, "descriptions and translations")
       chosen = DescriptionInstruction.latest&.model
       priced("Description model", chosen, "descriptions and translations, chosen on the page of the description prompt") if chosen

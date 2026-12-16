@@ -86,6 +86,7 @@ RSpec.describe "Admin authentication", type: :request do
     [ :patch, "/admin/products/:listing_id/preparation/unlock" ],
     [ :patch, "/admin/products/:listing_id/preparation/variants/:variant_id" ],
     [ :patch, "/admin/products/:listing_id/preparation/images/:image_id" ],
+    [ :patch, "/admin/products/:listing_id/preparation/images/:image_id/place" ],
     [ :post, "/admin/products/:listing_id/preparation/successors/:candidate_id/join" ],
     [ :delete, "/admin/products/:listing_id/preparation/successors/:candidate_id/join" ],
     [ :post, "/admin/products/:listing_id/preparation/successors/:candidate_id/refusal" ],
@@ -140,6 +141,7 @@ RSpec.describe "Admin authentication", type: :request do
     when %r{/preparation/hold\z} then { state: "exclude", note: "No." }
     when %r{/preparation/unlock\z} then { field: "title" }
     when %r{/preparation/variants/} then { variant: { sku: "CHANGED", price_eur: "1" } }
+    when %r{/preparation/images/\d+/place\z} then { place: "first" }
     when %r{/preparation/images/} then { decision: "approve" }
     when %r{/preparation/run\z} then { steps: %w[pricing] }
     when %r{/shop/(link|other_statue)\z} then { shop_product: "gid://shopify/Product/7001" }

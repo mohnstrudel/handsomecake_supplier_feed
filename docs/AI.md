@@ -41,6 +41,7 @@ what follows from it.
 | say whether two listings show the same statue, where the photos' fingerprints do not tell ([The listing comparison](#the-listing-comparison)) | a scale, a letter, a SKU, or an edition or colour the shop lacks |
 | say which of the shop's editions and colours an option value means, where code cannot ([The variant options](#the-variant-options)) | which version of a listing is Regular, Deluxe or Exclusive |
 | describe what each version of a listing contains in its photos (base, backdrop, further figures, parts) ([The variant options](#the-variant-options)) | |
+| describe how each approved photo frames the statue ([The image framing](#the-image-framing)) | which photo is first or second in the shop, a rank or a score |
 
 Consequences in the code:
 
@@ -81,6 +82,9 @@ A request contains the instructions, the JSON schema, and the material:
   photos only for an option where one value names an edition and another
   does not, or for an option of two or three versions whose values are
   letters or not read by code ([The variant options](#the-variant-options));
+* for the image framing: the approved photos on numbered contact sheets,
+  and their numbers. Nothing about the product
+  ([The image framing](#the-image-framing));
 * for translation and franchise name: text only.
 
 It never contains prices, deposits, stock figures, dates, tokens, e-mail
@@ -107,7 +111,7 @@ Without `OPENAI_API_KEY` no model is called.
 
 | Setting | Default | Used for |
 | --- | --- | --- |
-| `AI_VISION_MODEL` | `gpt-6-luna` | content review, product analysis, listing comparison |
+| `AI_VISION_MODEL` | `gpt-6-luna` | content review, product analysis, listing comparison, image framing |
 | `AI_CONTENT_MODEL` | `gpt-6-luna` | description, translations; a model chosen on the page of the description prompt takes its place for both ([The description prompt](#the-description-prompt)) |
 | `AI_CLASSIFICATION_MODEL` | `gpt-6-luna` | franchise names |
 | `AI_VARIANT_MODEL` | `gpt-6.1-terra` | the variant options ([The variant options](#the-variant-options)) |
@@ -340,6 +344,80 @@ is; a file whose SHA-256 is no longer the one that was reviewed is refused
 (`Images::Error`) and has to be reviewed again. The description is shown the
 same photos where the text in use says so; it gets them from `Ai::Photos` as
 well, and in one run the files are fetched and scaled once for both.
+`Ai::Photos.sheets` builds the numbered contact sheets of the image framing
+from the same approved images, with the same check of each file
+([The image framing](#the-image-framing)).
+
+### The image framing
+
+The first image of a new product in the shop is its first image there; the
+second appears when a customer hovers. The owner wants the first to show the
+whole statue as a large overview, as centred as possible, and the second a
+prominent detail, ideally the first a little closer (owner, 2026-12-15, #80;
+[`IMPORT.md`](IMPORT.md), "The image order"). **The model describes, code
+places**: `Ai::Tasks::DescribeFraming` asks one question per product
+(`Ai::Prompts::ImageFraming`, purpose `image_framing`), after the content
+review and the analysis, with `AI_VISION_MODEL`; which photo is first and
+which second is decided by `Imports::ImageOrder`. The model is never asked
+which photo is best, first or second, for a rank or a score.
+
+It is shown the approved photos only, each file once, the first 27 in
+gallery order, on numbered contact sheets of nine (`Images::ContactSheet`,
+each photo whole, padded and never cropped, its number drawn into the tile),
+all sheets of the product in one request, so that "a closer view of photo 3"
+can point across sheets. They come from `Ai::Photos.sheets`: a sheet is made
+of approved images only, each file checked against the SHA-256 the review
+approved, and its files are fetched only when the request is really sent; a
+question answered before comes from the result cache without a download
+(the sheet's identity is known from the hashes alone). Nothing else of the
+listing is sent: no title, no price, no stock.
+
+Per photo the answer names, every field required:
+
+| Field | Values |
+| --- | --- |
+| `number` | the number on the tile |
+| `kind` | `statue`, `comparison` (several versions or views in one picture), `packaging`, `graphic` (a banner, a text panel, a size chart, a logo), `other` |
+| `framing` | `whole` (the entire statue with its base), `most` (more than half, cut off by the frame), `detail` (a close-up), `none` |
+| `position` | `centre` (the middle third of the width), `left`, `right`, `none` |
+| `fill` | `large` (two thirds or more along the side it fills more), `medium`, `small`, `none` |
+| `detail` | `face_upper_body`, `prop`, `base`, `foot_leg`, `other`, `none` |
+| `view` | `front`, `side`, `back`, `other`, `none` |
+| `closer_view_of` | the number of a photo of the whole statue from the same side this one is a closer view of, or null |
+| `confidence` | `high`, `medium`, `low`; "use low rather than guess" |
+
+What code checks in the answer: a number that was not shown, a second entry
+for a number and a value the schema does not name are dropped; an entry that
+contradicts itself (a statue framed `none`, a `whole` statue with a
+close-up's subject, a `detail` without one) is dropped; `closer_view_of`
+counts only where it names another photo that was shown and is itself the
+whole statue or most of it. A photo without a usable entry has no facts,
+and a kind other than `statue` is never first or second. A refusal, an
+answer that was cut off or garbled, or a photo that is gone or changed since
+its review places nothing: the supplier's order stays, as a note
+(`image_order_kept`). An error of the provider or the image host fails the
+step, and a used-up budget lets it wait, like every model step; the step is
+optional, so the product is `ready` without it, in the supplier's order
+([`IMPORT.md`](IMPORT.md), "States"). The facts are kept in the step's result for the page,
+a few words per photo, and are never read to decide anything later.
+
+**What one question costs.** With `gpt-6-luna` at the prices of
+`config/ai_model_prices.yml` (2026-12-07), estimated with `Ai::Estimate`:
+
+| Approved photos | Sheets | Input tokens | Output tokens | Cost |
+| --- | --- | --- | --- | --- |
+| 2 to 3 | 1 | about 2,100 | about 250 | USD 0.0003 |
+| 6 (typical) | 1 | about 3,050 | about 400 | USD 0.0005 |
+| 9 | 1 | about 3,950 | about 550 | USD 0.0007 |
+| 24 | 3 | about 8,600 | about 1,300 | USD 0.0015 |
+
+About as much as one analysis. The reservation before a call, at the
+answer's token limit (5,000), is about USD 0.004. A repeat is free; a
+changed set of approved photos is a new question. A new listing's photos lie
+in the run's workspace already, from the content review; a later run
+fetches each approved photo once more. There is no fallback model and no
+setting of its own: whether the cheapest model judges framing well enough
+is unknown until real galleries are read.
 
 ### The listing comparison
 
@@ -408,7 +486,10 @@ photos do not carry.
 
 Contact sheets and scaled copies exist only in a temporary directory while a
 product is being worked on, and only for the model. They are never stored and
-never handed on. A shop receives the supplier's originals.
+never handed on. A shop receives the supplier's originals, never a crop or a
+copy. The image framing chooses which of them comes first and second
+([The image framing](#the-image-framing)); until #80, part 2, the push still
+sends them in the supplier's order.
 
 ### Image processing
 
@@ -895,6 +976,7 @@ and a `VERSION`.
 | `FranchiseResolution` | `franchise_resolution` | 1 |
 | `ListingComparison` | `listing_comparison` | 1 |
 | `VariantOptions` | `variant_options` | 2 |
+| `ImageFraming` | `image_framing` | 1 |
 
 **Change the version with every change of instructions or schema.** It is part
 of the cache key and stored with every request, so an answer can always be
@@ -1014,3 +1096,9 @@ the benchmark does not cover the comparison. With
 `IMPORT_JOIN_SUCCESSORS` off, the panel of a proposal shows the pairs of
 photos that agreed and the model's answer, so that the first proposals can
 be read against the listings before the owner switches it on.
+
+The image framing has met no real gallery: the specs describe the photos as
+the stand-in model answers them, and the benchmark does not cover the
+question. Its choices are shown on the product's page, and the push still
+sends the supplier's order (#80, part 1), so that the owner can read the
+first choices on real galleries before the shop receives them.

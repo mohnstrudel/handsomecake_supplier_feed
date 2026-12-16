@@ -25,6 +25,7 @@ module Ai
 
     def self.string = { "type" => "string" }
     def self.nullable_string = { "type" => %w[string null] }
+    def self.nullable_integer = { "type" => %w[integer null] }
     def self.enum(values) = { "type" => "string", "enum" => values }
     def self.array(items) = { "type" => "array", "items" => items }
   end

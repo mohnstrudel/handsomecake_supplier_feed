@@ -26,6 +26,13 @@ module Imports
         def step(name) = @step_name = name.to_s
         def requires(*names) = @required = names.map(&:to_s)
         def required = @required || []
+
+        # A step whose block, failure or give-up never keeps its product
+        # from ready (Imports::State): what it prepares has a fallback the
+        # shop may take as it is. One step only, by the owner's word
+        # (OrderImages: the supplier's order; owner, 2026-12-16, #80).
+        def optional = @optional = true
+        def optional? = @optional == true
       end
 
       attr_reader :context
@@ -43,7 +50,10 @@ module Imports
       # The digests of the present input in each shape it can take, for a
       # step whose input has a part only at times (WriteDescription): a
       # record taken in any of them holds (Imports::Pipeline). Most steps
-      # have one shape and name none.
+      # have one shape and name none. A marker that is no digest may stand
+      # here too: the record a migration wrote for a product prepared before
+      # the step existed (OrderImages::BEFORE), which holds until a person's
+      # decision resets it or a person runs the step.
       def alternate_fingerprints = []
 
       private

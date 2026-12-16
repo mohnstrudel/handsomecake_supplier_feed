@@ -282,7 +282,9 @@ module Shopify
     def check_preparation
       return unless @reading&.read&.any?
 
-      due = Imports::Pipeline.new(@prepared, now: @now.call).due_step or return
+      # The optional steps are not waited for: without them the shop gets
+      # what the supplier states (the image order: the supplier's order).
+      due = Imports::Pipeline.new(@prepared, now: @now.call).due_step(required_only: true) or return
       blocker(
         "preparation_due",
         "The supplier's listing was read again for the starting stock, and the preparation is due again (step \"#{due}\"): what would be created may no longer " \

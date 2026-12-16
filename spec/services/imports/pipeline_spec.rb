@@ -19,7 +19,7 @@ RSpec.describe Imports::Pipeline do
   end
 
   it "runs the steps in a fixed order" do
-    expect(described_class::STEP_NAMES).to eq(%w[eligibility variants pricing image_review variant_values successor analysis franchise identity copy translation])
+    expect(described_class::STEP_NAMES).to eq(%w[eligibility variants pricing image_review variant_values successor analysis franchise identity copy translation image_order])
   end
 
   it "lists what the steps found in the order of the steps, whatever order the rows come in" do
@@ -85,7 +85,7 @@ RSpec.describe Imports::Pipeline do
     end
 
     it "asks each kind of question once, and none about a franchise the shop already has" do
-      expect(asked.tally).to eq("content_review" => 1, "product_analysis" => 1, "product_copy" => 1, "translation" => 1)
+      expect(asked.tally).to eq("content_review" => 1, "product_analysis" => 1, "product_copy" => 1, "translation" => 1, "image_framing" => 1)
     end
   end
 
@@ -158,11 +158,11 @@ RSpec.describe Imports::Pipeline do
       expect(result).to have_attributes(ran: %w[eligibility variants pricing image_review variant_values], ai_stop: "ai_disabled")
       expect(step_states(prepared)).to eq(
         "eligibility" => "succeeded", "variants" => "succeeded", "pricing" => "succeeded", "image_review" => "blocked", "variant_values" => "succeeded", "successor" => "blocked",
-        "analysis" => "blocked", "franchise" => "blocked", "identity" => "blocked", "copy" => "blocked", "translation" => "blocked"
+        "analysis" => "blocked", "franchise" => "blocked", "identity" => "blocked", "copy" => "blocked", "translation" => "blocked", "image_order" => "blocked"
       )
       expect(prepared.steps.index_by(&:name).transform_values(&:blocked_reason).compact).to eq(
         "image_review" => "ai_disabled", "successor" => "waiting_for_image_review", "analysis" => "waiting_for_image_review", "franchise" => "waiting_for_analysis",
-        "identity" => "waiting_for_analysis", "copy" => "waiting_for_identity", "translation" => "waiting_for_copy"
+        "identity" => "waiting_for_analysis", "copy" => "waiting_for_identity", "translation" => "waiting_for_copy", "image_order" => "waiting_for_image_review"
       )
       expect(prepared).to have_attributes(state: "waiting", eligibility: "undecided", prepared_at: nil)
       expect(prepared.variants.sole.price_status).to eq("calculated")
@@ -182,7 +182,7 @@ RSpec.describe Imports::Pipeline do
 
       result = prepare(prepared)
 
-      expect(result.ran).to eq(%w[image_review successor analysis franchise identity copy translation])
+      expect(result.ran).to eq(%w[image_review successor analysis franchise identity copy translation image_order])
       expect(prepared.reload.state).to eq("ready")
     end
 
@@ -223,9 +223,11 @@ RSpec.describe Imports::Pipeline do
 
     it "keeps what was already paid for when the budget ends in the middle" do
       reservations = 0
+      budget_back = false
+      # The budget ends at the third reservation and stays used up for the rest of the run.
       allow_any_instance_of(Ai::Budget).to receive(:reserve!).and_wrap_original do |original, *arguments, **options|
         reservations += 1
-        raise Ai::BudgetExceededError.new("The daily budget is used up.", limit: :daily) if reservations == 3
+        raise Ai::BudgetExceededError.new("The daily budget is used up.", limit: :daily) if reservations >= 3 && !budget_back
 
         original.call(*arguments, **options)
       end
@@ -234,13 +236,47 @@ RSpec.describe Imports::Pipeline do
       prepared = result.prepared
 
       expect(result.ai_stop).to eq("ai_budget")
-      expect(step_states(prepared)).to include("image_review" => "succeeded", "analysis" => "succeeded", "identity" => "succeeded", "copy" => "blocked", "translation" => "blocked")
+      expect(step_states(prepared)).to include(
+        "image_review" => "succeeded", "analysis" => "succeeded", "identity" => "succeeded", "copy" => "blocked", "translation" => "blocked", "image_order" => "blocked"
+      )
+      expect(prepared.steps.find_by!(name: "image_order").blocked_reason).to eq("ai_budget")
       expect(asked).to eq(%w[content_review product_analysis])
+      # The description is required: the product waits for it, not for the optional image order.
+      expect(prepared.reload.state).to eq("waiting")
 
+      budget_back = true
       prepare(prepared)
 
       expect(prepared.reload.state).to eq("ready")
-      expect(asked).to eq(%w[content_review product_analysis product_copy translation])
+      expect(asked).to eq(%w[content_review product_analysis product_copy translation image_framing])
+    end
+  end
+
+  # The image order is the one optional step (owner, 2026-12-16, decision 4 of #80); every other step holds
+  # readiness as before.
+  describe "an optional step" do
+    it "is the image order alone" do
+      expect(described_class::OPTIONAL).to eq(%w[image_order])
+      expect(described_class::STEPS.select(&:optional?)).to eq([ Imports::Steps::OrderImages ])
+    end
+
+    it "does not make a required step that failed count for less: the product is failed, not ready, while the image order succeeded" do
+      stub_openai_pipeline("product_copy" => openai_http(openai_error(message: "The schema is invalid."), status: 400))
+
+      prepared = prepare(listing).prepared.reload
+
+      expect(step_states(prepared)).to include("copy" => "failed", "translation" => "blocked", "image_order" => "succeeded")
+      expect(prepared).to have_attributes(state: "failed", eligibility: "undecided", prepared_at: nil)
+      expect(Shopify::ProductPlan.plannable?(prepared)).to be(false)
+      expect(described_class.new(prepared).due_step(required_only: true)).to eq("copy")
+    end
+
+    it "is due for a run, but not for a push" do
+      prepared = prepare(listing).prepared
+      prepared.steps.find_by!(name: "image_order").update!(status: "failed", attempts: 1)
+
+      expect(described_class.new(prepared.reload).due_step).to eq("image_order")
+      expect(described_class.new(prepared).due_step(required_only: true)).to be_nil
     end
   end
 
@@ -341,8 +377,8 @@ RSpec.describe Imports::Pipeline do
 
       result = prepare(prepared)
 
-      expect(result.ran).to eq(%w[franchise identity copy translation])
-      expect(asked.drop(requests)).to eq(%w[product_copy translation])
+      expect(result.ran).to eq(%w[franchise identity copy translation image_order])
+      expect(asked.drop(requests)).to eq(%w[product_copy translation image_framing])
       expect(prepared.reload.state).to eq("ready")
     end
 

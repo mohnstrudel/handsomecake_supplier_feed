@@ -17,9 +17,13 @@ class PreparedProduct < ApplicationRecord
   # product of the shop as its successor (Imports::Decisions#join_successor):
   # only the undo ends it.
   HOLDS = %w[paused excluded joined].freeze
+  # first_image_sha256 and second_image_sha256: the first and the second
+  # image in the shop, by the SHA-256 of their files (#80; docs/IMPORT.md,
+  # "The image order"). Read through #shop_images only.
   PREPARED_FIELDS = %w[
     franchise_id character theme studio material title copy translations
     warehouse_location release_date release_date_basis dimensions packed_size edition_size
+    first_image_sha256 second_image_sha256
   ].freeze
   # A person's word that a closed listing is sold out, no longer needed:
   # such a listing gives the owner's own units, otherwise 0, by itself
@@ -63,6 +67,7 @@ class PreparedProduct < ApplicationRecord
   validates :state, inclusion: { in: STATES }
   validates :eligibility, inclusion: { in: ELIGIBILITIES }
   validates :hold, inclusion: { in: HOLDS }, allow_nil: true
+  validates :first_image_sha256, :second_image_sha256, format: { with: /\A[0-9a-f]{64}\z/ }, allow_nil: true
 
   scope :in_state, ->(state) { where(state: state) }
   # Either side of an open proposal of a successor listing.
@@ -84,5 +89,10 @@ class PreparedProduct < ApplicationRecord
 
   def step(name) = steps.detect { |step| step.name == name.to_s }
   def approved_images = images.select(&:approved?)
+
+  # The approved images in the order the shop is to show them: the first
+  # and the second where they are placed, the rest in the supplier's order
+  # (Imports::ImageOrder.arrange, the one reader of that order).
+  def shop_images = Imports::ImageOrder.arrange(images.to_a, first: first_image_sha256, second: second_image_sha256)
   def active_variants = variants.select(&:active?)
 end
