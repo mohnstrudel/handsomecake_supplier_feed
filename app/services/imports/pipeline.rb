@@ -28,12 +28,16 @@ module Imports
   #
   # #due_step says, without running anything, whether a run would do
   # something now: what the scheduled run takes a product up again for.
+  # With required_only it leaves the optional steps out: what a push asks
+  # before it creates a product.
   class Pipeline
     STEPS = [
       Steps::CheckEligibility, Steps::ReadVariants, Steps::CalculatePrices, Steps::ReviewImages, Steps::ProposeVariantValues, Steps::CompareSuccessor,
       Steps::Analyze, Steps::FindFranchise, Steps::BuildIdentity, Steps::WriteDescription, Steps::TranslateDescription, Steps::OrderImages
     ].freeze
     STEP_NAMES = STEPS.map(&:step_name).freeze
+    # Steps whose state never keeps a product from ready (Steps::Base.optional).
+    OPTIONAL = STEPS.select(&:optional?).map(&:step_name).freeze
     # Reasons a model cannot be asked that hold for every product alike.
     AI_STOPS = %w[ai_disabled ai_not_configured ai_budget ai_account ai_price_unknown].freeze
     # The product's own budget (AI_MAX_COST_PER_PRODUCT_USD, 30 days) is used
@@ -49,6 +53,8 @@ module Imports
     # any more in this run, if that is so. supplier_refused: the supplier's
     # host refused access; it must not be asked again in this run.
     Result = Data.define(:prepared, :ran, :locked, :ai_stop, :supplier_refused)
+
+    def self.optional?(name) = OPTIONAL.include?(name.to_s)
 
     def self.ai_blocker
       return "ai_disabled" unless FeedSettings.import_ai_enabled?
@@ -94,7 +100,9 @@ module Imports
     # run, waits for model work while none may be asked (ai_blocker), or
     # waits for its product's own budget. The same walk as a run, with the
     # records as they are; it reads and changes nothing, and asks nobody.
-    def due_step
+    # required_only: an optional step that would run is not named (it keeps
+    # no product from ready, and a push does not wait for it).
+    def due_step(required_only: false)
       product = @prepared.supplier_product
       return nil if product.nil? || @prepared.held?
 
@@ -103,7 +111,9 @@ module Imports
         prepared: @prepared, product: product, client: nil, workspace: nil, ai_blocker: @ai_blocker, now: @now, random: @random, directory: nil
       )
       walk(context, [], ->(name) { records[name] }) do |verdict, record, step, fingerprint, _reason|
-        return step.class.step_name if verdict == :run && !stays_blocked?(record, fingerprint)
+        if verdict == :run && !stays_blocked?(record, fingerprint) && !(required_only && step.class.optional?)
+          return step.class.step_name
+        end
 
         record
       end

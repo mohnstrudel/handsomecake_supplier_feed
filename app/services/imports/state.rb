@@ -18,8 +18,12 @@ module Imports
 
     module_function
 
+    # An optional step (Steps::Base.optional) reports like any other, but
+    # whether it succeeded, waits or failed counts for neither the state,
+    # the eligibility nor the time the product was prepared.
     def refresh!(prepared)
       steps = prepared.steps.reload.to_a
+      required = steps.reject { |step| Pipeline.optional?(step.name) }
       done = steps.select(&:succeeded?)
       exclusions = collect(done, "exclusion") + ruled_out(prepared)
       # A step's stop (Steps::CompareSuccessor) is a review reason no person
@@ -29,10 +33,10 @@ module Imports
       reviews = mark(prepared, collect(done, "review") + stops + standing(prepared, steps))
       open = reviews.reject { |entry| entry["acknowledged"] }
       notes = collect(done, "notes")
-      finished = steps.any? && steps.all? { |step| step.succeeded? || step.skipped? } && stops.empty?
+      finished = required.any? && required.all? { |step| step.succeeded? || step.skipped? } && stops.empty?
 
       prepared.update!(
-        state: state(prepared, steps, exclusions, open, stops), eligibility: eligibility(steps, exclusions, open),
+        state: state(prepared, required, exclusions, open, stops), eligibility: eligibility(required, exclusions, open),
         review_reasons: reviews, exclusion_reasons: exclusions, notes: notes,
         prepared_at: finished ? (prepared.prepared_at || Time.current) : nil
       )

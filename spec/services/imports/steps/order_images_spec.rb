@@ -33,6 +33,15 @@ RSpec.describe Imports::Steps::OrderImages do
   def record(prepared) = prepared.steps.reload.find_by!(name: "image_order")
   def framing_requests = openai_requests.count { |body| openai_schema(body) == "image_framing" }
 
+  # The step is optional (owner, 2026-12-16, decision 4 of #80): however it
+  # ends, the product is ready, eligible and can be planned for the shop.
+  def expect_ready_without_it(prepared)
+    prepared.reload
+    expect(prepared).to have_attributes(state: "ready", eligibility: "eligible")
+    expect(prepared.prepared_at).to be_present
+    expect(Shopify::ProductPlan.plannable?(prepared)).to be(true)
+  end
+
   it "places the centred whole view first and its closer view second, and the product stays ready" do
     prepared = prepare(listing).prepared.reload
 
@@ -127,6 +136,83 @@ RSpec.describe Imports::Steps::OrderImages do
 
     expect(result.supplier_refused).to be(true)
     expect(record(prepared)).to be_failed
+    expect_ready_without_it(prepared)
+  end
+
+  it "fails on a provider error, and the product is ready without it" do
+    stub_openai_pipeline("image_framing" => openai_http(openai_error(message: "The server had an error.", type: "server_error"), status: 500))
+
+    prepared = prepare(listing).prepared
+
+    expect(record(prepared)).to be_failed
+    expect(record(prepared).error["class"]).to start_with("Ai::")
+    expect(prepared.reload).to have_attributes(first_image_sha256: nil, second_image_sha256: nil)
+    expect_ready_without_it(prepared)
+    expect(prepared.shop_images.map(&:position)).to eq([ 0, 1, 2, 3 ])
+  end
+
+  it "waits where the budget ends at the image framing, and the product is ready without it" do
+    allow_any_instance_of(Ai::Budget).to receive(:reserve!).and_wrap_original do |original, attributes, **options|
+      raise Ai::BudgetExceededError.new("The daily budget is used up.", limit: :daily) if attributes.with_indifferent_access[:purpose] == "image_framing"
+
+      original.call(attributes, **options)
+    end
+
+    result = prepare(listing)
+
+    expect(result.ai_stop).to eq("ai_budget")
+    expect(record(result.prepared)).to have_attributes(status: "blocked", blocked_reason: "ai_budget")
+    expect(framing_requests).to eq(0)
+    expect_ready_without_it(result.prepared)
+  end
+
+  it "waits for model work after a person placed an image of a product prepared before the step, and the product stays ready" do
+    prepared = prepare(listing).prepared
+    record(prepared).update!(input_fingerprint: described_class::BEFORE, result: { "details" => { "ordered" => false, "before" => true } })
+    prepared.prepare("model", "first_image_sha256" => nil, "second_image_sha256" => nil)
+    prepared.save!
+    Imports::Decisions.new(prepared, by: "owner@example.com").place_image(images(prepared)[1], "first")
+
+    prepare(prepared, model: false)
+
+    expect(record(prepared)).to have_attributes(status: "blocked", blocked_reason: "ai_disabled")
+    expect(prepared.reload.first_image_sha256).to eq(sha(prepared, 2))
+    expect_ready_without_it(prepared)
+  end
+
+  it "waits for model work after a person left out a seventh photo, which the analysis is not shown, and the product stays ready" do
+    many = supplier_listing(
+      supplier: supplier, external_id: "8", source_url: "https://www.fanaticanimestore.com/messmer-8/", original_title: "Elden Ring Messmer the Impaler 1/6 Scale Statue",
+      franchise: "Elden Ring", character: "Messmer the Impaler", studio: "Dragon Studio", scale: "1:6", images: 8, variants: [ { full_price: BigDecimal("609.00") } ]
+    )
+    prepared = prepare(many).prepared
+    expect(record(prepared)).to be_succeeded
+    Imports::Decisions.new(prepared, by: "owner@example.com").decide_image(images(prepared)[6], "excluded")
+
+    result = prepare(prepared, model: false)
+
+    expect(result.ran).to eq(%w[image_order])
+    expect(record(prepared)).to have_attributes(status: "blocked", blocked_reason: "ai_disabled")
+    expect(step_states(prepared).except("image_order").values.uniq).to eq([ "succeeded" ])
+    expect_ready_without_it(prepared)
+  end
+
+  it "hands back a place a person set whose file is gone, says so, and chooses it again" do
+    prepared = prepare(listing).prepared
+    Imports::Decisions.new(prepared, by: "owner@example.com").place_image(images(prepared)[3], "first")
+    allow(EventLog).to receive(:info).and_call_original
+    # The supplier removed the photo the person placed first.
+    listing.images.find_by!(position: 3).destroy!
+
+    prepare(prepared.reload)
+
+    expect(record(prepared)).to be_succeeded
+    expect(prepared.reload).to have_attributes(first_image_sha256: sha(prepared, 3), locked_fields: [])
+    expect(prepared.origin_of("first_image_sha256")).to eq("model")
+    expect(prepared.notes).to include(include("code" => "image_place_gone", "step" => "image_order",
+                                              "detail" => "The image a person placed first is no longer among the approved images (its file was replaced or removed): the place is chosen again."))
+    expect(prepared.notes.find { |note| note["code"] == "image_order_chosen" }&.dig("detail")).to start_with("First in the shop: #3 (the whole statue, centred).")
+    expect(EventLog).to have_received(:info).with("import.image_place_freed", prepared_product: prepared.id, place: "first")
   end
 
   it "asks nothing with one approved image, and places nothing" do
@@ -200,7 +286,7 @@ RSpec.describe Imports::Steps::OrderImages do
     expect(record(prepared).details).to eq("ordered" => false, "in_shop" => true)
   end
 
-  it "waits for model work, and sends nothing while it is off" do
+  it "waits for model work, and sends nothing while it is off; the product is ready without it" do
     prepared = prepare(listing).prepared
     Imports::Decisions.new(prepared, by: "owner@example.com").place_image(images(prepared)[1], "first")
     requests = openai_requests.size
@@ -209,7 +295,7 @@ RSpec.describe Imports::Steps::OrderImages do
 
     expect(openai_requests.size).to eq(requests)
     expect(record(prepared)).to have_attributes(status: "blocked", blocked_reason: "ai_disabled")
-    expect(prepared.reload.state).to eq("waiting")
+    expect_ready_without_it(prepared)
   end
 
   it "lets a record from before the step existed hold: not due, nothing asked, nothing changed" do

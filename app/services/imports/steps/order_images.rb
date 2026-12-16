@@ -13,6 +13,9 @@ module Imports
     # reason for a review (owner, 2026-12-16).
     class OrderImages < Base
       step "image_order"
+      # Where it waits or fails, the shop keeps the supplier's order (owner,
+      # 2026-12-16, decision 4 of #80): the product is ready without it.
+      optional
       requires "image_review", "analysis"
 
       # The record a migration wrote for every product prepared before the
@@ -21,6 +24,8 @@ module Imports
       # it or a person runs the step.
       BEFORE = "before-image-order".freeze
       PLACES = %w[first_image_sha256 second_image_sha256].freeze
+      PLACE_NAMES = { "first_image_sha256" => "first", "second_image_sha256" => "second" }.freeze
+      PLACE_WORDS = { "first_image_sha256" => "first", "second_image_sha256" => "second (on hover)" }.freeze
       # Why the supplier's order stays where the model gave no answer.
       KEPT = {
         "refused" => "The model refused to describe the photos: the supplier's order stays.",
@@ -28,12 +33,13 @@ module Imports
         "unavailable" => "A photo is gone at the supplier or changed since its review: the supplier's order stays."
       }.freeze
 
-      # The photos shown, the places a person set, whether the shop has the
-      # product, the rule. Not the places the step writes itself.
+      # The photos shown, the places a person set that still name an approved
+      # file, whether the shop has the product, the rule. Not the places the
+      # step writes itself.
       def input
         {
           "images" => shown.map(&:sha256),
-          "placed" => PLACES.select { |name| prepared.locked?(name) }.index_with { |name| prepared.public_send(name) },
+          "placed" => set_by_person,
           "in_shop" => in_shop?,
           "rule" => ImageOrder::VERSION
         }
@@ -43,7 +49,9 @@ module Imports
 
       def call
         return outcome(details: { "ordered" => false, "in_shop" => true }) if in_shop?
-        return outcome(details: { "ordered" => false, "set_by_person" => true }) if PLACES.all? { |name| prepared.locked?(name) }
+
+        free_stale_places
+        return outcome(details: { "ordered" => false, "set_by_person" => true }) if set_by_person.size == PLACES.size
 
         photos = shown
         if photos.size < 2
@@ -68,7 +76,35 @@ module Imports
 
       def in_shop? = prepared.shop_product.present?
       def shown = Ai::Tasks::DescribeFraming.shown(prepared.images.to_a)
-      def placed(name) = (prepared.public_send(name) if prepared.locked?(name))
+      def placed(name) = set_by_person[name]
+      def approved = prepared.images.select(&:approved?)
+
+      # The places a person set whose file an approved image still has.
+      def set_by_person
+        PLACES.select { |name| prepared.locked?(name) && approved.any? { |image| image.sha256 == prepared.public_send(name) } }
+              .index_with { |name| prepared.public_send(name) }
+      end
+
+      # A place a person set whose file no approved image has any more (the
+      # supplier replaced or removed it) would hold the rule back and name
+      # no photo: it is handed back, through PreparedFields, and the rule
+      # chooses it again. Said in a note and logged.
+      def free_stale_places
+        @freed = PLACES.select { |name| prepared.locked?(name) && !set_by_person.key?(name) }
+        return if @freed.empty?
+
+        prepared.unlock(*@freed)
+        prepared.prepare("model", @freed.index_with(nil))
+        prepared.save!
+        @freed.each { |name| EventLog.info("import.image_place_freed", prepared_product: prepared.id, place: PLACE_NAMES.fetch(name)) }
+      end
+
+      def outcome(**parts)
+        freed = Array(@freed).map do |name|
+          reason("image_place_gone", "The image a person placed #{PLACE_WORDS.fetch(name)} is no longer among the approved images (its file was replaced or removed): the place is chosen again.")
+        end
+        super(**parts, notes: Array(parts[:notes]) + freed)
+      end
 
       # A place a person set is left alone (PreparedFields#prepare).
       def place(first, second)
@@ -81,8 +117,8 @@ module Imports
       def report(choice, photos, described)
         details = {
           "ordered" => choice.why_first.present? || choice.why_second.present?,
-          "photos" => photos.size, "first" => number(photos, choice.first), "second" => number(photos, choice.second),
-          "shots" => photos.to_h { |image| [ image.sha256, line(described.facts[image.sha256], photos) ] }
+          "photos" => photos.size, "first" => number(choice.first), "second" => number(choice.second),
+          "shots" => photos.to_h { |image| [ image.sha256, line(described.facts[image.sha256]) ] }
         }.compact
 
         if choice.first.nil?
@@ -92,8 +128,8 @@ module Imports
         # Worth a note only where the shop's first two differ from the supplier's.
         return outcome(details: details) unless moved?(choice)
 
-        first = "First in the shop: #{number(photos, choice.first)} (#{choice.why_first || 'set by a person'})."
-        second = choice.second ? "On hover: #{number(photos, choice.second)} (#{choice.why_second || 'set by a person'})." : "On hover: no photo fits; the next one in the supplier's order."
+        first = "First in the shop: #{number(choice.first)} (#{choice.why_first || 'set by a person'})."
+        second = choice.second ? "On hover: #{number(choice.second)} (#{choice.why_second || 'set by a person'})." : "On hover: no photo fits; the next one in the supplier's order."
         outcome(details: details, notes: [ reason("image_order_chosen", "#{first} #{second}") ])
       end
 
@@ -103,13 +139,13 @@ module Imports
       end
 
       # The supplier's number of the photo with this file, as the page shows it.
-      def number(photos, sha256)
-        image = sha256 && photos.find { |photo| photo.sha256 == sha256 }
+      def number(sha256)
+        image = sha256 && approved.find { |photo| photo.sha256 == sha256 }
         "##{image.position + 1}" if image
       end
 
       # What the model said about a photo, in a few words, for the page.
-      def line(facts, photos)
+      def line(facts)
         return "not described" if facts.nil?
 
         words =
@@ -117,7 +153,7 @@ module Imports
           elsif facts.framing == "detail" then [ "close-up: #{facts.detail.tr('_', ' ').sub('face upper body', 'face or upper body')}", facts.view ]
           else [ facts.framing, facts.position, facts.fill, facts.view ]
           end
-        words << "closer view of #{number(photos, facts.closer_view_of)}" if facts.closer_view_of
+        words << "closer view of #{number(facts.closer_view_of)}" if facts.closer_view_of
         text = (words - [ "none" ]).join(", ")
         facts.confidence == "high" ? text : "#{text} (#{facts.confidence})"
       end

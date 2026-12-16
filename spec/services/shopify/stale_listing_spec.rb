@@ -314,6 +314,22 @@ RSpec.describe Shopify::Push, "reading a stale listing again" do
 
       expect(codes(dry_run(prepared))).not_to include("preparation_due")
     end
+
+    # The image order is optional (owner, 2026-12-16, decision 4 of #80): without it the shop gets the supplier's order.
+    it "does not stop a run for the image order, which may be due again: the product is ready without it" do
+      prepared = prepared_messmer
+      prepared.steps.find_by!(name: "image_order").update!(status: "blocked", blocked_reason: "ai_budget", input_fingerprint: nil)
+      Imports::State.refresh!(prepared)
+      expect(prepared.reload.state).to eq("ready")
+      expect(Imports::Pipeline.new(prepared).due_step).to eq("image_order")
+      stub_fnc_product("messmer", body: page_stating(1))
+
+      push = dry_run(prepared)
+
+      expect(codes(push)).not_to include("preparation_due")
+      expect(push).to have_attributes(status: "planned", action: "create")
+      expect(page_reads).to have_been_made.once
+    end
   end
 
   describe "a write" do

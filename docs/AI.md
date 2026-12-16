@@ -395,7 +395,10 @@ whole statue or most of it. A photo without a usable entry has no facts,
 and a kind other than `statue` is never first or second. A refusal, an
 answer that was cut off or garbled, or a photo that is gone or changed since
 its review places nothing: the supplier's order stays, as a note
-(`image_order_kept`). The facts are kept in the step's result for the page,
+(`image_order_kept`). An error of the provider or the image host fails the
+step, and a used-up budget lets it wait, like every model step; the step is
+optional, so the product is `ready` without it, in the supplier's order
+([`IMPORT.md`](IMPORT.md), "States"). The facts are kept in the step's result for the page,
 a few words per photo, and are never read to decide anything later.
 
 **What one question costs.** With `gpt-6-luna` at the prices of

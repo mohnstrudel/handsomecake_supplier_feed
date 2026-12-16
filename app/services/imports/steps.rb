@@ -26,6 +26,13 @@ module Imports
         def step(name) = @step_name = name.to_s
         def requires(*names) = @required = names.map(&:to_s)
         def required = @required || []
+
+        # A step whose block, failure or give-up never keeps its product
+        # from ready (Imports::State): what it prepares has a fallback the
+        # shop may take as it is. One step only, by the owner's word
+        # (OrderImages: the supplier's order; owner, 2026-12-16, #80).
+        def optional = @optional = true
+        def optional? = @optional == true
       end
 
       attr_reader :context

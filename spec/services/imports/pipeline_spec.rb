@@ -223,9 +223,11 @@ RSpec.describe Imports::Pipeline do
 
     it "keeps what was already paid for when the budget ends in the middle" do
       reservations = 0
+      budget_back = false
+      # The budget ends at the third reservation and stays used up for the rest of the run.
       allow_any_instance_of(Ai::Budget).to receive(:reserve!).and_wrap_original do |original, *arguments, **options|
         reservations += 1
-        raise Ai::BudgetExceededError.new("The daily budget is used up.", limit: :daily) if reservations == 3
+        raise Ai::BudgetExceededError.new("The daily budget is used up.", limit: :daily) if reservations >= 3 && !budget_back
 
         original.call(*arguments, **options)
       end
@@ -234,13 +236,47 @@ RSpec.describe Imports::Pipeline do
       prepared = result.prepared
 
       expect(result.ai_stop).to eq("ai_budget")
-      expect(step_states(prepared)).to include("image_review" => "succeeded", "analysis" => "succeeded", "identity" => "succeeded", "copy" => "blocked", "translation" => "blocked")
-      expect(asked).to eq(%w[content_review product_analysis image_framing])
+      expect(step_states(prepared)).to include(
+        "image_review" => "succeeded", "analysis" => "succeeded", "identity" => "succeeded", "copy" => "blocked", "translation" => "blocked", "image_order" => "blocked"
+      )
+      expect(prepared.steps.find_by!(name: "image_order").blocked_reason).to eq("ai_budget")
+      expect(asked).to eq(%w[content_review product_analysis])
+      # The description is required: the product waits for it, not for the optional image order.
+      expect(prepared.reload.state).to eq("waiting")
 
+      budget_back = true
       prepare(prepared)
 
       expect(prepared.reload.state).to eq("ready")
-      expect(asked).to eq(%w[content_review product_analysis image_framing product_copy translation])
+      expect(asked).to eq(%w[content_review product_analysis product_copy translation image_framing])
+    end
+  end
+
+  # The image order is the one optional step (owner, 2026-12-16, decision 4 of #80); every other step holds
+  # readiness as before.
+  describe "an optional step" do
+    it "is the image order alone" do
+      expect(described_class::OPTIONAL).to eq(%w[image_order])
+      expect(described_class::STEPS.select(&:optional?)).to eq([ Imports::Steps::OrderImages ])
+    end
+
+    it "does not make a required step that failed count for less: the product is failed, not ready, while the image order succeeded" do
+      stub_openai_pipeline("product_copy" => openai_http(openai_error(message: "The schema is invalid."), status: 400))
+
+      prepared = prepare(listing).prepared.reload
+
+      expect(step_states(prepared)).to include("copy" => "failed", "translation" => "blocked", "image_order" => "succeeded")
+      expect(prepared).to have_attributes(state: "failed", eligibility: "undecided", prepared_at: nil)
+      expect(Shopify::ProductPlan.plannable?(prepared)).to be(false)
+      expect(described_class.new(prepared).due_step(required_only: true)).to eq("copy")
+    end
+
+    it "is due for a run, but not for a push" do
+      prepared = prepare(listing).prepared
+      prepared.steps.find_by!(name: "image_order").update!(status: "failed", attempts: 1)
+
+      expect(described_class.new(prepared.reload).due_step).to eq("image_order")
+      expect(described_class.new(prepared).due_step(required_only: true)).to be_nil
     end
   end
 

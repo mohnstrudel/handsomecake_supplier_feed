@@ -492,6 +492,18 @@ Read `docs/IMPORT.md` first.
     supplier's order;
   * a task or a migration that orders the products prepared before the
     step: they keep the supplier's order until a person places an image.
+* **`image_order` is the one optional step** (owner, 2026-12-16, decision 4
+  of #80: "in an emergency the FNC order; that is fine in most cases";
+  `Steps::Base.optional`). Its block, failure or give-up never keeps a
+  product from `ready` (`Imports::State` counts the required steps only),
+  and the shop then keeps the supplier's order. The pipeline runs, retries
+  and gives it up like every step, and a push does not wait for it
+  (`Pipeline#due_step(required_only: true)`). Do not add
+  * another optional step, or a step made optional that writes something
+    the shop is sent and must be right (titles, SKUs, prices, variants,
+    the approval of images), without the owner's word;
+  * a rescue inside the step that turns an error into a success: it would
+    never be tried again.
 * **An exclusion for content is final for the run.** Do not add a path that
   prepares, shows or hands on an image that is not `approved`, or a product
   that was excluded for its content.

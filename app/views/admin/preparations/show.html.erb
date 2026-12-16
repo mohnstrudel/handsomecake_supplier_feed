@@ -293,6 +293,9 @@
           <% else %>
             The supplier's order<%= ": #{kept['detail']}" if kept %><%= "." unless kept %>
           <% end %>
+          <% if !in_shop && (order_step&.blocked? || order_step&.failed?) %>
+            <span data-order-pending>The image order <%= order_step.failed? ? "failed" : "waits (#{order_step.blocked_reason.to_s.tr('_', ' ')})" %>: the shop keeps the supplier's order meanwhile; the product is ready without it.</span>
+          <% end %>
           The push still sends the supplier's order (#80, part 2).
         </p>
       <% end %>

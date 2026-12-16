@@ -71,6 +71,19 @@ RSpec.describe "Admin image order", type: :request do
     )
   end
 
+  it "says that the shop keeps the supplier's order while the image order waits, and the product is ready" do
+    prepared = prepare(product).prepared
+    prepared.steps.find_by!(name: "image_order").update!(status: "blocked", blocked_reason: "ai_budget")
+    Imports::State.refresh!(prepared)
+
+    get tab
+
+    expect(prepared.reload.state).to eq("ready")
+    expect(page.at_css("[data-order-pending]").text.squish).to eq(
+      "The image order waits (ai budget): the shop keeps the supplier's order meanwhile; the product is ready without it."
+    )
+  end
+
   it "sets a place, locks it, and queues a run that keeps it" do
     prepared = prepare(product).prepared
     second = images(prepared)[1]

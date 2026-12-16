@@ -237,12 +237,22 @@ every run and stores it, with the collected reasons.
 | `new` | Taken in, nothing prepared yet. |
 | `waiting` | A step is blocked. |
 | `failed` | A step failed. |
+
+One step is **optional**: `image_order` (owner, 2026-12-16, decision 4 of
+#80; `Steps::Base.optional`, `Pipeline::OPTIONAL`). Whether it succeeded,
+waits or failed counts for neither the state, the eligibility nor
+`prepared_at`: a product whose image order is blocked, failed or given up
+is `ready` all the same, and the shop then keeps the supplier's order. The
+step is still run, retried and given up like every step, shows in the step
+list and on the page, and its notes are collected; the run still ends where
+the image host refuses (rule 7). Every other step is required, and holds
+readiness as before.
 | `review` | Prepared, and at least one reason for a person exists; or a step stopped for a person (`successor_undecided`). |
 | `ready` | Prepared, nothing stands in the way. |
 | `excluded` | Not to be imported. |
 
-`eligibility` is `excluded`, `manual_review`, `eligible` (all steps succeeded
-without a reason) or `undecided`.
+`eligibility` is `excluded`, `manual_review`, `eligible` (all required
+steps succeeded without a reason) or `undecided`.
 
 Three kinds of findings are kept apart, each as a list of
 `{ code, detail, step }`:
@@ -326,6 +336,7 @@ order"):
 | Code | Step | When |
 | --- | --- | --- |
 | `image_order_chosen` | image_order | The shop's first two images differ from the supplier's first two approved ones. The detail names both and why: "First in the shop: #3 (the whole statue, centred). On hover: #4 (a closer view of the first)." Where the choice is the supplier's own order, there is no note. |
+| `image_place_gone` | image_order | A place a person set named a file no approved image has any more (the supplier replaced or removed it): it was handed back and chosen again. |
 | `image_order_kept` | image_order | Nothing was placed first and the supplier's order stays: no photo shows the whole statue, or most of it centred, for sure; the model refused, or its answer was cut off or garbled; or a photo is gone or changed since its review. Never a reason for a review (owner, 2026-12-16). |
 
 ## What a person decides
@@ -1065,28 +1076,45 @@ two places apart.
 gives the shop's order: the approved images only, checked at every reading;
 the one placed first at the front and the one placed second behind it, the
 rest in the supplier's order. A place whose file no approved image has is
-ignored; without a first place the supplier's first stays first and the
-second place follows it.
+ignored. Without a first place, the first approved image that is not
+placed second leads and the one placed second follows it: where a person
+placed the supplier's first image second, the supplier's next one comes
+first.
 
 | Case | What happens | Model asked |
 | --- | --- | --- |
-| Model work off, a budget used up, no key | the step waits (`ai_disabled`, `ai_budget`, …) like every model step | no |
+| Model work off, a budget used up, no key | the step waits (`ai_disabled`, `ai_budget`, …) like every model step, and the product is `ready` without it: the shop keeps the supplier's order meanwhile, and the page says so | no |
+| The provider answers with an error (a 5xx, a timeout), or the image host fails | the step fails and is tried again like every step; the product is `ready` without it | once |
 | The model refuses, or its answer is cut off or garbled | nothing placed, the supplier's order stays; note `image_order_kept` | once |
 | A photo is gone at the supplier, or changed since its review | the same: note `image_order_kept`; the product does not fail | no |
 | The image host refuses (401, 403, robots) | the run ends, as for every step that fetches images (rule 7) | no |
 | No approved image, or one | nothing to place | no |
 | No photo fits as first, or nothing sure | nothing placed; note `image_order_kept` | yes |
 | A person set one place | kept; the other is chosen around it | yes |
-| A person set both places | nothing to choose | no |
-| The shop has the product | nothing is chosen or asked; places chosen before stay as they are | no |
+| A person set both places | nothing to choose; details `set_by_person` | no |
+| A place a person set names a file no approved image has any more (the supplier replaced or removed it) | handed back (unlocked, emptied) and chosen again; note `image_place_gone`, event `import.image_place_freed` | yes |
+| The shop has the product | nothing is chosen or asked; places chosen before stay as they are; details `in_shop` | no |
 
 The image order is **never a reason for a review**: a product is complete
-in the supplier's order and stays `ready` (owner, 2026-12-16). The step's
-input is the SHA-256 of the photos it would show, the places a person
-locked, whether the shop has the product and `ImageOrder::VERSION`; not the
-places it writes itself, the prompt's version or the model. The facts the
-model gave are kept in the step's result (`details["shots"]`, a few words
-per photo) for the page and are never read to decide anything later.
+in the supplier's order and stays `ready` (owner, 2026-12-16), also while
+the step waits or failed (it is optional, see "States"). The step's input
+is the SHA-256 of the photos it would show, the places a person locked
+whose file an approved image still has, whether the shop has the product
+and `ImageOrder::VERSION`; not the places it writes itself, the prompt's
+version or the model. Nor the photos' visual fingerprints
+(`prepared_images.visual_hash`), which the rule reads to keep a copy of the
+first out of the second place (`ImageOrder.same_photo?`), nor the model's
+facts: they are read outside the input, as other model steps read what the
+content review stored. The facts the model gave are kept in the step's
+result (`details["shots"]`, a few words per photo) for the page and are
+never read to decide anything later.
+
+The step's details: `ordered` (whether a place was chosen), `photos` (how
+many were shown), `first` and `second` (the supplier's numbers of the
+places), `shots`, `answer` (`refused`, `unusable`, `unavailable` where no
+description came), `set_by_person` (a person set both places: nothing
+asked), `in_shop` (the shop has the product: nothing asked) and `before`
+(the record the migration wrote for a product prepared before the step).
 
 **Products prepared before.** A migration recorded the step as succeeded,
 with the marker `before-image-order` in place of a digest, for every product
@@ -2145,9 +2173,9 @@ in the code and has tests; a different decision is a small change.
   proposed and is corrected by a person.
 * The image order is chosen and shown, not sent: the push still sends the
   supplier's order (#80, part 2). The first 27 approved photos are
-  described. With model work off, a product a person placed one image of
-  waits for the step (`ai_disabled`), and is not `ready`, until model work
-  is on or both places are set.
+  described. With model work off, or a budget used up, the step waits and
+  the product is `ready` in the supplier's order: a place a person set is
+  kept and shown, and the other is chosen once model work is on.
   Products prepared before the step existed keep the supplier's order
   unless a person places an image.
 * The admin interface has been rendered against the local development data
