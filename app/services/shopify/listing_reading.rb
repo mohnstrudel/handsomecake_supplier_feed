@@ -82,9 +82,12 @@ module Shopify
       Result.new(listings: ids, outcomes: ids.index_with { |id| outcomes.fetch(id) { not_read } }, runs: runs)
     end
 
-    private
+    # Why no listing of the supplier is read now, as an Outcome; nil when
+    # they may be. Callable from outside: the scheduled run's refills ask it
+    # too, before they read a listing (Imports::Automation::DryRuns,
+    # Imports::Automation::MaintenanceCheck).
+    def self.held_back(supplier) = new(reader: nil).held_back(supplier)
 
-    # Why no listing of the supplier is read now; nil when they may be.
     def held_back(supplier)
       return Outcome.new(code: "supplier_inactive", sentence: "It is not read again: its supplier is switched off.", asked: false) unless supplier.active?
 
@@ -96,6 +99,8 @@ module Shopify
                   "No push asks it again until a synchronisation goes through; then #{BUTTON} reads it."
       )
     end
+
+    private
 
     def read(ids, outcomes)
       started = Time.current
