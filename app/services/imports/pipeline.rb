@@ -31,7 +31,7 @@ module Imports
   class Pipeline
     STEPS = [
       Steps::CheckEligibility, Steps::ReadVariants, Steps::CalculatePrices, Steps::ReviewImages, Steps::ProposeVariantValues, Steps::CompareSuccessor,
-      Steps::Analyze, Steps::FindFranchise, Steps::BuildIdentity, Steps::WriteDescription, Steps::TranslateDescription
+      Steps::Analyze, Steps::FindFranchise, Steps::BuildIdentity, Steps::WriteDescription, Steps::TranslateDescription, Steps::OrderImages
     ].freeze
     STEP_NAMES = STEPS.map(&:step_name).freeze
     # Reasons a model cannot be asked that hold for every product alike.

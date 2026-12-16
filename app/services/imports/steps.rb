@@ -43,7 +43,10 @@ module Imports
       # The digests of the present input in each shape it can take, for a
       # step whose input has a part only at times (WriteDescription): a
       # record taken in any of them holds (Imports::Pipeline). Most steps
-      # have one shape and name none.
+      # have one shape and name none. A marker that is no digest may stand
+      # here too: the record a migration wrote for a product prepared before
+      # the step existed (OrderImages::BEFORE), which holds until a person's
+      # decision resets it or a person runs the step.
       def alternate_fingerprints = []
 
       private

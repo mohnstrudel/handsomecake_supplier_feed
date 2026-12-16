@@ -1221,7 +1221,7 @@ RSpec.describe "Preparing a product for the shop" do
         expect { decide(prepared, 6, "approved") }.to raise_error(Imports::Error, /can only be left out/)
         openai_requests.clear
 
-        expect(prepare(prepared).ran).to eq(%w[analysis copy])
+        expect(prepare(prepared).ran).to eq(%w[analysis copy image_order])
 
         expect(photo_positions(requests_for("product_copy").sole, product)).to eq([ 0, 2, 4, 5, 7 ])
         expect(photo_positions(requests_for("product_analysis").sole, product)).to eq([ 0, 2, 4, 5, 7 ])
@@ -1253,8 +1253,8 @@ RSpec.describe "Preparing a product for the shop" do
         # Written without photos: another set of approved images changes what the analysis is shown, not what this
         # description was written from.
         decide(prepared, 2, "excluded")
-        expect(prepare(prepared).ran).to eq(%w[analysis])
-        expect(asked).to eq(%w[product_analysis])
+        expect(prepare(prepared).ran).to eq(%w[analysis image_order])
+        expect(asked).to eq(%w[product_analysis image_framing])
 
         # Written again by a person's word, now with them.
         expect(prepare(prepared, force: %w[copy]).ran).to eq(%w[copy])
@@ -1263,7 +1263,7 @@ RSpec.describe "Preparing a product for the shop" do
 
         # Written with the photos: a change of them is a change of what the description was written from.
         decide(prepared, 0, "excluded")
-        expect(prepare(prepared).ran).to eq(%w[analysis copy])
+        expect(prepare(prepared).ran).to eq(%w[analysis copy image_order])
         expect(photo_positions(requests_for("product_copy").last, product)).to eq([ 1 ])
 
         DescriptionInstruction.create!(action: "built_in", saved_by: "owner@example.com")
@@ -1407,7 +1407,7 @@ RSpec.describe "Preparing a product for the shop" do
         expect(prepared.reload).to have_attributes(state: "ready", copy: AiHelpers::SAMPLE_COPY)
         expect(models_asked).to eq(
           "content_review" => [ "gpt-6-luna" ], "product_analysis" => [ "gpt-6-luna" ], "franchise_resolution" => [ "gpt-6-luna" ],
-          "product_copy" => [ "gpt-6.2-astra" ], "translation" => [ "gpt-6.2-astra" ]
+          "product_copy" => [ "gpt-6.2-astra" ], "translation" => [ "gpt-6.2-astra" ], "image_framing" => [ "gpt-6-luna" ]
         )
       end
 

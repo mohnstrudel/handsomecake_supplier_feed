@@ -22,8 +22,12 @@ module Imports
     # "identity" (a product's) or "variants" (a variant's) writes.
     STEP_OF = {
       "franchise_id" => "franchise", "copy" => "copy", "translations" => "translation", "sku" => "identity", "price_eur" => "pricing",
-      "manual_shipping_cost_eur" => "pricing", "edition" => "variant_values", "color" => "variant_values", "name" => "variant_values"
+      "manual_shipping_cost_eur" => "pricing", "edition" => "variant_values", "color" => "variant_values", "name" => "variant_values",
+      "first_image_sha256" => "image_order", "second_image_sha256" => "image_order"
     }.freeze
+    # The two places of the shop's order a person sets with the buttons of
+    # an image (#place_image), never with a correction.
+    PLACES = { "first" => "first_image_sha256", "second" => "second_image_sha256" }.freeze
 
     # What a join the import makes by itself may rest on (Successors::Verdict).
     AUTOMATIC_CARRIERS = %w[same_title identical_photos similar_photos model].freeze
@@ -36,6 +40,8 @@ module Imports
     # Sets fields of the product and locks them against later runs. Only
     # fields whose value differs are touched. Returns their names.
     def correct(attributes)
+      raise Error, "An image is placed with its buttons." if attributes.to_h.stringify_keys.keys.intersect?(PLACES.values)
+
       change("correct") do
         changed = differing(@prepared, attributes)
         @prepared.correct(changed)
@@ -81,7 +87,36 @@ module Imports
         next nil if image.decision == decision
 
         image.decide(decision, by: @by).save!
-        { "image" => image.product_image_id, "sha256" => image.sha256, "decision" => decision || "withdrawn", "reviewed" => image.reviewed_status }
+        freed = free_place(image)
+        { "image" => image.product_image_id, "sha256" => image.sha256, "decision" => decision || "withdrawn", "reviewed" => image.reviewed_status, "freed" => freed }.compact
+      end
+    end
+
+    # Sets the first or the second image of a new product in the shop
+    # (owner, 2026-12-15, #80; docs/IMPORT.md, "The image order") and locks
+    # that place: the step "image_order" keeps it and chooses the other
+    # around it. Only an approved image, and never for a product the shop
+    # has: its images keep the order they have there. Where the other place
+    # holds the same image, it is freed: the newer word wins.
+    def place_image(image, place)
+      own!(image, @prepared.images)
+      field = PLACES.fetch(place.to_s) { raise Error, "Unknown place." }
+
+      change("place_image") do
+        image.reload
+        raise Error, "The shop has this product: its images keep the order they have there." if @prepared.shop_product
+        raise Error, "Only an approved image can be placed." unless image.approved? && image.sha256.present?
+        next nil if @prepared.public_send(field) == image.sha256 && @prepared.locked?(field)
+
+        other = (PLACES.values - [ field ]).sole
+        freed = (PLACES.key(other) if @prepared.public_send(other) == image.sha256)
+        release_place(other) if freed
+        @prepared.correct(field => image.sha256)
+        @prepared.save!
+        # The step chooses the other place again, also where its input is
+        # what it was before.
+        @prepared.steps.where(name: STEP_OF.fetch(field)).update_all(input_fingerprint: nil)
+        { "image" => image.product_image_id, "sha256" => image.sha256, "place" => place.to_s, "freed" => freed }.compact
       end
     end
 
@@ -635,6 +670,26 @@ module Imports
       # A companion is locked with its field, also when its value stays.
       COMPANIONS.each { |name, companion| changed[companion] = attributes[companion] if changed.key?(name) && attributes.key?(companion) }
       changed
+    end
+
+    # An image that is no longer approved gives up the place it holds, also
+    # one a person set: the place is emptied and handed back, and the next
+    # run chooses again among the photos that are left. A copy of the same
+    # file that stays approved keeps it. Returns the place freed, or nil.
+    def free_place(image)
+      return nil if image.approved? || image.sha256.blank?
+      return nil if @prepared.images.reload.any? { |other| other.id != image.id && other.approved? && other.sha256 == image.sha256 }
+
+      field = PLACES.values.find { |name| @prepared.public_send(name) == image.sha256 } or return nil
+      release_place(field)
+      @prepared.save!
+      PLACES.key(field)
+    end
+
+    # Through PreparedFields: unlocked, then emptied as the step would.
+    def release_place(field)
+      @prepared.unlock(field)
+      @prepared.prepare("model", field => nil)
     end
 
     def own!(record, collection)
