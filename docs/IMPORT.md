@@ -1910,7 +1910,11 @@ limits and the time are notes only:
 | `supplier_refused` | The supplier refused a reading in this run: nothing further is written in it. |
 | `stock_run_limit`, `stock_day_limit`, `time_box` | The limits (the day's not for a product the rule only cuts to 0) and the run's time box. |
 
-(3) The shop's levels are read. (4) Per due product, under its lock: what
+(3) The shop's levels are read. Where the shop refuses that reading,
+throttles it past the client's wait or answers what cannot be used, the
+run's stock writes end (`shop_stopped`) and the run sends the shop nothing
+further: no dry run and no draft follow (`shop_stop`, as after such an
+answer in a dry run; the run is `blocked`). (4) Per due product, under its lock: what
 makes it wait (skipped without a request); its dry run, which for a product
 that lowers asks the supplier nothing, and for a refill reads the listing
 again within the run's limit of listings (`IMPORT_AUTOMATION_LIMIT`, shared

@@ -102,7 +102,8 @@ module Imports
         due = due_ids
         return Result.new(stop: nil, out_of_time: false, refused: false) if due.empty?
 
-        work(due.first(@run.batch_limit)) if ready?
+        # A refusal the stock run met already (shop_failed) ends them before the first.
+        work(due.first(@run.batch_limit)) if ready? && !@stop
         @run.bump(:dry_runs_waiting, due.size - @handled)
         Result.new(stop: @stop, out_of_time: @out_of_time == true, refused: @reading_stop == "reading_refused")
       end
@@ -147,6 +148,15 @@ module Imports
       # The client the run reads the shop with, once it is ready?: the
       # scheduled stock run reads the levels with it (Stock::Reconciliation).
       def reading_client = (@watch if ready?)
+
+      # A refusal, a throttle or an unusable answer the run met reading the
+      # shop outside a dry run (the stock levels, Maintenances): the run
+      # sends the shop nothing further, as after one in a dry run. No dry
+      # run follows, and so no draft.
+      def shop_failed(error)
+        code = code_of(error)
+        stop_dry_runs(code, "No further request was sent to the shop: #{SHOP_STOPS[code]} (#{error.class.name}). The dry runs wait for the next run.", error)
+      end
 
       # A maintenance dry run of the stock alone (values: false), the dry
       # run a stock write of this run rests on (Maintenances). reading: may

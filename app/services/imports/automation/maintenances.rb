@@ -167,6 +167,8 @@ module Imports
         true
       rescue Shopify::Error => e
         stop_stock("shop_stopped", "No stock was written: the shop's stock could not be read (#{e.class.name}).")
+        # Nothing further is asked of the shop in this run: no dry run, no draft.
+        @dry_runs.shop_failed(e)
         false
       end
 

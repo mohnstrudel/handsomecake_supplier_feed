@@ -546,6 +546,26 @@ RSpec.describe Imports::Automation::Maintenances do
       expect(codes(run)).to include("stage_off")
     end
 
+    it "sends the shop nothing further where it refused the reading of the levels: no write, no dry run, no draft" do
+      p1 = product
+      sold_out(p1, at: at(10, 10))
+      allow(shop).to receive(:answer).and_wrap_original do |original, body|
+        Shopify::Document.name(body["query"]) == "StockLevels" ? shopify_denied("inventoryItems", "read_inventory") : original.call(body)
+      end
+      # The product's latest push is a person's write: without the refusal its dry run would be due.
+      expect(Imports::Automation::DryRuns.new(run: ImportRun.new, now: -> { at(10, 30) }, over_time: -> { false }).due_ids).to eq([ p1.id ])
+
+      run = automate(stock_released(stage: "drafts"), time: at(10, 30))
+
+      expect(run).to have_attributes(status: "blocked", stock_stop: "shop_stopped", shop_stop: "shop_refused")
+      expect(shopify_operations.last).to eq("StockLevels")
+      expect(shopify_operations.count("StockLevels")).to eq(1)
+      expect(run.dry_runs).to eq(0)
+      expect(maintenances).to be_empty
+      expect(ScheduledDraft.count).to eq(0)
+      expect(shop.mutations).to be_empty
+    end
+
     it "writes nothing where the shop is not configured" do
       p1 = product
       sold_out(p1, at: at(10, 10))
