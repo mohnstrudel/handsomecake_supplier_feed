@@ -51,7 +51,7 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 
 | Table | Content |
 | --- | --- |
-| `prepared_products` | One product of the shop in preparation: state, eligibility, reasons, names, title, description, translations, release date, where the goods are, the model's analysis, the origin of each field and the locked fields. `import_key` is its identity and unique. |
+| `prepared_products` | One product of the shop in preparation: state, eligibility, reasons, names, title, description, translations, release date, where the goods are, the model's analysis, the first and the second image in the shop by the SHA-256 of their files (`first_image_sha256`, `second_image_sha256`; see "The image order"), the origin of each field and the locked fields. `import_key` is its identity and unique. |
 | `prepared_product_sources` | The supplier listings a prepared product is made from (N:M). Exactly one is `primary`: the listing that is read. Others are `alias`: former or parallel listings of the same product. |
 | `prepared_variants` | The variants the shop will offer: edition, colour, scale (with its basis), SKU, the whole price calculation with what its shipping rests on (`shipping_cost_basis`), the shipping a person entered from 1000 USD on (`manual_shipping_cost_eur`), status (`active`, `excluded`, `withdrawn`). |
 | `prepared_variant_sources` | The supplier variants a prepared variant is made from: one `base`, and any number of `addon` variants whose full price is added. |
@@ -113,7 +113,7 @@ empty a field and it stays empty.
 
 ## The steps
 
-`Imports::Pipeline.new(prepared).run` runs eleven steps in this order.
+`Imports::Pipeline.new(prepared).run` runs twelve steps in this order.
 
 | Step | Class | Needs a model | What it does |
 | --- | --- | --- | --- |
@@ -128,6 +128,7 @@ empty a field and it stays empty.
 | `identity` | `BuildIdentity` | no | Character, theme, studio, material, title, SKUs, release date, where the goods are, measurements. |
 | `copy` | `WriteDescription` | yes | The English description, with the instructions and the model in use and, where the text in use says so, the photos the analysis is shown (`AI.md`, "The description prompt"); its details name the version of the instructions (`instructions`) and how many photos were shown (`photos`). Code looks for a money amount in it (`copy_money_amount`). |
 | `translation` | `TranslateDescription` | yes | German and French, by the model of the description. |
+| `image_order` | `OrderImages` | sometimes | The first and the second image of a new product in the shop, from a model's description of the approved photos and a rule of code (see "The image order"). Nothing for a product the shop has, with one approved image, or where a person set both. |
 
 Each step declares the steps it requires. `pricing` requires only `variants`,
 so prices are calculated whether or not a model may be asked.
@@ -141,7 +142,9 @@ given up or waits for the product's own budget, the step is not due again
 (`Pipeline#stays_blocked?`), and once the review succeeded it runs.
 `successor` and `identity` require `variant_values`. `analysis`
 requires `successor`, so that nothing is spent on describing a statue that
-is joined.
+is joined. `image_order` requires `image_review` and `analysis`, so that
+nothing is asked about a listing that joins another product or that the
+analysis excluded as no statue.
 
 ### What makes a run repeatable
 
@@ -167,6 +170,13 @@ is joined.
   the photos on or off makes no step due, and a later change of the material
   or of the approved photos makes `copy` due only where the description was
   written with it. A run records the input in its present shape.
+* **A record from before a step existed.** A record a migration wrote for a
+  product prepared before a step existed carries a marker in place of a
+  digest (`Steps::OrderImages::BEFORE`), which the step names among its
+  alternate fingerprints, and holds until a person's decision resets it or
+  a person runs the step. The owner decided so for the image order
+  (2026-12-16): products prepared before keep the supplier's order, and the
+  deploy makes nothing due.
 * **The result cache** of the model work (`AI.md`) lies underneath: even a
   forced step costs nothing when the question is the same.
 * **Interruption.** Every step commits by itself. A run that is killed leaves
@@ -310,6 +320,14 @@ the shipping a person entered is kept but does not count; see "Prices"),
 shop a person said is another statue has its SKU or its title; see "Names,
 title and SKU").
 
+The image order notes what it did, and is never a reason (see "The image
+order"):
+
+| Code | Step | When |
+| --- | --- | --- |
+| `image_order_chosen` | image_order | The shop's first two images differ from the supplier's first two approved ones. The detail names both and why: "First in the shop: #3 (the whole statue, centred). On hover: #4 (a closer view of the first)." Where the choice is the supplier's own order, there is no note. |
+| `image_order_kept` | image_order | Nothing was placed first and the supplier's order stays: no photo shows the whole statue, or most of it centred, for sure; the model refused, or its answer was cut off or garbled; or a photo is gone or changed since its review. Never a reason for a review (owner, 2026-12-16). |
+
 ## What a person decides
 
 `Imports::Decisions.new(prepared, by: email)` is the one way a person's
@@ -322,13 +340,14 @@ runs inside a decision and no model is asked.
 | Decision | Effect |
 | --- | --- |
 | `correct`, `correct_variant` | Sets prepared fields and locks them. Only fields whose value differs are touched. Nothing but a prepared field can be set this way. A variant's shipping cost (`manual_shipping_cost_eur`) only where the price rules name none, from 1000 USD on: elsewhere, for a variant without a full price, and for a negative amount or a fraction of a cent it is refused with a sentence (see "Prices"). |
-| `unlock` | Hands a field back. The step that writes it runs again on the next run, also when its input is what it was before the correction. `release_date` takes its basis with it. A shipping cost a person handed back is emptied by the step "pricing", which owns it: nothing else fills it. |
+| `unlock` | Hands a field back. The step that writes it runs again on the next run, also when its input is what it was before the correction. `release_date` takes its basis with it. A shipping cost a person handed back is emptied by the step "pricing", which owns it: nothing else fills it. The two places of the image order (`first_image_sha256`, `second_image_sha256`) are handed back the same way, to the step `image_order`. |
 | `finish_review` | Accepts every open reason that can be accepted, and ends a request for a review. |
 | `flag` | Asks for a review (`manual_review`), with a note. |
 | `pause` | No run works on the product, whoever starts it, until it is released. An open successor proposal of the product, on either side, lapses in the same transaction (`listing_paused`, `product_paused`; owner, 2026-12-14; see "When a proposal lapses"). |
 | `exclude` | Rules the product out (`manual_exclusion`) until it is released. An open successor proposal of the product lapses as with a pause (`listing_excluded`, `product_excluded`). |
 | `release` | Ends a pause or a person's exclusion. It does not touch what a step excluded. It opens no successor proposal that lapsed: the new listing's step `successor` is due, and its next run proposes the pair again where the rule still names it. |
-| `decide_image` | Approves or leaves out an image, or takes that back. See "Images". |
+| `decide_image` | Approves or leaves out an image, or takes that back. See "Images". An image that is no longer approved frees the place of the image order it holds, also one a person set, unless another copy of the same file stays approved; the log entry names it (`"freed" => "first"`), and the admin interface queues a run that chooses again. Taking the decision back does not bring the place back. |
+| `place_image` | Sets the first or the second image of a new product in the shop (`first`, `second`) to an approved image and locks that place; the step `image_order` keeps it and chooses the other around it (see "The image order"). Refused for an image that is not approved and for a product the shop has. Where the other place holds the same image, that place is freed: the newer word wins. `correct` refuses the two fields. |
 | `link_shop_product`, `unlink_shop_product` | Says which product of the shop this one is, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Products the shop already has"). One product of the shop belongs to one prepared product. The link of a product the import created cannot be removed. A product said to be another statue is not linked until that is taken back. A link of a new listing lapses its open successor proposals (`listing_in_shop`), an unlink of a product of the shop its own (`product_unlinked`). |
 | `declare_other_statue`, `withdraw_other_statue` | Says that a product the shop has is another statue than this one, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Another statue"). One row of `other_statues` per pair, with who said it, what the shop's product was called, what it was found by and the SKUs of this product it has. Not for the product this one is linked to. It can be taken back only while this product has no link. |
 | `record_purchase`, `void_purchase` | Records a purchase of the owner's own units for a variant of the shop, with units, date, reference and source (`manual`, or `file` from `bin/rails stock:purchases`), or voids one; a purchase is never deleted ([`SHOPIFY.md`](SHOPIFY.md), "Purchases"). |
@@ -384,7 +403,11 @@ A product's page (`/admin/products/:id`) has three tabs:
   lock, variants with the whole price calculation (from 1000 USD on with the
   field for the shipping and what the supplier's page states about it; see
   "Prices"), images with the outcome
-  of their review, the section **Shop** (the link, what a dry run found in
+  of their review in the shop's order, the first two marked "1st in shop"
+  and "On hover" with where they come from, the model's few words on each
+  photo and, on a product the shop does not have and with at least two
+  approved images, the buttons "First in shop" and "Second (hover)" (see
+  "The image order"), the section **Shop** (the link, what a dry run found in
   the shop and the decisions about it, the stock with the purchases, the
   pushes, and a push or a maintenance run of the product once the owner
   released it; see
@@ -975,6 +998,106 @@ it. A file it did not fetch (its verdict was known by its hash) takes the
 fingerprint of a row with the same file. A row whose file changed loses its
 fingerprint with its verdict. Only approved photos are ever compared (see
 "A successor listing").
+
+### The image order
+
+The first image of a new product in the shop is its first image there; the
+second is shown when a customer hovers over it. The owner (2026-12-15,
+#80): the first a large overview, zoomed out, the whole statue as centred
+as possible, and where it sits far to one side of a wide picture, rather a
+centred one that is zoomed in a little more; the second a detail, as
+prominent as possible, ideally the first a little closer, not a foot or a
+leg on its own; and where the gallery has no prominent detail, another full
+view from a different angle. New products only: the images of a product
+the shop has keep the order they have there.
+
+**The model describes, code places.** The step `image_order` (last, after
+`image_review` and `analysis`) asks the image framing once per product
+([`AI.md`](AI.md), "The image framing"): of each approved photo, each file
+once, the first 27 in gallery order, what kind of picture it is and how it
+frames the statue. `Imports::ImageOrder` chooses from that.
+
+**The first.** Candidates: photos of the statue the model was sure of
+(`confidence: high`). The first tier that has one wins:
+
+| Tier | Facts | The owner's words |
+| --- | --- | --- |
+| 1 | `whole` and `centre` | "a large overview, zoomed out, as centred as possible" |
+| 2 | `most` and `centre` | "prefer pictures where it is centred, even if they are zoomed in a little more" |
+| 3 | `whole`, `left` or `right` | still the whole statue; better than a banner |
+
+Within a tier the larger statue (`fill` large, then medium, then small),
+then the supplier's order: the supplier's first photo stays first wherever
+it is as good as any other. No tier has one: nothing is placed, for neither
+place, and the supplier's order stays (`image_order_kept`).
+
+**The second**, given the first (the rule's or a person's). Candidates:
+photos of the statue the model was sure or fairly sure of (`high`,
+`medium`), not the first's file and not the same photo saved again
+(`Images::Fingerprint#alike?` where both have a fingerprint). The first tier
+that has one wins:
+
+| Tier | Facts | The owner's words |
+| --- | --- | --- |
+| 1 | a closer view of the first, not a foot, a leg or the base (`most` before `detail`) | "ideally the first picture, only zoomed in a little" |
+| 2 | `detail: face_upper_body` | "a picture with details, as prominent as possible" |
+| 3 | `detail: prop` or `other` | a prominent detail that is no foot, leg or base |
+| 4 | `whole` or `most` from another side than the first (`centre` first, then `fill`) | "another full view from a different angle" |
+| 5 | any other photo of the statue that is no foot, leg or base | |
+| 6 | `detail: foot_leg` or `base` | "only if the gallery has nothing else" |
+
+Within a tier the supplier's order. A comparison picture, the packaging or
+a banner is never first or second. A close-up of a weapon or another prop
+counts as a prominent detail, and the base counts with the foot and the leg
+(owner, 2026-12-16: the plan's assumptions stand).
+
+**Where it is stored.** Two prepared fields of the product,
+`first_image_sha256` and `second_image_sha256`, written through
+`PreparedFields`: `prepare("model", …)` by the step, the place a person set
+with `correct` and locked. No origin means the supplier's order.
+`prepared_images.position` stays the supplier's order and is never changed;
+it is what `Ai::Photos` reads. A place names the file, as a person's
+decision about an image does: when the supplier replaces the file, the
+place matches nothing and counts for nothing. A check constraint keeps the
+two places apart.
+
+**One reader.** `Imports::ImageOrder.arrange` (`PreparedProduct#shop_images`)
+gives the shop's order: the approved images only, checked at every reading;
+the one placed first at the front and the one placed second behind it, the
+rest in the supplier's order. A place whose file no approved image has is
+ignored; without a first place the supplier's first stays first and the
+second place follows it.
+
+| Case | What happens | Model asked |
+| --- | --- | --- |
+| Model work off, a budget used up, no key | the step waits (`ai_disabled`, `ai_budget`, …) like every model step | no |
+| The model refuses, or its answer is cut off or garbled | nothing placed, the supplier's order stays; note `image_order_kept` | once |
+| A photo is gone at the supplier, or changed since its review | the same: note `image_order_kept`; the product does not fail | no |
+| The image host refuses (401, 403, robots) | the run ends, as for every step that fetches images (rule 7) | no |
+| No approved image, or one | nothing to place | no |
+| No photo fits as first, or nothing sure | nothing placed; note `image_order_kept` | yes |
+| A person set one place | kept; the other is chosen around it | yes |
+| A person set both places | nothing to choose | no |
+| The shop has the product | nothing is chosen or asked; places chosen before stay as they are | no |
+
+The image order is **never a reason for a review**: a product is complete
+in the supplier's order and stays `ready` (owner, 2026-12-16). The step's
+input is the SHA-256 of the photos it would show, the places a person
+locked, whether the shop has the product and `ImageOrder::VERSION`; not the
+places it writes itself, the prompt's version or the model. The facts the
+model gave are kept in the step's result (`details["shots"]`, a few words
+per photo) for the page and are never read to decide anything later.
+
+**Products prepared before.** A migration recorded the step as succeeded,
+with the marker `before-image-order` in place of a digest, for every product
+whose analysis had succeeded when it was deployed: they keep the supplier's
+order, and the deploy made nothing due (owner, 2026-12-16: the backlog is
+not ordered). Such a record holds until a person sets or hands back a place,
+or runs the step from the page.
+
+**What the shop gets.** Nothing yet: until #80, part 2, the push still sends
+the supplier's order, so that the owner can read the choices on real
+galleries first. The page says so.
 
 ## A successor listing
 
@@ -2020,6 +2143,13 @@ in the code and has tests; a different decision is a small change.
   not compared and is read as before; a set code does not recognise by its
   words makes the option one of four values. A product prepared before the rule keeps what it was
   proposed and is corrected by a person.
+* The image order is chosen and shown, not sent: the push still sends the
+  supplier's order (#80, part 2). The first 27 approved photos are
+  described. With model work off, a product a person placed one image of
+  waits for the step (`ai_disabled`), and is not `ready`, until model work
+  is on or both places are set.
+  Products prepared before the step existed keep the supplier's order
+  unless a person places an image.
 * The admin interface has been rendered against the local development data
   and is covered by request specs; nobody has worked a real backlog with it.
 * The preparation has run against the model stand-ins of the test suite only.

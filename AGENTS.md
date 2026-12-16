@@ -97,6 +97,7 @@ it works.
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. |
 | `app/services/imports/shop_values.rb`, `variant_reading.rb`, `variant_proposal.rb`, `variant_scope.rb`, `steps/propose_variant_values.rb`, `app/services/ai/prompts/variant_options.rb`, `app/services/ai/tasks/read_variant_options.rb`, `app/jobs/shop_references_job.rb` | Edition, colour and scale of a variant from the shop's entries: `ShopValues` (the shop's editions, colours and scales from the latest reading), `VariantReading` (code's reading of one option value), `VariantProposal` (the proposal per listing and code's checks), `VariantScope` (what the photos' description of each version says: tiers, level or nothing), the step `variant_values`, the model's question where code does not settle a listing, and the job of the button "Read the shop's entries again". |
 | `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb` | A successor listing (a pre-order that closed, or a listing that is gone or discontinued, that returns in stock under a new URL): `Rule` (the candidates, from the database), `Titles` (what two titles say beyond state, studio and character), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `Join` (what a join changes and its undo puts back), `Lapse` (when a proposal no longer stands, and the one-off task `bin/rails imports:lapse_proposals`), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
+| `app/services/imports/image_order.rb`, `steps/order_images.rb`, `app/services/ai/prompts/image_framing.rb`, `app/services/ai/tasks/describe_framing.rb` | The first two images of a new product in the shop: the model's description of each approved photo (`ImageFraming`), the rule that picks the first and the second (`ImageOrder`), the one reader of the shop's order (`ImageOrder.arrange`, `PreparedProduct#shop_images`), the step `image_order`, and the two places on `prepared_products`. |
 | `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/models/scheduled_draft.rb`, `app/models/automation_stop.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/controllers/admin/automation_stops_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), `Drafts` (the stage `drafts`: creates new products as drafts, the third place that writes; one attempt per product, table `scheduled_drafts`; an administrator's stop, table `automation_stops`), `DraftCheck` (why it does not create a product by itself), and its page and panel in the admin interface. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
@@ -300,8 +301,8 @@ Read `docs/AI.md` first.
   content review, which decides about them, a model is shown a product's
   photos only through `Ai::Photos`: approved images only, each checked
   against the file the review approved, and no part made of any other
-  image. The analysis, the description and the listing comparison use it;
-  a later task that shows a model photos uses it too. Do not turn a
+  image. The analysis, the description, the listing comparison and the
+  image framing use it; a later task that shows a model photos uses it too. Do not turn a
   refusal, a missing answer or an error into an approval.
 * **The listing comparison is the fallback** (owner, 2026-12-13, both
   decisions; `docs/AI.md`, "The listing comparison"). A model compares two
@@ -330,6 +331,17 @@ Read `docs/AI.md` first.
   Do not show it prices or stock, do not ask it for a scale, a letter or a
   SKU, and do not ask it where code settles the listing; a letter settles
   nothing about what a version contains.
+* **The image framing describes, the code places** (owner, 2026-12-15,
+  #80; docs/AI.md, "The image framing"). One question per product, after
+  the content review and the analysis, by `AI_VISION_MODEL`: the approved
+  photos on numbered contact sheets through `Ai::Photos`, and nothing else
+  of the listing. Its answer says of each photo what kind of picture it is
+  and how it frames the statue; which photo is first and which second is
+  the code's (`Imports::ImageOrder`). Do not ask a model which photo is
+  best, first or second, or for a rank or a score; do not ask about a
+  product the shop has; and do not let a refusal, a missing answer or an
+  answer it was not sure of place an image: the supplier's order stays
+  then.
 * **A model needs a price.** A new model gets an entry in
   `config/ai_model_prices.yml`; a price change is a new entry with a later
   `valid_from`, never an edit.
@@ -456,6 +468,30 @@ Read `docs/IMPORT.md` first.
   * an edition from the photos for an option one of whose variants holds
     an edition, is the shop's or has a person's value;
   * a fact, a rank or a number of versions as a setting.
+* **The first two images of a new product are chosen among the
+  supplier's, and nothing else is reordered** (owner, 2026-12-15, #80: new
+  products only; a person sets the order with two buttons; without a
+  prominent detail another full view comes second; and 2026-12-16: the
+  backlog is not ordered, and no fitting first image is no reason for a
+  review; docs/IMPORT.md, "The image order"). The step `image_order`
+  writes two prepared fields (`first_image_sha256`,
+  `second_image_sha256`) through `PreparedFields`; a person's place is
+  `Imports::Decisions#place_image` and locks that place.
+  `Imports::ImageOrder.arrange` is the one reader of the shop's order:
+  approved images only, checked at every reading, the rest in the
+  supplier's order. Do not add
+  * a crop, a zoom, a copy or any image the supplier did not publish
+    (rule 5);
+  * a place for an image that is not approved, or a reader of the order
+    beside `arrange`;
+  * a change of `prepared_images.position`: it is the supplier's order,
+    and what `Ai::Photos` reads;
+  * a full ranking of the gallery, a score, or a threshold as a setting;
+  * a place, a question or a button for a product the shop has;
+  * a review reason for the image order: a product is complete in the
+    supplier's order;
+  * a task or a migration that orders the products prepared before the
+    step: they keep the supplier's order until a person places an image.
 * **An exclusion for content is final for the run.** Do not add a path that
   prepares, shows or hands on an image that is not `approved`, or a product
   that was excluded for its content.
