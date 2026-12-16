@@ -724,14 +724,17 @@ Read `docs/IMPORT.md` first.
   before, that plans stock steps only and notes nothing but what
   `MaintenanceCheck::NOTES_THAT_PASS` names. The write is `Shopify::Push` as
   it is, told which dry run it rests on, so that every rule of the stock
-  (below) holds as for a person's run. What lowers comes first and asks
-  the supplier nothing; a refill reads a listing again within the run's
+  (below) holds as for a person's run. What lowers comes first (a cut to
+  0 before any other) and asks the supplier nothing; a refill reads a listing again within the run's
   limit of listings, and none after the supplier refused one or another
   synchronisation held its lock. At most `IMPORT_AUTOMATION_STOCK_PER_RUN`
   products a run and `IMPORT_AUTOMATION_STOCK_PER_DAY` a business day,
   counted by attempts (`scheduled_maintenances`: a row written before
-  anything is sent, never deleted); the day's limit never holds back a
-  product the rule lowers. A write that failed, or whose outcome is not
+  anything is sent, never deleted); the day's limit never counts or holds
+  back a product the rule only cuts to 0 (every variant due goes to 0, none
+  is raised: `cuts_to_zero`), and counts every other, a cut to a number
+  above 0 and a product that lowers one variant and raises another
+  included. A write that failed, or whose outcome is not
   known, ends the stock writes of the run, and the third of a business day
   ends them for the day. Its product is taken again only where a later
   reading shows the number the write started from, and waits for a person
@@ -750,8 +753,9 @@ Read `docs/IMPORT.md` first.
   * a second request for a write that failed, in the run or later (a later
     run decides anew on what it reads), or a ledger entry for a write the
     shop did not confirm;
-  * a limit that means "no limit", a default above the owner's numbers, or
-    a limit of the day that holds back a cut;
+  * a limit that means "no limit", a default above the owner's numbers, a
+    limit of the day that holds back a cut to 0, or an exemption from it
+    for anything else;
   * a code in `NOTES_THAT_PASS` without the owner's word;
   * a stop that leaves the stock running, or a way for the stop to switch
     writing on;

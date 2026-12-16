@@ -225,7 +225,7 @@ RSpec.describe DailyReportMailer do
                             keeps_stock: true, stock_stop: "write_failed")
     preview = prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: Imports::Automation::BY, finished_at: now - 1.hour)
     ScheduledMaintenance.create!(prepared_product: prepared, import_run: run, preview: preview, shop_domain: "handsomecake.myshopify.com", lowers: true,
-                                 started_at: now - 1.hour, status: "unknown", finished_at: now - 50.minutes)
+                                 cuts_to_zero: true, started_at: now - 1.hour, status: "unknown", finished_at: now - 50.minutes)
 
     report = with_env("IMPORT_AUTOMATION" => "dry_run", "IMPORT_AUTOMATION_STOCK" => "true") { stored_report }
     expect(report.content["scheduled_stock"]).to include("on" => true, "today" => 0, "written" => { "lowered" => 0, "raised" => 0 })
@@ -234,7 +234,7 @@ RSpec.describe DailyReportMailer do
 
     [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|
       expect(body).to match(/stock by the scheduled run/i)
-      expect(body).to include("at most 10 products a run and 40 a business day where nothing is lowered", "Not done (1)", "Messmer",
+      expect(body).to include("at most 10 products a run and 40 a business day, a cut to 0 not counted", "Not done (1)", "Messmer",
                               "unknown: its process stopped during the write, look at the product", "Stock in doubt")
       expect(body).not_to include("handsomecake.myshopify.com")
     end

@@ -22,13 +22,17 @@ module Imports
     # supplier, a successor proposal: each changes that comparison, and none
     # needs a signal of its own. A webhook starts nothing.
     #
-    # The order: what lowers first, then the rest; within each, the product
-    # the scheduled run looked at longest ago first, then by ID.
+    # The order: what only cuts to 0 first, then what else lowers, then the
+    # rest; within each, the product the scheduled run looked at longest ago
+    # first, then by ID. A cut to 0 does not count against the day's limit,
+    # so it goes before every product that does (decision A of #30).
     class MaintenanceCheck
       # prepared_id: the prepared product; lowers: the rule lowers a variant
-      # of it; reasons: the rule's reasons of the variants due; skus: their
-      # SKUs; listings: the supplier's listings behind a refill.
-      Due = Data.define(:prepared_id, :lowers, :reasons, :skus, :listings) do
+      # of it; cuts_to_zero: the rule takes every variant due of it to 0 and
+      # raises none (the day's limit does not count it); reasons: the rule's
+      # reasons of the variants due; skus: their SKUs; listings: the
+      # supplier's listings behind a refill.
+      Due = Data.define(:prepared_id, :lowers, :cuts_to_zero, :reasons, :skus, :listings) do
         def refills_only? = reasons.all?("refill")
       end
       Refusal = Data.define(:code, :detail)
@@ -94,11 +98,12 @@ module Imports
           own -= refills if refills.any? && Shopify::ProductPlan.call(product, now: now).blocked?
           next if own.empty?
 
-          Due.new(prepared_id: id, lowers: own.any? { |row| row.decision.lowers?(row.available) }, reasons: own.map { |row| row.decision.reason }.uniq,
+          Due.new(prepared_id: id, lowers: own.any? { |row| row.decision.lowers?(row.available) },
+                  cuts_to_zero: own.all? { |row| row.decision.target.zero? && row.decision.lowers?(row.available) }, reasons: own.map { |row| row.decision.reason }.uniq,
                   skus: own.map(&:sku), listings: own.select { |row| row.decision.reason == "refill" }.flat_map { |row| row.supplier.listings }.uniq)
         end
         looked = ShopPush.where(prepared_product_id: found.map(&:prepared_id), started_by: BY, action: "maintain").group(:prepared_product_id).maximum(:created_at)
-        found.sort_by { |item| [ item.lowers ? 0 : 1, looked[item.prepared_id] || Time.at(0), item.prepared_id ] }
+        found.sort_by { |item| [ (if item.cuts_to_zero then 0 elsif item.lowers then 1 else 2 end), looked[item.prepared_id] || Time.at(0), item.prepared_id ] }
       end
 
       # Why the scheduled run does not keep the product's stock now, though

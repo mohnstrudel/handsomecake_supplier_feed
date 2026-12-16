@@ -207,8 +207,8 @@ RSpec.describe "rake ops:check" do
 
       output = check(named.merge("IMPORT_AUTOMATION_STOCK" => "true"))
       expect(line(output, "IMPORT_AUTOMATION_STOCK")).to match(/\Aok  IMPORT_AUTOMATION_STOCK\s+on: the scheduled run keeps the stock by itself\z/)
-      expect(line(output, "Stock by itself")).to match(/\Aok  Stock by itself\s+on: it keeps the stock, at most 10 products a run and 40 a business day where nothing is lowered\z/)
-      expect(line(output, "Stock writes today")).to match(/0 of 40 counted \(0 attempted, cuts included\)\z/)
+      expect(line(output, "Stock by itself")).to match(/\Aok  Stock by itself\s+on: it keeps the stock, at most 10 products a run and 40 a business day, a cut to 0 not counted\z/)
+      expect(line(output, "Stock writes today")).to match(/0 of 40 counted \(0 attempted, cuts to 0 included\)\z/)
 
       AutomationStop.stop!(by: "owner@example.com")
       prepared = stocked_product(origin: "created", managed: true, listing: { availability: "out_of_stock" })

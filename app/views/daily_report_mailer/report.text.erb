@@ -252,7 +252,7 @@ Would be created now: <%= waiting_drafts["would_create"] %><%= "; waiting: #{rep
 <% if (stock = @content["scheduled_stock"]) && report_scheduled_stock?(stock) %>
 
 STOCK BY THE SCHEDULED RUN
-<%= stock["on"] ? "On" : "Off" %>: at most <%= stock.dig("limits", "per_run") %> products a run and <%= stock.dig("limits", "per_day") %> a business day where nothing is lowered; <%= stock["today"] %> counted today.
+<%= stock["on"] ? "On" : "Off" %>: at most <%= stock.dig("limits", "per_run") %> products a run and <%= stock.dig("limits", "per_day") %> a business day, a cut to 0 not counted; <%= stock["today"] %> counted today.
 Written: <%= stock.dig("written", "lowered") %> lowered, <%= stock.dig("written", "raised") %> raised.
 <% if (stop = stock["stop"]) %>
 Stopped by an administrator since <%= report_time(stop["since"], zone) %>: no stock is written until the stop is released.

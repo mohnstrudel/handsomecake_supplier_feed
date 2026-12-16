@@ -56,7 +56,7 @@ module FeedSettings
       },
       "IMPORT_AUTOMATION_STOCK_PER_RUN" => ->(value) { "The scheduled run writes the stock of at most #{value || 10} products a run, counted by attempts; what lowers comes first." },
       "IMPORT_AUTOMATION_STOCK_PER_DAY" => lambda { |value|
-        "The scheduled run writes the stock of at most #{value || 40} products a business day where nothing is lowered, counted by attempts; a product the rule lowers is taken beyond it."
+        "The scheduled run writes the stock of at most #{value || 40} products a business day, counted by attempts; a product the rule only cuts to 0 is taken beyond it."
       },
       "IMPORT_AUTOMATION_MODEL_VARIANTS" => lambda { |value|
         value == "true" ? "The stage drafts also creates a product whose edition or colour a model named." : "A product whose edition or colour a model named waits for a person's push."
@@ -156,14 +156,14 @@ module FeedSettings
              TEXT
       define("IMPORT_AUTOMATION_STOCK_PER_RUN", group: :releases, label: "Stock writes a run", type: :integer, default: "10", accepts: 1..50,
              reader: :import_automation_stock_per_run, owner: true, shop: true, description: <<~TEXT),
-               Products whose stock one scheduled run writes at most, counted by attempts, not by successes; what lowers comes
-               first. The first live run uses 1. There is no value for "no limit". An owner switch.
+               Products whose stock one scheduled run writes at most, counted by attempts, not by successes; a cut to 0 comes
+               first, then what else lowers. The first live run uses 1. There is no value for "no limit". An owner switch.
              TEXT
       define("IMPORT_AUTOMATION_STOCK_PER_DAY", group: :releases, label: "Stock writes a day", type: :integer, default: "40", accepts: 1..500,
              reader: :import_automation_stock_per_day, owner: true, shop: true, description: <<~TEXT),
-               Products a business day (`BUSINESS_TIME_ZONE`) whose stock the scheduled run writes where nothing is lowered,
-               counted by attempts. A product the rule lowers is taken beyond it, within the run's limit. The first live day uses
-               1. An owner switch.
+               Products a business day (`BUSINESS_TIME_ZONE`) whose stock the scheduled run writes, counted by attempts. A
+               product the rule only cuts to 0 (every variant due goes to 0, none is raised) is not counted and is taken beyond
+               it, within the run's limit; a cut to a number above 0 counts. The first live day uses 1. An owner switch.
              TEXT
       define("IMPORT_AUTOMATION_MODEL_VARIANTS", group: :releases, label: "Drafts with a model's variants", type: :boolean, default: "false",
              reader: :import_automation_model_variants?, owner: true, shop: true, production_only: true, description: <<~TEXT),

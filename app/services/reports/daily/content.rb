@@ -488,7 +488,7 @@ module Reports
           "now" => { "lowers" => summary[Imports::Automation::MaintenanceCheck::LOWERS], "raises" => summary[Imports::Automation::MaintenanceCheck::RAISES],
                      "by_reason" => summary["waiting"] },
           "limits" => { "per_run" => FeedSettings.import_automation_stock_per_run, "per_day" => FeedSettings.import_automation_stock_per_day },
-          "today" => ScheduledMaintenance.today(@end).where(lowers: false).count,
+          "today" => ScheduledMaintenance.today(@end).counted.count,
           "stop" => (stop && { "since" => time(stop.created_at) }),
           "stock_stops" => ImportRun.where(updated_at: @period).where.not(stock_stop: nil).group(:stock_stop).count.sort.to_h
         }

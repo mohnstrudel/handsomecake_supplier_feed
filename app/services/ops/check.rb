@@ -501,7 +501,7 @@ module Ops
         for_stock("Writes stop (stock)", "in force since #{at(stop.created_at)}: no stock is written until an administrator releases it")
       end
       today = ScheduledMaintenance.today(@now)
-      ok("Stock writes today", "#{today.where(lowers: false).count} of #{FeedSettings.import_automation_stock_per_day} counted (#{today.count} attempted, cuts included)")
+      ok("Stock writes today", "#{today.counted.count} of #{FeedSettings.import_automation_stock_per_day} counted (#{today.count} attempted, cuts to 0 included)")
       doubtful = today.doubtful.count
       if doubtful >= Imports::Automation::Maintenances::DOUBTS_A_DAY
         missing("Stock doubts today", "#{doubtful} failed or not known: no further stock is written today", need: :health)
@@ -743,7 +743,7 @@ module Ops
       elsif open.any? && FeedSettings.import_automation_stock? then Line.new(:missing, label, "not ready. Missing: #{open.map(&:label).uniq.join(', ')}", :stock)
       elsif open.any? then Line.new(:optional, label, "off; not ready. Missing: #{open.map(&:label).uniq.join(', ')}", nil)
       elsif on then Line.new(:ok, label, "on: it keeps the stock, at most #{FeedSettings.import_automation_stock_per_run} products a run and " \
-                                         "#{FeedSettings.import_automation_stock_per_day} a business day where nothing is lowered", nil)
+                                         "#{FeedSettings.import_automation_stock_per_day} a business day, a cut to 0 not counted", nil)
       else Line.new(:ok, label, "off; ready to be switched on: the owner's word, then IMPORT_AUTOMATION_STOCK=true " \
                                 "(docs/HEROKU_DEPLOYMENT.md, \"Letting the scheduled run keep the stock\")", nil)
       end

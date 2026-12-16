@@ -111,12 +111,12 @@ module Imports
 
       # The first gate that holds, or nil; it ends the stock writes of the
       # run. item: the product about to be begun (the day's limit counts no
-      # product the rule lowers).
+      # product the rule only cuts to 0; those come first, MaintenanceCheck#due).
       def gate(item = nil)
         code = gate_code(item) or return nil
         case code
         when "stock_day_limit"
-          @run.note(code, "The scheduled run wrote the stock of as many products as a business day allows where nothing is lowered " \
+          @run.note(code, "The scheduled run wrote the stock of as many products as a business day allows, cuts to 0 aside " \
                           "(IMPORT_AUTOMATION_STOCK_PER_DAY, #{FeedSettings.import_automation_stock_per_day}): the rest wait for the next day.")
         when "stock_run_limit"
           @run.note(code, "The scheduled run wrote the stock of as many products as a run allows (IMPORT_AUTOMATION_STOCK_PER_RUN, " \
@@ -138,7 +138,7 @@ module Imports
         elsif @dry_runs.stop then "shop_stopped"
         elsif @dry_runs.reading_refused? then "supplier_refused"
         elsif ScheduledMaintenance.where(import_run_id: @run.id).count >= FeedSettings.import_automation_stock_per_run then "stock_run_limit"
-        elsif item && !item.lowers && ScheduledMaintenance.on_day(day).where(lowers: false).count >= FeedSettings.import_automation_stock_per_day then "stock_day_limit"
+        elsif item && !item.cuts_to_zero && ScheduledMaintenance.on_day(day).counted.count >= FeedSettings.import_automation_stock_per_day then "stock_day_limit"
         elsif over_time? then "time_box"
         end
       end
@@ -204,7 +204,7 @@ module Imports
       def write_once(prepared, preview, item)
         attempt = begin
           ScheduledMaintenance.create!(prepared_product: prepared, import_run: @run, preview: preview, shop_domain: FeedSettings.import_automation_shop,
-                                       lowers: item.lowers, started_at: @now.call)
+                                       lowers: item.lowers, cuts_to_zero: item.cuts_to_zero, started_at: @now.call)
         rescue ActiveRecord::RecordNotUnique
           return left
         end

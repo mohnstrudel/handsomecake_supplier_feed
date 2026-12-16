@@ -391,7 +391,7 @@ module FeedSettings
   # How many products the scheduled run writes the stock of at most, a run
   # and a business day (BUSINESS_TIME_ZONE), counted by attempts (owner,
   # 2026-12-16, #30, decision A): 10 and 40 unless set; the day's limit
-  # counts no product the rule lowers. The first live run uses 1 and 1
+  # counts no product the rule only cuts to 0. The first live run uses 1 and 1
   # (docs/HEROKU_DEPLOYMENT.md). There is no "no limit".
   def import_automation_stock_per_run = integer("IMPORT_AUTOMATION_STOCK_PER_RUN", 10).clamp(1, 50)
   def import_automation_stock_per_day = integer("IMPORT_AUTOMATION_STOCK_PER_DAY", 40).clamp(1, 500)

@@ -53,10 +53,10 @@
     <h2 class="text-sm font-semibold text-zinc-900">What the scheduled run would write of the stock now</h2>
     <p class="mt-1 text-xs text-zinc-500">
       Where an owner switched the stock on (<%= link_to "IMPORT_AUTOMATION_STOCK", admin_setting_path("IMPORT_AUTOMATION_STOCK"), class: "font-mono underline" %>), a run in the stage
-      dry_run or drafts first keeps the stock of the variants the import keeps, by the stock rule: what lowers first, each product on a maintenance dry run of the
+      dry_run or drafts first keeps the stock of the variants the import keeps, by the stock rule: what lowers first (a cut to 0 before anything else), each product on a maintenance dry run of the
       stock alone it made minutes before, and nothing else (no price, cost, warehouse location or discount). At most
-      <%= FeedSettings.import_automation_stock_per_run %> products a run and <%= FeedSettings.import_automation_stock_per_day %> a business day where nothing is
-      lowered (<%= @stock_today.count %> attempted today, <%= @stock_today.where(lowers: false).count %> of them counted).
+      <%= FeedSettings.import_automation_stock_per_run %> products a run and <%= FeedSettings.import_automation_stock_per_day %> a business day, a cut to 0 not
+      counted (<%= @stock_today.count %> attempted today, <%= @stock_today.counted.count %> of them counted).
       <% if FeedSettings.import_automation_keeps_stock? %>
         <%= FeedSettings.import_automation_shop_named? ? "The stock writes are released for the configured shop (IMPORT_AUTOMATION_SHOP)." : "IMPORT_AUTOMATION_SHOP does not name the configured shop: no stock is written." %>
       <% elsif FeedSettings.import_automation_stock? %>

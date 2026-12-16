@@ -759,6 +759,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_110000) do
     t.bigint "shop_push_id"
     t.string "shop_domain", null: false
     t.boolean "lowers", null: false
+    t.boolean "cuts_to_zero", default: false, null: false
     t.string "status"
     t.datetime "started_at", null: false
     t.datetime "finished_at"

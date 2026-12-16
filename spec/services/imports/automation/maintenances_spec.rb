@@ -231,15 +231,52 @@ RSpec.describe Imports::Automation::Maintenances do
       expect(stock_writes.size).to eq(1)
     end
 
-    it "writes a cut beyond the day's limit" do
+    # "A cut to 0 does not count against the day" (decision A of #30): a cut to
+    # a number above 0, and a product that lowers one variant and raises
+    # another, count like any write.
+    it "writes a cut to 0 beyond the day's limit, and does not count it" do
+      q = in_stock
+      stock_attempt(create(:prepared_product), at: at(9), lowers: false)
+      travel_to(at(14)) { sold_out(q) }
+
+      run = automate({ "IMPORT_AUTOMATION_STOCK_PER_DAY" => "1" }, time: at(14, 30))
+
+      expect(stock_writes).to eq([ { "changeFromQuantity" => 2, "quantity" => 0 } ])
+      expect(attempts.last).to have_attributes(prepared_product_id: q.id, lowers: true, cuts_to_zero: true, status: "done")
+      expect(ScheduledMaintenance.today.counted.count).to eq(1)
+      expect(codes(run)).not_to include("stock_day_limit")
+    end
+
+    it "counts a cut to a number above 0 against the day: 2 to 1 waits for the day's limit" do
       q = in_stock
       stock_attempt(create(:prepared_product), at: at(9), lowers: false)
       states(q, 1, read: at(14))
 
       run = automate({ "IMPORT_AUTOMATION_STOCK_PER_DAY" => "1" }, time: at(14, 30))
+      expect(shop.mutations).to be_empty
+      expect(codes(run)).to include("stock_day_limit")
+      expect(run.number(:stock_waiting)).to eq(1)
 
+      automate({ "IMPORT_AUTOMATION_STOCK_PER_DAY" => "2" }, time: at(14, 40))
       expect(stock_writes).to eq([ { "changeFromQuantity" => 2, "quantity" => 1 } ])
-      expect(codes(run)).not_to include("stock_day_limit")
+      expect(attempts.last).to have_attributes(prepared_product_id: q.id, lowers: true, cuts_to_zero: false)
+      expect(ScheduledMaintenance.today.counted.count).to eq(2)
+    end
+
+    it "counts a product that lowers one variant and raises another against the day" do
+      q = in_stock
+      stock_attempt(create(:prepared_product), at: at(9), lowers: false)
+      travel_to(at(14)) { sold_out(q) }
+      # As MaintenanceCheck#due reads such a product: it lowers, and is no cut to 0 alone.
+      allow_any_instance_of(Imports::Automation::MaintenanceCheck).to receive(:due).and_wrap_original do |original|
+        original.call.map { |item| item.with(lowers: true, cuts_to_zero: false) }
+      end
+
+      run = automate({ "IMPORT_AUTOMATION_STOCK_PER_DAY" => "1" }, time: at(14, 30))
+
+      expect(shop.mutations).to be_empty
+      expect(codes(run)).to include("stock_day_limit")
+      expect(run.number(:stock_waiting)).to eq(1)
     end
   end
 

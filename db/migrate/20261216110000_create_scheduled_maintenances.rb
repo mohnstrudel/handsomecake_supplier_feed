@@ -22,9 +22,12 @@ class CreateScheduledMaintenances < ActiveRecord::Migration[8.1]
       t.references :shop_push, foreign_key: { on_delete: :nullify }
       # The shop the owner released the writes for (IMPORT_AUTOMATION_SHOP).
       t.string :shop_domain, null: false
-      # Whether the rule lowered a variant of it: the day's limit does not
-      # count such an attempt (decision A of #30).
+      # Whether the rule lowered a variant of it.
       t.boolean :lowers, null: false
+      # Whether every variant it was due for was cut to 0 and none raised:
+      # the day's limit does not count such an attempt (decision A of #30,
+      # "a cut to 0 does not count against the day"). Anything else counts.
+      t.boolean :cuts_to_zero, null: false, default: false
       # null while the outcome is not known; else done, incomplete, failed,
       # blocked (the push's status) or unknown (its process died, or no push
       # was recorded).

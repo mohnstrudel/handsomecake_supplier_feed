@@ -1520,7 +1520,7 @@ is a small change.
 | A discount may be entered for a draft; the activation then refuses the draft, as it refuses every difference (`draft_differs`). | `Shopify::Push` |
 | A variant the import has not paired gets no discount. | `Imports::Decisions#set_discount` |
 | A link stays once a variant had a discount, open or closed, as it stays once purchases were recorded. | `Imports::Decisions#unlink_shop_product` |
-| The scheduled run writes the stock of what lowers first, then of the product it looked at longest ago, then by ID. | `Imports::Automation::MaintenanceCheck#due` |
+| The scheduled run writes the stock of what only cuts to 0 first, then of what else lowers, then of the rest; within each, of the product it looked at longest ago first, then by ID. | `Imports::Automation::MaintenanceCheck#due` |
 | The scheduled run writes one product's stock at most six times a business day (`restless`): something else changes the number back, and a person looks. | `Imports::Automation::MaintenanceCheck::PER_PRODUCT` |
 | Three failed or unknown stock writes of the scheduled run in a business day end its stock writes for the day. | `Imports::Automation::Maintenances::DOUBTS_A_DAY` |
 | A stock write of the scheduled run rests on its own dry run of at most ten minutes ago, of the same run. | `Imports::Automation::MaintenanceCheck::FRESH` |

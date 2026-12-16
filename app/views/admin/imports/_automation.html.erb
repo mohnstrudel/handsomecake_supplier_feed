@@ -30,7 +30,7 @@
         <% end %>
         <% if FeedSettings.import_automation_keeps_stock? %>
           It keeps the stock by itself (IMPORT_AUTOMATION_STOCK): what the stock rule wants, at most <%= FeedSettings.import_automation_stock_per_run %> products a run and
-          <%= FeedSettings.import_automation_stock_per_day %> a business day where nothing is lowered (<%= ScheduledMaintenance.today.count %> attempted today), and no price, cost or discount.
+          <%= FeedSettings.import_automation_stock_per_day %> a business day, a cut to 0 not counted (<%= ScheduledMaintenance.today.count %> attempted today), and no price, cost or discount.
           <%= "IMPORT_AUTOMATION_SHOP does not name the configured shop: it writes no stock." unless FeedSettings.import_automation_shop_named? %>
         <% else %>
           It writes no stock<%= ": the stage is off" if FeedSettings.import_automation_stock? %> (IMPORT_AUTOMATION_STOCK<%= " is off" unless FeedSettings.import_automation_stock? %>).

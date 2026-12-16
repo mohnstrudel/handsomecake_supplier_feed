@@ -1868,7 +1868,9 @@ comparison: nothing signals a run, and a webhook starts nothing. The run
 reads the shop's levels of the variants it keeps at its start
 (`Stock::Reconciliation`, queries only), so that the comparison rests on
 numbers minutes old, with or without a webhook subscription. It takes what
-lowers first, then the product it looked at longest ago, then by ID.
+only cuts to 0 first (every variant due goes to 0, none is raised), then
+what else lowers, then the rest; within each, the product it looked at
+longest ago first, then by ID.
 
 **A product that waits**, though something is due (the first that holds):
 
@@ -1906,7 +1908,7 @@ limits and the time are notes only:
 | `doubts_today` | Three stock writes of this business day ended `failed` or `unknown`. |
 | `shop_stopped` | The shop is not configured, does not answer, its references or its levels could not be read, or a request met a refusal, a throttle or an unusable answer. |
 | `supplier_refused` | The supplier refused a reading in this run: nothing further is written in it. |
-| `stock_run_limit`, `stock_day_limit`, `time_box` | The limits (the day's only for a product that does not lower) and the run's time box. |
+| `stock_run_limit`, `stock_day_limit`, `time_box` | The limits (the day's not for a product the rule only cuts to 0) and the run's time box. |
 
 (3) The shop's levels are read. (4) Per due product, under its lock: what
 makes it wait (skipped without a request); its dry run, which for a product
@@ -1937,10 +1939,14 @@ during the preparation does.
 **The limits** (owner, 2026-12-16, decision A): at most
 `IMPORT_AUTOMATION_STOCK_PER_RUN` (10) products a run and
 `IMPORT_AUTOMATION_STOCK_PER_DAY` (40) a business day, counted by attempts,
-a failed one included. A product the rule lowers is not counted against the
-day and is not held back by it: the shop must not go on selling what the
-supplier no longer delivers. The first run against the live shop uses 1
-and 1.
+a failed one included. "A cut to 0 does not count against the day": a
+product the rule only cuts to 0 (every variant that is due goes to 0, and
+none is raised; `scheduled_maintenances.cuts_to_zero`) is not counted
+against the day and is not held back by it, since the shop must not go on
+selling what the supplier no longer delivers. Every other product counts:
+a cut to a number above 0 (it still comes before what raises), and a
+product that lowers one variant and raises another. The run's limit counts
+every attempt. The first run against the live shop uses 1 and 1.
 
 **No loop.** The run asks whether the rule wants another number than the
 shop states, never whether something happened. Its own write moves both
@@ -2231,7 +2237,7 @@ scheduled run"), which does nothing until the owner set its stage.
 | `IMPORT_AUTOMATION_SHOP` | not set | The shop the stage `drafts` and the stock write to: its `<name>.myshopify.com` domain, which must be the configured one. Not set, or another: no draft and no stock. Set by an owner only, on the settings page or on the app. |
 | `IMPORT_AUTOMATION_STOCK` | `false` | Whether the scheduled run keeps the stock by itself, in the stages `dry_run` and `drafts` (#30). Only `true` switches it on. Set by an owner only, on the settings page or on the app. |
 | `IMPORT_AUTOMATION_STOCK_PER_RUN` | `10` | Products whose stock a scheduled run writes at most, counted by attempts (1 to 50). |
-| `IMPORT_AUTOMATION_STOCK_PER_DAY` | `40` | Products a business day, counted by attempts; a product the rule lowers is not counted and not held back (1 to 500). |
+| `IMPORT_AUTOMATION_STOCK_PER_DAY` | `40` | Products a business day, counted by attempts; a product the rule only cuts to 0 is not counted and not held back, every other is (1 to 500). |
 | `IMPORT_AUTOMATION_DRAFTS_PER_RUN` | `3` | Drafts a scheduled run creates at most, counted by attempts (1 to 20). |
 | `IMPORT_AUTOMATION_DRAFTS_PER_DAY` | `10` | Drafts a business day, counted by attempts (1 to 100). |
 | `IMPORT_AUTOMATION_MODEL_VARIANTS` | `false` | Whether the stage `drafts` creates a product whose edition or colour a model named. Off: it waits for a person. Set by an owner only, on the settings page or on the app. |

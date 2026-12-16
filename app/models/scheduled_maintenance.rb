@@ -25,10 +25,13 @@ class ScheduledMaintenance < ApplicationRecord
 
   validates :status, inclusion: { in: STATUSES }, allow_nil: true
   validates :shop_domain, :started_at, presence: true
-  validates :lowers, inclusion: { in: [ true, false ] }
+  validates :lowers, :cuts_to_zero, inclusion: { in: [ true, false ] }
 
   scope :open, -> { where(status: nil) }
   scope :doubtful, -> { where(status: DOUBTFUL) }
+  # The attempts the business day's limit counts: all but a cut to 0
+  # (decision A of #30).
+  scope :counted, -> { where(cuts_to_zero: false) }
   # The attempts begun on a business day (BUSINESS_TIME_ZONE), or those
   # whose outcome was written on it (by: :finished_at).
   scope :on_day, ->(day, by: :started_at) { where(by => ScheduledDraft.business_day(day)) }

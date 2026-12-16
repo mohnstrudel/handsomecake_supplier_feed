@@ -31,7 +31,23 @@ RSpec.describe Imports::Automation::MaintenanceCheck do
     it "is a product the rule lowers, whatever blocks its plan" do
       prepared = kept(availability: "out_of_stock")
 
-      expect(check.due.sole).to have_attributes(prepared_id: prepared.id, lowers: true, reasons: [ "sold_out" ], skus: [ "dragon-studio-messmer" ])
+      expect(check.due.sole).to have_attributes(prepared_id: prepared.id, lowers: true, cuts_to_zero: true, reasons: [ "sold_out" ], skus: [ "dragon-studio-messmer" ])
+    end
+
+    it "is a cut to 0 only where every variant due goes to 0 and none is raised" do
+      cut = kept("b-1", available: 3)
+      # One variant sold out at the supplier goes to 0, the other is raised to the owner's own units.
+      mixed = stocked_product(skus: %w[b-2 b-3], origin: "created", managed: true, listing: { availability: "out_of_stock" })
+      lowered, raised = mixed.shop_variants.order(:id).to_a
+      [ lowered, raised ].each { |variant| started_with(variant) }
+      shop_stated(lowered, 2)
+      shop_stated(raised, 0)
+      Imports::Decisions.new(mixed, by: "owner@example.com").record_purchase(raised, quantity: 3, purchased_on: Date.current)
+
+      due = check.due.index_by(&:prepared_id)
+      expect(due[cut.id]).to have_attributes(lowers: true, cuts_to_zero: false, reasons: [ "cut_back" ])
+      expect(due[mixed.id]).to have_attributes(lowers: true, cuts_to_zero: false)
+      expect(due[mixed.id].reasons).to contain_exactly("sold_out", "own_goods")
     end
 
     it "is never a variant the import does not keep: the shop's stock of a product it had stays the shop's" do
@@ -49,7 +65,7 @@ RSpec.describe Imports::Automation::MaintenanceCheck do
                                     recorded_by: "owner@example.com", created_at: 1.day.ago)
       shop_stated(variant, 5)
 
-      expect(check.due.sole).to have_attributes(prepared_id: prepared.id, lowers: true, reasons: [ "cut_back" ])
+      expect(check.due.sole).to have_attributes(prepared_id: prepared.id, lowers: true, cuts_to_zero: false, reasons: [ "cut_back" ])
     end
 
     describe "a refill" do
@@ -62,7 +78,7 @@ RSpec.describe Imports::Automation::MaintenanceCheck do
         prepared = kept_product(0, supplier: supplier)
         shop_stated(kept_variant(prepared), 0)
 
-        expect(check.due.sole).to have_attributes(prepared_id: prepared.id, lowers: false, reasons: [ "refill" ], listings: [ listing_of(prepared).id ])
+        expect(check.due.sole).to have_attributes(prepared_id: prepared.id, lowers: false, cuts_to_zero: false, reasons: [ "refill" ], listings: [ listing_of(prepared).id ])
       end
 
       it "is not due while something blocks the plan: a paused product gets no dry run for it" do
@@ -84,9 +100,10 @@ RSpec.describe Imports::Automation::MaintenanceCheck do
       end
     end
 
-    it "puts what lowers first, then the product the scheduled run looked at longest ago, then by ID" do
+    it "puts a cut to 0 first, then what else lowers, then the product the scheduled run looked at longest ago, then by ID" do
       first = kept("a-1", available: 3)
       second = kept("a-2", available: 3)
+      cut = kept("a-5", available: 3)
       lowered = kept("a-3", availability: "out_of_stock")
       lowered_too = kept("a-4", availability: "out_of_stock")
       # Raised by the owner's own units: no plan needed.
@@ -94,8 +111,11 @@ RSpec.describe Imports::Automation::MaintenanceCheck do
       looked = ->(prepared, at) { prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: Imports::Automation::BY, created_at: at, finished_at: at) }
       looked.call(first, 1.hour.ago)
       looked.call(lowered, 2.hours.ago)
+      looked.call(cut, 3.hours.ago)
 
-      expect(check.due.map { |item| [ item.prepared_id, item.lowers ] }).to eq([ [ lowered_too.id, true ], [ lowered.id, true ], [ second.id, false ], [ first.id, false ] ])
+      expect(check.due.map { |item| [ item.prepared_id, item.lowers, item.cuts_to_zero ] }).to eq(
+        [ [ lowered_too.id, true, true ], [ lowered.id, true, true ], [ cut.id, true, false ], [ second.id, false, false ], [ first.id, false, false ] ]
+      )
     end
   end
 
