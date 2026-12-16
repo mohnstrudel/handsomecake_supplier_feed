@@ -106,6 +106,8 @@ module Imports
           drafts = Drafts.new(run: @run, dry_runs: dry_runs, now: @now, elapsed: -> { elapsed }).call if drafts?(made)
         end
         if @supplier_refused || @dry_runs&.blocked? || drafts&.blocked? || stock&.blocked? then "blocked"
+        # The rest of the run went on; the record says which class.
+        elsif @stock_broke_off || stock&.errored then "failed"
         elsif @out_of_time || made&.out_of_time || drafts&.out_of_time || stock&.out_of_time then "time_box"
         else "done"
         end
@@ -122,10 +124,25 @@ module Imports
       # --- the stock ----------------------------------------------------------------
 
       def keep_stock
-        stock = Maintenances.new(run: @run, dry_runs: dry_runs, now: @now, elapsed: -> { elapsed }).call
+        stock = begin
+          Maintenances.new(run: @run, dry_runs: dry_runs, now: @now, elapsed: -> { elapsed }).call
+        rescue StandardError => e
+          stock_broke_off(e)
+        end
         refused("The supplier refused the reading of a listing for a refill.") if dry_runs.reading_refused?
         @run.save!
         stock
+      end
+
+      # An error of the stock work outside a product's (Maintenances notes
+      # those): the run goes on with the preparation, the dry runs and the
+      # drafts, and ends as failed. Its class alone: a message may carry data.
+      def stock_broke_off(error)
+        @stock_broke_off = true
+        @run.stock_stop ||= "stock_error"
+        @run.note("stock_error", "The stock work broke off with an error (#{error.class.name}): the run went on without it.")
+        EventLog.error("import.automation_stock_failed", run: @run.id, error: error.class.name)
+        nil
       end
 
       # --- the preparation ------------------------------------------------------

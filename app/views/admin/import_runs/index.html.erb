@@ -150,7 +150,7 @@
                 <%= run.number(:stock_written) %> written · <%= run.number(:stock_incomplete) %> incomplete ·
                 <span class="<%= 'font-semibold text-rose-600' if run.number(:stock_failed).positive? %>"><%= run.number(:stock_failed) %> failed</span> · <%= run.number(:stock_blocked) %> blocked
                 <div><%= run.number(:stock_nothing) %> nothing · <%= run.number(:stock_left) %> left · <%= run.number(:stock_waiting) %> wait</div>
-                <% if run.stock_stop %><div><%= badge run.stock_stop, %w[write_failed write_differs doubts_today supplier_refused].include?(run.stock_stop) ? :bad : :warn %></div><% end %>
+                <% if run.stock_stop %><div><%= badge run.stock_stop, %w[write_failed write_differs doubts_today supplier_refused stock_error].include?(run.stock_stop) ? :bad : :warn %></div><% end %>
               <% else %>
                 <span class="text-zinc-400">—</span>
               <% end %>

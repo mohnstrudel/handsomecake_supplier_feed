@@ -599,6 +599,67 @@ RSpec.describe Imports::Automation::Maintenances do
     end
   end
 
+  describe "an error outside a write" do
+    it "leaves the product to the next business day and goes on with the next product, the preparation and the dry runs" do
+      first = product(1)
+      second = product(2)
+      [ first, second ].each { |prepared| sold_out(prepared, at: at(10, 10)) }
+      allow(Shopify::ProductPlan).to receive(:call).and_wrap_original do |original, prepared, **options|
+        raise ArgumentError, "secret detail" if prepared.id == first.id
+
+        original.call(prepared, **options)
+      end
+      selections = 0
+      allow_any_instance_of(Imports::Automation::Selection).to receive(:call).and_wrap_original do |original|
+        selections += 1
+        original.call
+      end
+
+      run = automate(time: at(10, 30))
+
+      expect(stock_writes).to eq([ { "changeFromQuantity" => 2, "quantity" => 0 } ])
+      expect(attempts.sole).to have_attributes(prepared_product_id: second.id, status: "done")
+      expect(run).to have_attributes(status: "failed", stock_stop: nil, stock_errors: [ first.id ])
+      expect(codes(run)).to include("stock_error")
+      expect(run.notes.to_s).not_to include("secret detail")
+      expect(events("import.automation_stock_error").sole).to eq(run: run.id, prepared_product: first.id, error: "ArgumentError")
+      expect(selections).to eq(1)
+      expect(run.dry_runs).to be_positive
+
+      run = automate(time: at(11, 30))
+      expect(stock_writes.size).to eq(1)
+      expect(run.stock_errors).to eq([])
+      expect(run.number(:stock_waiting)).to eq(1)
+      expect(Imports::Automation::MaintenanceCheck.new.refusal(first.reload)&.code).to eq("stock_error")
+
+      allow(Shopify::ProductPlan).to receive(:call).and_call_original
+      automate(time: berlin.local(2026, 12, 17, 0, 30))
+      expect(stock_writes.size).to eq(2)
+      expect(attempts.last).to have_attributes(prepared_product_id: first.id, status: "done")
+    end
+
+    it "lets the run go on where the stock work as a whole broke off" do
+      p1 = product
+      sold_out(p1, at: at(10, 10))
+      allow_any_instance_of(Imports::Automation::MaintenanceCheck).to receive(:due).and_raise(ArgumentError, "secret detail")
+      selections = 0
+      allow_any_instance_of(Imports::Automation::Selection).to receive(:call).and_wrap_original do |original|
+        selections += 1
+        original.call
+      end
+
+      run = automate(time: at(10, 30))
+
+      expect(run).to have_attributes(status: "failed", stock_stop: "stock_error")
+      expect(codes(run)).to include("stock_error")
+      expect(run.notes.to_s).not_to include("secret detail")
+      expect(events("import.automation_stock_failed").sole).to eq(run: run.id, error: "ArgumentError")
+      expect(shop.mutations).to be_empty
+      expect(selections).to eq(1)
+      expect(run.dry_runs).to be_positive
+    end
+  end
+
   describe "a write that does not go through" do
     it "ends the run's stock writes where it was blocked for anything but a change in between" do
       first = product(1)

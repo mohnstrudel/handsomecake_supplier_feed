@@ -46,11 +46,11 @@ module Imports
 
       # The refusals of a product that is due, in the order they are asked;
       # the first that holds is the reason.
-      CODES = %w[person_at stock_in_doubt restless looked_at supplier_refused].freeze
+      CODES = %w[person_at stock_in_doubt restless stock_error looked_at supplier_refused].freeze
       # What each count says, in a few words, on the pages that show it.
       LABELS = {
         "lowers" => "would be lowered", "raises" => "would be raised", "person_at" => "a person is at it", "stock_in_doubt" => "stock in doubt",
-        "restless" => "written #{PER_PRODUCT} times today", "looked_at" => "waits for a person", "supplier_refused" => "the supplier refused"
+        "restless" => "written #{PER_PRODUCT} times today", "stock_error" => "an error today", "looked_at" => "waits for a person", "supplier_refused" => "the supplier refused"
       }.freeze
       LOWERS = "lowers".freeze
       RAISES = "raises".freeze
@@ -115,6 +115,7 @@ module Imports
                                           "it started from: a person runs \"Check stock and prices\" for it first.")
         end
         return refuse("restless", "The scheduled run wrote its stock #{PER_PRODUCT} times this business day: something changes the number back, and a person looks.") if restless?(prepared)
+        return refuse("stock_error", "The scheduled run's stock work for it broke off with an error this business day: it waits until the next one.") if errored?(prepared)
         return refuse("looked_at", "Its latest dry run found something only a person settles: it is looked at again after a day.") if looked_at?(prepared, item)
         return refuse("supplier_refused", "Only a refill is due, and the supplier refused its latest synchronisation: nothing asks it again until one goes through.") if refused?(item)
 
@@ -187,6 +188,11 @@ module Imports
       def refuse(code, detail) = Refusal.new(code: code, detail: detail)
 
       def restless?(prepared) = prepared.scheduled_maintenances.on_day(FeedSettings.business_day(now)).count >= PER_PRODUCT
+
+      # A run of this business day noted an error of the product's stock work.
+      def errored?(prepared)
+        ImportRun.where(started_at: ScheduledDraft.business_day(FeedSettings.business_day(now))).where("? = ANY(stock_errors)", prepared.id).exists?
+      end
 
       def differed?(attempt)
         attempt.status == "incomplete" && Array(attempt.shop_push&.problems).any? { |problem| problem["code"] == "differs_after_write" }

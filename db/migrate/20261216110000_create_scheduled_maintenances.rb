@@ -9,8 +9,10 @@
 #   failures of a day, and the attempts of one product. Its outcome is null
 #   while it is not known: a process that died leaves the row open, and
 #   the next run closes it as unknown. One open attempt a product.
-# * import_runs: why the run's stock writes ended (stock_stop), and whether
-#   the run set out to keep the stock at all (keeps_stock).
+# * import_runs: why the run's stock writes ended (stock_stop), whether the
+#   run set out to keep the stock at all (keeps_stock), and the products
+#   whose stock work broke off with an error (stock_errors): each waits
+#   until the next business day.
 class CreateScheduledMaintenances < ActiveRecord::Migration[8.1]
   def change
     create_table :scheduled_maintenances do |t|
@@ -46,5 +48,8 @@ class CreateScheduledMaintenances < ActiveRecord::Migration[8.1]
     add_column :import_runs, :stock_stop, :string
     # Whether the run set out to keep the stock (IMPORT_AUTOMATION_STOCK on, the stage not off).
     add_column :import_runs, :keeps_stock, :boolean, null: false, default: false
+    # The prepared products whose stock work broke off with an error in the
+    # run (Imports::Automation::MaintenanceCheck, stock_error).
+    add_column :import_runs, :stock_errors, :bigint, array: true, null: false, default: []
   end
 end

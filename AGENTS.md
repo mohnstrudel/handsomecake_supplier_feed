@@ -738,7 +738,9 @@ Read `docs/IMPORT.md` first.
   known, ends the stock writes of the run, and the third of a business day
   ends them for the day. Its product is taken again only where a later
   reading shows the number the write started from, and waits for a person
-  otherwise (`stock_in_doubt`; owner, 2026-12-16, decision D of #30). Do
+  otherwise (`stock_in_doubt`; owner, 2026-12-16, decision D of #30). An
+  error outside a write is noted by its class, and its product waits until
+  the next business day (`stock_error`); the run goes on. Do
   not add
   * a creation, a completion, an activation, `REPLACE_OWN_SKUS`, a price, a
     cost, a warehouse location, a discount or a request to Seal to it;

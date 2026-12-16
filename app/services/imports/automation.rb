@@ -61,7 +61,8 @@ module Imports
       "supplier_refused" => "the supplier refused the reading of a listing in this run",
       "write_blocked" => "a stock write was blocked",
       "write_differs" => "the shop does not show what a stock write wrote",
-      "write_failed" => "a stock write failed"
+      "write_failed" => "a stock write failed",
+      "stock_error" => "the stock work broke off with an error"
     }.freeze
 
     module_function

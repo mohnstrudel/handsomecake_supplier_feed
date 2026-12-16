@@ -35,6 +35,11 @@ module Imports
     # business day ends them for the day. One the shop does not show as
     # written ends them for the run. One a sale came between is no doubt:
     # nothing was overwritten, and the next run reads again.
+    #
+    # An error of one product outside its write (its dry run, the checks)
+    # does not end the run: it is noted by its class, the product waits
+    # until the next business day (import_runs.stock_errors,
+    # MaintenanceCheck: stock_error), and the run goes on with the next.
     class Maintenances
       # The failed or unknown stock writes a business day takes before it
       # ends the day's stock writes (decision D of #30).
@@ -44,8 +49,9 @@ module Imports
 
       # stop: why the stock writes ended (STOCK_STOPS), or nil; out_of_time:
       # the time ended them; closed_unknown: the run closed an attempt a
-      # process that died left open; failed: a write failed.
-      Result = Data.define(:stop, :out_of_time, :closed_unknown, :failed) do
+      # process that died left open; failed: a write failed; errored: the
+      # work of a product broke off with an error.
+      Result = Data.define(:stop, :out_of_time, :closed_unknown, :failed, :errored) do
         def blocked? = failed || closed_unknown
       end
 
@@ -67,7 +73,7 @@ module Imports
         work unless gate
         @run.bump(:stock_waiting, @waiting.size)
         @run.save!
-        Result.new(stop: @stop, out_of_time: @out_of_time == true, closed_unknown: @closed_unknown == true, failed: @failed == true)
+        Result.new(stop: @stop, out_of_time: @out_of_time == true, closed_unknown: @closed_unknown == true, failed: @failed == true, errored: @errored == true)
       end
 
       private
@@ -195,9 +201,25 @@ module Imports
         end
       rescue Imports::Busy
         left
+      rescue StandardError => e
+        errored(prepared, e)
       end
 
       def left = @run.bump(:stock_left)
+
+      # An error of the product's work that the write itself did not catch
+      # (write_once does, and closes its attempt): noted by its class alone,
+      # since a message may carry data. The product waits until the next
+      # business day (MaintenanceCheck, stock_error), so that it does not
+      # come first again every hour; the run goes on with the next.
+      def errored(prepared, error)
+        @errored = true
+        @run.stock_errors = (@run.stock_errors + [ prepared.id ]).uniq
+        @run.bump(:stock_left)
+        @run.note("stock_error", "The stock work of a product broke off with an error (#{error.class.name}): the product waits until the next business day, " \
+                                 "and the run went on with the next. import_runs.stock_errors names the products.") unless @run.noted?("stock_error")
+        EventLog.error("import.automation_stock_error", run: @run.id, prepared_product: prepared.id, error: error.class.name)
+      end
 
       # The attempt row first, committed, outside any transaction: the
       # limits and the doubts count it also when the process dies during

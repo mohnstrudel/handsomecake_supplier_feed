@@ -1879,6 +1879,7 @@ longest ago first, then by ID.
 | `person_at` | A person is at it: a waiting request, a push of theirs younger than 30 minutes, a queued preparation. |
 | `stock_in_doubt` | A stock write of the scheduled run failed, did not read back, or has no outcome, and no maintenance run of a person came after it. Where it failed or has no outcome, a later reading of the shop that shows every number the write started from lifts it: the next run writes it anew (decision D). |
 | `restless` | The scheduled run wrote its stock six times this business day: something else changes the number back, and a person looks. |
+| `stock_error` | A run of this business day met an error in its stock work for the product outside a write (its dry run, the checks; `import_runs.stock_errors`): it waits until the next business day, so that it does not come first again every hour. |
 | `looked_at` | The run's latest look at it, less than `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` ago, had nothing to send for a reason only a person lifts: blocked for `shop_product_missing` or `stock_location_unclear`, or noted `scopes_missing`, or `stock_location_changed`, `stock_item_missing` or `stock_not_at_location` for the variant that is due. |
 | `supplier_refused` | Only a refill is due, and the supplier refused its latest synchronisation: nothing asks it again until one goes through (`AGENTS.md`, rule 7). |
 
@@ -1936,6 +1937,17 @@ on the row, in an `ensure`:
 | `failed`, an error, no push | The product is in doubt; the run's stock writes end (`write_failed`); the run is `blocked`. The third of a business day ends them for the day. |
 | The process died | The row stays open; the next run closes it as `unknown`, which counts like `failed`. |
 
+An error outside the write (the product's dry run, the checks) is caught
+per product: the run notes `stock_error` with the error's class alone (a
+message may carry data; `import.automation_stock_error`), records the
+product in `import_runs.stock_errors`, where it waits until the next
+business day (`stock_error` above), and goes on with the next product. An
+error of the stock work as a whole (the closing of open attempts, the list
+of what is due) ends the stock work of the run (`stock_stop`
+`stock_error`, `import.automation_stock_failed`), and the run goes on with
+the preparation, the dry runs and the drafts. Either way the run ends as
+`failed`.
+
 (5) The run goes on as before: the preparation, the dry runs, the drafts. A
 refusal by the supplier during a refill's reading ends the run, as one
 during the preparation does.
@@ -1986,7 +1998,7 @@ finished row has an end).
 | `done` | It did what was due, as far as its limit reached. |
 | `time_box` | It stopped at its time box; the rest waits. |
 | `blocked` | The supplier refused access (the run ended) or the reading of a listing (no further listing was read), or the shop or Seal stopped its dry runs, or a draft failed or its outcome is not known (stage `drafts`), or a stock write failed or its outcome is not known. |
-| `failed` | An error it did not expect; the record says which class. |
+| `failed` | An error it did not expect; the record says which class. An error of its stock work does not end the run: the rest is done, and the run ends as `failed`. |
 | `skipped` | Another run was working; this one did nothing. |
 | `interrupted` | Its process was stopped, or died, before it finished. |
 

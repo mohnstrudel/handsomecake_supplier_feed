@@ -317,6 +317,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_110000) do
     t.string "write_stop"
     t.string "stock_stop"
     t.boolean "keeps_stock", default: false, null: false
+    t.bigint "stock_errors", default: [], null: false, array: true
     t.index ["started_at"], name: "index_import_runs_on_started_at"
     t.check_constraint "(status::text = 'running'::text) = (finished_at IS NULL)", name: "import_runs_finished_once_ended"
     t.check_constraint "batch_limit > 0 AND ai_cost_usd >= 0::numeric", name: "import_runs_numbers_valid"
