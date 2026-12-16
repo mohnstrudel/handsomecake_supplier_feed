@@ -20,7 +20,8 @@ module Admin
 
     rescue_from Imports::Busy, Imports::Error, ActiveRecord::RecordInvalid do |error|
       message = error.is_a?(ActiveRecord::RecordInvalid) ? error.record.errors.full_messages.to_sentence : error.message
-      redirect_to admin_product_preparation_path(@product), alert: message
+      # A refused image decision or place returns to the images.
+      redirect_to admin_product_preparation_path(@product, anchor: ("images" if %w[image place_image].include?(action_name))), alert: message
     end
 
     def show

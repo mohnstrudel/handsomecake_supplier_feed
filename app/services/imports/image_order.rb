@@ -130,8 +130,9 @@ module Imports
     # order): the approved images only; the one whose file is placed first
     # at the front and the one placed second behind it; the rest in the
     # supplier's order. A place whose file no approved image has counts
-    # for nothing. Without a first image the supplier's first stays first,
-    # and the second place follows it.
+    # for nothing. Without a first place the first approved image that is
+    # not placed second leads, and the one placed second follows it: where
+    # that is the supplier's first, the supplier's next one comes first.
     def arrange(images, first:, second:)
       approved = images.select(&:approved?)
       lead = first.present? ? approved.find { |image| image.sha256 == first } : nil

@@ -202,7 +202,7 @@ whatever it holds.
 
 | Setting | Default | Accepted | What it does |
 | --- | --- | --- | --- |
-| `AI_VISION_MODEL` | `gpt-6-luna` | a model with a price for today (`config/ai_model_prices.yml`), checked when it is saved | Model for the content review of images and the product analysis. |
+| `AI_VISION_MODEL` | `gpt-6-luna` | a model with a price for today (`config/ai_model_prices.yml`), checked when it is saved | Model for the content review of images, the product analysis and the image framing. |
 | `AI_CONTENT_MODEL` | `gpt-6-luna` | a model with a price for today (`config/ai_model_prices.yml`), checked when it is saved | Model for descriptions and translations. A model an administrator chooses on the page of the description prompt takes its place for both, until someone chooses "As configured" or goes back to the built-in text (`AI.md`, "The description prompt"). |
 | `AI_CLASSIFICATION_MODEL` | `gpt-6-luna` | a model with a price for today (`config/ai_model_prices.yml`), checked when it is saved | Model for small text decisions (franchise names). |
 | `AI_VARIANT_MODEL` | `gpt-6.1-terra` | a model with a price for today (`config/ai_model_prices.yml`), checked when it is saved | Model that reads a listing's option values where code does not (`AI.md`, "The variant options"). The stronger model by default, because a sure answer that passes code's checks holds without a person (owner, 2026-12-14); about 0.3 to 0.5 cent a listing. |

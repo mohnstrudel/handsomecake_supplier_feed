@@ -196,7 +196,7 @@ RSpec.describe Imports::ImageOrder do
       expect(names(described_class.arrange(gallery, first: sha(99), second: sha(6)))).to eq(%w[a f c e])
     end
 
-    it "puts an image placed second behind the supplier's first where no first is placed" do
+    it "puts the image placed second behind the first image left where no first is placed: the supplier's first, placed second, gives way to the next" do
       expect(names(described_class.arrange(gallery, first: nil, second: sha(1)))).to eq(%w[c a e f])
     end
 
