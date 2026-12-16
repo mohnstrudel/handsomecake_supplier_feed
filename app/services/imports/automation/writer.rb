@@ -1,0 +1,75 @@
+module Imports
+  module Automation
+    # The third place a client that may write is built (AGENTS.md): the
+    # scheduled run, for one product at a time, for one of the two things
+    # the owner released, each under its own release:
+    #
+    # * draft: the creation of a new product as a draft, in the stage drafts
+    #   (#28), for Drafts;
+    # * stock: a maintenance run of the stock alone, under
+    #   IMPORT_AUTOMATION_STOCK in a stage that runs (#30, part 1), for
+    #   Maintenances, with a Seal client that reads: it sends Seal nothing.
+    #
+    # Who is the scheduled run (BY); which product is the one whose dry run
+    # the run has just made, and that dry run's product; which shop is
+    # IMPORT_AUTOMATION_SHOP, which must be the configured domain. All three
+    # come from Shopify::WriteConfirmation, and the release is read again
+    # for every write. Never an activation, a replacement of SKUs or a
+    # price: a stock run is told to keep the stock alone (values: false).
+    #
+    # The write is Shopify::Push as it is, told which dry run it rests on
+    # (confirms:), so that the push checks it again under the product's lock
+    # (Shopify::Preview) and sends nothing but what the dry run showed. It
+    # reads no listing: the dry run did (NO_LISTING, NO_READING).
+    class Writer
+      # What each kind of write needs the owner to have released, read at
+      # the moment of the write.
+      RELEASES = { draft: -> { FeedSettings.import_automation_writes? }, stock: -> { FeedSettings.import_automation_keeps_stock? } }.freeze
+      # What the write's plan says where a listing became too old for the
+      # starting stock after the dry run: the write asks the supplier nothing.
+      NO_READING = "The scheduled run's write reads no listing: its dry run did, and the next run reads it again.".freeze
+      # The write of the stock reads no listing for a refill either.
+      NO_LISTING = ->(_ids) { [] }
+
+      # The client of the latest write, which notes the first error a
+      # request of it ended in; nil where nothing was sent.
+      attr_reader :client
+
+      def initialize(now:)
+        @now = now
+      end
+
+      # Creates the product as a draft, on the run's own dry run.
+      def draft(prepared, preview) = write(:draft, prepared, preview)
+
+      # Writes the stock of the product, on the run's own maintenance dry run.
+      def stock(prepared, preview) = write(:stock, prepared, preview)
+
+      private
+
+      # The only lines of the scheduled run that build a writing client.
+      def write(kind, prepared, preview)
+        @client = nil
+        confirmation = Shopify::WriteConfirmation.new(by: BY, products: [ prepared.id ] & [ preview.prepared_product_id ], shop: FeedSettings.import_automation_shop)
+        # The third place a client that may write is built (AGENTS.md): for this product only, for what the owner released.
+        confirmed = RELEASES.fetch(kind).call && confirmation.confirmed?
+        return unconfirmed(prepared, confirmation) unless confirmed
+
+        @client = DryRuns::Watch.new(Shopify::Client.new(allow_mutations: confirmed))
+        seal = kind == :draft ? Seal::Client.new(allow_writes: confirmed) : Seal::Client.new
+        Shopify::Push.new(by: BY, client: @client, seal: seal, write: confirmed, maintain: kind == :stock, values: false, now: @now, supplier_reader: NO_LISTING,
+                          may_read: ->(_ids) { NO_READING }, may_read_references: -> { DryRuns::NO_REFERENCE_READING }).call(prepared, confirms: preview)
+      end
+
+      # Nothing is sent, not even a query.
+      def unconfirmed(prepared, confirmation)
+        detail = case confirmation.missing
+        when :products then "The dry run is of another product. Nothing was sent."
+        when :shop then "IMPORT_AUTOMATION_SHOP does not name the configured shop. Nothing was sent."
+        else "The write was not confirmed. Nothing was sent."
+        end
+        ShopPush.refused!(prepared, by: BY, dry_run: false, code: "push_not_confirmed", detail: detail, now: @now.call)
+      end
+    end
+  end
+end
