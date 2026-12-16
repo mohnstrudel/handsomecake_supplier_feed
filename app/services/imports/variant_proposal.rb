@@ -6,7 +6,9 @@ module Imports
   # 1. code reads what is an entry of the shop by its exact name
   #    (Imports::VariantReading);
   # 2. a model is asked, once per listing, about the options code does not
-  #    settle (Ai::Tasks::ReadVariantOptions, which checks its answer);
+  #    settle (Ai::Tasks::ReadVariantOptions, which checks its answer), and
+  #    for an option of versions about what each contains in the photos
+  #    (owner, 2026-12-15, #79; Imports::VariantScope);
   # 3. code decides what the variants get: the rules below.
   #
   # Pure: it reads the rows it is given and the shop's entries, writes
@@ -19,15 +21,39 @@ module Imports
   # jsonb column keeps.
   class VariantProposal
     # Part of the step's input: raise it with every change of the rules.
-    VERSION = "2026-12-14.1".freeze
+    VERSION = "2026-12-15.1".freeze
+    # The rule before the photos were compared (#79): a record taken with it
+    # holds while what it read is the same (Steps::ProposeVariantValues#
+    # alternate_fingerprints), so that the change made nothing due.
+    VERSION_BEFORE_SCOPE = "2026-12-14.1".freeze
     # The shop's lists the proposal reads: part of the step's input where
     # an option value is read. A scale that is not 1:N is read by its
     # entry's name, so the scales are among them.
     KINDS_IN_INPUT = ShopValues::KINDS
     LETTER = /\A[A-Z]\z/
     COMBO_KEYS = [ ShopValues::COMBO_EDITION, ShopValues::COMBO_COLOR ].map { |name| Shopify::References.key(name) }.freeze
+    # The editions that name a version's scope, by key: where the words are
+    # read as one of them, the words stand (#79).
+    SCOPE_KEYS = ShopValues::SCOPE_EDITIONS_BY_COUNT.fetch(3).map { |name| Shopify::References.key(name) }.freeze
     # An edition named with a letter after it: "Regular A", "Exclusive B".
     LETTERED = /\A(?<plain>.+\S)\s+(?<letter>[A-Z])\z/
+    # The supplier's own short words for a version's scope, as the
+    # successor titles compare them (Successors::Titles::EQUAL: DX is
+    # Deluxe, EX is Exclusive), and Reg. A closed list: a word is added with
+    # an example in the spec (review of #79, F1).
+    SCOPE_ABBREVIATIONS = Successors::Titles::EQUAL.merge("reg" => "regular").freeze
+    # Words with which a supplier names the scope of a version itself
+    # (Regular, Deluxe, Exclusive, their spellings and abbreviations): such
+    # an option is not compared in the photos, the words win. A model's
+    # reading of other words as one of them is no such word.
+    SCOPE_WORDS = ([ ShopValues::DEFAULT_EDITION, *ShopValues::SCOPE_EDITIONS ].map(&:downcase) + ShopValues::EDITION_SPELLINGS.keys + SCOPE_ABBREVIATIONS.keys).uniq.freeze
+    # An option of versions has two or three values that are no set, and at
+    # most one set beside them (review of #79, F2): four versions are read
+    # as before.
+    VERSION_VALUES = VariantScope::COUNTS
+    # A value code takes for a set of the others before a model is asked:
+    # the shop's Combo by its name, or words that join versions.
+    SET = /\+|(?<![a-z])(?:set|combo|bundle|both)(?![a-z])/i
 
     # number: the option's or the value's number as the model is shown it.
     Value = Data.define(:number, :text, :reading)
@@ -40,7 +66,8 @@ module Imports
     Assignment = Data.define(:edition, :edition_origin, :color, :color_origin, :unresolved)
     # gaps: sentences of what is missing (variant_values_missing); doubts:
     # of what a person should confirm (variant_values_unconfirmed); used:
-    # whether a model's answer was used; lines: what each asked value became.
+    # whether a model's answer was used; lines: what each asked value
+    # became, and for a compared option what the photos showed.
     Result = Data.define(:assignments, :gaps, :doubts, :used, :lines) do
       def proposed? = used && gaps.empty? && doubts.empty?
     end
@@ -65,6 +92,7 @@ module Imports
       @listed = listed
       @prepared = prepared.index_by(&:variant_key)
       @all_prepared = prepared
+      @compare = false
       build
     end
 
@@ -76,9 +104,11 @@ module Imports
     # neither the shop's nor has both edition and colour set by a person.
     # A value every variant has is asked about too where code does not read
     # it: "Exclusive Pre-order Edition" is not taken for the regular edition
-    # (AGENTS.md, rule 2).
+    # (AGENTS.md, rule 2). An option whose versions are compared in the
+    # photos is asked about, also where code reads every value: a letter
+    # settles nothing about what a version contains (#79).
     def asked_options
-      @asked_options ||= options.reject(&:settled?).select { |option| option.values.any? { |value| open_rows(option, value).any? } }
+      @asked_options ||= options.select { |option| (!option.settled? || compared_options.include?(option)) && open?(option) }
     end
 
     def asked_count = asked_options.sum { |option| option.values.size }
@@ -86,9 +116,43 @@ module Imports
     def needs_model? = values.read? && asked_options.any? && !too_many?
 
     # An option where one value is an edition of the shop and another is
-    # not (owner, 2026-12-14): the model is shown the listing's approved
-    # photos for it, and nowhere else.
-    def photos_wanted? = asked_options.any?(&:mixed?)
+    # not (owner, 2026-12-14), and an option whose versions are compared
+    # (owner, 2026-12-15): the model is shown the listing's approved photos
+    # for them, and nowhere else.
+    def photos_wanted? = asked_options.any?(&:mixed?) || compared_options.any?
+
+    # An option of versions (owner, 2026-12-15, #79), by code's reading
+    # alone: two or three values that are no set, and at most one set
+    # beside them (review of #79, F2); at least one a
+    # letter ("A"), a supplier's letter ("A: …") or a value code does not
+    # read; none worded Regular, Deluxe or Exclusive by the supplier, or a
+    # spelling of one; not every value a colour. Where the supplier writes
+    # the shop's entries exactly ("No LED" / "With LED"), nothing is
+    # compared (the owner's decision 1).
+    def version_options
+      @version_options ||= values.read? ? options.select { |option| version_option?(option) } : []
+    end
+
+    # The options of versions none of whose listed variants is the shop's,
+    # has an edition a person set or holds an edition already: the
+    # comparison is a first proposal, and what a variant holds stays.
+    def pending_options = @pending_options ||= version_options.reject { |option| held?(option) }
+
+    # Whether the pending options are compared: the step says so once the
+    # content review succeeded and left approved photos.
+    def compare!(photos)
+      @compare = photos ? true : false
+      @asked_options = nil
+      self
+    end
+
+    def compared_options = @compare ? pending_options : []
+
+    # What the input names, whatever is held or compared: the options asked
+    # about by their words alone, as before the photos were compared.
+    def asked_by_words = options.select { |option| !option.settled? && open?(option) }
+    def needs_model_by_words? = values.read? && asked_by_words.any? && asked_by_words.sum { |option| option.values.size } <= Ai::Prompts::VariantOptions::MAX_VALUES
+    def mixed_by_words? = asked_by_words.any?(&:mixed?)
 
     # The values of mixed options code read as an edition: their colour may
     # come from the photos.
@@ -102,6 +166,7 @@ module Imports
       @doubts = []
       @unused = {}
       @lettered = {}
+      @scoped = {}
       usable = answer && answer.faults.empty?
       @gaps.concat(answer.faults) if answer && !usable
       no_reading = !values.read? && options.any? { |option| option.values.any? { |value| open_rows(option, value).any? } }
@@ -110,7 +175,15 @@ module Imports
         @gaps << "The options have #{asked_count} values to read, more than #{Ai::Prompts::VariantOptions::MAX_VALUES}: a person sets the variants."
       end
 
-      entries = options.to_h { |option| [ option.number, decide(option, usable && asked_options.include?(option) ? answer.values : {}) ] }
+      entries = options.to_h do |option|
+        asked = usable && asked_options.include?(option)
+        described = asked && compared_options.include?(option) ? answer.versions.fetch(option.number, nil) : nil
+        list = decide(option, asked ? answer.values : {}, described)
+        # Versions that were to be compared get no edition from the words
+        # where nothing of the answer is used: no letter is given meanwhile.
+        withhold(list) if answer && !usable && compared_options.include?(option)
+        [ option.number, list ]
+      end
       assignments = assign(entries)
       complete(assignments)
       if usable
@@ -150,6 +223,40 @@ module Imports
       @by_name = @options.index_by(&:name)
     end
 
+    def open?(option) = option.values.any? { |value| open_rows(option, value).any? }
+
+    def version_option?(option)
+      list = option.values
+      sets = list.count { |value| set?(value) }
+      VERSION_VALUES.cover?(list.size - sets) && sets <= 1 &&
+        list.any? { |value| letter?(value) || value.reading.letter || !value.reading.read? } &&
+        list.none? { |value| SCOPE_WORDS.intersect?(Names.slug(value.text).split("-")) } &&
+        !list.all? { |value| value.reading.color }
+    end
+
+    def set?(value) = COMBO_KEYS.include?(Shopify::References.key(value.reading.edition)) || value.text.match?(SET)
+
+    # A value that is a single letter, after the filler words ("A",
+    # "Version B"), also where the shop has that letter as an entry.
+    def letter?(value) = Shopify::References.key(value.text.gsub(VariantReading::FILLER, " ")).to_s.match?(/\A[a-z]\z/)
+
+    # The listed variants with a value of the option.
+    def holders(option)
+      @listed.filter_map do |variant|
+        text = @rows.dig(variant.variant_key, option.name) or next
+        [ text, @prepared[variant.variant_key] ]
+      end
+    end
+
+    def held?(option)
+      holders(option).any? { |_text, prepared| prepared && (in_shop?(prepared) || prepared.locked?("edition") || holds_edition?(prepared)) }
+    end
+
+    # The regular edition a variant got because no option gave one is no
+    # edition of an option's (review of #79, F4), here as in keep.
+    def holds_edition?(prepared) = prepared.edition.present? && !default_edition?(prepared)
+    def default_edition?(prepared) = prepared.origin_of("edition") == "derived" && prepared.edition == ShopValues::DEFAULT_EDITION
+
     # The keys of the listed variants that have this value and are not
     # settled: not the shop's, and not both edition and colour set by a person.
     def open_rows(option, value)
@@ -183,8 +290,9 @@ module Imports
 
     def in_shop?(prepared) = prepared.respond_to?(:shop_variant) && prepared.shop_variant.present?
 
-    # What each value of an option gives.
-    def decide(option, answers)
+    # What each value of an option gives. described: the checked
+    # description of its versions, where they were compared.
+    def decide(option, answers, described = nil)
       entries = option.values.map do |value|
         answer = answers[[ option.number, value.number ]]
         entry = Entry.new(option: option, value: value, combines: [], unresolved: false)
@@ -203,7 +311,9 @@ module Imports
       used = colours(option, plain)
       combinations(option, combos, used)
       plainer(plain, used)
-      editions(option, plain, used)
+      keep(option, plain) if version_options.include?(option) && !pending_options.include?(option)
+      decided = described && scope(option, plain, used, described)
+      editions(option, plain, used) unless decided
       entries.each { |entry| entry.unresolved = true unless entry.answered }
       entries
     end
@@ -247,6 +357,137 @@ module Imports
       entry.answered = false
       nil
     end
+
+    # The editions a variant of an option of versions holds stay, like a
+    # letter (owner, 2026-12-15): a later run reads the words again, but
+    # does not move them. Letters are kept by kept_letters, a person's
+    # values and those of the shop's variants by final; the regular edition
+    # a variant got because the option gave none is no edition of the
+    # option's. A value no variant holds an edition for is proposed alone.
+    def keep(option, plain)
+      held = holders(option).each_with_object({}) do |(text, prepared), result|
+        next unless prepared && prepared.edition.present? && !prepared.edition.to_s.match?(LETTER)
+
+        origin = prepared.origin_of("edition")
+        next if origin.nil? || origin == "manual" || default_edition?(prepared)
+
+        result[text] ||= [ prepared.edition, origin ]
+      end
+      plain.each do |entry|
+        entry.edition, entry.edition_origin = held[entry.text] if held.key?(entry.text)
+      end
+    end
+
+    # What the photos say of the versions of a compared option (owner,
+    # 2026-12-15, #79; Imports::VariantScope). true where it decided the
+    # editions, or that they wait for a person; false where they follow the
+    # words as before. Not used where the colours tell the values apart:
+    # then the colours stand. Regular, Deluxe or Exclusive a model reads in
+    # the words is a claim about the scope, not the supplier's word (review
+    # of #79, F1): it stands only where the photos show versions of
+    # increasing scope in the same order; otherwise the option waits.
+    def scope(option, plain, used, described)
+      claims = plain.select { |entry| entry.edition_origin == "model" && SCOPE_KEYS.include?(Shopify::References.key(entry.edition)) }
+      return unverified(option, plain, claims, "the photos were not compared for them") unless VariantScope::COUNTS.cover?(plain.size)
+      return false if claims.empty? && used && plain.map(&:color).uniq.size == plain.size
+
+      versions = plain.map { |entry| described.detect { |version| version["value"] == entry.value.number } }
+      return unverified(option, plain, claims, "the photos were not compared for them") if versions.any?(&:nil?)
+
+      verdict = VariantScope.call(versions)
+      @scoped[option.number] = { verdict: verdict, versions: versions.zip(plain) }
+      letters = plain.map { |entry| letter?(entry.value) }
+      if verdict.tiers?
+        tiers(option, plain, verdict, claims)
+      elsif claims.any?
+        unverified(option, plain, claims, verdict.level? ? "the photos show versions of the same scope" : "the photos do not tell the versions apart (#{verdict.reason})")
+      elsif verdict.level?
+        # Versions of the same scope follow the words as before, and the
+        # note says nothing of the photos, unless the LED pair decided.
+        led(option, plain, versions, letters) || (@scoped.delete(option.number) && false)
+      elsif letters.none?
+        @scoped[option.number][:note] = "the photos did not tell the versions apart (#{verdict.reason}), so they follow the words"
+        false
+      else
+        wait(option, plain, "the photos do not tell what the versions #{quoted(plain)} contain or which is which (#{verdict.reason}): a person sets the editions")
+      end
+    end
+
+    # Regular, Deluxe and, for a third, Exclusive in the order of the
+    # chain, each the shop's entry; all of them or none. What a model read
+    # in the words must be what the chain gives.
+    def tiers(option, plain, verdict, claims)
+      by_value = plain.index_by { |entry| entry.value.number }
+      names = ShopValues::SCOPE_EDITIONS_BY_COUNT.fetch(plain.size)
+      given = verdict.order.zip(names).to_h
+      against = claims.reject { |entry| Shopify::References.key(entry.edition) == Shopify::References.key(given.fetch(entry.value.number)) }
+      return unverified(option, plain, against, "the photos show the versions of increasing scope in another order") if against.any?
+
+      found = names.map { |name| values.name("edition", name) }
+      if found.any?(&:nil?)
+        missing = names.zip(found).select { |_name, entry| entry.nil? }.map(&:first)
+        return wait(option, plain, "the photos show #{plain.size} versions of increasing scope, and the shop has no edition #{missing.map { |name| "\"#{name}\"" }.join(' or ')}: create it in Shopify and read the shop's entries again, or set the variants")
+      end
+
+      @scoped[option.number][:replaced] = plain.filter_map { |entry| entry.edition if entry.edition && !entry.edition.match?(LETTER) }.uniq
+      verdict.order.zip(found).each do |number, edition|
+        entry = by_value.fetch(number)
+        entry.edition, entry.edition_origin = edition, "model"
+      end
+      true
+    end
+
+    # Level versions: as the words have them, except a letter beside a
+    # value that reads as With LED or No LED, which gets the counterpart
+    # (the issue's example, "A" / "B (with LED)" of the same scope), where
+    # the lighting the photos show does not say otherwise.
+    def led(option, plain, versions, letters)
+      return false unless plain.size == 2 && letters.one?
+
+      letter, worded = letters.first ? plain : plain.reverse
+      lighting = versions.zip(plain).to_h { |version, entry| [ entry, version["lighting"] ] }
+      wanted = ShopValues::LIGHTING.find { |name, _other| Shopify::References.key(name) == Shopify::References.key(worded.edition) }&.last
+      return false unless wanted
+
+      lit = Shopify::References.key(wanted) == Shopify::References.key(ShopValues::WITH_LED)
+      return false if lighting[letter] == (lit ? "no" : "yes") || lighting[worded] == (lit ? "yes" : "no")
+
+      found = values.name("edition", wanted)
+      return wait(option, plain, "the photos show the same versions but for the lighting, and the shop has no edition \"#{wanted}\": create it in Shopify and read the shop's entries again, or set the variants") unless found
+
+      letter.edition, letter.edition_origin = found, "model"
+      true
+    end
+
+    # A model's Regular, Deluxe or Exclusive the photos do not bear out:
+    # the option waits. false where there is none, so that the words stand.
+    def unverified(option, plain, claims, why)
+      return false if claims.empty?
+
+      read = claims.map { |entry| "\"#{entry.text}\" as #{entry.edition}" }.join(" and ")
+      wait(option, plain, "the model reads #{read}, and #{why}: a person sets the editions")
+    end
+
+    # The option waits for a person: no edition is given to any of its
+    # values.
+    def wait(option, plain, sentence)
+      @gaps << "#{option.name}: #{sentence}."
+      plain.each do |entry|
+        entry.edition = entry.edition_origin = nil
+        entry.answered = false
+      end
+      true
+    end
+
+    def withhold(entries)
+      entries.each do |entry|
+        entry.edition = entry.edition_origin = nil
+        entry.answered = false
+        entry.unresolved = true
+      end
+    end
+
+    def quoted(entries) = entries.map { |entry| "\"#{entry.text}\"" }.join(" and ")
 
     # "Regular A" where the colour says what A is: the plainest entry that
     # fits, "Regular", where the shop has it and the values stay apart.
@@ -426,10 +667,34 @@ module Imports
           "\"#{entry.text}\" → #{became.any? ? became.join(', ') : 'nothing'}"
         end
         extra = []
+        extra.concat(scope_lines(option)) if @scoped.key?(option.number)
         extra << "no edition of the shop fits, lettered #{@lettered[option.number]}" if @lettered.key?(option.number)
         extra << "the colours were not used: #{@unused[option.number].join(', ')}" if @unused.key?(option.number)
         "#{option.name}: #{parts.join(', ')}#{"; #{extra.join('; ')}" if extra.any?}"
       end
+    end
+
+    # What the photos showed of each version, where they decided or were
+    # set aside.
+    def scope_lines(option)
+      scoped = @scoped.fetch(option.number)
+      verdict = scoped[:verdict]
+      return [ scoped[:note] ].compact unless verdict.told?
+
+      shown = scoped[:versions].map { |version, entry| "\"#{entry.text}\" #{contents(version)}" }
+      lines = [ "the photos show #{shown.join(', ')}" ]
+      lines << (verdict.tiers? ? "versions of increasing scope" : "versions of the same scope")
+      lines << "#{scoped[:replaced].join(', ')} #{scoped[:replaced].one? ? 'was' : 'were'} not used" if scoped[:replaced]&.any?
+      lines
+    end
+
+    def contents(version)
+      parts = [ { "none" => "no base", "plain" => "a plain base", "scenic" => "a scenic base" }.fetch(version["base"]) ]
+      parts << "a backdrop" if version["backdrop"] == "yes"
+      parts << "further figures" if version["extra_figures"] == "yes"
+      parts << "extra parts" if version["extra_parts"] == "yes"
+      parts << "lighting" if version["lighting"] == "yes"
+      "with #{parts.to_sentence}"
     end
   end
 end

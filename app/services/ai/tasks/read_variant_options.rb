@@ -12,12 +12,17 @@ module Ai
     # 4. a letter is never the model's: an edition that is a single letter
     #    counts as none;
     # 5. the model was sure (SURE, a constant, never a setting);
-    # 6. a colour is written in the listing.
+    # 6. a colour is written in the listing;
+    # 13. for an option whose versions were to be compared (owner,
+    #    2026-12-15, #79): every value described once and no other, its
+    #    photos among those shown, the values it exceeds other values of
+    #    the same option.
     #
-    # A fault of 1 to 3 means nothing of the answer is used (faults). A
-    # failed 5 or 6 is a doubt: the values are used, and a person confirms
-    # them (doubts). What a variant gets is decided by
-    # Imports::VariantProposal.
+    # A fault of 1 to 3 or 13 means nothing of the answer is used (faults).
+    # A failed 5 or 6 is a doubt: the values are used, and a person confirms
+    # them (doubts). Whether the versions are told apart, and what follows
+    # from them (checks 14 to 16), is Imports::VariantScope's; what a
+    # variant gets is decided by Imports::VariantProposal.
     class ReadVariantOptions
       SURE = "high".freeze
       LETTER = /\A[A-Za-z]\z/
@@ -25,8 +30,14 @@ module Ai
       # values: { [option, value] => { "edition", "colour", "combines", "certainty" } }
       # with the shop's names; nil where a fault of 1 to 3 was found.
       # faults: sentences. doubts: { "kind" => "certainty" | "colour",
-      # "option", "value", "text" }. photos: how many were shown.
-      Result = Data.define(:values, :faults, :doubts, :cached, :photos)
+      # "option", "value", "text" }. photos: how many were shown. versions:
+      # { option => [ { "value", "photos", "identified_by", "base",
+      # "backdrop", "extra_figures", "extra_parts", "lighting", "exceeds",
+      # "certainty" } ] } for the options compared; empty without.
+      Result = Data.define(:values, :faults, :doubts, :cached, :photos, :versions) do
+        def initialize(values:, faults:, doubts:, cached:, photos:, versions: {}) = super
+      end
+      VERSION_FIELDS = %w[identified_by base backdrop extra_figures extra_parts lighting certainty].freeze
 
       def initialize(client:, model: FeedSettings.ai_variant_model)
         @client = client
@@ -35,17 +46,19 @@ module Ai
 
       # options: the options asked about (Imports::VariantProposal::Option).
       # values: Imports::ShopValues. photos: image parts (Ai::Photos), only
-      # for an option that mixes an edition with another value. photo_values:
-      # [option, value] of such an option whose colour may come from the
-      # photos rather than the words.
-      def call(product, title:, options:, values:, photos: [], photo_values: [])
+      # for an option that mixes an edition with another value or one whose
+      # versions are compared. photo_values: [option, value] of a mixed
+      # option whose colour may come from the photos rather than the words.
+      # compare: the numbers of the options whose versions are described.
+      def call(product, title:, options:, values:, photos: [], photo_values: [], compare: [])
         @options = options
         @values = values
         @title = title.to_s
         @photo_values = photo_values
         @photos_shown = photos.any?
+        @compare = photos.any? ? compare : []
         request = Prompts::VariantOptions.request(
-          title: title, options: options, editions: values.names("edition"), colours: values.names("color"), model: @model, photos: photos
+          title: title, options: options, editions: values.names("edition"), colours: values.names("color"), model: @model, photos: photos, compare: @compare
         )
         result = @client.call(request, product: product)
         return Result.new(values: nil, faults: [ "The model gave no reading of the option values (it refused)." ], doubts: [], cached: result.cached?, photos: photos.size) if result.refused?
@@ -70,9 +83,45 @@ module Ai
 
         values = answers.to_h { |answer| [ [ answer["option"], answer["value"] ], tidy(answer, faults) ] }
         combinations(values, faults)
+        versions = versions(output, faults, photos)
         return Result.new(values: nil, faults: faults, doubts: [], cached: cached, photos: photos) if faults.any?
 
-        Result.new(values: values, faults: [], doubts: doubts(values), cached: cached, photos: photos)
+        Result.new(values: values, faults: [], doubts: doubts(values), cached: cached, photos: photos, versions: versions)
+      end
+
+      # The description of the versions (check 13): every value of a
+      # compared option once, no other; photos among those shown; exceeds
+      # other values of the same option. Whether it tells anything is
+      # Imports::VariantScope's.
+      # Where no option was to be compared, a description of versions is
+      # not read at all (review of #79, F12).
+      def versions(output, faults, photos)
+        return {} if @compare.empty?
+
+        described = Array(output.is_a?(Hash) ? output["versions"] : nil).select { |version| version.is_a?(Hash) }
+        asked = @options.select { |option| @compare.include?(option.number) }.flat_map { |option| option.values.map { |value| [ option.number, value.number ] } }
+        given = described.map { |version| [ version["option"], version["value"] ] }
+        missing = asked - given
+        twice = given.tally.select { |_key, count| count > 1 }.keys
+        other = given - asked
+        faults << "The model's description of the versions leaves out #{named(missing)}." if missing.any?
+        faults << "The model's description of the versions describes #{named(twice)} more than once." if twice.any?
+        faults << "The model's description of the versions names values that were not to be compared (#{other.map { |pair| pair.join('.') }.join(', ')})." if other.any?
+        return {} if missing.any? || twice.any? || other.any?
+
+        described.each_with_object({}) do |version, result|
+          option, value = version["option"], version["value"]
+          shown = Array(version["photos"])
+          exceeds = Array(version["exceeds"])
+          numbers = @options.detect { |candidate| candidate.number == option }.values.map(&:number)
+          unless shown.all? { |number| number.is_a?(Integer) && number.between?(1, photos) } && shown.uniq.size == shown.size
+            faults << "The model's description of #{named([ [ option, value ] ])} names photos that were not shown."
+          end
+          unless exceeds.all? { |number| number.is_a?(Integer) && number != value && numbers.include?(number) } && exceeds.uniq.size == exceeds.size
+            faults << "The model's description of #{named([ [ option, value ] ])} says it contains values that are not other values of the option."
+          end
+          (result[option] ||= []) << { "value" => value, "photos" => shown, "exceeds" => exceeds, **VERSION_FIELDS.index_with { |field| version[field].to_s } }
+        end
       end
 
       # The shop's names for what the model named (check 2, 4).

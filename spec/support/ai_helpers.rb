@@ -121,16 +121,34 @@ module AiHelpers
     openai_text(body).scan(/^Value (\d+)\.(\d+): (.+)$/).to_h { |option, value, text| [ [ option.to_i, value.to_i ], text ] }
   end
 
+  # The options whose versions a variant options request asks to compare.
+  def variant_options_compared(body) = openai_text(body).scan(/^Compare the versions of option (\d+)\.$/).flatten.map(&:to_i)
+
+  # What a version is described as where a spec says nothing of it: in the
+  # first photo, named there, a plain base and nothing more, sure of it. So
+  # the versions of an option are level by default.
+  PLAIN_VERSION = {
+    "photos" => [ 1 ], "identified_by" => "label", "base" => "plain", "backdrop" => "no", "extra_figures" => "no", "extra_parts" => "no",
+    "lighting" => "no", "exceeds" => [], "certainty" => "high"
+  }.freeze
+
   # Answers a variant options request: every asked value with what the
   # block, or readings, give it ({ text => { "edition" => …, "colour" => …,
   # "combines" => […], "certainty" => … } }), else no edition and no
-  # colour, sure of it.
-  def openai_variant_options(body, readings = {})
-    values = variant_values_asked(body).map do |(option, value), text|
+  # colour, sure of it; and every value of an option it asks to compare
+  # with what versions give it ({ text => { "base" => "scenic", … } }), else
+  # PLAIN_VERSION.
+  def openai_variant_options(body, readings = {}, versions = {})
+    asked = variant_values_asked(body)
+    values = asked.map do |(option, value), text|
       reading = readings.fetch(text, {})
       { "option" => option, "value" => value, "edition" => nil, "colour" => nil, "combines" => [], "certainty" => "high" }.merge(reading.stringify_keys)
     end
-    openai_http(openai_answer({ "values" => values }))
+    compared = variant_options_compared(body)
+    described = asked.select { |(option, _value), _text| compared.include?(option) }.map do |(option, value), text|
+      { "option" => option, "value" => value }.merge(PLAIN_VERSION).merge(versions.fetch(text, {}).stringify_keys)
+    end
+    openai_http(openai_answer({ "values" => values, "versions" => described }))
   end
 
   # Images::Workspace for a benchmark or a rake task, without downloads.
