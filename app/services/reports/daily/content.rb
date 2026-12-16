@@ -12,7 +12,8 @@ module Reports
     # Seal or the supplier, builds no client and writes no row. The numbers
     # come from the readers the admin interface uses (Admin::ShopLinks,
     # Admin::ShopNumbers, Stock::Status, Ai::Budget,
-    # Imports::Automation::Selection, Imports::Automation::DraftCheck),
+    # Imports::Automation::Selection, Imports::Automation::DraftCheck,
+    # Imports::Automation::MaintenanceCheck),
     # counted no second way. Nothing is
     # filled in: a value that is not known is nil, and a list holds the
     # first rows and how many there are.
@@ -27,7 +28,8 @@ module Reports
       # 4: "titles" on each item of "successors" (#68).
       # 5: "scheduled_drafts", the drafts of the scheduled run's stage 2 (#28).
       # 6: "settings", the changes of owner switches (#76).
-      VERSION = 6
+      # 7: "scheduled_stock", the stock the scheduled run keeps by itself (#30).
+      VERSION = 7
       # The most rows a list holds: the new products, and every other list.
       NEW_PRODUCTS = 50
       LIST = 30
@@ -118,6 +120,7 @@ module Reports
           "stock" => stock,
           "model_work" => model_work,
           "scheduled_drafts" => scheduled_drafts,
+          "scheduled_stock" => scheduled_stock,
           "settings" => settings
         }
       end
@@ -462,6 +465,40 @@ module Reports
           "stop" => (stop && { "since" => time(stop.created_at) }),
           "write_stops" => ImportRun.where(updated_at: @period).where.not(write_stop: nil).group(:write_stop).count.sort.to_h
         }
+      end
+
+      # The stock the scheduled run keeps by itself (IMPORT_AUTOMATION_STOCK,
+      # #30): what it wrote in the period, what did not end done, the
+      # products whose stock is in doubt, what it would write now and what
+      # waits, the limits, an administrator's stop and why its stock writes
+      # ended. Read from scheduled_maintenances and MaintenanceCheck;
+      # nothing about the shop is asked.
+      def scheduled_stock
+        attempts = ScheduledMaintenance.where(finished_at: @period).includes(:shop_push).order(:finished_at, :id).to_a
+        done, unfinished = attempts.partition { |attempt| attempt.status == "done" }
+        check = Imports::Automation::MaintenanceCheck.new(now: @end)
+        summary = check.summary
+        stop = AutomationStop.active
+        latest = unfinished.reverse.uniq(&:prepared_product_id)
+        {
+          "on" => FeedSettings.import_automation_keeps_stock?,
+          "written" => { "lowered" => done.count(&:lowers), "raised" => done.count { |attempt| !attempt.lowers } },
+          "unfinished" => capped(latest.map(&:prepared_product_id)) { |id| stock_entry(latest.detect { |attempt| attempt.prepared_product_id == id }) },
+          "in_doubt" => capped(check.in_doubt) { |id| named(id) },
+          "now" => { "lowers" => summary[Imports::Automation::MaintenanceCheck::LOWERS], "raises" => summary[Imports::Automation::MaintenanceCheck::RAISES],
+                     "by_reason" => summary["waiting"] },
+          "limits" => { "per_run" => FeedSettings.import_automation_stock_per_run, "per_day" => FeedSettings.import_automation_stock_per_day },
+          "today" => ScheduledMaintenance.today(@end).where(lowers: false).count,
+          "stop" => (stop && { "since" => time(stop.created_at) }),
+          "stock_stops" => ImportRun.where(updated_at: @period).where.not(stock_stop: nil).group(:stock_stop).count.sort.to_h
+        }
+      end
+
+      def stock_entry(attempt)
+        named(attempt.prepared_product_id).merge(
+          "status" => attempt.status, "at" => time(attempt.finished_at),
+          "codes" => Array(attempt.shop_push&.problems).map { |problem| problem["code"] }.uniq
+        )
       end
 
       # The changes of owner switches in the period, newest first, from the

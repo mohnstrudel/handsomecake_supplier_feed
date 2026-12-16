@@ -260,6 +260,28 @@
     <% end %>
   <% end %>
 <% end %>
+<% if (stock = @content["scheduled_stock"]) && report_scheduled_stock?(stock) %>
+  <h2>Stock by the scheduled run</h2>
+  <p><%= stock["on"] ? "On" : "Off" %>: at most <%= stock.dig("limits", "per_run") %> products a run and <%= stock.dig("limits", "per_day") %> a business day where nothing is lowered; <%= stock["today"] %> counted today.</p>
+  <p>Written: <%= stock.dig("written", "lowered") %> lowered, <%= stock.dig("written", "raised") %> raised.</p>
+  <% if (stop = stock["stop"]) %>
+    <p><strong>Stopped by an administrator</strong> since <%= report_time(stop["since"], zone) %>: no stock is written until the stop is released.</p>
+  <% end %>
+  <% if stock["stock_stops"].present? %><p>The stock writes ended: <%= report_counts(stock["stock_stops"]) %>.</p><% end %>
+  <% [ [ "Not done", stock["unfinished"], true ], [ "Stock in doubt, a person runs \"Check stock and prices\"", stock["in_doubt"], false ] ].each do |label, list, attempt| %>
+    <% next if list.nil? || list["total"].to_i.zero? %>
+    <p><%= label %> (<%= list["total"] %>):</p>
+    <ul>
+      <% list["items"].each do |item| %>
+        <li><%= render "product", item: item, extra: (report_stock_attempt(item) if attempt) %></li>
+      <% end %>
+    </ul>
+    <% if (more = report_more(list)) %><p><%= more %>.</p><% end %>
+  <% end %>
+  <% if (now = stock["now"]) %>
+    <p>Would be written now: <%= now["lowers"] %> lowered, <%= now["raises"] %> raised<%= "; waiting: #{report_counts(now['by_reason'])}" if now["by_reason"].present? %>.</p>
+  <% end %>
+<% end %>
 <% if (settings = @content["settings"]) && report_settings?(settings) %>
   <h2>Settings</h2>
   <% if settings["count"].to_i.positive? %>

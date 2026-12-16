@@ -152,6 +152,20 @@ module Reports
           [ drafts["created"], drafts["unfinished"] ].any? { |list| list && list["total"].to_i.positive? }
       end
 
+      # Whether the section of the stock the scheduled run keeps says
+      # anything (version 7 on): while it is on always, otherwise only where
+      # something happened or a product is in doubt.
+      def report_scheduled_stock?(stock)
+        stock["on"] || stock["stop"] || stock["stock_stops"].present? || stock["written"].to_h.values.sum.positive? ||
+          [ stock["unfinished"], stock["in_doubt"] ].any? { |list| list && list["total"].to_i.positive? }
+      end
+
+      def report_stock_attempt(item)
+        parts = [ item["status"] == "unknown" ? "unknown: its process stopped during the write, look at the product's stock in the shop" : report_code(item["status"]) ]
+        parts << report_codes(item["codes"]) if item["codes"].present?
+        parts.join("; ")
+      end
+
       def report_daily_job(job)
         what = "#{DAILY_JOBS.fetch(job['job'], report_code(job['job']))}: #{DAILY_STATUSES.fetch(job['status'], report_code(job['status']))}"
         job["error_class"] ? "#{what} (#{job['error_class']})" : what
