@@ -167,10 +167,6 @@
 
     <section class="mt-4 <%= card %>">
       <h2 class="<%= heading %>">Variants and prices</h2>
-      <%# The shop's entries the fields for scale, edition and colour offer (#73): a native list, searched as one types. %>
-      <% { "shop-scales" => "scale", "shop-editions" => "edition", "shop-colours" => "color" }.each do |list_id, kind| %>
-        <datalist id="<%= list_id %>"><% @shop_values.names(kind).each do |name| %><option value="<%= name %>"></option><% end %></datalist>
-      <% end %>
       <div class="flex flex-wrap items-center gap-3 border-b border-zinc-200 px-4 py-2.5 text-xs text-zinc-500" id="shop-entries">
         <% if @shop_values.read? %>
           <span>Scale, edition and colour are the shop's entries, read at <%= @shop_values.read_at&.utc&.iso8601 %>: <%= @shop_values.names("scale").size %> scales, <%= @shop_values.names("edition").size %> editions, <%= @shop_values.names("color").size %> colours. Another value is refused; one that is needed is created in Shopify first.</span>
@@ -205,15 +201,15 @@
                   <% end %>
                 </td>
                 <td class="w-24 px-2 py-2">
-                  <%= text_field_tag "variant[scale]", variant.scale, form: form_id, placeholder: "1:4", list: "shop-scales", autocomplete: "off", class: field, aria: { label: "Scale" } %>
+                  <%= render "shop_value", variant:, kind: "scale", label: "Scale", placeholder: "1:4", form_id:, field:, shop_values: @shop_values %>
                   <%= origin_note(variant, "scale") %>
                 </td>
                 <td class="w-28 px-2 py-2">
-                  <%= text_field_tag "variant[edition]", variant.edition, form: form_id, list: "shop-editions", autocomplete: "off", class: field, aria: { label: "Edition" } %>
+                  <%= render "shop_value", variant:, kind: "edition", label: "Edition", form_id:, field:, shop_values: @shop_values %>
                   <%= origin_note(variant, "edition") %>
                 </td>
                 <td class="w-28 px-2 py-2">
-                  <%= text_field_tag "variant[color]", variant.color, form: form_id, list: "shop-colours", autocomplete: "off", class: field, aria: { label: "Colour" } %>
+                  <%= render "shop_value", variant:, kind: "color", label: "Colour", form_id:, field:, shop_values: @shop_values %>
                   <%= origin_note(variant, "color") %>
                 </td>
                 <td class="px-2 py-2">

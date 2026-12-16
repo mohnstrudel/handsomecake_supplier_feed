@@ -357,19 +357,79 @@ RSpec.describe "Admin prepared product", type: :request do
 
       before { store_shop_values(editions: [ "Regular", "Deluxe", "Ex" ], colours: [ "Pink", "Black" ], scales: [ "1:6", "1:4", "POP", "S plus" ]) }
 
-      def options(list) = page.css("datalist##{list} option").map { |option| option["value"] }
+      def field(name) = page.at_css("select[name='variant[#{name}]']")
+      def options(name) = field(name)&.css("option").to_a.map { |option| option["value"] }
+      def chosen(name) = field(name).css("option[selected]").map { |option| [ option["value"], option.text.squish ] }
 
-      it "offer the shop's entries in native lists, and say where each value came from" do
-        prepared
+      # The owner, 2026-12-15 (#79): a list that showed only what matches the
+      # field's value could not switch "With LED" to "Deluxe".
+      it "offer every entry of the shop in a select per field, whatever the field holds, and say where each value came from" do
+        prepared.variants.first.update!(color: "Pink", scale: "1:6")
         get tab(product)
 
-        expect(options("shop-editions")).to eq(%w[Deluxe Regular])
-        expect(options("shop-colours")).to eq(%w[Black Pink])
-        expect(options("shop-scales")).to eq([ "1:4", "1:6", "POP", "S plus" ])
-        expect(%w[scale edition color].map { |field| page.at_css("input[name='variant[#{field}]']")["list"] }).to eq(%w[shop-scales shop-editions shop-colours])
-        row = page.at_css("input[name='variant[edition]']").ancestors("td").first.text.squish
+        expect(options("edition")).to eq([ "", "Deluxe", "Regular" ])
+        expect(options("color")).to eq([ "", "Black", "Pink" ])
+        expect(options("scale")).to eq([ "", "1:4", "1:6", "POP", "S plus" ])
+        expect(chosen("edition")).to eq([ [ "Regular", "Regular" ] ])
+        expect(chosen("color")).to eq([ [ "Pink", "Pink" ] ])
+        expect(chosen("scale")).to eq([ [ "1:6", "1:6" ] ])
+        expect(page.css("datalist, input[list]")).to be_empty
+        %w[scale edition color].each do |name|
+          expect(page.css("input[name='variant[#{name}]']")).to be_empty
+          expect(field(name)["form"]).to eq("variant-#{prepared.variants.first.id}")
+        end
+        row = field("edition").ancestors("td").first.text.squish
         expect(row).to include("derived")
         expect(page_text).to include("Scale, edition and colour are the shop's entries", "2 editions, 2 colours", "Read the shop's entries again")
+      end
+
+      it "offer an empty choice and select it where the field holds nothing" do
+        prepared.variants.first.update!(color: nil)
+        get tab(product)
+
+        expect(chosen("color")).to eq([ [ "", "(none)" ] ])
+      end
+
+      it "offer a value the variant holds that is no entry, marked and selected, so that saving another field keeps it" do
+        variant = prepared.variants.first
+        variant.update!(edition: "With LED", color: "Ex")
+        get tab(product)
+
+        expect(options("edition")).to eq([ "", "With LED", "Deluxe", "Regular" ])
+        expect(chosen("edition")).to eq([ [ "With LED", "With LED (not an entry of the shop)" ] ])
+        expect(chosen("color")).to eq([ [ "Ex", "Ex (not an entry of the shop)" ] ])
+        expect(field("edition").css("option[data-foreign]").map { |option| option["value"] }).to eq([ "With LED" ])
+
+        patch variant_admin_product_preparation_path(product, variant), params: { variant: { edition: "With LED", color: "Ex", scale: "1:4" } }
+        expect(variant.reload).to have_attributes(edition: "With LED", color: "Ex", scale: "1:4")
+      end
+
+      it "are made searchable by the combobox controller, from a template in the page" do
+        variant = prepared.variants.first
+        get tab(product)
+
+        %w[scale edition color].each do |name|
+          holder = field(name).parent
+          expect(holder["data-controller"]).to eq("combobox")
+          expect(field(name)["data-combobox-target"]).to eq("select")
+          expect(field(name)["id"]).to eq("variant-#{variant.id}-#{name}")
+          template = holder.at_css("template[data-combobox-target='template']")
+          expect(template).to be_present, "no template for #{name}"
+          parts = Nokogiri::HTML.fragment(template.inner_html)
+          input = parts.at_css("input[data-combobox-part='input']")
+          listbox = parts.at_css("[data-combobox-part='listbox']")
+          expect(input.to_h).to include("role" => "combobox", "aria-autocomplete" => "list", "aria-expanded" => "false",
+                                        "aria-controls" => listbox["id"], "form" => "variant-#{variant.id}")
+          expect(input["name"]).to be_nil
+          expect(listbox["role"]).to eq("listbox")
+          expect(parts.at_css("[data-combobox-part='option']")["role"]).to eq("option")
+          expect(parts.at_css("[data-combobox-part='empty']").to_h).to include("role" => "status", "aria-live" => "polite", "data-message" => "No entry of the shop matches.")
+          expect(parts.css("[data-combobox-part='popup'], [data-combobox-part='empty'], [data-combobox-part='label']").size).to eq(3)
+          # The Content Security Policy refuses a style attribute; the list is placed by script.
+          expect(parts.css("[style]")).to be_empty
+        end
+        importmap = JSON.parse(page.at_css("script[type='importmap']").text)
+        expect(importmap.fetch("imports")).to include("controllers/combobox_controller")
       end
 
       it "show the supplier's own option values under the variant's name" do
@@ -406,7 +466,8 @@ RSpec.describe "Admin prepared product", type: :request do
         get tab(product)
 
         expect(page_text).to include("The shop's entries have not been read")
-        expect(options("shop-editions")).to eq([])
+        expect(page.css("select[name^='variant'], [data-controller='combobox']")).to be_empty
+        expect(%w[scale edition color].map { |name| page.at_css("input[type='text'][name='variant[#{name}]']")&.[]("value") }).to eq([ variant.scale, "Regular", nil ])
 
         patch variant_admin_product_preparation_path(product, variant), params: { variant: { edition: "Maid" } }
         expect(variant.reload.edition).to eq("Maid")

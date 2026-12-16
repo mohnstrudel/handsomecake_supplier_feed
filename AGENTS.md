@@ -113,7 +113,7 @@ it works.
 | `app/controllers/mcp_controller.rb`, `app/services/feed_mcp/` | MCP endpoint: `Server`, `TokenVerifier`, `Tools::*` (one class per tool). |
 | `app/controllers/oauth/`, `app/services/oauth/`, `config/initializers/doorkeeper.rb` | OAuth authorization server (Doorkeeper): consent, tokens, discovery documents, redirect policy. |
 | `app/controllers/admin/connected_apps_controller.rb` | Registering OAuth clients, last use, revoking access. |
-| `app/controllers/admin/`, `app/views/admin/` | Admin interface (Turbo, Stimulus, Tailwind). |
+| `app/controllers/admin/`, `app/views/admin/` | Admin interface (Turbo, Stimulus, Tailwind). `app/views/admin/preparations/_shop_value.html.erb` and `app/javascript/controllers/combobox_controller.js`: the searchable list of the shop's entries for a variant's scale, edition and colour, over a plain `<select>`. |
 | `app/services/admin/` | What the lists and the dashboard of the admin interface read about the shop, from the database alone: `ShopLinks` (whether a listing or a prepared product is in the shop, as a lookup for a page and as a filter), `ShopNumbers` (the dashboard's numbers). They take the status by the rules of the section "Shop" (`ShopPush.latest_states`, `#status_of`); `Product` gets no association to the import layer, and nothing here reaches the API, the feeds or the MCP endpoint. |
 | `app/controllers/feeds_controller.rb`, `app/services/feeds/` | RSS and JSON Feed. |
 | `app/jobs/`, `config/queue.yml`, `config/recurring.yml`, `bin/jobs` | Background jobs, stored in PostgreSQL by Solid Queue. |
@@ -734,11 +734,15 @@ Read `docs/SHOPIFY.md` first.
   that whole name only, and without exactly one such category no product is
   created.
   The admin interface offers the shop's entries for edition, colour and
-  scale and refuses another value (owner, 2026-12-14). A value that is
+  scale in a searchable list that shows every entry of the latest reading,
+  whatever the field holds, and never `Ex` (owner, 2026-12-14 and
+  2026-12-15, #79); the server refuses a changed value that is not an
+  entry, whatever the browser sent. A value that is
   needed is created in Shopify; the button "Read the shop's entries again"
   reads them in a job (`ShopReferencesJob`), by queries, with a client built
-  to read. Do not add a form that creates an entry, or a reading on a
-  schedule from it.
+  to read. Do not add a form that creates an entry, a reading on a
+  schedule from it, or a JavaScript dependency for the list (a Stimulus
+  controller over a plain `<select>`).
 * **A plan only reads.** `Shopify::ProductPlan` reads the database;
   `Shopify::ExistingProducts` sends queries. What blocks a plan blocks every
   later write: do not add a path that writes a product whose plan is blocked,

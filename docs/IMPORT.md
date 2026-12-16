@@ -441,9 +441,16 @@ written, or when a person runs `copy` again for a product. A description a
 person corrected stays as it is.
 
 **The variants' table** offers, for scale, edition and colour, the shop's
-entries from the latest reading of its references (native lists, one per
-kind; the shop's edition `Ex` is not offered), names under each value where
-it came from, and under each variant's name the supplier's own option values.
+entries from the latest reading of its references (a searchable list per
+field that shows every entry whatever the field holds, typing filters it
+anywhere in the name, case and accents ignored; a plain select without
+JavaScript; the shop's edition `Ex` is not offered), names under each value
+where it came from, and under each variant's name the supplier's own option
+values. A value the variant holds that is not an entry (an older value, or
+`Ex`) is offered once more, marked "not an entry of the shop", so that
+saving another field keeps it. Text typed and left without a choice takes
+the one entry it names (case and accents ignored), and otherwise the value
+chosen before.
 Saving a changed value that is not an entry is refused with what to do
 instead; an entry is stored under its own name ("deluxe" becomes
 "Deluxe"); an unchanged value is not checked, so that another field can be
