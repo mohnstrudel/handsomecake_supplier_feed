@@ -577,6 +577,47 @@ RSpec.describe Imports::Automation::Maintenances do
       expect(shop.mutations).to be_empty
     end
 
+    { "the run's time box" => { "IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS" => "2400", elapsed: 2401 },
+      "the latest start" => { "IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS" => "3300", elapsed: 45.minutes.to_i + 1 } }.each do |name, setting|
+      it "begins no further product once #{name} is past" do
+        first = product(1)
+        second = product(2)
+        [ first, second ].each { |prepared| sold_out(prepared, at: at(10, 10)) }
+        seconds = 0
+        allow_any_instance_of(Imports::Automation::Writer).to receive(:stock).and_wrap_original do |original, *arguments|
+          original.call(*arguments).tap { seconds = setting[:elapsed] }
+        end
+        env = stock_released.merge(setting.except(:elapsed))
+
+        run = travel_to(at(10, 30)) { with_env(env) { Imports::Automation::Run.new(workspaces: import_workspaces, clock: -> { seconds }).call.run } }
+
+        expect(stock_writes.size).to eq(1)
+        expect(attempts.sole.prepared_product_id).to eq(first.id)
+        expect(run).to have_attributes(status: "time_box", stock_stop: nil)
+        expect(codes(run).count("time_box")).to eq(1)
+        expect(run.number(:stock_waiting)).to eq(1)
+      end
+    end
+
+    it "begins no further product after the supplier refused a refill's reading, also one that needs no reading" do
+      refill = product(0, read: at(3, 40))
+      raised = product(1, availability: "in_stock")
+      Imports::Decisions.new(raised, by: ScheduledStockHelpers::PERSON).record_purchase(kept_variant(raised), quantity: 3, purchased_on: Date.new(2026, 12, 16))
+      raised.decisions.update_all(created_at: at(9))
+      travel_to(at(11, 10)) { 2.times { shop.sell(sku_of(0)) } }
+      asked = supplier_answers(:refused)
+      # Both raise, and neither was looked at: the refill, the older product, comes first.
+      expect(refill.id).to be < raised.id
+
+      run = automate(time: at(11, 30))
+
+      expect(asked).to eq([ [ listing_of(refill).id ] ])
+      expect(shop.mutations).to be_empty
+      expect(attempts).to be_empty
+      expect(run).to have_attributes(status: "blocked", stock_stop: "supplier_refused")
+      expect(run.number(:stock_waiting)).to eq(1)
+    end
+
     it "writes nothing where the shop is not configured" do
       p1 = product
       sold_out(p1, at: at(10, 10))
@@ -796,6 +837,29 @@ RSpec.describe Imports::Automation::Maintenances do
       run = automate(time: berlin.local(2026, 12, 17, 0, 30))
       expect(run.stock_stop).to be_nil
       expect(shop.sent("SetStock").size).to eq(2)
+    end
+
+    it "ends the business day's stock writes at the third, a write the shop did not show as written counted" do
+      p1 = product
+      sold_out(p1, at: at(10, 10))
+      differed = lambda do |index|
+        other = create(:prepared_product)
+        push = other.shop_pushes.create!(dry_run: false, status: "incomplete", action: "maintain", started_by: Imports::Automation::BY, finished_at: at(9, index),
+                                         problems: [ { "code" => "differs_after_write", "detail" => "x" } ])
+        stock_attempt(other, at: at(9, index), status: "incomplete", push: push)
+      end
+      stock_attempt(create(:prepared_product), at: at(8), status: "incomplete")
+      2.times { |index| differed.call(index) }
+
+      run = automate(time: at(10, 30))
+      expect(run.stock_stop).to be_nil
+      expect(shop.sent("SetStock").size).to eq(1)
+
+      differed.call(2)
+      travel_to(at(11)) { listing_of(p1).update_columns(availability: "in_stock") }
+      run = automate(time: at(11, 30))
+      expect(run.stock_stop).to eq("doubts_today")
+      expect(ScheduledMaintenance.doubts_on(Date.new(2026, 12, 16))).to eq(3)
     end
 
     it "is closed as unknown where its process died, and nothing is written twice" do
