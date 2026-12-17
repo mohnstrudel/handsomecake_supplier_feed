@@ -31,8 +31,13 @@ read the supplier's listing again for the starting stock (see
 also creates the new products nothing stands in the way of as drafts, each
 on a dry run it made itself, within its limits, in the shop
 `IMPORT_AUTOMATION_SHOP` names ([`IMPORT.md`](IMPORT.md), "The drafts").
-**What does not exist yet**: anything else that writes by itself (a
-completion, an activation, the stock), and the rest listed under
+In the stage `activate` (owner, 2026-12-17, #29) it does the same and also
+activates the drafts it created itself, once they have waited and are what
+was planned, each on an activation dry run it made itself
+([`IMPORT.md`](IMPORT.md), "The activations"). Where the owner switched
+`IMPORT_AUTOMATION_STOCK` on, it keeps the stock in every stage but `off`
+(#30). **What does not exist yet**: anything else that writes by itself (a
+completion, a price, a cost, a warehouse location, a discount), and the rest listed under
 [Not built yet](#not-built-yet). The client refuses a mutation unless it
 was built to write, which three places do (see [Reading only](#reading-only)).
 
@@ -617,7 +622,7 @@ Decided by the owner on 2026-12-09:
 | A person says that a product of the shop is another statue; then it no longer stops the prepared one. | `Imports::Decisions#declare_other_statue`, `shopify:link ANOTHER_STATUE=yes` and the admin interface (see [Another statue](#another-statue)). |
 | A second statue of a character is created as the "2.0": the number stands in the SKU and in the title (`… - Reze 2.0 \| …`). | `Imports::SkuAssignment`, `Imports::Title`. A product that would have the SKU or the whole title of a statue a person said is another one is numbered on its next preparation; until then the plan is stopped (`sku_of_other_statue`, `title_of_other_statue`). |
 | A push from the admin interface is confirmed with the button of the page that names the product and the shop; the domain is not typed. | `Admin::ShopController#confirm`: the form carries the domain the page showed, and the write is refused when another one is configured by then. |
-| The admin interface may push one product a person confirmed: the second place that writes, beside the task; the third is the scheduled run's stage `drafts` (#28). | `ShopPushJob`, off until the owner sets `SHOPIFY_ADMIN_PUSH_ENABLED` (see [Pushing from the admin interface](#pushing-from-the-admin-interface)); not run against the live shop yet. |
+| The admin interface may push one product a person confirmed: the second place that writes, beside the task; the third is the scheduled run (its drafts, #28; its stock, #30; its activations in the stage `activate`, #29). | `ShopPushJob`, off until the owner sets `SHOPIFY_ADMIN_PUSH_ENABLED` (see [Pushing from the admin interface](#pushing-from-the-admin-interface)); not run against the live shop yet. |
 
 Decided by the owner on 2026-12-10:
 
@@ -674,15 +679,23 @@ shop (`CONFIRM`, the configured domain, typed out). Only then the task builds
 a client that may write, for that run. The admin interface is the second way
 to write: one product at a time, resting on a dry run a person confirmed
 (see [Pushing from the admin interface](#pushing-from-the-admin-interface)).
-The third and last is the scheduled run in the stage `drafts`
-(`Imports::Automation::Drafts`, #28): who is the scheduled run, which product
+The third and last is the scheduled run (`Imports::Automation::Writer`, for
+its drafts in the stages `drafts` and `activate`, #28; its stock alone under
+`IMPORT_AUTOMATION_STOCK`, #30; and its activations in the stage
+`activate`, #29): who is the scheduled run, which product
 the one whose dry run the run has just made, which shop
 `IMPORT_AUTOMATION_SHOP`, which the owner sets on the settings page or on the
 app and which must be
 the configured domain. It creates a new product as a draft, at most
 `IMPORT_AUTOMATION_DRAFTS_PER_RUN` a run and `IMPORT_AUTOMATION_DRAFTS_PER_DAY`
-a business day, and nothing else: no completion, activation, maintenance run
-or `REPLACE_OWN_SKUS` ([`IMPORT.md`](IMPORT.md), "The drafts"). All three ask
+a business day, and nothing else: no completion, maintenance run or
+`REPLACE_OWN_SKUS` ([`IMPORT.md`](IMPORT.md), "The drafts"). In the stage
+`activate` it activates a draft it created itself, at most
+`IMPORT_AUTOMATION_ACTIVATIONS_PER_RUN` a run and
+`IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY` a business day, once it is
+`IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS` old, with the conditions of
+[Activating a draft](#activating-a-draft) unchanged, a Seal client that
+reads, and the status alone ([`IMPORT.md`](IMPORT.md), "The activations"). All three ask
 `Shopify::WriteConfirmation` whether the three were said. The task refuses
 `BY` with the scheduled run's name, and no administrator can have it.
 
@@ -835,7 +848,10 @@ since the draft was written, a discount a run wrote to it, an image that
 was left out after it was sent: each is a difference, and a difference is
 for a person, who changes the prepared product, or the draft, or activates
 the draft in the shop themselves. The stock is not compared: from the
-moment the draft exists it is the maintenance run's.
+moment the draft exists it is the maintenance run's. The scheduled run
+looks at it before it activates (a draft with nothing on offer, or whose
+stock the rule would lower, waits; owner, 2026-12-17, #29, decision F); a
+person's activation does not.
 
 After the write the status is read back like everything else: `done` only
 when the shop says `ACTIVE` (`shopify.product_activated` in the log). A
@@ -845,8 +861,10 @@ of its own first.
 
 A run activates or replaces SKUs, never both, and an activation is never part
 of a push that creates or completes: a person can look at the draft in
-between. Nothing activates by itself; a schedule that does is part of the
-staged rollout (a later phase).
+between. By itself, only the scheduled run activates, in the stage
+`activate` (owner, 2026-12-17, #29): the drafts it created itself, after
+their waiting time, on a dry run of the same run, with these conditions
+unchanged ([`IMPORT.md`](IMPORT.md), "The activations").
 
 Checked against the live shop on 2026-12-10, with queries only: the new
 queries (`ProductStateMedia`, `ProductStateStock`, the published channels)
@@ -1574,11 +1592,12 @@ database (nothing was written to the shop, to Seal or anywhere else):
   `WRITE=yes`, a name, the products and the shop's domain typed out;
   `ShopPushJob`, which a push confirmed in the admin interface queues (the
   button of a page that names the product and the shop), with
-  `SHOPIFY_ADMIN_PUSH_ENABLED` on; and `Imports::Automation::Drafts`, the
-  scheduled run in the stage `drafts`, with `IMPORT_AUTOMATION_SHOP` naming
-  the configured shop. The first two write pushes, activations and
-  maintenance runs; the third creates new products as drafts and nothing
-  else. `spec/services/shopify/push_spec.rb` checks that there is no fourth
+  `SHOPIFY_ADMIN_PUSH_ENABLED` on; and `Imports::Automation::Writer`, the
+  scheduled run, with `IMPORT_AUTOMATION_SHOP` naming the configured shop.
+  The first two write pushes, activations and maintenance runs; the third
+  creates new products as drafts (stages `drafts` and `activate`), keeps
+  the stock alone under `IMPORT_AUTOMATION_STOCK`, and activates the drafts
+  it created itself (stage `activate`, #29), and nothing else. `spec/services/shopify/push_spec.rb` checks that there is no fourth
   place, that the third is called by the scheduled run alone and not from a
   job, and that it names no activation, maintenance run or SKU replacement.
   In the stage `dry_run` the scheduled run builds clients that read
@@ -1973,11 +1992,12 @@ dry runs".
 
 ## Not built yet
 
-Completions, activations, or prices, costs, warehouse locations and
-discounts on a schedule (#30, part 2), or pushes of several products at
-once from the admin interface: releasing those is the owner's (the staged
-rollout; the scheduled run's stage `dry_run` creates nothing, its stage
-`drafts` creates new products as drafts and nothing else, and its stock,
+Completions, or prices, costs, warehouse locations and discounts on a
+schedule (#30, part 2), or pushes of several products at once from the
+admin interface: releasing those is the owner's (the staged rollout; the
+scheduled run's stage `dry_run` creates nothing, its stage `drafts`
+creates new products as drafts and nothing else, its stage `activate` does
+that and activates the drafts it created itself (#29), and its stock,
 under `IMPORT_AUTOMATION_STOCK`, is the stock alone). An image the shop could not process is reported and not replaced:
 sending it again, or removing one that was left out later, is a person's
 work in the shop.

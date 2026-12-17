@@ -98,7 +98,7 @@ it works.
 | `app/services/imports/shop_values.rb`, `variant_reading.rb`, `variant_proposal.rb`, `variant_scope.rb`, `steps/propose_variant_values.rb`, `app/services/ai/prompts/variant_options.rb`, `app/services/ai/tasks/read_variant_options.rb`, `app/jobs/shop_references_job.rb` | Edition, colour and scale of a variant from the shop's entries: `ShopValues` (the shop's editions, colours and scales from the latest reading), `VariantReading` (code's reading of one option value), `VariantProposal` (the proposal per listing and code's checks), `VariantScope` (what the photos' description of each version says: tiers, level or nothing), the step `variant_values`, the model's question where code does not settle a listing, and the job of the button "Read the shop's entries again". |
 | `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb` | A successor listing (a pre-order that closed, or a listing that is gone or discontinued, that returns in stock under a new URL): `Rule` (the candidates, from the database), `Titles` (what two titles say beyond state, studio and character), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `Join` (what a join changes and its undo puts back), `Lapse` (when a proposal no longer stands, and the one-off task `bin/rails imports:lapse_proposals`), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
 | `app/services/imports/image_order.rb`, `steps/order_images.rb`, `app/services/ai/prompts/image_framing.rb`, `app/services/ai/tasks/describe_framing.rb` | The first two images of a new product in the shop: the model's description of each approved photo (`ImageFraming`), the rule that picks the first and the second (`ImageOrder`), the one reader of the shop's order (`ImageOrder.arrange`, `PreparedProduct#shop_images`), the step `image_order`, and the two places on `prepared_products`. |
-| `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/models/scheduled_draft.rb`, `app/models/scheduled_maintenance.rb`, `app/models/automation_stop.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/controllers/admin/automation_stops_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), `Drafts` (the stage `drafts`: creates new products as drafts; one attempt per product, table `scheduled_drafts`; an administrator's stop, table `automation_stops`), `DraftCheck` (why it does not create a product by itself), `Writer` (the third place that writes: builds the scheduled run's writing clients), `Maintenances` (keeps the stock where the owner released it; its attempts, table `scheduled_maintenances`), `MaintenanceCheck` (what calls for a maintenance run, and why a product waits), and its page and panel in the admin interface. |
+| `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/models/scheduled_draft.rb`, `app/models/scheduled_maintenance.rb`, `app/models/automation_stop.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/controllers/admin/automation_stops_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), `Drafts` (the stages `drafts` and `activate`: creates new products as drafts; one attempt per product, table `scheduled_drafts`; an administrator's stop, table `automation_stops`), `DraftCheck` (why it does not create a product by itself), `Activations` (the stage `activate`: activates the run's own drafts; one attempt per product, table `scheduled_activations`, `app/models/scheduled_activation.rb`), `ActivationCheck` (which drafts, and why one waits), `Writer` (the third place that writes: builds the scheduled run's writing clients), `Maintenances` (keeps the stock where the owner released it; its attempts, table `scheduled_maintenances`), `MaintenanceCheck` (what calls for a maintenance run, and why a product waits), and its page and panel in the admin interface. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
 | `app/services/shopify/push.rb`, `maintenance.rb`, `listing_reading.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, the discounts, and for a product the import created its price, cost and warehouse location), `ListingReading` (the supplier's listings a run that would create reads again for the starting stock), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
@@ -352,7 +352,7 @@ Read `docs/AI.md` first.
   a model only with `IMPORT_AI_ENABLED=true`; do not weaken either, and do not
   run them that way unless the owner asked for that run. The scheduled run
   (`bin/rails imports:automate`) asks a model by itself only where the owner
-  set both, on the settings page or on the app, a stage (`IMPORT_AUTOMATION=dry_run` or `drafts`) and
+  set both, on the settings page or on the app, a stage (`IMPORT_AUTOMATION=dry_run`, `drafts` or `activate`) and
   `IMPORT_AI_ENABLED=true`, and only within the budgets that exist (owner,
   2026-12-10): a budget that is used up, or model work that is off, lets it
   go on with what needs no model and say why; model work switched off on
@@ -623,10 +623,12 @@ Read `docs/IMPORT.md` first.
     limit for an open proposal, unless the owner asks for one.
 * A new admin route gets a line in `spec/requests/admin/sessions_spec.rb`,
   which proves that it needs a session and changes nothing without one.
-* **The scheduled run prepares, makes dry runs and, in the stage `drafts`,
-  creates new products as drafts, and keeps the stock where the owner
+* **The scheduled run prepares, makes dry runs and, in the stages `drafts`
+  and `activate`, creates new products as drafts, in the stage `activate`
+  activates the drafts it created, and keeps the stock where the owner
   switched that on, and only in the stage the owner released**
-  (owner, 2026-12-10; the stage `drafts`: #28; the stock: #30). `bin/rails imports:automate`, which
+  (owner, 2026-12-10; the stage `drafts`: #28; the stock: #30; the stage
+  `activate`: owner, 2026-12-17, #29). `bin/rails imports:automate`, which
   Heroku Scheduler starts every hour, does nothing while `IMPORT_AUTOMATION`
   is off, its default, or set to anything that is not a stage of this
   version. In the stage `dry_run` it prepares what is new since
@@ -648,24 +650,38 @@ Read `docs/IMPORT.md` first.
   with the password) or on the app: never in code, a seed, a migration, CI
   or a development environment (specs set it against the stand-ins only).
   A run reads the stage again before each product and each dry run: off
-  ends it there (`stage_off`). `drafts` is the one stage that writes, and
-  it writes one thing (the next rule). The stock is no stage:
-  `IMPORT_AUTOMATION_STOCK` releases it in every stage that runs (the rule
-  after it). Do not add another stage, a switch, or a value that counts as
-  either, that writes to a shop; an activation, a completion, a price, a
-  cost, a warehouse location or a discount on a schedule is the owner's to
-  release, ticket by ticket (#29, #30 part 2). Nothing else starts a preparation on a schedule, and
+  ends it there (`stage_off`). For what it may write, a run keeps the
+  stage it started with: one that started in `drafts` activates nothing.
+  Two stages write, and each names what it does: `drafts` creates drafts
+  (the next rule), and `activate` does what `drafts` does and activates
+  the drafts the run created (the rule after it; owner, 2026-12-17, on
+  #29: a fourth stage, not a switch of its own: "Versuche es bitte doch
+  mit einer vierten Stufe"). There is no "or higher": code asks whether a
+  stage creates drafts or activates
+  (`FeedSettings.import_automation_creates_drafts?`,
+  `import_automation_activates?`, `ImportRun#creates_drafts?`,
+  `#activates?`), from the lists in `FeedSettings`, and compares a stage
+  with a literal nowhere else
+  (`spec/services/imports/automation/stages_spec.rb`). The stock is no
+  stage: `IMPORT_AUTOMATION_STOCK` releases it in every stage that runs
+  (the rule after them). Do not add a fifth stage, a switch, or a value
+  that counts as either, that writes to a shop, or a stage that writes
+  without naming what it includes; a completion, a price, a cost, a
+  warehouse location or a discount on a schedule is the owner's to
+  release, ticket by ticket (#30 part 2). Nothing else starts a preparation on a schedule, and
   nothing but the three places below writes to a shop (rule 12 applies in
   spirit).
-* **In the stage `drafts` the scheduled run creates a new product as a
-  draft, and nothing else** (owner, 2026-12-10: the automation also pushes
+* **In the stages `drafts` and `activate` the scheduled run creates a new
+  product as a draft, and `Imports::Automation::Drafts` does nothing
+  else** (owner, 2026-12-10: the automation also pushes
   products that have no problem; #28; `docs/IMPORT.md`, "The drafts").
   `Imports::Automation::Drafts` writes through
   `Imports::Automation::Writer`, the third place that builds a writing
   client (below), and through nothing else. `Imports::Automation::Run` calls it and nothing else
   does, in the task's process and under the run's lock: no job, no second
   caller. It writes only where all of this holds, checked by code under the
-  product's lock: the stage is exactly `drafts`, and
+  product's lock: the stage creates drafts (`drafts` or `activate`), now
+  and when the run started, and
   `IMPORT_AUTOMATION_SHOP` names the configured shop; no administrator
   stopped it (`automation_stops`); the product is `ready`, not held, has no
   product in the shop and no open successor proposal, its listing was first
@@ -703,6 +719,69 @@ Read `docs/IMPORT.md` first.
   * the stage, `IMPORT_AUTOMATION_SHOP` or the switch in code, a seed, CI,
     a development environment, a migration or a default of the registry
     (specs set them against the stand-ins only).
+* **In the stage `activate` the scheduled run activates the drafts it
+  created itself, once they have waited and are what was planned, and
+  writes nothing else of them** (owner, 2026-12-17, #29: the fourth stage;
+  `docs/IMPORT.md`, "The activations"). `Imports::Automation::Activations`
+  writes through `Imports::Automation::Writer`, the third place that
+  builds a writing client (below), and through nothing else.
+  `Imports::Automation::Run` calls it and nothing else does, after the
+  stock and before the preparation, in the task's process and under the
+  run's lock: no job, no webhook, no second caller. It writes only where
+  all of this holds, checked by code under the product's lock: the stage
+  is exactly `activate`, now and when the run started, and
+  `IMPORT_AUTOMATION_SHOP` names the configured shop; no administrator
+  stopped the run's writes (`automation_stops`); the shop's product is a
+  draft the scheduled run created (`shop_products`: the origin `created`,
+  linked by the scheduled run), not in this run, and at least
+  `IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS` ago; the product is `ready`,
+  not held, has no open successor proposal and no step of its preparation
+  due, and nobody is at it (`Imports::Automation.person_at?`); the stock
+  rule leaves it a unit on offer and wants no number lowered; the
+  scheduled run never set out to activate it before
+  (`scheduled_activations`: one row per product, written before anything
+  is sent, never deleted); and the write rests on an activation dry run
+  this run made minutes before, that found nothing in the way, plans the
+  status and nothing else, and notes nothing but what
+  `ActivationCheck::NOTES_THAT_PASS` names. The write is `Shopify::Push`
+  with `activate` as it is, told which dry run it rests on, so that every
+  condition of the activation (below) holds as for a person's. At most
+  `IMPORT_AUTOMATION_ACTIVATIONS_PER_RUN` a run and
+  `IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY` a business day, counted by
+  attempts. A write that does not read back as `done` ends the
+  activations of the run; one that failed, or whose outcome is not known,
+  ends them for the business day, and so does such a draft of that day.
+  By the owner's decisions of 2026-12-17 (#29), a draft a person pushed is
+  activated by a person, a draft whose creation failed waits until a
+  person's push completed it, and a product whose one attempt did not end
+  `done` is activated by a person. One draft is kept back by pausing its
+  product. Do not add
+  * an activation of a product the shop had before, of a draft a person
+    pushed, of a draft in the run that created it, or before its waiting
+    time; a waiting time of 0;
+  * a change of what `Shopify::Push` with `activate` requires for the
+    scheduled run, a way past one of its conditions, or a push, a
+    completion, a price, the stock or a request to Seal in the same write,
+    to make a draft pass;
+  * any other status: the run never archives a product or sets one back to
+    a draft, and nothing undoes an activation by code;
+  * a write that rests on a person's dry run, on one of an earlier run, or
+    on none, or that the push does not check again under the lock
+    (`confirms:`);
+  * a second attempt for a product, a retry, or a way to delete or reopen a
+    `scheduled_activations` row;
+  * a code in `NOTES_THAT_PASS` without the owner's word;
+  * a request to the supplier for it, or an event that starts it: a
+    webhook, a job, a decision, the release of a hold;
+  * a value of a limit that means "no limit", or a default above the
+    owner's numbers;
+  * a stop that leaves the activations running, or a way for the stop to
+    switch writing on;
+  * a switch, or a stage other than `activate`, that activates; the stage
+    in code, a seed, CI, a development environment, a migration or a
+    default of the registry (specs set it against the stand-ins only);
+  * the daily run, a recurring task, a job or `shopify:push` on a schedule
+    as a second way.
 * **Where the owner switched it on, the scheduled run keeps the stock by
   itself, and writes nothing else of a product the shop has** (owner,
   2026-12-16, #30: "The scheduled run may write the stock by itself once
@@ -811,18 +890,22 @@ Read `docs/SHOPIFY.md` first.
      have it); which product is the one whose dry run the run has just
      made; which shop is `IMPORT_AUTOMATION_SHOP`, which the owner sets with
      the stage, on the settings page or on the app, and which must be the
-     configured domain. It builds them for two things and no other, each
+     configured domain. It builds them for three things and no other, each
      under its own release: the creation of a new product as a draft, in
-     the stage `drafts`, for `Imports::Automation::Drafts`; and a
-     maintenance run of the stock alone, under `IMPORT_AUTOMATION_STOCK`,
-     for `Imports::Automation::Maintenances` (owner, 2026-12-16, #30), with
-     a Seal client that reads. Never `activate` or `replace_own_skus`, never
-     a price (see "Changing the preparation of products").
+     the stages `drafts` and `activate`, for `Imports::Automation::Drafts`;
+     a maintenance run of the stock alone, under `IMPORT_AUTOMATION_STOCK`,
+     for `Imports::Automation::Maintenances` (owner, 2026-12-16, #30); and
+     the activation of a draft the scheduled run created, in the stage
+     `activate`, for `Imports::Automation::Activations` (owner, 2026-12-17,
+     #29); the last two with a Seal client that reads. Never
+     `replace_own_skus`, never a completion, never a price (see "Changing
+     the preparation of products").
 
   There is no fourth place. Do not add one, a default that writes, a way
   around one of the conditions or a second caller of `ShopPushJob`, of
   `Imports::Automation::Drafts`, of `Imports::Automation::Maintenances`, or
-  of `Imports::Automation::Writer` beyond those two, and do
+  of `Imports::Automation::Activations`, or of `Imports::Automation::Writer`
+  beyond those three, and do
   not widen the job to several products, a schedule or `REPLACE_OWN_SKUS`.
   `spec/services/shopify/push_spec.rb` checks that exactly these three places
   build a writing client, each from `Shopify::WriteConfirmation`.
@@ -833,14 +916,17 @@ Read `docs/SHOPIFY.md` first.
   interface it is `SHOPIFY_ADMIN_PUSH_ENABLED`, which only the owner sets on
   the settings page or on the app, and with it each push is still one
   product a person confirmed.
-  For the scheduled run it is the stage `drafts` together with
+  For the scheduled run it is the stage `drafts` or `activate` together with
   `IMPORT_AUTOMATION_SHOP`, which only the owner sets on the settings page
   or on the app; the first
   run against the live shop is his word for that run, with both limits at
   1. For the stock it is `IMPORT_AUTOMATION_STOCK` together with a stage
   that runs and `IMPORT_AUTOMATION_SHOP`, which only the owner sets on the
   settings page or on the app; the first run against the live shop is his
-  word for that run, with both stock limits at 1. Do not set the switches,
+  word for that run, with both stock limits at 1. For the activation it is
+  the stage `activate` together with `IMPORT_AUTOMATION_SHOP`; the first
+  run against the live shop is his word for that run, with both
+  activation limits at 1. Do not set the switches,
   the stage or `IMPORT_AUTOMATION_SHOP` in code, a
   seed, a CI configuration, a development environment, a migration or a
   default of the registry (specs set it against the stand-in shop only), and do not
@@ -943,16 +1029,19 @@ Read `docs/SHOPIFY.md` first.
   a value a person set or to another field.
 * **A draft is activated by a run of its own, and only as it was planned**
   (owner, 2026-12-10). `Shopify::Push` with `activate` sends the status
-  `ACTIVE` and nothing else, in the task and `ShopPushJob` and nowhere else
-  (the scheduled run never activates),
-  for a product the import created (`shop_products.origin`) that the shop
+  `ACTIVE` and nothing else, in the task, in `ShopPushJob`, and, in the
+  stage `activate` (owner, 2026-12-17, #29), in the scheduled run, for the
+  drafts it created itself (`Imports::Automation::Activations`), and
+  nowhere else; for a product the import created (`shop_products.origin`) that the shop
   has as a draft, that lacks nothing the plan names, differs in nothing the
   completion compares, and whose images are all processed. Do not activate
   in a run that creates or completes; do not activate a product the shop
   had before, an archived one, or one that differs "only a little": a
-  difference is a person's to settle. Do not write any other status, and do
-  not add an activation that runs by default or on a schedule: releasing
-  that is the owner's (the staged rollout).
+  difference is a person's to settle. Do not write any other status.
+  Nothing activates by default, and on a schedule only the scheduled run
+  does, in the stage `activate`, which only the owner sets (see "Changing
+  the preparation of products"): do not add another activation on a
+  schedule, in a job, a recurring task, a webhook or the daily run.
 * **The stock follows the owner's rule, and only the maintenance run writes
   it** (owner, 2026-12-08; `Stock::Policy`, docs/SHOPIFY.md, "Stock"): the
   owner's own units first; otherwise two on offer while the supplier
@@ -1213,6 +1302,7 @@ Read `docs/IMPORT.md`, "The daily report", first.
   (`Admin::ShopLinks`, `Admin::ShopNumbers`, `Stock::Status`, `Ai::Budget`,
   `Imports::Automation::Selection`, `Imports::Automation::DraftCheck`,
   `Imports::Automation::MaintenanceCheck`,
+  `Imports::Automation::ActivationCheck`,
   `ShopPush.latest_states`, `FeedSettings::History`). A number the
   report needs that they lack is added to them, never counted a second way
   in the report.
@@ -1265,7 +1355,8 @@ it, and when", first.
   the shop's stock by queries (`Stock::Reconciliation`).
 
 Do not add to it a write to a shop or to Seal (the scheduled run keeps the
-stock; the daily run never does), a push or a dry run, a
+stock and activates its drafts; the daily run never does either), a push
+or a dry run, a
 preparation, a model call, a queued job, a retry after a refusal by the
 supplier on the same day, a time in UTC, or a recurring Solid Queue task
 for one of its jobs. `spec/services/daily/run_spec.rb` checks what it
