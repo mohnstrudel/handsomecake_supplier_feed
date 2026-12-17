@@ -7,14 +7,17 @@ understood, and writes a *prepared product* with variants, prices, names, SKUs,
 reviewed images and a description, together with everything a person has to
 look at before the product is offered.
 
-The preparation writes to no shop. A prepared product reaches the shop only
+The preparation writes to no shop. A prepared product reaches the shop
 through a push a person confirmed ([`SHOPIFY.md`](SHOPIFY.md)): the task
 `bin/rails shopify:push`, or the section "Shop" of the admin interface once
-the owner released that. A scheduled run prepares what is new and what is
-due again, and reads what a push would do, once the owner released its stage;
-it writes to no shop either (see "The scheduled run"). Its stock is kept afterwards by the owner's rule,
-in a maintenance run, written in the same two places as a push
-([`SHOPIFY.md`](SHOPIFY.md), "Stock"). A mail once a day says what the
+the owner released that; or, in the stage `drafts`, through the scheduled
+run, which creates it as a draft. A scheduled run prepares what is new and
+what is due again, and reads what a push would do, once the owner released
+its stage (see "The scheduled run"). Its stock is kept afterwards by the
+owner's rule, in a maintenance run, written in the same two places as a
+push, and by the scheduled run where the owner switched that on
+(`IMPORT_AUTOMATION_STOCK`, in the stages `dry_run` and `drafts`; "The
+stock, by itself") ([`SHOPIFY.md`](SHOPIFY.md), "Stock"). A mail once a day says what the
 import did and what waits for a person (see "The daily report"). A
 pre-order that returns in stock under a new URL, and a listing in stock the
 supplier replaces with a new one, joins the product of the shop it was (see
@@ -1552,8 +1555,15 @@ stage the owner set, on the settings page or on the app (owner, 2026-12-10):
 | `IMPORT_AUTOMATION` | What a run does |
 | --- | --- |
 | `off`, the default; unset; any other value | Nothing. It says so: the event `import.automation_off` and the task's output name a value that is not a stage (a stage of a later version, `activate`, included). No run is recorded. |
-| `dry_run` | Prepares what is new and what is due again, then reads what a push would do for the ready products whose dry run is due. It writes nothing to the shop or to Seal. |
-| `drafts` | What `dry_run` does, and then creates the new products nothing stands in the way of as drafts, in the shop `IMPORT_AUTOMATION_SHOP` names, within its limits (see "The drafts"). It creates and does nothing else: no completion, activation, stock or price. |
+| `dry_run` | Prepares what is new and what is due again, then reads what a push would do for the ready products whose dry run is due. It creates, completes and activates nothing and writes nothing to Seal; it writes the stock only under its own switch (below). |
+| `drafts` | What `dry_run` does, and then creates the new products nothing stands in the way of as drafts, in the shop `IMPORT_AUTOMATION_SHOP` names, within its limits (see "The drafts"). It creates and does nothing else: no completion, activation or price; the stock only under its own switch. |
+
+The stock is no stage (owner, 2026-12-16, #30): where the owner switched
+`IMPORT_AUTOMATION_STOCK` on, on the settings page or on the app, a run in
+either stage first keeps the stock of the variants the import keeps, in the
+shop `IMPORT_AUTOMATION_SHOP` names, within its own limits (see "The stock,
+by itself"). The stage `off` stops it too. The switch is off after the
+merge.
 
 Only the owner sets the stage, on the settings page (an administrator marked
 as owner, on its confirmation page with the password) or on the app; never
@@ -1561,7 +1571,8 @@ code, a seed, a migration, CI or a development environment (`AGENTS.md`). A
 run reads the stage again before each product and each dry run: a stage set
 to `off` on the settings page while a run works ends the run there (the note
 `stage_off`; the rest waits), and `drafts` set back to `dry_run` creates no
-further draft. Model work switched off there holds from the next product. Only the exact value `drafts` writes
+further draft. The stock's switch is read the same way, before each
+product. Model work switched off there holds from the next product. Only the exact value `drafts` writes
 (spaces and capitals aside): there is no "drafts or higher". The stage that
 activates (#29) is a later ticket and is not accepted here.
 
@@ -1609,7 +1620,9 @@ again (its eligibility input changed), so that the pipeline excludes it.
    nothing. A run still recorded as `running` belongs to a process that died:
    it is closed as `interrupted`.
 3. Records the run (`import_runs`, `running`).
-4. Prepares the products the selection took, one after the other, through
+4. Where the stock is released: keeps the stock (see "The stock, by
+   itself"). A refusal by the supplier there ends the run.
+5. Prepares the products the selection took, one after the other, through
    `Imports::Runner`, under each product's lock as before. Model work only
    under `IMPORT_AI_ENABLED` and within the budgets that exist: a daily or
    monthly budget that is used up when the run starts means no model is
@@ -1621,14 +1634,14 @@ again (its eligibility input changed), so that the pipeline excludes it.
    (`IMPORT_JOIN_SUCCESSORS`), a run joins a successor listing by itself
    where everything agrees, and leaves a product of the shop alone that a
    person is at (`successor_busy`; see "A successor listing").
-5. Stops at its time box (`IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS`, 40
+6. Stops at its time box (`IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS`, 40
    minutes, below the hourly interval): what was not reached waits for the
    next run. A supplier that refuses access ends the run (`AGENTS.md`,
    rule 7).
-6. Makes the dry runs that are due (below).
-7. In the stage `drafts`, where the dry runs did not stop and the supplier
+7. Makes the dry runs that are due (below).
+8. In the stage `drafts`, where the dry runs did not stop and the supplier
    did not refuse: creates the drafts (see "The drafts").
-8. Finishes the record: how it ended, the counts, the model calls and their
+9. Finishes the record: how it ended, the counts, the model calls and their
    cost, what it said; and logs `import.automation_finished`.
 
 A run that is stopped (SIGTERM at a restart, Ctrl-C) records itself as
@@ -1797,7 +1810,7 @@ the next run (`drafts_waiting`).
 | `write_failed` | A write failed, or the shop's client met an error: no further draft is created this business day, and the run is `blocked`. |
 
 The two limits and the time are notes, not stops. The stop of an
-administrator is the button "Stop creating drafts" on `/admin/import_runs`
+administrator is the button "Stop the scheduled run's writes" on `/admin/import_runs`
 and on the panel of the shop import page: read from the database before
 every product, so that it also holds a run that is going, and in force
 until an administrator releases it. It only stops: releasing it gives back
@@ -1823,6 +1836,158 @@ failed) is linked, so every later push of it is a completion: a person's
 mutations of the creation; Seal, to append a pre-order to its rule, as a
 person's push does. Not the supplier, in the write.
 
+### The stock, by itself
+
+Where the owner switched it on (`IMPORT_AUTOMATION_STOCK`, owner,
+2026-12-16, #30: "The scheduled run may write the stock by itself once the
+owner switches `IMPORT_AUTOMATION_STOCK` on"; part 1, the stock alone), a
+run in the stage `dry_run` or `drafts` first keeps the stock of the
+products the import keeps it of, through
+`Imports::Automation::Maintenances`, before anything else. The stock is no
+stage: the switch holds in both stages that run and in none other, and
+setting the stage back to `dry_run` does not stop the cuts (decision C).
+Each write is a maintenance run of the stock alone (`Shopify::Push` with
+`maintain` and `values: false`: no price, cost, warehouse location or
+discount, nothing to Seal, the note `values_left`), on a maintenance dry run
+the run made minutes before, and every rule of the stock holds as for a
+person's run ([`SHOPIFY.md`](SHOPIFY.md), "Stock"): the compare-and-set, a
+fresh reading for a refill, no refill while units are on offer, the owner's
+units first, closed or gone is 0 or the owner's units, an open successor
+proposal holds the stock, a listing that could not be read keeps its stock,
+no orders, the ledger, every mutation sent once. It writes through
+`Imports::Automation::Writer`, the third place that builds a writing
+client, with a Seal client that reads; `Imports::Automation::Run` is the
+only caller, in the task's process, under the run's lock.
+
+**What calls for a run** is `Imports::Automation::MaintenanceCheck`, from
+the database alone: a product with a variant the import keeps
+(`ShopVariant.managed`) for which `Stock::Status` says the rule wants
+another number than the shop last stated. A refill counts only where the
+plan, built from the database, is not blocked. Every trigger (a sale, a
+return, a person's change in the shop, the supplier sold out, delivers
+again, states another number, closed or is gone, a purchase, a take-over, a
+successor proposal opened, decided or lapsed) is a change of that
+comparison: nothing signals a run, and a webhook starts nothing. The run
+reads the shop's levels of the variants it keeps at its start
+(`Stock::Reconciliation`, queries only), so that the comparison rests on
+numbers minutes old, with or without a webhook subscription. It takes what
+only cuts to 0 first (every variant due goes to 0, none is raised), then
+what else lowers, then the rest; within each, the product it looked at
+longest ago first, then by ID.
+
+**A product that waits**, though something is due (the first that holds):
+
+| Code | It waits because |
+| --- | --- |
+| `person_at` | A person is at it: a waiting request, a push of theirs younger than 30 minutes, a queued preparation. |
+| `stock_in_doubt` | A stock write of the scheduled run failed, did not read back, or has no outcome, and no maintenance run of a person came after it: any push of a person with `maintain` started after the write, a dry run ("Check stock and prices") included, lifts it. Where it failed or has no outcome, a later reading of the shop that shows every number the write started from lifts it: the next run writes it anew (decision D). |
+| `restless` | The scheduled run wrote its stock six times this business day: something else changes the number back, and a person looks. |
+| `stock_error` | A run of this business day met an error in its stock work for the product outside a write (its dry run, the checks; `import_runs.stock_errors`): it waits until the next business day, so that it does not come first again every hour. |
+| `looked_at` | The run's latest look at it, less than `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` ago, had nothing to send for a reason only a person lifts: blocked for `shop_product_missing` or `stock_location_unclear`, or noted `scopes_missing`, or `stock_location_changed`, `stock_item_missing` or `stock_not_at_location` for the variant that is due. |
+| `supplier_refused` | Only a refill is due, and the supplier refused its latest synchronisation: nothing asks it again until one goes through (`AGENTS.md`, rule 7). |
+
+**The write rests on its own dry run**: the scheduled run's, of this run,
+at most ten minutes old, a maintenance run that is `planned`, would send
+something, plans stock steps and nothing else, and notes nothing but what
+`MaintenanceCheck::NOTES_THAT_PASS` names (`plan_blocked`,
+`stock_not_taken_over`, `stock_not_recorded`, `stock_location_changed`,
+`stock_item_missing`, `stock_not_at_location`, `refill_waits`,
+`supplier_unknown`, `successor_proposed`, `still_in_instalment_plan`,
+`values_left`). Every other note waits for a person; a spec fails when a
+note the maintenance run can make is in neither list. The push checks the
+dry run again under the product's lock and sends nothing unless what it
+would send is exactly what the dry run showed (`preview_outdated`).
+
+**One run, in order.** (1) An attempt a process that died left open is
+closed as `unknown`. (2) The gates, before the first product and before
+each one; the first that holds ends the stock writes of the run
+(`import_runs.stock_stop`, a note, `import.automation_stock_stopped`); the
+limits and the time are notes only:
+
+| Code | Gate |
+| --- | --- |
+| `stock_not_released` | The switch is off, or the stage is `off`. |
+| `shop_not_named` | `IMPORT_AUTOMATION_SHOP` is not the configured domain. |
+| `stopped_by_person` | An administrator stopped the scheduled run's writes. |
+| `doubts_today` | Three stock writes of this business day ended `failed` or `unknown`, or `incomplete` with `differs_after_write` (the shop did not show what they wrote). |
+| `shop_stopped` | The shop is not configured, does not answer, its references or its levels could not be read, or a request met a refusal, a throttle or an unusable answer. |
+| `supplier_refused` | The supplier refused a reading in this run: nothing further is written in it. |
+| `stock_run_limit`, `stock_day_limit`, `time_box` | The limits (the day's not for a product the rule only cuts to 0) and the run's time box. |
+
+(3) The shop's levels are read. Where the shop refuses that reading,
+throttles it past the client's wait or answers what cannot be used, the
+run's stock writes end (`shop_stopped`) and the run sends the shop nothing
+further: no dry run and no draft follow (`shop_stop`, as after such an
+answer in a dry run; the run is `blocked`). (4) Per due product, under its lock: what
+makes it wait (skipped without a request); its dry run, which for a product
+that lowers asks the supplier nothing, and for a refill reads the listing
+again within the run's limit of listings (`IMPORT_AUTOMATION_LIMIT`, shared
+with the dry runs' readings for a starting stock; none of a supplier that is
+switched off or refused its latest synchronisation, and none further after
+a reading was refused or found another synchronisation's lock held);
+nothing to send (`stock_nothing`) or blocked (`stock_left`): the next
+product; the write's own checks and the gates again; the attempt
+(`scheduled_maintenances`, a row committed outside any transaction before
+anything is sent, never deleted); the write (`Writer#stock`); its outcome
+on the row, in an `ensure`:
+
+| The write | What follows |
+| --- | --- |
+| `done` | `stock_written`; on to the next product. |
+| `blocked` with `preview_outdated`, or `incomplete` with `stock_changed_meanwhile` | Something came in between (a sale, a decision). Nothing was overwritten. On to the next product; the next run reads again. |
+| `blocked` for anything else | Nothing was sent. The run's stock writes end (`write_blocked`). |
+| `incomplete` with `differs_after_write` | The shop does not show what the run wrote: the product is in doubt, and the run's stock writes end (`write_differs`). It counts among the day's doubts: the third ends them for the day. |
+| `failed`, an error, no push | The product is in doubt; the run's stock writes end (`write_failed`); the run is `blocked`. The third of a business day ends them for the day. |
+| The process died | The row stays open; the next run closes it as `unknown`, which counts like `failed`. |
+
+An error outside the write (the product's dry run, the checks) is caught
+per product: the run notes `stock_error` with the error's class alone (a
+message may carry data; `import.automation_stock_error`), records the
+product in `import_runs.stock_errors`, where it waits until the next
+business day (`stock_error` above), and goes on with the next product. An
+error of the stock work as a whole (the closing of open attempts, the list
+of what is due) ends the stock work of the run (`stock_stop`
+`stock_error`, `import.automation_stock_failed`), and the run goes on with
+the preparation, the dry runs and the drafts. Either way the run ends as
+`failed`.
+
+(5) The run goes on as before: the preparation, the dry runs, the drafts. A
+refusal by the supplier during a refill's reading ends the run, as one
+during the preparation does.
+
+**The limits** (owner, 2026-12-16, decision A): at most
+`IMPORT_AUTOMATION_STOCK_PER_RUN` (10) products a run and
+`IMPORT_AUTOMATION_STOCK_PER_DAY` (40) a business day, counted by attempts,
+a failed one included. "A cut to 0 does not count against the day": a
+product the rule only cuts to 0 (every variant that is due goes to 0, and
+none is raised; `scheduled_maintenances.cuts_to_zero`) is not counted
+against the day and is not held back by it, since the shop must not go on
+selling what the supplier no longer delivers. Every other product counts:
+a cut to a number above 0 (it still comes before what raises), and a
+product that lowers one variant and raises another. The run's limit counts
+every attempt. The first run against the live shop uses 1 and 1.
+
+**No loop.** The run asks whether the rule wants another number than the
+shop states, never whether something happened. Its own write moves both
+sides at once: the ledger entry changes what is on offer, and the
+read-back records the shop's new number. The webhook about that write
+brings the number the read-back recorded already. Where the read-back
+failed, the product looks due once more; the next run reads the level
+first, sees the truth, and has nothing to send.
+
+**The stop.** The button "Stop the scheduled run's writes" on
+`/admin/import_runs` and on the panel of the shop import page stops the
+drafts and the stock alike, at once, also in a run that is going; a write
+under way is finished.
+
+**What it shows.** The page of the scheduled runs says what the run would
+lower and raise now and what waits for which reason
+(`MaintenanceCheck#summary`, each count a link to the products), names the
+products in doubt, and has a column of each run's stock numbers; a
+product's section "Shop" says when a stock write of the run left it in
+doubt; `bin/rails ops:check` says whether the stock is ready to be switched
+on; the daily report has a section of its own.
+
 ### The record
 
 Every run that took its lock, and every run that was skipped, is a row of
@@ -1835,8 +2000,8 @@ finished row has an end).
 | `running` | Not finished yet, or its process died (the next run closes it). |
 | `done` | It did what was due, as far as its limit reached. |
 | `time_box` | It stopped at its time box; the rest waits. |
-| `blocked` | The supplier refused access (the run ended) or the reading of a listing (no further listing was read), or the shop or Seal stopped its dry runs, or a draft failed or its outcome is not known (stage `drafts`). |
-| `failed` | An error it did not expect; the record says which class. |
+| `blocked` | The supplier refused access (the run ended) or the reading of a listing (no further listing was read), or the shop or Seal stopped its dry runs, or a draft failed or its outcome is not known (stage `drafts`), or a stock write failed or its outcome is not known. |
+| `failed` | An error it did not expect; the record says which class. An error of its stock work does not end the run: the rest is done, and the run ends as `failed`. |
 | `skipped` | Another run was working; this one did nothing. |
 | `interrupted` | Its process was stopped, or died, before it finished. |
 
@@ -1846,8 +2011,11 @@ run, model calls; dry runs that would create, complete, were blocked, had
 nothing to send, were left to a person or wait; listings its dry runs asked
 the supplier for again (`listings_read`, a refused or failed reading
 included); in the stage `drafts`, drafts created, incomplete, failed and
-blocked, left to a person and waiting. `ai_stop` and `shop_stop` say why
-model work or the dry runs stopped, `write_stop` why the drafts stopped, `ai_cost_usd` what the run's model calls cost (`BigDecimal`), and
+blocked, left to a person and waiting; where the stock is released
+(`keeps_stock`), stock writes done, incomplete, failed and blocked, products
+with nothing to send, left and waiting. `ai_stop` and `shop_stop` say why
+model work or the dry runs stopped, `write_stop` why the drafts stopped,
+`stock_stop` why the stock writes stopped, `ai_cost_usd` what the run's model calls cost (`BigDecimal`), and
 the notes say it in sentences, also why no further listing was read
 (`reading_limit`, `reading_refused`, `reading_busy`, `reading_held_back`).
 The page of the scheduled runs (`/admin/import_runs`) shows the listings
@@ -1858,7 +2026,10 @@ a credential is in the row or the log. The events are
 `…_off`, and for the drafts `import.automation_draft` (the run, the
 product, the status and the steps), `import.automation_drafts_stopped` (the
 code), `import.automation_draft_unknown`, `import.automation_stop` and
-`import.automation_stop_released` (the stop's row). The task ends with
+`import.automation_stop_released` (the stop's row), and for the stock
+`import.automation_stock` (the run, the product, the status and the steps'
+names and statuses), `import.automation_stock_stopped` (the code) and
+`import.automation_stock_unknown`. The task ends with
 status 1 when a run failed or was blocked. The page of the scheduled runs
 says, in every stage but `off`, what stage 2 would create now and how many
 products wait for which reason (`DraftCheck#summary`), each count a link to
@@ -1867,11 +2038,13 @@ out to create it and what came of it.
 
 ### What it never does
 
-Write to the shop or to Seal, but for the drafts of the stage `drafts`;
-there, complete a product, activate one, keep the stock, write a price or
-a discount, replace a SKU, create an entry of the shop, attempt a product
-twice, or try a write again; push, activate or keep the stock in the stage
-`dry_run`; ask a model
+Write to the shop or to Seal, but for the drafts of the stage `drafts` and
+the stock under `IMPORT_AUTOMATION_STOCK`; in the drafts, complete a
+product, activate one, keep the stock, write a price or a discount, replace
+a SKU, create an entry of the shop, attempt a product twice, or try a write
+again; push or activate in the stage `dry_run`, or keep the stock without
+its switch; write a price, a cost, a warehouse location or a discount; keep
+the stock of a variant the import does not keep; ask a model
 without `IMPORT_AI_ENABLED` or beyond a budget; work on a held product or
 one a person is at; join a successor listing while `IMPORT_JOIN_SUCCESSORS`
 is off, or undo a join; make visual fingerprints of photos reviewed before
@@ -1884,8 +2057,10 @@ does; with model work on, the model API and the supplier's image host for
 the gallery images the content review looks at, as `imports:prepare` does;
 the shop with queries and Seal with GET requests, for the dry runs, and in
 the stage `drafts` the shop's mutations and Seal's append for the drafts;
-and the supplier, through the synchronisation, for a listing whose reading
-is too old for a starting stock (in a dry run, never in a write).
+where the stock is released, the shop's stock mutation
+(`inventorySetQuantities`); and the supplier, through the synchronisation,
+for a listing whose reading is too old for a starting stock or a refill (in
+a dry run, never in a write, and never for a lowering).
 
 ## The daily report
 
@@ -1937,6 +2112,7 @@ never filled in.
 | Stock | The counts of the stock status, when the shop's levels were last read, the variants whose stock is due to be written (a closed or gone listing among them, with the reason `listing_closed`), and the products with a closed or gone listing that are still on offer: the shop does not state 0 for a variant of theirs. At 0 a product leaves that list by itself. | `Stock::Status`, `shop_variants` |
 | Model work | Images reviewed, by status; paid requests by purpose, and cache hits; the period's cost; what the business day before cost against the day's budget; the month's spending against its budget; why model work stops, if it does. | `image_reviews`, `ai_requests`, `Ai::Budget` (`#summary`, `#spent_on`), `Imports::Pipeline.ai_blocker` |
 | Scheduled drafts (version 5, #28) | The drafts the scheduled run created in the period, with the link to the shop's admin; those whose attempt did not end `done`, with the push's codes and the steps that did not go through (`unknown`: look in the shop); what stage 2 would create now, what waits for which reason, and the first the next run would take; the two limits and today's attempts; an administrator's stop in force; why the runs' writes ended. Shown in the stage `drafts`, and in another stage where something happened. A stored report of version 4 has no such section and renders without it. | `scheduled_drafts`, `Imports::Automation::DraftCheck`, `automation_stops`, `import_runs.write_stop` |
+| Scheduled stock (version 7, #30) | What the scheduled run wrote of the stock in the period (lowered, raised); the products whose latest attempt did not end `done`, with the push's codes (`unknown`: look at the product's stock in the shop); the products in doubt; what it would lower and raise now and what waits for which reason; the two limits and today's counted attempts; an administrator's stop in force; why the runs' stock writes ended. Shown while the stock is released, and otherwise where something happened or a product is in doubt. A stored report of version 6 or older has no such section and renders without it. | `scheduled_maintenances`, `Imports::Automation::MaintenanceCheck`, `automation_stops`, `import_runs.stock_stop` |
 | Settings (version 6, #76) | The owner switches changed in the period, newest first (at most 30, with how many more): the key and its label, saved, cleared or taken over from Heroku, when, and the values in effect before and after with their sources; a personal value (`SCRAPER_CONTACT`) as "changed", without values. Never who changed it. Then the saved values that are no longer accepted, so that their default holds. Shown where there is something. A stored report of version 5 or older has no such section and renders without it. | `setting_changes`, `FeedSettings::History` (the reader of the settings page) |
 
 Each product links to its page in the admin interface, at the host of the
@@ -2077,7 +2253,10 @@ scheduled run"), which does nothing until the owner set its stage.
 | `IMPORT_STEP_MAX_ATTEMPTS` | `3` | Attempts for a failed step with the same input. |
 | `EXCHANGE_RATE_MAX_AGE_DAYS` | `7` | How old the ECB rate may be for a calculation. |
 | `IMPORT_AUTOMATION` | `off` | The stage of the scheduled run: `off`, `dry_run` or `drafts` (the one that writes). Any other value counts as `off`. Set by an owner only, on the settings page or on the app. |
-| `IMPORT_AUTOMATION_SHOP` | not set | The shop the stage `drafts` writes to: its `<name>.myshopify.com` domain, which must be the configured one. Not set, or another: no draft. Set by an owner only, on the settings page or on the app. |
+| `IMPORT_AUTOMATION_SHOP` | not set | The shop the stage `drafts` and the stock write to: its `<name>.myshopify.com` domain, which must be the configured one. Not set, or another: no draft and no stock. Set by an owner only, on the settings page or on the app. |
+| `IMPORT_AUTOMATION_STOCK` | `false` | Whether the scheduled run keeps the stock by itself, in the stages `dry_run` and `drafts` (#30). Only `true` switches it on. Set by an owner only, on the settings page or on the app. |
+| `IMPORT_AUTOMATION_STOCK_PER_RUN` | `10` | Products whose stock a scheduled run writes at most, counted by attempts (1 to 50). |
+| `IMPORT_AUTOMATION_STOCK_PER_DAY` | `40` | Products a business day, counted by attempts; a product the rule only cuts to 0 is not counted and not held back, every other is (1 to 500). |
 | `IMPORT_AUTOMATION_DRAFTS_PER_RUN` | `3` | Drafts a scheduled run creates at most, counted by attempts (1 to 20). |
 | `IMPORT_AUTOMATION_DRAFTS_PER_DAY` | `10` | Drafts a business day, counted by attempts (1 to 100). |
 | `IMPORT_AUTOMATION_MODEL_VARIANTS` | `false` | Whether the stage `drafts` creates a product whose edition or colour a model named. Off: it waits for a person. Set by an owner only, on the settings page or on the app. |
@@ -2132,6 +2311,11 @@ in the code and has tests; a different decision is a small change.
 | C: the owner learns of a draft from the daily report and the page of the scheduled runs; no mail of its own (owner, 2026-12-15). | `Reports::Daily::Content#scheduled_drafts` |
 | D: the stage `drafts` creates and does nothing else; a draft it left unfinished, and a product the shop has, are a person's push (owner, 2026-12-15). | `Imports::Automation::DraftCheck` (`in_shop`, `attempted`) |
 | E: a studio the shop lacks waits for a person; the scheduled run creates no entry of the shop (owner, 2026-12-15). | `Imports::Automation::DraftCheck::NOTES_THAT_PASS` (`studio_to_create` waits) |
+| #30 A: the scheduled run keeps the stock once the owner switches `IMPORT_AUTOMATION_STOCK` on; 10 a run and 40 a business day, counted by attempts; a cut is not counted against the day; the first live run uses 1 and 1 (owner, 2026-12-16). | `FeedSettings.import_automation_stock_per_run`, `…_per_day`, `Imports::Automation::Maintenances#gate_code` |
+| #30 B: part 1 keeps the stock alone (`values: false`); prices, cost, warehouse location and discounts follow under a switch of their own (owner, 2026-12-16). | `Imports::Automation::Writer` |
+| #30 C: the stock runs in the stages `dry_run` and `drafts`, never in `off` (owner, 2026-12-16). | `FeedSettings.import_automation_keeps_stock?` |
+| #30 D: a failed or unknown write is written again only where a later reading shows the number it started from; otherwise the product waits for a person (`stock_in_doubt`); the third in a business day, a write the shop did not show as written counted too, ends the day's stock writes (owner, 2026-12-16). | `Imports::Automation::MaintenanceCheck#in_doubt?`, `Maintenances::DOUBTS_A_DAY` |
+| #30 E: an entered discount goes live at the next run and ends by itself, and a price lowered by hand is raised back to the plan's: part 2, not built (owner, 2026-12-16). | — |
 
 ## Known limits
 
@@ -2201,9 +2385,10 @@ listings and joining any two listings (#25, #24; a successor listing is
 joined, see "A successor listing"), and anything that runs a completion,
 an activation or a maintenance run on a schedule: the scheduled run
 prepares and makes dry runs (stage `dry_run`) and creates new products as
-drafts (stage `drafts`, #28). Activating drafts and keeping the stock on a
-schedule are the later stages of the scheduled run (#29, #30), each the
-owner's to release.
+drafts (stage `drafts`, #28), and keeps the stock where the owner switched
+that on (#30, part 1). Activating drafts, and prices, costs, warehouse
+locations and discounts on a schedule (#30, part 2), are later tickets,
+each the owner's to release.
 
 The connection to the shop exists ([`SHOPIFY.md`](SHOPIFY.md)):
 `bin/rails shopify:references` reads what a product refers to (and takes the

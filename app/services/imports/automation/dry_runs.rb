@@ -7,10 +7,13 @@ module Imports
     # schedule as who (BY). The clients it builds read only; nothing here
     # writes to the shop or to Seal. In the stage drafts, Drafts creates the
     # products whose dry run would create, each on a dry run of this run
-    # (make_for); it builds its own clients.
+    # (make_for); where the owner released the stock, Maintenances writes it,
+    # each on a maintenance dry run of this run (maintenance_for). Both write
+    # through Writer, which builds its own clients.
     #
     # A dry run is due for a ready product nobody holds when the product's
-    # latest push is not a dry run, is older than
+    # latest push is not a dry run, is a maintenance run (it says nothing of
+    # what a push would do), is older than
     # IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS, is older than the product's last
     # preparation, change or decision, or did not get to read the product
     # (NOT_READ). Products without a dry run first, then the oldest; at most
@@ -40,7 +43,8 @@ module Imports
     # (listings_read: at most IMPORT_AUTOMATION_LIMIT). Once the supplier
     # refused such a reading, or another synchronisation of it held its
     # lock, the run reads no further listing; the dry runs go on, and say
-    # why the stock of the rest is undecided.
+    # why the stock of the rest is undecided. A refill of the scheduled
+    # stock run reads its listing within the same limit (read_for_refill).
     class DryRuns
       # refused: the supplier refused a reading of a listing.
       Result = Data.define(:stop, :out_of_time, :refused) do
@@ -98,7 +102,8 @@ module Imports
         due = due_ids
         return Result.new(stop: nil, out_of_time: false, refused: false) if due.empty?
 
-        work(due.first(@run.batch_limit)) if ready?
+        # A refusal the stock run met already (shop_failed) ends them before the first.
+        work(due.first(@run.batch_limit)) if ready? && !@stop
         @run.bump(:dry_runs_waiting, due.size - @handled)
         Result.new(stop: @stop, out_of_time: @out_of_time == true, refused: @reading_stop == "reading_refused")
       end
@@ -140,13 +145,73 @@ module Imports
         made if made.is_a?(ShopPush)
       end
 
+      # The client the run reads the shop with, once it is ready?: the
+      # scheduled stock run reads the levels with it (Stock::Reconciliation).
+      def reading_client = (@watch if ready?)
+
+      # A refusal, a throttle or an unusable answer the run met reading the
+      # shop outside a dry run (the stock levels, Maintenances): the run
+      # sends the shop nothing further, as after one in a dry run. No dry
+      # run follows, and so no draft.
+      def shop_failed(error)
+        code = code_of(error)
+        stop_dry_runs(code, "No further request was sent to the shop: #{SHOP_STOPS[code]} (#{error.class.name}). The dry runs wait for the next run.", error)
+      end
+
+      # A maintenance dry run of the stock alone (values: false), the dry
+      # run a stock write of this run rests on (Maintenances). reading: may
+      # it read the supplier's listing behind a refill again (read_for_refill);
+      # false for a product the rule lowers, which asks the supplier nothing.
+      # The caller holds the product's lock and has checked that nobody is at
+      # it. Returns the ShopPush, or nil where none was made.
+      def maintenance_for(prepared, reading:)
+        return nil if @stop || !ready?
+
+        push = Shopify::Push.new(by: BY, client: @watch, seal: @seal, now: @now, maintain: true, values: false,
+                                 supplier_reader: reading ? method(:read_for_refill) : Writer::NO_LISTING,
+                                 may_read_references: -> { NO_REFERENCE_READING }).call(prepared)
+        if (error = @watch.error)
+          stop_dry_runs(code_of(error), "The dry runs stopped: #{SHOP_STOPS[code_of(error)]} (#{error.class.name}). The rest wait for the next run.", error)
+        end
+        push
+      rescue Imports::Busy
+        nil
+      end
+
+      # Reads the listings behind refills again, through the run's reader
+      # (the synchronisation), as a dry run of a creation reads them for a
+      # starting stock: within the run's limit of listings (listings_read),
+      # none of a supplier that is switched off or refused its latest
+      # synchronisation, and none further after a reading was refused or
+      # found another synchronisation's lock held. A listing it does not
+      # read leaves the refill waiting (refill_waits). Returns the SyncRuns.
+      def read_for_refill(ids)
+        ids = Array(ids)
+        held = Product.where(id: ids).includes(:supplier).group_by(&:supplier).select { |supplier, _| Shopify::ListingReading.held_back(supplier) }.values.flatten
+        if held.any? && !@run.noted?("reading_held_back")
+          @run.note("reading_held_back", "No listing was read again: the supplier refused its last synchronisation, and no push asks it again until a synchronisation goes through.")
+        end
+        ids -= held.map(&:id)
+        return [] if ids.empty? || may_read(ids)
+
+        @run.bump(:listings_read, ids.size)
+        runs = Array(@reader.call(ids)).grep(SyncRun)
+        if (refusal = runs.filter_map(&:refusal).first)
+          stop_reading("reading_refused", "The supplier refused the reading of a listing for a refill (#{refusal['status'] ? "HTTP #{refusal['status']}" : refusal['type'] || 'blocked'}): " \
+                                          "the run reads no further listing, and no push asks the supplier again until a synchronisation goes through.")
+        elsif runs.any? { |run| run.status == "skipped" }
+          stop_reading("reading_busy", "Another synchronisation of the supplier was running: the run reads no further listing for a refill. The next run reads them.")
+        end
+        runs
+      end
+
       # The IDs of the ready products whose dry run is due, in the order to make them.
       def due_ids
         changed = PreparedProduct.where(state: "ready", hold: nil).pluck(:id, :updated_at).to_h
         return [] if changed.empty?
 
         ids = changed.keys
-        latest = ShopPush.latest_of(ShopPush.where(prepared_product_id: ids)).select(:id, :prepared_product_id, :dry_run, :created_at, :problems).index_by(&:prepared_product_id)
+        latest = ShopPush.latest_of(ShopPush.where(prepared_product_id: ids)).select(:id, :prepared_product_id, :dry_run, :action, :created_at, :problems).index_by(&:prepared_product_id)
         prepared = ImportStep.where(prepared_product_id: ids).group(:prepared_product_id).maximum(:finished_at)
         decided = ImportDecision.where(prepared_product_id: ids).group(:prepared_product_id).maximum(:created_at)
         ids.select { |id| due?(latest[id], [ changed[id], prepared[id], decided[id] ].compact.max) }
@@ -156,7 +221,7 @@ module Imports
       private
 
       def due?(latest, changed_at)
-        return true if latest.nil? || !latest.dry_run?
+        return true if latest.nil? || !latest.dry_run? || latest.maintenance?
         return true if latest.blockers.any? { |problem| NOT_READ.include?(problem["code"]) }
 
         latest.created_at < @now.call - @after || latest.created_at < changed_at

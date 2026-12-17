@@ -6,12 +6,12 @@ module Imports
     # the new products nothing stands in the way of, as drafts, and nothing
     # else.
     #
-    # The third place a client that may write is built (AGENTS.md): from
-    # Shopify::WriteConfirmation, with the scheduled run as who (BY), the
-    # product whose dry run the run has just made as which, and
-    # IMPORT_AUTOMATION_SHOP, which must be the configured domain, as which
-    # shop. Imports::Automation::Run calls it and nothing else does: in the
-    # task's process, under the run's lock, one product after the other.
+    # It writes through Writer, the third place a client that may write is
+    # built (AGENTS.md): from Shopify::WriteConfirmation, with the scheduled
+    # run as who (BY), the product whose dry run the run has just made as
+    # which, and IMPORT_AUTOMATION_SHOP, which must be the configured domain,
+    # as which shop. Imports::Automation::Run calls it and nothing else does:
+    # in the task's process, under the run's lock, one product after the other.
     #
     # Each product is checked under its lock (DraftCheck): ready, not held,
     # not in the shop, nobody at it, no open successor proposal, no value a
@@ -43,7 +43,7 @@ module Imports
       LATEST_START = 45.minutes
       # What the write's plan says where a listing became too old for the
       # starting stock after the dry run: the write asks the supplier nothing.
-      NO_READING = "The scheduled run's write reads no listing: its dry run did, and the next run reads it again.".freeze
+      NO_READING = Writer::NO_READING
 
       # stop: why the writes ended (WRITE_STOPS), or nil; out_of_time: the
       # time ended them; closed_unknown: the run closed an attempt a process
@@ -61,6 +61,7 @@ module Imports
         @now = now
         @elapsed = elapsed
         @check = DraftCheck.new(now: now)
+        @writer = Writer.new(now: now)
         @made = 0
         @left = []
       end
@@ -187,7 +188,6 @@ module Imports
       # during the write. Its outcome in the ensure: the push the write
       # returned or recorded; a signal leaves it open for the next run.
       def write_once(prepared, preview)
-        @client = nil
         attempt = begin
           ScheduledDraft.create!(prepared_product: prepared, import_run: @run, preview: preview, shop_domain: FeedSettings.import_automation_shop, started_at: @now.call)
         rescue ActiveRecord::RecordNotUnique
@@ -209,27 +209,9 @@ module Imports
         decide(prepared, push, error)
       end
 
-      # The only lines that build a writing client in the scheduled run.
-      def write(prepared, preview)
-        confirmation = Shopify::WriteConfirmation.new(by: BY, products: [ prepared.id ] & [ preview.prepared_product_id ], shop: FeedSettings.import_automation_shop)
-        # The third place a client that may write is built (AGENTS.md): for this product only, in the stage drafts.
-        confirmed = FeedSettings.import_automation_writes? && confirmation.confirmed?
-        return unconfirmed(prepared, confirmation) unless confirmed
-
-        @client = DryRuns::Watch.new(Shopify::Client.new(allow_mutations: confirmed))
-        Shopify::Push.new(by: BY, client: @client, seal: Seal::Client.new(allow_writes: confirmed), write: confirmed, now: @now,
-                          may_read: ->(_ids) { NO_READING }, may_read_references: -> { DryRuns::NO_REFERENCE_READING }).call(prepared, confirms: preview)
-      end
-
-      # Nothing is sent, not even a query.
-      def unconfirmed(prepared, confirmation)
-        detail = case confirmation.missing
-        when :products then "The dry run is of another product. Nothing was sent."
-        when :shop then "IMPORT_AUTOMATION_SHOP does not name the configured shop. Nothing was sent."
-        else "The write was not confirmed. Nothing was sent."
-        end
-        ShopPush.refused!(prepared, by: BY, dry_run: false, code: "push_not_confirmed", detail: detail, now: @now.call)
-      end
+      # The write: through the scheduled run's writer, the third place a
+      # client that may write is built, for the creation of a draft.
+      def write(prepared, preview) = @writer.draft(prepared, preview)
 
       # The write of this product the push recorded when it raised.
       def recorded(prepared, preview) = prepared.shop_pushes.written.where("id > ?", preview.id).order(:id).last
@@ -241,9 +223,10 @@ module Imports
           run: @run.id, prepared_product: prepared.id, status: status || "error", error: error&.class&.name,
           steps: push&.steps.to_a.map { |step| "#{step['name']}:#{step['status']}" }
         )
-        if error || @client&.error || status == "failed" || status.nil?
+        client = @writer.client
+        if error || client&.error || status == "failed" || status.nil?
           @run.bump(:drafts_failed)
-          what = error ? "broke off (#{error.class.name})" : (@client&.error ? "met an error of the shop (#{@client.error.class.name})" : "failed")
+          what = error ? "broke off (#{error.class.name})" : (client&.error ? "met an error of the shop (#{client.error.class.name})" : "failed")
           stop_writes("write_failed", "The draft of prepared product #{prepared.id} #{what}: no further draft is created today. A person looks at it first.")
         elsif status == "done"
           @run.bump(:drafts_created)

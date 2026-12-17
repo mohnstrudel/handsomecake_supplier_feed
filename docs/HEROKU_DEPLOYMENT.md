@@ -17,8 +17,10 @@ Heroku account when this guide was written.
 Stage 1 (`IMPORT_AUTOMATION=dry_run`) prepares, every hour, the listings the
 feed first saw since a start date and the prepared products whose steps are
 due again. Then it reads in dry runs what a push would do. It writes nothing
-to the shop or to Seal (section 17, "The scheduled run"; `docs/IMPORT.md`,
-"The scheduled run").
+to Seal, and nothing to the shop unless the owner also switched the stock on
+(`IMPORT_AUTOMATION_STOCK`, "Letting the scheduled run keep the stock"):
+then it keeps the stock, and nothing else (section 17, "The scheduled run";
+`docs/IMPORT.md`, "The scheduled run").
 
 This is the checklist for switching it on, for an app that is deployed and
 synchronises (sections 1 to 7; a first deploy starts at section 1). Follow
@@ -157,7 +159,7 @@ In the Scheduler dashboard (section 7; there is no CLI for it):
 | Job command | Frequency | When | Dyno size | Why |
 | --- | --- | --- | --- | --- |
 | `bin/rails suppliers:sync` | Every hour | :00 | The smallest | Reads what is new at the supplier; stage 1 takes it in. Needed. |
-| `bin/rails imports:automate` | Every hour | :30 | What step 4 showed | Stage 1 itself. Half an hour after the sync, so that it finds what the sync has just read. It scales images (step 4). Needed. |
+| `bin/rails imports:automate` | Every hour | :30 | What step 4 showed | Stage 1 itself, and, where the owner released it, keeps the stock. Half an hour after the sync, so that it finds what the sync has just read. It scales images (step 4). Needed. |
 | `bin/rails daily:run` | Every hour | :30 | The smallest | The daily jobs, each once a business day from a time of the shop's day, summer and winter: from 03:30 it reads known listings again, those behind the stock first (sections 7 and 18); at 05:30 the shop's stock, by queries; at 06:30 it sends the daily report (section 15). The times follow `REPORT_TIME` in `BUSINESS_TIME_ZONE`. What an hour could not do, the next hour does. It writes nothing to the shop. Not needed for stage 1. |
 
 **Moving from the daily entries.** An app set up before the daily run has up
@@ -448,7 +450,7 @@ checklist lists the events.
 the settings page, or `heroku config:set IMPORT_AUTOMATION=dry_run`: no run
 that starts afterwards writes. Saved on the page, it holds from the next
 product of a run that is going too (`off` ends the run there). At once, also for a run that
-is going: the button "Stop creating drafts" on `/admin/import_runs` or the
+is going: the button "Stop the scheduled run's writes" on `/admin/import_runs` or the
 panel on `/admin/imports`, read before every product; a write that has
 begun is finished (seconds to about a minute). It stays in force until an
 administrator releases it, and releasing it gives back what the stage
@@ -457,6 +459,56 @@ process itself: a run between two products records itself as
 `interrupted`; one in a write records the push as `failed`, leaves the
 attempt without an outcome, and the next run closes it as `unknown` and
 creates no draft that business day. Nothing is created twice.
+
+## Letting the scheduled run keep the stock
+
+Where the owner switches `IMPORT_AUTOMATION_STOCK` on (owner, 2026-12-16,
+#30), a scheduled run in the stage `dry_run` or `drafts` first keeps the
+stock of the variants the import keeps, by the stock rule, each product on a
+maintenance dry run of the stock alone it made minutes before
+([`IMPORT.md`](IMPORT.md), "The stock, by itself"). It writes no price,
+cost, warehouse location or discount, and sends Seal nothing. The switch is
+off after the merge. Every step is the owner's.
+
+1. **Deploy**, then `heroku run bin/rails ops:check`. The verdict says
+   "Stock by itself: off; ready to be switched on" once stage 1 is ready and
+   `IMPORT_AUTOMATION_SHOP` names the shop, or what is missing.
+2. **Enter the purchases** in the admin interface (or `bin/rails
+   stock:purchases`), and take over the stock of the products the shop had
+   that the import is to keep. Own units are what was bought less what was
+   sold: with the switch on, a closed or gone listing goes to 0 within the
+   hour unless its own units are recorded.
+3. **Read "What the scheduled run would write of the stock now"** on
+   `/admin/import_runs`, and `heroku run bin/rails stock:status`: every
+   line is a number the first runs write.
+4. **Both stock limits at 1, and the shop named**: on the settings page, or
+   `heroku config:set IMPORT_AUTOMATION_STOCK_PER_RUN=1 IMPORT_AUTOMATION_STOCK_PER_DAY=1 IMPORT_AUTOMATION_SHOP=<the shop's domain>`.
+5. **With the owner's word for that run**: `IMPORT_AUTOMATION_STOCK` set to
+   `true` on the settings page (with the password), or `heroku config:set
+   IMPORT_AUTOMATION_STOCK=true`, then, while no scheduled run is going,
+   `heroku run bin/rails imports:automate`. It prints the line "Stock:
+   written 1, …".
+6. **Compare the product in Shopify** with the push's row (the product's
+   section "Shop") and the ledger (`bin/rails stock:status`).
+7. **Leave it at 1 and 1 for a day** and read the daily report's section
+   "Stock by the scheduled run". Then unset the two limits (10 a run and 40
+   a business day) or set the owner's numbers.
+
+The webhook subscription stays optional: without it the run reads the
+levels itself at its start, every hour.
+
+**What to watch first**: `import.automation_stock`,
+`import.automation_stock_stopped` and `import.automation_stock_unknown` in
+`heroku logs --process-type scheduler`; `shopify.push` with
+`"dry_run":false`; `/admin/import_runs`; the report's section.
+
+**Switching it off**: `IMPORT_AUTOMATION_STOCK` off on the settings page
+(it holds from the next product of a run that is going), or `heroku
+config:set IMPORT_AUTOMATION_STOCK=false`. At once, also for a run that is
+going: the button "Stop the scheduled run's writes", which stops the drafts
+and the stock alike. `heroku ps:stop` on the Scheduler's dyno stops the
+process itself: the push records what it sent, and the next run closes the
+attempt as `unknown`; the product waits for a person.
 
 ## What is in the repository
 
@@ -1184,7 +1236,7 @@ dynos, so a run under way is stopped and records itself as `interrupted`;
 the next run does nothing. Removing the Scheduler
 entry stops the runs altogether. Any other value, `activate` included,
 counts as `off` in this version. The drafts of a run that is going stop at
-once with the button "Stop creating drafts" (see "Switching on stage 2 of
+once with the button "Stop the scheduled run's writes" (see "Switching on stage 2 of
 the scheduled run").
 
 **Watching it**: `heroku logs --tail --process-type scheduler`. Each run logs
@@ -1202,8 +1254,12 @@ bin/rails ai:costs` shows what the model work cost.
 The application can read how the Shopify shop is set up, and bring prepared
 products into it. `docs/SHOPIFY.md` describes the app, its access scopes and
 every step. Nothing here writes by itself: a write is a run of the task that
-names who, which products and which shop, or a push a person confirmed in
-the admin interface once the last variable below is set.
+names who, which products and which shop, a push a person confirmed in
+the admin interface once the last variable below is set, or the scheduled
+run, which creates new products as drafts in the stage `drafts` and keeps
+the stock where the owner switched that on (`IMPORT_AUTOMATION_STOCK`, in
+the stages `dry_run` and `drafts`), each with `IMPORT_AUTOMATION_SHOP`
+naming the shop.
 
 ```bash
 heroku config:set SHOPIFY_SHOP_DOMAIN=<name>.myshopify.com
@@ -1274,9 +1330,11 @@ stay for a call by hand, and none of them writes to the shop either:
 
 **No scheduler runs `shopify:push`**, with `MAINTAIN=yes` or without:
 writing the stock is a maintenance run that a person starts with the task,
-with the owner's word for that run, or confirms in the admin interface. A
+with the owner's word for that run, or confirms in the admin interface, or
+that the scheduled run makes where the owner released the stock (see
+"Letting the scheduled run keep the stock"). A
 discount needs no setting: a person enters it in the section "Shop", and it
-reaches the shop, and leaves it after its last day, only with such a run
+reaches the shop, and leaves it after its last day, only with a person's run
 (`docs/SHOPIFY.md`, "Discounts").
 
 ```bash
@@ -1293,9 +1351,11 @@ due for the own units, otherwise 0: `bin/rails stock:status`, the page "Shop
 import" and the next daily report list them. **Enter the purchases first.**
 Own units are what was bought (entered in the admin interface or read from
 the file) less what was sold; units in the warehouse that were never entered
-count as 0, and the shop would stop offering them. Nothing is written by
-itself: per product a dry run of keeping the stock, then the confirmation,
-as before. A deleted listing counts as gone on about the third morning;
+count as 0, and the shop would stop offering them. Without the switch
+(`IMPORT_AUTOMATION_STOCK`) nothing is written by itself: per product a dry
+run of keeping the stock, then the confirmation, as before. With it, the
+scheduled run writes these within the hour: enter the purchases before it
+is switched on. A deleted listing counts as gone on about the third morning;
 until then its stock stays.
 
 The two columns of the person's word that such a listing is sold out

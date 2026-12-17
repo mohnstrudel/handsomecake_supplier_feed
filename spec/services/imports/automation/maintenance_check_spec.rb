@@ -1,0 +1,289 @@
+require "rails_helper"
+
+# What calls for a maintenance run of the scheduled run, and why a product
+# waits (#30): read from the database alone. No request, no write.
+RSpec.describe Imports::Automation::MaintenanceCheck do
+  let(:supplier) { create(:fnc_supplier) }
+  let(:check) { described_class.new(now: Time.current) }
+
+  attr_reader :shop
+
+  def ids = check.due.map(&:prepared_id)
+  def bought(prepared, units) = Imports::Decisions.new(prepared, by: "owner@example.com").record_purchase(prepared.shop_variants.sole, quantity: units, purchased_on: Date.current)
+
+  # A product of the shop the import keeps the stock of, without a
+  # preparation: its plan is blocked, so a refill of it is never due.
+  def kept(sku = "dragon-studio-messmer", available: 2, stated_at: Time.current, **listing)
+    prepared = stocked_product(skus: [ sku ], origin: "created", managed: true, listing: listing)
+    variant = prepared.shop_variants.sole
+    started_with(variant)
+    shop_stated(variant, available, at: stated_at)
+    prepared
+  end
+
+  describe "what is due" do
+    it "is nothing while the shop states what the rule wants" do
+      kept
+
+      expect(check.due).to eq([])
+    end
+
+    it "is a product the rule lowers, whatever blocks its plan" do
+      prepared = kept(availability: "out_of_stock")
+
+      expect(check.due.sole).to have_attributes(prepared_id: prepared.id, lowers: true, cuts_to_zero: true, reasons: [ "sold_out" ], skus: [ "dragon-studio-messmer" ])
+    end
+
+    it "is a cut to 0 only where every variant due goes to 0 and none is raised" do
+      cut = kept("b-1", available: 3)
+      # One variant sold out at the supplier goes to 0, the other is raised to the owner's own units.
+      mixed = stocked_product(skus: %w[b-2 b-3], origin: "created", managed: true, listing: { availability: "out_of_stock" })
+      lowered, raised = mixed.shop_variants.order(:id).to_a
+      [ lowered, raised ].each { |variant| started_with(variant) }
+      shop_stated(lowered, 2)
+      shop_stated(raised, 0)
+      Imports::Decisions.new(mixed, by: "owner@example.com").record_purchase(raised, quantity: 3, purchased_on: Date.current)
+
+      due = check.due.index_by(&:prepared_id)
+      expect(due[cut.id]).to have_attributes(lowers: true, cuts_to_zero: false, reasons: [ "cut_back" ])
+      expect(due[mixed.id]).to have_attributes(lowers: true, cuts_to_zero: false)
+      expect(due[mixed.id].reasons).to contain_exactly("sold_out", "own_goods")
+    end
+
+    it "is never a variant the import does not keep: the shop's stock of a product it had stays the shop's" do
+      prepared = stocked_product(origin: "existing", managed: false, listing: { availability: "out_of_stock" })
+      shop_stated(prepared.shop_variants.sole, 5)
+
+      expect(check.due).to eq([])
+      expect(Stock::Status.rows.sole.decision).to be_nil
+    end
+
+    it "is a product the shop had once a person took its stock over, cut back to what the rule allows" do
+      prepared = stocked_product(origin: "existing", managed: true)
+      variant = prepared.shop_variants.sole
+      variant.stock_entries.create!(reason: "take_over", quantity_before: nil, quantity_after: 5, change: 5, location_id: StockHelpers::STOCK_LOCATION,
+                                    recorded_by: "owner@example.com", created_at: 1.day.ago)
+      shop_stated(variant, 5)
+
+      expect(check.due.sole).to have_attributes(prepared_id: prepared.id, lowers: true, cuts_to_zero: false, reasons: [ "cut_back" ])
+    end
+
+    describe "a refill" do
+      before do
+        stub_stock_pipeline
+        open_stock_shop
+      end
+
+      it "is due where both units are sold and the plan is not blocked, and is no lowering" do
+        prepared = kept_product(0, supplier: supplier)
+        shop_stated(kept_variant(prepared), 0)
+
+        expect(check.due.sole).to have_attributes(prepared_id: prepared.id, lowers: false, cuts_to_zero: false, reasons: [ "refill" ], listings: [ listing_of(prepared).id ])
+      end
+
+      it "is not due while something blocks the plan: a paused product gets no dry run for it" do
+        prepared = kept_product(0, supplier: supplier)
+        shop_stated(kept_variant(prepared), 0)
+        Imports::Decisions.new(prepared, by: "owner@example.com").pause("checking")
+
+        expect(check.due).to eq([])
+
+        Imports::Decisions.new(prepared.reload, by: "owner@example.com").release
+        expect(described_class.new.due.map(&:prepared_id)).to eq([ prepared.id ])
+      end
+
+      it "is not due after one sale: the other unit is on offer" do
+        prepared = kept_product(0, supplier: supplier)
+        shop_stated(kept_variant(prepared), 1)
+
+        expect(check.due).to eq([])
+      end
+    end
+
+    it "puts a cut to 0 first, then what else lowers, then the product the scheduled run looked at longest ago, then by ID" do
+      first = kept("a-1", available: 3)
+      second = kept("a-2", available: 3)
+      cut = kept("a-5", available: 3)
+      lowered = kept("a-3", availability: "out_of_stock")
+      lowered_too = kept("a-4", availability: "out_of_stock")
+      # Raised by the owner's own units: no plan needed.
+      [ first, second ].each { |prepared| bought(prepared, 4) }
+      looked = ->(prepared, at) { prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: Imports::Automation::BY, created_at: at, finished_at: at) }
+      looked.call(first, 1.hour.ago)
+      looked.call(lowered, 2.hours.ago)
+      looked.call(cut, 3.hours.ago)
+
+      expect(check.due.map { |item| [ item.prepared_id, item.lowers, item.cuts_to_zero ] }).to eq(
+        [ [ lowered_too.id, true, true ], [ lowered.id, true, true ], [ cut.id, true, false ], [ second.id, false, false ], [ first.id, false, false ] ]
+      )
+    end
+  end
+
+  describe "a product that waits" do
+    def refusal(prepared) = check.refusal(prepared.reload)&.code
+
+    it "waits while a person is at it: a push of theirs younger than half an hour" do
+      prepared = kept(availability: "out_of_stock")
+      prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: "owner@example.com", finished_at: Time.current)
+
+      expect(refusal(prepared)).to eq("person_at")
+    end
+
+    describe "in doubt (decision D)" do
+      # The shop's number was read before the write.
+      let(:prepared) { kept(availability: "out_of_stock", stated_at: 1.hour.ago) }
+      let(:variant) { prepared.shop_variants.sole }
+
+      it "waits where a write failed and the shop no longer shows the number it started from" do
+        stock_attempt(prepared, steps: [ [ variant.inventory_item_id, 2, 0 ] ], status: "failed", at: 10.minutes.ago)
+        shop_stated(variant, 1)
+
+        expect(refusal(prepared)).to eq("stock_in_doubt")
+        expect(check.in_doubt).to eq([ prepared.id ])
+      end
+
+      it "is taken again where a reading after the failure shows the number the write started from" do
+        stock_attempt(prepared, steps: [ [ variant.inventory_item_id, 2, 0 ] ], status: "failed", at: 10.minutes.ago)
+        expect(refusal(prepared)).to eq("stock_in_doubt")
+
+        shop_stated(variant, 2)
+        expect(refusal(prepared)).to be_nil
+      end
+
+      it "waits where the outcome is not known, or the shop did not show what the write wrote, until a person's maintenance run" do
+        stock_attempt(prepared, steps: [ [ variant.inventory_item_id, 2, 0 ] ], status: "unknown", at: 20.minutes.ago)
+        shop_stated(variant, 1)
+        expect(refusal(prepared)).to eq("stock_in_doubt")
+
+        write = prepared.shop_pushes.create!(dry_run: false, status: "incomplete", action: "maintain", started_by: Imports::Automation::BY,
+                                             problems: [ { "code" => "differs_after_write", "blocks" => false } ], finished_at: 5.minutes.ago)
+        stock_attempt(prepared, steps: [ [ variant.inventory_item_id, 1, 0 ] ], status: "incomplete", at: 5.minutes.ago, push: write)
+        shop_stated(variant, 1)
+        expect(refusal(prepared)).to eq("stock_in_doubt")
+
+        prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: "owner@example.com", created_at: 2.hours.from_now, finished_at: 2.hours.from_now)
+        expect(described_class.new(now: 3.hours.from_now).refusal(prepared.reload)).to be_nil
+      end
+
+      it "does not count a write that was done, blocked, or refused because a unit was sold meanwhile" do
+        stock_attempt(prepared, steps: [ [ variant.inventory_item_id, 2, 0 ] ], status: "blocked", at: 10.minutes.ago)
+        expect(refusal(prepared)).to be_nil
+
+        write = prepared.shop_pushes.create!(dry_run: false, status: "incomplete", action: "maintain", started_by: Imports::Automation::BY,
+                                             problems: [ { "code" => "stock_changed_meanwhile", "blocks" => false } ], finished_at: Time.current)
+        stock_attempt(prepared, steps: [ [ variant.inventory_item_id, 2, 0 ] ], status: "incomplete", push: write)
+        expect(refusal(prepared)).to be_nil
+      end
+    end
+
+    it "waits once the scheduled run wrote its stock six times this business day (restless)" do
+      prepared = kept(availability: "out_of_stock")
+      5.times { |index| stock_attempt(prepared, at: (index + 1).minutes.ago) }
+      expect(refusal(prepared)).to be_nil
+
+      stock_attempt(prepared, at: 30.seconds.ago)
+      expect(refusal(prepared)).to eq("restless")
+
+      travel_to(1.day.from_now.in_time_zone(FeedSettings.business_time_zone).beginning_of_day + 1.hour) do
+        expect(described_class.new.refusal(prepared.reload)&.code).to be_nil
+      end
+    end
+
+    it "waits for a day where its latest dry run found what only a person settles" do
+      prepared = kept(availability: "out_of_stock")
+      looked = ->(status, problem) { prepared.shop_pushes.create!(dry_run: true, status: status, action: "maintain", started_by: Imports::Automation::BY, problems: [ problem ], finished_at: Time.current) }
+      looked.call("blocked", { "code" => "stock_location_unclear", "blocks" => true })
+      expect(refusal(prepared)).to eq("looked_at")
+
+      travel_to(25.hours.from_now) { expect(described_class.new.refusal(prepared.reload)&.code).to be_nil }
+      looked.call("planned", { "code" => "stock_not_at_location", "detail" => "dragon-studio-messmer: the shop keeps no stock of it at the location.", "blocks" => false })
+      expect(refusal(prepared)).to eq("looked_at")
+      looked.call("planned", { "code" => "stock_not_at_location", "detail" => "another-sku: the shop keeps no stock of it at the location.", "blocks" => false })
+      expect(refusal(prepared)).to be_nil
+      looked.call("planned", { "code" => "scopes_missing", "detail" => "The shop has not granted the app write_inventory.", "blocks" => false })
+      expect(refusal(prepared)).to eq("looked_at")
+    end
+
+    it "waits where only a refill is due and the supplier refused its latest synchronisation" do
+      stub_stock_pipeline
+      @shop = open_stock_shop
+      prepared = kept_product(0, supplier: supplier)
+      shop_stated(kept_variant(prepared), 0)
+      expect(refusal(prepared)).to be_nil
+
+      create(:sync_run, supplier: supplier, status: "blocked", started_at: 1.minute.ago, finished_at: 1.minute.ago)
+      expect(refusal(prepared)).to eq("supplier_refused")
+    end
+  end
+
+  describe "the dry run a write rests on" do
+    let(:started) { 5.minutes.ago }
+    let(:prepared) { kept(availability: "out_of_stock") }
+
+    def preview(**attributes)
+      variant = prepared.shop_variants.sole
+      step = { "name" => "stock", "status" => "planned", "operation" => "SetStock", "about" => { "from" => 2, "to" => 0 },
+               "variables" => { "input" => { "quantities" => [ { "inventoryItemId" => variant.inventory_item_id } ] } } }
+      prepared.shop_pushes.create!({ dry_run: true, status: "planned", action: "maintain", started_by: Imports::Automation::BY, steps: [ step ], finished_at: Time.current }.merge(attributes))
+    end
+
+    def refused(push) = check.write_refusal(prepared.reload, push, since: started)&.code
+
+    it "is the scheduled run's own maintenance dry run of this run, minutes old, that plans stock steps alone and notes only what passes" do
+      expect(refused(preview(problems: [ { "code" => "plan_blocked", "blocks" => false }, { "code" => "values_left", "blocks" => false } ]))).to be_nil
+    end
+
+    it "is refused otherwise" do
+      expect(refused(preview(created_at: 11.minutes.ago))).to eq("not_own_dry_run")
+      expect(refused(preview(created_at: 6.minutes.ago))).to eq("not_own_dry_run")
+      expect(refused(preview(dry_run: false))).to eq("not_own_dry_run")
+      expect(refused(preview(action: "complete"))).to eq("not_a_maintenance")
+      expect(refused(preview(status: "blocked"))).to eq("dry_run_blocked")
+      expect(refused(preview(steps: []))).to eq("nothing_to_send")
+      expect(refused(preview(steps: [ { "name" => "prices", "status" => "planned" } ]))).to eq("not_stock_alone")
+      expect(refused(preview(problems: [ { "code" => "price_kept", "blocks" => false } ]))).to eq("notes_wait")
+      expect(refused(preview(problems: [ { "code" => "scopes_missing", "blocks" => false } ]))).to eq("notes_wait")
+      other = kept("another-sku", availability: "out_of_stock")
+      expect(check.write_refusal(prepared.reload, other.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: Imports::Automation::BY,
+                                                                            finished_at: Time.current), since: started)&.code).to eq("not_own_dry_run")
+      expect(refused(preview(started_by: "owner@example.com"))).to eq("person_at")
+    end
+  end
+
+  # Every note a maintenance run can make is decided: it passes or it waits.
+  # A note added later fails here until somebody decided about it.
+  it "knows every note a maintenance run can make, each in exactly one list" do
+    sources = %w[maintenance push].map { |name| File.read(Rails.root.join("app/services/shopify/#{name}.rb")) }
+    made = sources.flat_map { |source| source.scan(/\bnote\("(\w+)"/).flatten }.uniq + Discounts::Policy::STOPS
+    activation_only = %w[already_active channels_pending still_missing]
+
+    expect(made - activation_only).to match_array(described_class::NOTES_THAT_PASS + described_class::NOTES_THAT_WAIT)
+    expect(described_class::NOTES_THAT_PASS & described_class::NOTES_THAT_WAIT).to eq([])
+  end
+
+  it "counts what the run would lower and raise, and what waits for which reason, and filters by it" do
+    lowered = kept("a-1", availability: "out_of_stock")
+    raised = kept("a-2", available: 1)
+    bought(raised, 4)
+    waiting = kept("a-3", availability: "out_of_stock")
+    waiting.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: "owner@example.com", finished_at: Time.current)
+
+    expect(check.summary).to eq("lowers" => 1, "raises" => 1, "waiting" => { "person_at" => 1 }, "first" => [ lowered.id, raised.id ])
+    expect([ check.ids_with("lowers"), check.ids_with("raises"), check.ids_with("person_at"), check.ids_with("restless") ]).to eq([ [ lowered.id ], [ raised.id ], [ waiting.id ], [] ])
+  end
+
+  it "reads the database alone: no request, no row written" do
+    kept(availability: "out_of_stock")
+    tables = %w[shop_pushes scheduled_maintenances stock_entries shop_variants import_runs]
+    counts = -> { tables.map { |table| ActiveRecord::Base.connection.select_value("SELECT count(*) FROM #{table}") } }
+    before = counts.call
+    updated = ShopVariant.maximum(:updated_at)
+
+    check.summary
+    check.in_doubt
+
+    expect(counts.call).to eq(before)
+    expect(ShopVariant.maximum(:updated_at)).to eq(updated)
+    expect(WebMock::RequestRegistry.instance.requested_signatures.hash).to be_empty
+  end
+end

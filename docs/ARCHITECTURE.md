@@ -14,8 +14,10 @@ parts of it exist: the model work ([`AI.md`](AI.md)) and the preparation of
 products, with prices, titles and SKUs ([`IMPORT.md`](IMPORT.md)). A
 scheduled run prepares products and reads what a push would do, once the
 owner set its stage (`IMPORT_AUTOMATION`); in the stage `drafts` it also
-creates new products as drafts, and nothing else writes to the shop by
-itself. What reaches the shop, and how its stock is kept, is under
+creates new products as drafts, and where the owner switched the stock on
+(`IMPORT_AUTOMATION_STOCK`, in the stages `dry_run` and `drafts`) it keeps
+the stock of the variants the import keeps. Nothing else writes to the shop
+by itself. What reaches the shop, and how its stock is kept, is under
 [Shop connection](#shop-connection). This document describes
 what exists. (The diagram leaves out the shop: its receiver of webhooks,
 `POST /webhooks/shopify`, is described under
@@ -507,8 +509,11 @@ the supplier replaced with a new one).
 
 * **The stock** (`SHOPIFY.md`, "Stock") is kept by a run of the push of its
   own kind (`Shopify::Push` with `maintain`, `Shopify::Maintenance`), written
-  in the task and `ShopPushJob`, the two places that write but for the
-  scheduled run's drafts, which never keep the stock. `Stock::Policy` is the owner's rule
+  in the task, in `ShopPushJob` and, where the owner switched it on
+  (`IMPORT_AUTOMATION_STOCK`, in the stages `dry_run` and `drafts`), by the
+  scheduled run (`Imports::Automation::Maintenances`, the stock alone,
+  through `Imports::Automation::Writer`, the third place that writes, which
+  also creates its drafts). `Stock::Policy` is the owner's rule
   as a function of numbers; `shop_variants` says which variant of the shop a
   prepared variant is; `stock_entries` is the ledger of every number the shop
   accepted, and what was sold follows from it and the shop's number, so no

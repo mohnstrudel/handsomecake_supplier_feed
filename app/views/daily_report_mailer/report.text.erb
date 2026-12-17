@@ -249,6 +249,31 @@ Would be created now: <%= waiting_drafts["would_create"] %><%= "; waiting: #{rep
 <% end %>
 <% end %>
 <% end %>
+<% if (stock = @content["scheduled_stock"]) && report_scheduled_stock?(stock) %>
+
+STOCK BY THE SCHEDULED RUN
+<%= stock["on"] ? "On" : "Off" %>: at most <%= stock.dig("limits", "per_run") %> products a run and <%= stock.dig("limits", "per_day") %> a business day, a cut to 0 not counted; <%= stock["today"] %> counted today.
+Written: <%= stock.dig("written", "lowered") %> lowered, <%= stock.dig("written", "raised") %> raised.
+<% if (stop = stock["stop"]) %>
+Stopped by an administrator since <%= report_time(stop["since"], zone) %>: no stock is written until the stop is released.
+<% end %>
+<% if stock["stock_stops"].present? %>
+The stock writes ended: <%= report_counts(stock["stock_stops"]) %>.
+<% end %>
+<% [ [ "Not done", stock["unfinished"], true ], [ "Stock in doubt, a person runs \"Check stock and prices\"", stock["in_doubt"], false ] ].each do |label, list, attempt| %>
+<% next if list.nil? || list["total"].to_i.zero? %>
+<%= label %> (<%= list["total"] %>):
+<% list["items"].each do |item| %>
+* <%= attempt ? report_line(item, report_stock_attempt(item)) : report_line(item) %>
+<% end %>
+<% if (more = report_more(list)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% if (now = stock["now"]) %>
+Would be written now: <%= now["lowers"] %> lowered, <%= now["raises"] %> raised<%= "; waiting: #{report_counts(now['by_reason'])}" if now["by_reason"].present? %>.
+<% end %>
+<% end %>
 <% if (settings = @content["settings"]) && report_settings?(settings) %>
 
 SETTINGS

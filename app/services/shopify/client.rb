@@ -11,8 +11,9 @@ module Shopify
   #   before anything is sent, unless the client was built with
   #   allow_mutations: true. Three places do that: the task shopify:push
   #   and ShopPushJob, for a write a person confirmed, and
-  #   Imports::Automation::Drafts, the scheduled run's creation of a draft
-  #   in the stage drafts (AGENTS.md).
+  #   Imports::Automation::Writer, the scheduled run's creation of a draft
+  #   in the stage drafts and its maintenance run of the stock alone under
+  #   IMPORT_AUTOMATION_STOCK (AGENTS.md).
   # * "Throttled" is waited out as the API's own cost report says, a limited
   #   number of times.
   # * A document that changes something is sent once at the transport level:

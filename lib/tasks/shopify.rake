@@ -224,7 +224,7 @@ namespace :shopify do
     abort "No prepared product was found#{ids.any? ? ' for these IDs' : (maintain ? ' that the shop has' : ' that is ready')}. Nothing was sent." if products.empty?
 
     # One of the three places a client that may write is built (the others
-    # are ShopPushJob and Imports::Automation::Drafts), and only for this
+    # are ShopPushJob and Imports::Automation::Writer), and only for this
     # run, once all three were said.
     confirmed = write && confirmation.confirmed?
     replace = ENV["REPLACE_OWN_SKUS"].to_s.strip.downcase == "yes"

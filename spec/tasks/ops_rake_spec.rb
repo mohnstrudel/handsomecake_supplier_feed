@@ -187,6 +187,47 @@ RSpec.describe "rake ops:check" do
     end
   end
 
+  # #30: the stock by itself needs what stage 1 needs, the shop named and
+  # no stop; a product in doubt is named.
+  describe "the stock by itself" do
+    let(:supplier) { create(:fnc_supplier) }
+
+    it "is off, ready to be switched on, on, or not ready, and names the products in doubt" do
+      seed_ai_prices
+      scheduled_runs(supplier)
+
+      output = check(stage_one)
+      expect(line(output, "IMPORT_AUTOMATION_STOCK")).to match(/\A--  IMPORT_AUTOMATION_STOCK\s+off \(default\): the scheduled run writes no stock\z/)
+      expect(line(output, "IMPORT_AUTOMATION_STOCK_PER_RUN")).to match(/\Aok  IMPORT_AUTOMATION_STOCK_PER_RUN\s+10 \(default\)\z/)
+      expect(line(output, "IMPORT_AUTOMATION_STOCK_PER_DAY")).to match(/\Aok  IMPORT_AUTOMATION_STOCK_PER_DAY\s+40 \(default\)\z/)
+      expect(line(output, "Stock by itself")).to match(/\A--  Stock by itself\s+off; not ready\. Missing: Shop for the stock\z/)
+
+      named = stage_one.merge("IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP)
+      expect(line(check(named), "Stock by itself")).to match(/\Aok  Stock by itself\s+off; ready to be switched on: the owner's word, then IMPORT_AUTOMATION_STOCK=true/)
+
+      output = check(named.merge("IMPORT_AUTOMATION_STOCK" => "true"))
+      expect(line(output, "IMPORT_AUTOMATION_STOCK")).to match(/\Aok  IMPORT_AUTOMATION_STOCK\s+on: the scheduled run keeps the stock by itself\z/)
+      expect(line(output, "Stock by itself")).to match(/\Aok  Stock by itself\s+on: it keeps the stock, at most 10 products a run and 40 a business day, a cut to 0 not counted\z/)
+      expect(line(output, "Stock writes today")).to match(/0 of 40 counted \(0 attempted, cuts to 0 included\)\z/)
+
+      AutomationStop.stop!(by: "owner@example.com")
+      prepared = stocked_product(origin: "created", managed: true, listing: { availability: "out_of_stock" })
+      variant = prepared.shop_variants.sole
+      preview = prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: Imports::Automation::BY, finished_at: 20.minutes.ago,
+                                             steps: [ { "name" => "stock", "status" => "planned", "about" => { "from" => 2, "to" => 0 },
+                                                        "variables" => { "input" => { "quantities" => [ { "inventoryItemId" => variant.inventory_item_id } ] } } } ])
+      ScheduledMaintenance.create!(prepared_product: prepared, import_run: ImportRun.last, preview: preview, shop_domain: ShopifyHelpers::SHOP, lowers: true,
+                                   started_at: 20.minutes.ago, status: "unknown", finished_at: 15.minutes.ago)
+      shop_stated(variant, 1, at: 10.minutes.ago)
+
+      output = check(named.merge("IMPORT_AUTOMATION_STOCK" => "true"))
+      expect(line(output, "Writes stop (stock)")).to match(/\A!!  Writes stop \(stock\)\s+in force since .*: no stock is written until an administrator releases it\z/)
+      expect(line(output, "Stock in doubt")).to match(/\A!!  Stock in doubt\s+prepared product #{prepared.id}: a stock write of the scheduled run failed/)
+      expect(line(output, "Stock by itself")).to match(/\A!!  Stock by itself\s+not ready\. Missing: Writes stop \(stock\): it writes no stock\z/)
+      expect(output.lines.grep(/stock/i).join).not_to include(ShopifyHelpers::SHOP, "owner@example.com")
+    end
+  end
+
   describe "the Scheduler entries" do
     let(:supplier) { create(:fnc_supplier) }
 
@@ -462,7 +503,7 @@ RSpec.describe "rake ops:check" do
       expect(line(output, "IMPORT_AUTOMATION_LIMIT")).to match(/\Aok  IMPORT_AUTOMATION_LIMIT\s+20 \(Heroku\)\z/)
       expect(line(output, "STOCK_CHECK_AFTER_HOURS")).to match(/\Aok  STOCK_CHECK_AFTER_HOURS\s+\d+ h \(default\)\z/)
       expect(line(output, "APP_HOST")).to match(/\Aok  APP_HOST\s+feed\.example\.com \(page\)\z/)
-      expect(line(output, "Sources")).to match(/\Aok  Sources\s+2 saved on the settings page, 1 from Heroku, \d+ at their default \(of 80\)\z/)
+      expect(line(output, "Sources")).to match(/\Aok  Sources\s+2 saved on the settings page, 1 from Heroku, \d+ at their default \(of 83\)\z/)
       expect(line(output, "Overridden in Heroku")).to match(/\A--  Overridden in Heroku\s+APP_HOST, STOCK_CHECK_BATCH_SIZE: a value saved on the page holds; the config vars can be removed\z/)
       expect(line(output, "Read at the start")).to match(/\Aok  Read at the start\s+outside production the process settings come from the environment\z/)
     end

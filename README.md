@@ -33,8 +33,11 @@ enters. A scheduled run (`bin/rails
 imports:automate`, hourly) prepares new listings and what is due again, asking
 a model only where model work is switched on and within the budgets, and reads
 in dry runs what a push would do; it does nothing until the owner sets its
-stage (`IMPORT_AUTOMATION`, on the settings page or on the app), and it
-writes to no shop. A daily
+stage (`IMPORT_AUTOMATION`, on the settings page or on the app). In the
+stage `drafts` it also creates new products as drafts, and where the owner
+switched the stock on (`IMPORT_AUTOMATION_STOCK`, in the stages `dry_run`
+and `drafts`) it keeps their stock by the same rule; it writes nothing
+else to the shop. A daily
 run (`bin/rails daily:run`, hourly) does each daily job once a business day
 at a time of the shop's day, summer and winter: it reads the known listings
 and the shop's stock again, and at 06:30 it sends the daily report, which
@@ -397,14 +400,18 @@ repository deploys nothing by itself.
 ## Not built yet
 
 The rest of the import engine: availability beyond the stock, a connection to StoreMate (purchases are a person's entries until
-then) and everything that writes to the shop by itself. The preparation of
-products exists with its admin views (`docs/IMPORT.md`) and uses the model
-work (`docs/AI.md`); the scheduled run prepares and makes dry runs once the
-owner set its stage, and writes to no shop: a
-product reaches the shop only through a push a person confirmed, as a draft,
-becomes visible there only through an activation a person confirmed, and its
-stock changes only through a maintenance run a person confirmed
-(`docs/SHOPIFY.md`). Until the engine is
+then), and every other write to the shop by itself: the completion and the
+activation of a product, and its price, cost, warehouse location and
+discounts on a schedule. The preparation of products exists with its admin
+views (`docs/IMPORT.md`) and uses the model work (`docs/AI.md`); the
+scheduled run prepares and makes dry runs once the owner set its stage. In
+the stage `drafts` it also creates new products as drafts, and where the
+owner switched the stock on (`IMPORT_AUTOMATION_STOCK`, in the stages
+`dry_run` and `drafts`) it keeps their stock; it writes nothing else. A
+product is completed only through a push a person confirmed, becomes
+visible in the shop only through an activation a person confirmed, and its
+price, cost, warehouse location and discounts change only through a
+maintenance run a person confirmed (`docs/SHOPIFY.md`). Until the engine is
 complete, the MCP endpoint lets an AI client read the feed, and what that
 client does with the data (drafts in a shop, e-mails) happens outside this
 application.

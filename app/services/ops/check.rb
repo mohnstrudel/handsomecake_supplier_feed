@@ -1,6 +1,7 @@
 module Ops
   # Where the app stands for the stages of the scheduled run: stage 1
-  # (IMPORT_AUTOMATION=dry_run) and stage 2 (drafts), from the settings, the
+  # (IMPORT_AUTOMATION=dry_run) and stage 2 (drafts), and for the stock it
+  # keeps by itself (IMPORT_AUTOMATION_STOCK, #30), from the settings, the
   # environment and the database alone: bin/rails ops:check
   # (docs/HEROKU_DEPLOYMENT.md, "Switching on stage 1" and "Switching on
   # stage 2"). A setting is read as the app reads it (FeedSettings.raw), and
@@ -481,6 +482,35 @@ module Ops
       whole("STOCK_REFILL_READING_MINUTES", FeedSettings.stock_refill_reading_minutes, "5 to 1440", "min")
       whole("STOCK_CHECK_BATCH_SIZE", FeedSettings.stock_check_batch_size, "1 to 500")
       whole("STOCK_CHECK_AFTER_HOURS", FeedSettings.stock_check_after_hours, "1 to 336", "h")
+      scheduled_stock
+    end
+
+    # The stock, by itself (docs/IMPORT.md, "The stock, by itself", #30):
+    # the owner's switch, the shop it writes to, the limits, the stop, and
+    # what its attempts recorded. Like the drafts, a missing part is a !!
+    # only while the switch is on.
+    def scheduled_stock
+      if FeedSettings.import_automation_keeps_stock? then ok("IMPORT_AUTOMATION_STOCK", "on: the scheduled run keeps the stock by itself")
+      elsif FeedSettings.import_automation_stock? then for_stock("IMPORT_AUTOMATION_STOCK", "on, but the stage is off: no stock is written")
+      else optional("IMPORT_AUTOMATION_STOCK", "off#{origin('IMPORT_AUTOMATION_STOCK')}: the scheduled run writes no stock")
+      end
+      whole("IMPORT_AUTOMATION_STOCK_PER_RUN", FeedSettings.import_automation_stock_per_run, "1 to 50")
+      whole("IMPORT_AUTOMATION_STOCK_PER_DAY", FeedSettings.import_automation_stock_per_day, "1 to 500")
+      for_stock("Shop for the stock", "IMPORT_AUTOMATION_SHOP does not name the configured shop: no stock is written") unless FeedSettings.import_automation_shop_named?
+      if (stop = AutomationStop.active)
+        for_stock("Writes stop (stock)", "in force since #{at(stop.created_at)}: no stock is written until an administrator releases it")
+      end
+      today = ScheduledMaintenance.today(@now)
+      ok("Stock writes today", "#{today.counted.count} of #{FeedSettings.import_automation_stock_per_day} counted (#{today.count} attempted, cuts to 0 included)")
+      doubts = ScheduledMaintenance.doubts_on(FeedSettings.business_day(@now))
+      if doubts >= Imports::Automation::Maintenances::DOUBTS_A_DAY
+        missing("Stock doubts today", "#{doubts} failed, not known or not shown as written: no further stock is written today", need: :health)
+      end
+      doubts = Imports::Automation::MaintenanceCheck.new(now: @now).in_doubt
+      return if doubts.empty?
+
+      missing("Stock in doubt", "prepared #{doubts.size == 1 ? 'product' : 'products'} #{doubts.join(', ')}: a stock write of the scheduled run failed, did not read back " \
+                                "or has no outcome; a person runs \"Check stock and prices\" for each", need: :health)
     end
 
     def webhook
@@ -674,7 +704,8 @@ module Ops
     def conclusion(lines)
       blocking = lines.select { |line| line.mark == :missing && line.need == :stage_one }
       for_drafts = lines.select { |line| line.mark != :ok && line.need == :stage_two }
-      others = lines.select { |line| line.mark == :missing && %i[stage_one stage_two].exclude?(line.need) }
+      for_stock = lines.select { |line| line.mark != :ok && line.need == :stock }
+      others = lines.select { |line| line.mark == :missing && %i[stage_one stage_two stock].exclude?(line.need) }
       stage = "Stage 1 (dry_run)"
       verdict = [
         if blocking.any? then Line.new(:missing, stage, "not ready. Missing: #{blocking.map(&:label).uniq.join(', ')}", :stage_one)
@@ -682,6 +713,7 @@ module Ops
         else Line.new(:ok, stage, "ready to be switched on: IMPORT_AUTOMATION is off", nil)
         end,
         stage_two_verdict(blocking + for_drafts),
+        stock_verdict(blocking + for_stock),
         Line.new(:optional, "Stage 3 (activate)", "not a stage of this version (#29): IMPORT_AUTOMATION=activate counts as off", nil)
       ]
       verdict << Line.new(:missing, "Needs a look", "#{others.map(&:label).uniq.join(', ')} (not needed for stage 1)", :health) if others.any?
@@ -698,6 +730,22 @@ module Ops
       elsif drafts_on? then Line.new(:ok, label, "on: it creates drafts, at most #{FeedSettings.import_automation_drafts_per_run} a run and " \
                                                  "#{FeedSettings.import_automation_drafts_per_day} a business day", nil)
       else Line.new(:ok, label, "ready to be switched on: the owner's word, then IMPORT_AUTOMATION=drafts (docs/HEROKU_DEPLOYMENT.md, \"Switching on stage 2\")", nil)
+      end
+    end
+
+    # The stock by itself needs what stage 1 needs, and its own: the shop
+    # named and no stop (docs/HEROKU_DEPLOYMENT.md, "Letting the scheduled
+    # run keep the stock"). Not ready is a !! only where the switch is on.
+    def stock_verdict(open)
+      label = "Stock by itself"
+      on = FeedSettings.import_automation_keeps_stock?
+      if open.any? && on then Line.new(:missing, label, "not ready. Missing: #{open.map(&:label).uniq.join(', ')}: it writes no stock", :stock)
+      elsif open.any? && FeedSettings.import_automation_stock? then Line.new(:missing, label, "not ready. Missing: #{open.map(&:label).uniq.join(', ')}", :stock)
+      elsif open.any? then Line.new(:optional, label, "off; not ready. Missing: #{open.map(&:label).uniq.join(', ')}", nil)
+      elsif on then Line.new(:ok, label, "on: it keeps the stock, at most #{FeedSettings.import_automation_stock_per_run} products a run and " \
+                                         "#{FeedSettings.import_automation_stock_per_day} a business day, a cut to 0 not counted", nil)
+      else Line.new(:ok, label, "off; ready to be switched on: the owner's word, then IMPORT_AUTOMATION_STOCK=true " \
+                                "(docs/HEROKU_DEPLOYMENT.md, \"Letting the scheduled run keep the stock\")", nil)
       end
     end
 
@@ -798,6 +846,9 @@ module Ops
     # makes its verdict "not ready".
     def for_stage_two(label, text) = drafts_on? ? missing(label, text, need: :stage_two) : @lines << Line.new(:optional, label, text, :stage_two)
     def optional(label, text) = @lines << Line.new(:optional, label, text, nil)
+    # What the stock by itself needs: a !! while its switch is on, otherwise
+    # a -- that still makes its verdict "not ready".
+    def for_stock(label, text) = FeedSettings.import_automation_stock? ? missing(label, text, need: :stock) : @lines << Line.new(:optional, label, text, :stock)
     def missing(label, text, need:) = @lines << Line.new(:missing, label, text, need)
 
     # A secret or a personal value: whether it is set, nothing else.

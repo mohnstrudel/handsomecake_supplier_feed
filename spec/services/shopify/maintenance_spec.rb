@@ -324,6 +324,53 @@ RSpec.describe Shopify::Push, "maintaining a product" do
     end
   end
 
+  # The scheduled run keeps the stock alone (#30, part 1): told values:
+  # false, a maintenance run asks for no price, cost, warehouse location or
+  # discount and says so. A person's run is what it always was.
+  describe "keeping the stock alone (values: false)" do
+    def stock_only(prepared, write: false, confirms: nil)
+      described_class.new(by: by, client: write ? writer : reader, seal: no_seal, write: write, maintain: true, values: false,
+                          supplier_reader: fresh_reader).call(prepared, confirms: confirms)
+    end
+
+    it "sends the stock and no price, cost, warehouse location or discount, and notes values_left; the default still plans them" do
+      prepared = created_product
+      shop.sell(sku, 2)
+      shop.product["variants"]["nodes"].sole.merge!("price" => "500.00")
+      shop.product["variants"]["nodes"].sole["inventoryItem"]["unitCost"] = { "amount" => "999.00" }
+      prepared.update_columns(warehouse_location: "Warehouse China")
+      Imports::Decisions.new(prepared, by: by).set_discount(variant, amount: 50)
+
+      preview = stock_only(prepared)
+      expect(preview.steps.map { |entry| entry["name"] }).to eq([ "stock" ])
+      expect(codes(preview)).to include("values_left")
+      expect(preview.notes.detect { |note| note["code"] == "values_left" }["detail"]).to eq(Shopify::Maintenance::VALUES_LEFT)
+
+      push = stock_only(prepared, write: true, confirms: preview)
+      expect(push.status).to eq("done")
+      expect(shop.mutations.map(&:first)).to eq(%w[SetStock])
+      expect(shop.product["variants"]["nodes"].sole).to include("price" => "500.00", "compareAtPrice" => nil)
+      expect(variant.discounts.sole).to have_attributes(written_at: nil, closed_at: nil)
+
+      persons = maintain(prepared)
+      expect(persons.steps.map { |entry| entry["name"] }).to include("prices", "warehouse_location")
+      expect(codes(persons)).not_to include("values_left")
+    end
+
+    it "is told from a person's run by the dry run it rests on: a write of the whole run does not take a dry run of the stock alone" do
+      prepared = created_product
+      shop.product["variants"]["nodes"].sole.merge!("price" => "500.00")
+      shop.sell(sku, 2)
+      preview = stock_only(prepared)
+
+      push = maintain(prepared, write: true, confirms: preview)
+
+      expect(push).to have_attributes(status: "blocked")
+      expect(codes(push)).to include("preview_outdated")
+      expect(shop.mutations).to be_empty
+    end
+  end
+
   # A fixed amount a person entered (owner, 2026-12-10; #14): the one way a
   # run lowers a price.
   describe "a discount" do

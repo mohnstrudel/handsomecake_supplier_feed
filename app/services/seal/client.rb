@@ -7,8 +7,9 @@ module Seal
   # * The client reads only. Adding products to a rule is refused before
   #   anything is sent, unless the client was built with allow_writes: true.
   #   Three places do that: the task shopify:push and ShopPushJob, for a
-  #   write a person confirmed, and Imports::Automation::Drafts, the
+  #   write a person confirmed, and Imports::Automation::Writer, the
   #   scheduled run's creation of a draft in the stage drafts (AGENTS.md).
+  #   Its maintenance run of the stock alone gets a client that reads.
   # * A change is sent once at the transport level: its HTTP client retries
   #   nothing after a timeout, a failed connection or a 5xx, since the
   #   request may have been carried out (max_retries: 0). Reading keeps the

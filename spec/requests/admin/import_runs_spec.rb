@@ -152,9 +152,9 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
 
       with_env("IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_DRAFTS_PER_RUN" => "1", "IMPORT_AUTOMATION_DRAFTS_PER_DAY" => "2") { get admin_imports_path }
       expect(page.at_css("#automation").text.squish).to include("Prepares, makes dry runs and creates drafts IMPORT_AUTOMATION=drafts",
-                                                               "at most 1 a run and 2 a business day (0 attempted today), and nothing else: it completes, activates and maintains nothing.",
+                                                               "at most 1 a run and 2 a business day (0 attempted today), and nothing else: it completes and activates nothing.",
                                                                "IMPORT_AUTOMATION_SHOP does not name the configured shop: it creates no draft.",
-                                                               "the scheduled run's draft only on a dry run it made itself", "Stop creating drafts")
+                                                               "the scheduled run's draft only on a dry run it made itself", "Stop the scheduled run's writes")
       expect(page.at_css("#automation").text).not_to include("It writes nothing to the shop.")
 
       with_env("IMPORT_AUTOMATION" => "activate") { get admin_imports_path }
@@ -194,6 +194,50 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
         expect(page.at_css("select[name='shop'] option[selected]")["value"]).to eq(filter)
       end
       expect(a_request(:any, //)).not_to have_been_made
+    end
+  end
+  # #30: what the scheduled run would write of the stock, its numbers per
+  # run, and the products behind each number.
+  describe "the stock" do
+    def kept(sku, **listing)
+      prepared = stocked_product(skus: [ sku ], origin: "created", managed: true, listing: listing)
+      started_with(prepared.shop_variants.sole)
+      shop_stated(prepared.shop_variants.sole, 2)
+      prepared
+    end
+
+    it "shows what would be lowered and what waits, links to those products, and names a product in doubt" do
+      lowered = kept("a-1", availability: "out_of_stock")
+      doubtful = kept("a-2", availability: "out_of_stock")
+      preview = doubtful.shop_pushes.create!(dry_run: true, status: "planned", action: "maintain", started_by: Imports::Automation::BY, finished_at: now)
+      attempt_run = run("blocked", keeps_stock: true, stock_stop: "write_failed",
+                                   counts: ImportRun::COUNTS.index_with(0).merge("stock_written" => 2, "stock_failed" => 1, "stock_waiting" => 3))
+      ScheduledMaintenance.create!(prepared_product: doubtful, import_run: attempt_run, preview: preview, shop_domain: ShopifyHelpers::SHOP, lowers: true,
+                                   started_at: now - 10.minutes, status: "failed", finished_at: now - 10.minutes)
+      shop_stated(doubtful.shop_variants.sole, 1)
+
+      with_env("IMPORT_AUTOMATION" => "dry_run", "IMPORT_AUTOMATION_STOCK" => "true") { get admin_import_runs_path }
+
+      section = page.at_css("#scheduled-stock").text.squish
+      expect(section).to include("What the scheduled run would write of the stock now", "IMPORT_AUTOMATION_SHOP does not name the configured shop: no stock is written.",
+                                 "Would be lowered 1", "Waits: stock in doubt 1", "1 attempted today")
+      expect(page.at_css("#stock-doubts").text.squish).to include("Stock in doubt", doubtful.id.to_s)
+      expect(rows.first).to include("2 written", "1 failed", "3 wait", "write failed")
+      expect(page.css("#scheduled-stock a").map { |anchor| anchor["href"] }).to include(admin_imports_path(stock: "lowers"), admin_imports_path(stock: "stock_in_doubt"))
+
+      get admin_imports_path(stock: "lowers")
+      expect(page.at_css("#stock-filter").text).to include("would be lowered")
+      expect(page.css("table tbody tr").map { |row| row.text.squish }.join).to include(lowered.title.to_s)
+      get admin_imports_path(stock: "stock_in_doubt")
+      expect(page.css("table tbody tr").size).to eq(1)
+      get admin_imports_path(stock: "anything")
+      expect(page.at_css("#stock-filter")).to be_nil
+    end
+
+    it "is not shown while the stage and the switch are off" do
+      get admin_import_runs_path
+
+      expect(page.at_css("#scheduled-stock")).to be_nil
     end
   end
 end
