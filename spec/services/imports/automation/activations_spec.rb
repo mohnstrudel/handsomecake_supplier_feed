@@ -235,6 +235,21 @@ RSpec.describe Imports::Automation::Activations do
       expect(run).to have_attributes(stage: "drafts", activate_stop: nil)
       expect(activations(draft)).to be_empty
       expect(attempts).to be_empty
+
+      # Its own gate holds too, for a caller that does not ask first: the stage
+      # the run started with is read, not only the stage now.
+      travel_to(due + 20.minutes) do
+        with_env(released) do
+          run = ImportRun.create!(stage: "drafts", status: "running", trigger: "cli", started_at: Time.current, batch_limit: 10)
+          now = -> { Time.current }
+          dry_runs = Imports::Automation::DryRuns.new(run: run, now: now, over_time: -> { false })
+          result = described_class.new(run: run, dry_runs: dry_runs, now: now, elapsed: -> { 0 }).call
+          expect(result.stop).to eq("stage_changed")
+          expect(run.activate_stop).to eq("stage_changed")
+        end
+      end
+      expect(activations(draft)).to be_empty
+      expect(attempts).to be_empty
     end
 
     it "sends nothing where the shop is not named, or another" do
