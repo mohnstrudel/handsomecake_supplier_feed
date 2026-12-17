@@ -27,7 +27,7 @@ module Imports
       # the reason.
       CODES = %w[
         attempted on_hold not_ready waiting_time draft_in_doubt person_at person_write_failed successor_open
-        preparation_due stock_to_lower nothing_on_offer activation_error looked_at
+        preparation_due stock_unknown supplier_unknown stock_to_lower nothing_on_offer activation_error looked_at
       ].freeze
       ACTIVATE = "would_activate".freeze
       # What each count says, in a few words, on the pages that show it.
@@ -35,7 +35,7 @@ module Imports
         ACTIVATE => "would be activated", "attempted" => "attempted before", "on_hold" => "paused or held", "not_ready" => "not ready",
         "waiting_time" => "in its waiting time", "draft_in_doubt" => "its creation is in doubt", "person_at" => "a person is at it",
         "person_write_failed" => "a person's write failed", "successor_open" => "a successor is proposed", "preparation_due" => "its preparation is due",
-        "stock_to_lower" => "its stock is to be lowered", "nothing_on_offer" => "nothing on offer", "activation_error" => "an error today",
+        "stock_unknown" => "the shop's stock is not known", "supplier_unknown" => "the supplier's state is not known", "stock_to_lower" => "its stock is to be lowered", "nothing_on_offer" => "nothing on offer", "activation_error" => "an error today",
         "looked_at" => "waits for a person"
       }.freeze
       # Only for the writer: the dry run is not the run's own and fresh, or
@@ -188,20 +188,31 @@ module Imports
       def preparation_due(prepared) = Imports::Pipeline.new(prepared, now: now).due_step(required_only: true)
 
       # The stock rule, from the database (Stock::Status, the reader the
-      # stock run and the report use; decision F of #29): it wants no number
-      # lowered, and it leaves at least one variant a unit the shop states.
-      # A number the shop never stated counts as none: the activation waits
-      # until it is read (the daily run reads it every day, the stock run
-      # every hour where it is released).
+      # stock run and the report use; decision F of #29), over the variants
+      # the import keeps, in this order: what is not known first, since a
+      # cut and a unit on offer are judged on known numbers alone. A number
+      # the shop never stated (stock_unknown), and a supplier's state that is
+      # not known (supplier_unknown: never read, not read within
+      # STOCK_SUPPLIER_MAX_AGE_HOURS, or its last reading failed), make the
+      # draft wait: what the shop would offer customers cannot be told. Then
+      # the rule wants no number lowered, and leaves at least one variant a
+      # unit the shop states.
       def stock_refusal(prepared)
         rows = Stock::Status.rows(ShopVariant.managed.joins(:shop_product).where(shop_products: { prepared_product_id: prepared.id }), now: now)
+        if rows.any? { |row| row.available.nil? }
+          return refuse("stock_unknown", "The shop has not stated the stock of a variant yet: the daily run, or the stock run where it is released, reads it first.")
+        end
+        if rows.any? { |row| row.supplier.unknown? }
+          return refuse("supplier_unknown", "What the supplier's listing says of a variant is not known (never read, not read recently, or its last reading failed): " \
+                                            "the synchronisation reads it first.")
+        end
         if rows.any? { |row| row.decision&.lowers?(row.available) }
           return refuse("stock_to_lower", "The stock rule wants a lower number for a variant than the shop last stated: the maintenance run lowers it first.")
         end
-        return nil if rows.any? { |row| row.available.to_i.positive? }
+        return nil if rows.any? { |row| row.available.positive? }
 
-        refuse("nothing_on_offer", "The stock rule leaves no variant a unit on offer (sold out, closed or gone at the supplier and no own units), the import keeps " \
-                                   "none of its variants, or the shop's number is not known yet: a person decides.")
+        refuse("nothing_on_offer", "The stock rule leaves no variant a unit on offer (sold out, closed or gone at the supplier and no own units), or the import " \
+                                   "keeps none of its variants: a person decides.")
       end
 
       def errored?(prepared)

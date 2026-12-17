@@ -528,6 +528,23 @@ RSpec.describe Imports::Automation::Drafts do
           expect(attempts.sole.prepared_product.shop_product).to be_created
           expect(run.notes.find { |note| note["code"] == "write_failed" }["detail"]).to include("met an error of the shop (Shopify::RequestError)")
         end
+
+        it "ends the writes for the day where it met an error, also when the push says incomplete" do
+          open_shop
+          listing(1)
+          listing(2)
+          shop.images_arrive("PROCESSING")
+          allow_any_instance_of(Imports::Automation::Writer).to receive(:draft).and_wrap_original do |original, *arguments|
+            original.call(*arguments).tap { original.receiver.client.instance_variable_set(:@error, Shopify::RequestError.new("The request to Shopify failed: ConnectionFailed.")) }
+          end
+
+          run = automate
+
+          expect(created).to eq(1)
+          expect(attempts.sole.status).to eq("incomplete")
+          expect(run).to have_attributes(status: "blocked", write_stop: "write_failed")
+          expect(run.counts).to include("drafts_failed" => 1, "drafts_incomplete" => 0)
+        end
       end
 
       describe "one attempt per product" do

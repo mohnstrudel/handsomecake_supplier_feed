@@ -37,9 +37,16 @@ class ScheduledActivation < ApplicationRecord
   def open? = status.nil?
   def doubtful? = DOUBTFUL.include?(status)
 
-  # The outcome, once: the status of the write, or unknown without one.
-  def finish!(push, now: Time.current)
-    update!(status: push ? push.status : "unknown", shop_push: push, finished_at: now)
+  # The outcome, once: the status of the write, or unknown without one. A
+  # write whose client met an error of the shop is failed, whatever the push
+  # says (client_error): the run ends the day's activations on it, and the
+  # row is what makes the next runs of the day hold (doubtful).
+  def finish!(push, now: Time.current, client_error: false)
+    status = if push.nil? then "unknown"
+    elsif client_error then "failed"
+    else push.status
+    end
+    update!(status: status, shop_push: push, finished_at: now)
   end
 
   def readonly? = persisted? && finished_at_in_database.present?

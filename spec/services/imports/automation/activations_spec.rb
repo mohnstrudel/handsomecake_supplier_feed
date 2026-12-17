@@ -312,6 +312,86 @@ RSpec.describe Imports::Automation::Activations do
       expect(run.activate_stop).to eq("doubt_today")
       expect(operations).to be_empty
     end
+
+    it "activates nothing while a draft's attempt is open: a process that died during the write left it" do
+      draft = drafts!(1).sole
+      other = create(:prepared_product)
+      preview = other.shop_pushes.create!(dry_run: true, status: "planned", action: "create", started_by: "scheduled run", finished_at: due - 3.hours)
+      earlier = ImportRun.create!(stage: "drafts", status: "done", trigger: "cli", started_at: due - 3.hours, finished_at: due - 3.hours, batch_limit: 1)
+      ScheduledDraft.create!(prepared_product: other, import_run: earlier, preview: preview, shop_domain: ShopifyHelpers::SHOP, started_at: due - 3.hours)
+
+      run = automate(due)
+
+      expect(run.activate_stop).to eq("doubt_today")
+      expect(activations(draft)).to be_empty
+      expect(operations).to be_empty
+    end
+
+    # The gates are asked again after the run's own dry run, right before
+    # the attempt: a stop pressed, or a limit reached, in those seconds holds.
+    it "asks the gates again after its own dry run: a stop pressed while it is made, or the day's limit reached, writes nothing" do
+      first, second = drafts!(1, 2)
+      allow_any_instance_of(Imports::Automation::DryRuns).to receive(:activation_for).and_wrap_original do |original, prepared|
+        original.call(prepared).tap { AutomationStop.stop!(by: person) if prepared.id == first.id }
+      end
+
+      run = automate(due)
+
+      expect(run.activate_stop).to eq("stopped_by_person")
+      expect(activations(first).map(&:dry_run)).to eq([ true ])
+      expect(attempts).to be_empty
+      expect(operations).to be_empty
+      travel_to(due) { AutomationStop.active.release!(by: person) }
+
+      # Another day: an attempt of another product lands while the dry run of the second is made.
+      allow_any_instance_of(Imports::Automation::DryRuns).to receive(:activation_for).and_wrap_original do |original, prepared|
+        original.call(prepared).tap do |preview|
+          next unless prepared.id == second.id
+
+          other = create(:prepared_product)
+          ScheduledActivation.create!(prepared_product: other, import_run: ImportRun.last, preview: preview, shop_domain: ShopifyHelpers::SHOP,
+                                      started_at: Time.current, status: "done", finished_at: Time.current)
+        end
+      end
+      run = automate(due + 1.day, env: { "IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY" => "2" })
+
+      expect(status_of(first)).to eq("ACTIVE")
+      expect(status_of(second)).to eq("DRAFT")
+      expect(codes(run)).to include("activate_day_limit")
+      expect(attempts.where(prepared_product: second)).to be_empty
+      expect(shop.sent("UpdateProduct").size).to eq(1)
+    end
+
+    it "makes at most the run's limit of activation dry runs (IMPORT_AUTOMATION_LIMIT)" do
+      first, second = drafts!(1, 2)
+
+      run = automate(due, env: { "IMPORT_AUTOMATION_LIMIT" => "1" })
+
+      expect(activations(first).map(&:dry_run)).to eq([ true, false ])
+      expect(activations(second)).to be_empty
+      expect(run.counts).to include("activations_done" => 1, "activations_left" => 1)
+      expect(status_of(second)).to eq("DRAFT")
+    end
+
+    # Rule 7: after a refusal of the supplier nothing further is written in
+    # the run. Run#activations? and the gate supplier_refused both hold it.
+    it "activates nothing after the supplier refused a reading in the run" do
+      draft = drafts!(1).sole
+      allow_any_instance_of(Imports::Automation::DryRuns).to receive(:reading_refused?).and_return(true)
+
+      # The refusal of a refill's reading in the run's stock work: the run ends there.
+      run = automate(due, env: { "IMPORT_AUTOMATION_STOCK" => "true" })
+      expect(run).to have_attributes(status: "blocked")
+      expect(codes(run)).to include("supplier_refused")
+      expect(activations(draft)).to be_empty
+
+      # Without the stock work the activations' own gate holds.
+      run = automate(due + 10.minutes)
+      expect(run.activate_stop).to eq("supplier_refused")
+      expect(activations(draft)).to be_empty
+      expect(attempts).to be_empty
+      expect(operations).to be_empty
+    end
   end
 
   describe "the limits" do
@@ -397,6 +477,46 @@ RSpec.describe Imports::Automation::Activations do
       expect(attempts.sole.status).to eq("unknown")
       expect(status_of(second)).to eq("DRAFT")
       expect(events("import.automation_activation_unknown").size).to eq(1)
+    end
+
+    it "is a status the shop accepted and does not show: incomplete ends the run's activations, and the next run goes on" do
+      first, second = drafts!(1, 2)
+      shop.forget("UpdateProduct")
+
+      run = automate(due)
+
+      expect(run).to have_attributes(status: "done", activate_stop: "write_incomplete")
+      expect(run.counts).to include("activations_incomplete" => 1, "activations_done" => 0)
+      expect(attempts.sole).to have_attributes(prepared_product_id: first.id, status: "incomplete")
+      expect(shop.sent("UpdateProduct").size).to eq(1)
+
+      shop.instance_variable_get(:@forgotten).clear
+      later = automate(due + 1.hour)
+      expect(later.activate_stop).to be_nil
+      expect(later.counts).to include("activations_done" => 1)
+      expect(status_of(second)).to eq("ACTIVE")
+      expect(attempts.count).to eq(2)
+    end
+
+    it "ends the day's activations where the shop's client met an error, also when the push says incomplete" do
+      first, second = drafts!(1, 2)
+      shop.forget("UpdateProduct")
+      allow_any_instance_of(Imports::Automation::Writer).to receive(:activation).and_wrap_original do |original, *arguments|
+        original.call(*arguments).tap { original.receiver.client.instance_variable_set(:@error, Shopify::RequestError.new("The request to Shopify failed: ConnectionFailed.")) }
+      end
+
+      run = automate(due)
+
+      # The push read the status back as missing; the attempt is failed, so that the next runs of the day hold.
+      expect(activations(first).last).to have_attributes(dry_run: false, status: "incomplete")
+      expect(attempts.sole).to have_attributes(prepared_product_id: first.id, status: "failed")
+      expect(run).to have_attributes(status: "blocked", activate_stop: "write_failed")
+      expect(run.counts).to include("activations_failed" => 1, "activations_incomplete" => 0)
+      expect(run.notes.find { |note| note["code"] == "activate_write_failed" }["detail"]).to include("met an error of the shop (Shopify::RequestError)")
+
+      shop.instance_variable_get(:@forgotten).clear
+      expect(automate(due + 1.hour).activate_stop).to eq("doubt_today")
+      expect(status_of(second)).to eq("DRAFT")
     end
 
     it "is refused by the database a second time" do

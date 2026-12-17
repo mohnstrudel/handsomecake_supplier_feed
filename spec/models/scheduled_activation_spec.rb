@@ -29,6 +29,14 @@ RSpec.describe ScheduledActivation do
     expect(row.reload).to have_attributes(status: "incomplete", shop_push_id: write.id)
   end
 
+  it "is failed where the shop's client met an error, whatever the push says" do
+    write = prepared.shop_pushes.create!(dry_run: false, status: "incomplete", action: "activate", started_by: Imports::Automation::BY, finished_at: Time.current)
+    row = attempt
+    row.finish!(write, client_error: true)
+    expect(row.reload).to have_attributes(status: "failed", shop_push_id: write.id)
+    expect(row).to be_doubtful
+  end
+
   it "is checked by the database: one per product and per dry run, a known status, an outcome with its time" do
     attempt
     refused { attempt }.to raise_error(ActiveRecord::RecordNotUnique)

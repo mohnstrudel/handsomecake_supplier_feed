@@ -89,6 +89,8 @@ RSpec.describe Imports::Automation::ActivationCheck do
       "person_write_failed" => ->(prepared) { read_as(prepared, "DRAFT", by: "owner@example.com", push_status: "failed", action: "complete", at: now - 2.hours) },
       "successor_open" => ->(prepared) { SuccessorCandidate.create!(prepared_product: create(:prepared_product), successor: prepared) },
       "preparation_due" => ->(_prepared) { allow_any_instance_of(Imports::Pipeline).to receive(:due_step).and_return("product_analysis") },
+      "stock_unknown" => ->(prepared) { prepared.shop_variants.sole.update_columns(shop_available: nil, shop_available_at: nil) },
+      "supplier_unknown" => ->(prepared) { prepared.supplier_product.update_columns(last_error: "timeout") },
       "stock_to_lower" => ->(prepared) { prepared.supplier_product.update_columns(availability: "out_of_stock") },
       "nothing_on_offer" => ->(prepared) { shop_stated(prepared.shop_variants.sole, 0, at: now + 1.second) },
       "activation_error" => lambda do |prepared|
@@ -141,9 +143,36 @@ RSpec.describe Imports::Automation::ActivationCheck do
     expect(refusal(failed)).to be_nil
   end
 
-  it "waits while the shop's number is not known, and for a closed listing without own units" do
+  # The conservative reading where something is not known (the review of
+  # #29): a draft goes live only where both the shop's number and the
+  # supplier's state are known, also where the rule would cut nothing.
+  it "waits while the shop's number is not known, while the supplier's state is not known, and for a closed listing without own units" do
     unread = draft("d-1", available: nil)
-    expect(refusal(unread)).to eq("nothing_on_offer")
+    expect(refusal(unread)).to eq("stock_unknown")
+    expect(check.refusal(unread).detail).to include("daily run")
+
+    # Unknown at the supplier: the last reading failed, it is older than
+    # STOCK_SUPPLIER_MAX_AGE_HOURS, or it never happened. The rule cuts
+    # nothing then (supplier_unknown), and the shop's 2 would go live.
+    failed = draft("d-3")
+    expect(refusal(failed)).to be_nil
+    failed.supplier_product.update_columns(last_error: "timeout")
+    expect(refusal(failed)).to eq("supplier_unknown")
+    expect(Stock::Status.rows(failed.shop_variants).sole.decision.reason).to eq("supplier_unknown")
+
+    old = draft("d-4")
+    old.supplier_product.update_columns(last_scraped_at: now - 73.hours)
+    expect(refusal(old)).to eq("supplier_unknown")
+    with_env("STOCK_SUPPLIER_MAX_AGE_HOURS" => "100") { expect(refusal(old)).to be_nil }
+
+    never = draft("d-5")
+    never.supplier_product.update_columns(last_scraped_at: nil)
+    expect(refusal(never)).to eq("supplier_unknown")
+
+    # The shop's number is asked first: both unknown is stock_unknown.
+    both = draft("d-6", available: nil)
+    both.supplier_product.update_columns(last_error: "timeout")
+    expect(refusal(both)).to eq("stock_unknown")
 
     closed = draft("d-2", available: 0, availability: "out_of_stock")
     expect(refusal(closed)).to eq("nothing_on_offer")
@@ -234,6 +263,8 @@ RSpec.describe Imports::Automation::ActivationCheck do
     expect([ check.ids_with("would_activate"), check.ids_with("on_hold"), check.ids_with("waiting_time"), check.ids_with("attempted") ]).to eq([ [ taken.id ], [ paused.id ], [ young.id ], [] ])
     expect(check.qualifying).to eq([ taken.id ])
     expect(described_class.filters).to eq([ "would_activate", *described_class::CODES ])
+    # Every reason has its words on the page and in the filter.
+    expect(described_class::LABELS.keys).to match_array(described_class.filters)
   end
 
   it "reads the database alone: no request, no row written" do
