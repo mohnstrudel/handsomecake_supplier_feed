@@ -10,9 +10,10 @@ module Shopify
   # which the confirmed admin action queues, each for a write a person
   # confirmed, and Imports::Automation::Writer, the scheduled run, for one
   # product on its own dry run: the creation of a new product as a draft in
-  # the stage drafts, and a maintenance run of the stock alone where the
-  # owner released it (IMPORT_AUTOMATION_STOCK, #30) (docs/SHOPIFY.md,
-  # AGENTS.md).
+  # the stages drafts and activate, a maintenance run of the stock alone
+  # where the owner released it (IMPORT_AUTOMATION_STOCK, #30), and the
+  # activation of a draft it created itself in the stage activate (#29)
+  # (docs/SHOPIFY.md, AGENTS.md).
   #
   # What happens, in this order:
   #

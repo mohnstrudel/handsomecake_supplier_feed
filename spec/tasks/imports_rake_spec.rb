@@ -81,6 +81,24 @@ RSpec.describe "rake imports and pricing" do
         "Drafts: created 0, incomplete 0, failed 0, blocked 0; left to a person 0, waiting 0.",
         "The writes ended: IMPORT_AUTOMATION_SHOP does not name the configured shop (shop_not_named)."
       )
+      expect(output).not_to include("Activations:")
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
+    # #29.
+    it "reports the activations of the stage activate, and why they ended" do
+      listing(1, first_seen_at: Time.utc(2026, 12, 10, 12))
+
+      output = invoke("imports:automate", released.merge("IMPORT_AUTOMATION" => "activate"))
+
+      run = ImportRun.sole
+      expect(run).to have_attributes(stage: "activate", status: "done", write_stop: "shop_not_named", activate_stop: "shop_not_named")
+      expect(output).to include(
+        "Run #{run.id} (activate, cli): done after",
+        "Drafts: created 0, incomplete 0, failed 0, blocked 0; left to a person 0, waiting 0.",
+        "Activations: done 0, incomplete 0, failed 0, blocked 0; nothing to send 0, left 0, waiting 0.",
+        "The activations ended: IMPORT_AUTOMATION_SHOP does not name the configured shop (shop_not_named)."
+      )
       expect(a_request(:any, //)).not_to have_been_made
     end
 

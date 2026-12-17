@@ -152,8 +152,8 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
 
       with_env("IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_DRAFTS_PER_RUN" => "1", "IMPORT_AUTOMATION_DRAFTS_PER_DAY" => "2") { get admin_imports_path }
       expect(page.at_css("#automation").text.squish).to include("Prepares, makes dry runs and creates drafts IMPORT_AUTOMATION=drafts",
-                                                               "at most 1 a run and 2 a business day (0 attempted today), and nothing else: it completes and activates nothing.",
-                                                               "IMPORT_AUTOMATION_SHOP does not name the configured shop: it creates no draft.",
+                                                               "at most 1 a run and 2 a business day (0 attempted today), and completes nothing. It activates nothing.",
+                                                               "IMPORT_AUTOMATION_SHOP does not name the configured shop: it creates and activates no draft.",
                                                                "the scheduled run's draft only on a dry run it made itself", "Stop the scheduled run's writes")
       expect(page.at_css("#automation").text).not_to include("It writes nothing to the shop.")
 
@@ -238,6 +238,96 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
       get admin_import_runs_path
 
       expect(page.at_css("#scheduled-stock")).to be_nil
+    end
+  end
+
+  # #29: what stage 3 would activate now, the runs' activations, and the
+  # product's line.
+  describe "the activations" do
+    def run_draft(sku, created:, available: 2, **listing)
+      prepared = stocked_product(skus: [ sku ], origin: "created", managed: true, listing: { availability: "in_stock" }.merge(listing), now: created)
+      prepared.update_columns(state: "ready", eligibility: "eligible", title: "Draft #{sku}")
+      prepared.shop_product.update_columns(linked_by: Imports::Automation::BY, created_at: created)
+      started_with(prepared.shop_variants.sole)
+      shop_stated(prepared.shop_variants.sole, available)
+      prepared.shop_pushes.create!(dry_run: false, status: "done", action: "create", started_by: Imports::Automation::BY, product_status: "DRAFT",
+                                   shopify_product_id: prepared.shop_product.shopify_product_id, finished_at: created, created_at: created)
+      prepared.reload
+    end
+
+    before { allow_any_instance_of(Imports::Pipeline).to receive(:due_step).and_return(nil) }
+
+    it "says what stage 3 would activate now, the first it takes, what waits, and the drafts due with their hour; each count a link" do
+      taken = run_draft("a-1", created: now - 50.hours)
+      young = run_draft("a-2", created: now - 10.hours)
+      paused = run_draft("a-3", created: now - 60.hours)
+      paused.update_columns(hold: "paused")
+
+      get admin_import_runs_path
+      expect(page.at_css("#stage-three")).to be_nil
+      with_env("IMPORT_AUTOMATION" => "dry_run") { get admin_import_runs_path }
+      expect(page.at_css("#stage-three")).to be_nil
+
+      with_env("IMPORT_AUTOMATION" => "drafts") { get admin_import_runs_path }
+      section = page.at_css("#stage-three")
+      expect(section.text.squish).to include("What the scheduled run would activate now", "once they are 48 hours old", "at most 3 a run and 10 a business day (0 attempted today)",
+                                             "The stage now is drafts: no draft is activated", "Would be activated 1", "Waits: paused or held 1", "Waits: in its waiting time 1")
+      expect(page.at_css("#activation-first").text.squish).to include(taken.id.to_s)
+      expect(page.at_css("#activation-due").text.squish).to include("Prepared product #{young.id}: due from")
+      expect(section.css("a").map { |link| link["href"] }).to include(admin_imports_path(activation: "would_activate"), admin_imports_path(activation: "on_hold"))
+
+      with_env("IMPORT_AUTOMATION" => "activate") { get admin_import_runs_path }
+      expect(page.at_css("#stage-three").text.squish).to include("IMPORT_AUTOMATION_SHOP does not name the configured shop: no draft is activated.")
+
+      get admin_imports_path(activation: "would_activate")
+      expect(page.at_css("#activation-filter").text).to include("Stage 3: would be activated")
+      expect(page.css("table tbody tr").map { |row| row.text.squish }.join).to include("Draft a-1")
+      expect(page.css("table tbody tr").size).to eq(1)
+      get admin_imports_path(activation: "anything")
+      expect(page.at_css("#activation-filter")).to be_nil
+    end
+
+    it "shows what each run of the stage activate activated, and why its activations ended, and the panel says it in words" do
+      run("blocked", stage: "activate", activate_stop: "write_failed",
+                     counts: ImportRun::COUNTS.index_with(0).merge("activations_done" => 2, "activations_failed" => 1, "activations_left" => 1, "activations_waiting" => 4))
+      run("done", started_at: now - 2.hours, stage: "drafts")
+
+      get admin_import_runs_path
+      expect(rows[0]).to include("2 activated · 0 incomplete · 1 failed · 0 blocked", "0 nothing · 1 left · 4 wait", "write failed")
+      expect(rows[1]).not_to include("activated")
+
+      with_env("IMPORT_AUTOMATION" => "activate") { get admin_imports_path }
+      panel = page.at_css("#automation").text.squish
+      expect(panel).to include("Prepares, makes dry runs, creates drafts and activates them", "It activates the drafts it created itself once they are 48 hours old",
+                               "a draft is kept back by pausing its product")
+      expect(page.at_css("#last-run-activations").text.squish).to include("Activations: 2 activated, 1 not, the activations ended: write failed.")
+      expect(page.at_css("#automation-stop").text.squish).to include("Stops the scheduled run's drafts, its activations and its stock writes")
+      with_env("IMPORT_AUTOMATION" => "drafts") { get admin_imports_path }
+      expect(page.at_css("#automation").text.squish).to include("It activates nothing.")
+    end
+
+    it "says on the product's page from when the scheduled run activates its draft, why it waits, or what its attempt came to" do
+      young = run_draft("p-1", created: now - 10.hours)
+      get admin_product_preparation_path(young.supplier_product)
+      expect(page.at_css("#scheduled-activation").text.squish).to include("activates this draft from", "unless the product is paused")
+
+      paused = run_draft("p-2", created: now - 60.hours)
+      paused.update_columns(hold: "paused")
+      get admin_product_preparation_path(paused.supplier_product)
+      expect(page.at_css("#scheduled-activation").text.squish).to include("does not activate this draft now: A person paused or excluded the product")
+
+      persons = run_draft("p-3", created: now - 60.hours)
+      persons.shop_product.update_columns(linked_by: "owner@example.com")
+      get admin_product_preparation_path(persons.supplier_product)
+      expect(page.at_css("#scheduled-activation")).to be_nil
+
+      tried = run_draft("p-4", created: now - 60.hours)
+      attempt_run = run("blocked", stage: "activate")
+      preview = tried.shop_pushes.create!(dry_run: true, status: "planned", action: "activate", started_by: Imports::Automation::BY, finished_at: now - 1.hour)
+      ScheduledActivation.create!(prepared_product: tried, import_run: attempt_run, preview: preview, shop_domain: ShopifyHelpers::SHOP, started_at: now - 1.hour,
+                                  status: "failed", finished_at: now - 1.hour)
+      get admin_product_preparation_path(tried.supplier_product)
+      expect(page.at_css("#scheduled-activation").text.squish).to include("set out to activate it", "failed", "what is left is a person's activation")
     end
   end
 end

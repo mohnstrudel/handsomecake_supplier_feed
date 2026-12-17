@@ -2,8 +2,9 @@ module Shopify
   # The dry run a write rests on, and whether it still may (docs/SHOPIFY.md,
   # "In the admin interface"): the one a person looked at before a write
   # from the admin interface, or the one the scheduled run made itself
-  # before it creates a draft or writes the stock (Imports::Automation::Writer,
-  # for Drafts and Maintenances). It may while
+  # before it creates a draft, writes the stock or activates a draft
+  # (Imports::Automation::Writer, for Drafts, Maintenances and Activations).
+  # It may while
   #
   # * it is a dry run of this product that found nothing in the way and
   #   something to send,

@@ -65,6 +65,12 @@ namespace :imports do
                     *numbers.call(:stock_written, :stock_incomplete, :stock_failed, :stock_blocked, :stock_nothing, :stock_left, :stock_waiting))
         puts "The stock writes ended: #{Imports::Automation::STOCK_STOPS.fetch(run.stock_stop, run.stock_stop)} (#{run.stock_stop})." if run.stock_stop
       end
+      if run.activates?
+        puts format("Activations: done %d, incomplete %d, failed %d, blocked %d; nothing to send %d, left %d, waiting %d.",
+                    *numbers.call(:activations_done, :activations_incomplete, :activations_failed, :activations_blocked, :activations_nothing, :activations_left,
+                                  :activations_waiting))
+        puts "The activations ended: #{Imports::Automation::ACTIVATE_STOPS.fetch(run.activate_stop, run.activate_stop)} (#{run.activate_stop})." if run.activate_stop
+      end
     end
     run.notes.each { |note| puts "  - #{note['detail']}" }
     # A non-zero exit makes such a run visible in `heroku logs --process-type scheduler`.

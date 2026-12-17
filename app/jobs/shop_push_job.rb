@@ -2,8 +2,9 @@
 # run of it in the admin interface (docs/SHOPIFY.md, "Pushing from the admin
 # interface"). It is one of the three places a client that may write is
 # built; the others are the task shopify:push and the scheduled run's writer
-# (its drafts in the stage drafts, the stock alone under
-# IMPORT_AUTOMATION_STOCK; AGENTS.md).
+# (its drafts in the stages drafts and activate, the stock alone under
+# IMPORT_AUTOMATION_STOCK, the activation of its own drafts in the stage
+# activate; AGENTS.md).
 #
 # What it writes is what the confirmed dry run was of: a push (a new draft,
 # or what the shop's product lacks) or the activation of a draft, never both

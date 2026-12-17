@@ -274,6 +274,42 @@ The stock writes ended: <%= report_counts(stock["stock_stops"]) %>.
 Would be written now: <%= now["lowers"] %> lowered, <%= now["raises"] %> raised<%= "; waiting: #{report_counts(now['by_reason'])}" if now["by_reason"].present? %>.
 <% end %>
 <% end %>
+<% if (activations = @content["scheduled_activations"]) && report_activations?(activations) %>
+
+SCHEDULED ACTIVATIONS
+<%= activations["on"] ? "On" : "Off" %>: drafts the scheduled run created itself, once they are <%= activations["after_hours"] %> hours old; at most <%= activations.dig("limits", "per_run") %> a run and <%= activations.dig("limits", "per_day") %> a business day; <%= activations["today"] %> attempted today. A draft is kept back by pausing its product.
+<% if (stop = activations["stop"]) %>
+Stopped by an administrator since <%= report_time(stop["since"], zone) %>: no draft is activated until the stop is released.
+<% end %>
+<% if activations["activate_stops"].present? %>
+The activations ended: <%= report_counts(activations["activate_stops"]) %>.
+<% end %>
+<% [ [ "Activated", activations["activated"] ], [ "Not done", activations["unfinished"] ] ].each do |label, list| %>
+<% next if list.nil? || list["total"].to_i.zero? %>
+<%= label %> (<%= list["total"] %>):
+<% list["items"].each do |item| %>
+* <%= report_line(item, report_activation(item)) %><%= " Shop: #{item['url']}" if item["url"] %>
+<% end %>
+<% if (more = report_more(list)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% if (due = activations["due"]) && due["total"].to_i.positive? %>
+Due before the next report (<%= due["total"] %>):
+<% due["items"].each do |item| %>
+* <%= report_line(item, "from #{report_time(item['due_at'], zone)}") %>
+<% end %>
+<% if (more = report_more(due)) %>
+<%= more %>.
+<% end %>
+<% end %>
+<% if (waiting_activations = activations["waiting"]) %>
+Would be activated now: <%= waiting_activations["would_activate"] %><%= "; waiting: #{report_counts(waiting_activations['by_reason'])}" if waiting_activations["by_reason"].present? %>.
+<% waiting_activations.dig("next", "items").to_a.each do |item| %>
+* next: <%= report_line(item) %>
+<% end %>
+<% end %>
+<% end %>
 <% if (settings = @content["settings"]) && report_settings?(settings) %>
 
 SETTINGS

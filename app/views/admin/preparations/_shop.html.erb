@@ -45,6 +45,29 @@
       </div>
     <% end %>
 
+    <% if (activation = shop.scheduled_activation) %>
+      <div class="flex flex-wrap items-center gap-2" id="scheduled-activation">
+        <span class="text-zinc-500">Scheduled run</span>
+        <span>set out to activate it <%= timestamp(activation.started_at) %>:</span>
+        <%= activation.open? ? badge("under way", :warn) : badge(activation.status, activation.status == "done" ? :good : :bad) %>
+        <% if activation.status == "unknown" %>
+          <span class="text-xs font-medium text-rose-700">Its process stopped during the write. Look in the shop whether it is active.</span>
+        <% elsif activation.status && activation.status != "done" %>
+          <span class="text-xs text-zinc-500">The scheduled run does not try again: what is left is a person's activation.</span>
+        <% end %>
+      </div>
+    <% elsif (outlook = shop.scheduled_activation_outlook) %>
+      <% due_at, waits = outlook %>
+      <div class="flex flex-wrap items-center gap-2 text-xs text-zinc-600" id="scheduled-activation">
+        <span class="text-sm text-zinc-500">Scheduled run</span>
+        <% if waits.nil? || waits.code == "waiting_time" %>
+          <span>In the stage activate the scheduled run activates this draft from <%= timestamp(due_at) %>, unless the product is paused.</span>
+        <% else %>
+          <span>The scheduled run does not activate this draft now: <%= waits.detail %></span>
+        <% end %>
+      </div>
+    <% end %>
+
     <%= render "stock", shop: shop, small: small if link %>
 
     <% if shop.other_statues.any? %>

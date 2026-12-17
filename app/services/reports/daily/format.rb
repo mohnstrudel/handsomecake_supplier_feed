@@ -162,6 +162,20 @@ module Reports
           [ stock["unfinished"], stock["in_doubt"] ].any? { |list| list && list["total"].to_i.positive? }
       end
 
+      # Whether the section of the scheduled activations says anything
+      # (version 8 on): in the stage activate always, otherwise only where
+      # something happened or a draft becomes due.
+      def report_activations?(activations)
+        activations["on"] || activations["stop"] || activations["activate_stops"].present? ||
+          [ activations["activated"], activations["unfinished"] ].any? { |list| list && list["total"].to_i.positive? }
+      end
+
+      def report_activation(item)
+        parts = [ item["status"] == "unknown" ? "unknown: its process stopped during the write, look in the shop whether it is active" : report_code(item["status"]) ]
+        parts << report_codes(item["codes"]) if item["codes"].present?
+        parts.join("; ")
+      end
+
       def report_stock_attempt(item)
         parts = [ item["status"] == "unknown" ? "unknown: its process stopped during the write, look at the product's stock in the shop" : report_code(item["status"]) ]
         parts << report_codes(item["codes"]) if item["codes"].present?
