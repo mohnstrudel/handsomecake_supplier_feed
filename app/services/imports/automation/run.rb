@@ -21,9 +21,14 @@ module Imports
     #   through Writer, the third place a client that may write is built,
     #   called from here and from nowhere else. It completes and activates
     #   nothing.
+    # * activate (owner, 2026-12-17, #29): what drafts does, and first, after
+    #   the stock and before the preparation, it activates the drafts it
+    #   created itself once they have waited and are what was planned
+    #   (Activations), within its limits, through Writer as well. In this
+    #   stage the run sends, where no draft is due, what it sends in drafts.
     #
     # The stock is no stage (#30, part 1): where an owner switched
-    # IMPORT_AUTOMATION_STOCK on, a run in dry_run or drafts first keeps the
+    # IMPORT_AUTOMATION_STOCK on, a run in any stage first keeps the
     # stock (Maintenances), before anything else: maintenance runs of the
     # stock alone, each on a dry run of the run, within its own limits,
     # through Writer as well. A refusal of the supplier during a refill's
@@ -98,6 +103,8 @@ module Imports
       def outcome
         # The stock first: it must not wait behind the model work (#30).
         stock = keep_stock if FeedSettings.import_automation_keeps_stock?
+        # The activations next (#29): a draft that waited goes before new work.
+        activations = activate if activations?
         prepare unless @supplier_refused
         # A run the supplier refused ends there (AGENTS.md, rule 7).
         unless @supplier_refused || @stage_off
@@ -105,10 +112,10 @@ module Imports
           # The drafts rest on dry runs of this run: none after the shop, Seal or the supplier refused.
           drafts = Drafts.new(run: @run, dry_runs: dry_runs, now: @now, elapsed: -> { elapsed }).call if drafts?(made)
         end
-        if @supplier_refused || @dry_runs&.blocked? || drafts&.blocked? || stock&.blocked? then "blocked"
+        if @supplier_refused || @dry_runs&.blocked? || drafts&.blocked? || stock&.blocked? || activations&.blocked? then "blocked"
         # The rest of the run went on; the record says which class.
-        elsif @stock_broke_off || stock&.errored then "failed"
-        elsif @out_of_time || made&.out_of_time || drafts&.out_of_time || stock&.out_of_time then "time_box"
+        elsif @stock_broke_off || stock&.errored || @activations_broke_off || activations&.errored then "failed"
+        elsif @out_of_time || made&.out_of_time || drafts&.out_of_time || stock&.out_of_time || activations&.out_of_time then "time_box"
         else "done"
         end
       rescue StandardError => e
@@ -142,6 +149,33 @@ module Imports
         @run.stock_stop ||= "stock_error"
         @run.note("stock_error", "The stock work broke off with an error (#{error.class.name}): the run went on without it.")
         EventLog.error("import.automation_stock_failed", run: @run.id, error: error.class.name)
+        nil
+      end
+
+      # --- the activations --------------------------------------------------------
+
+      # In a run that started in the stage activate, which it still is, and
+      # that the supplier did not refuse.
+      def activations? = @run.activates? && FeedSettings.import_automation_activates? && !@supplier_refused
+
+      def activate
+        activations = begin
+          Activations.new(run: @run, dry_runs: dry_runs, now: @now, elapsed: -> { elapsed }).call
+        rescue StandardError => e
+          activations_broke_off(e)
+        end
+        @run.save!
+        activations
+      end
+
+      # An error of the activations outside a draft's work (Activations notes
+      # those): the run goes on with the preparation, the dry runs and the
+      # drafts, and ends as failed. Its class alone: a message may carry data.
+      def activations_broke_off(error)
+        @activations_broke_off = true
+        @run.activate_stop ||= "activation_error"
+        @run.note("activation_error", "The activation work broke off with an error (#{error.class.name}): the run went on without it.") unless @run.noted?("activation_error")
+        EventLog.error("import.automation_activations_failed", run: @run.id, error: error.class.name)
         nil
       end
 
@@ -246,7 +280,7 @@ module Imports
         EventLog.public_send(
           level, "import.automation_finished",
           run: @run.id, stage: @run.stage, status: status, duration_ms: (@run.duration * 1000).round, ai_stop: @run.ai_stop, shop_stop: @run.shop_stop,
-          write_stop: @run.write_stop, stock_stop: @run.stock_stop,
+          write_stop: @run.write_stop, stock_stop: @run.stock_stop, activate_stop: @run.activate_stop,
           ai_cost_usd: @run.ai_cost_usd.to_s("F"), **@run.counts.symbolize_keys
         )
         @run

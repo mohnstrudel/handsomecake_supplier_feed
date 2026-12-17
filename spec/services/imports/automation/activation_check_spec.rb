@@ -84,7 +84,7 @@ RSpec.describe Imports::Automation::ActivationCheck do
       "not_ready" => ->(prepared) { prepared.update_columns(state: "review") },
       "waiting_time" => ->(prepared) { prepared.shop_product.update_columns(created_at: now - 47.hours) },
       # Its creation ended unknown (created_by_run below): a row that is never changed.
-      "draft_in_doubt" => ->(_prepared) {},
+      "draft_in_doubt" => ->(_prepared) { },
       "person_at" => ->(prepared) { prepared.update_columns(run_requested_at: now - 1.minute) },
       "person_write_failed" => ->(prepared) { read_as(prepared, "DRAFT", by: "owner@example.com", push_status: "failed", action: "complete", at: now - 2.hours) },
       "successor_open" => ->(prepared) { SuccessorCandidate.create!(prepared_product: create(:prepared_product), successor: prepared) },

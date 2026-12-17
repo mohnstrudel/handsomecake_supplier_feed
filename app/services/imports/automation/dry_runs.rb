@@ -12,8 +12,8 @@ module Imports
     # through Writer, which builds its own clients.
     #
     # A dry run is due for a ready product nobody holds when the product's
-    # latest push is not a dry run, is a maintenance run (it says nothing of
-    # what a push would do), is older than
+    # latest push is not a dry run, is a maintenance run or an activation
+    # (neither says what a push would do), is older than
     # IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS, is older than the product's last
     # preparation, change or decision, or did not get to read the product
     # (NOT_READ). Products without a dry run first, then the oldest; at most
@@ -178,6 +178,24 @@ module Imports
         nil
       end
 
+      # An activation dry run (Shopify::Push with activate), the dry run an
+      # activation of this run rests on (Activations): it reads the shop's
+      # product and asks the supplier and Seal nothing. The caller holds the
+      # product's lock and has checked that it waits for nothing
+      # (ActivationCheck). Returns the ShopPush, or nil where none was made.
+      def activation_for(prepared)
+        return nil if @stop || !ready?
+
+        push = Shopify::Push.new(by: BY, client: @watch, seal: @seal, now: @now, activate: true, supplier_reader: Writer::NO_LISTING,
+                                 may_read: ->(_ids) { Writer::NO_READING }, may_read_references: -> { NO_REFERENCE_READING }).call(prepared)
+        if (error = @watch.error)
+          stop_dry_runs(code_of(error), "The dry runs stopped: #{SHOP_STOPS[code_of(error)]} (#{error.class.name}). The rest wait for the next run.", error)
+        end
+        push
+      rescue Imports::Busy
+        nil
+      end
+
       # Reads the listings behind refills again, through the run's reader
       # (the synchronisation), as a dry run of a creation reads them for a
       # starting stock: within the run's limit of listings (listings_read),
@@ -221,7 +239,7 @@ module Imports
       private
 
       def due?(latest, changed_at)
-        return true if latest.nil? || !latest.dry_run? || latest.maintenance?
+        return true if latest.nil? || !latest.dry_run? || latest.maintenance? || latest.activation?
         return true if latest.blockers.any? { |problem| NOT_READ.include?(problem["code"]) }
 
         latest.created_at < @now.call - @after || latest.created_at < changed_at

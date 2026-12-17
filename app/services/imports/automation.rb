@@ -65,6 +65,21 @@ module Imports
       "stock_error" => "the stock work broke off with an error"
     }.freeze
 
+    # Why the run's activations (the stage activate, Activations, #29)
+    # ended. The limits and the time end them too, and are notes only.
+    ACTIVATE_STOPS = {
+      "stage_changed" => "the stage activates nothing (IMPORT_AUTOMATION is not activate, now or when the run started)",
+      "shop_not_named" => "IMPORT_AUTOMATION_SHOP does not name the configured shop",
+      "stopped_by_person" => "an administrator stopped the writes of the scheduled run",
+      "doubt_today" => "an activation or a draft of this business day failed, or its outcome is not known: a person looks first",
+      "shop_stopped" => "the shop stopped the run's readings",
+      "supplier_refused" => "the supplier refused the reading of a listing in this run",
+      "write_incomplete" => "the shop does not show an activated draft as active",
+      "write_blocked" => "an activation was blocked",
+      "write_failed" => "an activation failed",
+      "activation_error" => "the activation work broke off with an error"
+    }.freeze
+
     module_function
 
     def scheduled?(push) = push&.started_by == BY
