@@ -1883,9 +1883,15 @@ then the ID), the drafts the run created before this release included
 | `person_at` | A person is at it (`Imports::Automation.person_at?`): a waiting request, a push of theirs younger than 30 minutes, a queued preparation. |
 | `person_write_failed` | The product's latest write is a person's and failed: it is theirs to settle. |
 | `successor_open` | A successor listing is proposed for it, on either side. |
-| `preparation_due` | A required step of its preparation is due again (`Imports::Pipeline#due_step(required_only: true)`): it is prepared first, and a later run looks again. Right after a draft was created the step `variant_values` is due once, so a draft's first activation comes a run after its waiting time at the earliest. |
+| `preparation_due` | A required step of its preparation is due again (`Imports::Pipeline#due_step(required_only: true)`): it is prepared first, and a later run looks again. Right after a draft was created the step `variant_values` is due once (its variants are the shop's then); it runs again within an hour or two, long before the waiting time ends, so in practice it delays nothing. |
+| `stock_unknown` | The shop has not stated the stock of a variant the import keeps: the daily run, or the stock run where it is released, reads it first. |
+| `supplier_unknown` | What the supplier's listing says of a variant the import keeps is not known: never read, not read within `STOCK_SUPPLIER_MAX_AGE_HOURS`, or its last reading failed. The stock rule cuts nothing then, and the draft would go live with what the shop states: it waits until the synchronisation reads the listing (the conservative reading of decision F, review of #29). |
 | `stock_to_lower` | The stock rule wants a lower number for a variant than the shop last stated (`Stock::Status`): the maintenance run lowers first (decision F). |
-| `nothing_on_offer` | The stock rule leaves no variant a unit: sold out, closed or gone at the supplier and no own units, or the import keeps none of its variants. A variant whose level the shop has not stated yet counts as none: the daily run reads the levels first (decision F). |
+| `nothing_on_offer` | The stock rule leaves no variant a unit: sold out, closed or gone at the supplier and no own units, or the import keeps none of its variants (decision F). |
+
+The four stock reasons are asked in this order: what is not known first
+(the shop's number, then the supplier's state), since a cut and a unit on
+offer are judged on known numbers alone.
 | `activation_error` | The run's work for it broke off with an error this business day (`import_runs.activation_errors`): it waits until the next one. |
 | `looked_at` | The run's latest activation dry run of it, younger than `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS`, found something in the way or noted something that waits, and no push of a person, decision or preparation came after it. The page and the report name what it found. |
 
@@ -1938,15 +1944,20 @@ it again against the shop, under the product's lock.
    | the process died | The row stays open; the next run closes it as `unknown`, which counts like `failed`. |
 
    In every case the product is `attempted`: the run never sends it a
-   second status. An error of one product's work notes
-   `activation_error`, keeps that product back for the business day, and
-   ends the activations of the run; the rest of the run goes on.
+   second status. A write whose client met an error of the shop counts as
+   `failed`, whatever the push read back, and so does its attempt's row.
+   An error of one product's work outside its write notes
+   `activation_error` and keeps that product back for the business day;
+   the run goes on with the next draft, as the stock does. An error of the
+   activations as a whole (outside one draft's work) ends them for the run
+   (`activate_stop`: `activation_error`); the rest of the run goes on.
 4. The run goes on as in the stage `drafts`: the preparation, the dry runs,
    the drafts.
 
 **What the code shows.** The activation does not compare the stock: the
-check holds back a draft that would go live with nothing to offer, or that
-offers more than the rule wants, from the database alone. A price that rose
+check holds back a draft that would go live with nothing to offer, that
+offers more than the rule wants, or whose shop number or supplier state is
+not known, from the database alone. A price that rose
 after the creation makes the draft differ from its plan (`draft_differs`),
 and it waits for a person's maintenance run. A pre-order's draft goes live
 only once Shopify shows it in Seal's selling plan group (`draft_incomplete`
@@ -2464,7 +2475,7 @@ in the code and has tests; a different decision is a small change.
 | #29 C: only drafts the scheduled run created itself, those created before the release included, oldest first (owner, 2026-12-17). | `Imports::Automation::ActivationCheck#candidate_ids` |
 | #29 D: at most 3 activations a run and 10 a business day, counted by attempts (owner, 2026-12-17). | `FeedSettings.import_automation_activations_per_run`, `…_per_day` |
 | #29 E: one attempt per product, ever; a failed or unknown activation, or a failed or unknown draft, ends the business day's activations (owner, 2026-12-17). | `scheduled_activations`, `Imports::Automation::Activations` (`doubt_today`) |
-| #29 F: a draft that is sold out or closed, or whose stock the rule would lower, waits for a person (owner, 2026-12-17). | `Imports::Automation::ActivationCheck` (`nothing_on_offer`, `stock_to_lower`) |
+| #29 F: a draft that is sold out or closed, or whose stock the rule would lower, waits for a person (owner, 2026-12-17); and, as the conservative reading, one whose shop number or supplier state is not known waits too. | `Imports::Automation::ActivationCheck` (`stock_unknown`, `supplier_unknown`, `stock_to_lower`, `nothing_on_offer`) |
 | #30 E: an entered discount goes live at the next run and ends by itself, and a price lowered by hand is raised back to the plan's: part 2, not built (owner, 2026-12-16). | — |
 
 ## Known limits

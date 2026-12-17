@@ -282,9 +282,9 @@ The log is JSON lines (section 11). What to look for:
 | `import.automation_drafts_stopped` | Stage 2: the drafts of this run ended before every product was reached. `code`: `stage_changed`, `shop_not_named`, `stopped_by_person`, `doubt_today`, `shop_stopped`, `supplier_refused` (the run is `blocked`), `write_incomplete`, `write_blocked` or `write_failed` (the run is `blocked`, and no draft is created that business day). | `/admin/import_runs`: the run's badge and notes. |
 | `import.automation_draft_unknown` | Stage 2: an attempt that a process left without an outcome (it was stopped during the write) is closed as `unknown`. The run is `blocked`, and no draft is created that business day. Look in the shop for the product before anything is pushed. | The product's section "Shop", the daily report, and `ops:check` ("Drafts not known"). |
 | `import.automation_activation` | Stage 3: the scheduled run set out to activate a draft it created itself. `status` is the write's (`done`, `incomplete`, `failed`, `blocked`), with the steps; nothing of what was sent. | `/admin/import_runs`: the column "Activations". The product's section "Shop": "Scheduled run set out to activate it". |
-| `import.automation_activations_stopped` | Stage 3: the activations of this run ended before every draft was reached. `code`: `stage_changed`, `shop_not_named`, `stopped_by_person`, `doubt_today`, `shop_stopped`, `supplier_refused`, `write_incomplete`, `write_blocked`, `write_failed` (the run is `blocked`, and no draft is activated that business day) or `activation_error`. | `/admin/import_runs`: the run's column "Activations" and notes. |
+| `import.automation_activations_stopped` | Stage 3: the activations of this run ended before every draft was reached. `code`: `stage_changed`, `shop_not_named`, `stopped_by_person`, `doubt_today`, `shop_stopped`, `supplier_refused`, `write_incomplete`, `write_blocked`, `write_failed` (the run is `blocked`, and no draft is activated that business day) or `activation_error` (the activations as a whole broke off with an error; the rest of the run goes on). | `/admin/import_runs`: the run's column "Activations" and notes. |
 | `import.automation_activation_unknown` | Stage 3: an activation a process left without an outcome is closed as `unknown`. The run is `blocked`, and no draft is activated that business day. Look in the shop whether the product is active. | The product's section "Shop", the daily report. |
-| `import.automation_activation_error` | Stage 3: the run's work on one draft broke off with an error (its class); that draft waits until the next business day and the run's activations end. | `/admin/import_runs`: the run's notes. |
+| `import.automation_activation_error` | Stage 3: the run's work on one draft broke off with an error (its class); that draft waits until the next business day, and the run goes on with the next draft. | `/admin/import_runs`: the run's notes. |
 | `import.automation_stop`, `import.automation_stop_released` | An administrator stopped the drafts, or released the stop; the line names the row, not the person. | `/admin/import_runs` and the panel on `/admin/imports`. |
 | No event | A dry run or a write the admin interface asked for, refused by its job before it began: a `blocked` push with its reason. A dry run is refused while another run works on the product; a write also when `SHOPIFY_ADMIN_PUSH_ENABLED` is off, the person is no longer an administrator, or the confirmed product or shop is not the one the job finds. | The product's section "Shop": the blocked push and why. |
 | `sync.finished` | A synchronisation ended: `status` (`succeeded`, `partial`, `failed`, `blocked`, …) and its counts. `failed` and `blocked` exit with status 1. | `/admin`: the last successful synchronisation and the failures of 7 days. `/admin/sync_runs`. |
@@ -547,9 +547,11 @@ step is the owner's.
    owner's numbers.
 
 A draft waits while the shop has not stated its stock levels (the daily
-run reads them), and right after its creation the step `variant_values` is
-due once, so the first activation of a draft comes a run after its waiting
-time at the earliest.
+run reads them) and while the supplier's listing is not known (never read,
+older than `STOCK_SUPPLIER_MAX_AGE_HOURS` or its last reading failed: the
+synchronisation reads it). Right after its creation the step
+`variant_values` is due once; it runs again within an hour or two, long
+before the waiting time ends, so in practice it delays nothing.
 
 **What to watch first**: `import.automation_activation`,
 `import.automation_activations_stopped`,
