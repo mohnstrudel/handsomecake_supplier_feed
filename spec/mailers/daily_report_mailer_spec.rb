@@ -245,6 +245,37 @@ RSpec.describe DailyReportMailer do
     [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each { |body| expect(body).not_to match(/stock by the scheduled run/i) }
   end
 
+  # #29.
+  it "tells the scheduled activations in both parts, with the drafts due before the next report, and renders a stored report of version 7, which has none" do
+    prepared = create(:prepared_product, title: "Messmer", state: "ready", eligibility: "eligible", supplier_product: create(:product, :published))
+    prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7301", origin: "created", linked_by: Imports::Automation::BY, created_at: now - 3.days)
+    run = ImportRun.create!(stage: "activate", status: "blocked", trigger: "scheduler", started_at: now - 1.hour, finished_at: now - 50.minutes, batch_limit: 10,
+                            activate_stop: "write_failed", updated_at: now - 50.minutes)
+    preview = prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "activate", started_by: Imports::Automation::BY, finished_at: now - 1.hour)
+    ScheduledActivation.create!(prepared_product: prepared, import_run: run, preview: preview, shop_domain: "handsomecake.myshopify.com", started_at: now - 1.hour,
+                                status: "unknown", finished_at: now - 50.minutes)
+    soon = create(:prepared_product, title: "Malenia", state: "ready", eligibility: "eligible", supplier_product: create(:product, :published))
+    soon.create_shop_product!(shopify_product_id: "gid://shopify/Product/7302", origin: "created", linked_by: Imports::Automation::BY, created_at: now - 40.hours)
+    soon.shop_pushes.create!(dry_run: false, status: "done", action: "create", started_by: Imports::Automation::BY, shopify_product_id: "gid://shopify/Product/7302",
+                             product_status: "DRAFT", finished_at: now - 40.hours, created_at: now - 40.hours)
+
+    report = with_env("IMPORT_AUTOMATION" => "activate") { stored_report }
+    expect(report.content["scheduled_activations"]).to include("on" => true, "today" => 1)
+    mail = mail_of(report).message
+
+    [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|
+      expect(body).to match(/scheduled activations/i)
+      expect(body).to include("once they are 48 hours old; at most 3 a run and 10 a business day", "Not done (1)", "Messmer",
+                              "unknown: its process stopped during the write, look in the shop whether it is active",
+                              "Due before the next report (1)", "Malenia", "from 13.12.2026 14:30", "The activations ended: write failed 1")
+    end
+
+    older = DailyReport.create!(day: Date.new(2026, 12, 14), period_start: now, period_end: now + 1.day,
+                                content: report.content.except("scheduled_activations").merge("version" => 7))
+    mail = mail_of(DailyReport.find(older.id)).message
+    [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each { |body| expect(body).not_to match(/scheduled activations/i) }
+  end
+
   it "writes a value that is not known as a dash, never as another value" do
     create(:prepared_product, import_key: "fnc:1", state: "review", created_at: now - 1.hour)
 
@@ -267,7 +298,7 @@ RSpec.describe DailyReportMailer do
     confirmed_save("SCRAPER_CONTACT", "contact@example.com", owner: owner)
     SettingChange.update_all(created_at: now - 1.hour)
     report = stored_report
-    expect(report.content["version"]).to eq(7)
+    expect(report.content["version"]).to eq(8)
     mail = mail_of(report).message
 
     [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|

@@ -123,11 +123,11 @@ RSpec.describe "rake ops:check" do
     end
 
     it "lists the later stages, and names a value that is not a stage of this version" do
-      output = check("IMPORT_AUTOMATION" => "activate")
+      output = check("IMPORT_AUTOMATION" => "publish")
 
-      expect(line(output, "IMPORT_AUTOMATION")).to match(/\A!!  IMPORT_AUTOMATION\s+activate: not a stage of this version \(off, dry_run, drafts\), so it counts as off\z/)
+      expect(line(output, "IMPORT_AUTOMATION")).to match(/\A!!  IMPORT_AUTOMATION\s+publish: not a stage of this version \(off, dry_run, drafts, activate\), so it counts as off\z/)
       expect(line(output, "Stage 2 (drafts)")).to match(/\A--  Stage 2 \(drafts\)\s+not ready\. Missing: .*IMPORT_AUTOMATION_SHOP\z/)
-      expect(line(output, "Stage 3 (activate)")).to match(/\A--  Stage 3 \(activate\)\s+not a stage of this version \(#29\): IMPORT_AUTOMATION=activate counts as off\z/)
+      expect(line(output, "Stage 3 (activate)")).to match(/\A--  Stage 3 \(activate\)\s+not ready\. Missing: .*IMPORT_AUTOMATION_SHOP\z/)
     end
 
     # #28: stage 2 needs what stage 1 needs, the shop named, no stop and no
@@ -183,6 +183,50 @@ RSpec.describe "rake ops:check" do
         expect(line(output, "Drafts not known")).to match(/prepared product #{prepared.id}: the process stopped during the write/)
         expect(line(output, "Stage 2 (drafts)")).to match(/\A!!  Stage 2 \(drafts\)\s+not ready\. Missing: Drafts stop, Scopes for a write: it creates no draft\z/)
         expect(output).not_to include("owner@example.com")
+      end
+    end
+
+    # #29 (owner, 2026-12-17): stage 3 needs what stage 2 needs; its
+    # attempts and the rollback are named, the shop's domain never.
+    describe "stage 3" do
+      let(:supplier) { create(:fnc_supplier) }
+
+      it "is ready to be switched on once stage 2 runs, is on in the stage activate, and a stop or an unknown attempt is a !!" do
+        seed_ai_prices
+        scheduled_runs(supplier)
+        named = stage_one.merge("IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP)
+
+        output = check(named)
+        expect(line(output, "Stage 3 (activate)")).to match(/\A--  Stage 3 \(activate\)\s+ready to be switched on once stage 2 runs: the owner's word, then IMPORT_AUTOMATION=activate/)
+        expect(line(output, "IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS")).to match(/\Aok  IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS\s+48 h \(default\)\z/)
+        expect(line(output, "IMPORT_AUTOMATION_ACTIVATIONS_PER_RUN")).to match(/\Aok  IMPORT_AUTOMATION_ACTIVATIONS_PER_RUN\s+3 \(default\)\z/)
+        expect(line(output, "IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY")).to match(/\Aok  IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY\s+10 \(default\)\z/)
+        expect(output).not_to include("Rollback")
+        expect(line(check(named.merge("IMPORT_AUTOMATION" => "drafts")), "Stage 3 (activate)")).to match(/\Aok  Stage 3 \(activate\)\s+ready to be switched on: the owner's word/)
+
+        released = named.merge("IMPORT_AUTOMATION" => "activate", "IMPORT_AUTOMATION_ACTIVATIONS_PER_RUN" => "1", "IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY" => "1")
+        output = check(released)
+        expect(line(output, "IMPORT_AUTOMATION")).to match(/\Aok  IMPORT_AUTOMATION\s+activate: stage 3 is on \(and stage 2 with it\)\z/)
+        expect(line(output, "Stage 1 (dry_run)")).to match(/ready: it is on, and the Scheduler runs it\z/)
+        expect(line(output, "Stage 2 (drafts)")).to match(/\Aok  Stage 2 \(drafts\)\s+on: it creates drafts/)
+        expect(line(output, "Stage 3 (activate)")).to match(/\Aok  Stage 3 \(activate\)\s+on: it activates the drafts it created itself once they are 48 hours old, at most 1 a run and 1 a business day\z/)
+        expect(line(output, "Activations today")).to match(/0 of 1 attempted\z/)
+        expect(line(output, "Last activation")).to match(/none attempted yet\z/)
+        expect(line(output, "Rollback")).to match(/\A--  Rollback\s+a release before #29 reads the stage activate as off; set it to drafts first\z/)
+
+        AutomationStop.stop!(by: "owner@example.com")
+        prepared = create(:prepared_product)
+        preview = prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "activate", started_by: Imports::Automation::BY, steps: [], finished_at: 1.hour.ago)
+        ScheduledActivation.create!(prepared_product: prepared, import_run: ImportRun.last, preview: preview, shop_domain: ShopifyHelpers::SHOP,
+                                    started_at: 50.minutes.ago, status: "unknown", finished_at: 10.minutes.ago)
+
+        output = check(released)
+        expect(line(output, "Last activation")).to match(/\A!!  Last activation\s+prepared product #{prepared.id}, unknown, begun/)
+        expect(line(output, "Activations not known")).to match(/prepared product #{prepared.id}: the process stopped during the write/)
+        expect(line(output, "Activations today")).to match(/1 of 1 attempted\z/)
+        expect(line(output, "Stage 3 (activate)")).to match(/\A!!  Stage 3 \(activate\)\s+not ready\. Missing: Drafts stop: it activates no draft\z/)
+        expect(output).not_to include("owner@example.com")
+        expect(output.lines.grep(/activat|Stage 3|Rollback/i).join).not_to include(ShopifyHelpers::SHOP)
       end
     end
   end
@@ -503,7 +547,7 @@ RSpec.describe "rake ops:check" do
       expect(line(output, "IMPORT_AUTOMATION_LIMIT")).to match(/\Aok  IMPORT_AUTOMATION_LIMIT\s+20 \(Heroku\)\z/)
       expect(line(output, "STOCK_CHECK_AFTER_HOURS")).to match(/\Aok  STOCK_CHECK_AFTER_HOURS\s+\d+ h \(default\)\z/)
       expect(line(output, "APP_HOST")).to match(/\Aok  APP_HOST\s+feed\.example\.com \(page\)\z/)
-      expect(line(output, "Sources")).to match(/\Aok  Sources\s+2 saved on the settings page, 1 from Heroku, \d+ at their default \(of 83\)\z/)
+      expect(line(output, "Sources")).to match(/\Aok  Sources\s+2 saved on the settings page, 1 from Heroku, \d+ at their default \(of 86\)\z/)
       expect(line(output, "Overridden in Heroku")).to match(/\A--  Overridden in Heroku\s+APP_HOST, STOCK_CHECK_BATCH_SIZE: a value saved on the page holds; the config vars can be removed\z/)
       expect(line(output, "Read at the start")).to match(/\Aok  Read at the start\s+outside production the process settings come from the environment\z/)
     end

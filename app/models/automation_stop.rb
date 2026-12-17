@@ -1,5 +1,6 @@
 # An administrator's stop of the scheduled run's writes (its drafts in the
-# stage drafts, docs/IMPORT.md, "The drafts", and its stock writes under
+# stages drafts and activate, docs/IMPORT.md, "The drafts", its activations
+# in the stage activate, "The activations", #29, and its stock writes under
 # IMPORT_AUTOMATION_STOCK, "The stock, by itself", #30): read from the
 # database before every product, so that it works at once, also in a run
 # that is going. It only stops: releasing it gives back what the stage and

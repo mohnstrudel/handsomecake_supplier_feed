@@ -1,8 +1,10 @@
 require "rails_helper"
 
 # The third place a client that may write is built (AGENTS.md): the
-# scheduled run's writer, for a draft in the stage drafts and for the stock
-# alone under IMPORT_AUTOMATION_STOCK (#30). Against the stand-in shop only.
+# scheduled run's writer, for a draft in the stages drafts and activate, for
+# the stock alone under IMPORT_AUTOMATION_STOCK (#30), and for the
+# activation of a draft in the stage activate (#29). Against the stand-in
+# shop only.
 RSpec.describe Imports::Automation::Writer do
   let(:supplier) { create(:fnc_supplier) }
   let(:writer) { described_class.new(now: -> { Time.current }) }
@@ -91,5 +93,69 @@ RSpec.describe Imports::Automation::Writer do
       expect(stock(prepared.reload, own).blockers.map { |problem| problem["code"] }).to include("preview_outdated")
     end
     expect(shop.mutations).to be_empty
+  end
+
+  # Each kind under its own release (#29): a draft in drafts and activate, an activation in activate alone.
+  it "releases a draft in the stages drafts and activate, and an activation in activate alone" do
+    { "off" => [ false, false ], "dry_run" => [ false, false ], "drafts" => [ true, false ], "activate" => [ true, true ], "publish" => [ false, false ], nil => [ false, false ] }
+      .each do |stage, (draft, activation)|
+        released = with_env("IMPORT_AUTOMATION" => stage) { described_class::RELEASES.slice(:draft, :activation).transform_values(&:call).values }
+        expect(released).to eq([ draft, activation ]), stage.inspect
+      end
+  end
+
+  describe "an activation" do
+    # A draft the import created, in stock at the supplier, and the scheduled run's own activation dry run of it.
+    def draft_with_dry_run
+      prepared = kept_product(0, supplier: supplier, availability: "in_stock")
+      preview = with_env(stock_released(stage: "activate")) { Shopify::Push.new(by: Imports::Automation::BY, activate: true).call(prepared.reload) }
+      expect(preview).to have_attributes(dry_run: true, status: "planned", action: "activate")
+      [ prepared.reload, preview ]
+    end
+
+    def activation(prepared, preview, env = {}) = with_env(stock_released(stage: "activate").merge(env)) { writer.activation(prepared, preview) }
+
+    it "sends the status and nothing else in the stage activate, with a Seal client that cannot write" do
+      prepared, preview = draft_with_dry_run
+      spy_on_clients
+
+      push = activation(prepared, preview)
+
+      expect(push).to have_attributes(dry_run: false, status: "done", action: "activate", started_by: Imports::Automation::BY, product_status: "ACTIVE")
+      expect(shop.mutations).to eq([ [ "UpdateProduct", { "product" => { "id" => shop.product["id"], "status" => "ACTIVE" } } ] ])
+      expect(Shopify::Client).to have_received(:new).with(allow_mutations: true).once
+      expect(Seal::Client).to have_received(:new).with(no_args).once
+      expect(Seal::Client).not_to have_received(:new).with(hash_including(:allow_writes))
+    end
+
+    %w[off dry_run drafts publish].each do |stage|
+      it "builds no writing client and sends nothing in the stage #{stage}" do
+        prepared, preview = draft_with_dry_run
+        spy_on_clients
+
+        push = activation(prepared, preview, "IMPORT_AUTOMATION" => stage)
+
+        expect(push.blockers.map { |problem| problem["code"] }).to eq([ "push_not_confirmed" ])
+        expect(Shopify::Client).not_to have_received(:new)
+        expect(shop.mutations).to be_empty
+      end
+    end
+
+    it "refuses another shop, a dry run of another product, and a dry run of another kind" do
+      prepared, preview = draft_with_dry_run
+      # A maintenance dry run that would send something: the listing sold out.
+      supplier_says(prepared, availability: "out_of_stock")
+      maintenance = with_env(stock_released(stage: "activate")) do
+        Shopify::Push.new(by: Imports::Automation::BY, maintain: true, values: false, supplier_reader: ->(_ids) { [] }).call(prepared)
+      end
+
+      refused = activation(prepared.reload, maintenance).blockers.sole
+      expect(refused["code"]).to eq("preview_outdated")
+      expect(refused["detail"]).to eq("The preview was of a maintenance run, and this is an activation: read the shop again.")
+      expect(activation(prepared, preview, "IMPORT_AUTOMATION_SHOP" => "other-shop.myshopify.com").blockers.map { |problem| problem["code"] }).to eq([ "push_not_confirmed" ])
+      expect(activation(create(:prepared_product), preview).blockers.map { |problem| problem["code"] }).to eq([ "push_not_confirmed" ])
+      expect(shop.mutations).to be_empty
+      expect(shop.product["status"]).to eq("DRAFT")
+    end
   end
 end

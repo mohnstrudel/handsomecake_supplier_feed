@@ -1,10 +1,11 @@
 module Imports
   module Automation
-    # Stage 2 of the scheduled run (IMPORT_AUTOMATION=drafts; owner,
-    # 2026-12-10: the automation also pushes products that have no problem;
-    # #28; docs/IMPORT.md, "The drafts"): after its dry runs, the run creates
-    # the new products nothing stands in the way of, as drafts, and nothing
-    # else.
+    # Stage 2 of the scheduled run (IMPORT_AUTOMATION=drafts, and activate,
+    # which includes it; owner, 2026-12-10: the automation also pushes
+    # products that have no problem; #28; docs/IMPORT.md, "The drafts"):
+    # after its dry runs, the run creates the new products nothing stands in
+    # the way of, as drafts, and nothing else. It never activates: that is
+    # Activations', in the stage activate alone.
     #
     # It writes through Writer, the third place a client that may write is
     # built (AGENTS.md): from Shopify::WriteConfirmation, with the scheduled
@@ -122,7 +123,7 @@ module Imports
 
       def gate_code
         day = FeedSettings.business_day(@now.call)
-        if !FeedSettings.import_automation_writes? || @run.stage != "drafts" then "stage_changed"
+        if !FeedSettings.import_automation_creates_drafts? || !@run.creates_drafts? then "stage_changed"
         elsif !FeedSettings.import_automation_shop_named? then "shop_not_named"
         elsif AutomationStop.active then "stopped_by_person"
         elsif ScheduledDraft.doubtful.on_day(day, by: :finished_at).exists? then "doubt_today"

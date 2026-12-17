@@ -13,7 +13,7 @@ module Reports
     # come from the readers the admin interface uses (Admin::ShopLinks,
     # Admin::ShopNumbers, Stock::Status, Ai::Budget,
     # Imports::Automation::Selection, Imports::Automation::DraftCheck,
-    # Imports::Automation::MaintenanceCheck),
+    # Imports::Automation::MaintenanceCheck, Imports::Automation::ActivationCheck),
     # counted no second way. Nothing is
     # filled in: a value that is not known is nil, and a list holds the
     # first rows and how many there are.
@@ -29,7 +29,11 @@ module Reports
       # 5: "scheduled_drafts", the drafts of the scheduled run's stage 2 (#28).
       # 6: "settings", the changes of owner switches (#76).
       # 7: "scheduled_stock", the stock the scheduled run keeps by itself (#30).
-      VERSION = 7
+      # 8: "scheduled_activations", the activations of the stage activate (#29).
+      VERSION = 8
+      # A draft that becomes due within this time after the report is named
+      # with its hour, so that a person can pause it: the next report.
+      NEXT_REPORT = 1.day
       # The most rows a list holds: the new products, and every other list.
       NEW_PRODUCTS = 50
       LIST = 30
@@ -121,6 +125,7 @@ module Reports
           "model_work" => model_work,
           "scheduled_drafts" => scheduled_drafts,
           "scheduled_stock" => scheduled_stock,
+          "scheduled_activations" => scheduled_activations,
           "settings" => settings
         }
       end
@@ -492,6 +497,48 @@ module Reports
           "stop" => (stop && { "since" => time(stop.created_at) }),
           "stock_stops" => ImportRun.where(updated_at: @period).where.not(stock_stop: nil).group(:stock_stop).count.sort.to_h
         }
+      end
+
+      # The scheduled run's activations (stage activate, #29): what it
+      # activated in the period, with the shop's link and a channel that
+      # did not show the product yet; what did not end done; the drafts that
+      # become due before the next report, with their hour; what it would
+      # activate now and what waits for which reason; the waiting time, the
+      # limits, today's attempts, an administrator's stop and why the
+      # activations ended. Read from scheduled_activations and
+      # ActivationCheck; nothing about the shop is asked.
+      def scheduled_activations
+        attempts = ScheduledActivation.where(finished_at: @period).includes(:shop_push).order(:finished_at, :id).to_a
+        done, unfinished = attempts.partition { |attempt| attempt.status == "done" }
+        links = ShopProduct.where(prepared_product_id: attempts.map(&:prepared_product_id)).pluck(:prepared_product_id, :shopify_product_id).to_h
+        url = ->(id) { links[id]&.then { |shop_id| Shopify::Overview.admin_url(shop_id) } }
+        summary = Imports::Automation::ActivationCheck.new(now: @end).summary
+        due = summary["due"].select { |_id, at| at < @end + NEXT_REPORT }
+        stop = AutomationStop.active
+        {
+          "stage" => FeedSettings.import_automation_stage,
+          "on" => FeedSettings.import_automation_activates?,
+          "after_hours" => FeedSettings.import_automation_activate_after_hours,
+          "activated" => capped(done.map(&:prepared_product_id)) { |id| activation_entry(id, attempts, url) },
+          "unfinished" => capped(unfinished.map(&:prepared_product_id)) { |id| activation_entry(id, attempts, url) },
+          "due" => capped(due) { |(id, at)| named(id).merge("due_at" => time(at)) },
+          "waiting" => {
+            "would_activate" => summary[Imports::Automation::ActivationCheck::ACTIVATE], "by_reason" => summary["waiting"],
+            "next" => capped(summary["first"]) { |id| named(id) }
+          },
+          "limits" => { "per_run" => FeedSettings.import_automation_activations_per_run, "per_day" => FeedSettings.import_automation_activations_per_day },
+          "today" => ScheduledActivation.today(@end).count,
+          "stop" => (stop && { "since" => time(stop.created_at) }),
+          "activate_stops" => ImportRun.where(updated_at: @period).where.not(activate_stop: nil).group(:activate_stop).count.sort.to_h
+        }
+      end
+
+      def activation_entry(id, attempts, url)
+        attempt = attempts.detect { |row| row.prepared_product_id == id }
+        named(id).merge(
+          "status" => attempt.status, "at" => time(attempt.finished_at), "url" => url.call(id),
+          "codes" => Array(attempt.shop_push&.problems).map { |problem| problem["code"] }.uniq
+        )
       end
 
       def stock_entry(attempt)

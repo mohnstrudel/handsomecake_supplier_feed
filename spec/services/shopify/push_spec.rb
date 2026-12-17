@@ -1102,10 +1102,11 @@ RSpec.describe Shopify::Push do
 
   # By the owner's decisions there are exactly three places (AGENTS.md): the
   # task, the job the confirmed admin action queues, and the scheduled run's
-  # writer, for the drafts of the stage drafts (#28; owner, 2026-12-10: the
-  # automation also pushes products that have no problem) and the stock
-  # (#30). Each builds both clients from what Shopify::WriteConfirmation
-  # says, and nothing else.
+  # writer, for the drafts of the stages drafts and activate (#28; owner,
+  # 2026-12-10: the automation also pushes products that have no problem),
+  # the stock (#30) and the activations of the stage activate (owner,
+  # 2026-12-17, #29). Each builds both clients from what
+  # Shopify::WriteConfirmation says, and nothing else.
   it "builds a writing client nowhere but in the push task, the push job and the scheduled run's writer, and only for a confirmed write" do
     relative = ->(file) { Pathname(file).relative_path_from(Rails.root).to_s }
     sources = Dir[Rails.root.join("{app,lib,config}/**/*.{rb,rake,erb,yml}")].reject { |file| file.end_with?("shopify/client.rb", "seal/client.rb") }
@@ -1120,24 +1121,33 @@ RSpec.describe Shopify::Push do
     end
 
     # The third place writes only for what the owner released, each kind
-    # under its own release: the drafts in the stage drafts, the stock under
-    # IMPORT_AUTOMATION_STOCK. It activates and replaces nothing, the drafts
-    # maintain nothing, and each kind has one caller, which the scheduled
-    # run calls in the task's process: not from a job, not from a recurring
-    # task.
+    # under its own release: the drafts in the stages drafts and activate,
+    # the stock under IMPORT_AUTOMATION_STOCK, the activations in the stage
+    # activate. It replaces nothing, it activates only for the activations,
+    # the drafts and the activations maintain nothing, and each kind has one
+    # caller, which the scheduled run calls in the task's process: not from
+    # a job, not from a recurring task.
     automation = ->(name) { File.read(Rails.root.join("app/services/imports/automation/#{name}.rb")) }
     writer = automation.call("writer")
     expect(writer.scan(/^\s*confirmed = .*$/).sole).to include("RELEASES.fetch(kind).call")
-    expect(Imports::Automation::Writer::RELEASES.keys).to eq(%i[draft stock])
-    expect(writer.scan(/FeedSettings\.(\w+\??)/).flatten.uniq - %w[import_automation_shop]).to eq(%w[import_automation_writes? import_automation_keeps_stock?])
+    expect(Imports::Automation::Writer::RELEASES.keys).to eq(%i[draft stock activation])
+    expect(writer.scan(/FeedSettings\.(\w+\??)/).flatten.uniq - %w[import_automation_shop]).to eq(
+      %w[import_automation_creates_drafts? import_automation_keeps_stock? import_automation_activates?]
+    )
     expect(writer).to include("values: false")
-    expect([ writer, automation.call("drafts"), automation.call("maintenances") ]).to all(satisfy { |source| !source.match?(/\b(?:activate|replace_own_skus):/) })
-    expect(automation.call("drafts")).not_to match(/\bmaintain:/)
-    expect(sources.select { |file| File.read(file).match?(/Writer\s*\.\s*new/) }.map(&relative).sort).to eq(%w[app/services/imports/automation/drafts.rb app/services/imports/automation/maintenances.rb])
+    expect(writer.scan(/\bactivate:.*?(?=,)/)).to eq([ "activate: kind == :activation" ])
+    expect(writer).not_to match(/\breplace_own_skus:/)
+    expect(%w[drafts maintenances activations].map(&automation)).to all(satisfy { |source| !source.match?(/\b(?:activate|replace_own_skus):/) })
+    expect(%w[drafts activations].map(&automation)).to all(satisfy { |source| !source.match?(/\bmaintain:/) })
+    expect(sources.select { |file| File.read(file).match?(/Writer\s*\.\s*new/) }.map(&relative).sort).to eq(
+      %w[app/services/imports/automation/activations.rb app/services/imports/automation/drafts.rb app/services/imports/automation/maintenances.rb]
+    )
     expect(sources.select { |file| File.read(file).match?(/\.draft\(/) }.map(&relative)).to eq([ "app/services/imports/automation/drafts.rb" ])
     expect(sources.select { |file| File.read(file).match?(/\.stock\(/) }.map(&relative)).to eq([ "app/services/imports/automation/maintenances.rb" ])
+    expect(sources.select { |file| File.read(file).match?(/\.activation\(/) }.map(&relative)).to eq([ "app/services/imports/automation/activations.rb" ])
     expect(sources.select { |file| File.read(file).match?(/Drafts\s*\.\s*new/) }.map(&relative)).to eq([ "app/services/imports/automation/run.rb" ])
     expect(sources.select { |file| File.read(file).match?(/Maintenances\s*\.\s*new/) }.map(&relative)).to eq([ "app/services/imports/automation/run.rb" ])
+    expect(sources.select { |file| File.read(file).match?(/Activations\s*\.\s*new/) }.map(&relative)).to eq([ "app/services/imports/automation/run.rb" ])
     expect(sources.select { |file| File.read(file).match?(/(?:Automation::)?Run\s*\.\s*new/) && File.read(file).include?("Automation") }.map(&relative)).to eq([ "lib/tasks/imports.rake" ])
     expect(Dir[Rails.root.join("app/jobs/**/*.rb")].push(Rails.root.join("config/recurring.yml").to_s).select { |file| File.read(file).include?("Imports::Automation") }).to be_empty
 

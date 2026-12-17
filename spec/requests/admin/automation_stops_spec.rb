@@ -27,7 +27,7 @@ RSpec.describe "Admin stop of the scheduled run's drafts", type: :request do
     expect { post admin_automation_stop_path }.not_to change(AutomationStop, :count)
 
     with_env("IMPORT_AUTOMATION" => "drafts") { get admin_import_runs_path }
-    expect(page.at_css("#automation-stop").text.squish).to include("the scheduled run's writes are stopped", "No run creates a draft or writes the stock until it is released.")
+    expect(page.at_css("#automation-stop").text.squish).to include("the scheduled run's writes are stopped", "No run creates or activates a draft or writes the stock until it is released.")
     expect(page.at_css("#automation-stop").text).not_to include(admin.email)
 
     delete admin_automation_stop_path

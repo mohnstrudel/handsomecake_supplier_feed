@@ -282,6 +282,39 @@
     <p>Would be written now: <%= now["lowers"] %> lowered, <%= now["raises"] %> raised<%= "; waiting: #{report_counts(now['by_reason'])}" if now["by_reason"].present? %>.</p>
   <% end %>
 <% end %>
+<% if (activations = @content["scheduled_activations"]) && report_activations?(activations) %>
+  <h2>Scheduled activations</h2>
+  <p><%= activations["on"] ? "On" : "Off" %>: drafts the scheduled run created itself, once they are <%= activations["after_hours"] %> hours old; at most <%= activations.dig("limits", "per_run") %> a run and <%= activations.dig("limits", "per_day") %> a business day; <%= activations["today"] %> attempted today. A draft is kept back by pausing its product.</p>
+  <% if (stop = activations["stop"]) %>
+    <p><strong>Stopped by an administrator</strong> since <%= report_time(stop["since"], zone) %>: no draft is activated until the stop is released.</p>
+  <% end %>
+  <% if activations["activate_stops"].present? %><p>The activations ended: <%= report_counts(activations["activate_stops"]) %>.</p><% end %>
+  <% [ [ "Activated", activations["activated"] ], [ "Not done", activations["unfinished"] ] ].each do |label, list| %>
+    <% next if list.nil? || list["total"].to_i.zero? %>
+    <p><%= label %> (<%= list["total"] %>):</p>
+    <ul>
+      <% list["items"].each do |item| %>
+        <li><%= render "product", item: item, extra: report_activation(item) %><% if item["url"] %> <a href="<%= item["url"] %>">Shop</a><% end %></li>
+      <% end %>
+    </ul>
+    <% if (more = report_more(list)) %><p><%= more %>.</p><% end %>
+  <% end %>
+  <% if (due = activations["due"]) && due["total"].to_i.positive? %>
+    <p>Due before the next report (<%= due["total"] %>):</p>
+    <ul>
+      <% due["items"].each do |item| %><li><%= render "product", item: item, extra: "from #{report_time(item['due_at'], zone)}" %></li><% end %>
+    </ul>
+    <% if (more = report_more(due)) %><p><%= more %>.</p><% end %>
+  <% end %>
+  <% if (waiting_activations = activations["waiting"]) %>
+    <p>Would be activated now: <%= waiting_activations["would_activate"] %><%= "; waiting: #{report_counts(waiting_activations['by_reason'])}" if waiting_activations["by_reason"].present? %>.</p>
+    <% if waiting_activations.dig("next", "items").present? %>
+      <ul>
+        <% waiting_activations.dig("next", "items").each do |item| %><li>next: <%= render "product", item: item, extra: nil %></li><% end %>
+      </ul>
+    <% end %>
+  <% end %>
+<% end %>
 <% if (settings = @content["settings"]) && report_settings?(settings) %>
   <h2>Settings</h2>
   <% if settings["count"].to_i.positive? %>

@@ -17,19 +17,32 @@ RSpec.describe FeedSettings do
       with_env("IMPORT_AUTOMATION" => "off") { expect(described_class.import_automation_stage).to eq("off") }
     end
 
-    it "is drafts, the only stage that writes, when the owner set it, whatever the case and spacing" do
-      expect(described_class.import_automation_writes?).to be(false)
+    it "is drafts, which creates drafts and activates nothing, when the owner set it, whatever the case and spacing" do
+      expect(described_class.import_automation_creates_drafts?).to be(false)
       with_env("IMPORT_AUTOMATION" => " DRAFTS ") do
         expect(described_class.import_automation_stage).to eq("drafts")
-        expect(described_class.import_automation_writes?).to be(true)
+        expect(described_class.import_automation_creates_drafts?).to be(true)
+        expect(described_class.import_automation_activates?).to be(false)
       end
-      %w[off dry_run activate draft yes true].each do |value|
-        with_env("IMPORT_AUTOMATION" => value) { expect(described_class.import_automation_writes?).to be(false) }
+      %w[off dry_run publish draft yes true].each do |value|
+        with_env("IMPORT_AUTOMATION" => value) { expect(described_class.import_automation_creates_drafts?).to be(false) }
+      end
+    end
+
+    # Owner, 2026-12-17, #29: a fourth stage, which does what drafts does and activates.
+    it "is activate, which creates drafts and activates, when the owner set it, whatever the case and spacing" do
+      with_env("IMPORT_AUTOMATION" => " Activate ") do
+        expect(described_class.import_automation_stage).to eq("activate")
+        expect(described_class.import_automation_creates_drafts?).to be(true)
+        expect(described_class.import_automation_activates?).to be(true)
+      end
+      %w[off dry_run drafts publish activated active yes true].each do |value|
+        with_env("IMPORT_AUTOMATION" => value) { expect(described_class.import_automation_activates?).to be(false) }
       end
     end
 
     it "counts anything that is not a stage of this version as off, the stages of later versions included, and keeps the value to say so" do
-      %w[activate draft on true dry-run].each do |value|
+      %w[publish activated draft on true dry-run].each do |value|
         with_env("IMPORT_AUTOMATION" => value) do
           expect(described_class.import_automation_stage).to eq("off")
           expect(described_class.import_automation_unknown).to eq(value)
@@ -110,6 +123,27 @@ RSpec.describe FeedSettings do
     end
   end
 
+  # The activations (owner, 2026-12-17, #29, decisions B and D): a waiting
+  # time and two limits that are never none, and a waiting time never 0.
+  describe "the activations" do
+    it "wait 48 hours and take 3 a run and 10 a business day unless set, and are never without a limit or a waiting time" do
+      expect([ described_class.import_automation_activate_after_hours, described_class.import_automation_activations_per_run,
+               described_class.import_automation_activations_per_day ]).to eq([ 48, 3, 10 ])
+      with_env("IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS" => "1", "IMPORT_AUTOMATION_ACTIVATIONS_PER_RUN" => "1", "IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY" => "1") do
+        expect([ described_class.import_automation_activate_after_hours, described_class.import_automation_activations_per_run,
+                 described_class.import_automation_activations_per_day ]).to eq([ 1, 1, 1 ])
+      end
+      with_env("IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS" => "0", "IMPORT_AUTOMATION_ACTIVATIONS_PER_RUN" => "0", "IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY" => "-1") do
+        expect([ described_class.import_automation_activate_after_hours, described_class.import_automation_activations_per_run,
+                 described_class.import_automation_activations_per_day ]).to eq([ 1, 1, 1 ])
+      end
+      with_env("IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS" => "9999", "IMPORT_AUTOMATION_ACTIVATIONS_PER_RUN" => "500", "IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY" => "5000") do
+        expect([ described_class.import_automation_activate_after_hours, described_class.import_automation_activations_per_run,
+                 described_class.import_automation_activations_per_day ]).to eq([ 336, 20, 100 ])
+      end
+    end
+  end
+
   # The stock by itself (#30): an owner switch read strictly, which needs a
   # stage that runs, and two limits that are never none.
   describe "the stock" do
@@ -120,7 +154,7 @@ RSpec.describe FeedSettings do
           expect([ described_class.import_automation_stock?, described_class.import_automation_keeps_stock? ]).to eq([ on, on ]), value
         end
       end
-      { "dry_run" => true, "drafts" => true, "off" => false, "activate" => false, nil => false }.each do |stage, keeps|
+      { "dry_run" => true, "drafts" => true, "activate" => true, "off" => false, "publish" => false, nil => false }.each do |stage, keeps|
         with_env("IMPORT_AUTOMATION_STOCK" => "true", "IMPORT_AUTOMATION" => stage) do
           expect(described_class.import_automation_keeps_stock?).to eq(keeps), stage.inspect
         end

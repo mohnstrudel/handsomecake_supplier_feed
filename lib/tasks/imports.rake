@@ -55,7 +55,7 @@ namespace :imports do
       puts "Model: #{run.number(:ai_requests)} calls, #{Ai::Cost.format(run.ai_cost_usd)} USD."
       puts format("Dry runs: would create %d, would complete %d, blocked %d, nothing to send %d; left to a person %d, waiting %d.",
                   *numbers.call(:dry_runs_create, :dry_runs_complete, :dry_runs_blocked, :dry_runs_nothing, :dry_runs_left, :dry_runs_waiting))
-      if run.stage == "drafts"
+      if run.creates_drafts?
         puts format("Drafts: created %d, incomplete %d, failed %d, blocked %d; left to a person %d, waiting %d.",
                     *numbers.call(:drafts_created, :drafts_incomplete, :drafts_failed, :drafts_blocked, :drafts_left, :drafts_waiting))
         puts "The writes ended: #{Imports::Automation::WRITE_STOPS.fetch(run.write_stop, run.write_stop)} (#{run.write_stop})." if run.write_stop
@@ -64,6 +64,12 @@ namespace :imports do
         puts format("Stock: written %d, incomplete %d, failed %d, blocked %d; nothing to send %d, left %d, waiting %d.",
                     *numbers.call(:stock_written, :stock_incomplete, :stock_failed, :stock_blocked, :stock_nothing, :stock_left, :stock_waiting))
         puts "The stock writes ended: #{Imports::Automation::STOCK_STOPS.fetch(run.stock_stop, run.stock_stop)} (#{run.stock_stop})." if run.stock_stop
+      end
+      if run.activates?
+        puts format("Activations: done %d, incomplete %d, failed %d, blocked %d; nothing to send %d, left %d, waiting %d.",
+                    *numbers.call(:activations_done, :activations_incomplete, :activations_failed, :activations_blocked, :activations_nothing, :activations_left,
+                                  :activations_waiting))
+        puts "The activations ended: #{Imports::Automation::ACTIVATE_STOPS.fetch(run.activate_stop, run.activate_stop)} (#{run.activate_stop})." if run.activate_stop
       end
     end
     run.notes.each { |note| puts "  - #{note['detail']}" }

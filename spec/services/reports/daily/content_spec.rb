@@ -597,13 +597,59 @@ RSpec.describe Reports::Daily::Content do
     end
   end
 
+  # #29.
+  describe "the scheduled activations" do
+    # A draft the scheduled run created at the time given, which a push last read as a draft.
+    def run_draft(title, number, created:)
+      prepared = prepare(title: title, state: "ready", eligibility: "eligible")
+      prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{number}", origin: "created", linked_by: Imports::Automation::BY, created_at: created)
+      push(prepared, status: "done", dry_run: false, product_status: "DRAFT", at: created)
+      prepared
+    end
+
+    def attempt(prepared, status:, at:, push: nil)
+      run = ImportRun.create!(stage: "activate", status: "done", trigger: "scheduler", started_at: at - 2.minutes, finished_at: at, updated_at: at, batch_limit: 10,
+                              activate_stop: (status == "done" ? nil : "write_failed"))
+      preview = prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "activate", started_by: Imports::Automation::BY,
+                                             steps: [ { "name" => "activate", "status" => "planned" } ], finished_at: at - 1.minute, created_at: at - 1.minute)
+      ScheduledActivation.create!(prepared_product: prepared, import_run: run, preview: preview, shop_domain: "handsomecake.myshopify.com", started_at: at - 1.minute,
+                                  status: status, shop_push: push, finished_at: at)
+    end
+
+    it "are those of the period: what was activated, what did not end done, what becomes due before the next report, the limits and the stop" do
+      activated = run_draft("Activated", 7201, created: now - 3.days)
+      write = push(activated, status: "done", dry_run: false, action: "activate", product_status: "ACTIVE", problems: [ note("channels_pending") ])
+      attempt(activated, status: "done", at: now - 2.hours, push: write)
+      failed = run_draft("Failed", 7202, created: now - 3.days)
+      attempt(failed, status: "failed", at: now - 1.hour)
+      run_draft("Soon", 7203, created: now - 30.hours)
+      run_draft("Later", 7204, created: now - 1.hour)
+      AutomationStop.stop!(by: "owner@example.com", now: now - 10.minutes)
+
+      activations = with_env("IMPORT_AUTOMATION" => "activate", "IMPORT_AUTOMATION_ACTIVATIONS_PER_RUN" => "1") { content["scheduled_activations"] }
+
+      expect(activations.slice("stage", "on", "after_hours", "limits", "today", "stop", "activate_stops")).to eq(
+        "stage" => "activate", "on" => true, "after_hours" => 48, "limits" => { "per_run" => 1, "per_day" => 10 }, "today" => 2,
+        "stop" => { "since" => (now - 10.minutes).iso8601 }, "activate_stops" => { "write_failed" => 1 }
+      )
+      expect(activations["activated"]["items"].map { |item| item.values_at("title", "status", "url", "codes") }).to eq([
+        [ "Activated", "done", "https://handsomecake.myshopify.com/admin/products/7201", [ "channels_pending" ] ]
+      ])
+      expect(activations["unfinished"]["items"].map { |item| item.values_at("title", "status") }).to eq([ [ "Failed", "failed" ] ])
+      expect(activations["due"]["items"].map { |item| item.values_at("title", "due_at") }).to eq([ [ "Soon", (now + 18.hours).iso8601 ] ])
+      expect(activations["waiting"]).to include("would_activate" => 0)
+      expect(activations["waiting"]["by_reason"]).to include("waiting_time" => 2)
+      expect(activations.to_json).not_to include("owner@example.com", "handsomecake.myshopify.com\"")
+    end
+  end
+
   it "has a header with the period, the stage and the last successful synchronisation" do
     create(:supplier, name: "FNC", last_successful_sync_at: now - 40.minutes)
 
     report = with_env("IMPORT_AUTOMATION" => "dry_run") { content }
 
     expect(report.slice("version", "day", "period", "time_zone")).to eq(
-      "version" => 7, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
+      "version" => 8, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
     )
     expect(report["header"]).to eq("stage" => "dry_run", "suppliers" => [ { "name" => "FNC", "last_successful_sync_at" => (now - 40.minutes).iso8601 } ])
   end

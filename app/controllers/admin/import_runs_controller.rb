@@ -1,7 +1,8 @@
 module Admin
   # The scheduled runs of the import (Imports::Automation::Run), as each
-  # recorded itself, what stage 2 would create now (DraftCheck), and what
-  # it would write of the stock now (MaintenanceCheck, #30). It changes
+  # recorded itself, what stage 2 would create now (DraftCheck), what stage
+  # 3 would activate now (ActivationCheck, #29), and what it would write of
+  # the stock now (MaintenanceCheck, #30). It changes
   # nothing: no run is started here, and the stage and the stock's switch
   # are an owner's settings (IMPORT_AUTOMATION, IMPORT_AUTOMATION_STOCK).
   # The button that stops the scheduled run's writes is
@@ -15,6 +16,12 @@ module Admin
       @stage_two = Imports::Automation::DraftCheck.new.summary unless FeedSettings.import_automation_stage == "off"
       @stop = AutomationStop.active
       @attempts_today = ScheduledDraft.today.count
+      if FeedSettings.import_automation_creates_drafts?
+        @stage_three = Imports::Automation::ActivationCheck.new.summary
+        @activations_today = ScheduledActivation.today.count
+        ids = @stage_three["first"] + @stage_three["due"].first(20).map(&:first)
+        @activation_products = PreparedProduct.where(id: ids).includes(:sources).index_by(&:id)
+      end
       return if FeedSettings.import_automation_stage == "off" && !FeedSettings.import_automation_stock?
 
       check = Imports::Automation::MaintenanceCheck.new

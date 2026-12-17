@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_16_110000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_17_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -318,11 +318,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_110000) do
     t.string "stock_stop"
     t.boolean "keeps_stock", default: false, null: false
     t.bigint "stock_errors", default: [], null: false, array: true
+    t.string "activate_stop"
+    t.bigint "activation_errors", default: [], null: false, array: true
     t.index ["started_at"], name: "index_import_runs_on_started_at"
     t.check_constraint "(status::text = 'running'::text) = (finished_at IS NULL)", name: "import_runs_finished_once_ended"
     t.check_constraint "batch_limit > 0 AND ai_cost_usd >= 0::numeric", name: "import_runs_numbers_valid"
     t.check_constraint "jsonb_typeof(counts) = 'object'::text AND jsonb_typeof(notes) = 'array'::text", name: "import_runs_record_shapes"
-    t.check_constraint "stage::text = ANY (ARRAY['dry_run'::character varying, 'drafts'::character varying]::text[])", name: "import_runs_stage_known"
+    t.check_constraint "stage::text = ANY (ARRAY['dry_run'::character varying, 'drafts'::character varying, 'activate'::character varying]::text[])", name: "import_runs_stage_known"
     t.check_constraint "status::text = ANY (ARRAY['running'::character varying, 'done'::character varying, 'time_box'::character varying, 'blocked'::character varying, 'failed'::character varying, 'skipped'::character varying, 'interrupted'::character varying]::text[])", name: "import_runs_status_known"
     t.check_constraint "trigger::text = ANY (ARRAY['scheduler'::character varying, 'cli'::character varying]::text[])", name: "import_runs_trigger_known"
   end
@@ -731,6 +733,26 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_110000) do
     t.bigint "admin_user_id", null: false
     t.datetime "created_at", null: false
     t.index ["admin_user_id", "created_at"], name: "index_reauth_failures_on_admin_user_id_and_created_at"
+  end
+
+  create_table "scheduled_activations", force: :cascade do |t|
+    t.bigint "prepared_product_id", null: false
+    t.bigint "import_run_id", null: false
+    t.bigint "preview_id", null: false
+    t.bigint "shop_push_id"
+    t.string "shop_domain", null: false
+    t.string "status"
+    t.datetime "started_at", null: false
+    t.datetime "finished_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["import_run_id"], name: "index_scheduled_activations_on_import_run_id"
+    t.index ["prepared_product_id"], name: "index_scheduled_activations_on_prepared_product_id", unique: true
+    t.index ["preview_id"], name: "index_scheduled_activations_on_preview_id", unique: true
+    t.index ["shop_push_id"], name: "index_scheduled_activations_on_shop_push_id"
+    t.index ["started_at"], name: "index_scheduled_activations_on_started_at"
+    t.check_constraint "(status IS NULL) = (finished_at IS NULL)", name: "scheduled_activations_finished_with_an_outcome"
+    t.check_constraint "status IS NULL OR (status::text = ANY (ARRAY['done'::character varying, 'incomplete'::character varying, 'failed'::character varying, 'blocked'::character varying, 'unknown'::character varying]::text[]))", name: "scheduled_activations_status_known"
   end
 
   create_table "scheduled_drafts", force: :cascade do |t|
@@ -1217,6 +1239,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_110000) do
   add_foreign_key "products", "suppliers"
   add_foreign_key "purchases", "shop_variants", on_delete: :restrict
   add_foreign_key "reauth_failures", "admin_users", on_delete: :cascade
+  add_foreign_key "scheduled_activations", "import_runs", on_delete: :restrict
+  add_foreign_key "scheduled_activations", "prepared_products", on_delete: :restrict
+  add_foreign_key "scheduled_activations", "shop_pushes", column: "preview_id", on_delete: :restrict
+  add_foreign_key "scheduled_activations", "shop_pushes", on_delete: :nullify
   add_foreign_key "scheduled_drafts", "import_runs", on_delete: :restrict
   add_foreign_key "scheduled_drafts", "prepared_products", on_delete: :restrict
   add_foreign_key "scheduled_drafts", "shop_pushes", column: "preview_id", on_delete: :restrict

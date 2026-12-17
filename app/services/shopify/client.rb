@@ -12,8 +12,9 @@ module Shopify
   #   allow_mutations: true. Three places do that: the task shopify:push
   #   and ShopPushJob, for a write a person confirmed, and
   #   Imports::Automation::Writer, the scheduled run's creation of a draft
-  #   in the stage drafts and its maintenance run of the stock alone under
-  #   IMPORT_AUTOMATION_STOCK (AGENTS.md).
+  #   in the stages drafts and activate, its maintenance run of the stock
+  #   alone under IMPORT_AUTOMATION_STOCK, and its activation of a draft it
+  #   created itself in the stage activate (AGENTS.md).
   # * "Throttled" is waited out as the API's own cost report says, a limited
   #   number of times.
   # * A document that changes something is sent once at the transport level:

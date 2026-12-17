@@ -13,9 +13,11 @@ deterministic although that layer uses a model API (`AGENTS.md`, rule 1). Two
 parts of it exist: the model work ([`AI.md`](AI.md)) and the preparation of
 products, with prices, titles and SKUs ([`IMPORT.md`](IMPORT.md)). A
 scheduled run prepares products and reads what a push would do, once the
-owner set its stage (`IMPORT_AUTOMATION`); in the stage `drafts` it also
-creates new products as drafts, and where the owner switched the stock on
-(`IMPORT_AUTOMATION_STOCK`, in the stages `dry_run` and `drafts`) it keeps
+owner set its stage (`IMPORT_AUTOMATION`); in the stages `drafts` and
+`activate` it also creates new products as drafts, in the stage `activate`
+it activates the drafts it created once they have waited (#29), and where
+the owner switched the stock on (`IMPORT_AUTOMATION_STOCK`, in every stage
+but `off`) it keeps
 the stock of the variants the import keeps. Nothing else writes to the shop
 by itself. What reaches the shop, and how its stock is kept, is under
 [Shop connection](#shop-connection). This document describes
@@ -450,7 +452,13 @@ rather than repaired.
   dry run it made itself): one attempt per product, recorded before anything
   is sent (`scheduled_drafts`), within limits per run and per business day,
   stopped by a failure, by a doubt or by an administrator
-  (`automation_stops`). It needs nothing beyond what the synchronisation
+  (`automation_stops`). In the stage `activate` (#29) it also, before its
+  preparation, activates the drafts it created itself once they have waited
+  and are what was planned (`Imports::Automation::Activations`, through the
+  same writer, on an activation dry run it made itself; which drafts and
+  why one waits: `Imports::Automation::ActivationCheck`, from the
+  database): one attempt per product (`scheduled_activations`), within
+  limits per run and per business day, stopped the same ways. It needs nothing beyond what the synchronisation
   uses: a rake task in a one-off dyno and PostgreSQL.
 
 Why tables of its own instead of columns on `products`: rule 1 of `AGENTS.md`.
@@ -510,10 +518,10 @@ the supplier replaced with a new one).
 * **The stock** (`SHOPIFY.md`, "Stock") is kept by a run of the push of its
   own kind (`Shopify::Push` with `maintain`, `Shopify::Maintenance`), written
   in the task, in `ShopPushJob` and, where the owner switched it on
-  (`IMPORT_AUTOMATION_STOCK`, in the stages `dry_run` and `drafts`), by the
+  (`IMPORT_AUTOMATION_STOCK`, in every stage but `off`), by the
   scheduled run (`Imports::Automation::Maintenances`, the stock alone,
   through `Imports::Automation::Writer`, the third place that writes, which
-  also creates its drafts). `Stock::Policy` is the owner's rule
+  also creates its drafts and activates them). `Stock::Policy` is the owner's rule
   as a function of numbers; `shop_variants` says which variant of the shop a
   prepared variant is; `stock_entries` is the ledger of every number the shop
   accepted, and what was sold follows from it and the shop's number, so no

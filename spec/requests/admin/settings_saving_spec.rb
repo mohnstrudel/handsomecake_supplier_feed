@@ -191,6 +191,33 @@ RSpec.describe "Admin settings: saving", type: :request do
       expect(enqueued_jobs).to be_empty
     end
 
+    # The fourth stage (owner, 2026-12-17, #29): an owner's value like the
+    # others, saved with the password, on a page that says customers see
+    # what it activates and names the shop; its numbers within their bounds.
+    it "saves the stage activate only by the confirming POST with the password, on a page that names the shop and what customers see" do
+      with_environment("SHOPIFY_SHOP_DOMAIN" => "test-shop.myshopify.com", "IMPORT_AUTOMATION" => "drafts") do
+        get "/admin/settings/IMPORT_AUTOMATION/confirm", params: { value: "activate" }
+        expect(page.at_css("#effect").text).to include("activates the drafts it created itself", "customers see them", "set the stage back to drafts before rolling back")
+        expect(page.at_css("#shop").text).to eq("test-shop.myshopify.com")
+
+        confirm("IMPORT_AUTOMATION", value: "activate", password: "wrong-horse-battery-staple")
+        expect(FeedSettings.import_automation_stage).to eq("drafts")
+
+        confirm("IMPORT_AUTOMATION", value: "activate")
+        expect(response).to redirect_to("/admin/settings/IMPORT_AUTOMATION")
+        expect(FeedSettings.import_automation_activates?).to be(true)
+
+        get "/admin/settings/IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS/confirm", params: { value: "0" }
+        expect(page.at_css("#refusal").text).to include("IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS is not between 1 and 336")
+        get "/admin/settings/IMPORT_AUTOMATION_ACTIVATIONS_PER_RUN/confirm", params: { value: "21" }
+        expect(page.at_css("#refusal").text).to include("IMPORT_AUTOMATION_ACTIVATIONS_PER_RUN is not between 1 and 20")
+        confirm("IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY", value: "1")
+        expect(FeedSettings.import_automation_activations_per_day).to eq(1)
+      end
+      expect(SettingChange.order(:id).pluck(:key, :new_value, :owner_switch)).to eq([ [ "IMPORT_AUTOMATION", "activate", true ], [ "IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY", "1", true ] ])
+      expect(enqueued_jobs).to be_empty
+    end
+
     it "clears by the confirming POST" do
       confirm("IMPORT_AI_ENABLED", value: "true")
       confirm("IMPORT_AI_ENABLED", clear: true)

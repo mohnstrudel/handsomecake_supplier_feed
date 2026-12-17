@@ -1,21 +1,26 @@
 module Imports
   module Automation
     # The third place a client that may write is built (AGENTS.md): the
-    # scheduled run, for one product at a time, for one of the two things
+    # scheduled run, for one product at a time, for one of the three things
     # the owner released, each under its own release:
     #
-    # * draft: the creation of a new product as a draft, in the stage drafts
-    #   (#28), for Drafts;
+    # * draft: the creation of a new product as a draft, in the stages drafts
+    #   and activate (#28), for Drafts;
     # * stock: a maintenance run of the stock alone, under
     #   IMPORT_AUTOMATION_STOCK in a stage that runs (#30, part 1), for
-    #   Maintenances, with a Seal client that reads: it sends Seal nothing.
+    #   Maintenances, with a Seal client that reads: it sends Seal nothing;
+    # * activation: the status ACTIVE of a draft the scheduled run created,
+    #   in the stage activate (owner, 2026-12-17, #29), for Activations,
+    #   with a Seal client that reads.
     #
     # Who is the scheduled run (BY); which product is the one whose dry run
     # the run has just made, and that dry run's product; which shop is
     # IMPORT_AUTOMATION_SHOP, which must be the configured domain. All three
     # come from Shopify::WriteConfirmation, and the release is read again
-    # for every write. Never an activation, a replacement of SKUs or a
-    # price: a stock run is told to keep the stock alone (values: false).
+    # for every write. Never a replacement of SKUs, a completion or a price:
+    # a stock run is told to keep the stock alone (values: false), and an
+    # activation sends the status alone (Shopify::Push refuses it with a
+    # maintenance run, and on a dry run of another kind).
     #
     # The write is Shopify::Push as it is, told which dry run it rests on
     # (confirms:), so that the push checks it again under the product's lock
@@ -24,7 +29,8 @@ module Imports
     class Writer
       # What each kind of write needs the owner to have released, read at
       # the moment of the write.
-      RELEASES = { draft: -> { FeedSettings.import_automation_writes? }, stock: -> { FeedSettings.import_automation_keeps_stock? } }.freeze
+      RELEASES = { draft: -> { FeedSettings.import_automation_creates_drafts? }, stock: -> { FeedSettings.import_automation_keeps_stock? },
+                   activation: -> { FeedSettings.import_automation_activates? } }.freeze
       # What the write's plan says where a listing became too old for the
       # starting stock after the dry run: the write asks the supplier nothing.
       NO_READING = "The scheduled run's write reads no listing: its dry run did, and the next run reads it again.".freeze
@@ -45,6 +51,9 @@ module Imports
       # Writes the stock of the product, on the run's own maintenance dry run.
       def stock(prepared, preview) = write(:stock, prepared, preview)
 
+      # Activates the draft, on the run's own activation dry run.
+      def activation(prepared, preview) = write(:activation, prepared, preview)
+
       private
 
       # The only lines of the scheduled run that build a writing client.
@@ -57,7 +66,8 @@ module Imports
 
         @client = DryRuns::Watch.new(Shopify::Client.new(allow_mutations: confirmed))
         seal = kind == :draft ? Seal::Client.new(allow_writes: confirmed) : Seal::Client.new
-        Shopify::Push.new(by: BY, client: @client, seal: seal, write: confirmed, maintain: kind == :stock, values: false, now: @now, supplier_reader: NO_LISTING,
+        Shopify::Push.new(by: BY, client: @client, seal: seal, write: confirmed, maintain: kind == :stock, activate: kind == :activation, values: false, now: @now,
+                          supplier_reader: NO_LISTING,
                           may_read: ->(_ids) { NO_READING }, may_read_references: -> { DryRuns::NO_REFERENCE_READING }).call(prepared, confirms: preview)
       end
 

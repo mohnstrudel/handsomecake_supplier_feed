@@ -17,6 +17,19 @@ module Shopify
     def link = prepared.shop_product
     # The scheduled run's one attempt to create it as a draft (stage drafts), or nil.
     def scheduled_draft = ScheduledDraft.find_by(prepared_product_id: prepared.id)
+    # The scheduled run's one attempt to activate it (stage activate, #29), or nil.
+    def scheduled_activation = ScheduledActivation.find_by(prepared_product_id: prepared.id)
+
+    # For a draft the scheduled run created that the shop had as a draft
+    # when last read: [when its waiting time ends, why it waits now or nil]
+    # (Imports::Automation::ActivationCheck, from the database). nil for
+    # every other product, and once an attempt was made.
+    def scheduled_activation_outlook
+      return unless link&.created? && link.linked_by == Imports::Automation::BY && product_status == "DRAFT" && scheduled_activation.nil?
+
+      check = Imports::Automation::ActivationCheck.new(now: now)
+      [ check.due_at(prepared), check.refusal(prepared) ]
+    end
     def other_statues = @other_statues ||= prepared.other_statues.to_a
 
     # The latest push that read what the shop has for the product.

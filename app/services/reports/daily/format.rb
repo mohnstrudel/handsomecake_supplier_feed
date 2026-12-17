@@ -145,10 +145,12 @@ module Reports
         "#{line}: #{change['old_value'] || 'none'} (#{change['source_before']}) → #{change['new_value'] || 'none'} (#{change['source_after']})"
       end
 
-      # Whether the section of the scheduled drafts says anything: in the
-      # stage drafts always, otherwise only where something happened.
+      # Whether the section of the scheduled drafts says anything: in a stage
+      # that creates drafts always, otherwise only where something happened.
+      # The stage is the stored one, read against the constant: the mail is
+      # rendered from the stored content alone.
       def report_drafts?(drafts)
-        drafts["stage"] == "drafts" || drafts["stop"] || drafts["write_stops"].present? ||
+        FeedSettings::IMPORT_AUTOMATION_DRAFT_STAGES.include?(drafts["stage"]) || drafts["stop"] || drafts["write_stops"].present? ||
           [ drafts["created"], drafts["unfinished"] ].any? { |list| list && list["total"].to_i.positive? }
       end
 
@@ -158,6 +160,20 @@ module Reports
       def report_scheduled_stock?(stock)
         stock["on"] || stock["stop"] || stock["stock_stops"].present? || stock["written"].to_h.values.sum.positive? ||
           [ stock["unfinished"], stock["in_doubt"] ].any? { |list| list && list["total"].to_i.positive? }
+      end
+
+      # Whether the section of the scheduled activations says anything
+      # (version 8 on): in the stage activate always, otherwise only where
+      # something happened or a draft becomes due.
+      def report_activations?(activations)
+        activations["on"] || activations["stop"] || activations["activate_stops"].present? ||
+          [ activations["activated"], activations["unfinished"] ].any? { |list| list && list["total"].to_i.positive? }
+      end
+
+      def report_activation(item)
+        parts = [ item["status"] == "unknown" ? "unknown: its process stopped during the write, look in the shop whether it is active" : report_code(item["status"]) ]
+        parts << report_codes(item["codes"]) if item["codes"].present?
+        parts.join("; ")
       end
 
       def report_stock_attempt(item)

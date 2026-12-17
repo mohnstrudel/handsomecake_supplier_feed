@@ -23,6 +23,8 @@ module Admin
       @draft = params[:draft] if Imports::Automation::DraftCheck.filters.include?(params[:draft])
       # What the scheduled run would write of the stock, or why a product waits (#30).
       @stock_filter = params[:stock] if Imports::Automation::MaintenanceCheck.filters.include?(params[:stock])
+      # What stage 3 would activate, or why a draft of the scheduled run waits (#29).
+      @activation = params[:activation] if Imports::Automation::ActivationCheck.filters.include?(params[:activation])
       @prepared = paginate(filtered.order(updated_at: :desc, id: :desc))
       # A joined product has no listing of its own: its row leads to the product it went into.
       @joined_into = SuccessorCandidate.where(status: "joined", successor_id: @prepared.select(&:joined?).map(&:id))
@@ -52,6 +54,7 @@ module Admin
       scope = scope.successor_proposed if @successor
       scope = scope.where(id: Imports::Automation::DraftCheck.new.ids_with(@draft)) if @draft
       scope = scope.where(id: Imports::Automation::MaintenanceCheck.new.ids_with(@stock_filter)) if @stock_filter
+      scope = scope.where(id: Imports::Automation::ActivationCheck.new.ids_with(@activation)) if @activation
       query = text_param(:q) or return scope
 
       pattern = "%#{PreparedProduct.sanitize_sql_like(query)}%"

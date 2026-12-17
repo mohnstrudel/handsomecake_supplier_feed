@@ -5,7 +5,9 @@
   since = FeedSettings.import_automation_since
   limit = FeedSettings.import_automation_limit
   outcomes = [ [ "would_create", "Would create" ], [ "would_complete", "Would complete" ], [ "dry_run_blocked", "Blocked" ], [ "nothing_to_send", "Nothing to send" ] ]
-  words = { "off" => "Off", "dry_run" => "Prepares and makes dry runs", "drafts" => "Prepares, makes dry runs and creates drafts" }
+  words = { "off" => "Off", "dry_run" => "Prepares and makes dry runs", "drafts" => "Prepares, makes dry runs and creates drafts",
+            "activate" => "Prepares, makes dry runs, creates drafts and activates them" }
+  drafts_on = FeedSettings.import_automation_creates_drafts?
   stop = AutomationStop.active
 %>
 <div class="mt-3 <%= tile %>" id="automation">
@@ -20,11 +22,18 @@
         <% if unknown %>The setting says "<%= unknown %>", which is not a stage of this version: it counts as off.<% end %>
         New listings: <%= since ? "those the feed first saw on or after #{since.iso8601}" : "none, the start date is not set (IMPORT_AUTOMATION_SINCE)" %>.
         At most <%= limit %> products and <%= limit %> dry runs a run, and <%= limit %> listings of the supplier read again for a starting stock.
-        <% if stage == "drafts" %>
+        <% if drafts_on %>
           It creates the new products nothing stands in the way of as drafts, each on a dry run it made itself, at most
           <%= FeedSettings.import_automation_drafts_per_run %> a run and <%= FeedSettings.import_automation_drafts_per_day %> a business day
-          (<%= ScheduledDraft.today.count %> attempted today), and nothing else: it completes and activates nothing.
-          <%= FeedSettings.import_automation_shop_named? ? "The writes are released for the configured shop." : "IMPORT_AUTOMATION_SHOP does not name the configured shop: it creates no draft." %>
+          (<%= ScheduledDraft.today.count %> attempted today), and completes nothing.
+          <% if FeedSettings.import_automation_activates? %>
+            It activates the drafts it created itself once they are <%= FeedSettings.import_automation_activate_after_hours %> hours old and are what was planned, at most
+            <%= FeedSettings.import_automation_activations_per_run %> a run and <%= FeedSettings.import_automation_activations_per_day %> a business day
+            (<%= ScheduledActivation.today.count %> attempted today); a draft is kept back by pausing its product.
+          <% else %>
+            It activates nothing.
+          <% end %>
+          <%= FeedSettings.import_automation_shop_named? ? "The writes are released for the configured shop." : "IMPORT_AUTOMATION_SHOP does not name the configured shop: it creates and activates no draft." %>
         <% else %>
           It creates nothing in the shop.
         <% end %>
@@ -53,14 +62,17 @@
     <% else %>
       <span class="text-zinc-500">No scheduled run recorded yet.</span>
     <% end %>
-    <% if last_run&.stage == "drafts" && !last_run.skipped? && !last_run.running? %>
+    <% if last_run&.creates_drafts? && !last_run.skipped? && !last_run.running? %>
       <span class="text-xs text-zinc-500">Drafts: <%= last_run.number(:drafts_created) %> created, <%= last_run.drafts - last_run.number(:drafts_created) %> not<% if last_run.write_stop %>, the writes ended: <%= last_run.write_stop.tr("_", " ") %><% end %>.</span>
     <% end %>
   </div>
+  <% if last_run&.activates? && !last_run.skipped? && !last_run.running? %>
+    <div class="text-xs text-zinc-500" id="last-run-activations">Activations: <%= last_run.number(:activations_done) %> activated, <%= last_run.activations - last_run.number(:activations_done) %> not<% if last_run.activate_stop %>, the activations ended: <%= last_run.activate_stop.tr("_", " ") %><% end %>.</div>
+  <% end %>
   <% if last_run&.keeps_stock && !last_run.skipped? && !last_run.running? %>
     <div class="text-xs text-zinc-500" id="last-run-stock">Stock: <%= last_run.number(:stock_written) %> written, <%= last_run.stock_writes - last_run.number(:stock_written) %> not<% if last_run.stock_stop %>, the stock writes ended: <%= last_run.stock_stop.tr("_", " ") %><% end %>.</div>
   <% end %>
-  <% if stage == "drafts" || FeedSettings.import_automation_keeps_stock? || stop %><div class="mt-2"><%= render "admin/import_runs/stop", stop: stop %></div><% end %>
+  <% if drafts_on || FeedSettings.import_automation_keeps_stock? || stop %><div class="mt-2"><%= render "admin/import_runs/stop", stop: stop %></div><% end %>
 
   <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4" id="dry-runs">
     <% outcomes.each do |filter, text| %>
@@ -71,6 +83,6 @@
     <% end %>
   </div>
   <div class="mt-1 text-xs text-zinc-500">
-    Ready products by what their latest dry run says a push would do, a person's or the scheduled run's. A person's write rests only on a dry run a person asked for<% if stage == "drafts" %>; the scheduled run's draft only on a dry run it made itself<% end %>.
+    Ready products by what their latest dry run says a push would do, a person's or the scheduled run's. A person's write rests only on a dry run a person asked for<% if drafts_on %>; the scheduled run's draft only on a dry run it made itself<% end %>.
   </div>
 </div>

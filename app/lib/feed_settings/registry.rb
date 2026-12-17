@@ -34,18 +34,34 @@ module FeedSettings
     EFFECTS = {
       "IMPORT_AUTOMATION" => lambda { |value|
         case value
+        when "activate"
+          "The scheduled run prepares, makes dry runs, creates the new products nothing stands in the way of as drafts, and activates the drafts it " \
+            "created itself once they have waited IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS and are what was planned, in the shop IMPORT_AUTOMATION_SHOP " \
+            "names, within its limits: customers see them. A run that is working keeps its stage. A release before #29 reads this value as off: set " \
+            "the stage back to drafts before rolling back."
         when "drafts" then "The scheduled run prepares, makes dry runs and creates the new products nothing stands in the way of as drafts in the shop " \
-                           "IMPORT_AUTOMATION_SHOP names, within its limits. A run that is working keeps its stage; the next run starts with this one."
+                           "IMPORT_AUTOMATION_SHOP names, within its limits; it activates nothing. A run that is working keeps its stage; the next run " \
+                           "starts with this one."
         when "dry_run" then "The scheduled run prepares what is new or due again and makes dry runs of the push: it creates, completes and activates nothing; " \
                             "the stock has a switch of its own (IMPORT_AUTOMATION_STOCK). A run that is working creates no further draft."
         else "The scheduled run does nothing. A run that is working ends before its next product."
         end
       },
       "IMPORT_AUTOMATION_SHOP" => lambda { |value|
-        value ? "The scheduled run may write to #{value}: the drafts of the stage drafts, and the stock under IMPORT_AUTOMATION_STOCK in dry_run and drafts." : "The scheduled run writes nothing: no shop is released."
+        if value
+          "The scheduled run may write to #{value}: the drafts of the stages drafts and activate, the activations of the stage activate, and the stock " \
+            "under IMPORT_AUTOMATION_STOCK in every stage but off."
+        else
+          "The scheduled run writes nothing: no shop is released."
+        end
       },
-      "IMPORT_AUTOMATION_DRAFTS_PER_RUN" => ->(value) { "The stage drafts creates at most #{value || 3} drafts a scheduled run, counted by attempts." },
-      "IMPORT_AUTOMATION_DRAFTS_PER_DAY" => ->(value) { "The stage drafts creates at most #{value || 10} drafts a business day, counted by attempts." },
+      "IMPORT_AUTOMATION_DRAFTS_PER_RUN" => ->(value) { "The stages that create drafts create at most #{value || 3} drafts a scheduled run, counted by attempts." },
+      "IMPORT_AUTOMATION_DRAFTS_PER_DAY" => ->(value) { "The stages that create drafts create at most #{value || 10} drafts a business day, counted by attempts." },
+      "IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS" => lambda { |value|
+        "The stage activate activates a draft the scheduled run created no earlier than #{value || 48} hours after its creation."
+      },
+      "IMPORT_AUTOMATION_ACTIVATIONS_PER_RUN" => ->(value) { "The stage activate sets out to activate at most #{value || 3} drafts a scheduled run, counted by attempts." },
+      "IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY" => ->(value) { "The stage activate sets out to activate at most #{value || 10} drafts a business day, counted by attempts." },
       "IMPORT_AUTOMATION_STOCK" => lambda { |value|
         if value == "true"
           "The scheduled run writes the stock the stock rule wants for the variants the import keeps, in the shop IMPORT_AUTOMATION_SHOP names, " \
@@ -59,11 +75,11 @@ module FeedSettings
         "The scheduled run writes the stock of at most #{value || 40} products a business day, counted by attempts; a product the rule only cuts to 0 is taken beyond it."
       },
       "IMPORT_AUTOMATION_MODEL_VARIANTS" => lambda { |value|
-        value == "true" ? "The stage drafts also creates a product whose edition or colour a model named." : "A product whose edition or colour a model named waits for a person's push."
+        value == "true" ? "The stages that create drafts also create a product whose edition or colour a model named." : "A product whose edition or colour a model named waits for a person's push."
       },
       "IMPORT_AUTOMATION_SINCE" => lambda { |value|
         value ? "Listings the feed first saw on or after #{value} are new to the scheduled run: it prepares them, spends model money on them and, " \
-                "in the stage drafts, may create them in the shop." : "No new listing is taken in by the scheduled run, and no draft is created."
+                "in the stages drafts and activate, may create them in the shop." : "No new listing is taken in by the scheduled run, and no draft is created."
       },
       "SHOPIFY_ADMIN_PUSH_ENABLED" => lambda { |value|
         value == "true" ? "An administrator may push, activate and keep the stock of one product at a time, each on a dry run confirmed on its own page." : "The admin interface writes nothing to the shop."
@@ -125,34 +141,51 @@ module FeedSettings
                The stage of the scheduled run (`bin/rails imports:automate`): `off` does nothing; `dry_run` prepares what is new or
                due again and makes dry runs of the push, and creates, completes and activates nothing; `drafts` does the same and
                then creates the new products nothing stands in the way of as drafts in the shop `IMPORT_AUTOMATION_SHOP` names
-               (`IMPORT.md`, "The drafts"). Only the exact value `drafts` creates drafts; the stock has a switch of its own
-               (`IMPORT_AUTOMATION_STOCK`), which writes in `dry_run` and `drafts` and never in `off`. Any other value, the stages
-               of later versions included, counts as `off`. An owner switch, never set in code, a seed, a migration, CI or a
-               development environment.
+               (`IMPORT.md`, "The drafts"); `activate` does what `drafts` does and then activates the drafts the scheduled run
+               created itself, once they have waited and are what was planned (`IMPORT.md`, "The activations"). `drafts` and
+               `activate` create drafts, and only `activate` activates; there is no "or higher". The stock has a switch of its own
+               (`IMPORT_AUTOMATION_STOCK`), which writes in every stage but `off`. Any other value, the stages of later versions
+               included, counts as `off`. An owner switch, never set in code, a seed, a migration, CI or a development environment.
              TEXT
       define("IMPORT_AUTOMATION_SHOP", group: :releases, label: "Shop the scheduled run writes to", type: :shop_domain,
              reader: :import_automation_shop, owner: true, shop: true, production_only: true, description: <<~TEXT),
-               The shop the scheduled run writes to: the drafts of the stage `drafts`, and the stock under `IMPORT_AUTOMATION_STOCK`
-               (in the stages `dry_run` and `drafts`).
+               The shop the scheduled run writes to: the drafts of the stages `drafts` and `activate`, the activations of the stage
+               `activate`, and the stock under `IMPORT_AUTOMATION_STOCK` (in every stage but `off`).
                The `<name>.myshopify.com` domain (in the environment a scheme, a slash and capitals are ignored), which must be
-               `SHOPIFY_SHOP_DOMAIN`. Not set, or another shop: no draft is created and no stock is written, and the run says so. The
+               `SHOPIFY_SHOP_DOMAIN`. Not set, or another shop: no draft is created or activated and no stock is written, and the
+               run says so. The
                schedule's `CONFIRM`. An owner switch, set with the stage.
              TEXT
       define("IMPORT_AUTOMATION_DRAFTS_PER_RUN", group: :releases, label: "Drafts a run", type: :integer, default: "3", accepts: 1..20,
              reader: :import_automation_drafts_per_run, owner: true, shop: true, description: <<~TEXT),
-               Drafts one scheduled run creates at most, counted by attempts, not by successes. The first live run uses 1. There is
-               no value for "no limit". An owner switch.
+               Drafts one scheduled run creates at most in the stages that create drafts (`drafts`, `activate`), counted by
+               attempts, not by successes. The first live run uses 1. There is no value for "no limit". An owner switch.
              TEXT
       define("IMPORT_AUTOMATION_DRAFTS_PER_DAY", group: :releases, label: "Drafts a day", type: :integer, default: "10", accepts: 1..100,
              reader: :import_automation_drafts_per_day, owner: true, shop: true, description: <<~TEXT),
                Drafts a business day (`BUSINESS_TIME_ZONE`), counted by attempts. The first live day uses 1. An owner switch.
+             TEXT
+      define("IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS", group: :releases, label: "Activate a draft after", type: :integer, default: "48",
+             accepts: 1..336, unit: "h", reader: :import_automation_activate_after_hours, owner: true, shop: true, description: <<~TEXT),
+               Hours between the creation of a draft by the scheduled run and its earliest activation in the stage `activate`
+               (#29), so that the daily report names it before it goes live. There is no 0. An owner switch.
+             TEXT
+      define("IMPORT_AUTOMATION_ACTIVATIONS_PER_RUN", group: :releases, label: "Activations a run", type: :integer, default: "3", accepts: 1..20,
+             reader: :import_automation_activations_per_run, owner: true, shop: true, description: <<~TEXT),
+               Drafts one scheduled run sets out to activate at most in the stage `activate`, counted by attempts, not by
+               successes. The first live run uses 1. There is no value for "no limit". An owner switch.
+             TEXT
+      define("IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY", group: :releases, label: "Activations a day", type: :integer, default: "10", accepts: 1..100,
+             reader: :import_automation_activations_per_day, owner: true, shop: true, description: <<~TEXT),
+               Drafts a business day (`BUSINESS_TIME_ZONE`) the stage `activate` sets out to activate, counted by attempts. The
+               first live day uses 1. An owner switch.
              TEXT
       define("IMPORT_AUTOMATION_STOCK", group: :releases, label: "Stock by the scheduled run", type: :boolean, default: "false",
              reader: :import_automation_stock?, owner: true, shop: true, production_only: true, description: <<~TEXT),
                Whether the scheduled run keeps the stock by itself (#30): maintenance runs of the stock alone, each on a dry run of
                the same run, for the products the database says the stock rule wants another number for than the shop last stated
                (`IMPORT.md`, "The stock, by itself"). It writes no price, cost, warehouse location or discount. It needs a stage
-               that runs (`dry_run` or `drafts`) and `IMPORT_AUTOMATION_SHOP` naming the configured shop; it is no stage. Only
+               that runs (`dry_run`, `drafts` or `activate`) and `IMPORT_AUTOMATION_SHOP` naming the configured shop; it is no stage. Only
                `true` switches it on. An owner switch, never set in code, a seed, a migration, CI or a development environment.
              TEXT
       define("IMPORT_AUTOMATION_STOCK_PER_RUN", group: :releases, label: "Stock writes a run", type: :integer, default: "10", accepts: 1..50,
@@ -168,14 +201,15 @@ module FeedSettings
              TEXT
       define("IMPORT_AUTOMATION_MODEL_VARIANTS", group: :releases, label: "Drafts with a model's variants", type: :boolean, default: "false",
              reader: :import_automation_model_variants?, owner: true, shop: true, production_only: true, description: <<~TEXT),
-               Whether the stage `drafts` creates a product whose edition or colour a model named (`IMPORT.md`, "Variants"). Off:
+               Whether the stages that create drafts (`drafts`, `activate`) create a product whose edition or colour a model named
+               (`IMPORT.md`, "Variants"). Off:
                such a product waits for a person's push; a value a person set passes. An owner switch.
              TEXT
       define("IMPORT_AUTOMATION_SINCE", group: :releases, label: "First day of new listings", type: :day,
              reader: :import_automation_since, owner: true, shop: true, description: <<~TEXT),
                A day, `YYYY-MM-DD` in `BUSINESS_TIME_ZONE`: a listing the feed first saw on or after it is new to the scheduled run.
                Without it, or with anything that is not such a day, no new listing is taken in (what is due again still is). It
-               bounds the drafts of the stage `drafts` the same way: only a product whose listing was first seen on or after it is
+               bounds the drafts of the stages `drafts` and `activate` the same way: only a product whose listing was first seen on or after it is
                created, and without it none is. An owner switch: it decides which listings the run spends model money on and
                creates in the shop.
              TEXT

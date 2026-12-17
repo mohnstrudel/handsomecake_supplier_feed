@@ -36,10 +36,10 @@ module Imports
       "seal_failed" => "Seal could not be asked whether its rule lists a product"
     }.freeze
 
-    # Why the run's writes (stage drafts, Drafts) ended. The limits and the
-    # time end them too, and are notes only.
+    # Why the run's writes (the stages drafts and activate, Drafts) ended.
+    # The limits and the time end them too, and are notes only.
     WRITE_STOPS = {
-      "stage_changed" => "the stage is not drafts (IMPORT_AUTOMATION)",
+      "stage_changed" => "the stage creates no drafts (IMPORT_AUTOMATION is not drafts or activate)",
       "shop_not_named" => "IMPORT_AUTOMATION_SHOP does not name the configured shop",
       "stopped_by_person" => "an administrator stopped the writes of the scheduled run",
       "doubt_today" => "a draft of this business day failed, or its outcome is not known: a person looks first",
@@ -63,6 +63,24 @@ module Imports
       "write_differs" => "the shop does not show what a stock write wrote",
       "write_failed" => "a stock write failed",
       "stock_error" => "the stock work broke off with an error"
+    }.freeze
+
+    # Why the run's activations (the stage activate, Activations, #29)
+    # ended. The limits and the time end them too, and are notes only.
+    # activation_error is an error of the activations as a whole
+    # (Run#activations_broke_off): an error of one draft's work keeps that
+    # draft back for the day, and the run goes on with the next.
+    ACTIVATE_STOPS = {
+      "stage_changed" => "the stage activates nothing (IMPORT_AUTOMATION is not activate, now or when the run started)",
+      "shop_not_named" => "IMPORT_AUTOMATION_SHOP does not name the configured shop",
+      "stopped_by_person" => "an administrator stopped the writes of the scheduled run",
+      "doubt_today" => "an activation or a draft of this business day failed, or its outcome is not known: a person looks first",
+      "shop_stopped" => "the shop stopped the run's readings",
+      "supplier_refused" => "the supplier refused the reading of a listing in this run",
+      "write_incomplete" => "the shop does not show an activated draft as active",
+      "write_blocked" => "an activation was blocked",
+      "write_failed" => "an activation failed",
+      "activation_error" => "the activations as a whole broke off with an error"
     }.freeze
 
     module_function

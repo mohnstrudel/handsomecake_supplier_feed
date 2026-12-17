@@ -243,7 +243,7 @@ RSpec.describe Imports::Automation::Maintenances do
 
       expect(stock_writes).to eq([ { "changeFromQuantity" => 2, "quantity" => 0 } ])
       expect(attempts.last).to have_attributes(prepared_product_id: q.id, lowers: true, cuts_to_zero: true, status: "done")
-      expect(ScheduledMaintenance.today.counted.count).to eq(1)
+      expect(ScheduledMaintenance.today(at(14, 30)).counted.count).to eq(1)
       expect(codes(run)).not_to include("stock_day_limit")
     end
 
@@ -260,7 +260,7 @@ RSpec.describe Imports::Automation::Maintenances do
       automate({ "IMPORT_AUTOMATION_STOCK_PER_DAY" => "2" }, time: at(14, 40))
       expect(stock_writes).to eq([ { "changeFromQuantity" => 2, "quantity" => 1 } ])
       expect(attempts.last).to have_attributes(prepared_product_id: q.id, lowers: true, cuts_to_zero: false)
-      expect(ScheduledMaintenance.today.counted.count).to eq(2)
+      expect(ScheduledMaintenance.today(at(14, 40)).counted.count).to eq(2)
     end
 
     it "counts a product that lowers one variant and raises another against the day" do
@@ -682,7 +682,7 @@ RSpec.describe Imports::Automation::Maintenances do
       expect(stock_writes.size).to eq(1)
       expect(run.stock_errors).to eq([])
       expect(run.number(:stock_waiting)).to eq(1)
-      expect(Imports::Automation::MaintenanceCheck.new.refusal(first.reload)&.code).to eq("stock_error")
+      expect(Imports::Automation::MaintenanceCheck.new(now: at(11, 30)).refusal(first.reload)&.code).to eq("stock_error")
 
       allow(Shopify::ProductPlan).to receive(:call).and_call_original
       automate(time: berlin.local(2026, 12, 17, 0, 30))
@@ -773,7 +773,7 @@ RSpec.describe Imports::Automation::Maintenances do
       run = automate(time: at(10, 30))
 
       expect(shop.mutations).to be_empty
-      expect(Imports::Automation::MaintenanceCheck.new.refusal(p1.reload)&.code).to eq("restless")
+      expect(Imports::Automation::MaintenanceCheck.new(now: at(10, 30)).refusal(p1.reload)&.code).to eq("restless")
       expect(run.number(:stock_waiting)).to eq(1)
     end
   end

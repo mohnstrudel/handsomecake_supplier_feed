@@ -318,7 +318,7 @@ module FeedSettings
     end
 
     # The shop the app wrote to: the newest domain a write named (a confirmed
-    # push, a scheduled draft) or that was in effect at a change of the
+    # push, a scheduled draft or activation) or that was in effect at a change of the
     # setting (its value afterwards, else before), whichever is newest. A
     # clearing in between ("none") does not reset it: the next save of
     # another domain is still a move.
@@ -328,6 +328,7 @@ module FeedSettings
       records = [
         ShopPushRequest.where(dry_run: false).where.not(shop_domain: nil).order(created_at: :desc).pick(:created_at, :shop_domain),
         ScheduledDraft.order(started_at: :desc).pick(:started_at, :shop_domain),
+        ScheduledActivation.order(started_at: :desc).pick(:started_at, :shop_domain),
         ([ change[0], change[1] || change[2] ] if change)
       ].compact
       records.max_by(&:first)&.last&.downcase

@@ -5,710 +5,735 @@ require "rails_helper"
 # per product, within its limits, and stops at the first doubt. Against the
 # stand-in shop and Seal only: no key, no shop.
 RSpec.describe Imports::Automation::Drafts do
-  let(:supplier) { create(:fnc_supplier) }
-  # The start of 2026-12-10 in the business time zone (Europe/Berlin).
-  let(:midnight) { Time.utc(2026, 12, 9, 23) }
-  let(:released) do
-    { "IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP, "IMPORT_AUTOMATION_SINCE" => "2026-12-10",
-      "IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => AiHelpers::TEST_API_KEY,
-      "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN }
-  end
-  let(:person) { "owner@example.com" }
-  let(:logged) { [] }
-
   CHARACTERS = %w[Messmer Malenia Radahn Godrick Rennala Ranni Morgott Mohg Rykard Melina].freeze
 
-  attr_reader :shop
+  # Every stage that creates drafts creates them alike (#29: activate is drafts
+  # wherever drafts are concerned).
+  FeedSettings::IMPORT_AUTOMATION_DRAFT_STAGES.each do |stage|
+    context "in the stage #{stage}" do
+      let(:stage) { stage }
 
-  before do
-    seed_ai_prices
-    store_rate
-    create(:franchise, name: "Elden Ring")
-    # Each listing is another character, so that no draft looks like another to the shop's search.
-    stub_openai_pipeline("product_analysis" => lambda do |body|
-      number = openai_text(body)[/Statue (\d+)/, 1].to_i
-      openai_http(openai_answer(AiHelpers::SAMPLE_ANALYSIS.merge("characters" => [ { "name" => CHARACTERS.fetch(number), "confidence" => "high" } ])))
-    end)
-    allow(EventLog).to receive(:write).and_wrap_original do |original, level, event, context|
-      logged << [ level, event, context ]
-      original.call(level, event, context)
-    end
-  end
-
-  # A listing in stock at the supplier, first seen on 2026-12-10, of a
-  # studio the shop has (open_shop), unless its number is above 6.
-  def listing(number, **attributes)
-    supplier_listing(
-      supplier: supplier, original_title: "Elden Ring Statue #{number}", franchise: "Elden Ring", studio: "Studio #{number}",
-      release_date: Date.new(2027, 6, 30), release_date_precision: "day", first_seen_at: midnight + number.hours, availability: "in_stock", **attributes
-    )
-  end
-
-  def ready(number, **attributes) = prepare(listing(number, **attributes)).prepared.tap { |prepared| expect(prepared.state).to eq("ready") }
-
-  # The stand-in shop, with a manufacturer entry for studios 1 to 6, read as the operator reads it.
-  def open_shop(**options)
-    @shop = WritableShop.new(self, **options)
-    (1..6).each do |number|
-      shop.entries << { "id" => "gid://shopify/Metaobject/#{2100 + number}", "handle" => "studio-#{number}", "displayName" => "Studio #{number}", "type" => "vendor_manufacturer" }
-    end
-    Shopify::ReferenceSync.call(client: shopify_client)
-    shopify_requests.clear
-    @shop
-  end
-
-  def automate(env = {}) = run_with(env)
-  def run_with(env, **options) = with_env(released.merge(env)) { Imports::Automation::Run.new(workspaces: import_workspaces, **options).call.run }
-  def scheduled = ShopPush.where(started_by: Imports::Automation::BY).order(:id)
-  def writes = ShopPush.where(dry_run: false).order(:id)
-  def created = shop.mutations.count { |name, _| name == "CreateProduct" }
-  def attempts = ScheduledDraft.order(:id)
-  def codes(run) = run.notes.map { |note| note["code"] }
-  def events(name) = logged.select { |_level, event, _context| event == name }
-  def operations(from = 0) = shop.mutations.drop(from).map(&:first)
-
-  # The products a business day counts: attempts of other products, begun at the times given.
-  def earlier_attempts(*times, status: "done")
-    run = ImportRun.create!(stage: "drafts", status: "done", trigger: "cli", started_at: times.min, finished_at: times.max, batch_limit: 1)
-    times.each do |at|
-      prepared = create(:prepared_product)
-      preview = prepared.shop_pushes.create!(dry_run: true, status: "planned", started_by: Imports::Automation::BY, finished_at: at)
-      ScheduledDraft.create!(prepared_product: prepared, import_run: run, preview: preview, shop_domain: ShopifyHelpers::SHOP, started_at: at, status: status, finished_at: at)
-    end
-  end
-
-  def other_session
-    config = ActiveRecord::Base.connection_db_config.configuration_hash
-    connection = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
-    yield connection
-  ensure
-    connection&.close
-  end
-
-  describe "a ready listing" do
-    it "is created as a draft on the run's own dry run, as a person's push creates it, and linked" do
-      open_shop
-      listing(1)
-
-      run = automate
-
-      expect(run).to have_attributes(status: "done", stage: "drafts", write_stop: nil)
-      expect(run.counts).to include("dry_runs_create" => 1, "drafts_created" => 1, "drafts_failed" => 0, "drafts_left" => 0, "drafts_waiting" => 0)
-      preview, write = scheduled.to_a
-      expect(preview).to have_attributes(dry_run: true, status: "planned", action: "create")
-      expect(write).to have_attributes(dry_run: false, status: "done", action: "create", started_by: "scheduled run")
-      prepared = write.prepared_product
-      expect(prepared.shop_product).to have_attributes(origin: "created", linked_by: "scheduled run", shopify_product_id: shop.product["id"])
-      expect(shop.product["status"]).to eq("DRAFT")
-      expect(StockEntry.where(reason: "starting_stock").sum(:quantity_after)).to eq(2)
-      expect(attempts.sole).to have_attributes(prepared_product_id: prepared.id, import_run_id: run.id, preview_id: preview.id, shop_push_id: write.id,
-                                               status: "done", shop_domain: ShopifyHelpers::SHOP)
-      expect(attempts.sole.finished_at).to be_present
-      # Only approved images are sent.
-      expect(shop.product["media"].size).to eq(prepared.images.where(status: "approved").count)
-      expect(events("import.automation_draft").sole).to match([ :info, "import.automation_draft", a_hash_including(run: run.id, prepared_product: prepared.id, status: "done") ])
-
-      # A person's push of another such listing sends the same mutations, in the same order.
-      sent = shop.mutations.size
-      other = ready(2)
-      Shopify::Push.new(by: person, client: shopify_client(allow_mutations: true), seal: Seal::Client.new(token: nil), write: true).call(other)
-      expect(operations(sent)).to eq(operations.first(sent))
-    end
-
-    it "gets its instalment plan from Seal where it is a pre-order" do
-      open_shop
-      listing(1, availability: "preorder")
-      seal_with
-
-      run = automate("SEAL_API_TOKEN" => SealHelpers::SEAL_TOKEN)
-
-      expect(run.counts).to include("drafts_created" => 1)
-      expect(writes.sole.steps.detect { |step| step["name"] == "selling_plan" }).to include("status" => "ok")
-      expect(@seal_append).to have_been_made.once
-    end
-
-    it "is not created by the stage dry_run, which builds no writing client and sends what stage 1 sent" do
-      open_shop
-      listing(1)
-      allow(Shopify::Client).to receive(:new).and_call_original
-      allow(Seal::Client).to receive(:new).and_call_original
-
-      run = automate("IMPORT_AUTOMATION" => "dry_run")
-
-      expect(run).to have_attributes(status: "done", stage: "dry_run", write_stop: nil)
-      expect(shop.mutations).to be_empty
-      expect(attempts).to be_empty
-      expect(run.counts).to include("dry_runs_create" => 1, "drafts_created" => 0)
-      expect(Shopify::Client).not_to have_received(:new).with(hash_including(allow_mutations: true))
-      expect(Seal::Client).not_to have_received(:new).with(hash_including(allow_writes: true))
-      expect(shopify_requests.flat_map { |body| Shopify::Document.operations(body["query"]) }.uniq).to eq(%w[query])
-    end
-
-    it "is created only in the stage drafts, whatever its spelling, and nothing else writes" do
-      open_shop
-      listing(1)
-      %w[activate draft yes on].each do |value|
-        automate("IMPORT_AUTOMATION" => value)
-        expect(shop.mutations).to be_empty, value
+      let(:supplier) { create(:fnc_supplier) }
+      # The start of 2026-12-10 in the business time zone (Europe/Berlin).
+      let(:midnight) { Time.utc(2026, 12, 9, 23) }
+      let(:released) do
+        { "IMPORT_AUTOMATION" => stage, "IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP, "IMPORT_AUTOMATION_SINCE" => "2026-12-10",
+          "IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => AiHelpers::TEST_API_KEY,
+          "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN }
       end
-      expect(attempts).to be_empty
-
-      automate("IMPORT_AUTOMATION" => " DRAFTS ")
-      expect(created).to eq(1)
-    end
-
-    it "is created only for the shop the owner named, which must be the configured one" do
-      open_shop
-      listing(1)
-
-      [ nil, "another-shop.myshopify.com", "handsomecake.com" ].each do |value|
-        run = automate("IMPORT_AUTOMATION_SHOP" => value)
-        expect(run).to have_attributes(status: "done", write_stop: "shop_not_named")
-        expect(codes(run)).to include("shop_not_named")
-      end
-      expect(shop.mutations).to be_empty
-      expect(attempts).to be_empty
-
-      automate("IMPORT_AUTOMATION_SHOP" => " https://#{ShopifyHelpers::SHOP.upcase}/ ")
-      expect(created).to eq(1)
-      expect(attempts.sole.shop_domain).to eq(ShopifyHelpers::SHOP)
-    end
-  end
-
-  describe "what holds a product back" do
-    it "is each reason a person settles: nothing is sent, and nothing is attempted" do
-      open_shop
-      held = ready(1)
-      held.update!(hold: "paused")
-      asked = ready(2)
-      asked.shop_push_requests.create!(dry_run: true, requested_by: person, created_at: 1.minute.ago)
-      queued = ready(3)
-      queued.update_columns(run_requested_at: 1.minute.ago)
-      proposed = ready(4)
-      SuccessorCandidate.create!(prepared_product: create(:prepared_product), successor: proposed)
-      named = ready(5)
-      named.variants.each { |variant| variant.update_columns(field_origins: variant.field_origins.merge("edition" => "model")) }
-      studio = ready(9)
-
-      run = automate
-
-      expect(shop.mutations).to be_empty
-      expect(attempts).to be_empty
-      expect(run.counts).to include("drafts_created" => 0, "drafts_waiting" => 0)
-      expect(Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 10)).summary["waiting"]).to include("successor_open" => 1, "variant_values_from_model" => 1, "draft_would_lack" => 1)
-      expect(scheduled.where(prepared_product: studio).last.notes.map { |note| note["code"] }).to include("studio_to_create")
-    end
-
-    it "takes a value a model named under the owner's switch, and one a person set" do
-      open_shop
-      named = ready(1)
-      named.variants.each { |variant| variant.update_columns(field_origins: variant.field_origins.merge("color" => "model")) }
-      corrected = ready(2)
-      corrected.variants.each { |variant| variant.update_columns(field_origins: variant.field_origins.merge("color" => "manual")) }
-
-      automate
-      expect(writes.map(&:prepared_product_id)).to eq([ corrected.id ])
-
-      automate("IMPORT_AUTOMATION_MODEL_VARIANTS" => "true")
-      expect(writes.map(&:prepared_product_id)).to eq([ corrected.id, named.id ])
-    end
-
-    it "is a dry run that found the product in the shop, and a step it could not plan" do
-      prepared = ready(1)
-      sku = prepared.variants.sole.sku
-      open_shop(products: [ shop_product(title: "Another statue", variants: [ shop_variant("sku" => sku) ]) ])
-      listing(2, availability: "preorder")
-      seal_with(name: "Another rule")
-
-      run = automate("SEAL_API_TOKEN" => SealHelpers::SEAL_TOKEN)
-
-      expect(scheduled.where(prepared_product: prepared).last).to have_attributes(status: "blocked")
-      expect(shop.mutations).to be_empty
-      expect(attempts).to be_empty
-      expect(run.counts).to include("drafts_created" => 0)
-      expect(Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 10)).summary["waiting"]).to include("step_not_planned" => 1)
-    end
-
-    it "is a pre-order without Seal: it gets no dry run, so no draft" do
-      open_shop
-      listing(1, availability: "preorder")
-
-      run = automate
-
-      expect(codes(run)).to include("seal_not_configured")
-      expect(shop.mutations).to be_empty
-      expect(attempts).to be_empty
-    end
-
-    it "is a product a person pushed: the run completes nothing and creates nothing beside it" do
-      open_shop
-      prepared = ready(1)
-      Shopify::Push.new(by: person, client: shopify_client(allow_mutations: true), seal: Seal::Client.new(token: nil), write: true).call(prepared)
-      ShopPush.update_all(created_at: 2.hours.ago)
-      sent = shop.mutations.size
-
-      run = automate
-
-      expect(shop.mutations.size).to eq(sent)
-      expect(shop.products.size).to eq(1)
-      expect(attempts).to be_empty
-      expect(scheduled.sole).to have_attributes(dry_run: true, action: "complete")
-      expect(run.counts).to include("drafts_created" => 0)
-    end
-
-    it "is a product another session holds: the run leaves it, and nothing is created twice" do
-      open_shop
-      prepared = ready(1)
-      automate("IMPORT_AUTOMATION" => "dry_run")
-      expect(scheduled.sole).to have_attributes(status: "planned", action: "create")
-
-      other_session do |connection|
-        connection.exec("SELECT pg_advisory_lock(#{Imports::Lock::NAMESPACE}, #{prepared.id})")
-        run = automate
-        expect(run.counts).to include("drafts_left" => 1, "drafts_created" => 0, "drafts_waiting" => 0)
-      end
-      expect(shop.mutations).to be_empty
-      expect(attempts).to be_empty
-    end
-  end
-
-  describe "the dry run a write rests on" do
-    it "is the run's own: a person's dry run is followed by one of the run" do
-      open_shop
-      prepared = ready(1)
-      persons = Shopify::Push.new(by: person, client: shopify_client, seal: Seal::Client.new(token: nil)).call(prepared)
-      ShopPush.where(id: persons.id).update_all(created_at: 31.minutes.ago)
-
-      automate
-
-      write = writes.sole
-      expect(attempts.sole.preview).to have_attributes(started_by: "scheduled run", dry_run: true)
-      expect(attempts.sole.preview_id).to be > persons.id
-      expect(write.status).to eq("done")
-    end
-
-    it "is one of this run: a dry run of an earlier run, minutes old, is not written on" do
-      open_shop
-      prepared = ready(1)
-      automate("IMPORT_AUTOMATION" => "dry_run")
-      earlier = scheduled.where(prepared_product: prepared).sole
-      # Younger than a day and than the product's last change: the dry runs of the run do not make it again.
-      ShopPush.where(id: earlier.id).update_all(created_at: 5.minutes.ago)
-      PreparedProduct.update_all(updated_at: 10.minutes.ago)
-      ImportStep.update_all(finished_at: 10.minutes.ago)
-
-      run = automate
-
-      expect(writes.sole.status).to eq("done")
-      expect(attempts.sole.preview_id).not_to eq(earlier.id)
-      expect(attempts.sole.preview).to have_attributes(started_by: "scheduled run", dry_run: true)
-      expect(attempts.sole.preview.created_at).to be >= run.started_at
-    end
-
-    it "is never a person's, also one of a few minutes that nothing else would hold back" do
-      open_shop
-      prepared = ready(1)
-      persons = Shopify::Push.new(by: person, client: shopify_client, seal: Seal::Client.new(token: nil)).call(prepared)
-      ShopPush.where(id: persons.id).update_all(created_at: 5.minutes.ago)
-      allow(Imports::Automation).to receive(:person_at?).and_return(false)
-
-      # Where the person's dry run is the latest push, the drafts make their own.
-      run = ImportRun.create!(stage: "drafts", status: "running", trigger: "cli", started_at: Time.current, batch_limit: 1)
-      own = instance_double(Imports::Automation::DryRuns)
-      expect(own).to receive(:make_for).with(prepared).and_return(:made_by_the_run)
-      drafts = described_class.new(run: run, dry_runs: own, now: -> { Time.current }, elapsed: -> { 0 })
-      expect(with_env(released) { drafts.send(:own_dry_run, prepared.reload) }).to eq(:made_by_the_run)
-      run.destroy!
-
-      automate
-
-      expect(attempts.sole.preview).to have_attributes(started_by: "scheduled run", dry_run: true)
-      expect(attempts.sole.preview_id).to be > persons.id
-      expect(writes.sole.status).to eq("done")
-    end
-
-    it "is checked by the write itself: another product's dry run, or another shop, sends nothing" do
-      open_shop
-      first = ready(1)
-      second = ready(2)
-      automate("IMPORT_AUTOMATION" => "dry_run")
-      run = ImportRun.order(:id).last
-      drafts = described_class.new(run: run, dry_runs: nil, now: -> { Time.current }, elapsed: -> { 0 })
-      own = scheduled.where(prepared_product: first).last
-      others = scheduled.where(prepared_product: second).last
-      expect([ own, others ]).to all(have_attributes(dry_run: true, status: "planned"))
-
-      refused = with_env(released) { drafts.send(:write, first, others) }
-      elsewhere = with_env(released.merge("IMPORT_AUTOMATION_SHOP" => "another-shop.myshopify.com")) { drafts.send(:write, first, own) }
-
-      [ refused, elsewhere ].each do |push|
-        expect(push).to have_attributes(dry_run: false, status: "blocked", prepared_product_id: first.id)
-        expect(push.problems.map { |problem| problem["code"] }).to eq([ "push_not_confirmed" ])
-      end
-      expect(shop.mutations).to be_empty
-    end
-
-    it "is outdated by a decision made after it: the write is blocked and sends nothing" do
-      open_shop
-      prepared = ready(1)
-      allow_any_instance_of(Imports::Automation::DraftCheck).to receive(:write_refusal).and_wrap_original do |original, *arguments|
-        original.call(*arguments).tap { ImportDecision.create!(prepared_product: prepared, action: "note", decided_by: person, created_at: Time.current) }
-      end
-
-      run = automate
-
-      expect(shop.mutations).to be_empty
-      expect(writes.sole).to have_attributes(status: "blocked")
-      expect(writes.sole.problems.map { |problem| problem["code"] }).to include("preview_outdated")
-      expect(attempts.sole.status).to eq("blocked")
-      expect(run).to have_attributes(write_stop: "write_blocked", status: "done")
-      expect(run.counts).to include("drafts_blocked" => 1)
-    end
-
-    it "sends the supplier nothing in the write, also where the listing's reading became too old after the dry run" do
-      open_shop
-      listing(1)
-      allow_any_instance_of(Imports::Automation::DraftCheck).to receive(:write_refusal).and_wrap_original do |original, *arguments|
-        original.call(*arguments).tap { Product.update_all(last_scraped_at: 3.days.ago) }
-      end
-
-      run = automate
-
-      expect(shop.mutations).to be_empty
-      expect(writes.sole).to have_attributes(status: "blocked")
-      expect(writes.sole.problems.map { |problem| problem["code"] }).to include("stock_undecided")
-      expect(run).to have_attributes(write_stop: "write_blocked")
-      expect(a_request(:any, /fanaticanimestore/)).not_to have_been_made
-      expect(SyncRun.count).to eq(0)
-    end
-  end
-
-  describe "the limits" do
-    it "are a number of attempts a run: what qualified and was not reached waits" do
-      open_shop
-      (1..4).each { |number| listing(number) }
-
-      run = automate
-
-      expect(created).to eq(3)
-      expect(run.counts).to include("drafts_created" => 3, "drafts_waiting" => 1)
-      expect(codes(run)).to include("drafts_run_limit")
-      expect(run.write_stop).to be_nil
-
-      expect(automate.counts).to include("drafts_created" => 1, "drafts_waiting" => 0)
-    end
-
-    it "are a number of attempts a business day, failed ones included, and yesterday's do not count" do
-      open_shop
-      listing(1)
-      listing(2)
-      today = FeedSettings.business_time_zone.now.beginning_of_day
-      earlier_attempts(today + 1.minute, *Array.new(7) { Time.current - 1.minute })
-      earlier_attempts(Time.current - 2.minutes, status: "incomplete")
-      earlier_attempts(today - 1.minute, today - 2.hours)
-
-      run = automate
-
-      expect(created).to eq(1)
-      expect(codes(run)).to include("drafts_day_limit")
-      expect(run.counts).to include("drafts_created" => 1, "drafts_waiting" => 1)
-    end
-
-    it "is never more than a run or a day may: the time and LATEST_START end the writes" do
-      open_shop
-      listing(1)
-      automate("IMPORT_AUTOMATION" => "dry_run")
-      # The run begins at 0; everything after it reads 46 minutes later.
-      calls = 0
-      clock = -> { (calls += 1) == 1 ? 0 : (described_class::LATEST_START + 1.minute).to_i }
-
-      run = run_with({ "IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS" => "3300" }, clock: clock)
-
-      expect(shop.mutations).to be_empty
-      expect(run).to have_attributes(status: "time_box")
-      expect(run.counts).to include("drafts_waiting" => 1)
-      expect(attempts).to be_empty
-    end
-  end
-
-  describe "a write that does not read back as done" do
-    it "ends the run's writes when the draft is incomplete; the next run writes again" do
-      open_shop
-      listing(1)
-      listing(2)
-      shop.images_arrive("PROCESSING")
-
-      run = automate
-
-      expect(created).to eq(1)
-      expect(run).to have_attributes(write_stop: "write_incomplete", status: "done")
-      expect(run.counts).to include("drafts_incomplete" => 1, "drafts_waiting" => 1)
-      expect(attempts.sole.status).to eq("incomplete")
-
-      shop.images_arrive("READY")
-      expect(automate.counts).to include("drafts_created" => 1)
-      expect(created).to eq(2)
-    end
-
-    it "ends the writes for the business day when it failed, and the run is blocked" do
-      open_shop
-      listing(1)
-      listing(2)
-      shop.refuse("CreateProduct", "Something went wrong")
-
-      run = automate
-
-      expect(run).to have_attributes(status: "blocked", write_stop: "write_failed")
-      expect(run.counts).to include("drafts_failed" => 1)
-      expect(attempts.sole.status).to eq("failed")
-      expect(events("import.automation_drafts_stopped").last).to eq([ :warn, "import.automation_drafts_stopped", { run: run.id, code: "write_failed" } ])
-
-      shop.instance_variable_get(:@refused).clear
-      again = automate
-      expect(again).to have_attributes(status: "done", write_stop: "doubt_today")
-      expect(attempts.count).to eq(1)
-
-      # The next business day the other product is created; the failed one is never attempted again.
-      ScheduledDraft.update_all(started_at: 1.day.ago, finished_at: 1.day.ago)
-      later = automate
-      expect(later.counts).to include("drafts_created" => 1)
-      expect(attempts.count).to eq(2)
-      expect(automate.counts).to include("drafts_created" => 0)
-      expect(attempts.count).to eq(2)
-    end
-
-    it "ends the writes for the day when Seal failed after the creation" do
-      open_shop
-      listing(1)
-      listing(2, availability: "preorder")
-      seal_with
-      stub_request(:put, %r{sealsubscriptions.*append-product-variants}).to_return(status: 500, body: "{}")
-
-      run = automate("SEAL_API_TOKEN" => SealHelpers::SEAL_TOKEN)
-
-      expect(created).to eq(1)
-      expect(run).to have_attributes(status: "blocked", write_stop: "write_failed")
-      expect(attempts.sole.status).to eq("failed")
-      expect(attempts.sole.prepared_product.shop_product).to be_created
-    end
-    it "holds for the business day, not the day in UTC: a failure after midnight in Berlin holds a run after midnight in UTC" do
-      travel_to(Time.utc(2026, 12, 10, 0, 45)) do
-        open_shop
-        listing(1)
-        # 00:30 on 2026-12-10 in the business time zone; 2026-12-09 in UTC.
-        earlier_attempts(Time.utc(2026, 12, 9, 23, 30), status: "failed")
-
-        run = automate
-
-        expect(shop.mutations).to be_empty
-        expect(run).to have_attributes(write_stop: "doubt_today")
-        expect(attempts.count).to eq(1)
-      end
-    end
-  end
-
-  describe "the shop's client" do
-    it "ends the writes for the day when it met an error, whatever the push says" do
-      open_shop
-      listing(1)
-      listing(2)
-      shop.on("Publish") { raise Faraday::ConnectionFailed, "reset" }
-
-      run = automate
-
-      expect(created).to eq(1)
-      expect(run).to have_attributes(status: "blocked", write_stop: "write_failed")
-      expect(run.counts).to include("drafts_failed" => 1)
-      expect(attempts.sole.prepared_product.shop_product).to be_created
-      expect(run.notes.find { |note| note["code"] == "write_failed" }["detail"]).to include("met an error of the shop (Shopify::RequestError)")
-    end
-  end
-
-  describe "one attempt per product" do
-    # The shop carried the creation out, and its answer never came.
-    it "is a create that timed out: sent once, the attempt closed, nothing created a second time" do
-      open_shop
-      listing(1)
-      shop.on("CreateProduct") { raise Faraday::TimeoutError, "execution expired" }
-
-      run = automate
-
-      expect(created).to eq(1)
-      expect(shop.products.size).to eq(1)
-      expect(run).to have_attributes(status: "blocked", write_stop: "write_failed")
-      expect(attempts.sole).to have_attributes(status: "failed", finished_at: be_present)
-      expect(attempts.sole.prepared_product.shop_product).to be_nil
-
-      # The next business day nothing is sent for it: the attempt was made, and the draft stands in the way of its plan.
-      shop.on("CreateProduct") { }
-      ScheduledDraft.update_all(started_at: 1.day.ago, finished_at: 1.day.ago)
-      automate
-      expect(created).to eq(1)
-      expect(attempts.count).to eq(1)
-      expect(scheduled.where(prepared_product: attempts.sole.prepared_product, dry_run: true).last.blockers.map { |problem| problem["code"] })
-        .to include("sku_in_shop").or include("title_in_shop")
-    end
-
-    it "is all there is: the database refuses a second" do
-      open_shop
-      listing(1)
-      automate
-      attempt = attempts.sole
-
-      expect do
-        ScheduledDraft.transaction(requires_new: true) do
-          ScheduledDraft.create!(prepared_product: attempt.prepared_product, import_run: attempt.import_run, preview: ShopPush.first,
-                                 shop_domain: ShopifyHelpers::SHOP, started_at: Time.current)
+      let(:person) { "owner@example.com" }
+      let(:logged) { [] }
+
+      attr_reader :shop
+
+      before do
+        seed_ai_prices
+        store_rate
+        create(:franchise, name: "Elden Ring")
+        # Each listing is another character, so that no draft looks like another to the shop's search.
+        stub_openai_pipeline("product_analysis" => lambda do |body|
+          number = openai_text(body)[/Statue (\d+)/, 1].to_i
+          openai_http(openai_answer(AiHelpers::SAMPLE_ANALYSIS.merge("characters" => [ { "name" => CHARACTERS.fetch(number), "confidence" => "high" } ])))
+        end)
+        allow(EventLog).to receive(:write).and_wrap_original do |original, level, event, context|
+          logged << [ level, event, context ]
+          original.call(level, event, context)
         end
-      end.to raise_error(ActiveRecord::RecordNotUnique)
-      expect { attempt.update!(status: "failed") }.to raise_error(ActiveRecord::ReadOnlyRecord)
-      expect { attempt.destroy }.to raise_error(ActiveRecord::ReadOnlyRecord)
-    end
-
-    it "is closed as unknown by the next run where its process died, and holds the day's writes" do
-      open_shop
-      listing(1)
-      listing(2)
-      shop.on("CreateProduct") { raise SignalException, "TERM" }
-
-      expect { automate }.to raise_error(SignalException)
-
-      expect(ImportRun.sole).to have_attributes(status: "interrupted")
-      expect(writes.sole).to have_attributes(status: "failed")
-      expect(attempts.sole).to have_attributes(status: nil, finished_at: nil, shop_push_id: nil)
-      expect(shop.products.size).to eq(1)
-
-      shop.on("CreateProduct") { }
-      run = automate
-
-      expect(attempts.sole.status).to eq("unknown")
-      expect(run).to have_attributes(status: "blocked", write_stop: "doubt_today")
-      expect(codes(run)).to include("draft_unknown", "doubt_today")
-      expect(events("import.automation_draft_unknown").sole.last).to include(prepared_product: attempts.sole.prepared_product_id)
-      expect(shop.products.size).to eq(1)
-      # The draft that exists without a link stands in the way of its product's next plan.
-      expect(scheduled.where(prepared_product: attempts.sole.prepared_product, dry_run: true).last.status).to eq("blocked")
-    end
-  end
-
-  describe "the stop" do
-    it "of an administrator holds before the run and between two products, until it is released" do
-      open_shop
-      listing(1)
-      listing(2)
-      AutomationStop.stop!(by: person)
-
-      run = automate
-      expect(run).to have_attributes(write_stop: "stopped_by_person", status: "done")
-      expect(shop.mutations).to be_empty
-
-      AutomationStop.active.release!(by: person)
-      shop.on("CreateProduct") { AutomationStop.stop!(by: person) }
-      run = automate
-      expect(created).to eq(1)
-      expect(run.write_stop).to eq("stopped_by_person")
-
-      AutomationStop.active.release!(by: person)
-      shop.on("CreateProduct") { }
-      expect(automate.counts).to include("drafts_created" => 1)
-      expect(logged.to_s).not_to include(person)
-    end
-
-    it "of the stage, changed while a run is going, holds before the next product" do
-      open_shop
-      listing(1)
-      listing(2)
-      shop.on("CreateProduct") { ENV["IMPORT_AUTOMATION"] = "dry_run" }
-
-      run = automate
-
-      expect(created).to eq(1)
-      expect(run.write_stop).to eq("stage_changed")
-    end
-
-    # #76: the same, saved on the settings page by an owner while the run is going.
-    it "of the stage, set back to dry_run on the settings page while a run is going, holds before the next product" do
-      open_shop
-      listing(1)
-      listing(2)
-      shop.on("CreateProduct") { confirmed_save("IMPORT_AUTOMATION", "dry_run", owner: create_owner) unless Setting.exists?(key: "IMPORT_AUTOMATION") }
-
-      run = automate
-
-      expect(created).to eq(1)
-      expect(run.write_stop).to eq("stage_changed")
-      expect(ScheduledDraft.count).to eq(1)
-    end
-
-    it "of the stage, switched off on the settings page while a run is going, ends the run before the next draft" do
-      open_shop
-      listing(1)
-      listing(2)
-      shop.on("CreateProduct") { confirmed_save("IMPORT_AUTOMATION", "off", owner: create_owner) unless Setting.exists?(key: "IMPORT_AUTOMATION") }
-
-      run = automate
-
-      expect(created).to eq(1)
-      expect(run.write_stop).to eq("stage_changed")
-    end
-
-    # The dry runs of the drafts themselves: each product's last one is an hour old, younger than a day, so the run makes them now.
-    def dry_runs_an_hour_ago(*numbers)
-      numbers.each { |number| listing(number) }
-      automate("IMPORT_AUTOMATION" => "dry_run")
-      ShopPush.where(dry_run: true).update_all(created_at: 1.hour.ago)
-      PreparedProduct.update_all(updated_at: 2.hours.ago)
-      ImportStep.update_all(finished_at: 2.hours.ago)
-    end
-
-    it "of the supplier, refusing a reading in the middle of the run, ends the writes there" do
-      open_shop
-      dry_runs_an_hour_ago(1, 2, 3)
-      # The newest listing comes first; its reading is too old for a starting stock and is asked again.
-      Product.find_by!(original_title: "Elden Ring Statue 3").update_columns(last_scraped_at: 4.days.ago)
-      asked = []
-      allow(Shopify::Maintenance).to receive(:read_listings) do |ids|
-        asked << ids
-        at = Time.current
-        Product.where(id: ids.first).update_all(last_attempted_at: at)
-        [ supplier.sync_runs.create!(mode: "refresh", trigger: "shop_push", status: "blocked", started_at: at, finished_at: at,
-                                     error_summary: [ { "scope" => "product", "type" => "Http::BlockedError", "status" => 403, "message" => "refused", "product_id" => ids.first } ]) ]
       end
 
-      run = automate
+      # A listing in stock at the supplier, first seen on 2026-12-10, of a
+      # studio the shop has (open_shop), unless its number is above 6.
+      def listing(number, **attributes)
+        supplier_listing(
+          supplier: supplier, original_title: "Elden Ring Statue #{number}", franchise: "Elden Ring", studio: "Studio #{number}",
+          release_date: Date.new(2027, 6, 30), release_date_precision: "day", first_seen_at: midnight + number.hours, availability: "in_stock", **attributes
+        )
+      end
 
-      expect(asked.size).to eq(1)
-      expect(shop.mutations).to be_empty
-      expect(attempts).to be_empty
-      expect(run).to have_attributes(status: "blocked", write_stop: "supplier_refused")
-      expect(run.counts).to include("drafts_left" => 1, "drafts_created" => 0)
-      expect(events("import.automation_drafts_stopped").last).to eq([ :warn, "import.automation_drafts_stopped", { run: run.id, code: "supplier_refused" } ])
-    end
+      def ready(number, **attributes) = prepare(listing(number, **attributes)).prepared.tap { |prepared| expect(prepared.state).to eq("ready") }
 
-    it "of the shop, met by a dry run of the drafts, ends the writes before the next product" do
-      open_shop
-      dry_runs_an_hour_ago(1, 2, 3)
-      shop.on("ExistingProducts") { raise Faraday::ConnectionFailed, "reset" }
+      # The stand-in shop, with a manufacturer entry for studios 1 to 6, read as the operator reads it.
+      def open_shop(**options)
+        @shop = WritableShop.new(self, **options)
+        (1..6).each do |number|
+          shop.entries << { "id" => "gid://shopify/Metaobject/#{2100 + number}", "handle" => "studio-#{number}", "displayName" => "Studio #{number}", "type" => "vendor_manufacturer" }
+        end
+        Shopify::ReferenceSync.call(client: shopify_client)
+        shopify_requests.clear
+        @shop
+      end
 
-      run = automate
+      def automate(env = {}) = run_with(env)
+      def run_with(env, **options) = with_env(released.merge(env)) { Imports::Automation::Run.new(workspaces: import_workspaces, **options).call.run }
+      def scheduled = ShopPush.where(started_by: Imports::Automation::BY).order(:id)
+      def writes = ShopPush.where(dry_run: false).order(:id)
+      def created = shop.mutations.count { |name, _| name == "CreateProduct" }
+      def attempts = ScheduledDraft.order(:id)
+      def codes(run) = run.notes.map { |note| note["code"] }
+      def events(name) = logged.select { |_level, event, _context| event == name }
+      def operations(from = 0) = shop.mutations.drop(from).map(&:first)
 
-      expect(shop.mutations).to be_empty
-      expect(attempts).to be_empty
-      expect(run).to have_attributes(status: "blocked", shop_stop: "shop_unreadable", write_stop: "shop_stopped")
-      expect(run.counts).to include("drafts_left" => 1)
-    end
+      # The products a business day counts: attempts of other products, begun at the times given.
+      def earlier_attempts(*times, status: "done")
+        run = ImportRun.create!(stage: "drafts", status: "done", trigger: "cli", started_at: times.min, finished_at: times.max, batch_limit: 1)
+        times.each do |at|
+          prepared = create(:prepared_product)
+          preview = prepared.shop_pushes.create!(dry_run: true, status: "planned", started_by: Imports::Automation::BY, finished_at: at)
+          ScheduledDraft.create!(prepared_product: prepared, import_run: run, preview: preview, shop_domain: ShopifyHelpers::SHOP, started_at: at, status: status, finished_at: at)
+        end
+      end
 
-    it "of the shop's dry runs means no draft at all" do
-      open_shop
-      listing(1)
-      stub_shopify_with { |_body| { status: 401, body: "{}" } }
+      def other_session
+        config = ActiveRecord::Base.connection_db_config.configuration_hash
+        connection = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
+        yield connection
+      ensure
+        connection&.close
+      end
 
-      run = automate
+      describe "a ready listing" do
+        it "is created as a draft on the run's own dry run, as a person's push creates it, and linked" do
+          open_shop
+          listing(1)
 
-      expect(run.shop_stop).to be_present
-      expect(run.write_stop).to be_nil
-      expect(attempts).to be_empty
-      expect(run.counts).to include("drafts_created" => 0)
+          run = automate
+
+          expect(run).to have_attributes(status: "done", stage: stage, write_stop: nil)
+          expect(run.counts).to include("dry_runs_create" => 1, "drafts_created" => 1, "drafts_failed" => 0, "drafts_left" => 0, "drafts_waiting" => 0)
+          preview, write = scheduled.to_a
+          expect(preview).to have_attributes(dry_run: true, status: "planned", action: "create")
+          expect(write).to have_attributes(dry_run: false, status: "done", action: "create", started_by: "scheduled run")
+          prepared = write.prepared_product
+          expect(prepared.shop_product).to have_attributes(origin: "created", linked_by: "scheduled run", shopify_product_id: shop.product["id"])
+          expect(shop.product["status"]).to eq("DRAFT")
+          expect(StockEntry.where(reason: "starting_stock").sum(:quantity_after)).to eq(2)
+          expect(attempts.sole).to have_attributes(prepared_product_id: prepared.id, import_run_id: run.id, preview_id: preview.id, shop_push_id: write.id,
+                                                   status: "done", shop_domain: ShopifyHelpers::SHOP)
+          expect(attempts.sole.finished_at).to be_present
+          # Only approved images are sent.
+          expect(shop.product["media"].size).to eq(prepared.images.where(status: "approved").count)
+          expect(events("import.automation_draft").sole).to match([ :info, "import.automation_draft", a_hash_including(run: run.id, prepared_product: prepared.id, status: "done") ])
+
+          # A person's push of another such listing sends the same mutations, in the same order.
+          sent = shop.mutations.size
+          other = ready(2)
+          Shopify::Push.new(by: person, client: shopify_client(allow_mutations: true), seal: Seal::Client.new(token: nil), write: true).call(other)
+          expect(operations(sent)).to eq(operations.first(sent))
+        end
+
+        it "gets its instalment plan from Seal where it is a pre-order" do
+          open_shop
+          listing(1, availability: "preorder")
+          seal_with
+
+          run = automate("SEAL_API_TOKEN" => SealHelpers::SEAL_TOKEN)
+
+          expect(run.counts).to include("drafts_created" => 1)
+          expect(writes.sole.steps.detect { |step| step["name"] == "selling_plan" }).to include("status" => "ok")
+          expect(@seal_append).to have_been_made.once
+        end
+
+        it "is not created by the stage dry_run, which builds no writing client and sends what stage 1 sent" do
+          open_shop
+          listing(1)
+          allow(Shopify::Client).to receive(:new).and_call_original
+          allow(Seal::Client).to receive(:new).and_call_original
+
+          run = automate("IMPORT_AUTOMATION" => "dry_run")
+
+          expect(run).to have_attributes(status: "done", stage: "dry_run", write_stop: nil)
+          expect(shop.mutations).to be_empty
+          expect(attempts).to be_empty
+          expect(run.counts).to include("dry_runs_create" => 1, "drafts_created" => 0)
+          expect(Shopify::Client).not_to have_received(:new).with(hash_including(allow_mutations: true))
+          expect(Seal::Client).not_to have_received(:new).with(hash_including(allow_writes: true))
+          expect(shopify_requests.flat_map { |body| Shopify::Document.operations(body["query"]) }.uniq).to eq(%w[query])
+        end
+
+        it "is created only in a stage that creates drafts, whatever its spelling, and nothing else writes" do
+          open_shop
+          listing(1)
+          %w[publish draft activated yes on dry_run off].each do |value|
+            automate("IMPORT_AUTOMATION" => value)
+            expect(shop.mutations).to be_empty, value
+          end
+          expect(attempts).to be_empty
+
+          automate("IMPORT_AUTOMATION" => " #{stage.upcase} ")
+          expect(created).to eq(1)
+        end
+
+        it "is created only for the shop the owner named, which must be the configured one" do
+          open_shop
+          listing(1)
+
+          [ nil, "another-shop.myshopify.com", "handsomecake.com" ].each do |value|
+            run = automate("IMPORT_AUTOMATION_SHOP" => value)
+            expect(run).to have_attributes(status: "done", write_stop: "shop_not_named")
+            expect(codes(run)).to include("shop_not_named")
+          end
+          expect(shop.mutations).to be_empty
+          expect(attempts).to be_empty
+
+          automate("IMPORT_AUTOMATION_SHOP" => " https://#{ShopifyHelpers::SHOP.upcase}/ ")
+          expect(created).to eq(1)
+          expect(attempts.sole.shop_domain).to eq(ShopifyHelpers::SHOP)
+        end
+      end
+
+      describe "what holds a product back" do
+        it "is each reason a person settles: nothing is sent, and nothing is attempted" do
+          open_shop
+          held = ready(1)
+          held.update!(hold: "paused")
+          asked = ready(2)
+          asked.shop_push_requests.create!(dry_run: true, requested_by: person, created_at: 1.minute.ago)
+          queued = ready(3)
+          queued.update_columns(run_requested_at: 1.minute.ago)
+          proposed = ready(4)
+          SuccessorCandidate.create!(prepared_product: create(:prepared_product), successor: proposed)
+          named = ready(5)
+          named.variants.each { |variant| variant.update_columns(field_origins: variant.field_origins.merge("edition" => "model")) }
+          studio = ready(9)
+
+          run = automate
+
+          expect(shop.mutations).to be_empty
+          expect(attempts).to be_empty
+          expect(run.counts).to include("drafts_created" => 0, "drafts_waiting" => 0)
+          expect(Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 10)).summary["waiting"]).to include("successor_open" => 1, "variant_values_from_model" => 1, "draft_would_lack" => 1)
+          expect(scheduled.where(prepared_product: studio).last.notes.map { |note| note["code"] }).to include("studio_to_create")
+        end
+
+        it "takes a value a model named under the owner's switch, and one a person set" do
+          open_shop
+          named = ready(1)
+          named.variants.each { |variant| variant.update_columns(field_origins: variant.field_origins.merge("color" => "model")) }
+          corrected = ready(2)
+          corrected.variants.each { |variant| variant.update_columns(field_origins: variant.field_origins.merge("color" => "manual")) }
+
+          automate
+          expect(writes.map(&:prepared_product_id)).to eq([ corrected.id ])
+
+          automate("IMPORT_AUTOMATION_MODEL_VARIANTS" => "true")
+          expect(writes.map(&:prepared_product_id)).to eq([ corrected.id, named.id ])
+        end
+
+        it "is a dry run that found the product in the shop, and a step it could not plan" do
+          prepared = ready(1)
+          sku = prepared.variants.sole.sku
+          open_shop(products: [ shop_product(title: "Another statue", variants: [ shop_variant("sku" => sku) ]) ])
+          listing(2, availability: "preorder")
+          seal_with(name: "Another rule")
+
+          run = automate("SEAL_API_TOKEN" => SealHelpers::SEAL_TOKEN)
+
+          expect(scheduled.where(prepared_product: prepared).last).to have_attributes(status: "blocked")
+          expect(shop.mutations).to be_empty
+          expect(attempts).to be_empty
+          expect(run.counts).to include("drafts_created" => 0)
+          expect(Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 10)).summary["waiting"]).to include("step_not_planned" => 1)
+        end
+
+        it "is a pre-order without Seal: it gets no dry run, so no draft" do
+          open_shop
+          listing(1, availability: "preorder")
+
+          run = automate
+
+          expect(codes(run)).to include("seal_not_configured")
+          expect(shop.mutations).to be_empty
+          expect(attempts).to be_empty
+        end
+
+        it "is a product a person pushed: the run completes nothing and creates nothing beside it" do
+          open_shop
+          prepared = ready(1)
+          Shopify::Push.new(by: person, client: shopify_client(allow_mutations: true), seal: Seal::Client.new(token: nil), write: true).call(prepared)
+          ShopPush.update_all(created_at: 2.hours.ago)
+          sent = shop.mutations.size
+
+          run = automate
+
+          expect(shop.mutations.size).to eq(sent)
+          expect(shop.products.size).to eq(1)
+          expect(attempts).to be_empty
+          expect(scheduled.sole).to have_attributes(dry_run: true, action: "complete")
+          expect(run.counts).to include("drafts_created" => 0)
+        end
+
+        it "is a product another session holds: the run leaves it, and nothing is created twice" do
+          open_shop
+          prepared = ready(1)
+          automate("IMPORT_AUTOMATION" => "dry_run")
+          expect(scheduled.sole).to have_attributes(status: "planned", action: "create")
+
+          other_session do |connection|
+            connection.exec("SELECT pg_advisory_lock(#{Imports::Lock::NAMESPACE}, #{prepared.id})")
+            run = automate
+            expect(run.counts).to include("drafts_left" => 1, "drafts_created" => 0, "drafts_waiting" => 0)
+          end
+          expect(shop.mutations).to be_empty
+          expect(attempts).to be_empty
+        end
+      end
+
+      describe "the dry run a write rests on" do
+        it "is the run's own: a person's dry run is followed by one of the run" do
+          open_shop
+          prepared = ready(1)
+          persons = Shopify::Push.new(by: person, client: shopify_client, seal: Seal::Client.new(token: nil)).call(prepared)
+          ShopPush.where(id: persons.id).update_all(created_at: 31.minutes.ago)
+
+          automate
+
+          write = writes.sole
+          expect(attempts.sole.preview).to have_attributes(started_by: "scheduled run", dry_run: true)
+          expect(attempts.sole.preview_id).to be > persons.id
+          expect(write.status).to eq("done")
+        end
+
+        it "is one of this run: a dry run of an earlier run, minutes old, is not written on" do
+          open_shop
+          prepared = ready(1)
+          automate("IMPORT_AUTOMATION" => "dry_run")
+          earlier = scheduled.where(prepared_product: prepared).sole
+          # Younger than a day and than the product's last change: the dry runs of the run do not make it again.
+          ShopPush.where(id: earlier.id).update_all(created_at: 5.minutes.ago)
+          PreparedProduct.update_all(updated_at: 10.minutes.ago)
+          ImportStep.update_all(finished_at: 10.minutes.ago)
+
+          run = automate
+
+          expect(writes.sole.status).to eq("done")
+          expect(attempts.sole.preview_id).not_to eq(earlier.id)
+          expect(attempts.sole.preview).to have_attributes(started_by: "scheduled run", dry_run: true)
+          expect(attempts.sole.preview.created_at).to be >= run.started_at
+        end
+
+        it "is never a person's, also one of a few minutes that nothing else would hold back" do
+          open_shop
+          prepared = ready(1)
+          persons = Shopify::Push.new(by: person, client: shopify_client, seal: Seal::Client.new(token: nil)).call(prepared)
+          ShopPush.where(id: persons.id).update_all(created_at: 5.minutes.ago)
+          allow(Imports::Automation).to receive(:person_at?).and_return(false)
+
+          # Where the person's dry run is the latest push, the drafts make their own.
+          run = ImportRun.create!(stage: "drafts", status: "running", trigger: "cli", started_at: Time.current, batch_limit: 1)
+          own = instance_double(Imports::Automation::DryRuns)
+          expect(own).to receive(:make_for).with(prepared).and_return(:made_by_the_run)
+          drafts = described_class.new(run: run, dry_runs: own, now: -> { Time.current }, elapsed: -> { 0 })
+          expect(with_env(released) { drafts.send(:own_dry_run, prepared.reload) }).to eq(:made_by_the_run)
+          run.destroy!
+
+          automate
+
+          expect(attempts.sole.preview).to have_attributes(started_by: "scheduled run", dry_run: true)
+          expect(attempts.sole.preview_id).to be > persons.id
+          expect(writes.sole.status).to eq("done")
+        end
+
+        it "is checked by the write itself: another product's dry run, or another shop, sends nothing" do
+          open_shop
+          first = ready(1)
+          second = ready(2)
+          automate("IMPORT_AUTOMATION" => "dry_run")
+          run = ImportRun.order(:id).last
+          drafts = described_class.new(run: run, dry_runs: nil, now: -> { Time.current }, elapsed: -> { 0 })
+          own = scheduled.where(prepared_product: first).last
+          others = scheduled.where(prepared_product: second).last
+          expect([ own, others ]).to all(have_attributes(dry_run: true, status: "planned"))
+
+          refused = with_env(released) { drafts.send(:write, first, others) }
+          elsewhere = with_env(released.merge("IMPORT_AUTOMATION_SHOP" => "another-shop.myshopify.com")) { drafts.send(:write, first, own) }
+
+          [ refused, elsewhere ].each do |push|
+            expect(push).to have_attributes(dry_run: false, status: "blocked", prepared_product_id: first.id)
+            expect(push.problems.map { |problem| problem["code"] }).to eq([ "push_not_confirmed" ])
+          end
+          expect(shop.mutations).to be_empty
+        end
+
+        it "is outdated by a decision made after it: the write is blocked and sends nothing" do
+          open_shop
+          prepared = ready(1)
+          allow_any_instance_of(Imports::Automation::DraftCheck).to receive(:write_refusal).and_wrap_original do |original, *arguments|
+            original.call(*arguments).tap { ImportDecision.create!(prepared_product: prepared, action: "note", decided_by: person, created_at: Time.current) }
+          end
+
+          run = automate
+
+          expect(shop.mutations).to be_empty
+          expect(writes.sole).to have_attributes(status: "blocked")
+          expect(writes.sole.problems.map { |problem| problem["code"] }).to include("preview_outdated")
+          expect(attempts.sole.status).to eq("blocked")
+          expect(run).to have_attributes(write_stop: "write_blocked", status: "done")
+          expect(run.counts).to include("drafts_blocked" => 1)
+        end
+
+        it "sends the supplier nothing in the write, also where the listing's reading became too old after the dry run" do
+          open_shop
+          listing(1)
+          allow_any_instance_of(Imports::Automation::DraftCheck).to receive(:write_refusal).and_wrap_original do |original, *arguments|
+            original.call(*arguments).tap { Product.update_all(last_scraped_at: 3.days.ago) }
+          end
+
+          run = automate
+
+          expect(shop.mutations).to be_empty
+          expect(writes.sole).to have_attributes(status: "blocked")
+          expect(writes.sole.problems.map { |problem| problem["code"] }).to include("stock_undecided")
+          expect(run).to have_attributes(write_stop: "write_blocked")
+          expect(a_request(:any, /fanaticanimestore/)).not_to have_been_made
+          expect(SyncRun.count).to eq(0)
+        end
+      end
+
+      describe "the limits" do
+        it "are a number of attempts a run: what qualified and was not reached waits" do
+          open_shop
+          (1..4).each { |number| listing(number) }
+
+          run = automate
+
+          expect(created).to eq(3)
+          expect(run.counts).to include("drafts_created" => 3, "drafts_waiting" => 1)
+          expect(codes(run)).to include("drafts_run_limit")
+          expect(run.write_stop).to be_nil
+
+          expect(automate.counts).to include("drafts_created" => 1, "drafts_waiting" => 0)
+        end
+
+        it "are a number of attempts a business day, failed ones included, and yesterday's do not count" do
+          open_shop
+          listing(1)
+          listing(2)
+          today = FeedSettings.business_time_zone.now.beginning_of_day
+          earlier_attempts(today + 1.minute, *Array.new(7) { Time.current - 1.minute })
+          earlier_attempts(Time.current - 2.minutes, status: "incomplete")
+          earlier_attempts(today - 1.minute, today - 2.hours)
+
+          run = automate
+
+          expect(created).to eq(1)
+          expect(codes(run)).to include("drafts_day_limit")
+          expect(run.counts).to include("drafts_created" => 1, "drafts_waiting" => 1)
+        end
+
+        it "is never more than a run or a day may: the time and LATEST_START end the writes" do
+          open_shop
+          listing(1)
+          automate("IMPORT_AUTOMATION" => "dry_run")
+          # The run begins at 0; everything after it reads 46 minutes later.
+          calls = 0
+          clock = -> { (calls += 1) == 1 ? 0 : (described_class::LATEST_START + 1.minute).to_i }
+
+          run = run_with({ "IMPORT_AUTOMATION_MAX_RUNTIME_SECONDS" => "3300" }, clock: clock)
+
+          expect(shop.mutations).to be_empty
+          expect(run).to have_attributes(status: "time_box")
+          expect(run.counts).to include("drafts_waiting" => 1)
+          expect(attempts).to be_empty
+        end
+      end
+
+      describe "a write that does not read back as done" do
+        it "ends the run's writes when the draft is incomplete; the next run writes again" do
+          open_shop
+          listing(1)
+          listing(2)
+          shop.images_arrive("PROCESSING")
+
+          run = automate
+
+          expect(created).to eq(1)
+          expect(run).to have_attributes(write_stop: "write_incomplete", status: "done")
+          expect(run.counts).to include("drafts_incomplete" => 1, "drafts_waiting" => 1)
+          expect(attempts.sole.status).to eq("incomplete")
+
+          shop.images_arrive("READY")
+          expect(automate.counts).to include("drafts_created" => 1)
+          expect(created).to eq(2)
+        end
+
+        it "ends the writes for the business day when it failed, and the run is blocked" do
+          open_shop
+          listing(1)
+          listing(2)
+          shop.refuse("CreateProduct", "Something went wrong")
+
+          run = automate
+
+          expect(run).to have_attributes(status: "blocked", write_stop: "write_failed")
+          expect(run.counts).to include("drafts_failed" => 1)
+          expect(attempts.sole.status).to eq("failed")
+          expect(events("import.automation_drafts_stopped").last).to eq([ :warn, "import.automation_drafts_stopped", { run: run.id, code: "write_failed" } ])
+
+          shop.instance_variable_get(:@refused).clear
+          again = automate
+          expect(again).to have_attributes(status: "done", write_stop: "doubt_today")
+          expect(attempts.count).to eq(1)
+
+          # The next business day the other product is created; the failed one is never attempted again.
+          ScheduledDraft.update_all(started_at: 1.day.ago, finished_at: 1.day.ago)
+          later = automate
+          expect(later.counts).to include("drafts_created" => 1)
+          expect(attempts.count).to eq(2)
+          expect(automate.counts).to include("drafts_created" => 0)
+          expect(attempts.count).to eq(2)
+        end
+
+        it "ends the writes for the day when Seal failed after the creation" do
+          open_shop
+          listing(1)
+          listing(2, availability: "preorder")
+          seal_with
+          stub_request(:put, %r{sealsubscriptions.*append-product-variants}).to_return(status: 500, body: "{}")
+
+          run = automate("SEAL_API_TOKEN" => SealHelpers::SEAL_TOKEN)
+
+          expect(created).to eq(1)
+          expect(run).to have_attributes(status: "blocked", write_stop: "write_failed")
+          expect(attempts.sole.status).to eq("failed")
+          expect(attempts.sole.prepared_product.shop_product).to be_created
+        end
+        it "holds for the business day, not the day in UTC: a failure after midnight in Berlin holds a run after midnight in UTC" do
+          travel_to(Time.utc(2026, 12, 10, 0, 45)) do
+            open_shop
+            listing(1)
+            # 00:30 on 2026-12-10 in the business time zone; 2026-12-09 in UTC.
+            earlier_attempts(Time.utc(2026, 12, 9, 23, 30), status: "failed")
+
+            run = automate
+
+            expect(shop.mutations).to be_empty
+            expect(run).to have_attributes(write_stop: "doubt_today")
+            expect(attempts.count).to eq(1)
+          end
+        end
+      end
+
+      describe "the shop's client" do
+        it "ends the writes for the day when it met an error, whatever the push says" do
+          open_shop
+          listing(1)
+          listing(2)
+          shop.on("Publish") { raise Faraday::ConnectionFailed, "reset" }
+
+          run = automate
+
+          expect(created).to eq(1)
+          expect(run).to have_attributes(status: "blocked", write_stop: "write_failed")
+          expect(run.counts).to include("drafts_failed" => 1)
+          expect(attempts.sole.prepared_product.shop_product).to be_created
+          expect(run.notes.find { |note| note["code"] == "write_failed" }["detail"]).to include("met an error of the shop (Shopify::RequestError)")
+        end
+
+        it "ends the writes for the day where it met an error, also when the push says incomplete" do
+          open_shop
+          listing(1)
+          listing(2)
+          shop.images_arrive("PROCESSING")
+          allow_any_instance_of(Imports::Automation::Writer).to receive(:draft).and_wrap_original do |original, *arguments|
+            original.call(*arguments).tap { original.receiver.client.instance_variable_set(:@error, Shopify::RequestError.new("The request to Shopify failed: ConnectionFailed.")) }
+          end
+
+          run = automate
+
+          expect(created).to eq(1)
+          expect(attempts.sole.status).to eq("incomplete")
+          expect(run).to have_attributes(status: "blocked", write_stop: "write_failed")
+          expect(run.counts).to include("drafts_failed" => 1, "drafts_incomplete" => 0)
+        end
+      end
+
+      describe "one attempt per product" do
+        # The shop carried the creation out, and its answer never came.
+        it "is a create that timed out: sent once, the attempt closed, nothing created a second time" do
+          open_shop
+          listing(1)
+          shop.on("CreateProduct") { raise Faraday::TimeoutError, "execution expired" }
+
+          run = automate
+
+          expect(created).to eq(1)
+          expect(shop.products.size).to eq(1)
+          expect(run).to have_attributes(status: "blocked", write_stop: "write_failed")
+          expect(attempts.sole).to have_attributes(status: "failed", finished_at: be_present)
+          expect(attempts.sole.prepared_product.shop_product).to be_nil
+
+          # The next business day nothing is sent for it: the attempt was made, and the draft stands in the way of its plan.
+          shop.on("CreateProduct") { }
+          ScheduledDraft.update_all(started_at: 1.day.ago, finished_at: 1.day.ago)
+          automate
+          expect(created).to eq(1)
+          expect(attempts.count).to eq(1)
+          expect(scheduled.where(prepared_product: attempts.sole.prepared_product, dry_run: true).last.blockers.map { |problem| problem["code"] })
+            .to include("sku_in_shop").or include("title_in_shop")
+        end
+
+        it "is all there is: the database refuses a second" do
+          open_shop
+          listing(1)
+          automate
+          attempt = attempts.sole
+
+          expect do
+            ScheduledDraft.transaction(requires_new: true) do
+              ScheduledDraft.create!(prepared_product: attempt.prepared_product, import_run: attempt.import_run, preview: ShopPush.first,
+                                     shop_domain: ShopifyHelpers::SHOP, started_at: Time.current)
+            end
+          end.to raise_error(ActiveRecord::RecordNotUnique)
+          expect { attempt.update!(status: "failed") }.to raise_error(ActiveRecord::ReadOnlyRecord)
+          expect { attempt.destroy }.to raise_error(ActiveRecord::ReadOnlyRecord)
+        end
+
+        it "is closed as unknown by the next run where its process died, and holds the day's writes" do
+          open_shop
+          listing(1)
+          listing(2)
+          shop.on("CreateProduct") { raise SignalException, "TERM" }
+
+          expect { automate }.to raise_error(SignalException)
+
+          expect(ImportRun.sole).to have_attributes(status: "interrupted")
+          expect(writes.sole).to have_attributes(status: "failed")
+          expect(attempts.sole).to have_attributes(status: nil, finished_at: nil, shop_push_id: nil)
+          expect(shop.products.size).to eq(1)
+
+          shop.on("CreateProduct") { }
+          run = automate
+
+          expect(attempts.sole.status).to eq("unknown")
+          expect(run).to have_attributes(status: "blocked", write_stop: "doubt_today")
+          expect(codes(run)).to include("draft_unknown", "doubt_today")
+          expect(events("import.automation_draft_unknown").sole.last).to include(prepared_product: attempts.sole.prepared_product_id)
+          expect(shop.products.size).to eq(1)
+          # The draft that exists without a link stands in the way of its product's next plan.
+          expect(scheduled.where(prepared_product: attempts.sole.prepared_product, dry_run: true).last.status).to eq("blocked")
+        end
+      end
+
+      describe "the stop" do
+        it "of an administrator holds before the run and between two products, until it is released" do
+          open_shop
+          listing(1)
+          listing(2)
+          AutomationStop.stop!(by: person)
+
+          run = automate
+          expect(run).to have_attributes(write_stop: "stopped_by_person", status: "done")
+          expect(shop.mutations).to be_empty
+
+          AutomationStop.active.release!(by: person)
+          shop.on("CreateProduct") { AutomationStop.stop!(by: person) }
+          run = automate
+          expect(created).to eq(1)
+          expect(run.write_stop).to eq("stopped_by_person")
+
+          AutomationStop.active.release!(by: person)
+          shop.on("CreateProduct") { }
+          expect(automate.counts).to include("drafts_created" => 1)
+          expect(logged.to_s).not_to include(person)
+        end
+
+        it "of the stage, changed while a run is going, holds before the next product" do
+          open_shop
+          listing(1)
+          listing(2)
+          shop.on("CreateProduct") { ENV["IMPORT_AUTOMATION"] = "dry_run" }
+
+          run = automate
+
+          expect(created).to eq(1)
+          expect(run.write_stop).to eq("stage_changed")
+        end
+
+        # #76: the same, saved on the settings page by an owner while the run is going.
+        it "of the stage, set back to dry_run on the settings page while a run is going, holds before the next product" do
+          open_shop
+          listing(1)
+          listing(2)
+          shop.on("CreateProduct") { confirmed_save("IMPORT_AUTOMATION", "dry_run", owner: create_owner) unless Setting.exists?(key: "IMPORT_AUTOMATION") }
+
+          run = automate
+
+          expect(created).to eq(1)
+          expect(run.write_stop).to eq("stage_changed")
+          expect(ScheduledDraft.count).to eq(1)
+        end
+
+        it "of the stage, switched off on the settings page while a run is going, ends the run before the next draft" do
+          open_shop
+          listing(1)
+          listing(2)
+          shop.on("CreateProduct") { confirmed_save("IMPORT_AUTOMATION", "off", owner: create_owner) unless Setting.exists?(key: "IMPORT_AUTOMATION") }
+
+          run = automate
+
+          expect(created).to eq(1)
+          expect(run.write_stop).to eq("stage_changed")
+        end
+
+        # The dry runs of the drafts themselves: each product's last one is an hour old, younger than a day, so the run makes them now.
+        def dry_runs_an_hour_ago(*numbers)
+          numbers.each { |number| listing(number) }
+          automate("IMPORT_AUTOMATION" => "dry_run")
+          ShopPush.where(dry_run: true).update_all(created_at: 1.hour.ago)
+          PreparedProduct.update_all(updated_at: 2.hours.ago)
+          ImportStep.update_all(finished_at: 2.hours.ago)
+        end
+
+        it "of the supplier, refusing a reading in the middle of the run, ends the writes there" do
+          open_shop
+          dry_runs_an_hour_ago(1, 2, 3)
+          # The newest listing comes first; its reading is too old for a starting stock and is asked again.
+          Product.find_by!(original_title: "Elden Ring Statue 3").update_columns(last_scraped_at: 4.days.ago)
+          asked = []
+          allow(Shopify::Maintenance).to receive(:read_listings) do |ids|
+            asked << ids
+            at = Time.current
+            Product.where(id: ids.first).update_all(last_attempted_at: at)
+            [ supplier.sync_runs.create!(mode: "refresh", trigger: "shop_push", status: "blocked", started_at: at, finished_at: at,
+                                         error_summary: [ { "scope" => "product", "type" => "Http::BlockedError", "status" => 403, "message" => "refused", "product_id" => ids.first } ]) ]
+          end
+
+          run = automate
+
+          expect(asked.size).to eq(1)
+          expect(shop.mutations).to be_empty
+          expect(attempts).to be_empty
+          expect(run).to have_attributes(status: "blocked", write_stop: "supplier_refused")
+          expect(run.counts).to include("drafts_left" => 1, "drafts_created" => 0)
+          expect(events("import.automation_drafts_stopped").last).to eq([ :warn, "import.automation_drafts_stopped", { run: run.id, code: "supplier_refused" } ])
+        end
+
+        it "of the shop, met by a dry run of the drafts, ends the writes before the next product" do
+          open_shop
+          dry_runs_an_hour_ago(1, 2, 3)
+          shop.on("ExistingProducts") { raise Faraday::ConnectionFailed, "reset" }
+
+          run = automate
+
+          expect(shop.mutations).to be_empty
+          expect(attempts).to be_empty
+          expect(run).to have_attributes(status: "blocked", shop_stop: "shop_unreadable", write_stop: "shop_stopped")
+          expect(run.counts).to include("drafts_left" => 1)
+        end
+
+        it "of the shop's dry runs means no draft at all" do
+          open_shop
+          listing(1)
+          stub_shopify_with { |_body| { status: 401, body: "{}" } }
+
+          run = automate
+
+          expect(run.shop_stop).to be_present
+          expect(run.write_stop).to be_nil
+          expect(attempts).to be_empty
+          expect(run.counts).to include("drafts_created" => 0)
+        end
+      end
     end
   end
 end
