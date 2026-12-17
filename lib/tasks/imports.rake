@@ -55,7 +55,7 @@ namespace :imports do
       puts "Model: #{run.number(:ai_requests)} calls, #{Ai::Cost.format(run.ai_cost_usd)} USD."
       puts format("Dry runs: would create %d, would complete %d, blocked %d, nothing to send %d; left to a person %d, waiting %d.",
                   *numbers.call(:dry_runs_create, :dry_runs_complete, :dry_runs_blocked, :dry_runs_nothing, :dry_runs_left, :dry_runs_waiting))
-      if run.stage == "drafts"
+      if run.creates_drafts?
         puts format("Drafts: created %d, incomplete %d, failed %d, blocked %d; left to a person %d, waiting %d.",
                     *numbers.call(:drafts_created, :drafts_incomplete, :drafts_failed, :drafts_blocked, :drafts_left, :drafts_waiting))
         puts "The writes ended: #{Imports::Automation::WRITE_STOPS.fetch(run.write_stop, run.write_stop)} (#{run.write_stop})." if run.write_stop

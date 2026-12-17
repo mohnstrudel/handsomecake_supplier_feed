@@ -145,10 +145,12 @@ module Reports
         "#{line}: #{change['old_value'] || 'none'} (#{change['source_before']}) → #{change['new_value'] || 'none'} (#{change['source_after']})"
       end
 
-      # Whether the section of the scheduled drafts says anything: in the
-      # stage drafts always, otherwise only where something happened.
+      # Whether the section of the scheduled drafts says anything: in a stage
+      # that creates drafts always, otherwise only where something happened.
+      # The stage is the stored one, read against the constant: the mail is
+      # rendered from the stored content alone.
       def report_drafts?(drafts)
-        drafts["stage"] == "drafts" || drafts["stop"] || drafts["write_stops"].present? ||
+        FeedSettings::IMPORT_AUTOMATION_DRAFT_STAGES.include?(drafts["stage"]) || drafts["stop"] || drafts["write_stops"].present? ||
           [ drafts["created"], drafts["unfinished"] ].any? { |list| list && list["total"].to_i.positive? }
       end
 

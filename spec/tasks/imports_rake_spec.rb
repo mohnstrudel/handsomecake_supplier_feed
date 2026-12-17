@@ -46,8 +46,8 @@ RSpec.describe "rake imports and pricing" do
     end
 
     it "says that a value that is not a stage of this version counts as off" do
-      expect(invoke("imports:automate", "IMPORT_AUTOMATION" => "activate")).to eq(
-        "IMPORT_AUTOMATION=activate is not a stage of this version (off, dry_run, drafts): it counts as off. Nothing was done.\n"
+      expect(invoke("imports:automate", "IMPORT_AUTOMATION" => "publish")).to eq(
+        "IMPORT_AUTOMATION=publish is not a stage of this version (off, dry_run, drafts, activate): it counts as off. Nothing was done.\n"
       )
       expect(ImportRun.count).to eq(0)
     end

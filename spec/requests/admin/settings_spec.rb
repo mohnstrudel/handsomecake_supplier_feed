@@ -41,7 +41,7 @@ RSpec.describe "Admin settings", type: :request do
     it "names the page as the source of a saved value, and says when a saved value is no longer accepted" do
       with_environment("SYNC_MAX_PAGES" => "7", "IMPORT_AUTOMATION" => "dry_run") do
         save_setting("SYNC_MAX_PAGES", "4")
-        store_setting_row("IMPORT_AUTOMATION", "activate")
+        store_setting_row("IMPORT_AUTOMATION", "publish")
 
         get "/admin/settings"
       end

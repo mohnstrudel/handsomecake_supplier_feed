@@ -157,8 +157,8 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
                                                                "the scheduled run's draft only on a dry run it made itself", "Stop the scheduled run's writes")
       expect(page.at_css("#automation").text).not_to include("It writes nothing to the shop.")
 
-      with_env("IMPORT_AUTOMATION" => "activate") { get admin_imports_path }
-      expect(page.at_css("#automation").text.squish).to include("Off IMPORT_AUTOMATION=off", "The setting says \"activate\", which is not a stage of this version: it counts as off.")
+      with_env("IMPORT_AUTOMATION" => "publish") { get admin_imports_path }
+      expect(page.at_css("#automation").text.squish).to include("Off IMPORT_AUTOMATION=off", "The setting says \"publish\", which is not a stage of this version: it counts as off.")
     end
 
     it "shows the last run" do

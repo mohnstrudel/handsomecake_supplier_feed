@@ -32,12 +32,12 @@ RSpec.describe "Resolving a setting" do
 
   it "gives the default, never Heroku's value, for a saved value that is no longer accepted" do
     with_environment("IMPORT_AUTOMATION" => "drafts", "SYNC_MAX_PAGES" => "7") do
-      store_setting_row("IMPORT_AUTOMATION", "activate")
+      store_setting_row("IMPORT_AUTOMATION", "publish")
       store_setting_row("SYNC_MAX_PAGES", "99")
 
       expect(FeedSettings.raw("IMPORT_AUTOMATION")).to eq("")
       expect(FeedSettings.import_automation_stage).to eq("off")
-      expect(FeedSettings.import_automation_writes?).to be(false)
+      expect(FeedSettings.import_automation_creates_drafts?).to be(false)
       expect(FeedSettings.source("IMPORT_AUTOMATION")).to eq(:page_invalid)
       expect(FeedSettings.sync_max_pages).to eq(10)
       expect(FeedSettings.source("SYNC_MAX_PAGES")).to eq(:page_invalid)

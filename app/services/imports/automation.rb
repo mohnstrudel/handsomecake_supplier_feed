@@ -36,10 +36,10 @@ module Imports
       "seal_failed" => "Seal could not be asked whether its rule lists a product"
     }.freeze
 
-    # Why the run's writes (stage drafts, Drafts) ended. The limits and the
-    # time end them too, and are notes only.
+    # Why the run's writes (the stages drafts and activate, Drafts) ended.
+    # The limits and the time end them too, and are notes only.
     WRITE_STOPS = {
-      "stage_changed" => "the stage is not drafts (IMPORT_AUTOMATION)",
+      "stage_changed" => "the stage creates no drafts (IMPORT_AUTOMATION is not drafts or activate)",
       "shop_not_named" => "IMPORT_AUTOMATION_SHOP does not name the configured shop",
       "stopped_by_person" => "an administrator stopped the writes of the scheduled run",
       "doubt_today" => "a draft of this business day failed, or its outcome is not known: a person looks first",

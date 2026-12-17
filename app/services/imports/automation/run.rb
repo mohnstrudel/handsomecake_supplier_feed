@@ -235,8 +235,8 @@ module Imports
       def elapsed = @clock.call - @started
       def over_time? = elapsed > FeedSettings.import_automation_max_runtime_seconds
 
-      # The stage drafts writes after dry runs that did not stop.
-      def drafts?(made) = @run.stage == "drafts" && !@stage_off && made.stop.nil? && !made.refused
+      # A stage that creates drafts writes them after dry runs that did not stop.
+      def drafts?(made) = @run.creates_drafts? && !@stage_off && made.stop.nil? && !made.refused
 
       # --- the record -------------------------------------------------------------
 

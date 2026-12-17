@@ -24,7 +24,7 @@
       <% else %>
         IMPORT_AUTOMATION_SINCE is not set: no product is created.
       <% end %>
-      <% if FeedSettings.import_automation_writes? %>
+      <% if FeedSettings.import_automation_creates_drafts? %>
         <%= FeedSettings.import_automation_shop_named? ? "The writes are released for the configured shop (IMPORT_AUTOMATION_SHOP)." : "IMPORT_AUTOMATION_SHOP does not name the configured shop: no draft is created." %>
       <% else %>
         The stage now is <span class="font-mono"><%= FeedSettings.import_automation_stage %></span>: no draft is created; these are the numbers stage 2 would start from.
@@ -136,7 +136,7 @@
               <% end %>
             </td>
             <td class="whitespace-nowrap px-2 py-2 text-xs text-zinc-600 tabular-nums">
-              <% if run.stage == "drafts" %>
+              <% if run.creates_drafts? %>
                 <%= run.number(:drafts_created) %> created · <%= run.number(:drafts_incomplete) %> incomplete ·
                 <span class="<%= 'font-semibold text-rose-600' if run.number(:drafts_failed).positive? %>"><%= run.number(:drafts_failed) %> failed</span> · <%= run.number(:drafts_blocked) %> blocked
                 <div><%= run.number(:drafts_left) %> left to a person · <%= run.number(:drafts_waiting) %> wait</div>

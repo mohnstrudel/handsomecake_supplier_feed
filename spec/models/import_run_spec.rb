@@ -40,8 +40,8 @@ RSpec.describe ImportRun do
       expect { described_class.transaction(requires_new: true) { run.update_columns(changes) } }.to raise_error(ActiveRecord::StatementInvalid, /#{constraint}/)
     end
 
-    # drafts is a stage since #28; activate (#29) is not yet.
-    refused.call({ stage: "activate" }, "import_runs_stage_known")
+    # drafts is a stage since #28, activate since #29; nothing else is.
+    refused.call({ stage: "publish" }, "import_runs_stage_known")
     refused.call({ status: "done" }, "import_runs_finished_once_ended")
     refused.call({ status: "maybe", finished_at: now }, "import_runs_status_known")
     refused.call({ counts: [] }, "import_runs_record_shapes")

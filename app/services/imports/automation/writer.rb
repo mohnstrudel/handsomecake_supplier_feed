@@ -24,7 +24,7 @@ module Imports
     class Writer
       # What each kind of write needs the owner to have released, read at
       # the moment of the write.
-      RELEASES = { draft: -> { FeedSettings.import_automation_writes? }, stock: -> { FeedSettings.import_automation_keeps_stock? } }.freeze
+      RELEASES = { draft: -> { FeedSettings.import_automation_creates_drafts? }, stock: -> { FeedSettings.import_automation_keeps_stock? } }.freeze
       # What the write's plan says where a listing became too old for the
       # starting stock after the dry run: the write asks the supplier nothing.
       NO_READING = "The scheduled run's write reads no listing: its dry run did, and the next run reads it again.".freeze
