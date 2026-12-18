@@ -323,6 +323,29 @@ RSpec.describe Reports::Daily::Content do
       expect(problems.to_json).not_to include("@")
     end
 
+    # A report is of its period: a feed is out of date as it stood when the period ended, not when the report is
+    # built (a report built again later, or a preview of an earlier period). The limit is the status line's: twice
+    # the hour of the synchronisation and a quarter of an hour (Admin::StatusLine.stale_suppliers).
+    it "name the feeds that were out of date when the period ended, to the second, whatever the time is now" do
+      ended = now - 6.hours
+      limit = Ops::Check.too_old_after(Admin::StatusLine::SYNC)
+      expect(limit).to eq(2.hours + 15.minutes)
+      create(:supplier, name: "At the limit", last_successful_sync_at: ended - limit)
+      create(:supplier, name: "Past the limit", last_successful_sync_at: ended - limit - 1.second)
+      create(:supplier, name: "Read since", last_successful_sync_at: ended + 1.hour)
+      create(:supplier, name: "Read just now", last_successful_sync_at: now - 1.minute)
+
+      expect(Time.current).to eq(now)
+      # At the time the report is built, three of them are older than the limit.
+      expect(Admin::StatusLine.stale_suppliers(now).map(&:name)).to eq([ "At the limit", "Past the limit", "Read since" ])
+      feeds = content(from: ended - 24.hours, to: ended).dig("problems", "feeds_out_of_date")
+
+      expect(feeds).to eq([ { "name" => "Past the limit", "last_successful_sync_at" => (ended - limit - 1.second).iso8601 } ])
+      # A second later the one at the limit is past it.
+      expect(content(from: ended - 24.hours, to: ended + 1.second).dig("problems", "feeds_out_of_date").map { |feed| feed["name"] })
+        .to eq([ "At the limit", "Past the limit" ])
+    end
+
     it "name the daily run's jobs of the report's day that are not finished, with the status and the error's class" do
       day = Date.new(2026, 12, 13)
       job = ->(name, status, **attributes) { DailyJobRun.create!(day: day, job: name, status: status, due_at: now - 3.hours, **attributes) }

@@ -5,7 +5,8 @@ require "rails_helper"
 # (Imports::Automation::Writer::RELEASES), the shop's name and an
 # administrator's stop. It decides nothing. Against the stand-ins only.
 RSpec.describe Imports::Automation::Mode do
-  RELEASED = { "off" => [], "dry_run" => [], "drafts" => %i[draft], "activate" => %i[draft activation] }.freeze
+  # A local of the group, not a constant: a constant written here would be Object's, and every spec's.
+  released_by_stage = { "off" => [], "dry_run" => [], "drafts" => %i[draft], "activate" => %i[draft activation] }.freeze
 
   def settings(stage:, stock:, named:)
     { "IMPORT_AUTOMATION" => stage, "IMPORT_AUTOMATION_STOCK" => stock ? "true" : nil,
@@ -16,7 +17,7 @@ RSpec.describe Imports::Automation::Mode do
     with_environment(settings(stage: stage, stock: stock, named: named)) { described_class.current }
   end
 
-  RELEASED.each do |stage, kinds|
+  released_by_stage.each do |stage, kinds|
     [ false, true ].each do |stock|
       [ true, false ].each do |named|
         [ false, true ].each do |stopped|

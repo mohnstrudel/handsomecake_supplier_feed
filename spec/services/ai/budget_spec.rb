@@ -239,6 +239,33 @@ RSpec.describe Ai::Budget do
       expect(days[Date.new(2026, 12, 12)]).to have_attributes(cost: BigDecimal("0.02"), paid: 1, cached: 0, recorded: true)
     end
 
+    # The first day with a record is the day of the first call in the budget's zone, as the days themselves are
+    # counted. Taken in UTC, the first call ever at 23:30 UTC (00:30 in Berlin, the next day) would make its UTC day a
+    # recorded day on which nothing was spent: "0.0000 USD, 0 paid calls" for a day nobody recorded anything on.
+    it "takes the first recorded day in the budget's zone: the UTC day of a first call at 23:30 UTC has no record" do
+      create(:ai_request, estimated_cost: "0.02", started_at: Time.utc(2026, 12, 13, 23, 30))
+
+      days = by_date(days_at(Time.current))
+
+      expect(days[Date.new(2026, 12, 13)]).to have_attributes(cost: nil, paid: nil, cached: nil, recorded: false)
+      expect(days[Date.new(2026, 12, 14)]).to have_attributes(cost: BigDecimal("0.02"), paid: 1, cached: 0, recorded: true)
+      expect(days[Date.new(2026, 12, 15)]).to have_attributes(cost: BigDecimal("0"), paid: 0, cached: 0, recorded: true)
+      expect(days.values.select(&:recorded).map(&:date)).to eq([ Date.new(2026, 12, 14), Date.new(2026, 12, 15) ])
+    end
+
+    # West of UTC it is the other way round: a first call at 02:00 UTC is a call of the evening before, and that day
+    # keeps its cost.
+    it "takes the first recorded day in a zone west of UTC too: a first call at 02:00 UTC belongs to the day before, with its cost" do
+      create(:ai_request, estimated_cost: "0.02", started_at: Time.utc(2026, 12, 14, 2, 0))
+      western = described_class.new(daily: BigDecimal("3"), monthly: BigDecimal("30"), per_product: BigDecimal("0.50"), zone: ActiveSupport::TimeZone["America/New_York"])
+
+      days = by_date(western.daily(7, Time.current))
+
+      expect(days[Date.new(2026, 12, 12)]).to have_attributes(cost: nil, recorded: false)
+      expect(days[Date.new(2026, 12, 13)]).to have_attributes(cost: BigDecimal("0.02"), paid: 1, cached: 0, recorded: true)
+      expect(days[Date.new(2026, 12, 14)]).to have_attributes(cost: BigDecimal("0"), paid: 0, recorded: true)
+    end
+
     it "takes a day without a row after the first call for a day on which no model was asked" do
       create(:ai_request, estimated_cost: "0.02", started_at: Time.utc(2026, 12, 10, 10, 0))
       create(:ai_request, estimated_cost: "0.03", started_at: Time.utc(2026, 12, 14, 10, 0))
