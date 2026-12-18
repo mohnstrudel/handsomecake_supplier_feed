@@ -1,7 +1,8 @@
 <%# locals: (runs:, last_failure:, several_suppliers:) -%>
 <%# The newest synchronisation runs, each the link to its run. The other columns of a run are on the runs page.
     A wide card shows a run in the three columns of its heading row; a narrow one (a phone, half a small window)
-    puts the mode under the start, and has no heading row. The card's own width decides (`@container`). -%>
+    puts the mode under the start, and has no heading row. The card's own width decides (`@container`). A skipped
+    run found another one working and did nothing: it is "skipped" in the neutral tone, without an icon. -%>
 <%
   columns = "grid-cols-[minmax(0,1fr)_auto_1.125rem] @lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_7rem_1.125rem]"
   icons = { "succeeded" => "check", "partial" => "circle-exclamation-point", "failed" => "triangle-exclamation-point",

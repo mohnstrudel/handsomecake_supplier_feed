@@ -1,18 +1,22 @@
 <%# locals: (summary:, daily:, days:, blocker:) -%>
 <%# What the model work cost (Ai::Budget#summary, #daily) and whether it is on (Imports::Pipeline.ai_blocker): recorded
     costs, from the database. No model is asked. The card is a Turbo frame: the switch 7D · 30D fetches it alone
-    (Admin::DashboardController), and without JavaScript its links load the page. -%>
+    (Admin::DashboardController), and without JavaScript its links load the page. A link of the switch moves the
+    address with it (`data-turbo-action="advance"`), so that a reload shows the period that was chosen; and since
+    the frame replaces the link that was followed, segmented_controller.js, on the frame, puts the keyboard's focus
+    on the chosen link once the frame has rendered. -%>
 <%
   budgets = [ [ "today", "Today", "Spent today", summary[:day] ], [ "month", "This month", "Spent this month", summary[:month] ] ]
   periods = [ [ 7, "7D", "Last 7 days", admin_root_path ], [ 30, "30D", "Last 30 days", admin_root_path(days: 30) ] ]
 %>
-<%= turbo_frame_tag "ai-usage", class: "block h-full" do %>
-  <section class="card @container h-full pb-4" aria-labelledby="ai">
+<%= turbo_frame_tag "ai-usage", class: "block", data: { controller: "segmented", action: "turbo:frame-render->segmented#restore" } do %>
+  <section class="card @container pb-4" aria-labelledby="ai">
     <div class="flex flex-wrap items-center justify-between gap-3 px-4 pb-3 pt-4">
       <h2 id="ai" class="card-title flex scroll-mt-20 items-center gap-2 p-0"><%= icon "sparkles", class: "size-6 flex-none text-primary" %>AI usage &amp; cost</h2>
       <div class="segmented" role="group" aria-label="Period">
         <% periods.each do |period, label, title, path| %>
-          <%= link_to label, path, class: "segmented-item", title: title, aria: { current: (true if period == days) } %>
+          <%= link_to label, path, class: "segmented-item", title: title, aria: { current: (true if period == days) },
+                data: { turbo_action: "advance", segmented_target: ("chosen" if period == days) } %>
         <% end %>
       </div>
     </div>
@@ -24,12 +28,12 @@
           <dt class="text-sm font-medium text-muted"><%= label %></dt>
           <dd class="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <span class="text-2xl font-extrabold tabular-nums text-ink"><%= usd(budget[:spent]) %></span>
-            <span class="text-sm text-muted"><%= meter[:none] ? "no budget" : "of #{usd(budget[:limit], 2)} · #{usd(meter[:left])} left" %></span>
+            <span class="text-sm text-muted"><%= meter[:none] ? Admin::DashboardHelper::NO_BUDGET : "of #{usd(budget[:limit], 2)} · #{usd(meter[:left])} left" %></span>
             <% if meter[:used_up] && !meter[:none] %><%= badge "used up", :warn %><% end %>
           </dd>
           <dd class="mt-2">
             <progress class="<%= meter[:used_up] ? 'meter meter-full' : 'meter' %>" max="<%= meter[:max] %>" value="<%= meter[:value] %>"
-                      aria-label="<%= spent_label %>: <%= meter[:none] ? "#{usd(budget[:spent])}, no budget" : "#{Ai::Cost.format(budget[:spent])} of #{usd(budget[:limit], 2)}" %>"></progress>
+                      aria-label="<%= spent_label %>: <%= meter[:none] ? "#{usd(budget[:spent])}, #{Admin::DashboardHelper::NO_BUDGET}" : "#{Ai::Cost.format(budget[:spent])} of #{usd(budget[:limit], 2)}" %>"></progress>
           </dd>
         </div>
       <% end %>
@@ -54,7 +58,7 @@
         <tbody class="divide-y divide-line">
           <% daily.reverse_each do |day| %>
             <tr>
-              <th scope="row" class="whitespace-nowrap py-1 pr-3 font-medium text-ink"><time datetime="<%= day.date.iso8601 %>"><%= day.date.strftime("%-d %b %Y") %></time></th>
+              <th scope="row" class="whitespace-nowrap py-1 pr-3 font-medium text-ink"><time datetime="<%= day.date.iso8601 %>"><%= calendar_day(day.date) %></time></th>
               <td class="px-3 py-1 text-right"><%= day.recorded ? usd(day.cost) : "no record" %></td>
               <td class="px-3 py-1 text-right"><%= day.recorded ? number_with_delimiter(day.paid) : "—" %></td>
               <td class="py-1 pl-3 text-right"><%= day.recorded ? number_with_delimiter(day.cached) : "—" %></td>

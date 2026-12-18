@@ -24,13 +24,18 @@ module Admin
 
     NOT_A_PERSON = "A person's confirmed push is not meant.".freeze
 
+    # What every page says of a limit of 0: there is no budget, which is not
+    # a budget that is used up.
+    NO_BUDGET = "no budget".freeze
+
     # The business day beside the title (owner, decision J): the day the shop
     # counts, in its own zone. No local-time controller: a viewer's browser
-    # must not shift it.
+    # must not shift it. It reads as the times beside it do
+    # (UiHelper#calendar_day).
     def business_day_pill(now = Time.current)
-      day = FeedSettings.business_day(now)
+      date = FeedSettings.business_day(now)
       tag.span(class: "pill", title: "Business day (#{FeedSettings.business_time_zone.tzinfo.name})") do
-        safe_join([ icon("calendar"), tag.time(day.strftime("%-d %b %Y"), datetime: day.iso8601) ])
+        safe_join([ icon("calendar"), tag.time(calendar_day(date), datetime: date.iso8601) ])
       end
     end
 
@@ -82,14 +87,36 @@ module Admin
       ].filter_map { |label, number, path, icon, tone| AttentionRow.new(label:, number:, path:, icon:, tone:) if number.positive? }
     end
 
+    # Where a budget stands, decided once for the dashboard's card and Shop
+    # import's line: :none for a limit of 0, :used_up from the limit on,
+    # :open below it.
+    def budget_state(spent, limit)
+      raise ArgumentError, "Money is a BigDecimal, never a Float." if [ spent, limit ].any?(Float)
+      return :none unless limit.to_d.positive?
+
+      # A sum over no row is the Integer 0.
+      spent.to_d >= limit.to_d ? :used_up : :open
+    end
+
+    # The budget that stops model work, in a sentence for Shop import, or nil
+    # where both have room: the day's before the month's. A limit of 0 reads
+    # as on the dashboard (NO_BUDGET), never as a budget of 0.00 USD that is
+    # used up.
+    def budget_stop(summary)
+      [ [ "daily", summary[:day] ], [ "monthly", summary[:month] ] ].each do |name, budget|
+        case budget_state(budget[:spent], budget[:limit])
+        when :none then return "Model work has #{NO_BUDGET}: the #{name} model budget is 0."
+        when :used_up then return "The #{name} model budget is used up (#{usd(budget[:limit], 2)})."
+        end
+      end
+      nil
+    end
+
     # What is spent of a budget, for the amount, the bar and its label.
     # { day: …, month: … } of Ai::Budget#summary gives one each.
     def budget_meter(spent, limit)
-      raise ArgumentError, "Money is a BigDecimal, never a Float." if [ spent, limit ].any?(Float)
-
-      # A sum over no row is the Integer 0.
+      none = budget_state(spent, limit) == :none
       spent, limit = spent.to_d, limit.to_d
-      none = !limit.positive?
       {
         left: [ limit - spent, 0 ].max, used_up: spent >= limit, none: none,
         # A <progress> needs a max above 0: without a budget the bar is full.
@@ -111,9 +138,11 @@ module Admin
       safe_join(words, " ")
     end
 
+    # The entry tells the run only. That the scheduled run is off is the mode
+    # pill's to say, beside it: said here too, the line would say it twice.
     def run_entry(entry)
       return "No scheduled run recorded yet" if entry.state == "unknown"
-      return safe_join([ "Scheduled run off", (safe_join([ tag.span("· last run", class: "text-muted"), timestamp(entry.at) ], " ") if entry.at) ].compact, " ") if entry.state == "off"
+      return "No run recorded" if entry.at.nil?
 
       words = [ link_to(safe_join([ "Last run ", timestamp(entry.at) ]), admin_import_runs_path, class: "rounded hover:underline") ]
       case entry.state

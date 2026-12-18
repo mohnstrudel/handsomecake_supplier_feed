@@ -451,7 +451,10 @@ A product's page (`/admin/products/:id`) has three tabs:
 `/admin/imports` is the overview: how many listings are not prepared, how
 many prepared products are in each state, one line where model work is off
 or a model budget is used up ("Model work is off: …", "The daily model
-budget is used up (3.00 USD)."; with model work on and room in both budgets
+budget is used up (3.00 USD)."; of a limit of 0 it says "Model work has no
+budget: the daily model budget is 0.", as the dashboard says "no budget",
+through one helper, `Admin::DashboardHelper#budget_stop`; with model work
+on and room in both budgets
 the page says nothing about it), the scheduled run (its stage, its start date, its
 last run, and how many ready products have a latest dry run that would
 create the product, would complete it, is blocked or has nothing to send,

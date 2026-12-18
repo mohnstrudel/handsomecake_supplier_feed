@@ -91,14 +91,14 @@ RSpec.describe Admin::ChartHelper, type: :helper do
 
   describe "the labels of the days" do
     it "names every day of seven, and today as Today" do
-      expect(chart(*[ "0.01" ] * 7).bars.map(&:label)).to eq([ "Dec 9", "Dec 10", "Dec 11", "Dec 12", "Dec 13", "Dec 14", "Today" ])
+      expect(chart(*[ "0.01" ] * 7).bars.map(&:label)).to eq([ "09 Dec", "10 Dec", "11 Dec", "12 Dec", "13 Dec", "14 Dec", "Today" ])
     end
 
     it "names the first, every seventh and today of thirty, and none so close to today that the two would overlap" do
       labels = helper.cost_chart((0...30).map { |index| day(today - (29 - index), "0.01") }).bars.map(&:label)
 
       expect(labels.each_with_index.filter_map { |label, index| [ index, label ] if label }).to eq(
-        [ [ 0, "Nov 16" ], [ 7, "Nov 23" ], [ 14, "Nov 30" ], [ 21, "Dec 7" ], [ 29, "Today" ] ]
+        [ [ 0, "16 Nov" ], [ 7, "23 Nov" ], [ 14, "30 Nov" ], [ 21, "07 Dec" ], [ 29, "Today" ] ]
       )
     end
 
@@ -106,13 +106,25 @@ RSpec.describe Admin::ChartHelper, type: :helper do
     it "keeps every second day of seven in a narrow chart, counted from today" do
       bars = chart(*[ "0.01" ] * 7).bars
 
-      expect(bars.select(&:narrow).map(&:label)).to eq([ "Dec 9", "Dec 11", "Dec 13", "Today" ])
+      expect(bars.select(&:narrow).map(&:label)).to eq([ "09 Dec", "11 Dec", "13 Dec", "Today" ])
+    end
+
+    # "Today" in bold is some 36 px long; a day of thirty has some 17 px in the widest card. Under the middle of the
+    # last band, half of it would stand outside the plot.
+    it "puts a label under the middle of its band, and today's of thirty days up to the plot's end" do
+      seven = chart(*[ "0.01" ] * 7).bars
+      thirty = helper.cost_chart((0...30).map { |index| day(today - (29 - index), "0.01") }).bars
+
+      expect(seven.map { |bar| [ bar.label_x, bar.label_anchor ] }.uniq).to eq([ [ "50%", "middle" ] ])
+      expect(thirty[0...-1].map { |bar| [ bar.label_x, bar.label_anchor ] }.uniq).to eq([ [ "50%", "middle" ] ])
+      expect(thirty.last).to have_attributes(label: "Today", today: true, label_x: "100%", label_anchor: "end")
+      expect(helper.cost_chart((0...8).map { |index| day(today - (7 - index), "0.01") }).bars.last).to have_attributes(label_x: "100%", label_anchor: "end")
     end
 
     it "keeps today and the labels more than a week before it of thirty in a narrow chart" do
       bars = helper.cost_chart((0...30).map { |index| day(today - (29 - index), "0.01") }).bars
 
-      expect(bars.select { |bar| bar.label && bar.narrow }.map(&:label)).to eq([ "Nov 16", "Nov 23", "Nov 30", "Dec 7", "Today" ])
+      expect(bars.select { |bar| bar.label && bar.narrow }.map(&:label)).to eq([ "16 Nov", "23 Nov", "30 Nov", "07 Dec", "Today" ])
       expect(bars.select { |bar| bar.label && !bar.narrow }).to eq([])
     end
   end
@@ -120,12 +132,12 @@ RSpec.describe Admin::ChartHelper, type: :helper do
   describe "#day_text" do
     it "says a day's cost, its paid calls and its answers from the cache in one sentence" do
       expect(helper.day_text(day(today, "0.1412", paid: 12, cached: 3))).to eq("15 Dec 2026: 0.1412 USD, 12 paid calls, 3 from the cache")
-      expect(helper.day_text(day(Date.new(2026, 12, 9), "0.02", paid: 1, cached: 0))).to eq("9 Dec 2026: 0.0200 USD, 1 paid call, 0 from the cache")
+      expect(helper.day_text(day(Date.new(2026, 12, 9), "0.02", paid: 1, cached: 0))).to eq("09 Dec 2026: 0.0200 USD, 1 paid call, 0 from the cache")
       expect(helper.day_text(day(today, "0", paid: 0, cached: 0))).to eq("15 Dec 2026: 0.0000 USD, 0 paid calls, 0 from the cache")
     end
 
     it "says of a day without a record that it has none, not that it cost nothing" do
-      expect(helper.day_text(day(Date.new(2026, 12, 9), nil, recorded: false))).to eq("9 Dec 2026: no record")
+      expect(helper.day_text(day(Date.new(2026, 12, 9), nil, recorded: false))).to eq("09 Dec 2026: no record")
       expect(chart(nil, "0.01").bars.map(&:text)).to eq([ "14 Dec 2026: no record", "15 Dec 2026: 0.0100 USD, 1 paid call, 0 from the cache" ])
     end
   end

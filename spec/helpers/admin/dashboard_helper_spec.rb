@@ -126,10 +126,16 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
       expect(helper.status_entry(:sync, entry("unknown", at: nil))).to eq("Last sync: never")
     end
 
-    it "says that the scheduled run is off, with its last run where one is recorded" do
-      expect(helper.status_entry(:run, entry("off", at: nil))).to eq("Scheduled run off")
-      expect(html(:run, entry("off")).text.squish).to eq("Scheduled run off · last run 2026-12-18 10:40 UTC")
-      expect(html(:run, entry("off")).css("a, .badge")).to be_empty
+    # That the scheduled run is off is the mode pill's to say, beside the entry: the line says it once.
+    it "tells only the run while the scheduled run is off: its last run where one is recorded, and never that it is off" do
+      expect(helper.status_entry(:run, entry("off", at: nil))).to eq("No run recorded")
+
+      shown = html(:run, entry("off", run: import_run("failed")))
+
+      expect(shown.text.squish).to eq("Last run 2026-12-18 10:40 UTC")
+      expect(shown.at_css("a[href='/admin/import_runs'] time[datetime='2026-12-18T10:40:00Z']")).to be_present
+      expect(shown.css(".badge")).to be_empty
+      expect([ helper.status_entry(:run, entry("off", at: nil)), shown.text ].join).not_to match(/off/i)
     end
 
     it "tells the last scheduled run, linked to the runs" do
@@ -226,11 +232,57 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
       expect(text(helper.business_day_pill(Time.utc(2026, 12, 18, 22, 59)))).to eq("18 Dec 2026")
     end
 
+    # local_time_controller.js writes the day of a time as "03 Dec 2026, 19:47" (en-GB, two digits): the pill beside it
+    # reads the same (spec/javascript/local_time_controller_source_spec.rb has the controller's side).
+    it "writes the day as the times beside it are written: two digits, the month's short name, the year" do
+      expect(text(helper.business_day_pill(Time.utc(2026, 12, 3, 18, 47)))).to eq("03 Dec 2026")
+      expect(text(helper.business_day_pill(Time.utc(2026, 5, 9, 12, 0)))).to eq("09 May 2026")
+    end
+
     it "follows BUSINESS_TIME_ZONE" do
       pill = with_environment("BUSINESS_TIME_ZONE" => "America/New_York") { node(helper.business_day_pill(Time.utc(2026, 12, 19, 3, 0))).at_css("span.pill") }
 
       expect(pill.text).to eq("18 Dec 2026")
       expect(pill["title"]).to eq("Business day (America/New_York)")
+    end
+  end
+
+  describe "#budget_state" do
+    def state(spent, limit) = helper.budget_state(BigDecimal(spent), BigDecimal(limit))
+
+    it "is open below the limit, used up from the limit on, and none for a limit of 0, whatever was spent" do
+      expect(state("2.9999", "3")).to eq(:open)
+      expect(state("3", "3")).to eq(:used_up)
+      expect(state("3.5", "3")).to eq(:used_up)
+      expect(state("0", "0")).to eq(:none)
+      expect(state("1.5", "0")).to eq(:none)
+      expect(helper.budget_state(0, BigDecimal("3"))).to eq(:open)
+      expect { helper.budget_state(0.5, BigDecimal("3")) }.to raise_error(ArgumentError, /never a Float/)
+    end
+  end
+
+  # One wording of a limit of 0 for the dashboard's card and Shop import's line: "no budget", which is not a budget
+  # that is used up. spec/requests/admin/dashboard_spec.rb and imports_spec.rb show it on the two pages.
+  describe "#budget_stop" do
+    def stop(day, month) = helper.budget_stop(day: { spent: BigDecimal(day[0]), limit: BigDecimal(day[1]) }, month: { spent: BigDecimal(month[0]), limit: BigDecimal(month[1]) })
+
+    it "is nothing while both budgets have room" do
+      expect(stop(%w[2.9999 3], %w[29 30])).to be_nil
+      expect(helper.budget_stop(day: { spent: 0, limit: BigDecimal("3") }, month: { spent: 0, limit: BigDecimal("30") })).to be_nil
+    end
+
+    it "names the budget that is used up with its limit, the day's before the month's" do
+      expect(stop(%w[3 3], %w[3 30])).to eq("The daily model budget is used up (3.00 USD).")
+      expect(stop(%w[3 3.01], %w[3 3])).to eq("The monthly model budget is used up (3.00 USD).")
+      expect(stop(%w[3 3], %w[30 30])).to eq("The daily model budget is used up (3.00 USD).")
+    end
+
+    it "says of a limit of 0 that there is no budget, in the dashboard's words, and never that 0.00 USD are used up" do
+      expect(Admin::DashboardHelper::NO_BUDGET).to eq("no budget")
+      expect(stop(%w[0 0], %w[0 30])).to eq("Model work has no budget: the daily model budget is 0.")
+      expect(stop(%w[1 3], %w[1 0])).to eq("Model work has no budget: the monthly model budget is 0.")
+      expect(stop(%w[0.5 0], %w[0.5 0])).to eq("Model work has no budget: the daily model budget is 0.")
+      expect([ stop(%w[0 0], %w[0 30]), stop(%w[1 3], %w[1 0]) ].join).not_to match(/used up|0\.00 USD/)
     end
   end
 

@@ -239,6 +239,27 @@ RSpec.describe "Admin shop import", type: :request do
       expect(a_request(:any, //)).not_to have_been_made
     end
 
+    # The dashboard says "no budget" of a limit of 0 (spec/requests/admin/dashboard_spec.rb). So does this line: a
+    # budget of 0.00 USD is not one that is used up. One helper words both (Admin::DashboardHelper#budget_stop).
+    it "says of a limit of 0 that model work has no budget, as the dashboard does, and never that 0.00 USD are used up" do
+      on = { "IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => AiHelpers::TEST_API_KEY }
+
+      with_env(on.merge("AI_DAILY_BUDGET_USD" => "0", "AI_MONTHLY_BUDGET_USD" => "30")) { get admin_imports_path }
+
+      expect(page.at_css("#model-work").text.squish).to eq("Model work has no budget: the daily model budget is 0. Costs and budgets")
+      expect(page.at_css("#model-work a")["href"]).to eq("/admin#ai")
+
+      with_env(on.merge("AI_DAILY_BUDGET_USD" => "3", "AI_MONTHLY_BUDGET_USD" => "0")) { get admin_imports_path }
+
+      expect(page.at_css("#model-work").text.squish).to eq("Model work has no budget: the monthly model budget is 0. Costs and budgets")
+      expect(page_text).not_to include("used up", "0.00 USD")
+
+      with_env(on.merge("AI_DAILY_BUDGET_USD" => "0", "AI_MONTHLY_BUDGET_USD" => "30")) { get admin_root_path }
+
+      expect(Nokogiri::HTML(response.body).at_css("#ai-today").text.squish).to eq("Today 0.0000 USD no budget")
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
     it "names why model work is off before a budget that is used up" do
       create(:ai_request, estimated_cost: "3")
 

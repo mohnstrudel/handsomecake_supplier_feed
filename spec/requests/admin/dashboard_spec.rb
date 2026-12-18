@@ -55,9 +55,18 @@ RSpec.describe "Admin dashboard", type: :request do
     ])
     expect(section("needs-attention").text.squish).to eq("Needs attention Nothing needs attention.")
     expect(section("needs-attention").css("a")).to be_empty
+    # The card of a few rows is as high as its rows, not as the card of the chart beside it.
+    expect(section("needs-attention").parent["class"].split).to include("lg:grid-cols-2", "lg:items-start")
+    row = section("needs-attention").parent
+    cards = row.element_children.to_a + [ section("ai") ]
+    expect(cards.map(&:name)).to eq(%w[section turbo-frame section])
+    expect(cards.flat_map { |card| card["class"].split }).not_to include("h-full")
     expect(text_of("status-sync")).to eq("Last sync: never")
-    expect(text_of("status-run")).to eq("Scheduled run off")
+    expect(text_of("status-run")).to eq("No run recorded")
     expect(text_of("status-shop")).to eq("Shop not connected")
+    # That the scheduled run is off is said once, by the mode pill.
+    expect(text_of("mode")).to eq("Scheduled run off")
+    expect(section("status").text.scan(/off/i).size).to eq(1)
     expect(table_rows.size).to eq(7)
     expect(table_rows.map { |row| row.drop(1) }.uniq).to eq([ [ "no record", "—", "—" ] ])
     expect(page.css("svg .chart-bar")).to be_empty
@@ -127,6 +136,23 @@ RSpec.describe "Admin dashboard", type: :request do
       get "/admin"
 
       expect(text_of("needs-review")).to eq("Needs review 1,234")
+    end
+  end
+
+  # The browser writes a time as "03 Dec 2026, 19:47" (local_time_controller.js, en-GB). What the server writes of a
+  # day reads the same: the pill, the table of the days, a day's sentence in the chart and the days under its axis.
+  describe "a day the server words" do
+    let(:now) { Time.utc(2026, 12, 3, 12, 0) }
+
+    it "has two digits, the month's short name and the year, as the times have" do
+      get "/admin"
+
+      expect(page.at_css("header span.pill").text.squish).to eq("03 Dec 2026")
+      expect(table_rows.map(&:first)).to eq([ "03 Dec 2026", "02 Dec 2026", "01 Dec 2026", "30 Nov 2026", "29 Nov 2026", "28 Nov 2026", "27 Nov 2026" ])
+      expect(page.css("svg .chart-day").map { |day| day["aria-label"] }.last(3)).to eq([ "01 Dec 2026: no record", "02 Dec 2026: no record", "03 Dec 2026: no record" ])
+      expect(page.css("svg .chart-day text").map(&:text)).to eq([ "27 Nov", "28 Nov", "29 Nov", "30 Nov", "01 Dec", "02 Dec", "Today" ])
+      # A time is written in UTC for the controller that turns it: every one on the page has it.
+      expect(page.css("main time[data-controller]").map { |time| time["data-controller"] }.uniq - [ "local-time" ]).to be_empty
     end
   end
 
@@ -278,7 +304,7 @@ RSpec.describe "Admin dashboard", type: :request do
       expect(at("status-sync").at_css(".badge-info").text).to eq("synchronisation running")
     end
 
-    it "tells the scheduled run: off, never recorded, its last run, partly done, failed and out of date" do
+    it "tells the scheduled run: never recorded, its last run, partly done, failed and out of date, and leaves off to the mode pill" do
       scheduled = ->(status, at: now - 20.minutes, **attributes) do
         ImportRun.create!(stage: "dry_run", status: status, trigger: "scheduler", started_at: at, finished_at: at + 5.minutes, batch_limit: 10, **attributes)
       end
@@ -303,8 +329,13 @@ RSpec.describe "Admin dashboard", type: :request do
       expect(shown.call).to eq("Last run 2026-11-20 17:40 UTC blocked")
       expect(at("status-run").at_css(".badge-error").text).to eq("blocked")
 
+      # The stage is off: the entry tells the run, and only the pill says off.
       get "/admin"
-      expect(text_of("status-run")).to eq("Scheduled run off · last run 2026-11-20 17:40 UTC")
+      expect(text_of("status-run")).to eq("Last run 2026-11-20 17:40 UTC")
+      expect(at("status-run").at_css("a[href='/admin/import_runs'] time")).to be_present
+      expect(at("status-run").css(".badge")).to be_empty
+      expect(text_of("mode")).to eq("Scheduled run off")
+      expect(section("status").text.scan(/off/i).size).to eq(1)
     end
 
     it "tells the last reading of the shop's stock, that it is out of date, that there was none, or that no shop is connected" do
@@ -475,11 +506,20 @@ RSpec.describe "Admin dashboard", type: :request do
       expect(switch.css("a").map { |link| [ link.text, link["href"], link["title"], link["aria-current"] ] }).to eq(
         [ [ "7D", "/admin", "Last 7 days", "true" ], [ "30D", "/admin?days=30", "Last 30 days", nil ] ]
       )
+      # A link of the switch moves the address with the frame, so that a reload shows the chosen period; and the
+      # chosen link is the one the frame's controller gives the focus back to (segmented_controller.js).
+      expect(switch.css("a").map { |link| [ link["data-turbo-action"], link["data-segmented-target"] ] }).to eq([ [ "advance", "chosen" ], [ "advance", nil ] ])
+      expect(page.at_css("turbo-frame#ai-usage").to_h).to include("data-controller" => "segmented", "data-action" => "turbo:frame-render->segmented#restore")
+      expect(switch.ancestors("turbo-frame").map { |frame| frame["id"] }).to eq([ "ai-usage" ])
 
       shown("/admin?days=30")
       expect(table_rows.size).to eq(30)
       expect(page.css("svg .chart-day").size).to eq(30)
       expect(page.at_css(".segmented").css("a").map { |link| link["aria-current"] }).to eq([ nil, "true" ])
+      expect(page.at_css(".segmented").css("a").map { |link| [ link["data-turbo-action"], link["data-segmented-target"] ] }).to eq([ [ "advance", nil ], [ "advance", "chosen" ] ])
+      # Thirty bands are narrower than "Today" is long: its label ends with the plot.
+      expect(page.css("svg .chart-day").last.at_css("text").to_h).to include("x" => "100%", "text-anchor" => "end", "class" => "chart-label chart-label-today")
+      expect(page.css("svg .chart-day text").map { |text| [ text["x"], text["text-anchor"] ] }.tally).to eq([ "50%", "middle" ] => 4, [ "100%", "end" ] => 1)
       expect(page.at_css("figure figcaption").text).to include("last 30 days")
 
       %w[abc 8 0 -30 30x 300].each do |value|
@@ -496,7 +536,7 @@ RSpec.describe "Admin dashboard", type: :request do
 
       days = with_environment(budgets) { Ai::Budget.new.daily(7) }
       expect(table_rows).to eq(days.reverse.map do |day|
-        [ day.date.strftime("%-d %b %Y"), "#{Ai::Cost.format(day.cost)} USD", day.paid.to_s, day.cached.to_s ]
+        [ day.date.strftime("%d %b %Y"), "#{Ai::Cost.format(day.cost)} USD", day.paid.to_s, day.cached.to_s ]
       end)
       expect(table_rows.first).to eq([ "15 Dec 2026", "0.1412 USD", "2", "1" ])
       expect(table_rows[2]).to eq([ "13 Dec 2026", "0.8639 USD", "1", "0" ])
@@ -515,12 +555,27 @@ RSpec.describe "Admin dashboard", type: :request do
       expect(table_rows.map { |row| row[1] }).to eq([ "0.0000 USD", "0.0000 USD", "0.0200 USD", "no record", "no record", "no record", "no record" ])
       days = page.css("svg .chart-day")
       expect(days.map { |day| day["aria-label"] }).to eq([
-        "9 Dec 2026: no record", "10 Dec 2026: no record", "11 Dec 2026: no record", "12 Dec 2026: no record",
+        "09 Dec 2026: no record", "10 Dec 2026: no record", "11 Dec 2026: no record", "12 Dec 2026: no record",
         "13 Dec 2026: 0.0200 USD, 1 paid call, 0 from the cache", "14 Dec 2026: 0.0000 USD, 0 paid calls, 0 from the cache",
         "15 Dec 2026: 0.0000 USD, 0 paid calls, 0 from the cache"
       ])
       expect(days.map { |day| day.css(".chart-bar").size }).to eq([ 0, 0, 0, 0, 1, 0, 0 ])
       expect(days.map { |day| day.css(".chart-gap").size }).to eq([ 1, 1, 1, 1, 0, 0, 0 ])
+    end
+
+    # The first call ever at 23:30 UTC is a call of the next day in Berlin, where the budgets count. The day before,
+    # which is its UTC day, has no record: it does not read as a day on which nothing was spent.
+    it "says no record for the UTC day of a first call that was made on the next business day" do
+      create(:ai_request, estimated_cost: "0.02", started_at: Time.utc(2026, 12, 13, 23, 30))
+
+      shown
+
+      expect(table_rows.first(3)).to eq([
+        [ "15 Dec 2026", "0.0000 USD", "0", "0" ], [ "14 Dec 2026", "0.0200 USD", "1", "0" ], [ "13 Dec 2026", "no record", "—", "—" ]
+      ])
+      labels = page.css("svg .chart-day").map { |day| day["aria-label"] }
+      expect(labels.last(3)).to eq([ "13 Dec 2026: no record", "14 Dec 2026: 0.0200 USD, 1 paid call, 0 from the cache", "15 Dec 2026: 0.0000 USD, 0 paid calls, 0 from the cache" ])
+      expect(labels).not_to include("13 Dec 2026: 0.0000 USD, 0 paid calls, 0 from the cache")
     end
 
     it "draws the chart on the server: a bar per day with a cost, today's marked and named, each day with its sentence three times over" do
@@ -530,7 +585,9 @@ RSpec.describe "Admin dashboard", type: :request do
 
       days = page.css("svg .chart-day")
       today = days.last
-      expect(days.map { |day| day.at_css("text")&.text }).to eq([ "Dec 9", "Dec 10", "Dec 11", "Dec 12", "Dec 13", "Dec 14", "Today" ])
+      expect(days.map { |day| day.at_css("text")&.text }).to eq([ "09 Dec", "10 Dec", "11 Dec", "12 Dec", "13 Dec", "14 Dec", "Today" ])
+      # Seven bands are wide enough: every label, today's too, stands under the middle of its band.
+      expect(days.map { |day| [ day.at_css("text")["x"], day.at_css("text")["text-anchor"] ] }.uniq).to eq([ [ "50%", "middle" ] ])
       expect(days.map { |day| day["tabindex"] }).to eq(%w[-1 -1 -1 -1 -1 -1 0])
       days.each do |day|
         expect(day["role"]).to eq("img")
@@ -560,6 +617,8 @@ RSpec.describe "Admin dashboard", type: :request do
       body = Nokogiri::HTML5.fragment(response.body)
       expect(body.children.reject { |child| child.text? && child.text.strip.empty? }.map(&:name)).to eq([ "turbo-frame" ])
       expect(body.at_css("turbo-frame")["id"]).to eq("ai-usage")
+      # What the frame's controller puts the focus on once the frame has rendered: the link chosen now.
+      expect(body.css("[data-segmented-target='chosen']").map { |link| [ link.text, link["href"], link["aria-current"] ] }).to eq([ [ "30D", "/admin?days=30", "true" ] ])
       expect(body.css("h1, nav, aside, header, .stat, .status-line")).to be_empty
       expect(body.css("#ai-days tbody tr").size).to eq(30)
       expect(body.at_css("#ai-today").text.squish).to eq("Today 0.1412 USD of 3.00 USD · 2.8588 USD left")
@@ -590,6 +649,9 @@ RSpec.describe "Admin dashboard", type: :request do
       links = section("latest-products").css("ul > li > a")
       expect(links.map { |link| link["href"] }).to eq([ pictured, bare, third ].map { |product| "/admin/products/#{product.id}" })
       expect(card(pictured).text.squish).to eq("Pictured Statue 609.00 – 689.50 USD")
+      # A title is cut after two lines: the row's title has all of it.
+      expect(links.map { |link| link["title"] }).to eq([ "Pictured Statue", "Bare Statue", "Third Statue" ])
+      expect(card(pictured).at_css("span.line-clamp-2").text).to eq("Pictured Statue")
       expect(card(third).text.squish).to eq("Third Statue 300.00 EUR")
       expect_thumbnail(card(pictured), pictured.thumbnail_url)
       expect_placeholder(card(bare))
@@ -625,6 +687,27 @@ RSpec.describe "Admin dashboard", type: :request do
       expect(text_of("last-failure")).to eq("Last failure: fnc · failed 2026-11-20 10:00 UTC")
       expect(at("last-failure").at_css("a[href='/admin/sync_runs/#{failed.id}']").text.squish).to eq("fnc · failed")
       expect(section("recent-syncs").css("table")).to be_empty
+    end
+
+    # A skipped run found another one working and did nothing: it is a run like the others in the list, in the
+    # neutral tone and without an icon, and it is no failure.
+    it "shows a skipped run among the three as skipped, in the neutral tone, without an icon, and not as a failure" do
+      run("succeeded", at: t0 - 3.hours)
+      skipped = run("skipped", mode: "refresh", at: t0 - 2.hours)
+      run("partial", at: t0 - 1.hour)
+
+      get "/admin"
+
+      links = section("recent-syncs").css("ul > li > a")
+      expect(links.map { |link| link.text.squish }).to eq([
+        "2026-11-20 11:00 UTC, Incremental, partial", "2026-11-20 10:00 UTC, Refresh, skipped", "2026-11-20 09:00 UTC, Incremental, succeeded"
+      ])
+      row = links[1]
+      expect(row["href"]).to eq("/admin/sync_runs/#{skipped.id}")
+      expect(row.at_css(".badge")["class"].split).to eq(%w[badge badge-neutral])
+      expect(row.at_css(".badge svg")).to be_nil
+      expect(links.map { |link| link.at_css(".badge svg").present? }).to eq([ true, false, true ])
+      expect(at("last-failure")).to be_nil
     end
 
     it "names the supplier beside the mode where there is more than one" do

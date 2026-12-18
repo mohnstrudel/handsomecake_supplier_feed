@@ -35,8 +35,15 @@ module Admin
     # the plot. top, height: the bar's rectangle inside the plot's box, in
     # px; nil where the day draws no bar (no cost, or no record). label: the
     # day under the axis, where it is written; narrow: whether it is written
-    # in a narrow chart too. text: the day in a sentence.
-    Bar = Data.define(:day, :x, :band, :top, :height, :today, :label, :narrow, :text)
+    # in a narrow chart too; label_x, label_anchor: where in the band the
+    # label is put, and from which of its ends. text: the day in a sentence.
+    Bar = Data.define(:day, :x, :band, :top, :height, :today, :label, :narrow, :label_x, :label_anchor, :text)
+    # A day under the axis, written as the times and the date pill write a
+    # day (UiHelper::DAY), without the year: "09 Dec".
+    AXIS_DAY = "%d %b".freeze
+    # A period of more days than this has bands narrower than "Today" is
+    # long: its label ends where the plot ends, and never reaches past it.
+    WIDE_BANDS = 7
 
     # The chart of the days of Ai::Budget#daily. The last day is today.
     def cost_chart(days)
@@ -54,9 +61,9 @@ module Admin
     end
 
     # "15 Dec 2026: 0.1412 USD, 12 paid calls, 3 from the cache", or
-    # "9 Dec 2026: no record": the label, the title and the readout of a day.
+    # "09 Dec 2026: no record": the label, the title and the readout of a day.
     def day_text(day)
-      date = day.date.strftime("%-d %b %Y")
+      date = calendar_day(day.date)
       return "#{date}: no record" unless day.recorded
 
       "#{date}: #{usd(day.cost)}, #{pluralize(day.paid, 'paid call')}, #{day.cached} from the cache"
@@ -79,8 +86,16 @@ module Admin
       Bar.new(
         day: day, x: (band * index).round(4).to_s("F"), band: band.round(4).to_s("F"),
         top: height && (PLOT - height).to_s("F"), height: height && (height + FOOT).to_s("F"),
-        today: today, label: axis_label(day, index, count, today), narrow: narrow_label?(index, count), text: day_text(day)
+        today: today, label: axis_label(day, index, count, today), narrow: narrow_label?(index, count),
+        **label_place(today, count), text: day_text(day)
       )
+    end
+
+    # A label stands under the middle of its band. Today is the last band:
+    # where the bands are narrow, half of "Today" would stand outside the
+    # plot, so it is written up to the band's end.
+    def label_place(today, count)
+      today && count > WIDE_BANDS ? { label_x: "100%", label_anchor: "end" } : { label_x: "50%", label_anchor: "middle" }
     end
 
     # In px of the plot, to a tenth. A cost never leaves BigDecimal here.
@@ -94,9 +109,9 @@ module Admin
     # today, less a day so close to today that the two would overlap.
     def axis_label(day, index, count, today)
       return "Today" if today
-      return day.date.strftime("%b %-d") if count <= 7
+      return day.date.strftime(AXIS_DAY) if count <= WIDE_BANDS
 
-      day.date.strftime("%b %-d") if (index % 7).zero? && count - 1 - index > 3
+      day.date.strftime(AXIS_DAY) if (index % 7).zero? && count - 1 - index > 3
     end
 
     # A narrow chart (a phone, half a small window) has room for fewer
@@ -105,7 +120,7 @@ module Admin
     # (`chart-label-wide`), so that no label runs into the next.
     def narrow_label?(index, count)
       back = count - 1 - index
-      count <= 7 ? back.even? : back.zero? || back > 7
+      count <= WIDE_BANDS ? back.even? : back.zero? || back > 7
     end
   end
 end

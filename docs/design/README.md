@@ -28,6 +28,7 @@ approved, a name the app does not have), the rule holds.
 | a button, a badge, a card, a field, the flash | `app/assets/tailwind/components.css` | nothing: views name the class |
 | a part of the dashboard | its partial under `app/views/admin/dashboard/`; a wording in `Admin::DashboardHelper`; a number in its reader ("The dashboard" below) | `spec/requests/admin/dashboard_spec.rb` |
 | the chart of the model cost | `Admin::ChartHelper` (the geometry), `admin/dashboard/_cost_chart` (the drawing), the `chart-*` classes, `chart_controller.js` | `spec/helpers/admin/chart_helper_spec.rb`, `spec/javascript/chart_controller_source_spec.rb` |
+| how a day or a time is written | `Admin::UiHelper::DAY` (a day the server writes), `local_time_controller.js` (a time, in the viewer's zone) | `spec/helpers/admin/ui_helper_spec.rb`, `spec/javascript/local_time_controller_source_spec.rb`: the two read alike ("Days and times" below) |
 | the frame (sidebar, top bar, drawer, profile) | `app/views/layouts/admin.html.erb`, `app/views/admin/shared/_sidebar`, `_topbar`, `_profile`, `_logo`, `app/javascript/controllers/sidebar_controller.js` | `spec/requests/admin/frame_spec.rb` |
 
 `bin/rails tailwindcss:build` compiles the stylesheet; `bin/dev` watches it.
@@ -114,11 +115,11 @@ where it stands.
 | Logo | `admin/shared/_logo` (`variant: :sidebar`, `:topbar`, `:mark`) | The one logo; the favicon is the same file. |
 | Navigation | `nav-item`, `nav-item-child`; `Admin::NavigationHelper` | The page's entry carries `aria-current="page"`. |
 | Pill | `pill` | A small rounded label that is no status: the date beside the page title. |
-| Status line | `status-line`, `status-dot` with `status-dot-good`, `-warn`, `-bad` | One card, a list of entries in a row with dividers from 768 px. The dot is decoration; the words beside it say the same. |
+| Status line | `status-line`, `status-dot` with `status-dot-good`, `-warn`, `-bad` | One card, a list of entries, from 768 px in a row with a divider between two of them. No row starts with a divider, a wrapped row neither: every entry draws its divider at its start, and the list is moved left by a divider and its room and cut off there (`clip-path`), so no entry is told apart by its place. The dot is decoration; the words beside it say the same. |
 | Key figure | `stat` with `stat-info`, `stat-review`, `stat-error`, `stat-success`; inside it `stat-icon`, `stat-label`, `stat-value` | A card that is a link: a tinted surface, a full-colour tile with a white icon, the label and a large figure. It lifts by 1 px on hover, like `card-link`. |
 | Row link | `list-row` | A row of a card's list that is one link, as a grid; the view gives the columns (`grid-cols-[…]`) and the lines (`divide-y divide-line`). |
 | Icon tile | `icon-tile` with `icon-tile-info`, `-review`, `-error`, `-success`, `-ai`, `-neutral` | A soft square behind an icon, 36 px. |
-| Switch of two or three | `segmented`, `segmented-item` | Links in one frame; the chosen one carries `aria-current="true"`. |
+| Switch of two or three | `segmented`, `segmented-item` | Links in one frame; the chosen one carries `aria-current="true"`. Where they replace a Turbo frame they are in, `segmented_controller.js` on the frame puts the focus back on the chosen link once the frame has rendered (the link that was followed is gone by then); it moves no focus on a page that is loaded. |
 | Meter | `<progress class="meter">`, `meter-full` once the limit is reached | A share of a limit. The value and the maximum are attributes; the text beside it says both. |
 | Disclosure | `<details class="disclosure">` | What most visits do not need: a summary with a chevron that turns. Open without JavaScript. |
 | Chart | `chart-plot`, `chart-grid`, `chart-label`, `chart-bar`, `chart-bar-today`, `chart-gap`, `chart-day` | "The chart" below. |
@@ -174,12 +175,12 @@ page asks no model, the shop, Seal or the supplier, and writes nothing.
 | Part | Partial | Shows | Read from |
 | --- | --- | --- | --- |
 | Header | `show` | "Dashboard", the business day as a pill (`BUSINESS_TIME_ZONE`, written by the server: it is the day the budgets and the daily report count, not the viewer's), the button "Import by URL" | `FeedSettings` |
-| Status line | `_status_line` | The last synchronisation, the last scheduled run, the last reading of the shop's stock, each with its date and time and a word where it is partly done, failed, out of date or unknown; and the mode pill | `Admin::StatusLine`, `Imports::Automation::Mode` |
+| Status line | `_status_line` | The last synchronisation, the last scheduled run, the last reading of the shop's stock, each with its date and time and a word where it is partly done, failed, out of date or unknown; and the mode pill. The entry of the scheduled run tells the run only ("Last run …", "No run recorded"): that the scheduled run is off is said once, by the pill | `Admin::StatusLine`, `Imports::Automation::Mode` |
 | Key figures | `_key_figures` | New today (the UTC day, as the list behind it filters, and it says so), Needs review, Preparation failed, Ready · Not in shop | `Admin::CatalogNumbers`, `Admin::ShopNumbers` |
-| Needs attention | `_attention` | Up to nine reasons with their number, each a row that leads to its list; a reason with 0 is left out, and without any the card says "Nothing needs attention." The stock's numbers are not among them: they stay on Shop import, which counts them | `Admin::ShopNumbers`, `Admin::CatalogNumbers` |
+| Needs attention | `_attention` | Up to nine reasons with their number, each a row that leads to its list; a reason with 0 is left out, and without any the card says "Nothing needs attention." The card is as high as its rows, not as the card beside it. The stock's numbers are not among them: they stay on Shop import, which counts them | `Admin::ShopNumbers`, `Admin::CatalogNumbers` |
 | AI usage & cost | `_ai`, `_cost_chart` | Today and the month against their budgets, each as text and as a meter; whether model work is on, and why not; the estimated cost per day for 7 or 30 days as a chart, and the same days as a table | `Ai::Budget#summary`, `#daily` |
-| Latest products | `_latest_products` | The three newest listings whose details were read, with the supplier's own thumbnail at its stored URL and the supplier's price | `Product` |
-| Recent syncs | `_recent_syncs` | The three newest synchronisation runs, and the last one that failed | `SyncRun` |
+| Latest products | `_latest_products` | The three newest listings whose details were read, with the supplier's own thumbnail at its stored URL and the supplier's price. A title is cut after two lines; the row's `title` has all of it | `Product` |
+| Recent syncs | `_recent_syncs` | The three newest synchronisation runs, and the last one that failed. A skipped run is among them as "skipped", neutral and without an icon; it is no failure | `SyncRun` |
 | Supplier catalog | `_catalog` | Seven numbers of the supplier's listings | `Admin::CatalogNumbers` |
 | Shop | `_shop` | The products in the shop and how they stood when last read ([`SHOPIFY.md`](../SHOPIFY.md), "The dashboard") | `Admin::ShopNumbers` |
 | Suppliers | `_suppliers` | Each supplier with its last successful synchronisation and its three buttons; checkpoint, robots.txt policy and request interval folded into "Technical details" | `Supplier` |
@@ -191,6 +192,15 @@ syncs" puts a run's mode under its start and drops its heading row, and
 the chart names fewer days (Tailwind's `@container` on the card, `@sm:` and
 `@lg:` on what changes; "The chart" below). The four key figures stand in
 two columns below 1280 px.
+
+**Days and times.** A time is written by the server in UTC and turned by
+`local_time_controller.js` into the viewer's zone, in one fixed wording
+whatever the browser's language is: "03 Dec 2026, 19:47" (`en-GB`, 24
+hours), since the pages are in English. A day the server writes itself (the
+date pill, a day of the chart and of its table) reads the same way, "03 Dec
+2026" (`Admin::UiHelper::DAY`), and a day under the chart's axis is that
+without the year ("03 Dec"). The controller is the one every page with a
+time uses, so this holds for the whole admin interface.
 
 **Out of date** is a rule, not a setting: a thing that happens every hour
 is out of date after two intervals and a quarter of an hour (2 h 15 min),
@@ -255,6 +265,9 @@ library, no script that draws, no `<canvas>`.
   (`chart-label-wide`: of seven days every second, of thirty those within a
   week of today), and the stylesheet hides them by the chart's own width (a
   container query on `chart`, 26 rem), not by the window's.
+* **No label reaches past the plot.** A label stands under the middle of
+  its band; of thirty days the bands are narrower than "Today" is long, so
+  today's label ends where the plot ends (`Bar#label_x`, `#label_anchor`).
 * **Colour is never the only sign.** Today's bar is `primary` and its label
   says "Today" in bold; earlier days are `ai-mid`. Every text of the chart
   is `ink` or `muted`, never a bar's colour.
@@ -272,8 +285,10 @@ library, no script that draws, no `<canvas>`.
 * **7 or 30 days** is a link (`/admin`, `/admin?days=30`), so it works
   without JavaScript and can be bookmarked. With Turbo the card is a frame
   (`ai-usage`): the switch replaces the card alone, and the server answers
-  a request of that frame with the card alone. Any other value of `days` is
-  7.
+  a request of that frame with the card alone. The address moves with it
+  (`data-turbo-action="advance"`), so a reload shows the period that was
+  chosen, and the focus goes back to the chosen link
+  (`segmented_controller.js`). Any other value of `days` is 7.
 
 A further chart is drawn the same way: a helper for the geometry, a partial
 for the drawing, a table of the same numbers beside it.

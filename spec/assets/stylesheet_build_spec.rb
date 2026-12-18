@@ -73,6 +73,24 @@ RSpec.describe "The stylesheet", type: :request do
     expect(classes.reject { |name| css.match?(/\.#{name}[\s,:{>\[]/) }).to be_empty
   end
 
+  # From 768 px the entries of the status line stand in a row with a divider between two of them. Which entry
+  # starts a row when they wrap is the browser's to decide, so no entry is told apart by its place: every entry
+  # draws its divider at its start, and the list is moved left by a divider and its room and cut off there.
+  it "starts no row of the status line with a divider, the first row's or a wrapped one's" do
+    row = css[/@media \(width >= 48rem\)\s*\{\s*\.status-line > ul\s*\{.*?\}\s*\.status-line > ul > li\s*\{.*?\}\s*\}/m]
+    expect(row).to be_present
+    list = row[/\.status-line > ul\s*\{(.*?)\}/m, 1].squish
+    entry = row[/\.status-line > ul > li\s*\{(.*?)\}/m, 1].squish
+
+    expect(entry).to eq("padding-inline-start: 1rem; border-inline-start: 1px solid var(--color-line-strong);")
+    expect(list).to include("flex-wrap: wrap;", "margin-inline-start: calc(-1rem - 1px);", "clip-path: inset(-0.5rem -0.5rem -0.5rem 0.5rem);", "gap: 0.5rem 1rem;")
+    # No entry is an exception by its place in the list: the first of a wrapped row is not the first child.
+    expect(css.scan(/\.status-line[^{}]*(?:first-child|last-child|nth-child|first-of-type)[^{}]*\{/)).to be_empty
+    # Below 768 px the entries stand under each other, without a divider.
+    expect(declarations(".status-line > ul").first).to include("flex-direction: column;")
+    expect(declarations(".status-line > ul > li").first).not_to include("border")
+  end
+
   # A key figure's icon is white (the card's colour) on the tile its tone
   # names, and its text stands on the tone's tint.
   it "draws each key figure's white icon on a tile it can be seen on, and its text on a tint it can be read on" do

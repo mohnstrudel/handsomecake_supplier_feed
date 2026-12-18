@@ -51,6 +51,13 @@ module Admin
       [ low == high ? low : "#{low} – #{high}", product.currency ].compact.join(" ")
     end
 
+    # How a calendar day is written: "03 Dec 2026", as local_time_controller.js
+    # writes the day of a time ("03 Dec 2026, 19:47"), so that a day and a
+    # time side by side read alike.
+    DAY = "%d %b %Y".freeze
+
+    def calendar_day(date) = date.strftime(DAY)
+
     # UTC in the markup; the "local-time" Stimulus controller re-renders it in the viewer's zone.
     def timestamp(time, fallback: "—")
       return fallback if time.blank?
