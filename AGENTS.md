@@ -115,6 +115,9 @@ it works.
 | `app/controllers/oauth/`, `app/services/oauth/`, `config/initializers/doorkeeper.rb` | OAuth authorization server (Doorkeeper): consent, tokens, discovery documents, redirect policy. |
 | `app/controllers/admin/connected_apps_controller.rb` | Registering OAuth clients, last use, revoking access. |
 | `app/controllers/admin/`, `app/views/admin/` | Admin interface (Turbo, Stimulus, Tailwind). `app/views/admin/preparations/_shop_value.html.erb` and `app/javascript/controllers/combobox_controller.js`: the searchable list of the shop's entries for a variant's scale, edition and colour, over a plain `<select>`. |
+| `app/assets/tailwind/`, `app/assets/fonts/`, `app/assets/images/logo.svg` | The look of the admin interface: `tokens.css` (colours, radii, the shadow, the font, as variables of `@theme`; and the bridge that re-points `zinc` for pages not yet rebuilt), `base.css` (the font face, the focus ring, reduced motion), `components.css` (`btn`, `badge`, `card`, `field`, `flash`, `nav-item`, and the variants `rail:` and `drawer:`), all three imported by `application.css`; the font Inter as one file; the logo, the app's own drawing. |
+| `app/views/layouts/admin.html.erb`, `admin_login.html.erb`, `app/views/admin/shared/`, `app/helpers/admin/navigation_helper.rb`, `icon_helper.rb`, `app/javascript/controllers/sidebar_controller.js`, `flash_controller.js`, `submit_controller.js` | The frame of every admin page: the sidebar (`_sidebar`, `_profile`, `_logo`), the top bar and drawer of a narrow screen (`_topbar`), the flash, the page header and the pagination; `Admin::NavigationHelper` (the entries and which page marks which), `Admin::IconHelper` (the icons, inline SVG from a constant); the three controllers of the frame. |
+| `docs/design/` | The owner's two mockups, the tokens and components (`README.md`), and the licences of the font and the icons (`LICENSES.md`). |
 | `app/services/admin/` | What the lists and the dashboard of the admin interface read about the shop, from the database alone: `ShopLinks` (whether a listing or a prepared product is in the shop, as a lookup for a page and as a filter), `ShopNumbers` (the dashboard's numbers). They take the status by the rules of the section "Shop" (`ShopPush.latest_states`, `#status_of`); `Product` gets no association to the import layer, and nothing here reaches the API, the feeds or the MCP endpoint. |
 | `app/controllers/feeds_controller.rb`, `app/services/feeds/` | RSS and JSON Feed. |
 | `app/jobs/`, `config/queue.yml`, `config/recurring.yml`, `bin/jobs` | Background jobs, stored in PostgreSQL by Solid Queue. |
@@ -1362,6 +1365,51 @@ supplier on the same day, a time in UTC, or a recurring Solid Queue task
 for one of its jobs. `spec/services/daily/run_spec.rb` checks what it
 leaves alone. Update `docs/HEROKU_DEPLOYMENT.md` and `docs/IMPORT.md` in
 the same change.
+
+## Changing the look of the admin interface
+
+Read `docs/design/README.md` first.
+
+* **A colour, a radius, a shadow or the font comes from `tokens.css`.** A
+  button, a badge, a card or a field is its component class
+  (`components.css`); a view lays it out with utilities beside the class and
+  does not repeat a string of utilities for it. `base.css` and
+  `components.css` name no colour literal, and a text colour reaches 4.5:1
+  on its surface (`spec/assets/design_tokens_spec.rb`). A page that is
+  rebuilt names no `zinc` class: the count in that spec only goes down.
+* **Everything is served by the app.** The content security policy stays as
+  it is. Do not add a host to it, a font or an icon from a CDN, a `style`
+  attribute, an inline script or an inline style. A size that depends on
+  data is an SVG attribute, a `<progress>` value or a class.
+* **No Node build and no dependency.** Tailwind through the gem, importmap,
+  and Stimulus controllers that import Stimulus and nothing else, build no
+  markup from strings and set no style. Class names stay literal strings,
+  so that Tailwind finds them.
+* **The logo is the app's own drawing**, written from the grid in its
+  comment (`spec/assets/logo_spec.rb`). Do not add a picture that is not
+  ours, other than a product picture at a URL its supplier row stores; for
+  a prepared product, approved images only (rule 5). An icon is an entry of
+  `Admin::IconHelper::ICONS`, with its source in `docs/design/LICENSES.md`.
+* **A status is text**, with an icon where one helps; the colour only
+  supports it. A control has an accessible name, an icon is hidden from
+  screen readers, the focus is visible, and `prefers-reduced-motion` is
+  respected. A page has exactly one `<h1>`.
+* **The frame belongs to the layout.** An entry of the sidebar is a row of
+  `Admin::NavigationHelper::ENTRIES`, and every page marks exactly one. The
+  frame shows the signed-in administrator's e-mail address and nothing else
+  about a person; the sign-in page and the OAuth consent show nothing of
+  the frame.
+* **A change of the look changes no behaviour**: no route, no form, no
+  parameter, no new request to a model, the shop, Seal or the supplier, and
+  a button writes where it wrote before.
+* **No browser test in the repository** (owner, 2026-12-18): no Capybara,
+  Cuprite or the like. Request, helper and source specs prove what the
+  markup can prove; the look is checked on screenshots made outside the
+  repository, once per pull request (`docs/design/README.md`, "Looking at
+  it"). A new admin page gets its line in
+  `spec/requests/admin/frame_spec.rb` as well as in
+  `spec/requests/admin/sessions_spec.rb`.
+* Update `docs/design/README.md` in the same change.
 
 ## Style
 

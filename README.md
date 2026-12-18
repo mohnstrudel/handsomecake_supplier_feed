@@ -397,6 +397,7 @@ repository deploys nothing by itself.
 | [`docs/SHOPIFY.md`](docs/SHOPIFY.md) | Shop connection: app and access scopes, the inspection, the plan, the push and the activation of a draft, the stock (the owner's rule, purchases, the maintenance run, webhooks), the client, the selling plan group |
 | [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) | Every environment variable |
 | [`docs/HEROKU_DEPLOYMENT.md`](docs/HEROKU_DEPLOYMENT.md) | Deployment and operations on Heroku |
+| [`docs/design/README.md`](docs/design/README.md) | The look of the admin interface: the mockups, tokens, components, the frame, and how it is looked at |
 | [`AGENTS.md`](AGENTS.md) | Rules for people and coding agents changing this code |
 
 ## Not built yet

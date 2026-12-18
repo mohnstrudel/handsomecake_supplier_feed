@@ -730,6 +730,52 @@ known is never repeated by itself, because the mail may have arrived.
 Without `REPORT_TO` or SMTP settings the report is stored and not sent. The
 row keeps no address, only how many recipients there were.
 
+## The look of the admin interface
+
+[`design/README.md`](design/README.md) describes it; this is how it is built.
+
+**Tokens, then components, then pages.** The colours, radii, the shadow and
+the font are variables of Tailwind's `@theme` in
+`app/assets/tailwind/tokens.css`, each a utility as well (`text-ink`,
+`rounded-card`). What every page shares is a class of
+`app/assets/tailwind/components.css` (`btn`, `badge`, `card`, `field`,
+`nav-item`, `flash`), written with those variables and with no colour of its
+own, or a partial under `app/views/admin/shared/` where it has structure.
+`app/assets/tailwind/application.css` imports the three files, and the
+Tailwind CLI of `tailwindcss-rails` bundles them: there is still no Node.js
+build. Views name a component class and lay it out with utilities beside it.
+
+**The frame.** `layouts/admin.html.erb` puts every page of the admin
+interface beside one sidebar, whose entries are a frozen list
+(`Admin::NavigationHelper::ENTRIES`) that also says which page marks which
+entry. Its two states, the rail on a wide screen and the drawer on a narrow
+one, are attributes of `<html>` that `sidebar_controller.js` sets and two
+Tailwind variants read (`rail:`, `drawer:`); Turbo replaces `<body>` and
+keeps `<html>`, so a state holds from page to page. Without JavaScript the
+sidebar is there, expanded. `spec/requests/admin/frame_spec.rb` opens every
+GET route under `/admin` and fails for one it does not know.
+
+**The bridge.** The pages are rebuilt one pull request after the other
+(#77). Until its turn a page keeps its `zinc` utilities, and `tokens.css`
+re-points that scale at the new neutrals so that it fits the frame. The
+block goes with the last of those pull requests;
+`spec/assets/design_tokens_spec.rb` counts the files that still name `zinc`.
+
+**Two additions, and why.** A font file (`app/assets/fonts/InterVariable.woff2`,
+Inter, SIL Open Font License) and the path data of about twenty icons
+(`Admin::IconHelper::ICONS`, Lucide, ISC) are in the repository, with their
+licences in [`design/LICENSES.md`](design/LICENSES.md). Both are what the
+owner's design asks for, and both come without what the application avoids:
+the font is one static file that Propshaft serves with a digest
+(`font-src 'self'` covers it), the icons are inline SVG drawn by a helper
+from a constant of the code. Neither needs a build step, a package, a
+request to another host or a change of the content security policy. The logo
+(`app/assets/images/logo.svg`) is the application's own drawing.
+
+**No browser tests** (owner, 2026-12-18). Specs read the markup, the sources
+of the controllers and the compiled stylesheet; the look is checked on
+screenshots made outside the repository, once per pull request.
+
 ## Logging
 
 Production logs are one JSON object per line on STDOUT (`JsonLogFormatter`,
