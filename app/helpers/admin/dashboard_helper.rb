@@ -1,0 +1,166 @@
+module Admin
+  # The words of the dashboard (docs/design/README.md, "The dashboard"): the
+  # date pill, the status line with the mode pill, and the rows of "Needs
+  # attention". The readers say what is the case (Admin::StatusLine,
+  # Imports::Automation::Mode, Admin::CatalogNumbers, Admin::ShopNumbers);
+  # how it is worded is decided here, once.
+  module DashboardHelper
+    # A row of "Needs attention": a number above 0 and the list that shows
+    # exactly that number.
+    AttentionRow = Data.define(:label, :number, :path, :icon, :tone)
+
+    # The tile of a row by its tone (app/assets/tailwind/components.css).
+    ICON_TILES = {
+      good: "icon-tile-success", warn: "icon-tile-review", bad: "icon-tile-error", info: "icon-tile-info", ai: "icon-tile-ai",
+      neutral: "icon-tile-neutral"
+    }.freeze
+
+    # What the status line's dot says, in words: the dot itself is decoration.
+    STATUS_WORDS = { good: "Everything up to date", warn: "Something needs a look", bad: "Something failed" }.freeze
+    STATUS_DOTS = { good: "status-dot-good", warn: "status-dot-warn", bad: "status-dot-bad" }.freeze
+
+    # How the latest synchronisation ended where it did not end well.
+    SYNC_FAILURES = { "failed" => "latest run failed", "blocked" => "supplier refused", "interrupted" => "latest run interrupted" }.freeze
+
+    NOT_A_PERSON = "A person's confirmed push is not meant.".freeze
+
+    # The business day beside the title (owner, decision J): the day the shop
+    # counts, in its own zone. No local-time controller: a viewer's browser
+    # must not shift it.
+    def business_day_pill(now = Time.current)
+      day = FeedSettings.business_day(now)
+      tag.span(class: "pill", title: "Business day (#{FeedSettings.business_time_zone.tzinfo.name})") do
+        safe_join([ icon("calendar"), tag.time(day.strftime("%-d %b %Y"), datetime: day.iso8601) ])
+      end
+    end
+
+    # One entry of the status line: :sync, :run or :shop with its
+    # Admin::StatusLine::Entry. Every state is a word; the tone of a badge
+    # only supports it.
+    def status_entry(name, entry)
+      case name
+      when :sync then sync_entry(entry)
+      when :run then run_entry(entry)
+      when :shop then shop_entry(entry)
+      else raise ArgumentError, "No entry of the status line is named #{name.inspect}."
+      end
+    end
+
+    # :bad where an entry failed, :warn where one is partly done, out of date
+    # or unknown, :good otherwise. An entry that is off is no problem.
+    def status_tone(entries)
+      states = entries.map(&:state)
+      return :bad if states.include?("failed")
+
+      states.intersect?(%w[partial stale unknown]) ? :warn : :good
+    end
+
+    # What the scheduled run may write now (owner, decisions H and M), as a
+    # badge that leads to the runs. It speaks of the scheduled run only, and
+    # it names IMPORT_AUTOMATION_SHOP as a key, never its value.
+    def mode_pill(mode)
+      text, tone = mode_words(mode)
+      link_to admin_import_runs_path, title: mode_title(mode), class: "rounded-lg" do
+        tag.span(text, class: "badge #{UiHelper::TONES.fetch(tone)}")
+      end
+    end
+
+    # The rows of "Needs attention" (owner, decision Q), in their order, a row
+    # with 0 left out. Each number has one reader and links to the list that
+    # shows it.
+    def attention_rows(catalog, shop)
+      [
+        [ "Failed preparations", shop.failed, admin_imports_path(state: "failed"), "triangle-exclamation-point", :bad ],
+        [ "Shop import reviews", shop.review, admin_imports_path(state: "review"), "search", :warn ],
+        [ "Successor listings to decide", shop.successors_proposed, admin_imports_path(successor: "proposed"), "git-merge", :ai ],
+        [ "Franchises to confirm", shop.franchises_to_confirm, admin_franchises_path, "store", :info ],
+        [ "In the shop, something open", shop.something_open, admin_imports_path(shop: "open"), "shopping-bag", :warn ],
+        [ "Manual supplier checks", catalog.needs_review, admin_products_path(flag: "needs_review"), "flag", :warn ],
+        [ "Missing full price", catalog.unknown_price, admin_products_path(flag: "unknown_price"), "tag", :ai ],
+        [ "Missing images", catalog.missing_images, admin_products_path(flag: "missing_images"), "image", :neutral ],
+        [ "Details not read", catalog.failed, admin_products_path(status: "failed"), "file-x", :bad ]
+      ].filter_map { |label, number, path, icon, tone| AttentionRow.new(label:, number:, path:, icon:, tone:) if number.positive? }
+    end
+
+    # What is spent of a budget, for the amount, the bar and its label.
+    # { day: …, month: … } of Ai::Budget#summary gives one each.
+    def budget_meter(spent, limit)
+      raise ArgumentError, "Money is a BigDecimal, never a Float." if [ spent, limit ].any?(Float)
+
+      # A sum over no row is the Integer 0.
+      spent, limit = spent.to_d, limit.to_d
+      none = !limit.positive?
+      {
+        left: [ limit - spent, 0 ].max, used_up: spent >= limit, none: none,
+        # A <progress> needs a max above 0: without a budget the bar is full.
+        max: (none ? BigDecimal("1") : limit).to_s("F"), value: (none ? BigDecimal("1") : [ spent, limit ].min).to_s("F")
+      }
+    end
+
+    private
+
+    def sync_entry(entry)
+      return "Last sync: never" if entry.state == "unknown"
+
+      words = [ safe_join([ "Last sync ", timestamp(entry.at) ]) ]
+      case entry.state
+      when "partial" then words << link_to(badge("partly successful", :warn), admin_sync_run_path(entry.run), class: "rounded-lg")
+      when "failed" then words << link_to(badge(SYNC_FAILURES.fetch(entry.run.status), :bad), admin_sync_run_path(entry.run), class: "rounded-lg")
+      when "stale" then words << badge("out of date", :warn)
+      end
+      safe_join(words, " ")
+    end
+
+    def run_entry(entry)
+      return "No scheduled run recorded yet" if entry.state == "unknown"
+      return safe_join([ "Scheduled run off", (safe_join([ tag.span("· last run", class: "text-muted"), timestamp(entry.at) ], " ") if entry.at) ].compact, " ") if entry.state == "off"
+
+      words = [ link_to(safe_join([ "Last run ", timestamp(entry.at) ]), admin_import_runs_path, class: "rounded hover:underline") ]
+      case entry.state
+      when "partial" then words << badge("partly done", :warn)
+      when "failed" then words << badge(entry.run.status, :bad)
+      when "stale" then words << badge("out of date", :warn)
+      end
+      safe_join(words, " ")
+    end
+
+    def shop_entry(entry)
+      return "Shop not connected" if entry.state == "off"
+      return "Shop stock: never read" if entry.state == "unknown"
+
+      words = [ safe_join([ "Shop stock read ", timestamp(entry.at) ]) ]
+      words << badge("out of date", :warn) if entry.state == "stale"
+      safe_join(words, " ")
+    end
+
+    # The table of docs/design/README.md, "The mode pill". "Preview only"
+    # stands only where the scheduled run writes nothing and nothing is
+    # released.
+    def mode_words(mode)
+      return [ "Scheduled run off", :neutral ] if mode.off?
+      return [ "Preview only · No Shopify writes", :info ] if mode.released.empty?
+      return [ "No Shopify writes · IMPORT_AUTOMATION_SHOP does not name the shop", :warn ] if mode.held == :shop_not_named
+      return [ "No Shopify writes · stopped by an administrator", :warn ] if mode.held
+
+      [ written(mode.writes), :ai ]
+    end
+
+    def written(writes)
+      drafts = if writes.include?(:draft) && writes.include?(:activation) then "Creates and activates drafts"
+      elsif writes.include?(:draft) then "Creates drafts"
+      elsif writes.include?(:activation) then "Activates drafts"
+      else "Dry runs"
+      end
+      # A kind of write added to Writer::RELEASES later is named by its key until it is worded here.
+      others = (writes - %i[draft activation stock]).map { |kind| "Writes: #{kind.to_s.humanize(capitalize: false)}" }
+      [ drafts, ("Keeps the stock" if writes.include?(:stock)), *others ].compact.join(" · ")
+    end
+
+    def mode_title(mode)
+      stage = if mode.unknown then "IMPORT_AUTOMATION is \"#{mode.unknown}\", which is no stage of this version: the scheduled run is off."
+      else "The stage of the scheduled run is #{mode.stage} (IMPORT_AUTOMATION)#{', and it keeps the stock (IMPORT_AUTOMATION_STOCK)' if mode.released.include?(:stock)}."
+      end
+      "#{stage} #{NOT_A_PERSON}"
+    end
+  end
+end

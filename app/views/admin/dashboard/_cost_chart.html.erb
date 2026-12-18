@@ -1,0 +1,35 @@
+<%# locals: (chart:, days:) -%>
+<%# The estimated cost per day as bars, drawn here on the server (Admin::ChartHelper has the geometry): no script draws
+    it, and no size is a style. Two drawings side by side: the labels of the cost axis, and the plot, whose horizontal
+    positions are per cent and whose vertical ones are px. Each day is one group with its sentence as its name, its
+    title and its text for the readout (chart_controller.js); the table under the chart has the same numbers. -%>
+<% height = Admin::ChartHelper::HEIGHT; baseline = Admin::ChartHelper::BASELINE %>
+<figure class="mt-4 px-4" data-controller="chart">
+  <figcaption class="text-xs text-muted">Estimated cost per day, last <%= days %> days · USD, estimated</figcaption>
+  <div class="mt-1 flex">
+    <svg class="flex-none" width="52" height="<%= height %>" aria-hidden="true" focusable="false">
+      <% chart.ticks.each do |tick| %><text class="chart-label" x="46" y="<%= tick.y + 4 %>" text-anchor="end"><%= tick.label %></text><% end %>
+    </svg>
+    <svg class="chart-plot min-w-0 flex-1" width="100%" height="<%= height %>" role="group" aria-label="Estimated cost per day in USD, last <%= days %> days">
+      <% chart.ticks.each do |tick| %><line class="chart-grid" x1="0" x2="100%" y1="<%= tick.y %>" y2="<%= tick.y %>"/><% end %>
+      <% chart.bars.each do |bar| %>
+        <svg x="<%= bar.x %>%" width="<%= bar.band %>%" height="<%= height %>">
+          <g class="chart-day" role="img" aria-label="<%= bar.text %>" tabindex="<%= bar.today ? 0 : -1 %>" data-chart-target="day" data-chart-text="<%= bar.text %>"
+             data-action="pointerenter->chart#show focusin->chart#show click->chart#show pointerleave->chart#reset focusout->chart#reset keydown->chart#move">
+            <title><%= bar.text %></title>
+            <rect x="0" y="0" width="100%" height="<%= baseline %>" rx="4"/>
+            <% if bar.height %>
+              <svg y="<%= Admin::ChartHelper::AIR %>" width="100%" height="<%= Admin::ChartHelper::PLOT %>">
+                <rect class="<%= bar.today ? 'chart-bar chart-bar-today' : 'chart-bar' %>" x="15%" width="70%" y="<%= bar.top %>" height="<%= bar.height %>" rx="4"/>
+              </svg>
+            <% elsif !bar.day.recorded %>
+              <line class="chart-gap" x1="35%" x2="65%" y1="<%= baseline - 3 %>" y2="<%= baseline - 3 %>"/>
+            <% end %>
+            <% if bar.label %><text class="<%= bar.today ? 'chart-label chart-label-today' : 'chart-label' %>" x="50%" y="<%= Admin::ChartHelper::LABELS_AT %>" text-anchor="middle"><%= bar.label %></text><% end %>
+          </g>
+        </svg>
+      <% end %>
+    </svg>
+  </div>
+  <p class="mt-2 min-h-5 text-sm font-medium text-ink" data-chart-target="readout"><%= chart.bars.last.text %></p>
+</figure>
