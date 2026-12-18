@@ -4,6 +4,10 @@
 class AiRequest < ApplicationRecord
   STATUSES = %w[reserved succeeded refused cached failed].freeze
   COST_BASES = %w[usage reservation none].freeze
+  # The calls that were sent to the provider and came back: what a count of
+  # paid calls counts. A reservation is still running, an answer from the
+  # cache was never sent.
+  PAID = %w[succeeded refused failed].freeze
   # What a row counts for against a budget: the reservation while the call is
   # running, the estimate once it has finished.
   COMMITTED_SQL = "CASE WHEN status = 'reserved' THEN reserved_cost ELSE COALESCE(estimated_cost, 0) END".freeze
@@ -19,7 +23,7 @@ class AiRequest < ApplicationRecord
   validates :estimated_cost, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
 
   scope :reserved, -> { where(status: "reserved") }
-  scope :paid, -> { where(status: %w[succeeded refused failed]) }
+  scope :paid, -> { where(status: PAID) }
   scope :since, ->(time) { where(started_at: time..) }
   scope :for_run, ->(run_key) { where(run_key: run_key) }
 

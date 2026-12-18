@@ -51,4 +51,53 @@ RSpec.describe Admin::ShopNumbers do
     expect(numbers).to have_attributes(listings: 0, prepared: 0, ready: 0, excluded: 0, in_shop: 0, something_open: 0, ready_not_in_shop: 0)
     expect(numbers.readings).to have_attributes(statuses: {}, unread: 0, oldest: nil)
   end
+
+  # What the dashboard and Shop import both take from here (#77, PR 2).
+  describe "the states, the proposals, the franchises and the stock's reading" do
+    it "counts the products in review and the failed ones, with one grouped query for every state" do
+      shop_in_every_state(now: now)
+      numbers = described_class.new
+
+      expect(count_queries { expect([ numbers.review, numbers.failed, numbers.ready, numbers.excluded, numbers.prepared ]).to eq([ 3, 1, 5, 2, 13 ]) }).to eq(1)
+      expect(numbers.states).to eq("new" => 1, "waiting" => 1, "failed" => 1, "review" => 3, "ready" => 5, "excluded" => 2)
+      expect(numbers.review).to eq(PreparedProduct.where(state: "review").count)
+      expect(numbers.failed).to eq(PreparedProduct.where(state: "failed").count)
+    end
+
+    it "counts the prepared products with an open successor proposal, on either side, and no other" do
+      supplier = create(:fnc_supplier)
+      old, fresh = closed_preorder(supplier: supplier), new_listing(supplier: supplier)
+      SuccessorCandidate.create!(prepared_product: old, successor: fresh, product: fresh.supplier_product, former_product: old.supplier_product)
+      refused_old, refused_new = closed_preorder(supplier: supplier, character: "Rellana"), new_listing(supplier: supplier, character: "Rellana")
+      SuccessorCandidate.create!(prepared_product: refused_old, successor: refused_new, status: "refused", decided_by: "owner@example.com", decided_at: now)
+
+      expect(described_class.new.successors_proposed).to eq(2)
+      expect(PreparedProduct.successor_proposed).to contain_exactly(old, fresh)
+    end
+
+    it "counts the franchises nobody confirmed yet" do
+      create(:franchise)
+      create_list(:franchise, 2, status: "proposed", origin: "model")
+
+      expect(described_class.new.franchises_to_confirm).to eq(2)
+    end
+
+    it "gives the time the shop's stock was last read for any variant, or nil" do
+      expect(described_class.new.stock_read_at).to be_nil
+
+      prepared = stocked_product(skus: %w[messmer-regular messmer-deluxe], managed: true, now: now)
+      shop_stated(prepared.shop_variants.first, 2, at: now - 3.hours)
+      shop_stated(prepared.shop_variants.second, 1, at: now - 1.hour)
+      numbers = described_class.new
+
+      expect(numbers.stock_read_at).to eq(now - 1.hour)
+      expect(count_queries { numbers.stock_read_at }).to eq(0)
+    end
+
+    it "asks for the stock's reading once, also where there is none" do
+      numbers = described_class.new
+
+      expect(count_queries { 2.times { numbers.stock_read_at } }).to eq(1)
+    end
+  end
 end

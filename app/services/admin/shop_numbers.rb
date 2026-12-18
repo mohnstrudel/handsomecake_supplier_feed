@@ -3,7 +3,10 @@ module Admin
   # the import and its pushes recorded. Nothing here asks the shop. A number
   # that links to a list is counted with that list's filter
   # (Admin::ShopLinks), and the status last read by the rules of the section
-  # "Shop" (ShopPush.latest_states, #status_of, #read_at).
+  # "Shop" (ShopPush.latest_states, #status_of, #read_at). Shop import takes
+  # its state counts, its successor proposals, its franchises to confirm and
+  # the time of the stock's reading from here too, so that the two pages
+  # cannot count two ways.
   class ShopNumbers
     # Of the products in the shop: how many had which status when a push
     # last read them ({ "ACTIVE" => 3, "DRAFT" => 1 }), how many no push has
@@ -17,6 +20,25 @@ module Admin
     def prepared = states.values.sum
     def ready = states.fetch("ready", 0)
     def excluded = states.fetch("excluded", 0)
+    # Prepared products a person has to look at, and those a step failed on.
+    def review = states.fetch("review", 0)
+    def failed = states.fetch("failed", 0)
+
+    # { "ready" => 5, "review" => 3, … }: one grouped query for every state.
+    def states = @states ||= PreparedProduct.group(:state).count
+
+    # Prepared products with an open successor proposal, on either side.
+    def successors_proposed = @successors_proposed ||= PreparedProduct.successor_proposed.count
+
+    # Franchises a model named that no person confirmed yet.
+    def franchises_to_confirm = @franchises_to_confirm ||= Franchise.proposed.count
+
+    # When the shop's stock was last read for any variant, or nil.
+    def stock_read_at
+      return @stock_read_at if defined?(@stock_read_at)
+
+      @stock_read_at = ShopVariant.maximum(:shop_read_at)
+    end
 
     # Prepared products with a link to a product of the shop, by origin, and
     # those whose latest push left something open.
@@ -39,7 +61,6 @@ module Admin
 
     private
 
-    def states = @states ||= PreparedProduct.group(:state).count
     def shop(filter) = (@shop ||= {})[filter] ||= ShopLinks.prepared(PreparedProduct.all, filter).count
   end
 end
