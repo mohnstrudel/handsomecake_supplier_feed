@@ -1,0 +1,13 @@
+<%# locals: (variant: :sidebar) -%>
+<%# The one logo of the admin interface: our own drawing (app/assets/images/logo.svg) and the wordmark as text.
+    The sidebar shows it stacked, the top bar of a narrow screen in a row, and the sign-in pages the drawing
+    alone (variant: :mark), since their own heading says the name. The drawing is decoration; the wordmark is
+    the name of the link around it, so in the rail it stays for screen readers. -%>
+<% picture = { sidebar: "size-[3.75rem] lg:rail:size-10", topbar: "size-9", mark: "size-20" }.fetch(variant) %>
+<%= image_tag "logo.svg", alt: "", width: 60, height: 60, class: picture %>
+<% unless variant == :mark %>
+  <span class="<%= variant == :sidebar ? "mt-2 block lg:rail:sr-only" : "block" %>">
+    <span class="<%= variant == :sidebar ? "block text-[1.375rem] font-extrabold leading-7 tracking-tight text-ink" : "block text-base font-extrabold leading-5 tracking-tight text-ink" %>">HandsomeCake</span>
+    <span class="<%= variant == :sidebar ? "block text-sm text-muted" : "block text-xs leading-4 text-muted" %>">Supplier Feed</span>
+  </span>
+<% end %>
