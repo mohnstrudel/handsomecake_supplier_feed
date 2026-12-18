@@ -63,6 +63,53 @@ RSpec.describe "The stylesheet", type: :request do
     expect(css.scan(/\[data-(?:sidebar|drawer)="?[a-z]+"?\]/).uniq).to contain_exactly('[data-sidebar="collapsed"]', '[data-drawer="open"]')
   end
 
+  # The dashboard (#77, PR 2; docs/design/README.md, "Components").
+  it "holds the components of the dashboard" do
+    classes = %w[pill status-line status-dot status-dot-good status-dot-warn status-dot-bad stat stat-info stat-review stat-error stat-success
+                 stat-icon stat-label stat-value list-row icon-tile segmented segmented-item meter meter-full disclosure
+                 chart-plot chart-grid chart-label chart-label-today chart-bar chart-bar-today chart-gap chart-day] +
+      %w[success review error info ai neutral].map { |tone| "icon-tile-#{tone}" }
+
+    expect(classes.reject { |name| css.match?(/\.#{name}[\s,:{>\[]/) }).to be_empty
+  end
+
+  # A key figure's icon is white (the card's colour) on the tile its tone
+  # names, and its text stands on the tone's tint.
+  it "draws each key figure's white icon on a tile it can be seen on, and its text on a tint it can be read on" do
+    tones = %w[info review error success].to_h do |tone|
+      rule = declarations(".stat-#{tone}").join(" ")
+      [ tone, [ rule[/--stat-tile: var\(--color-([a-z-]+)\)/, 1], rule[/--stat-tint: var\(--color-([a-z-]+)\)/, 1] ] ]
+    end
+
+    expect(tones).to eq("info" => %w[info-strong info-soft], "review" => %w[review-solid review-soft], "error" => %w[error-strong error-soft],
+                        "success" => %w[success-solid success-soft])
+    tones.each_value do |tile, tint|
+      expect(contrast(token("card"), token(tile))).to be >= 3
+      expect(contrast(token("ink"), token(tint))).to be >= 4.5
+      expect(contrast(token("muted"), token(tint))).to be >= 4.5
+    end
+    expect(declarations(".stat-icon").join).to include("background-color: var(--stat-tile);", "color: var(--color-card);")
+    expect(declarations(".stat").join).to include("background-color: var(--stat-tint);", "color: var(--color-ink);")
+  end
+
+  it "draws the chart's bars in two tones of one colour, and its text never in a bar's colour" do
+    expect(declarations(".chart-bar").join).to include("fill: var(--color-ai-mid);")
+    expect(declarations(".chart-bar-today")).to eq([ "fill: var(--color-primary);" ])
+    expect(declarations(".chart-label").join).to include("fill: var(--color-muted);")
+    expect(declarations(".chart-label-today").join).to include("fill: var(--color-ink);")
+    expect(css.index(/\.chart-bar-today\s*\{/)).to be > css.index(/\.chart-bar\s*\{/)
+  end
+
+  it "styles a budget's bar alike in every browser, and a used-up one in the error tone" do
+    %w[.meter::-webkit-progress-value .meter::-moz-progress-bar].each { |selector| expect(declarations(selector).join).to include("background-color: var(--color-primary);") }
+    %w[.meter-full::-webkit-progress-value .meter-full::-moz-progress-bar].each { |selector| expect(declarations(selector)).to eq([ "background-color: var(--color-error-strong);" ]) }
+    expect(declarations(".meter").join).to match(/appearance: none;/)
+  end
+
+  it "marks the current item of a switch by its state, in the primary colour with white text" do
+    expect(declarations('.segmented-item[aria-current="true"]')).to eq([ "background-color: var(--color-primary); color: var(--color-card);" ])
+  end
+
   # A rule of the compiled stylesheet whose selector list holds this selector: its declarations.
   def declarations(selector)
     css.scan(/(?:^|\})\s*([^{}@]+)\{([^{}]*)\}/).filter_map { |selectors, block| block.squish if selectors.split(",").map(&:squish).include?(selector) }
@@ -101,7 +148,7 @@ RSpec.describe "The stylesheet", type: :request do
 
     expect(block).to be_present
     expect(block).to match(/transition:\s*none\s*!important/).and match(/animation:\s*none\s*!important/).and match(/transform:\s*none\s*!important/)
-    expect(block).to include(".btn", ".card-link")
+    expect(block).to include(".btn", ".card-link", ".stat")
   end
 
   it "shows one ring where the keyboard is" do

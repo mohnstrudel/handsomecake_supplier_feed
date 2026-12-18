@@ -5,7 +5,7 @@ require "rails_helper"
 # read on the surface it stands on, that no colour is written outside
 # tokens.css, and that the bridge for the pages not yet rebuilt only shrinks.
 RSpec.describe "The design tokens" do
-  VIEWS_THAT_NAME_ZINC = 42
+  VIEWS_THAT_NAME_ZINC = 40
 
   it "holds the ten colours of the brief, exactly" do
     expect(design_tokens).to include(
@@ -34,6 +34,9 @@ RSpec.describe "The design tokens" do
     %w[card primary], %w[card error-ink], %w[primary card], %w[primary ai-soft],
     %w[ai-ink ai-soft], %w[success-ink success-soft], %w[review-ink review-soft], %w[error-ink error-soft], %w[info-ink info-soft],
     %w[ai-ink card], %w[success-ink card], %w[review-ink card], %w[error-ink card], %w[info-ink card],
+    # The dashboard's tinted key figures: the label and the number are ink, a note is muted.
+    %w[ink info-soft], %w[ink review-soft], %w[ink error-soft], %w[ink success-soft],
+    %w[muted info-soft], %w[muted review-soft], %w[muted error-soft], %w[muted success-soft],
     # The bridge: where the pages not yet rebuilt write text today.
     %w[zinc-400 card], %w[zinc-500 card], %w[zinc-600 card], %w[zinc-700 card], %w[zinc-800 card], %w[zinc-900 card], %w[zinc-950 card],
     %w[zinc-500 canvas], %w[zinc-600 canvas], %w[zinc-700 canvas], %w[zinc-800 canvas], %w[zinc-900 canvas]
@@ -42,6 +45,25 @@ RSpec.describe "The design tokens" do
     it "lets #{text} be read on #{surface}" do
       expect(contrast(token(text), token(surface))).to be >= 4.5
     end
+  end
+
+  # A white icon on its tile, and a mark of a chart on the card: 3:1 or
+  # better (WCAG 2, 1.4.11). The `-strong` orange and green are too light
+  # for a white icon (2.5 and 2.6), which is why the key figures of the
+  # dashboard take the `-solid` ones (owner, 2026-12-18, decision O).
+  marks_on_surface = [
+    %w[card info-strong], %w[card review-solid], %w[card error-strong], %w[card success-solid],
+    %w[ai-mid card], %w[primary card], %w[success-solid card], %w[review-solid card], %w[error-ink card]
+  ]
+  marks_on_surface.each do |mark, surface|
+    it "lets #{mark} be seen on #{surface}" do
+      expect(contrast(token(mark), token(surface))).to be >= 3
+    end
+  end
+
+  it "knows why the key figures do not take the -strong orange and green: a white icon is lost on them" do
+    expect(contrast(token("card"), token("review-strong"))).to be < 3
+    expect(contrast(token("card"), token("success-strong"))).to be < 3
   end
 
   it "computes a contrast as WCAG does" do
@@ -76,5 +98,17 @@ RSpec.describe "The design tokens" do
     still = views.select { |file| file.read.match?(/\bzinc-\d/) }.map { |file| file.relative_path_from(Rails.root).to_s }
 
     expect(still.size).to be <= VIEWS_THAT_NAME_ZINC, "#{still.size} files name zinc:\n#{still.sort.join("\n")}"
+  end
+
+  # The dashboard is rebuilt (#77, PR 2): it names the tokens, so the two
+  # pairs the review of PR 1 found under 4.5:1 (zinc-400 on subtle and on
+  # ai-soft) cannot occur on it.
+  it "finds no zinc class, and no colour of Tailwind's own palette, in the rebuilt dashboard" do
+    files = Rails.root.glob("app/views/admin/dashboard/*.erb") + [ Rails.root.join("app/helpers/admin/dashboard_helper.rb"), Rails.root.join("app/helpers/admin/chart_helper.rb"),
+                                                                   Rails.root.join("app/views/admin/shared/_page_header.html.erb") ]
+    palette = /\b(?:zinc|slate|gray|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/
+
+    expect(files.size).to be >= 14
+    expect(files.select { |file| file.read.match?(palette) }.map { |file| file.basename.to_s }).to eq([])
   end
 end

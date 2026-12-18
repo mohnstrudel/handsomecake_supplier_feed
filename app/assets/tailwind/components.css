@@ -203,6 +203,393 @@
     box-shadow: 0 3px 6px color-mix(in srgb, var(--color-ink) 5%, transparent), 0 12px 28px color-mix(in srgb, var(--color-ink) 7%, transparent);
   }
 
+  /* ---------------------------------------------------- pill, status line */
+
+  /* A small outlined label beside a title: the dashboard's business day. */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-control);
+    background-color: var(--color-card);
+    color: var(--color-muted);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    white-space: nowrap;
+  }
+
+  .pill > svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+  }
+
+  /*
+   * The dashboard's status line: a dot and entries in a row with dividers.
+   * Below 768 px the entries stand under each other and the dividers go.
+   */
+  .status-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    padding: 0.75rem 1rem;
+    font-size: 0.9375rem;
+    line-height: 1.5rem;
+  }
+
+  .status-line > ul {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .status-line > ul > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    font-weight: 500;
+  }
+
+  @media (width >= 48rem) {
+    .status-line > ul {
+      flex-direction: row;
+      flex-wrap: wrap;
+      gap: 0.5rem 0;
+    }
+
+    .status-line > ul > li {
+      padding-inline: 1rem;
+      border-inline-start: 1px solid var(--color-line-strong);
+    }
+
+    .status-line > ul > li:first-child {
+      padding-inline-start: 0;
+      border-inline-start: 0;
+    }
+  }
+
+  /* Decoration: the words beside it say what it says. */
+  .status-dot {
+    flex: none;
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 9999px;
+  }
+
+  .status-dot-good { background-color: var(--color-success-solid); }
+  .status-dot-warn { background-color: var(--color-review-solid); }
+  .status-dot-bad { background-color: var(--color-error-ink); }
+
+  /* --------------------------------------------------------- key figure */
+
+  /*
+   * A key figure of the dashboard: a tinted card that is a link, with an icon
+   * tile, a label and a number. It lifts on hover like a card that is a link.
+   */
+  .stat {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    height: 100%;
+    padding: 1.25rem;
+    border: 1px solid var(--stat-edge);
+    border-radius: var(--radius-card);
+    background-color: var(--stat-tint);
+    box-shadow: var(--shadow-card);
+    color: var(--color-ink);
+    transition: transform 160ms ease, box-shadow 160ms ease;
+  }
+
+  .stat:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 3px 6px color-mix(in srgb, var(--color-ink) 5%, transparent), 0 12px 28px color-mix(in srgb, var(--color-ink) 7%, transparent);
+  }
+
+  /* The tint is the tone's `-soft`; the tile behind the white icon holds 3:1 with it. */
+  .stat-info { --stat-tint: var(--color-info-soft); --stat-tile: var(--color-info-strong); }
+  .stat-review { --stat-tint: var(--color-review-soft); --stat-tile: var(--color-review-solid); }
+  .stat-error { --stat-tint: var(--color-error-soft); --stat-tile: var(--color-error-strong); }
+  .stat-success { --stat-tint: var(--color-success-soft); --stat-tile: var(--color-success-solid); }
+
+  .stat-info,
+  .stat-review,
+  .stat-error,
+  .stat-success {
+    --stat-edge: color-mix(in srgb, var(--stat-tile) 22%, var(--stat-tint));
+  }
+
+  .stat-icon {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 3rem;
+    height: 3rem;
+    border-radius: 0.875rem;
+    background-color: var(--stat-tile);
+    color: var(--color-card);
+  }
+
+  .stat-icon > svg {
+    width: 1.625rem;
+    height: 1.625rem;
+  }
+
+  .stat-label {
+    display: block;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+  }
+
+  .stat-value {
+    display: block;
+    font-size: 2.25rem;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ------------------------------------------------- row link, icon tile */
+
+  /*
+   * A row of a card that is a link: 44 px high or more. Its columns are the
+   * view's (`grid-cols-[…]` beside the class); the line between two rows is
+   * the list's (`divide-y divide-line`).
+   */
+  .list-row {
+    display: grid;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 2.75rem;
+    padding: 0.625rem 0.5rem;
+    border-radius: 0.5rem;
+    color: var(--color-ink);
+  }
+
+  .list-row:hover {
+    background-color: var(--color-subtle);
+  }
+
+  /* Inside the row, so that the card does not cut the ring off. */
+  .list-row:focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* The chevron at the end of a row, and any other icon standing alone in it. */
+  .list-row > svg {
+    width: 1.125rem;
+    height: 1.125rem;
+    flex: none;
+    color: var(--color-muted);
+  }
+
+  /* The small tile of a row: the tone's `-soft` with an icon in the tone's `-ink`. */
+  .icon-tile {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 0.625rem;
+  }
+
+  .icon-tile > svg {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  .icon-tile-success { background-color: var(--color-success-soft); color: var(--color-success-ink); }
+  .icon-tile-review { background-color: var(--color-review-soft); color: var(--color-review-ink); }
+  .icon-tile-error { background-color: var(--color-error-soft); color: var(--color-error-ink); }
+  .icon-tile-info { background-color: var(--color-info-soft); color: var(--color-info-ink); }
+  .icon-tile-ai { background-color: var(--color-ai-soft); color: var(--color-ai-ink); }
+  .icon-tile-neutral { background-color: var(--color-subtle); color: var(--color-muted); }
+
+  /* ---------------------------------------------- switch, meter, details */
+
+  /* A switch between two or three views of the same thing: links, the current one marked with aria-current. */
+  .segmented {
+    display: inline-flex;
+    padding: 0.125rem;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-control);
+    background-color: var(--color-subtle);
+  }
+
+  .segmented-item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 1.75rem;
+    padding: 0.125rem 0.625rem;
+    border-radius: 0.5rem;
+    color: var(--color-muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+  }
+
+  .segmented-item:hover {
+    color: var(--color-ink);
+  }
+
+  .segmented-item[aria-current="true"] {
+    background-color: var(--color-primary);
+    color: var(--color-card);
+  }
+
+  /* A <progress>: how much of a budget is used. Its value and its max are attributes. */
+  .meter {
+    display: block;
+    width: 100%;
+    height: 0.375rem;
+    overflow: hidden;
+    border: 0;
+    border-radius: 9999px;
+    background-color: var(--color-line);
+    color: var(--color-primary);
+    appearance: none;
+  }
+
+  .meter::-webkit-progress-bar {
+    border-radius: 9999px;
+    background-color: var(--color-line);
+  }
+
+  .meter::-webkit-progress-value {
+    border-radius: 9999px;
+    background-color: var(--color-primary);
+  }
+
+  .meter::-moz-progress-bar {
+    border-radius: 9999px;
+    background-color: var(--color-primary);
+  }
+
+  /* Used up: the words beside it say so; the colour only supports them. */
+  .meter-full {
+    color: var(--color-error-strong);
+  }
+
+  .meter-full::-webkit-progress-value {
+    background-color: var(--color-error-strong);
+  }
+
+  .meter-full::-moz-progress-bar {
+    background-color: var(--color-error-strong);
+  }
+
+  /* A <details> whose <summary> shows a chevron that turns when it opens. */
+  .disclosure > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 1.75rem;
+    border-radius: 0.375rem;
+    color: var(--color-muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    list-style: none;
+  }
+
+  .disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .disclosure > summary:hover {
+    color: var(--color-ink);
+  }
+
+  .disclosure > summary > svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+    transition: transform 160ms ease;
+  }
+
+  .disclosure[open] > summary > svg {
+    transform: rotate(90deg);
+  }
+
+  /* -------------------------------------------------------------- chart */
+
+  /*
+   * The cost chart of the dashboard, an SVG drawn on the server
+   * (Admin::ChartHelper): what depends on data is an attribute there, what
+   * every chart shares is here. A bar is 70 % of its day's band and 40 px at
+   * most; a browser that does not read sizes from a stylesheet keeps the 70 %
+   * of the attributes.
+   */
+  .chart-plot {
+    overflow: visible;
+  }
+
+  .chart-grid {
+    stroke: var(--color-line);
+    stroke-width: 1;
+    shape-rendering: crispEdges;
+  }
+
+  /* Text of the chart is never in a bar's colour. */
+  .chart-label {
+    fill: var(--color-muted);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chart-label-today {
+    fill: var(--color-ink);
+    font-weight: 700;
+  }
+
+  .chart-bar {
+    x: calc(50% - min(35%, 1.25rem));
+    width: min(70%, 2.5rem);
+    fill: var(--color-ai-mid);
+  }
+
+  .chart-bar-today {
+    fill: var(--color-primary);
+  }
+
+  /* A day without a record: a short dash at the baseline. */
+  .chart-gap {
+    stroke: var(--color-muted);
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+
+  /* The whole band of a day takes the pointer and the keyboard. */
+  .chart-day {
+    outline: none;
+    cursor: default;
+  }
+
+  .chart-day > rect:first-of-type {
+    fill: transparent;
+  }
+
+  .chart-day:hover > rect:first-of-type {
+    fill: var(--color-subtle);
+  }
+
+  .chart-day:focus-visible > rect:first-of-type {
+    fill: var(--color-subtle);
+    stroke: var(--color-primary);
+    stroke-width: 2;
+  }
+
   /* -------------------------------------------------------------- field */
 
   /* How a field looks. Where it stands and how wide it is are the page's: `block w-full`, `w-28` beside it. */
