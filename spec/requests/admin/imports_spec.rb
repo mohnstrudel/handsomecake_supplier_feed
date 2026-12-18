@@ -49,7 +49,8 @@ RSpec.describe "Admin shop import", type: :request do
       get admin_imports_path
 
       expect(response).to have_http_status(:ok)
-      expect(page_text).to include("Not prepared 1 supplier listings", "No prepared product.", "Model work off model work is switched off (IMPORT_AI_ENABLED)")
+      expect(page_text).to include("Not prepared 1 supplier listings", "No prepared product.", "Model work is off: model work is switched off (IMPORT_AI_ENABLED). Costs and budgets")
+      expect(page.at_css("#model-work a[href='/admin#ai']").text).to eq("Costs and budgets")
       expect(a_request(:any, //)).not_to have_been_made
     end
 
@@ -204,19 +205,46 @@ RSpec.describe "Admin shop import", type: :request do
       end
     end
 
-    it "shows what the model work cost and what is left of the budgets" do
+    # What the model work cost is on the dashboard (#77, PR 2;
+    # spec/requests/admin/dashboard_spec.rb, "AI usage & cost").
+    it "says nothing about the model work while it is on and both budgets have room" do
       prepare(listing)
 
       with_env("IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => AiHelpers::TEST_API_KEY, "AI_DAILY_BUDGET_USD" => "2", "AI_MONTHLY_BUDGET_USD" => "30") do
         get admin_imports_path
       end
 
-      spent = AiRequest.paid.sum(:estimated_cost)
-      expect(spent).to be_positive
-      expect(page_text).to include(
-        "Model cost today #{Ai::Cost.format(spent)} USD of 2.00 USD · #{Ai::Cost.format(BigDecimal('2') - spent)} USD left",
-        "Model cost this month #{Ai::Cost.format(spent)} USD of 30.00 USD", "Model work on"
-      )
+      expect(response).to have_http_status(:ok)
+      expect(AiRequest.paid.sum(:estimated_cost)).to be_positive
+      expect(page.at_css("#model-work")).to be_nil
+      expect(page_text).not_to include("Model cost", "Model work", "budget is used up", "Costs and budgets")
+    end
+
+    it "says in one line that a model budget is used up, and where the costs are" do
+      on = { "IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => AiHelpers::TEST_API_KEY }
+      create(:ai_request, estimated_cost: "3")
+
+      with_env(on.merge("AI_DAILY_BUDGET_USD" => "3", "AI_MONTHLY_BUDGET_USD" => "30")) { get admin_imports_path }
+
+      expect(page.at_css("#model-work").text.squish).to eq("The daily model budget is used up (3.00 USD). Costs and budgets")
+      expect(page.at_css("#model-work a")["href"]).to eq("/admin#ai")
+
+      with_env(on.merge("AI_DAILY_BUDGET_USD" => "3.01", "AI_MONTHLY_BUDGET_USD" => "3")) { get admin_imports_path }
+
+      expect(page.at_css("#model-work").text.squish).to eq("The monthly model budget is used up (3.00 USD). Costs and budgets")
+
+      with_env(on.merge("AI_DAILY_BUDGET_USD" => "3.01", "AI_MONTHLY_BUDGET_USD" => "30")) { get admin_imports_path }
+
+      expect(page.at_css("#model-work")).to be_nil
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
+    it "names why model work is off before a budget that is used up" do
+      create(:ai_request, estimated_cost: "3")
+
+      with_env("AI_DAILY_BUDGET_USD" => "3", "AI_MONTHLY_BUDGET_USD" => "30") { get admin_imports_path }
+
+      expect(page.at_css("#model-work").text.squish).to eq("Model work is off: model work is switched off (IMPORT_AI_ENABLED). Costs and budgets")
     end
   end
 
