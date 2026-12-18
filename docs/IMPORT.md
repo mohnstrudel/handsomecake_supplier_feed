@@ -1831,7 +1831,11 @@ in a log.
 **One attempt per product, ever.** Before anything is sent, the attempt is
 a row of `scheduled_drafts`, committed outside any transaction; its outcome
 (`done`, `incomplete`, `failed`, `blocked`, the push's status) is written
-once the write returned, in an `ensure`. A product with a row is never
+once the write returned, in an `ensure`. Where the write raised or the
+shop's client met an error, the outcome is `failed` whatever the push says,
+since the run ends the day's writes on it, and the next runs of the day go
+by the row (`doubt_today`, #88); the row's push still shows what the push
+recorded. A product with a row is never
 attempted again by the run, whatever came of it. A process that died during
 the write (a signal: Heroku stops a dyno with SIGTERM) leaves the row open;
 the push records what it had sent as `failed`; the next run closes the row
@@ -1944,8 +1948,9 @@ it again against the shop, under the product's lock.
    | the process died | The row stays open; the next run closes it as `unknown`, which counts like `failed`. |
 
    In every case the product is `attempted`: the run never sends it a
-   second status. A write whose client met an error of the shop counts as
-   `failed`, whatever the push read back, and so does its attempt's row.
+   second status. A write that raised, or whose client met an error of the
+   shop, counts as `failed`, whatever the push read back, and so does its
+   attempt's row (#88).
    An error of one product's work outside its write notes
    `activation_error` and keeps that product back for the business day;
    the run goes on with the next draft, as the stock does. An error of the
@@ -2069,7 +2074,7 @@ on the row, in an `ensure`:
 | `blocked` with `preview_outdated`, or `incomplete` with `stock_changed_meanwhile` | Something came in between (a sale, a decision). Nothing was overwritten. On to the next product; the next run reads again. |
 | `blocked` for anything else | Nothing was sent. The run's stock writes end (`write_blocked`). |
 | `incomplete` with `differs_after_write` | The shop does not show what the run wrote: the product is in doubt, and the run's stock writes end (`write_differs`). It counts among the day's doubts: the third ends them for the day. |
-| `failed`, an error, no push | The product is in doubt; the run's stock writes end (`write_failed`); the run is `blocked`. The third of a business day ends them for the day. |
+| `failed`, an error, an error of the shop's client, no push | The product is in doubt; the run's stock writes end (`write_failed`); the run is `blocked`. The third of a business day ends them for the day. Where the write raised or the client met an error, the row reads `failed` whatever the push says (#88). |
 | The process died | The row stays open; the next run closes it as `unknown`, which counts like `failed`. |
 
 An error outside the write (the product's dry run, the checks) is caught
