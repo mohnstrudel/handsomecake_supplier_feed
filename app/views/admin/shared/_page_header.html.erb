@@ -1,0 +1,9 @@
+<%# locals: (title:, note: nil) -%>
+<%# The head of a page: its title, a note under it, and the page's actions (the block) on the right. -%>
+<header class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+  <div class="min-w-0">
+    <h1 class="page-title"><%= title %></h1>
+    <% if note.present? %><p class="mt-1 max-w-3xl text-sm text-muted"><%= note %></p><% end %>
+  </div>
+  <div class="flex flex-wrap items-center gap-3"><%= yield %></div>
+</header>

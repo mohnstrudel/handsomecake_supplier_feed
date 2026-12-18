@@ -4,11 +4,11 @@
     <%= badge "the scheduled run's writes are stopped", :bad %>
     <span class="text-zinc-700">An administrator stopped the scheduled run's writes <%= timestamp(stop.created_at) %><% if stop.note %>: <%= stop.note %><% end %>. No run creates or activates a draft or writes the stock until it is released.</span>
     <%= button_to "Release the stop", admin_automation_stop_path, method: :delete, form_class: "inline",
-          class: "cursor-pointer rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50",
+          class: "btn btn-secondary",
           title: "The next scheduled run does what the stage and the stock's switch allow (IMPORT_AUTOMATION, IMPORT_AUTOMATION_STOCK, on the settings page), and no more." %>
   <% else %>
     <%= button_to "Stop the scheduled run's writes", admin_automation_stop_path, method: :post, form_class: "inline",
-          class: "cursor-pointer rounded-md bg-rose-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-rose-600",
+          class: "btn btn-danger",
           title: "In force at once, also for a run that is going: it begins no further product. A write under way is finished." %>
     <span class="text-xs text-zinc-500">Stops the scheduled run's drafts, its activations and its stock writes until an administrator releases it. It changes no setting.</span>
   <% end %>

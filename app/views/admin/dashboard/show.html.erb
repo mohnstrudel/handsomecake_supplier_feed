@@ -1,9 +1,10 @@
 <% content_for :title, "Dashboard" %>
 
-<div class="flex items-center justify-between">
-  <h1 class="text-xl font-semibold text-zinc-900">Dashboard</h1>
+<%# "Import by URL" stands here since the sidebar has no entry for it (#77). %>
+<%= render layout: "admin/shared/page_header", locals: { title: "Dashboard" } do %>
   <% if @running %><%= badge "synchronisation running", :info %><% end %>
-</div>
+  <%= link_to new_admin_product_path, class: "btn btn-primary" do %><%= icon "plus" %>Import by URL<% end %>
+<% end %>
 
 <%
   tiles = [
@@ -20,7 +21,7 @@
 %>
 <dl class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
   <% tiles.each do |label, value, path, tone, note| %>
-    <%= link_to path, class: "rounded-lg border bg-white p-4 shadow-sm transition hover:border-zinc-400 #{tile_tones.fetch(tone, 'border-zinc-200')}" do %>
+    <%= link_to path, class: "card card-link p-4 #{tile_tones.fetch(tone, 'border-zinc-200')}" do %>
       <dt class="text-xs font-medium uppercase tracking-wide text-zinc-500"><%= label %></dt>
       <dd class="mt-1 text-2xl font-semibold tabular-nums text-zinc-900"><%= number_with_delimiter(value) %></dd>
       <% if note %><dd class="mt-0.5 text-xs text-zinc-500"><%= note %></dd><% end %>
@@ -30,9 +31,9 @@
 
 <%= render "shop", numbers: @shop %>
 
-<div class="mt-6 grid gap-6 lg:grid-cols-3">
-  <section class="rounded-lg border border-zinc-200 bg-white shadow-sm lg:col-span-1">
-    <h2 class="border-b border-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-900">Suppliers</h2>
+<div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
+  <section class="card lg:col-span-1">
+    <h2 class="card-title">Suppliers</h2>
     <ul class="divide-y divide-zinc-100">
       <% @suppliers.each do |supplier| %>
         <li class="space-y-2 px-4 py-3 text-sm">
@@ -47,10 +48,10 @@
             <dt>Request interval</dt><dd><%= supplier.min_request_interval %> s</dd>
           </dl>
           <% if supplier.active %>
-            <div class="flex gap-2 pt-1">
-              <%= button_to "Sync now", admin_sync_runs_path(supplier: supplier.slug, mode: "incremental"), class: "cursor-pointer rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-zinc-700" %>
-              <%= button_to "Refresh existing", admin_sync_runs_path(supplier: supplier.slug, mode: "refresh"), class: "cursor-pointer rounded-md border border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50" %>
-              <%= button_to "Retry failed", admin_sync_runs_path(supplier: supplier.slug, mode: "retry"), class: "cursor-pointer rounded-md border border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50" %>
+            <div class="flex flex-wrap gap-2 pt-1">
+              <%= button_to "Sync now", admin_sync_runs_path(supplier: supplier.slug, mode: "incremental"), class: "btn btn-primary btn-sm" %>
+              <%= button_to "Refresh existing", admin_sync_runs_path(supplier: supplier.slug, mode: "refresh"), class: "btn btn-secondary btn-sm" %>
+              <%= button_to "Retry failed", admin_sync_runs_path(supplier: supplier.slug, mode: "retry"), class: "btn btn-secondary btn-sm" %>
             </div>
           <% end %>
         </li>
@@ -65,9 +66,9 @@
     </div>
   </section>
 
-  <section class="rounded-lg border border-zinc-200 bg-white shadow-sm lg:col-span-2">
-    <div class="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
-      <h2 class="text-sm font-semibold text-zinc-900">Recent synchronisation runs</h2>
+  <section class="card lg:col-span-2">
+    <div class="flex items-center justify-between px-4 pb-3 pt-4">
+      <h2 class="card-title p-0">Recent synchronisation runs</h2>
       <%= link_to "All runs", admin_sync_runs_path, class: "text-xs text-zinc-600 underline" %>
     </div>
     <div class="overflow-x-auto">
@@ -95,12 +96,12 @@
   </section>
 </div>
 
-<section class="mt-6 rounded-lg border border-zinc-200 bg-white shadow-sm">
-  <div class="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
-    <h2 class="text-sm font-semibold text-zinc-900">Latest products</h2>
+<section class="mt-6 card">
+  <div class="flex items-center justify-between px-4 pb-3 pt-4">
+    <h2 class="card-title p-0">Latest products</h2>
     <%= link_to "All products", admin_products_path, class: "text-xs text-zinc-600 underline" %>
   </div>
-  <ul class="grid gap-px bg-zinc-100 sm:grid-cols-2 lg:grid-cols-4">
+  <ul class="grid grid-cols-1 gap-px bg-zinc-100 sm:grid-cols-2 lg:grid-cols-4">
     <% @recent_products.each do |product| %>
       <li class="bg-white">
         <%= link_to admin_product_path(product), class: "flex gap-3 p-3 hover:bg-zinc-50" do %>

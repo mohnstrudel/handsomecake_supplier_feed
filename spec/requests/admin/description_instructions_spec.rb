@@ -58,7 +58,7 @@ RSpec.describe "Admin description instructions", type: :request do
     ])
     expect(field_value(:rules)).to eq(built_in.rules)
     expect(form.css("textarea, input[type=number]").size).to eq(9)
-    expect(page.css("nav[aria-label='Main'] a.bg-zinc-900").map(&:text)).to eq([ "Shop import" ])
+    expect(page.css("nav[aria-label='Main'] a[aria-current='page']").map(&:text)).to eq([ "Shop import" ])
     expect(page.at_css("#history").text.squish).to include("No text has been saved yet")
   end
 

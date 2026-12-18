@@ -1,12 +1,12 @@
 <% content_for :title, "Franchises" %>
 <%
-  card = "rounded-lg border border-zinc-200 bg-white shadow-sm"
-  field = "rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm"
-  small = "cursor-pointer rounded border border-zinc-300 bg-white px-2 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+  card = "card"
+  field = "field"
+  small = "btn btn-secondary btn-sm"
 %>
 
 <div class="mb-3 text-sm"><%= link_to "← Shop import", admin_imports_path, class: "text-zinc-500 underline" %></div>
-<h1 class="text-xl font-semibold text-zinc-900">Franchises</h1>
+<h1 class="page-title">Franchises</h1>
 <p class="mt-1 max-w-3xl text-sm text-zinc-500">
   The name is what stands in a product title; the official name is the full title, used in descriptions. A franchise a model proposed keeps its
   products in review until you confirm it, rename it, or say that it is one the shop already has.
@@ -36,7 +36,7 @@
             <td class="px-2 py-2 text-right tabular-nums"><%= @products[franchise.id].to_i %></td>
             <td class="px-4 py-2">
               <div class="flex flex-wrap items-center gap-2">
-                <% if franchise.proposed? %><%= button_to "Confirm", confirm_admin_franchise_path(franchise), method: :patch, class: "cursor-pointer rounded bg-zinc-900 px-2 py-1 text-xs font-medium text-white hover:bg-zinc-700" %><% end %>
+                <% if franchise.proposed? %><%= button_to "Confirm", confirm_admin_franchise_path(franchise), method: :patch, class: "btn btn-primary btn-sm" %><% end %>
                 <% others = @franchises.reject { |other| other == franchise } %>
                 <% if others.any? %>
                   <%= form_with url: merge_admin_franchise_path(franchise), method: :post, class: "flex items-center gap-1.5", data: { turbo_confirm: "Make \"#{franchise.name}\" a spelling of the chosen franchise? Its products go over. This cannot be undone." } do %>

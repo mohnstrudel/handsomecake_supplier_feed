@@ -1,0 +1,9 @@
+<%# The top bar of a screen narrower than 1024 px: the button that opens the drawer, and the logo. -%>
+<header class="sticky top-0 z-20 flex items-center gap-2 border-b border-line bg-card px-3 py-2 lg:hidden" data-sidebar-inert>
+  <button type="button" class="btn btn-ghost btn-icon" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false" data-sidebar-control="open">
+    <%= icon "menu", class: "size-6" %>
+  </button>
+  <%= link_to admin_root_path, class: "flex items-center gap-2.5 rounded-lg" do %>
+    <%= render "admin/shared/logo", variant: :topbar %>
+  <% end %>
+</header>

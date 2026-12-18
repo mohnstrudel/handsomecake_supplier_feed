@@ -1,18 +1,18 @@
 <% content_for :title, @entry.key %>
 <% owner_switch = @entry.owner? %>
-<% primary = "cursor-pointer rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700" %>
-<% secondary = "cursor-pointer rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50" %>
+<% primary = "btn btn-primary" %>
+<% secondary = "btn btn-secondary" %>
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <h1 class="font-mono text-xl font-semibold text-zinc-900"><%= @entry.key %></h1>
+    <h1 class="page-title font-mono"><%= @entry.key %></h1>
     <p class="mt-1 text-sm text-zinc-600"><%= @entry.label %> · <%= FeedSettings::Registry::GROUPS.fetch(@entry.group) %></p>
     <div class="mt-1"><%= render "admin/settings/marks", entry: @entry %></div>
   </div>
   <%= link_to "All settings", admin_settings_path, class: secondary %>
 </div>
 
-<section class="mt-4 rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
+<section class="mt-4 card p-4">
   <p class="max-w-3xl text-sm text-zinc-700"><%= @entry.description %></p>
   <dl class="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-[12rem_1fr]">
     <dt class="text-zinc-500">In effect</dt>
@@ -43,7 +43,7 @@
 </section>
 
 <% if @entry.movable? %>
-  <section class="mt-4 rounded-lg border border-zinc-200 bg-white p-4 shadow-sm" id="change">
+  <section class="mt-4 card p-4" id="change">
     <h2 class="text-sm font-semibold text-zinc-900">Change it</h2>
     <% if @refusal.present? %>
       <div class="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800" role="alert" id="refusal">
@@ -91,7 +91,7 @@
     <% if @history.empty? %>
       <p class="mt-1 text-sm text-zinc-500">Never changed on this page.</p>
     <% else %>
-      <div class="mt-2 overflow-x-auto rounded-lg border border-zinc-200 bg-white shadow-sm">
+      <div class="mt-2 overflow-x-auto card">
         <table class="min-w-full text-sm">
           <thead class="border-b border-zinc-200 bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500">
             <tr><th class="px-3 py-2 font-medium">When</th><th class="px-3 py-2 font-medium">What</th><th class="px-3 py-2 font-medium">Before</th><th class="px-3 py-2 font-medium">After</th><th class="px-3 py-2 font-medium">Who</th></tr>

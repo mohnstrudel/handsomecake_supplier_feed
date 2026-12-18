@@ -11,7 +11,7 @@
 
 <div class="flex flex-wrap items-start justify-between gap-4">
   <div class="min-w-0">
-    <h1 class="text-xl font-semibold text-zinc-900"><%= product.title %></h1>
+    <h1 class="page-title"><%= product.title %></h1>
     <div class="mt-2 flex flex-wrap items-center gap-2 text-sm text-zinc-600">
       <span><%= product.supplier.name %></span>
       <% if product.external_id %><span class="text-zinc-400">·</span><span>ID <%= product.external_id %></span><% end %>

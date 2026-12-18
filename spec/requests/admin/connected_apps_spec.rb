@@ -201,6 +201,20 @@ RSpec.describe "Admin: connected apps", type: :request do
     end
 
     describe "revoking access" do
+      it "asks before it revokes an app's access or removes the app" do
+        app = create(:oauth_application, name: "ChatGPT")
+        issue_access_token(client: app, admin: admin)
+
+        get admin_connected_apps_path
+        page = Nokogiri::HTML5(response.body)
+        revoke = page.at_css("form[action='#{revoke_admin_connected_app_path(app)}']")
+        remove = page.css("form[action='#{admin_connected_app_path(app)}']").find { |form| form.at_css("input[name='_method'][value='delete']") }
+
+        expect(revoke["data-turbo-confirm"]).to eq("Revoke the access of ChatGPT? It stops working immediately.")
+        expect(revoke.at_css("button").text.strip).to eq("Revoke access")
+        expect(remove["data-turbo-confirm"]).to eq("Remove ChatGPT? Its client ID and its access are deleted.")
+      end
+
       it "stops the app at once, including its refresh token, and keeps it registered" do
         app = create(:oauth_application)
         record = Doorkeeper::AccessToken.create!(application: app, resource_owner_id: admin.id, scopes: "feed:read offline_access", expires_in: 3600, use_refresh_token: true)

@@ -1,9 +1,9 @@
 <% content_for :title, "Settings" %>
-<% field = "rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900" %>
+<% field = "field" %>
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <h1 class="text-xl font-semibold text-zinc-900">Settings</h1>
+    <h1 class="page-title">Settings</h1>
     <p class="mt-1 max-w-3xl text-sm text-zinc-500">
       Every setting the app reads, with what it does, the value in effect and where it comes from: a value saved on this page, else
       Heroku's config var, else the default. A value saved here wins over Heroku's. An owner switch is changed by an administrator marked
@@ -11,7 +11,7 @@
     </p>
   </div>
   <% if current_admin.owner? %>
-    <%= link_to "Take over from Heroku", takeover_admin_settings_path, class: "rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50" %>
+    <%= link_to "Take over from Heroku", takeover_admin_settings_path, class: "btn btn-secondary" %>
   <% end %>
 </div>
 
@@ -79,7 +79,7 @@
   <label class="text-xs font-medium text-zinc-600">Search
     <%= form.search_field :q, value: @query, placeholder: "Key, name or description", class: "#{field} mt-1 block w-72" %>
   </label>
-  <%= form.submit "Search", name: nil, class: "rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700" %>
+  <%= form.submit "Search", name: nil, class: "btn btn-primary" %>
   <% if @query %><%= link_to "Reset", admin_settings_path, class: "px-2 py-1.5 text-sm text-zinc-500 underline" %><% end %>
 <% end %>
 
@@ -93,7 +93,7 @@
     <% if group == :heroku %>
       <p class="mt-1 text-xs text-zinc-500">These stay in Heroku: a secret, or what is needed before the database can be read. The page shows whether they are set.</p>
     <% end %>
-    <div class="mt-2 overflow-x-auto rounded-lg border border-zinc-200 bg-white shadow-sm">
+    <div class="mt-2 overflow-x-auto card">
       <table class="min-w-full text-sm">
         <thead class="border-b border-zinc-200 bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500">
           <tr>

@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The logo of the admin interface: a slice of cake with a cherry and two sparkles, as pixel art.
+  Our own drawing, after the logo of the dashboard mockup (docs/design/dashboard.png). It was
+  written as the grid below, 20 x 20, one letter a pixel, and each rectangle is one run of equal
+  letters in a row. To change the drawing, change the grid and write the rectangles from it again.
+
+    ............KK......
+    ...........K........
+    .....V.....K........
+    ....VVV...RRR....V..
+    .....V...RHRRR..VVV.
+    .........RHRRR...V..
+    .......OORRRRROO....
+    .....OOCCCRRRCCCOO..
+    ...OOCCCCCCCCCCCCCO.
+    ..OCCCCCCCCCCCCCVVO.
+    .OCCCCCCCCCCVVVVVVO.
+    .OCCCCCCVVVVVVVVPPO.
+    .OVVVVVVVVVVVPPPPPO.
+    .OVVVVVVVPPPPPPPDDO.
+    .OVVVPPPPPPPDDDDDDO.
+    .OPPPPPPDDDDDDDDOO..
+    .OPPDDDDDDDDOOOO....
+    .ODDDDDDOOOO........
+    .OOOOOOO............
+    ....................
+
+    K #8F1D33
+    V #B77BF0
+    R #E5354F
+    H #FFC2CC
+    O #43278F
+    C #F3E8FF
+    P #FFE4BC
+    D #9A5BE0
+    . nothing
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" shape-rendering="crispEdges">
+  <title>HandsomeCake</title>
+  <g>
+    <rect x="12" y="0" width="2" height="1" fill="#8F1D33"/>
+    <rect x="11" y="1" width="1" height="1" fill="#8F1D33"/>
+    <rect x="5" y="2" width="1" height="1" fill="#B77BF0"/>
+    <rect x="11" y="2" width="1" height="1" fill="#8F1D33"/>
+    <rect x="4" y="3" width="3" height="1" fill="#B77BF0"/>
+    <rect x="10" y="3" width="3" height="1" fill="#E5354F"/>
+    <rect x="17" y="3" width="1" height="1" fill="#B77BF0"/>
+    <rect x="5" y="4" width="1" height="1" fill="#B77BF0"/>
+    <rect x="9" y="4" width="1" height="1" fill="#E5354F"/>
+    <rect x="10" y="4" width="1" height="1" fill="#FFC2CC"/>
+    <rect x="11" y="4" width="3" height="1" fill="#E5354F"/>
+    <rect x="16" y="4" width="3" height="1" fill="#B77BF0"/>
+    <rect x="9" y="5" width="1" height="1" fill="#E5354F"/>
+    <rect x="10" y="5" width="1" height="1" fill="#FFC2CC"/>
+    <rect x="11" y="5" width="3" height="1" fill="#E5354F"/>
+    <rect x="17" y="5" width="1" height="1" fill="#B77BF0"/>
+    <rect x="7" y="6" width="2" height="1" fill="#43278F"/>
+    <rect x="9" y="6" width="5" height="1" fill="#E5354F"/>
+    <rect x="14" y="6" width="2" height="1" fill="#43278F"/>
+    <rect x="5" y="7" width="2" height="1" fill="#43278F"/>
+    <rect x="7" y="7" width="3" height="1" fill="#F3E8FF"/>
+    <rect x="10" y="7" width="3" height="1" fill="#E5354F"/>
+    <rect x="13" y="7" width="3" height="1" fill="#F3E8FF"/>
+    <rect x="16" y="7" width="2" height="1" fill="#43278F"/>
+    <rect x="3" y="8" width="2" height="1" fill="#43278F"/>
+    <rect x="5" y="8" width="13" height="1" fill="#F3E8FF"/>
+    <rect x="18" y="8" width="1" height="1" fill="#43278F"/>
+    <rect x="2" y="9" width="1" height="1" fill="#43278F"/>
+    <rect x="3" y="9" width="13" height="1" fill="#F3E8FF"/>
+    <rect x="16" y="9" width="2" height="1" fill="#B77BF0"/>
+    <rect x="18" y="9" width="1" height="1" fill="#43278F"/>
+    <rect x="1" y="10" width="1" height="1" fill="#43278F"/>
+    <rect x="2" y="10" width="10" height="1" fill="#F3E8FF"/>
+    <rect x="12" y="10" width="6" height="1" fill="#B77BF0"/>
+    <rect x="18" y="10" width="1" height="1" fill="#43278F"/>
+    <rect x="1" y="11" width="1" height="1" fill="#43278F"/>
+    <rect x="2" y="11" width="6" height="1" fill="#F3E8FF"/>
+    <rect x="8" y="11" width="8" height="1" fill="#B77BF0"/>
+    <rect x="16" y="11" width="2" height="1" fill="#FFE4BC"/>
+    <rect x="18" y="11" width="1" height="1" fill="#43278F"/>
+    <rect x="1" y="12" width="1" height="1" fill="#43278F"/>
+    <rect x="2" y="12" width="11" height="1" fill="#B77BF0"/>
+    <rect x="13" y="12" width="5" height="1" fill="#FFE4BC"/>
+    <rect x="18" y="12" width="1" height="1" fill="#43278F"/>
+    <rect x="1" y="13" width="1" height="1" fill="#43278F"/>
+    <rect x="2" y="13" width="7" height="1" fill="#B77BF0"/>
+    <rect x="9" y="13" width="7" height="1" fill="#FFE4BC"/>
+    <rect x="16" y="13" width="2" height="1" fill="#9A5BE0"/>
+    <rect x="18" y="13" width="1" height="1" fill="#43278F"/>
+    <rect x="1" y="14" width="1" height="1" fill="#43278F"/>
+    <rect x="2" y="14" width="3" height="1" fill="#B77BF0"/>
+    <rect x="5" y="14" width="7" height="1" fill="#FFE4BC"/>
+    <rect x="12" y="14" width="6" height="1" fill="#9A5BE0"/>
+    <rect x="18" y="14" width="1" height="1" fill="#43278F"/>
+    <rect x="1" y="15" width="1" height="1" fill="#43278F"/>
+    <rect x="2" y="15" width="6" height="1" fill="#FFE4BC"/>
+    <rect x="8" y="15" width="8" height="1" fill="#9A5BE0"/>
+    <rect x="16" y="15" width="2" height="1" fill="#43278F"/>
+    <rect x="1" y="16" width="1" height="1" fill="#43278F"/>
+    <rect x="2" y="16" width="2" height="1" fill="#FFE4BC"/>
+    <rect x="4" y="16" width="8" height="1" fill="#9A5BE0"/>
+    <rect x="12" y="16" width="4" height="1" fill="#43278F"/>
+    <rect x="1" y="17" width="1" height="1" fill="#43278F"/>
+    <rect x="2" y="17" width="6" height="1" fill="#9A5BE0"/>
+    <rect x="8" y="17" width="4" height="1" fill="#43278F"/>
+    <rect x="1" y="18" width="7" height="1" fill="#43278F"/>
+  </g>
+</svg>

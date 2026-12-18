@@ -1,0 +1,44 @@
+<%# The sidebar of every page: the logo, the entries of Admin::NavigationHelper, the collapse button and the
+    profile. 1024 px and wider it is fixed to the left, and collapses to a rail of icons (`rail:`); below
+    that it is a drawer that slides in over the page (`drawer:`). Both states are set on <html> by
+    sidebar_controller.js; without JavaScript the wide screen's sidebar is simply there, expanded, and the
+    drawer does not open. Closed, the drawer is invisible as well as moved out, so that nothing in it takes
+    the focus; it becomes visible at once when it opens and stays visible until it has slid out. -%>
+<% marked = marked_entry %>
+<aside id="sidebar" data-controller="sidebar"
+       data-action="keydown@window->sidebar#key click@document->sidebar#control turbo:before-cache@document->sidebar#reset"
+       class="fixed inset-y-0 left-0 z-40 flex w-sidebar max-w-[85vw] flex-col border-r border-line bg-card px-3 pb-3 pt-5 max-lg:invisible max-lg:-translate-x-full max-lg:transition-[translate,visibility] max-lg:duration-150 max-lg:drawer:visible max-lg:drawer:translate-x-0 max-lg:drawer:shadow-card max-lg:drawer:transition-[translate] lg:rail:w-rail lg:rail:px-2">
+  <%= link_to admin_root_path, class: "mx-2 flex w-fit flex-col rounded-xl lg:rail:mx-auto" do %>
+    <%= render "admin/shared/logo", variant: :sidebar %>
+  <% end %>
+
+  <nav aria-label="Main" class="mt-6 min-h-0 flex-1 overflow-y-auto lg:rail:overflow-visible">
+    <ul class="space-y-1">
+      <% navigation_entries.each do |entry| %>
+        <li class="<%= "mt-3 border-t border-line pt-3" if entry.divider %>">
+          <%= navigation_link(entry, marked) %>
+          <% if entry.children.any? %>
+            <%# The views under an entry show on its pages and on theirs; the rail has room for icons only. %>
+            <ul class="<%= navigation_open?(entry, marked) ? "mt-1 space-y-0.5 lg:rail:hidden" : "hidden" %>">
+              <% entry.children.each do |child| %>
+                <li><%= navigation_link(child, marked, child: true) %></li>
+              <% end %>
+            </ul>
+          <% end %>
+        </li>
+      <% end %>
+    </ul>
+  </nav>
+
+  <div class="mt-3 space-y-1 border-t border-line pt-3">
+    <%# The name stays "Collapse sidebar" and aria-pressed says whether it is; the rail's tooltip says what a click does there. %>
+    <button type="button" class="nav-item max-lg:hidden" aria-pressed="false" data-tip="Expand sidebar"
+            data-sidebar-target="collapse" data-action="sidebar#toggle">
+      <%= icon "panel-left-close", class: "lg:rail:hidden" %><%= icon "panel-left-open", class: "hidden lg:rail:block" %>
+      <span class="lg:rail:sr-only">Collapse sidebar</span>
+    </button>
+    <%= render "admin/shared/profile" %>
+  </div>
+</aside>
+<%# What lies behind the open drawer: one button that closes it. %>
+<button type="button" class="fixed inset-0 z-30 hidden cursor-default bg-ink/40 max-lg:drawer:block" aria-label="Close menu" data-sidebar-control="close"></button>

@@ -1,7 +1,7 @@
 <% content_for :title, "#{@app.name} registered" %>
-<h1 class="text-xl font-semibold text-zinc-900"><%= @app.name %> is registered</h1>
+<h1 class="page-title"><%= @app.name %> is registered</h1>
 
-<div class="mt-4 max-w-2xl rounded-lg border border-zinc-200 bg-white p-6 shadow-sm">
+<div class="mt-4 max-w-2xl card p-6">
   <% if @client_secret %>
     <p class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
       Copy the client secret now. Only its digest is stored, so it cannot be shown again.
@@ -33,6 +33,6 @@
     page of this application.
   </p>
   <div class="mt-5">
-    <%= link_to "Done", admin_connected_apps_path, class: "rounded-md bg-zinc-900 px-3 py-2 text-sm font-medium text-white hover:bg-zinc-700" %>
+    <%= link_to "Done", admin_connected_apps_path, class: "btn btn-primary" %>
   </div>
 </div>

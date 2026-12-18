@@ -1,19 +1,19 @@
 <% content_for :title, "Scheduled runs" %>
-<% field = "rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900" %>
+<% field = "field" %>
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <h1 class="text-xl font-semibold text-zinc-900">Scheduled runs of the import</h1>
+    <h1 class="page-title">Scheduled runs of the import</h1>
     <p class="mt-1 text-sm text-zinc-500">
       Each run as it recorded itself. Heroku Scheduler starts one every hour (bin/rails imports:automate); what it does is the stage an owner set
       (<%= link_to "IMPORT_AUTOMATION", admin_setting_path("IMPORT_AUTOMATION"), class: "font-mono underline" %>, now <span class="font-mono"><%= FeedSettings.import_automation_stage %></span>, on the settings page or on the app). Nothing here starts a run.
     </p>
   </div>
-  <%= link_to "Shop import", admin_imports_path, class: "rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50" %>
+  <%= link_to "Shop import", admin_imports_path, class: "btn btn-secondary" %>
 </div>
 
 <% if @stage_two %>
-  <section class="mt-4 rounded-lg border border-zinc-200 bg-white p-4 shadow-sm" id="stage-two">
+  <section class="mt-4 card p-4" id="stage-two">
     <h2 class="text-sm font-semibold text-zinc-900">What stage 2 would create now</h2>
     <p class="mt-1 text-xs text-zinc-500">
       In the stage drafts the run creates, after its dry runs, the new products nothing stands in the way of, as drafts: at most
@@ -49,7 +49,7 @@
 <% end %>
 
 <% if @stage_three %>
-  <section class="mt-4 rounded-lg border border-zinc-200 bg-white p-4 shadow-sm" id="stage-three">
+  <section class="mt-4 card p-4" id="stage-three">
     <h2 class="text-sm font-semibold text-zinc-900">What the scheduled run would activate now</h2>
     <p class="mt-1 text-xs text-zinc-500">
       In the stage activate the run activates the drafts it created itself once they are <%= FeedSettings.import_automation_activate_after_hours %> hours old
@@ -92,7 +92,7 @@
 <% end %>
 
 <% if @stock %>
-  <section class="mt-4 rounded-lg border border-zinc-200 bg-white p-4 shadow-sm" id="scheduled-stock">
+  <section class="mt-4 card p-4" id="scheduled-stock">
     <h2 class="text-sm font-semibold text-zinc-900">What the scheduled run would write of the stock now</h2>
     <p class="mt-1 text-xs text-zinc-500">
       Where an owner switched the stock on (<%= link_to "IMPORT_AUTOMATION_STOCK", admin_setting_path("IMPORT_AUTOMATION_STOCK"), class: "font-mono underline" %>), a run in any stage
@@ -140,7 +140,7 @@
   <%= link_to "Reset", admin_import_runs_path, class: "px-2 py-1.5 text-sm text-zinc-500 underline" %>
 <% end %>
 
-<div class="mt-4 overflow-x-auto rounded-lg border border-zinc-200 bg-white shadow-sm">
+<div class="mt-4 overflow-x-auto card">
   <table class="min-w-full text-sm">
     <thead class="border-b border-zinc-200 bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500">
       <tr>

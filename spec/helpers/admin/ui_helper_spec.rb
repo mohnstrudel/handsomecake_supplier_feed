@@ -29,6 +29,66 @@ RSpec.describe Admin::UiHelper, type: :helper do
     end
   end
 
+  describe "#badge" do
+    def badge(...) = Nokogiri::HTML5.fragment(helper.badge(...)).at_css("span")
+
+    it "gives every status its tone, as a class of the stylesheet" do
+      classes = described_class::STATUS_TONES.to_h { |status, tone| [ status, [ tone, badge(status)["class"] ] ] }
+
+      classes.each do |status, (tone, written)|
+        expect(written).to eq("badge #{described_class::TONES.fetch(tone)}"), "#{status} is #{written}"
+      end
+      expect(badge("succeeded")["class"]).to eq("badge badge-success")
+      expect(badge("review")["class"]).to eq("badge badge-review")
+      expect(badge("failed")["class"]).to eq("badge badge-error")
+      expect(badge("running")["class"]).to eq("badge badge-info")
+      expect(badge("skipped")["class"]).to eq("badge badge-neutral")
+    end
+
+    it "is neutral for a status it does not know, and takes the tone it is told" do
+      expect(badge("something_new")["class"]).to eq("badge badge-neutral")
+      expect(badge("something_new").text).to eq("something new")
+      expect(badge("needs review", :warn)["class"]).to eq("badge badge-review")
+      expect(badge("model", :ai)["class"]).to eq("badge badge-ai")
+      expect { helper.badge("x", :purple) }.to raise_error(KeyError)
+    end
+
+    it "says the status as text, with or without an icon, and the icon is decoration" do
+      plain = badge("manual_review")
+      with_icon = Nokogiri::HTML5.fragment(helper.badge("ready", icon: "check")).at_css("span")
+
+      expect(plain.text).to eq("manual review")
+      expect(plain.css("svg")).to be_empty
+      expect(with_icon.text).to eq("ready")
+      expect(with_icon.at_css("svg")["aria-hidden"]).to eq("true")
+      expect(helper.badge("<b>x</b>")).not_to include("<b>")
+    end
+
+    it "names a class the stylesheet has for every tone, and no colour of its own" do
+      css = Rails.root.join("app/assets/tailwind/components.css").read
+
+      described_class::TONES.each_value do |name|
+        expect(css).to include(".#{name} {"), "#{name} is not in components.css"
+      end
+      expect(described_class::TONES.values.join(" ")).not_to match(/zinc|emerald|amber|rose|sky|bg-|text-/)
+    end
+  end
+
+  describe "#initials" do
+    it "takes them from the e-mail address the administrator signed in with" do
+      expect(helper.initials("anton.kostin@example.com")).to eq("AK")
+      expect(helper.initials("owner@example.com")).to eq("OW")
+      expect(helper.initials("a@example.com")).to eq("A")
+      expect(helper.initials("anna-maria_schmidt.x@example.com")).to eq("AM")
+    end
+
+    it "is a question mark without an address, and never markup" do
+      expect(helper.initials(nil)).to eq("?")
+      expect(helper.initials("")).to eq("?")
+      expect(helper.initials("<b>@example.com")).to eq("B")
+    end
+  end
+
   describe "#change_summary" do
     it "returns text that is escaped exactly once when rendered" do
       change = build(:product_change, change_type: "price_change", previous_value: { "value" => "300.00" }, new_value: { "value" => "320.00" })

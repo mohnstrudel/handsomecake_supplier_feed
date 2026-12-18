@@ -1,0 +1,69 @@
+/*
+ * The font, the defaults of every page, the one focus ring and the rule for
+ * people who asked for less motion. Colours come from tokens.css: no colour
+ * is written here (spec/assets/design_tokens_spec.rb).
+ */
+
+/*
+ * Inter, served by the app: Propshaft turns the absolute URL into the digested
+ * path of app/assets/fonts/InterVariable.woff2. No host is added to the
+ * Content Security Policy for it. Until the file is there the system font
+ * shows (`swap`).
+ */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/InterVariable.woff2") format("woff2");
+}
+
+@layer base {
+  html {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    /* The page does not jump sideways when a scrollbar comes or goes. */
+    scrollbar-gutter: stable;
+  }
+
+  body {
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+
+  /* One visible ring for the keyboard, everywhere. */
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  /* <main> takes focus from the skip link only; it shows no ring for it. */
+  main:focus {
+    outline: none;
+  }
+
+  summary {
+    cursor: pointer;
+  }
+
+  /* Figures stand under each other: prices, times, costs and counts in a table. */
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Less motion: no transition, no animation, and nothing that moves on hover or when pressed. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+
+  .btn,
+  .card-link {
+    transform: none !important;
+  }
+}

@@ -1,0 +1,11 @@
+<%# The signed-in administrator, at the foot of the sidebar: the e-mail address they signed in with, initials
+    from it, and "Sign out" once it is opened. A <details>, so that it works without JavaScript. -%>
+<% email = current_admin&.email.to_s %>
+<details class="group">
+  <summary class="nav-item list-none [&::-webkit-details-marker]:hidden" title="<%= email %>">
+    <span class="avatar" aria-hidden="true"><%= initials(email) %></span>
+    <span class="min-w-0 flex-1 truncate lg:rail:sr-only"><%= email %></span>
+    <%= icon "chevron-down", class: "size-4 transition-transform duration-150 group-open:rotate-180 lg:rail:hidden" %>
+  </summary>
+  <%= button_to admin_logout_path, method: :delete, class: "nav-item mt-1", data: { tip: "Sign out" } do %><%= icon "log-out" %><span class="lg:rail:sr-only">Sign out</span><% end %>
+</details>

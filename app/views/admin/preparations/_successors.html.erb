@@ -82,7 +82,7 @@
         </p>
       <% end %>
 
-      <dl class="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-[max-content_1fr]">
+      <dl class="grid grid-cols-1 gap-x-6 gap-y-1 text-xs sm:grid-cols-[max-content_1fr]">
         <dt class="text-zinc-500">The rule</dt>
         <dd>
           studio <%= basis["studio"] %>, character <%= basis["character"] %>;
@@ -137,7 +137,7 @@
       </dl>
 
       <% if agreeing.any? %>
-        <ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <% agreeing.each do |left, right, how| %>
             <li class="rounded-md border border-zinc-200 p-2 text-xs">
               <div class="grid grid-cols-2 gap-2"><%= photo.call(left) %><%= photo.call(right) %></div>
@@ -146,7 +146,7 @@
           <% end %>
         </ul>
       <% else %>
-        <div class="grid gap-3 sm:grid-cols-2">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <% [ [ "The product of the shop", old_photos.values ], [ "The new listing", new_photos.values ] ].each do |title, images| %>
             <div>
               <p class="text-xs font-medium uppercase tracking-wide text-zinc-500"><%= title %></p>

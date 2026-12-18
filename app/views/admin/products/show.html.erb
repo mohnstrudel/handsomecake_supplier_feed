@@ -3,9 +3,9 @@
   product = @product
   busy = product.refetch_requested_at.present? || product.pending?
   specs = product.source_values["specifications"] || {}
-  secondary = "cursor-pointer rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
-  card = "rounded-lg border border-zinc-200 bg-white shadow-sm"
-  heading = "border-b border-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-900"
+  secondary = "btn btn-secondary"
+  card = "card"
+  heading = "card-title"
 %>
 
 <div <%= busy ? 'data-controller=refresh data-refresh-interval-value=5000' : '' %>>
@@ -15,7 +15,7 @@
     <%= button_to "Re-run parser", reparse_admin_product_path(product), class: secondary, disabled: @snapshot.nil?, title: "Parses the stored snapshot again without contacting the supplier. The time of the last reading stays." %>
     <%= button_to "Retry image extraction", retry_images_admin_product_path(product), class: secondary, disabled: busy %>
     <% if product.needs_review || product.reviewed_at.nil? %>
-      <%= button_to "Mark reviewed", review_admin_product_path(product), method: :patch, class: "cursor-pointer rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700" %>
+      <%= button_to "Mark reviewed", review_admin_product_path(product), method: :patch, class: "btn btn-primary" %>
     <% else %>
       <%= button_to "Flag for review", review_admin_product_path(product, state: "reopen"), method: :patch, class: secondary %>
     <% end %>
@@ -43,7 +43,7 @@
     </section>
   <% end %>
 
-  <div class="mt-4 grid gap-4 lg:grid-cols-5">
+  <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-5">
     <section class="<%= card %> lg:col-span-2" data-controller="gallery">
       <h2 class="<%= heading %>">Gallery <span class="font-normal text-zinc-500">(<%= product.images.size %> image<%= "s" unless product.images.size == 1 %>, supplier order)</span></h2>
       <% if product.images.any? %>
@@ -76,7 +76,7 @@
       <% end %>
     </section>
 
-    <section class="<%= card %> lg:col-span-3">
+    <section class="<%= card %> overflow-x-auto lg:col-span-3">
       <h2 class="<%= heading %>">Attributes</h2>
       <%
         rows = [
@@ -161,7 +161,7 @@
     <% end %>
   </section>
 
-  <div class="mt-4 grid gap-4 lg:grid-cols-2">
+  <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
     <section class="<%= card %>">
       <h2 class="<%= heading %>">Original source values</h2>
       <div class="space-y-4 px-4 py-3 text-sm">

@@ -71,7 +71,8 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
 
       get admin_import_runs_path
 
-      expect(page.css("main form[method='post'], main button, main input[type='submit']")).to be_empty
+      # The notice of the sign-in stands first in main and can be dismissed; that button starts nothing.
+      expect(page.css("main form[method='post'], main button:not(.flash-dismiss), main input[type='submit']")).to be_empty
       get admin_imports_path
       expect(page.css("#automation form, #automation button")).to be_empty
     end
