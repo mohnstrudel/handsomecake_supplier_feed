@@ -211,8 +211,31 @@ is how a run adds up its cost.
 `Ai::Budget#summary` says what the current day and month have spent and
 reserved against their limits, as the admin interface shows it;
 `Ai::Budget#spent_on(day)` says the same of one whole earlier day, for the
-daily report ([`IMPORT.md`](IMPORT.md), "The daily report"). Neither asks a
-model or reserves anything.
+daily report ([`IMPORT.md`](IMPORT.md), "The daily report");
+`Ai::Budget#daily(days)` gives the last 7 or 30 days, oldest first and
+today last, each with what it spent and reserved, its paid calls
+(`AiRequest::PAID`: succeeded, refused, failed) and its answers from the
+cache. None of them asks a model or reserves anything.
+
+Two rules of `#daily`, which the chart of the dashboard draws:
+
+* **A day is the budget's day**: a calendar day in `BUSINESS_TIME_ZONE`,
+  across a change of the clocks too, so that a day's amount is what
+  `spent_on` says of it and today's is what `summary` says. It takes two
+  queries, however many days.
+* **No record is not 0.** A day before the first call the table holds has
+  `recorded: false` and no amount: the app cannot say that nothing was
+  spent then. A later day without a call is 0.
+
+**Where the costs are shown.** On the dashboard (`/admin`, the card "AI
+usage & cost"; [`design/README.md`](design/README.md), "The dashboard" and
+"The chart"): today and the month against their limits, whether model work
+is on and why not, and the estimated cost per day as a chart and as a table
+of the same numbers. The page "Shop import" only says in one line that
+model work is off or a budget is used up, and links there. A product's own
+calls with their cost are on its tab "History & AI". All of it reads
+`ai_requests`: the amounts are the estimates of "Cost estimate", in USD,
+`BigDecimal` to the page.
 
 A reservation older than 15 minutes belongs to a process that died; it is
 released. A limit of `0` allows no paid call at all. A value that is not a plain

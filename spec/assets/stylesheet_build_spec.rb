@@ -63,6 +63,78 @@ RSpec.describe "The stylesheet", type: :request do
     expect(css.scan(/\[data-(?:sidebar|drawer)="?[a-z]+"?\]/).uniq).to contain_exactly('[data-sidebar="collapsed"]', '[data-drawer="open"]')
   end
 
+  # The dashboard (#77, PR 2; docs/design/README.md, "Components").
+  it "holds the components of the dashboard" do
+    classes = %w[pill status-line status-dot status-dot-good status-dot-warn status-dot-bad stat stat-info stat-review stat-error stat-success
+                 stat-icon stat-label stat-value list-row icon-tile segmented segmented-item meter meter-full disclosure
+                 chart-plot chart-grid chart-label chart-label-today chart-bar chart-bar-today chart-gap chart-day] +
+      %w[success review error info ai neutral].map { |tone| "icon-tile-#{tone}" }
+
+    expect(classes.reject { |name| css.match?(/\.#{name}[\s,:{>\[]/) }).to be_empty
+  end
+
+  # From 768 px the entries of the status line stand in a row with a divider between two of them. Which entry
+  # starts a row when they wrap is the browser's to decide, so no entry is told apart by its place: every entry
+  # draws its divider at its start, and the list is moved left by a divider and its room and cut off there.
+  it "starts no row of the status line with a divider, the first row's or a wrapped one's" do
+    row = css[/@media \(width >= 48rem\)\s*\{\s*\.status-line > ul\s*\{.*?\}\s*\.status-line > ul > li\s*\{.*?\}\s*\}/m]
+    expect(row).to be_present
+    list = row[/\.status-line > ul\s*\{(.*?)\}/m, 1].squish
+    entry = row[/\.status-line > ul > li\s*\{(.*?)\}/m, 1].squish
+
+    expect(entry).to eq("padding-inline-start: 1rem; border-inline-start: 1px solid var(--color-line-strong);")
+    expect(list).to include("flex-wrap: wrap;", "margin-inline-start: calc(-1rem - 1px);", "clip-path: inset(-0.5rem -0.5rem -0.5rem 0.5rem);", "gap: 0.5rem 1rem;")
+    # No entry is an exception by its place in the list: the first of a wrapped row is not the first child.
+    expect(css.scan(/\.status-line[^{}]*(?:first-child|last-child|nth-child|first-of-type)[^{}]*\{/)).to be_empty
+    # Below 768 px the entries stand under each other, without a divider.
+    expect(declarations(".status-line > ul").first).to include("flex-direction: column;")
+    expect(declarations(".status-line > ul > li").first).not_to include("border")
+  end
+
+  # A key figure's icon is white (the card's colour) on the tile its tone
+  # names, and its text stands on the tone's tint.
+  it "draws each key figure's white icon on a tile it can be seen on, and its text on a tint it can be read on" do
+    tones = %w[info review error success].to_h do |tone|
+      rule = declarations(".stat-#{tone}").join(" ")
+      [ tone, [ rule[/--stat-tile: var\(--color-([a-z-]+)\)/, 1], rule[/--stat-tint: var\(--color-([a-z-]+)\)/, 1] ] ]
+    end
+
+    expect(tones).to eq("info" => %w[info-strong info-soft], "review" => %w[review-solid review-soft], "error" => %w[error-strong error-soft],
+                        "success" => %w[success-solid success-soft])
+    tones.each_value do |tile, tint|
+      expect(contrast(token("card"), token(tile))).to be >= 3
+      expect(contrast(token("ink"), token(tint))).to be >= 4.5
+      expect(contrast(token("muted"), token(tint))).to be >= 4.5
+    end
+    expect(declarations(".stat-icon").join).to include("background-color: var(--stat-tile);", "color: var(--color-card);")
+    expect(declarations(".stat").join).to include("background-color: var(--stat-tint);", "color: var(--color-ink);")
+  end
+
+  it "draws the chart's bars in two tones of one colour, and its text never in a bar's colour" do
+    expect(declarations(".chart-bar").join).to include("fill: var(--color-ai-mid);")
+    expect(declarations(".chart-bar-today")).to eq([ "fill: var(--color-primary);" ])
+    expect(declarations(".chart-label").join).to include("fill: var(--color-muted);")
+    expect(declarations(".chart-label-today").join).to include("fill: var(--color-ink);")
+    expect(css.index(/\.chart-bar-today\s*\{/)).to be > css.index(/\.chart-bar\s*\{/)
+  end
+
+  # The chart's card is narrow on a phone and beside another card in a small window: its own width decides.
+  it "hides the labels a narrow chart has no room for by the chart's own width, and lets a label reach past its day" do
+    expect(declarations(".chart").join).to include("container-type: inline-size;")
+    expect(css).to match(/@container\s*\(max-width:\s*26rem\)\s*\{\s*\.chart-label-wide\s*\{\s*display:\s*none;?\s*\}/)
+    expect(declarations(".chart-plot > svg").join).to include("overflow: visible;")
+  end
+
+  it "styles a budget's bar alike in every browser, and a used-up one in the error tone" do
+    %w[.meter::-webkit-progress-value .meter::-moz-progress-bar].each { |selector| expect(declarations(selector).join).to include("background-color: var(--color-primary);") }
+    %w[.meter-full::-webkit-progress-value .meter-full::-moz-progress-bar].each { |selector| expect(declarations(selector)).to eq([ "background-color: var(--color-error-strong);" ]) }
+    expect(declarations(".meter").join).to match(/appearance: none;/)
+  end
+
+  it "marks the current item of a switch by its state, in the primary colour with white text" do
+    expect(declarations('.segmented-item[aria-current="true"]')).to eq([ "background-color: var(--color-primary); color: var(--color-card);" ])
+  end
+
   # A rule of the compiled stylesheet whose selector list holds this selector: its declarations.
   def declarations(selector)
     css.scan(/(?:^|\})\s*([^{}@]+)\{([^{}]*)\}/).filter_map { |selectors, block| block.squish if selectors.split(",").map(&:squish).include?(selector) }
@@ -101,7 +173,7 @@ RSpec.describe "The stylesheet", type: :request do
 
     expect(block).to be_present
     expect(block).to match(/transition:\s*none\s*!important/).and match(/animation:\s*none\s*!important/).and match(/transform:\s*none\s*!important/)
-    expect(block).to include(".btn", ".card-link")
+    expect(block).to include(".btn", ".card-link", ".stat")
   end
 
   it "shows one ring where the keyboard is" do

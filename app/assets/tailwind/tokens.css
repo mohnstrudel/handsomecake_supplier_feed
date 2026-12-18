@@ -8,9 +8,14 @@
  *
  * The ten colours of the owner's brief (#77) are exact:
  * canvas, card, ink, muted, primary and the five `-soft` colours.
- * A `-strong` colour is the tile behind a white icon; an `-ink` colour is text
- * on the `-soft` colour of its family. Text needs 4.5:1 on the surface it
- * stands on: spec/assets/design_tokens_spec.rb computes it.
+ * A `-strong` colour is the accent of its family; an `-ink` colour is text on
+ * the `-soft` colour of its family. Text needs 4.5:1 on the surface it stands
+ * on: spec/assets/design_tokens_spec.rb computes it.
+ *
+ * A `-solid` colour is the tile behind a white icon where the family's
+ * `-strong` is too light for one (white on it under 3:1): a shade deeper than
+ * the mockup (owner, 2026-12-18, decision O). `ai-mid` is the lavender of a
+ * chart's earlier days, deep enough to be seen on a card (3:1).
  */
 @theme static {
   /* Surfaces and text */
@@ -32,15 +37,18 @@
   --color-ai-soft: #EEE9FF;
   --color-ai-strong: #5946C8;
   --color-ai-ink: #4A38B0;
+  --color-ai-mid: #8E7CE0;
 
   /* Success (mint) */
   --color-success-soft: #DDF6EA;
   --color-success-strong: #2FB56B;
+  --color-success-solid: #269B5C;
   --color-success-ink: #17693F;
 
   /* Needs review (peach) */
   --color-review-soft: #FFEBD9;
   --color-review-strong: #F28A2E;
+  --color-review-solid: #D26F1C;
   --color-review-ink: #98480A;
 
   /* Error (rosé); `-ink` is also the face of a dangerous key, `-deep` its bottom edge */

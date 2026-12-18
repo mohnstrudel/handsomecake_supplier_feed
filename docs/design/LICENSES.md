@@ -7,7 +7,7 @@ run time.
 | What | Where it lives | From | Licence |
 | --- | --- | --- | --- |
 | The font Inter, one file | `app/assets/fonts/InterVariable.woff2` | Inter 4.1, <https://github.com/rsms/inter/releases/tag/v4.1> (`web/InterVariable.woff2` of `Inter-4.1.zip`), committed unchanged. SHA-256 of the file: `693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3` (`spec/assets/stylesheet_build_spec.rb` holds it). | SIL Open Font License 1.1 |
-| The icons, as path data | `Admin::IconHelper::ICONS` (`app/helpers/admin/icon_helper.rb`) | Lucide 1.94.0, <https://github.com/lucide-icons/lucide/tree/1.94.0/icons>, the inner shapes of each icon's SVG file, copied unchanged under the name Lucide gives the icon in that version. | ISC; MIT for the icons derived from Feather |
+| The icons, as path data | `Admin::IconHelper::ICONS` (`app/helpers/admin/icon_helper.rb`) | Lucide 1.94.0, <https://github.com/lucide-icons/lucide/tree/1.94.0/icons>, the inner shapes of each icon's SVG file, copied under the name Lucide gives the icon in that version, unchanged but for one attribute (below). | ISC; MIT for the icons derived from Feather |
 
 The logo (`app/assets/images/logo.svg`) is the application's own drawing.
 
@@ -115,8 +115,19 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 ## Lucide: ISC License, and the MIT License for the icons derived from Feather
 
 Of the icons in `Admin::IconHelper::ICONS`, these are derived from Feather:
-`arrow-right`, `check`, `chevron-down`, `chevron-left`, `chevron-right`,
-`external-link`, `info`, `log-out`, `plus`, `x`.
+`arrow-right`, `calendar`, `check`, `chevron-down`, `chevron-left`,
+`chevron-right`, `external-link`, `info`, `log-out`, `plus`, `search`,
+`shopping-bag`, `x`.
+
+The dashboard (#77, PR 2) added eleven icons of the same version: `box`,
+`calendar`, `file-x`, `flag`, `git-merge`, `image`, `search`,
+`shopping-bag`, `sparkles`, `store`, `tag`.
+
+One change to a copied shape: the small circle of `tag` carries
+`fill="currentColor"` in Lucide's file. The attribute is left out here,
+because an icon of `ICONS` is drawn by its stroke alone and
+`spec/helpers/admin/icon_helper_spec.rb` allows no fill; the dot is a ring
+of half a unit's radius under a stroke of 1.75, so it looks the same.
 
 ```text
 ISC License

@@ -449,8 +449,13 @@ A product's page (`/admin/products/:id`) has three tabs:
   estimated cost, and the review of each image.
 
 `/admin/imports` is the overview: how many listings are not prepared, how
-many prepared products are in each state, the model cost of the day and the
-month against the budgets, the scheduled run (its stage, its start date, its
+many prepared products are in each state, one line where model work is off
+or a model budget is used up ("Model work is off: …", "The daily model
+budget is used up (3.00 USD)."; of a limit of 0 it says "Model work has no
+budget: the daily model budget is 0.", as the dashboard says "no budget",
+through one helper, `Admin::DashboardHelper#budget_stop`; with model work
+on and room in both budgets
+the page says nothing about it), the scheduled run (its stage, its start date, its
 last run, and how many ready products have a latest dry run that would
 create the product, would complete it, is blocked or has nothing to send,
 each number a list), and the list with search and filters: by state, by
@@ -459,7 +464,11 @@ the product is in the shop and by what its latest dry run says (see
 [`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"). A joined product
 links to the product of the shop it went into.
 `/admin/import_runs` lists the scheduled runs as they recorded themselves.
-Neither page starts a run or changes the stage. The list
+Neither page starts a run or changes the stage. What the model work cost,
+today, this month and day by day, is on the dashboard (`/admin#ai`, linked
+from that line; [`AI.md`](AI.md), "Budgets"), which also says what the
+scheduled run may write now ([`design/README.md`](design/README.md), "The
+dashboard"). The list
 shows each product's first approved image, small and larger while the
 pointer is over it, and a grey placeholder for a product without one: an
 image that is not approved is not shown there either (see "Images").
@@ -2260,7 +2269,7 @@ never filled in.
 | New products | The listings the import took in during the period, newest first: title, state, the reasons a person has to look at (an excluded product's reasons for the exclusion), the first approved image, the supplier's page, the variants with SKU, the supplier's full price in USD and the shop's price where it is calculated, whether the shop has the product and its status as a push last read it, and what the latest dry run says. Also how many listings first seen since `IMPORT_AUTOMATION_SINCE` were not taken in yet. | `prepared_*`, `PreparedImage.first_approved_urls`, `Admin::ShopLinks`, `ShopPush.latest_states`, `Imports::Automation::Selection` |
 | Joined listings | Each join of a successor listing in the period and each undo, from the log of the product of the shop: the listing it reads now and the one it read before, whether the code joined by itself or a person did, and what it rested on (the same title, identical or similar photos with their numbers, the model's likelihood, a person's decision). Who decided is not part of it. | `import_decisions` (`join_successor`, `undo_join`) |
 | Numbers | Listings first seen; listings changed, by kind of change; products taken in, and products taken up again; the scheduled runs by status, with their counts summed; the writes to the shop by action and status; the stock ledger's entries by reason. | `products.first_seen_at`, `product_changes`, `prepared_products`, `import_steps`, `import_runs`, `shop_pushes`, `stock_entries` |
-| Problems | Scheduled runs that failed, were blocked or were interrupted, and why model work or the dry runs stopped; synchronisations that did not succeed; active suppliers without a successful synchronisation for 2 h 15 min (what `ops:check` allows an hourly entry); writes to the shop that failed or are incomplete; requests of the admin interface that never finished; failed jobs; a previous report whose delivery failed, is unknown or never ended; the daily run's jobs of the day that were not finished when the report was built (not finished yet, still running, failed, or stopped because the supplier refused), with an error's class. A run, a synchronisation or a write counts in the period in which it ended. | `import_runs`, `sync_runs`, `shop_pushes`, `shop_push_requests`, Solid Queue's failed executions, `daily_reports`, `daily_job_runs` (`Daily::Status`) |
+| Problems | Scheduled runs that failed, were blocked or were interrupted, and why model work or the dry runs stopped; synchronisations that did not succeed; active suppliers without a successful synchronisation for 2 h 15 min (what `ops:check` allows an hourly entry; `Admin::StatusLine.stale_suppliers`, the reader of the dashboard's status line, so that the two cannot name different suppliers); writes to the shop that failed or are incomplete; requests of the admin interface that never finished; failed jobs; a previous report whose delivery failed, is unknown or never ended; the daily run's jobs of the day that were not finished when the report was built (not finished yet, still running, failed, or stopped because the supplier refused), with an error's class. A run, a synchronisation or a write counts in the period in which it ended. | `import_runs`, `sync_runs`, `shop_pushes`, `shop_push_requests`, Solid Queue's failed executions, `daily_reports`, `daily_job_runs` (`Daily::Status`) |
 | Review cases | The products in state `review` with their open reasons; those in state `failed` with the step that failed and its error's class. | `prepared_products`, `import_steps` |
 | Missing metadata | From each product's latest push that creates or completes it, the problems that name something the shop lacks (an entry for the franchise, scale, edition, colour or warehouse location; the studio, the category, a metafield definition, a translation), by code; and how many products carry an assumed release date. Excluded products are left out. | `shop_pushes.problems` (the codes of `Shopify::ProductPlan`), `prepared_products.notes` |
 | Waiting | Products waiting, by step and reason; products not prepared yet; ready products the shop does not have, with what their dry runs say, those that would be created and those blocked, with what blocks them; drafts the import created that a push read as a draft, with what a dry run of their activation found; paused products; open proposals of a successor listing, with both products, what the titles say (the same, they differ, a title does not name the character; not on a row the step has not weighed since #68), the photos' numbers, the model's answer and why the code did not join. | `import_steps`, `Admin::ShopNumbers`, `Admin::ShopLinks`, `shop_products`, `shop_pushes`, `successor_candidates` |

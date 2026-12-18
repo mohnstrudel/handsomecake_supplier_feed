@@ -1,40 +1,796 @@
 require "rails_helper"
 
+# The dashboard (#77, PR 2; docs/design/README.md, "The dashboard"): what
+# the database knows, through its readers, each number linked to the list
+# that shows exactly it. Nothing on it asks a model, the shop, Seal or the
+# supplier, and nothing is written.
 RSpec.describe "Admin dashboard", type: :request do
-  let(:fnc) { create(:fnc_supplier) }
+  # The application runs jobs on the in-process :async adapter; in specs they are only recorded.
+  def queue_adapter_for_test = ActiveJob::QueueAdapters::TestAdapter.new
+
+  let(:t0) { Time.utc(2026, 11, 20, 12, 0) }
+  let(:now) { t0 + 6.hours }
+  let(:fnc) { create(:fnc_supplier, last_successful_sync_at: now - 20.minutes) }
+
+  around { |example| travel_to(now) { example.run } }
 
   before { sign_in_admin }
 
   def page = Nokogiri::HTML(response.body)
+  def page_text = page.at_css("main").text.squish
+  def at(id) = page.at_css("##{id}")
+  def text_of(id) = at(id).text.squish
   def card(product) = page.at_css("a[href='/admin/products/#{product.id}']")
+  def section(id) = page.at_css("section[aria-labelledby='#{id}']")
 
-  describe "Latest products" do
-    it "shows each product's image at the overview size with its larger preview, and the placeholder where there is none" do
-      pictured = create(:product, :published, supplier: fnc, original_title: "Pictured Statue", published_at: 1.hour.ago,
-                                              thumbnail_url: "https://cdn11.bigcommerce.com/s-x/images/stencil/320w/products/21577/1/front.jpg?c=2")
-      bare = create(:product, :published, supplier: fnc, original_title: "Bare Statue", published_at: 2.hours.ago)
+  # The number the list behind a link shows.
+  def listed(href)
+    get href
+    expect(response).to have_http_status(:ok)
+    page.text.squish[/([\d,]+) results?\b/, 1].delete(",").to_i
+  end
+
+  def run(status, mode: "incremental", at: now - 20.minutes, supplier: fnc, **attributes)
+    create(:sync_run, supplier: supplier, mode: mode, status: status, started_at: at, finished_at: (at + 1.minute unless status == "running"), **attributes)
+  end
+
+  def key_figures
+    section("key-figures").css("ul > li > a").map { |link| [ link.at_css(".stat-label").text, link.at_css(".stat-value").text, link["href"] ] }
+  end
+
+  def attention_rows
+    section("needs-attention").css("ul > li > a").map { |link| [ link.css("span")[1].text, link.css("span")[2].text.to_i, link["href"] ] }
+  end
+
+  def table_rows = at("ai-days").css("tbody tr").map { |row| row.css("th, td").map { |cell| cell.text.squish } }
+
+  it "renders an empty installation" do
+    get "/admin"
+
+    expect(response).to have_http_status(:ok)
+    expect(page.css("h1").map(&:text)).to eq([ "Dashboard" ])
+    expect(key_figures).to eq([
+      [ "New today", "0", "/admin/products?days=today" ], [ "Needs review", "0", "/admin/imports?state=review" ],
+      [ "Preparation failed", "0", "/admin/imports?state=failed" ], [ "Ready · Not in shop", "0", "/admin/imports?shop=no&state=ready" ]
+    ])
+    expect(section("needs-attention").text.squish).to eq("Needs attention Nothing needs attention.")
+    expect(section("needs-attention").css("a")).to be_empty
+    # The card of a few rows is as high as its rows, not as the card of the chart beside it.
+    expect(section("needs-attention").parent["class"].split).to include("lg:grid-cols-2", "lg:items-start")
+    row = section("needs-attention").parent
+    cards = row.element_children.to_a + [ section("ai") ]
+    expect(cards.map(&:name)).to eq(%w[section turbo-frame section])
+    expect(cards.flat_map { |card| card["class"].split }).not_to include("h-full")
+    expect(text_of("status-sync")).to eq("Last sync: never")
+    expect(text_of("status-run")).to eq("No run recorded")
+    expect(text_of("status-shop")).to eq("Shop not connected")
+    # That the scheduled run is off is said once, by the mode pill.
+    expect(text_of("mode")).to eq("Scheduled run off")
+    expect(section("status").text.scan(/off/i).size).to eq(1)
+    expect(table_rows.size).to eq(7)
+    expect(table_rows.map { |row| row.drop(1) }.uniq).to eq([ [ "no record", "—", "—" ] ])
+    expect(page.css("svg .chart-bar")).to be_empty
+    expect(section("supplier-catalog").css("a span:nth-child(2)").map(&:text).uniq).to eq([ "0" ])
+    expect(page_text).to include("No products yet.", "No synchronisation has run yet.", "No suppliers.")
+    expect(at("last-failure")).to be_nil
+  end
+
+  it "gives every card and group a heading under the one title, and the page's action" do
+    fnc
+
+    get "/admin"
+
+    expect(page.css("h1").size).to eq(1)
+    expect(page.css("main h2").map { |heading| heading.text.squish }).to eq(
+      [ "Status", "Key figures", "Needs attention", "AI usage & cost", "Latest products", "Recent syncs", "Supplier catalog", "Shop", "Suppliers" ]
+    )
+    expect(page.css("main section").map { |part| part["aria-labelledby"] }).to all(be_present)
+    expect(page.css("main section").map { |part| page.at_css("h2##{part['aria-labelledby']}") }).to all(be_present)
+    expect(page.at_css("header a.btn.btn-primary[href='/admin/products/new']").text.squish).to eq("Import by URL")
+  end
+
+  describe "the date pill and New today" do
+    let(:now) { Time.utc(2026, 12, 18, 23, 30) }
+
+    it "shows the business day, which is tomorrow in Berlin, while New today counts the UTC day and says so" do
+      create(:product, supplier: fnc, first_seen_at: Time.utc(2026, 12, 18, 0, 0))
+      create(:product, supplier: fnc, first_seen_at: Time.utc(2026, 12, 18, 23, 10))
+      create(:product, supplier: fnc, first_seen_at: Time.utc(2026, 12, 17, 23, 59, 59))
 
       get "/admin"
 
-      expect(response).to have_http_status(:ok)
-      expect(card(pictured).text.squish).to include("Pictured Statue")
-      expect_thumbnail(card(pictured), pictured.thumbnail_url)
-      expect_placeholder(card(bare))
+      pill = page.at_css("header span.pill")
+      expect(pill.at_css("time").to_h).to eq("datetime" => "2026-12-19")
+      expect(pill.text.squish).to eq("19 Dec 2026")
+      expect(pill["title"]).to eq("Business day (Europe/Berlin)")
+      expect(pill.at_css("[data-controller]")).to be_nil
+      expect(text_of("new-today")).to eq("New today 2 UTC day")
+      expect(listed(at("new-today")["href"])).to eq(2)
+    end
+  end
+
+  describe "the key figures" do
+    it "shows each with its label, its number and the list that shows exactly that number" do
+      shop_in_every_state
+      create(:prepared_product, supplier_product: create(:product, :published), state: "review")
+      create_list(:prepared_product, 2, state: "failed")
+      create_list(:product, 3, first_seen_at: now.beginning_of_day + 1.hour)
+
+      get "/admin"
+
+      figures = key_figures
+      expect(figures).to eq([
+        [ "New today", "3", "/admin/products?days=today" ], [ "Needs review", "4", "/admin/imports?state=review" ],
+        [ "Preparation failed", "3", "/admin/imports?state=failed" ], [ "Ready · Not in shop", "2", "/admin/imports?shop=no&state=ready" ]
+      ])
+      expect(section("key-figures").css("a").map { |link| link["class"].split.last }).to eq(%w[stat-info stat-review stat-error stat-success])
+      expect(at("ready-not-in-the-shop")["title"]).to eq("ready and without a link")
+      expect(section("key-figures").css("a svg").map { |icon| icon["aria-hidden"] }).to eq(%w[true] * 4)
+      figures.each { |label, number, href| expect(listed(href)).to eq(number.to_i), "#{label}: #{href} listed another number" }
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
+    it "writes a large number with its delimiter" do
+      allow_any_instance_of(Admin::ShopNumbers).to receive(:review).and_return(1234) # rubocop:disable RSpec/AnyInstance
+
+      get "/admin"
+
+      expect(text_of("needs-review")).to eq("Needs review 1,234")
+    end
+  end
+
+  # The browser writes a time as "03 Dec 2026, 19:47" (local_time_controller.js, en-GB). What the server writes of a
+  # day reads the same: the pill, the table of the days, a day's sentence in the chart and the days under its axis.
+  describe "a day the server words" do
+    let(:now) { Time.utc(2026, 12, 3, 12, 0) }
+
+    it "has two digits, the month's short name and the year, as the times have" do
+      get "/admin"
+
+      expect(page.at_css("header span.pill").text.squish).to eq("03 Dec 2026")
+      expect(table_rows.map(&:first)).to eq([ "03 Dec 2026", "02 Dec 2026", "01 Dec 2026", "30 Nov 2026", "29 Nov 2026", "28 Nov 2026", "27 Nov 2026" ])
+      expect(page.css("svg .chart-day").map { |day| day["aria-label"] }.last(3)).to eq([ "01 Dec 2026: no record", "02 Dec 2026: no record", "03 Dec 2026: no record" ])
+      expect(page.css("svg .chart-day text").map(&:text)).to eq([ "27 Nov", "28 Nov", "29 Nov", "30 Nov", "01 Dec", "02 Dec", "Today" ])
+      # A time is written in UTC for the controller that turns it: every one on the page has it.
+      expect(page.css("main time[data-controller]").map { |time| time["data-controller"] }.uniq - [ "local-time" ]).to be_empty
+    end
+  end
+
+  describe "Needs attention" do
+    it "lists each reason above 0 in its order, with its number and the list that shows exactly that number" do
+      shop_in_every_state
+      supplier = create(:supplier, last_successful_sync_at: now)
+      old, fresh = closed_preorder(supplier: supplier), new_listing(supplier: supplier)
+      SuccessorCandidate.create!(prepared_product: old, successor: fresh, product: fresh.supplier_product, former_product: old.supplier_product)
+      create_list(:franchise, 2, status: "proposed", origin: "model")
+      create(:franchise)
+      create_list(:product, 4, supplier: supplier, needs_review: true)
+      create(:product, :failed, supplier: supplier)
+
+      get "/admin"
+
+      rows = attention_rows
+      expect(rows.map(&:first)).to eq([
+        "Failed preparations", "Shop import reviews", "Successor listings to decide", "Franchises to confirm", "In the shop, something open",
+        "Manual supplier checks", "Missing full price", "Missing images", "Details not read"
+      ])
+      expect(rows.map(&:last)).to eq([
+        "/admin/imports?state=failed", "/admin/imports?state=review", "/admin/imports?successor=proposed", "/admin/franchises", "/admin/imports?shop=open",
+        "/admin/products?flag=needs_review", "/admin/products?flag=unknown_price", "/admin/products?flag=missing_images", "/admin/products?status=failed"
+      ])
+      numbers = rows.to_h { |label, number, _| [ label, number ] }
+      expect(numbers).to include(
+        "Failed preparations" => 1, "Shop import reviews" => 3, "Successor listings to decide" => 2, "Franchises to confirm" => 2,
+        "In the shop, something open" => 3, "Manual supplier checks" => 4, "Details not read" => 1
+      )
+      expect(numbers.values).to all(be_positive)
+      # The first two rows repeat two key figures: one reader, one link.
+      expect(key_figures.to_h { |label, number, href| [ href, number.to_i ] }).to include(rows[0].last => rows[0][1], rows[1].last => rows[1][1])
+
+      rows.reject { |label, _, _| label == "Franchises to confirm" }.each do |label, number, href|
+        expect(listed(href)).to eq(number), "#{label}: #{href} listed another number"
+      end
+      # The franchises' page has no filter and no count: it shows that many to confirm.
+      get "/admin/franchises"
+      expect(page.css("form[action$='/confirm']").size).to eq(numbers.fetch("Franchises to confirm"))
+    end
+
+    it "leaves a reason with 0 out" do
+      create(:product, supplier: fnc, needs_review: true)
+      create(:prepared_product, state: "failed")
+
+      get "/admin"
+
+      expect(attention_rows).to eq([ [ "Failed preparations", 1, "/admin/imports?state=failed" ], [ "Manual supplier checks", 1, "/admin/products?flag=needs_review" ] ])
+      expect(section("needs-attention").text).not_to include("Nothing needs attention.")
+      expect(section("needs-attention").text).not_to match(/\b0\b/)
+    end
+
+    it "does not count the stock: its numbers stay on Shop import, and the dashboard does not read them" do
+      allow(Stock::Status).to receive(:counts).and_call_original
+      allow(Stock::Status).to receive(:new).and_call_original
+
+      get "/admin"
+
+      expect(Stock::Status).not_to have_received(:counts)
+      expect(Stock::Status).not_to have_received(:new)
+    end
+  end
+
+  describe "the status line" do
+    def dot = page.at_css(".status-line .status-dot")
+
+    it "tells a fresh synchronisation with its date and time, for the browser to turn into the viewer's zone" do
+      fnc
+      run("succeeded")
+
+      get "/admin"
+
+      expect(text_of("status-sync")).to eq("Last sync 2026-11-20 17:40 UTC")
+      expect(at("status-sync").at_css("time").to_h).to include("datetime" => "2026-11-20T17:40:00Z", "data-controller" => "local-time")
+      expect(at("status-sync").css(".badge")).to be_empty
+      expect(dot.to_h).to include("aria-hidden" => "true")
+      expect(dot["class"].split).to include("status-dot-good")
+      expect(text_of("status-summary")).to eq("Everything up to date")
+      expect(page_text).not_to include("synchronisation running")
+    end
+
+    it "says of a partial synchronisation that it was partly successful, linked to the run" do
+      fnc
+      partial = run("partial")
+
+      get "/admin"
+
+      expect(text_of("status-sync")).to eq("Last sync 2026-11-20 17:40 UTC partly successful")
+      expect(at("status-sync").at_css("a[href='/admin/sync_runs/#{partial.id}'] .badge-review")).to be_present
+      expect(dot["class"].split).to include("status-dot-warn")
+      expect(text_of("status-summary")).to eq("Something needs a look")
+    end
+
+    it "says of a failed synchronisation that the latest run failed, linked to the run" do
+      fnc
+      run("succeeded", at: now - 80.minutes)
+      failed = run("failed")
+      run("failed", mode: "refresh", at: now - 5.minutes)
+
+      get "/admin"
+
+      expect(text_of("status-sync")).to eq("Last sync 2026-11-20 17:40 UTC latest run failed")
+      expect(at("status-sync").at_css("a[href='/admin/sync_runs/#{failed.id}'] .badge-error").text).to eq("latest run failed")
+      expect(dot["class"].split).to include("status-dot-bad")
+      expect(text_of("status-summary")).to eq("Something failed")
+    end
+
+    it "says of a supplier that refused that it refused" do
+      fnc
+      run("blocked")
+
+      get "/admin"
+
+      expect(text_of("status-sync")).to eq("Last sync 2026-11-20 17:40 UTC supplier refused")
+    end
+
+    it "says that the synchronisation is out of date after two hours and a quarter, with the old time's date" do
+      fnc.update!(last_successful_sync_at: now - 2.hours - 15.minutes - 1.second)
+
+      get "/admin"
+
+      expect(text_of("status-sync")).to eq("Last sync 2026-11-20 15:44 UTC out of date")
+      expect(at("status-sync").at_css(".badge-review").text).to eq("out of date")
+      expect(text_of("status-summary")).to eq("Something needs a look")
+
+      fnc.update!(last_successful_sync_at: now - 2.hours - 15.minutes)
+      get "/admin"
+      expect(text_of("status-sync")).to eq("Last sync 2026-11-20 15:45 UTC")
+    end
+
+    it "says never where a supplier was never synchronised" do
+      fnc.update!(last_successful_sync_at: nil)
+
+      get "/admin"
+
+      expect(text_of("status-sync")).to eq("Last sync: never")
+      expect(at("status-sync").css("time")).to be_empty
+    end
+
+    it "says that a synchronisation is running, beside what the last one came to" do
+      fnc
+      run("succeeded")
+      run("running", mode: "retry", at: now - 1.minute)
+
+      get "/admin"
+
+      expect(text_of("status-sync")).to eq("Last sync 2026-11-20 17:40 UTC synchronisation running")
+      expect(at("status-sync").at_css(".badge-info").text).to eq("synchronisation running")
+    end
+
+    it "tells the scheduled run: never recorded, its last run, partly done, failed and out of date, and leaves off to the mode pill" do
+      scheduled = ->(status, at: now - 20.minutes, **attributes) do
+        ImportRun.create!(stage: "dry_run", status: status, trigger: "scheduler", started_at: at, finished_at: at + 5.minutes, batch_limit: 10, **attributes)
+      end
+      shown = -> do
+        with_environment("IMPORT_AUTOMATION" => "dry_run") { get "/admin" }
+        text_of("status-run")
+      end
+
+      expect(shown.call).to eq("No scheduled run recorded yet")
+
+      scheduled.call("done", at: now - 3.hours)
+      expect(shown.call).to eq("Last run 2026-11-20 15:00 UTC out of date")
+
+      scheduled.call("done", at: now - 80.minutes)
+      expect(shown.call).to eq("Last run 2026-11-20 16:40 UTC")
+      expect(at("status-run").at_css("a[href='/admin/import_runs'] time")).to be_present
+
+      scheduled.call("time_box", at: now - 50.minutes)
+      expect(shown.call).to eq("Last run 2026-11-20 17:10 UTC partly done")
+
+      scheduled.call("blocked")
+      expect(shown.call).to eq("Last run 2026-11-20 17:40 UTC blocked")
+      expect(at("status-run").at_css(".badge-error").text).to eq("blocked")
+
+      # The stage is off: the entry tells the run, and only the pill says off.
+      get "/admin"
+      expect(text_of("status-run")).to eq("Last run 2026-11-20 17:40 UTC")
+      expect(at("status-run").at_css("a[href='/admin/import_runs'] time")).to be_present
+      expect(at("status-run").css(".badge")).to be_empty
+      expect(text_of("mode")).to eq("Scheduled run off")
+      expect(section("status").text.scan(/off/i).size).to eq(1)
+    end
+
+    it "tells the last reading of the shop's stock, that it is out of date, that there was none, or that no shop is connected" do
+      shop = { "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN }
+      shown = -> do
+        with_environment(shop) { get "/admin" }
+        text_of("status-shop")
+      end
+
+      expect(shown.call).to eq("Shop stock: never read")
+
+      variant = shop_stated(stocked_product(managed: true, now: now).shop_variants.first, 2, at: now - 3.hours)
+      expect(shown.call).to eq("Shop stock read 2026-11-20 15:00 UTC")
+
+      variant.update_columns(shop_read_at: now - 2.days - 16.minutes)
+      expect(shown.call).to eq("Shop stock read 2026-11-18 17:44 UTC out of date")
+
+      get "/admin"
+      expect(text_of("status-shop")).to eq("Shop not connected")
       expect(a_request(:any, //)).not_to have_been_made
     end
   end
 
-  describe "Shop" do
-    def tile(id) = page.at_css("##{id}")
-    def tile_text(id) = tile(id).text.squish
-    def link(id, text) = tile(id).css("a").find { |link| link.text.squish == text }
+  describe "the mode pill" do
+    let(:shop) { { "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP } }
 
-    # The number of prepared products the list behind a link shows.
-    def listed(href)
-      get href
-      expect(response).to have_http_status(:ok)
-      page.text.squish[/(\d+) results?\b/, 1].to_i
+    def pill(settings = {})
+      with_environment(shop.merge(settings)) { get "/admin" }
+      at("mode").at_css("a[href='/admin/import_runs']")
     end
+
+    def words(settings = {}) = pill(settings).text.squish
+    def tone(link) = link.at_css("span.badge")["class"].split.last
+
+    it "says that the scheduled run is off while no stage is set, or the value is no stage" do
+      expect(words).to eq("Scheduled run off")
+      expect(tone(pill("IMPORT_AUTOMATION" => "off"))).to eq("badge-neutral")
+
+      unknown = pill("IMPORT_AUTOMATION" => "publish")
+      expect(unknown.text.squish).to eq("Scheduled run off")
+      expect(unknown["title"]).to start_with('IMPORT_AUTOMATION is "publish", which is no stage of this version')
+    end
+
+    it "says Preview only where the scheduled run writes nothing" do
+      link = pill("IMPORT_AUTOMATION" => "dry_run")
+
+      expect(link.text.squish).to eq("Preview only · No Shopify writes")
+      expect(tone(link)).to eq("badge-info")
+      expect(link["title"]).to eq("The stage of the scheduled run is dry_run (IMPORT_AUTOMATION). A person's confirmed push is not meant.")
+    end
+
+    it "says what the scheduled run may write, stage by stage and with the stock" do
+      expect(words("IMPORT_AUTOMATION" => "dry_run", "IMPORT_AUTOMATION_STOCK" => "true")).to eq("Dry runs · Keeps the stock")
+      expect(words("IMPORT_AUTOMATION" => "drafts")).to eq("Creates drafts")
+      expect(words("IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_STOCK" => "true")).to eq("Creates drafts · Keeps the stock")
+      expect(words("IMPORT_AUTOMATION" => "activate")).to eq("Creates and activates drafts")
+      link = pill("IMPORT_AUTOMATION" => "activate", "IMPORT_AUTOMATION_STOCK" => "true")
+      expect(link.text.squish).to eq("Creates and activates drafts · Keeps the stock")
+      expect(tone(link)).to eq("badge-ai")
+    end
+
+    it "says that nothing is written where something is released and IMPORT_AUTOMATION_SHOP does not name the shop, without printing a domain" do
+      [ nil, "another-shop.myshopify.com" ].each do |named|
+        link = pill("IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_SHOP" => named)
+
+        expect(link.text.squish).to eq("No Shopify writes · IMPORT_AUTOMATION_SHOP does not name the shop")
+        expect(tone(link)).to eq("badge-review")
+        expect(at("mode").to_html).not_to include("myshopify")
+      end
+      expect(response.body).not_to include("another-shop")
+    end
+
+    it "says that nothing is written while an administrator's stop is in force, and what is written again once it is released" do
+      stop = AutomationStop.stop!(by: "owner@example.com")
+      link = pill("IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_STOCK" => "true")
+
+      expect(link.text.squish).to eq("No Shopify writes · stopped by an administrator")
+      expect(tone(link)).to eq("badge-review")
+      expect(response.body).not_to include("owner@example.com")
+
+      stop.release!(by: "owner@example.com")
+
+      expect(words("IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_STOCK" => "true")).to eq("Creates drafts · Keeps the stock")
+    end
+
+    it "offers no way to change a stage, a stop or a switch: the dashboard's only forms queue a synchronisation" do
+      fnc
+      AutomationStop.stop!(by: "owner@example.com")
+
+      pill("IMPORT_AUTOMATION" => "drafts")
+
+      expect(page.css("main form").map { |form| form["action"][%r{\A[^?]+}] }.uniq).to eq([ "/admin/sync_runs" ])
+    end
+  end
+
+  describe "AI usage & cost" do
+    let(:now) { Time.utc(2026, 12, 15, 12, 0) }
+    let(:budgets) { { "AI_DAILY_BUDGET_USD" => "3", "AI_MONTHLY_BUDGET_USD" => "30" } }
+
+    def history
+      create(:ai_request, estimated_cost: "0.0412", started_at: now - 2.hours)
+      create(:ai_request, estimated_cost: "0.0500", status: "refused", started_at: now - 3.hours)
+      create(:ai_request, :reserved, reserved_cost: "0.0500", started_at: now - 1.minute)
+      create(:ai_request, status: "cached", estimated_cost: "0", cost_basis: "none", started_at: now - 1.hour)
+      create(:ai_request, estimated_cost: "0.8639", started_at: Time.utc(2026, 12, 12, 23, 30))
+      create(:ai_request, estimated_cost: "2.0000", started_at: Time.utc(2026, 11, 20, 10, 0))
+    end
+
+    def shown(path = "/admin", settings: budgets, headers: {})
+      with_environment(settings) { get path, headers: headers }
+    end
+
+    it "shows today and the month with what is left, each as text and as a bar" do
+      history
+
+      shown
+
+      expect(text_of("ai-today")).to eq("Today 0.1412 USD of 3.00 USD · 2.8588 USD left")
+      expect(text_of("ai-month")).to eq("This month 1.0051 USD of 30.00 USD · 28.9949 USD left")
+      expect(at("ai-today").at_css("progress").to_h).to eq("class" => "meter", "max" => "3.0", "value" => "0.1412", "aria-label" => "Spent today: 0.1412 of 3.00 USD")
+      expect(at("ai-month").at_css("progress").to_h).to eq("class" => "meter", "max" => "30.0", "value" => "1.0051", "aria-label" => "Spent this month: 1.0051 of 30.00 USD")
+      expect(page.at_css("h2#ai").text.squish).to eq("AI usage & cost")
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
+    it "says that a budget is used up, and never shows more than the limit in its bar" do
+      history
+
+      shown(settings: { "AI_DAILY_BUDGET_USD" => "0.10", "AI_MONTHLY_BUDGET_USD" => "30" })
+
+      expect(text_of("ai-today")).to eq("Today 0.1412 USD of 0.10 USD · 0.0000 USD left used up")
+      expect(at("ai-today").at_css(".badge-review").text).to eq("used up")
+      expect(at("ai-today").at_css("progress").to_h).to include("class" => "meter meter-full", "max" => "0.1", "value" => "0.1")
+      expect(at("ai-month").at_css("progress")["class"]).to eq("meter")
+      expect(text_of("ai-month")).not_to include("used up")
+    end
+
+    it "says no budget for a limit of 0, with a full bar" do
+      shown(settings: { "AI_DAILY_BUDGET_USD" => "0", "AI_MONTHLY_BUDGET_USD" => "30" })
+
+      expect(text_of("ai-today")).to eq("Today 0.0000 USD no budget")
+      expect(at("ai-today").at_css("progress").to_h).to include("class" => "meter meter-full", "max" => "1.0", "value" => "1.0", "aria-label" => "Spent today: 0.0000 USD, no budget")
+    end
+
+    it "says whether model work is on, and why it is off" do
+      shown
+
+      expect(text_of("ai-state")).to eq("AI off model work is switched off (IMPORT_AI_ENABLED)")
+
+      shown(settings: budgets.merge("IMPORT_AI_ENABLED" => "true"))
+      expect(text_of("ai-state")).to eq("AI off no model API key is set (OPENAI_API_KEY)")
+      expect(at("ai-state").at_css(".badge-review").text).to eq("AI off")
+
+      shown(settings: budgets.merge("IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => AiHelpers::TEST_API_KEY))
+      expect(text_of("ai-state")).to start_with("AI on content review, analysis, description and translations")
+      expect(at("ai-state").at_css(".badge-success").text).to eq("AI on")
+      expect(response.body).not_to include(AiHelpers::TEST_API_KEY)
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+
+    it "shows seven days by default, thirty when asked, and seven for any other value" do
+      history
+
+      shown
+      expect(table_rows.size).to eq(7)
+      expect(page.css("svg .chart-day").size).to eq(7)
+      switch = page.at_css(".segmented[role='group'][aria-label='Period']")
+      expect(switch.css("a").map { |link| [ link.text, link["href"], link["title"], link["aria-current"] ] }).to eq(
+        [ [ "7D", "/admin", "Last 7 days", "true" ], [ "30D", "/admin?days=30", "Last 30 days", nil ] ]
+      )
+      # A link of the switch moves the address with the frame, so that a reload shows the chosen period; and the
+      # chosen link is the one the frame's controller gives the focus back to (segmented_controller.js).
+      expect(switch.css("a").map { |link| [ link["data-turbo-action"], link["data-segmented-target"] ] }).to eq([ [ "advance", "chosen" ], [ "advance", nil ] ])
+      expect(page.at_css("turbo-frame#ai-usage").to_h).to include("data-controller" => "segmented", "data-action" => "turbo:frame-render->segmented#restore")
+      expect(switch.ancestors("turbo-frame").map { |frame| frame["id"] }).to eq([ "ai-usage" ])
+
+      shown("/admin?days=30")
+      expect(table_rows.size).to eq(30)
+      expect(page.css("svg .chart-day").size).to eq(30)
+      expect(page.at_css(".segmented").css("a").map { |link| link["aria-current"] }).to eq([ nil, "true" ])
+      expect(page.at_css(".segmented").css("a").map { |link| [ link["data-turbo-action"], link["data-segmented-target"] ] }).to eq([ [ "advance", nil ], [ "advance", "chosen" ] ])
+      # Thirty bands are narrower than "Today" is long: its label ends with the plot.
+      expect(page.css("svg .chart-day").last.at_css("text").to_h).to include("x" => "100%", "text-anchor" => "end", "class" => "chart-label chart-label-today")
+      expect(page.css("svg .chart-day text").map { |text| [ text["x"], text["text-anchor"] ] }.tally).to eq([ "50%", "middle" ] => 4, [ "100%", "end" ] => 1)
+      expect(page.at_css("figure figcaption").text).to include("last 30 days")
+
+      %w[abc 8 0 -30 30x 300].each do |value|
+        shown("/admin?days=#{value}")
+        expect(response).to have_http_status(:ok)
+        expect(table_rows.size).to eq(7), "days=#{value}"
+      end
+    end
+
+    it "shows the days of the chart as a table with the same numbers, newest first, folded" do
+      history
+
+      shown
+
+      days = with_environment(budgets) { Ai::Budget.new.daily(7) }
+      expect(table_rows).to eq(days.reverse.map do |day|
+        [ day.date.strftime("%d %b %Y"), "#{Ai::Cost.format(day.cost)} USD", day.paid.to_s, day.cached.to_s ]
+      end)
+      expect(table_rows.first).to eq([ "15 Dec 2026", "0.1412 USD", "2", "1" ])
+      expect(table_rows[2]).to eq([ "13 Dec 2026", "0.8639 USD", "1", "0" ])
+      expect(at("ai-days").name).to eq("details")
+      expect(at("ai-days")["open"]).to be_nil
+      expect(at("ai-days").at_css("summary").text.squish).to eq("The days as a table")
+      expect(at("ai-days").css("thead th").map(&:text)).to eq([ "Day", "Estimated cost", "Paid calls", "From the cache" ])
+      expect(page_text).to include("Estimated from the token counts and the price list. Answers from the cache cost nothing. Days in Europe/Berlin, as the budgets count.")
+    end
+
+    it "says no record for a day before the first recorded call, and draws no bar for it" do
+      create(:ai_request, estimated_cost: "0.02", started_at: Time.utc(2026, 12, 13, 10, 0))
+
+      shown
+
+      expect(table_rows.map { |row| row[1] }).to eq([ "0.0000 USD", "0.0000 USD", "0.0200 USD", "no record", "no record", "no record", "no record" ])
+      days = page.css("svg .chart-day")
+      expect(days.map { |day| day["aria-label"] }).to eq([
+        "09 Dec 2026: no record", "10 Dec 2026: no record", "11 Dec 2026: no record", "12 Dec 2026: no record",
+        "13 Dec 2026: 0.0200 USD, 1 paid call, 0 from the cache", "14 Dec 2026: 0.0000 USD, 0 paid calls, 0 from the cache",
+        "15 Dec 2026: 0.0000 USD, 0 paid calls, 0 from the cache"
+      ])
+      expect(days.map { |day| day.css(".chart-bar").size }).to eq([ 0, 0, 0, 0, 1, 0, 0 ])
+      expect(days.map { |day| day.css(".chart-gap").size }).to eq([ 1, 1, 1, 1, 0, 0, 0 ])
+    end
+
+    # The first call ever at 23:30 UTC is a call of the next day in Berlin, where the budgets count. The day before,
+    # which is its UTC day, has no record: it does not read as a day on which nothing was spent.
+    it "says no record for the UTC day of a first call that was made on the next business day" do
+      create(:ai_request, estimated_cost: "0.02", started_at: Time.utc(2026, 12, 13, 23, 30))
+
+      shown
+
+      expect(table_rows.first(3)).to eq([
+        [ "15 Dec 2026", "0.0000 USD", "0", "0" ], [ "14 Dec 2026", "0.0200 USD", "1", "0" ], [ "13 Dec 2026", "no record", "—", "—" ]
+      ])
+      labels = page.css("svg .chart-day").map { |day| day["aria-label"] }
+      expect(labels.last(3)).to eq([ "13 Dec 2026: no record", "14 Dec 2026: 0.0200 USD, 1 paid call, 0 from the cache", "15 Dec 2026: 0.0000 USD, 0 paid calls, 0 from the cache" ])
+      expect(labels).not_to include("13 Dec 2026: 0.0000 USD, 0 paid calls, 0 from the cache")
+    end
+
+    it "draws the chart on the server: a bar per day with a cost, today's marked and named, each day with its sentence three times over" do
+      history
+
+      shown
+
+      days = page.css("svg .chart-day")
+      today = days.last
+      expect(days.map { |day| day.at_css("text")&.text }).to eq([ "09 Dec", "10 Dec", "11 Dec", "12 Dec", "13 Dec", "14 Dec", "Today" ])
+      # Seven bands are wide enough: every label, today's too, stands under the middle of its band.
+      expect(days.map { |day| [ day.at_css("text")["x"], day.at_css("text")["text-anchor"] ] }.uniq).to eq([ [ "50%", "middle" ] ])
+      expect(days.map { |day| day["tabindex"] }).to eq(%w[-1 -1 -1 -1 -1 -1 0])
+      days.each do |day|
+        expect(day["role"]).to eq("img")
+        expect(day.at_css("title").text).to eq(day["aria-label"]).and eq(day["data-chart-text"])
+      end
+      expect(today["aria-label"]).to eq("15 Dec 2026: 0.1412 USD, 2 paid calls, 1 from the cache")
+      expect(today.at_css("rect.chart-bar")["class"].split).to eq(%w[chart-bar chart-bar-today])
+      expect(today.at_css("text")["class"].split).to include("chart-label-today")
+      expect(page.css("svg rect.chart-bar-today").size).to eq(1)
+      # The largest day is 0.8639 USD: the scale reaches 1 USD, and the bar is 138.2 of 160 px, 4 px past the baseline.
+      expect(page.css("figure svg[aria-hidden='true'] text").map(&:text)).to eq(%w[0.0 0.2 0.4 0.6 0.8 1.0])
+      expect(days[4].at_css("rect.chart-bar").to_h).to include("y" => "21.8", "height" => "142.2", "rx" => "4")
+      # Every second label is one a narrow chart leaves out (the stylesheet, by the chart's own width).
+      expect(days.map { |day| day.at_css("text")["class"].split.include?("chart-label-wide") }).to eq([ false, true, false, true, false, true, false ])
+      expect(page.at_css("figure")["class"].split).to include("chart")
+      expect(page.at_css("figure [data-chart-target='readout']").text).to eq(today["aria-label"])
+      expect(page.at_css("figure")["data-controller"]).to eq("chart")
+      expect(page.css("figure script, figure canvas, figure [style]")).to be_empty
+    end
+
+    it "answers the switch's request for the frame with the card alone" do
+      history
+
+      shown("/admin?days=30", headers: { "Turbo-Frame" => "ai-usage" })
+
+      expect(response).to have_http_status(:ok)
+      body = Nokogiri::HTML5.fragment(response.body)
+      expect(body.children.reject { |child| child.text? && child.text.strip.empty? }.map(&:name)).to eq([ "turbo-frame" ])
+      expect(body.at_css("turbo-frame")["id"]).to eq("ai-usage")
+      # What the frame's controller puts the focus on once the frame has rendered: the link chosen now.
+      expect(body.css("[data-segmented-target='chosen']").map { |link| [ link.text, link["href"], link["aria-current"] ] }).to eq([ [ "30D", "/admin?days=30", "true" ] ])
+      expect(body.css("h1, nav, aside, header, .stat, .status-line")).to be_empty
+      expect(body.css("#ai-days tbody tr").size).to eq(30)
+      expect(body.at_css("#ai-today").text.squish).to eq("Today 0.1412 USD of 3.00 USD · 2.8588 USD left")
+      expect(response.body).not_to include("<html", "Needs attention", "Latest products")
+    end
+
+    it "renders the whole page for another frame, and the frame is on the page for Turbo to find" do
+      shown(headers: { "Turbo-Frame" => "something-else" })
+
+      expect(page.css("h1").size).to eq(1)
+      expect(page.at_css("turbo-frame#ai-usage section[aria-labelledby='ai']")).to be_present
+    end
+  end
+
+  describe "Latest products" do
+    it "shows the three newest listings whose details were read, newest first, each with its picture and the supplier's price" do
+      pictured = create(:product, :published, supplier: fnc, original_title: "Pictured Statue", published_at: 1.hour.ago,
+                                              min_full_price: BigDecimal("609"), max_full_price: BigDecimal("689.5"),
+                                              thumbnail_url: "https://cdn11.bigcommerce.com/s-x/images/stencil/320w/products/21577/1/front.jpg?c=2")
+      bare = create(:product, :published, supplier: fnc, original_title: "Bare Statue", published_at: 2.hours.ago)
+      third = create(:product, :published, supplier: fnc, original_title: "Third Statue", published_at: 3.hours.ago, currency: "EUR")
+      create(:product, :published, supplier: fnc, original_title: "Fourth Statue", published_at: 4.hours.ago)
+      create(:product, supplier: fnc, original_title: "Delta Pending Import", first_seen_at: now, last_seen_at: now)
+
+      get "/admin"
+
+      expect(response).to have_http_status(:ok)
+      links = section("latest-products").css("ul > li > a")
+      expect(links.map { |link| link["href"] }).to eq([ pictured, bare, third ].map { |product| "/admin/products/#{product.id}" })
+      expect(card(pictured).text.squish).to eq("Pictured Statue 609.00 – 689.50 USD")
+      # A title is cut after two lines: the row's title has all of it.
+      expect(links.map { |link| link["title"] }).to eq([ "Pictured Statue", "Bare Statue", "Third Statue" ])
+      expect(card(pictured).at_css("span.line-clamp-2").text).to eq("Pictured Statue")
+      expect(card(third).text.squish).to eq("Third Statue 300.00 EUR")
+      expect_thumbnail(card(pictured), pictured.thumbnail_url)
+      expect_placeholder(card(bare))
+      expect(section("latest-products").text).not_to include("Delta Pending Import", "Fourth Statue", "No products yet.")
+      expect(section("latest-products").at_css("a[href='/admin/products']").text.squish).to eq("All products")
+      # The supplier's own picture at its stored address: no copy, no proxy, and nothing fetched by the app.
+      expect(page.css("main img").map { |image| image["src"] }.uniq).to eq([ pictured.thumbnail_url ])
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+  end
+
+  describe "Recent syncs" do
+    it "shows the three newest runs, each a link to its run with its start, its mode and its status as text" do
+      run("succeeded", at: t0 - 1.day)
+      partial = run("partial", mode: "refresh", at: t0 - 12.hours)
+      failed = run("failed", at: t0 - 2.hours)
+      running = run("running", mode: "retry", at: t0 + 5.hours)
+
+      get "/admin"
+
+      links = section("recent-syncs").css("ul > li > a")
+      expect(links.map { |link| link["href"] }).to eq([ running, failed, partial ].map { |run| "/admin/sync_runs/#{run.id}" })
+      expect(links.map { |link| link.text.squish }).to eq([
+        "2026-11-20 17:00 UTC, Retry, running", "2026-11-20 10:00 UTC, Incremental, failed", "2026-11-20 00:00 UTC, Refresh, partial"
+      ])
+      expect(links.map { |link| link.at_css(".badge")["class"].split.last }).to eq(%w[badge-info badge-error badge-review])
+      expect(links.map { |link| link.at_css("time")["datetime"] }).to eq([ "2026-11-20T17:00:00Z", "2026-11-20T10:00:00Z", "2026-11-20T00:00:00Z" ])
+      expect(section("recent-syncs").css("div[aria-hidden='true'] span").map(&:text)).to eq([ "Started", "Mode", "Status", "" ])
+      # The heading row and the three columns are a wide card's; a narrow one puts the mode under the start.
+      expect(section("recent-syncs")["class"].split).to include("@container")
+      expect(section("recent-syncs").at_css("div[aria-hidden='true']")["class"].split).to include("hidden", "@lg:grid")
+      expect(section("recent-syncs").at_css("a[href='/admin/sync_runs']").text.squish).to eq("All runs")
+      expect(text_of("last-failure")).to eq("Last failure: fnc · failed 2026-11-20 10:00 UTC")
+      expect(at("last-failure").at_css("a[href='/admin/sync_runs/#{failed.id}']").text.squish).to eq("fnc · failed")
+      expect(section("recent-syncs").css("table")).to be_empty
+    end
+
+    # A skipped run found another one working and did nothing: it is a run like the others in the list, in the
+    # neutral tone and without an icon, and it is no failure.
+    it "shows a skipped run among the three as skipped, in the neutral tone, without an icon, and not as a failure" do
+      run("succeeded", at: t0 - 3.hours)
+      skipped = run("skipped", mode: "refresh", at: t0 - 2.hours)
+      run("partial", at: t0 - 1.hour)
+
+      get "/admin"
+
+      links = section("recent-syncs").css("ul > li > a")
+      expect(links.map { |link| link.text.squish }).to eq([
+        "2026-11-20 11:00 UTC, Incremental, partial", "2026-11-20 10:00 UTC, Refresh, skipped", "2026-11-20 09:00 UTC, Incremental, succeeded"
+      ])
+      row = links[1]
+      expect(row["href"]).to eq("/admin/sync_runs/#{skipped.id}")
+      expect(row.at_css(".badge")["class"].split).to eq(%w[badge badge-neutral])
+      expect(row.at_css(".badge svg")).to be_nil
+      expect(links.map { |link| link.at_css(".badge svg").present? }).to eq([ true, false, true ])
+      expect(at("last-failure")).to be_nil
+    end
+
+    it "names the supplier beside the mode where there is more than one" do
+      create(:supplier, slug: "second", name: "Second", last_successful_sync_at: now)
+      run("succeeded")
+
+      get "/admin"
+
+      expect(section("recent-syncs").at_css("ul > li > a").text.squish).to eq("2026-11-20 17:40 UTC, Incremental fnc, succeeded")
+    end
+
+    it "names the last failure also where it is not among the three newest runs, and none where no run failed" do
+      old = run("interrupted", at: t0 - 9.days)
+      3.times { |index| run("succeeded", at: t0 - index.hours) }
+
+      get "/admin"
+
+      expect(section("recent-syncs").css("ul > li").size).to eq(3)
+      expect(text_of("last-failure")).to eq("Last failure: fnc · interrupted 2026-11-11 12:00 UTC")
+      expect(at("last-failure").at_css("a")["href"]).to eq("/admin/sync_runs/#{old.id}")
+
+      old.destroy!
+      get "/admin"
+      expect(at("last-failure")).to be_nil
+    end
+  end
+
+  it "shows at most three runs and three products" do
+    create_list(:sync_run, 10, supplier: fnc, started_at: t0, finished_at: t0 + 1.minute)
+    create_list(:product, 10, :published, supplier: fnc, published_at: t0, first_seen_at: t0, last_seen_at: t0)
+
+    get "/admin"
+
+    expect(response).to have_http_status(:ok)
+    expect(section("recent-syncs").css("ul > li > a[href^='/admin/sync_runs/']").size).to eq(3)
+    expect(section("latest-products").css("ul > li > a[href^='/admin/products/']").size).to eq(3)
+  end
+
+  describe "Supplier catalog" do
+    def tiles
+      section("supplier-catalog").css("ul > li > a").to_h { |tile| [ tile.css("span")[0].text.strip, [ tile.css("span")[1].text.strip, tile["href"], tile.css("span")[2]&.text ] ] }
+    end
+
+    it "summarises the catalogue in seven numbers, each linked to the list it counts" do
+      pictured = create(:product, :published, supplier: fnc, first_seen_at: t0 - 3.days, published_at: t0 - 3.days)
+      create(:product_variant, product: pictured, full_price: BigDecimal("609"))
+      create(:product_image, product: pictured)
+      create(:product, supplier: fnc, first_seen_at: now.beginning_of_day + 1.minute, last_seen_at: t0)
+      create(:product, :failed, supplier: fnc, first_seen_at: t0 - 2.days, last_seen_at: t0, needs_review: true)
+      create(:product, :published, supplier: fnc, original_title: "Bravo Naruto Figure", first_seen_at: t0 - 20.days, last_seen_at: t0, published_at: t0 - 20.days)
+      run("failed", at: t0 - 2.hours)
+
+      get "/admin"
+
+      expect(response).to have_http_status(:ok)
+      expect(tiles).to eq(
+        "Discovered products" => [ "4", "/admin/products", "2 with extracted details" ],
+        "New in the last 7 days" => [ "3", "/admin/products?days=7", nil ],
+        "Awaiting details" => [ "1", "/admin/products?status=pending", "1 failed" ],
+        "Manual supplier checks" => [ "1", "/admin/products?flag=needs_review", nil ],
+        "Missing images" => [ "1", "/admin/products?flag=missing_images", nil ],
+        "Unknown full price" => [ "1", "/admin/products?flag=unknown_price", nil ],
+        "Sync failures (7 days)" => [ "1", "/admin/sync_runs?status=failed", "failed, blocked or interrupted" ]
+      )
+      expect(text_of("new-today")).to eq("New today 1 UTC day")
+      tiles.except("Sync failures (7 days)").each { |label, (number, href, _)| expect(listed(href)).to eq(number.to_i), "#{label}: #{href} listed another number" }
+    end
+
+    it "does not count old failures or skipped runs as recent sync failures" do
+      run("failed", at: t0 - 8.days)
+      run("skipped", at: t0)
+      run("blocked", at: t0)
+      run("interrupted", at: t0)
+
+      get "/admin"
+
+      expect(tiles["Sync failures (7 days)"].first).to eq("2")
+      expect(page_text).not_to include("synchronisation running")
+    end
+  end
+
+  describe "Shop" do
+    def link(id, text) = at(id).css("a").find { |link| link.text.squish == text }
 
     it "shows how many products are in the shop and how they stand, from the database, each number linked to the list it counts" do
       shop_in_every_state
@@ -42,14 +798,17 @@ RSpec.describe "Admin dashboard", type: :request do
       get "/admin"
 
       expect(response).to have_http_status(:ok)
-      expect(tile_text("in-the-shop")).to eq("In the shop 7 3 with something open 2 created by the import · 5 the shop had already")
-      expect(tile_text("status-when-read")).to start_with("Status when last read 2 active · 2 draft · 1 archived 2 not read yet · oldest reading")
-      expect(tile("status-when-read").at_css("time[datetime]")).to be_present
-      expect(tile_text("ready-not-in-the-shop")).to eq("Ready, not in the shop yet 2 ready and without a link")
-      expect(tile_text("prepared")).to eq("Prepared 13 5 ready · 2 excluded")
-      expect(tile_text("supplier-listings")).to eq("Supplier listings 13 not delisted, excluded ones included")
-      expect(tile("supplier-listings").at_css("a")).to be_nil
-      expect(tile("status-when-read").at_css("a")).to be_nil
+      expect(text_of("in-the-shop")).to eq("In the shop 7 3 with something open 2 created by the import · 5 the shop had already")
+      expect(text_of("status-when-read")).to start_with("Status when last read 2 active · 2 draft · 1 archived 2 not read yet · oldest reading")
+      expect(at("status-when-read").at_css("time[datetime]")).to be_present
+      # "Ready, not in the shop yet" is the fourth key figure now: the same number, the same list.
+      expect(text_of("ready-not-in-the-shop")).to eq("Ready · Not in shop 2")
+      expect(section("shop-numbers").at_css("#ready-not-in-the-shop")).to be_nil
+      expect(text_of("prepared")).to eq("Prepared 13 5 ready · 2 excluded")
+      expect(text_of("supplier-listings")).to eq("Supplier listings 13 not delisted, excluded ones included")
+      expect(at("supplier-listings").at_css("a")).to be_nil
+      expect(at("status-when-read").at_css("a")).to be_nil
+      expect(section("shop-numbers").text.squish).to end_with("From the database: the links to the shop's products and what the pushes read, with its time. Nothing on this page asks the shop.")
       expect(a_request(:any, //)).not_to have_been_made
 
       links = {
@@ -57,12 +816,12 @@ RSpec.describe "Admin dashboard", type: :request do
         [ "in-the-shop", "3 with something open" ] => [ "/admin/imports?shop=open", 3 ],
         [ "in-the-shop", "2 created by the import" ] => [ "/admin/imports?shop=created", 2 ],
         [ "in-the-shop", "5 the shop had already" ] => [ "/admin/imports?shop=existing", 5 ],
-        [ "ready-not-in-the-shop", "2" ] => [ "/admin/imports?shop=no&state=ready", 2 ],
+        [ "ready-not-in-the-shop", "Ready · Not in shop 2" ] => [ "/admin/imports?shop=no&state=ready", 2 ],
         [ "prepared", "13" ] => [ "/admin/imports", 13 ],
         [ "prepared", "5 ready" ] => [ "/admin/imports?state=ready", 5 ],
         [ "prepared", "2 excluded" ] => [ "/admin/imports?state=excluded", 2 ]
       }
-      hrefs = links.keys.to_h { |id, text| [ [ id, text ], link(id, text)&.[]("href") ] }
+      hrefs = links.keys.to_h { |id, text| [ [ id, text ], (at(id).name == "a" ? at(id) : link(id, text))&.[]("href") ] }
       expect(hrefs.values).to eq(links.values.map(&:first))
       links.each_value { |href, count| expect(listed(href)).to eq(count), "#{href} listed another number" }
       expect(a_request(:any, //)).not_to have_been_made
@@ -71,8 +830,149 @@ RSpec.describe "Admin dashboard", type: :request do
     it "shows nothing to count before anything is in the shop" do
       get "/admin"
 
-      expect(tile_text("in-the-shop")).to eq("In the shop 0 0 with something open 0 created by the import · 0 the shop had already")
-      expect(tile_text("status-when-read")).to eq("Status when last read —")
+      expect(text_of("in-the-shop")).to eq("In the shop 0 0 with something open 0 created by the import · 0 the shop had already")
+      expect(text_of("status-when-read")).to eq("Status when last read —")
+    end
+  end
+
+  describe "Suppliers" do
+    let!(:fnc) do
+      create(
+        :fnc_supplier,
+        last_successful_sync_at: t0 - 1.day,
+        last_sync_checkpoint: { "version" => 1, "completed_at" => "2026-11-19T12:04:00.000000Z", "newest_identity" => "21632", "boundary_identities" => %w[21632 21624] }
+      )
+    end
+    let!(:retired) { create(:supplier, slug: "retired", name: "Retired Supplier", active: false) }
+
+    def details(supplier) = at("supplier-#{supplier.slug}").at_css("details")
+    def technical(supplier) = details(supplier).css("dt").map(&:text).zip(details(supplier).css("dd").map { |value| value.text.squish }).to_h
+
+    it "shows the suppliers with their last successful synchronisation, and offers a sync only for active ones, as before" do
+      get "/admin"
+
+      expect(at("supplier-fnc").text.squish).to start_with("Fanatic Anime Store (fnc) active Last successful sync 2026-11-19 12:00 UTC Sync now Refresh existing Retry failed")
+      expect(at("supplier-retired").text.squish).to start_with("Retired Supplier (retired) inactive Last successful sync never Technical details")
+      sync_forms = page.css("form").map { |form| form["action"] }.grep(%r{\A/admin/sync_runs})
+      expect(sync_forms).to eq(
+        [ "/admin/sync_runs?mode=incremental&supplier=fnc", "/admin/sync_runs?mode=refresh&supplier=fnc", "/admin/sync_runs?mode=retry&supplier=fnc" ]
+      )
+      expect(at("supplier-fnc").css("form").map { |form| [ form["method"], form.at_css("button").text ] }).to eq(
+        [ [ "post", "Sync now" ], [ "post", "Refresh existing" ], [ "post", "Retry failed" ] ]
+      )
+      expect(at("supplier-retired").css("form, button")).to be_empty
+    end
+
+    it "folds the checkpoint, the robots.txt policy and the request interval into technical details that are closed" do
+      get "/admin"
+
+      [ fnc, retired ].each do |supplier|
+        expect(details(supplier)["open"]).to be_nil
+        expect(details(supplier).at_css("summary").text.squish).to eq("Technical details")
+      end
+      expect(technical(fnc)).to eq("Checkpoint" => "newest 21632", "robots.txt policy" => "permission granted", "Request interval" => "10.0 s")
+      expect(technical(retired)).to include("Checkpoint" => "none – run an initial sync", "robots.txt policy" => "enforce")
+      # Outside the folded part a supplier's card says none of the three.
+      visible = at("supplier-fnc").dup.tap { |card| card.at_css("details").remove }.text
+      expect(visible).not_to include("Checkpoint", "robots.txt", "Request interval", "21632")
+    end
+
+    it "queues the run a button asks for, as before the redesign" do
+      expect { post "/admin/sync_runs?mode=refresh&supplier=fnc" }.to have_enqueued_job
+
+      expect(response).to redirect_to("/admin/sync_runs")
+    end
+  end
+
+  describe "the page as a whole" do
+    def writes_during
+      writes = []
+      counter = ->(*, payload) { writes << payload[:sql] if payload[:sql].match?(/\A\s*(INSERT|UPDATE|DELETE)\b/i) }
+      ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { yield }
+      writes
+    end
+
+    def world
+      fnc
+      shop_in_every_state
+      run("failed")
+      run("running", mode: "refresh", at: now - 1.minute)
+      create(:ai_request, estimated_cost: "0.0412", started_at: now - 2.hours)
+      ImportRun.create!(stage: "drafts", status: "done", trigger: "scheduler", started_at: now - 30.minutes, finished_at: now - 20.minutes, batch_limit: 10)
+      create(:product, :published, supplier: fnc, published_at: 1.hour.ago, thumbnail_url: "https://cdn11.bigcommerce.com/s-x/images/stencil/320w/products/1/1/front.jpg?c=2")
+    end
+
+    let(:released) do
+      { "IMPORT_AUTOMATION" => "activate", "IMPORT_AUTOMATION_STOCK" => "true", "IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP,
+        "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN,
+        "IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => AiHelpers::TEST_API_KEY }
+    end
+
+    it "sends no request, queues no job and writes no row, whatever is released, for seven days and for thirty" do
+      world
+      clear_enqueued_jobs
+
+      writes = writes_during do
+        with_environment(released) do
+          get "/admin"
+          expect(response).to have_http_status(:ok)
+          get "/admin?days=30"
+          get "/admin", headers: { "Turbo-Frame" => "ai-usage" }
+        end
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(writes).to eq([])
+      expect(a_request(:any, //)).not_to have_been_made
+      expect(enqueued_jobs).to eq([])
+    end
+
+    it "has no style attribute, no inline style and no script of its own: the content security policy stays as it is" do
+      world
+
+      with_environment(released) { get "/admin?days=30" }
+
+      expect(page.css("[style]")).to be_empty
+      expect(page.css("main style, main script, main canvas, main iframe, main object, main embed")).to be_empty
+      expect(page.css("main [onclick], main [onload], main [onmouseover], main [onfocus]")).to be_empty
+      # Every address the page draws from is the app's own, but for a product picture at its supplier's.
+      expect(page.css("main img").map { |image| URI(image["src"]).host }.uniq).to eq([ "cdn11.bigcommerce.com" ])
+      expect(page.css("main svg image, main svg use, main svg foreignObject")).to be_empty
+    end
+
+    it "shows no personal value and no credential" do
+      world
+      personal = { "REPORT_TO" => "reports-owner@example.test", "MAIL_FROM" => "Feed Sender <sender-address@example.test>", "SCRAPER_CONTACT" => "contact-person@example.test" }
+      personal.each { |key, value| save_setting(key, value) }
+
+      with_environment(released) { get "/admin" }
+
+      expect(response).to have_http_status(:ok)
+      expect(FeedSettings.report_recipients).to eq([ "reports-owner@example.test" ])
+      [ "reports-owner", "sender-address", "Feed Sender", "contact-person", ShopifyHelpers::TOKEN, AiHelpers::TEST_API_KEY, ShopifyHelpers::SHOP ].each do |value|
+        expect(response.body).not_to include(value)
+      end
+    end
+
+    it "reads with the same number of queries for three and for thirty products, runs and model calls" do
+      fnc
+      fill = ->(count) do
+        create_list(:product, count, :published, supplier: fnc, published_at: 1.hour.ago, thumbnail_url: "https://cdn11.bigcommerce.com/s-x/a.jpg")
+        create_list(:sync_run, count, supplier: fnc, status: "failed", started_at: now - 30.minutes, finished_at: now - 29.minutes)
+        count.times { |index| create(:ai_request, started_at: now - index.days) }
+        count.times { |index| create(:prepared_product, state: %w[review failed ready][index % 3]) }
+      end
+
+      fill.call(3)
+      get "/admin"
+      few = count_queries { get "/admin" }
+      few_thirty = count_queries { get "/admin?days=30" }
+
+      fill.call(27)
+
+      expect(count_queries { get "/admin" }).to eq(few)
+      expect(count_queries { get "/admin?days=30" }).to eq(few_thirty).and eq(few)
+      expect(response).to have_http_status(:ok)
     end
   end
 end

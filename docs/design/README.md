@@ -2,14 +2,14 @@
 
 What the admin interface looks like, where each part of that look lives, and
 how to change it. The redesign is ticket #77, built in four pull requests:
-the foundation (this document's subject so far), the dashboard, the lists,
-and the product page.
+the foundation, the dashboard (both this document's subject so far), the
+lists, and the product page.
 
 ## The mockups
 
 | File | Shows | Used for |
 | --- | --- | --- |
-| `dashboard.png` | the dashboard the owner asked for | the frame (sidebar, logo, profile), the type, the primary button, the shape of a card; its content is PR 2 |
+| `dashboard.png` | the dashboard the owner asked for | the frame (sidebar, logo, profile), the type, the primary button, the shape of a card; and the dashboard itself ("The dashboard" below says where the page differs from it, and why) |
 | `product.png` | the page of one product | the same, and the product page of PR 4 |
 
 They are the direction, not a specification to the pixel: where a mockup
@@ -26,6 +26,9 @@ approved, a name the app does not have), the rule holds.
 | the logo | `app/assets/images/logo.svg`: the grid of letters in its comment, then the rectangles (below) | `spec/assets/logo_spec.rb` compares the two |
 | an entry of the sidebar, its order, its icon, what it marks | `Admin::NavigationHelper::ENTRIES` (`app/helpers/admin/navigation_helper.rb`) | `spec/helpers/admin/navigation_helper_spec.rb`, and `ENTRIES` and `PAGES` of `spec/requests/admin/frame_spec.rb` |
 | a button, a badge, a card, a field, the flash | `app/assets/tailwind/components.css` | nothing: views name the class |
+| a part of the dashboard | its partial under `app/views/admin/dashboard/`; a wording in `Admin::DashboardHelper`; a number in its reader ("The dashboard" below) | `spec/requests/admin/dashboard_spec.rb` |
+| the chart of the model cost | `Admin::ChartHelper` (the geometry), `admin/dashboard/_cost_chart` (the drawing), the `chart-*` classes, `chart_controller.js` | `spec/helpers/admin/chart_helper_spec.rb`, `spec/javascript/chart_controller_source_spec.rb` |
+| how a day or a time is written | `Admin::UiHelper::DAY` (a day the server writes), `local_time_controller.js` (a time, in the viewer's zone) | `spec/helpers/admin/ui_helper_spec.rb`, `spec/javascript/local_time_controller_source_spec.rb`: the two read alike ("Days and times" below) |
 | the frame (sidebar, top bar, drawer, profile) | `app/views/layouts/admin.html.erb`, `app/views/admin/shared/_sidebar`, `_topbar`, `_profile`, `_logo`, `app/javascript/controllers/sidebar_controller.js` | `spec/requests/admin/frame_spec.rb` |
 
 `bin/rails tailwindcss:build` compiles the stylesheet; `bin/dev` watches it.
@@ -45,8 +48,11 @@ utility (`text-ink`, `bg-canvas`, `rounded-card`, `shadow-card`).
 | `--color-line`, `--color-line-strong`, `--color-subtle` | `#E6E8F0`, `#CFD4E1`, `#F1F3F9` | hairlines, field borders, hover |
 | `--color-primary`, `--color-primary-deep` | `#5946C8`, `#3F3096` | the primary action with white text; the key's bottom edge |
 | `--color-ai-soft` / `-strong` / `-ink` | `#EEE9FF` / `#5946C8` / `#4A38B0` | what a model wrote or found; the marked entry of the sidebar |
+| `--color-ai-mid` | `#8E7CE0` | the chart's bars of earlier days (3.4:1 on a card); today's bar is `primary` |
 | `--color-success-soft` / `-strong` / `-ink` | `#DDF6EA` / `#2FB56B` / `#17693F` | success |
+| `--color-success-solid` | `#269B5C` | the icon tile of a green key figure, under a white icon (3.5:1) |
 | `--color-review-soft` / `-strong` / `-ink` | `#FFEBD9` / `#F28A2E` / `#98480A` | needs review |
+| `--color-review-solid` | `#D26F1C` | the icon tile of an amber key figure, under a white icon (3.5:1) |
 | `--color-error-soft` / `-strong` / `-ink`, `--color-error-deep` | `#FDE4E7` / `#EE5A74` / `#B0233D`, `#7F162A` | error; the face and the edge of the danger key |
 | `--color-info-soft` / `-strong` / `-ink` | `#E3EFFF` / `#3D83F0` / `#1F55A8` | information |
 | `--radius-card`, `--radius-control` | `1rem`, `0.625rem` | cards (16 px); buttons and fields (10 px) |
@@ -60,6 +66,13 @@ colours were read off the mockup and may be adjusted: the spec only demands
 that every text colour reaches 4.5:1 on the surface it stands on. White on
 `error-strong` does not (3.3:1), which is why the danger key's face is
 `error-ink`.
+
+**Marks and icons reach 3:1**, text 4.5:1. A white icon on `review-strong`
+(2.4:1) or `success-strong` (2.7:1) does not, so the tiles of the amber and
+the green key figure are a shade deeper than the mockup's
+(`review-solid`, `success-solid`), and the lilac of the chart's earlier
+days is `ai-mid`, not the mockup's lighter one (owner, 2026-12-18, decision
+O). The mockup's hue stays; the spec holds each of the three numbers.
 
 **The bridge.** The pages not yet rebuilt name Tailwind's `zinc` scale.
 `tokens.css` re-points its steps at the new neutrals, so that those pages
@@ -101,6 +114,16 @@ where it stands.
 | Icon | `Admin::IconHelper#icon(name, **attributes)` | Inline SVG in the colour of the text, hidden from screen readers. An unknown name raises. |
 | Logo | `admin/shared/_logo` (`variant: :sidebar`, `:topbar`, `:mark`) | The one logo; the favicon is the same file. |
 | Navigation | `nav-item`, `nav-item-child`; `Admin::NavigationHelper` | The page's entry carries `aria-current="page"`. |
+| Pill | `pill` | A small rounded label that is no status: the date beside the page title. |
+| Status line | `status-line`, `status-dot` with `status-dot-good`, `-warn`, `-bad` | One card, a list of entries, from 768 px in a row with a divider between two of them. No row starts with a divider, a wrapped row neither: every entry draws its divider at its start, and the list is moved left by a divider and its room and cut off there (`clip-path`), so no entry is told apart by its place. The dot is decoration; the words beside it say the same. |
+| Key figure | `stat` with `stat-info`, `stat-review`, `stat-error`, `stat-success`; inside it `stat-icon`, `stat-label`, `stat-value` | A card that is a link: a tinted surface, a full-colour tile with a white icon, the label and a large figure. It lifts by 1 px on hover, like `card-link`. |
+| Row link | `list-row` | A row of a card's list that is one link, as a grid; the view gives the columns (`grid-cols-[…]`) and the lines (`divide-y divide-line`). |
+| Icon tile | `icon-tile` with `icon-tile-info`, `-review`, `-error`, `-success`, `-ai`, `-neutral` | A soft square behind an icon, 36 px. |
+| Switch of two or three | `segmented`, `segmented-item` | Links in one frame; the chosen one carries `aria-current="true"`. Where they replace a Turbo frame they are in, `segmented_controller.js` on the frame puts the focus back on the chosen link once the frame has rendered (the link that was followed is gone by then); it moves no focus on a page that is loaded. |
+| Meter | `<progress class="meter">`, `meter-full` once the limit is reached | A share of a limit. The value and the maximum are attributes; the text beside it says both. |
+| Disclosure | `<details class="disclosure">` | What most visits do not need: a summary with a chevron that turns. Open without JavaScript. |
+| Chart | `chart-plot`, `chart-grid`, `chart-label`, `chart-bar`, `chart-bar-today`, `chart-gap`, `chart-day` | "The chart" below. |
+| Page header with something beside the title | `admin/shared/_page_header`, local `beside:` | Without it the header is as before. |
 
 ## The frame
 
@@ -142,6 +165,134 @@ alone. A form the browser sends without Turbo is released again after ten
 seconds, when the page is shown again or when the tab comes back to the
 front, so that an answer that is no new page cannot leave it disabled).
 
+## The dashboard
+
+`/admin`, from top to bottom. Every number has one reader and is a link to
+the list that shows exactly that number (`spec/requests/admin/dashboard_spec.rb`
+follows each link and compares); the controller counts nothing itself. The
+page asks no model, the shop, Seal or the supplier, and writes nothing.
+
+| Part | Partial | Shows | Read from |
+| --- | --- | --- | --- |
+| Header | `show` | "Dashboard", the business day as a pill (`BUSINESS_TIME_ZONE`, written by the server: it is the day the budgets and the daily report count, not the viewer's), the button "Import by URL" | `FeedSettings` |
+| Status line | `_status_line` | The last synchronisation, the last scheduled run, the last reading of the shop's stock, each with its date and time and a word where it is partly done, failed, out of date or unknown; and the mode pill. The entry of the scheduled run tells the run only ("Last run …", "No run recorded"): that the scheduled run is off is said once, by the pill | `Admin::StatusLine`, `Imports::Automation::Mode` |
+| Key figures | `_key_figures` | New today (the UTC day, as the list behind it filters, and it says so), Needs review, Preparation failed, Ready · Not in shop | `Admin::CatalogNumbers`, `Admin::ShopNumbers` |
+| Needs attention | `_attention` | Up to nine reasons with their number, each a row that leads to its list; a reason with 0 is left out, and without any the card says "Nothing needs attention." The card is as high as its rows, not as the card beside it. The stock's numbers are not among them: they stay on Shop import, which counts them | `Admin::ShopNumbers`, `Admin::CatalogNumbers` |
+| AI usage & cost | `_ai`, `_cost_chart` | Today and the month against their budgets, each as text and as a meter; whether model work is on, and why not; the estimated cost per day for 7 or 30 days as a chart, and the same days as a table | `Ai::Budget#summary`, `#daily` |
+| Latest products | `_latest_products` | The three newest listings whose details were read, with the supplier's own thumbnail at its stored URL and the supplier's price. A title is cut after two lines; the row's `title` has all of it | `Product` |
+| Recent syncs | `_recent_syncs` | The three newest synchronisation runs, and the last one that failed. A skipped run is among them as "skipped", neutral and without an icon; it is no failure | `SyncRun` |
+| Supplier catalog | `_catalog` | Seven numbers of the supplier's listings | `Admin::CatalogNumbers` |
+| Shop | `_shop` | The products in the shop and how they stood when last read ([`SHOPIFY.md`](../SHOPIFY.md), "The dashboard") | `Admin::ShopNumbers` |
+| Suppliers | `_suppliers` | Each supplier with its last successful synchronisation and its three buttons; checkpoint, robots.txt policy and request interval folded into "Technical details" | `Supplier` |
+
+**A card's own width decides its layout** where the window's does not say
+it: beside another card in a window of 1024 px a card is as narrow as on a
+phone. "AI usage & cost" puts its two budgets under each other, "Recent
+syncs" puts a run's mode under its start and drops its heading row, and
+the chart names fewer days (Tailwind's `@container` on the card, `@sm:` and
+`@lg:` on what changes; "The chart" below). The four key figures stand in
+two columns below 1280 px.
+
+**Days and times.** A time is written by the server in UTC and turned by
+`local_time_controller.js` into the viewer's zone, in one fixed wording
+whatever the browser's language is: "03 Dec 2026, 19:47" (`en-GB`, 24
+hours), since the pages are in English. A day the server writes itself (the
+date pill, a day of the chart and of its table) reads the same way, "03 Dec
+2026" (`Admin::UiHelper::DAY`), and a day under the chart's axis is that
+without the year ("03 Dec"). The controller is the one every page with a
+time uses, so this holds for the whole admin interface.
+
+**Out of date** is a rule, not a setting: a thing that happens every hour
+is out of date after two intervals and a quarter of an hour (2 h 15 min),
+the daily reading of the shop's stock after two days and a quarter of an
+hour. It is the rule of `bin/rails ops:check` (`Ops::Check.too_old_after`),
+and the daily report names its out-of-date feeds through the same reader.
+
+**The mode pill** says what the scheduled run may write to the shop now
+(`Imports::Automation::Mode`, which reads the stage and the releases the
+writer itself checks, and decides nothing). It is a link to the page of the
+scheduled runs, and its `title` adds one sentence: the stage, and that a
+person's confirmed push is not meant.
+
+| Case | Pill | Tone |
+| --- | --- | --- |
+| The stage is off, or the setting is no stage of this version | Scheduled run off | neutral |
+| `dry_run`, the stock not released | Preview only · No Shopify writes | info |
+| writes the stock only | Dry runs · Keeps the stock | ai |
+| writes drafts | Creates drafts | ai |
+| writes drafts and the stock | Creates drafts · Keeps the stock | ai |
+| writes drafts and activations | Creates and activates drafts | ai |
+| writes drafts, activations and the stock | Creates and activates drafts · Keeps the stock | ai |
+| something is released, and `IMPORT_AUTOMATION_SHOP` does not name the configured shop | No Shopify writes · IMPORT_AUTOMATION_SHOP does not name the shop | review |
+| something is released, and an administrator's stop is in force | No Shopify writes · stopped by an administrator | review |
+
+It never prints a domain. A stop for the rest of the day after a write in
+doubt is not part of it: that is on the page of the scheduled runs.
+
+**Where the page differs from the mockup, and why.** The pill says what the
+scheduled run may write, in the app's own words, where the mockup says
+"Preview only" at all times. The status line shows dates with its times,
+because an old time must not look like today's. Three colours are a shade
+deeper (above). A cost is "USD", written out, as everywhere in the app. The
+thumbnails are the supplier's, at the size the list shows them. The mockup's
+profile shows a name and a role; the app has an e-mail address. And below
+the mockup's part the page keeps what the old dashboard had: the supplier
+catalog, the shop and the suppliers (owner, 2026-12-18, decisions M to R).
+
+## The chart
+
+The estimated model cost per day is drawn by the server as SVG: no chart
+library, no script that draws, no `<canvas>`.
+
+* **Geometry in Ruby.** `Admin::ChartHelper#cost_chart(days)` takes the days
+  of `Ai::Budget#daily` and gives the scale (the smallest step of 1, 2 or 5
+  times a power of ten that fits the largest day in five steps or fewer),
+  the labels of the cost axis and, per day, the band, the bar's top and
+  height and its sentence. A cost is a `BigDecimal` from the query to the
+  attribute; the helper refuses a `Float`.
+* **No size is a style.** The drawing has no `viewBox`: horizontal positions
+  are per cent of the card's width, vertical ones px, so the text keeps its
+  size at every width. Each day is a nested `<svg>` as wide as its band; the
+  bar is at most 40 px wide (`width: min(70%, 2.5rem)` in `chart-bar`).
+  Rounded at the top only, by a nested drawing that cuts off the lower
+  corners.
+* **A day without a record is not a day of 0.** Before the first recorded
+  call a day has no bar but a short dash, and its sentence says "no
+  record"; a later day without a call is 0 and says so.
+* **A narrow chart names fewer days.** On a phone, and beside "Needs
+  attention" in a window of about 1024 px, a day's band is narrower than
+  its label. The helper marks the labels only a wide chart has room for
+  (`chart-label-wide`: of seven days every second, of thirty those within a
+  week of today), and the stylesheet hides them by the chart's own width (a
+  container query on `chart`, 26 rem), not by the window's.
+* **No label reaches past the plot.** A label stands under the middle of
+  its band; of thirty days the bands are narrower than "Today" is long, so
+  today's label ends where the plot ends (`Bar#label_x`, `#label_anchor`).
+* **Colour is never the only sign.** Today's bar is `primary` and its label
+  says "Today" in bold; earlier days are `ai-mid`. Every text of the chart
+  is `ink` or `muted`, never a bar's colour.
+* **Each day carries its sentence three times:** as the group's
+  `aria-label` (`role="img"`), as its `<title>` (the browser's tooltip, also
+  without JavaScript) and as the text `chart_controller.js` puts into the
+  line under the chart on hover, focus or a tap. The controller only copies
+  text (`textContent`) and moves the focus: today's bar is in the tab
+  order, and the arrow keys, Home and End go from day to day. It imports
+  Stimulus and nothing else.
+* **The table has the same numbers.** "The days as a table" under the chart
+  is a `<details>` with one row per day, newest first, from the same reader
+  in the same request. It is what a screen reader, a printout and a browser
+  without JavaScript read.
+* **7 or 30 days** is a link (`/admin`, `/admin?days=30`), so it works
+  without JavaScript and can be bookmarked. With Turbo the card is a frame
+  (`ai-usage`): the switch replaces the card alone, and the server answers
+  a request of that frame with the card alone. The address moves with it
+  (`data-turbo-action="advance"`), so a reload shows the period that was
+  chosen, and the focus goes back to the chosen link
+  (`segmented_controller.js`). Any other value of `days` is 7.
+
+A further chart is drawn the same way: a helper for the geometry, a partial
+for the drawing, a table of the same numbers beside it.
+
 ## The logo
 
 A slice of cake with a cherry and two sparkles, as pixel art on a grid of
@@ -173,22 +324,41 @@ script that is not part of the repository:
 1. `bin/rails tailwindcss:build`.
 2. The server without credentials and without jobs, in a shell where
    `.env.local` was not loaded: `SOLID_QUEUE_IN_PUMA=false bin/rails server
-   -p 3077`. Not `bin/dev`, which runs the jobs.
+   -p 3077` (any free port). Not `bin/dev`, which runs the jobs.
 3. A sign-in for the pictures: `bin/rails admin:create
    EMAIL=screens@example.test PASSWORD=…` with a random password that is
    written nowhere; the administrator is removed afterwards.
 4. Headless Chrome with `--remote-debugging-port` and a profile directory of
    its own.
 5. A script in plain Node that speaks the DevTools protocol: it signs in
-   through the form and from then on sends GET requests only, and it lets no
-   request leave for another host. Per page and size (1440 × 900, 1280 ×
-   800, 390 × 844 as a phone) it takes a picture of the window and of the
-   whole page, and records whether the page is wider than the window, every
+   through the form and from then on sends GET requests only (it presses no
+   "Sync now"). Per page and size (1440 × 900, 1280 × 800, 390 × 844 as a
+   phone, 768 and 1024 px wide where a layout changes, and 1580 × 990
+   beside a mockup) it takes a picture of the window and of the whole
+   page, and records whether the page is wider than the window, every
    console message and every violation of the content security policy.
-6. The states a spec cannot see: the sidebar expanded and collapsed, the
+6. **Other hosts.** The script holds every request (`Fetch.enable`) and
+   lets through the app's own. Since the dashboard shows the supplier's
+   thumbnails (PR 2, decision F of #77), it also lets through a `GET` of the
+   type image to the supplier's image host (`cdn11.bigcommerce.com`), and
+   only for an address that is the `src` of an `<img>` of the page the app
+   has just sent. Each address is fetched once and shown again from that
+   answer, also when the script runs again (it keeps the answers in its
+   own directory until the pictures are done, then deletes them); a picture
+   the host does not give stays missing in the screenshot, and nothing is
+   tried again or disguised. The browser's user
+   agent is left as it is. Everything else fails in the browser. The script
+   writes every outside request with its answer to `requests.txt`, and the
+   pull request names their number.
+7. The states a spec cannot see: the sidebar expanded and collapsed, the
    drawer closed and open, the primary button at rest, hovered and pressed,
-   the keyboard focus on an entry, a notice and an alert.
-7. Chrome and the server are stopped, the profile is deleted.
+   the keyboard focus on an entry, a notice and an alert; on the dashboard
+   the focus on a key figure and on a bar of the chart, the pointer over a
+   bar, thirty days, and the folded parts open.
+8. The pictures show the development database as it is. Nothing is
+   inserted for a picture: a database without model calls shows a chart of
+   days with "no record", and the pull request says so.
+9. Chrome and the server are stopped, the profile is deleted.
 
 **That a page shows what it showed** is checked without a browser, for a
 pull request that changes only how pages look: every view's version on

@@ -1,0 +1,37 @@
+<%# locals: (runs:, last_failure:, several_suppliers:) -%>
+<%# The newest synchronisation runs, each the link to its run. The other columns of a run are on the runs page.
+    A wide card shows a run in the three columns of its heading row; a narrow one (a phone, half a small window)
+    puts the mode under the start, and has no heading row. The card's own width decides (`@container`). A skipped
+    run found another one working and did nothing: it is "skipped" in the neutral tone, without an icon. -%>
+<%
+  columns = "grid-cols-[minmax(0,1fr)_auto_1.125rem] @lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_7rem_1.125rem]"
+  icons = { "succeeded" => "check", "partial" => "circle-exclamation-point", "failed" => "triangle-exclamation-point",
+            "blocked" => "triangle-exclamation-point", "interrupted" => "triangle-exclamation-point", "running" => "refresh-cw" }
+%>
+<section class="card @container pb-2" aria-labelledby="recent-syncs">
+  <%= render "card_head", id: "recent-syncs", title: "Recent syncs", link: "All runs", path: admin_sync_runs_path %>
+  <% if runs.any? %>
+    <div class="hidden @lg:grid <%= columns %> gap-3 border-b border-line px-4 pb-2 text-xs font-semibold uppercase tracking-wide text-muted" aria-hidden="true">
+      <span>Started</span><span>Mode</span><span>Status</span><span></span>
+    </div>
+    <ul class="divide-y divide-line px-2">
+      <% runs.each do |run| %>
+        <li>
+          <%= link_to admin_sync_run_path(run), class: "list-row gap-y-0.5 #{columns}" do %>
+            <span class="col-start-1 row-start-1 min-w-0 @lg:col-auto @lg:row-auto"><%= timestamp(run.started_at) %><span class="sr-only">,</span></span>
+            <span class="col-start-1 row-start-2 min-w-0 truncate text-muted @lg:col-auto @lg:row-auto @lg:text-ink"><%= run.mode.humanize %><% if several_suppliers %> <span class="text-sm text-muted"><%= run.supplier.slug %></span><% end %><span class="sr-only">,</span></span>
+            <span class="col-start-2 row-span-2 row-start-1 min-w-0 @lg:col-auto @lg:row-auto"><%= badge run.status, icon: icons[run.status] %></span>
+            <%= icon "chevron-right", class: "col-start-3 row-span-2 row-start-1 @lg:col-auto @lg:row-auto" %>
+          <% end %>
+        </li>
+      <% end %>
+    </ul>
+  <% else %>
+    <p class="px-4 pb-4 text-sm text-muted">No synchronisation has run yet.</p>
+  <% end %>
+  <% if last_failure %>
+    <p id="last-failure" class="mt-1 border-t border-line px-4 pb-2 pt-3 text-sm text-muted">
+      Last failure: <%= link_to admin_sync_run_path(last_failure), class: "rounded font-medium text-ink underline" do %><%= last_failure.supplier.slug %> · <%= last_failure.status %><% end %> <%= timestamp(last_failure.started_at) %>
+    </p>
+  <% end %>
+</section>

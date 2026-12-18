@@ -1,118 +1,25 @@
 <% content_for :title, "Dashboard" %>
 
 <%# "Import by URL" stands here since the sidebar has no entry for it (#77). %>
-<%= render layout: "admin/shared/page_header", locals: { title: "Dashboard" } do %>
-  <% if @running %><%= badge "synchronisation running", :info %><% end %>
+<%= render layout: "admin/shared/page_header", locals: { title: "Dashboard", beside: business_day_pill } do %>
   <%= link_to new_admin_product_path, class: "btn btn-primary" do %><%= icon "plus" %>Import by URL<% end %>
 <% end %>
 
-<%
-  tiles = [
-    [ "Discovered products", @stats[:total], admin_products_path, nil, "#{@stats[:published]} with extracted details" ],
-    [ "New today", @stats[:new_today], admin_products_path(days: "today"), nil, "UTC day" ],
-    [ "New in the last 7 days", @stats[:new_week], admin_products_path(days: 7), nil, nil ],
-    [ "Requiring manual review", @stats[:needs_review], admin_products_path(flag: "needs_review"), (:warn if @stats[:needs_review].positive?), nil ],
-    [ "Missing images", @stats[:missing_images], admin_products_path(flag: "missing_images"), (:bad if @stats[:missing_images].positive?), nil ],
-    [ "Unknown full price", @stats[:unknown_price], admin_products_path(flag: "unknown_price"), (:bad if @stats[:unknown_price].positive?), nil ],
-    [ "Awaiting details", @stats[:pending], admin_products_path(status: "pending"), nil, "#{@stats[:failed]} failed" ],
-    [ "Sync failures (7 days)", @stats[:sync_failures_week], admin_sync_runs_path(status: "failed"), (:bad if @stats[:sync_failures_week].positive?), nil ]
-  ]
-  tile_tones = { warn: "border-amber-300", bad: "border-rose-300" }
-%>
-<dl class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-  <% tiles.each do |label, value, path, tone, note| %>
-    <%= link_to path, class: "card card-link p-4 #{tile_tones.fetch(tone, 'border-zinc-200')}" do %>
-      <dt class="text-xs font-medium uppercase tracking-wide text-zinc-500"><%= label %></dt>
-      <dd class="mt-1 text-2xl font-semibold tabular-nums text-zinc-900"><%= number_with_delimiter(value) %></dd>
-      <% if note %><dd class="mt-0.5 text-xs text-zinc-500"><%= note %></dd><% end %>
-    <% end %>
-  <% end %>
-</dl>
+<%= render "status_line", status: @status, mode: @mode %>
+<%= render "key_figures", catalog: @catalog, shop: @shop %>
 
-<%= render "shop", numbers: @shop %>
-
-<div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
-  <section class="card lg:col-span-1">
-    <h2 class="card-title">Suppliers</h2>
-    <ul class="divide-y divide-zinc-100">
-      <% @suppliers.each do |supplier| %>
-        <li class="space-y-2 px-4 py-3 text-sm">
-          <div class="flex items-center justify-between">
-            <span class="font-medium text-zinc-900"><%= supplier.name %> <span class="font-normal text-zinc-500">(<%= supplier.slug %>)</span></span>
-            <%= badge(supplier.active ? "active" : "inactive", supplier.active ? :good : :neutral) %>
-          </div>
-          <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-zinc-600">
-            <dt>Last successful sync</dt><dd><%= timestamp(supplier.last_successful_sync_at, fallback: "never") %></dd>
-            <dt>Checkpoint</dt><dd><%= supplier.checkpoint.present? ? "newest #{supplier.checkpoint.data['newest_identity']}" : "none – run an initial sync" %></dd>
-            <dt>robots.txt policy</dt><dd><%= supplier.robots_policy.tr("_", " ") %></dd>
-            <dt>Request interval</dt><dd><%= supplier.min_request_interval %> s</dd>
-          </dl>
-          <% if supplier.active %>
-            <div class="flex flex-wrap gap-2 pt-1">
-              <%= button_to "Sync now", admin_sync_runs_path(supplier: supplier.slug, mode: "incremental"), class: "btn btn-primary btn-sm" %>
-              <%= button_to "Refresh existing", admin_sync_runs_path(supplier: supplier.slug, mode: "refresh"), class: "btn btn-secondary btn-sm" %>
-              <%= button_to "Retry failed", admin_sync_runs_path(supplier: supplier.slug, mode: "retry"), class: "btn btn-secondary btn-sm" %>
-            </div>
-          <% end %>
-        </li>
-      <% end %>
-      <% if @suppliers.empty? %><li class="px-4 py-3 text-sm text-zinc-500">No suppliers. Run <code class="font-mono text-xs">bin/rails db:seed</code>.</li><% end %>
-    </ul>
-    <div class="border-t border-zinc-200 px-4 py-3 text-xs text-zinc-600">
-      Last successful synchronisation: <%= timestamp(@last_success, fallback: "never") %>
-      <% if @last_failure %>
-        <br>Last failure: <%= link_to admin_sync_run_path(@last_failure), class: "underline" do %><%= @last_failure.supplier.slug %> · <%= @last_failure.status %><% end %> <%= timestamp(@last_failure.started_at) %>
-      <% end %>
-    </div>
-  </section>
-
-  <section class="card lg:col-span-2">
-    <div class="flex items-center justify-between px-4 pb-3 pt-4">
-      <h2 class="card-title p-0">Recent synchronisation runs</h2>
-      <%= link_to "All runs", admin_sync_runs_path, class: "text-xs text-zinc-600 underline" %>
-    </div>
-    <div class="overflow-x-auto">
-      <table class="min-w-full text-sm">
-        <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
-          <tr><th class="px-4 py-2 font-medium">Started</th><th class="px-2 py-2 font-medium">Supplier</th><th class="px-2 py-2 font-medium">Mode</th><th class="px-2 py-2 font-medium">Status</th><th class="px-2 py-2 text-right font-medium">New</th><th class="px-2 py-2 text-right font-medium">Changed</th><th class="px-2 py-2 text-right font-medium">Failed</th><th class="px-4 py-2 text-right font-medium">Duration</th></tr>
-        </thead>
-        <tbody class="divide-y divide-zinc-100">
-          <% @recent_runs.each do |run| %>
-            <tr class="hover:bg-zinc-50">
-              <td class="px-4 py-2"><%= link_to admin_sync_run_path(run), class: "underline decoration-zinc-300" do %><%= timestamp(run.started_at) %><% end %></td>
-              <td class="px-2 py-2"><%= run.supplier.slug %></td>
-              <td class="px-2 py-2"><%= run.mode %></td>
-              <td class="px-2 py-2"><%= badge run.status %></td>
-              <td class="px-2 py-2 text-right tabular-nums"><%= run.products_created %></td>
-              <td class="px-2 py-2 text-right tabular-nums"><%= run.products_updated %></td>
-              <td class="px-2 py-2 text-right tabular-nums"><%= run.products_failed %></td>
-              <td class="px-4 py-2 text-right tabular-nums"><%= duration(run.duration_ms) %></td>
-            </tr>
-          <% end %>
-          <% if @recent_runs.empty? %><tr><td colspan="8" class="px-4 py-6 text-center text-zinc-500">No synchronisation has run yet.</td></tr><% end %>
-        </tbody>
-      </table>
-    </div>
-  </section>
+<%# Each of the two cards is as high as what it holds: a few rows of "Needs attention" are not stretched to the chart's height. %>
+<div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
+  <%= render "attention", rows: attention_rows(@catalog, @shop) %>
+  <%= render "ai", summary: @summary, daily: @daily, days: @days, blocker: @ai_blocker %>
 </div>
 
-<section class="mt-6 card">
-  <div class="flex items-center justify-between px-4 pb-3 pt-4">
-    <h2 class="card-title p-0">Latest products</h2>
-    <%= link_to "All products", admin_products_path, class: "text-xs text-zinc-600 underline" %>
-  </div>
-  <ul class="grid grid-cols-1 gap-px bg-zinc-100 sm:grid-cols-2 lg:grid-cols-4">
-    <% @recent_products.each do |product| %>
-      <li class="bg-white">
-        <%= link_to admin_product_path(product), class: "flex gap-3 p-3 hover:bg-zinc-50" do %>
-          <%= render "admin/shared/thumbnail", url: product.thumbnail_url %>
-          <span class="min-w-0 text-sm">
-            <span class="line-clamp-2 font-medium text-zinc-900"><%= product.title %></span>
-            <span class="mt-0.5 block text-xs text-zinc-500"><%= price_range(product) %></span>
-          </span>
-        <% end %>
-      </li>
-    <% end %>
-  </ul>
-  <% if @recent_products.empty? %><p class="px-4 py-6 text-center text-sm text-zinc-500">No products yet.</p><% end %>
-</section>
+<div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+  <%= render "latest_products", products: @recent_products %>
+  <%= render "recent_syncs", runs: @recent_runs, last_failure: @last_failure, several_suppliers: @suppliers.size > 1 %>
+</div>
+
+<%# Below the mockup's part: the further numbers, grouped (owner, decision R). %>
+<%= render "catalog", catalog: @catalog %>
+<%= render "shop", numbers: @shop %>
+<%= render "suppliers", suppliers: @suppliers %>

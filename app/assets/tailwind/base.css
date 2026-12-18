@@ -63,7 +63,8 @@
   }
 
   .btn,
-  .card-link {
+  .card-link,
+  .stat {
     transform: none !important;
   }
 }

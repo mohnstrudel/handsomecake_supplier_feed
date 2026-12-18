@@ -54,10 +54,6 @@ module Reports
       SELLING_PLAN_OPEN = %w[planned skipped failed].freeze
       SELLING_PLAN_NOTES = %w[selling_plan_by_hand selling_plan_group_missing].freeze
       STILL_IN_PLAN = "still_in_instalment_plan".freeze
-      # The interval of the synchronisation the feed follows (Heroku
-      # Scheduler, every hour): older than Ops::Check.too_old_after of it,
-      # the feed is out of date.
-      SYNC_INTERVAL = 1.hour
 
       # Steps that wait for another step say nothing a person can act on
       # (bin/rails imports:status leaves them out too).
@@ -384,11 +380,12 @@ module Reports
         }
       end
 
+      # The suppliers the dashboard's status line calls out of date
+      # (Admin::StatusLine: older than Ops::Check.too_old_after of the
+      # hourly synchronisation), so that the two cannot disagree.
       def feeds_out_of_date
-        limit = @end - Ops::Check.too_old_after(SYNC_INTERVAL)
-        Supplier.where(active: true).order(:name).filter_map do |supplier|
-          last = supplier.last_successful_sync_at
-          { "name" => supplier.name, "last_successful_sync_at" => time(last) } if last.nil? || last < limit
+        Admin::StatusLine.stale_suppliers(@end).map do |supplier|
+          { "name" => supplier.name, "last_successful_sync_at" => time(supplier.last_successful_sync_at) }
         end
       end
 

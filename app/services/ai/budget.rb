@@ -16,6 +16,14 @@ module Ai
 
     Limit = Data.define(:name, :amount, :setting, :scope)
 
+    # One day of the budget's zone, for the dashboard's chart: what it cost
+    # (as the daily limit counts it), how many calls were paid and how many
+    # answers came from the cache. A day before the first recorded call is
+    # not recorded: its numbers are nil, which is not 0.
+    Day = Data.define(:date, :cost, :paid, :cached, :recorded)
+    # The periods the dashboard offers.
+    PERIODS = [ 7, 30 ].freeze
+
     def initialize(daily: FeedSettings.ai_daily_budget_usd, monthly: FeedSettings.ai_monthly_budget_usd,
                    per_product: FeedSettings.ai_max_cost_per_product_usd, zone: FeedSettings.business_time_zone)
       @daily = daily
@@ -61,7 +69,40 @@ module Ai
       AiRequest.where(started_at: start...(start + 1.day)).committed_cost
     end
 
+    # The last `days` days up to the business day of `now`, oldest first, in
+    # two queries whatever the period: the days' sums, and the first call
+    # ever recorded. Rows of ai_requests are never deleted, so a day from
+    # the first call on without a row is a day on which no model was asked
+    # (a recorded 0); a day before it is unknown. Nothing is interpolated.
+    def daily(days, now = Time.current)
+      raise ArgumentError, "The period is #{PERIODS.join(' or ')} days, not #{days.inspect}." unless PERIODS.include?(days)
+
+      today = now.in_time_zone(@zone).to_date
+      dates = ((today - (days - 1))..today).to_a
+      sums = day_sums(dates.first, today)
+      first = AiRequest.minimum(:started_at)&.in_time_zone(@zone)&.to_date
+      dates.map do |date|
+        next Day.new(date: date, cost: nil, paid: nil, cached: nil, recorded: false) if first.nil? || date < first
+
+        cost, paid, cached = sums.fetch(date, [ BigDecimal("0"), 0, 0 ])
+        Day.new(date: date, cost: cost, paid: paid, cached: cached, recorded: true)
+      end
+    end
+
     private
+
+    # { date => [ cost, paid calls, answers from the cache ] } of the days
+    # that have a row, grouped by the day in the budget's zone: started_at
+    # is stored in UTC.
+    def day_sums(first, last)
+      connection = AiRequest.connection
+      day = "DATE(started_at AT TIME ZONE 'UTC' AT TIME ZONE #{connection.quote(Time.find_zone!(@zone).tzinfo.name)})"
+      paid = AiRequest::PAID.map { |status| connection.quote(status) }.join(", ")
+      AiRequest.where(started_at: first.in_time_zone(@zone)...(last + 1).in_time_zone(@zone)).group(Arel.sql(day)).pluck(
+        Arel.sql(day), Arel.sql("SUM(#{AiRequest::COMMITTED_SQL})"),
+        Arel.sql("COUNT(*) FILTER (WHERE status IN (#{paid}))"), Arel.sql("COUNT(*) FILTER (WHERE status = 'cached')")
+      ).to_h { |date, cost, calls, cached| [ date, [ cost, calls, cached ] ] }
+    end
 
     def limits(now, product:, run_key:, run_limit:)
       local = now.in_time_zone(@zone)

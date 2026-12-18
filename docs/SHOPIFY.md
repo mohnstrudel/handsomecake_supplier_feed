@@ -1842,17 +1842,32 @@ page from the database in two queries (`Admin::ShopLinks`), by the rules of
 this section (`ShopPush.latest_state`, `ShopPush#status_of`), and asks the
 shop nothing.
 
-**The dashboard** (`/admin`) counts the shop in a section of its own
-(`Admin::ShopNumbers`), from the database and without asking the shop:
+**The dashboard** (`/admin`) counts the shop from the database and without
+asking the shop (`Admin::ShopNumbers`). Its section "Shop" shows:
 
 | Number | What it counts | Leads to |
 | --- | --- | --- |
 | In the shop | Prepared products with a link, and how many of them the import created or the shop had | `/admin/imports?shop=yes`, `created`, `existing` |
 | … with something open | Of these, those whose latest push, a dry run or a write, was `incomplete`, `blocked` or `failed` | `/admin/imports?shop=open` |
 | Status when last read | Of these, how many the latest reading found active, a draft or otherwise, how many no push has read, and the time of the oldest of these readings | no list |
-| Ready, not in the shop yet | `ready` and without a link; an excluded product is never `ready` | `/admin/imports?state=ready&shop=no` |
 | Prepared | Every prepared product, with how many are `ready` and how many `excluded` | `/admin/imports`, `?state=ready`, `?state=excluded` |
 | Supplier listings | The listings that are not delisted, excluded ones included | no list |
+
+Further up on the page, the same reader gives (#77; `docs/design/README.md`,
+"The dashboard"):
+
+| Number | Where | What it counts | Leads to |
+| --- | --- | --- | --- |
+| Ready · Not in shop (`ready_not_in_shop`) | key figure | `ready` and without a link; an excluded product is never `ready` | `/admin/imports?state=ready&shop=no` |
+| Needs review (`review`) | key figure; "Needs attention" | Prepared products in the state `review` | `/admin/imports?state=review` |
+| Preparation failed (`failed`) | key figure; "Needs attention" | Prepared products in the state `failed` | `/admin/imports?state=failed` |
+| Successor listings to decide (`successors_proposed`) | "Needs attention" | Prepared products with an open proposal of a successor listing, on either side | `/admin/imports?successor=proposed` |
+| Franchises to confirm (`franchises_to_confirm`) | "Needs attention" | Franchises a model proposed that no person confirmed | `/admin/franchises` |
+| In the shop, something open | "Needs attention" | As above | `/admin/imports?shop=open` |
+| Shop stock read (`stock_read_at`) | status line | The time of the latest reading of the shop's stock levels the app recorded (`shop_variants.shop_read_at`); out of date after two days and a quarter of an hour (`Admin::StatusLine`) | no list |
+
+`review`, `failed`, `ready` and `excluded` come from one grouped query
+(`states`), which the page "Shop import" shows state by state.
 
 A number is counted with the filter of the list it leads to
 (`Admin::ShopLinks.prepared`), so that the two cannot differ. The latest push

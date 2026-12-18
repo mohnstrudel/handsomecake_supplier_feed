@@ -74,6 +74,27 @@ RSpec.describe Admin::UiHelper, type: :helper do
     end
   end
 
+  # A day and a time side by side read alike: the server writes a day as local_time_controller.js writes the day of
+  # a time (spec/javascript/local_time_controller_source_spec.rb).
+  describe "#calendar_day" do
+    it "writes a day with two digits, the month's short English name and the year" do
+      expect(described_class::DAY).to eq("%d %b %Y")
+      expect(helper.calendar_day(Date.new(2026, 12, 3))).to eq("03 Dec 2026")
+      expect(helper.calendar_day(Date.new(2026, 5, 19))).to eq("19 May 2026")
+      expect(helper.calendar_day(Time.utc(2026, 1, 9, 23, 59))).to eq("09 Jan 2026")
+    end
+  end
+
+  describe "#timestamp" do
+    it "writes UTC for the controller that turns it into the viewer's zone, and nothing for a missing time" do
+      time = Nokogiri::HTML.fragment(helper.timestamp(Time.utc(2026, 12, 3, 18, 47, 12))).at_css("time")
+
+      expect(time.text).to eq("2026-12-03 18:47 UTC")
+      expect(time.to_h).to include("datetime" => "2026-12-03T18:47:12Z", "title" => "2026-12-03T18:47:12Z", "data-controller" => "local-time")
+      expect(helper.timestamp(nil)).to eq("—")
+    end
+  end
+
   describe "#initials" do
     it "takes them from the e-mail address the administrator signed in with" do
       expect(helper.initials("anton.kostin@example.com")).to eq("AK")

@@ -1,0 +1,30 @@
+<%# locals: (catalog:) -%>
+<%# The supplier catalog in numbers (Admin::CatalogNumbers), each tile the link to the list it counts. "Sync failures"
+    counts failed, blocked and interrupted runs of seven days; its list shows the status failed of all time, and the
+    tile's note says what it counts. -%>
+<%
+  tiles = [
+    [ "Discovered products", catalog.total, admin_products_path, nil, "#{number_with_delimiter(catalog.published)} with extracted details" ],
+    [ "New in the last 7 days", catalog.new_week, admin_products_path(days: 7), nil, nil ],
+    [ "Awaiting details", catalog.pending, admin_products_path(status: "pending"), nil, "#{number_with_delimiter(catalog.failed)} failed" ],
+    [ "Manual supplier checks", catalog.needs_review, admin_products_path(flag: "needs_review"), (:warn if catalog.needs_review.positive?), nil ],
+    [ "Missing images", catalog.missing_images, admin_products_path(flag: "missing_images"), (:bad if catalog.missing_images.positive?), nil ],
+    [ "Unknown full price", catalog.unknown_price, admin_products_path(flag: "unknown_price"), (:bad if catalog.unknown_price.positive?), nil ],
+    [ "Sync failures (7 days)", catalog.sync_failures_week, admin_sync_runs_path(status: "failed"), (:bad if catalog.sync_failures_week.positive?), "failed, blocked or interrupted" ]
+  ]
+  edges = { warn: "border-review-strong", bad: "border-error-strong" }
+%>
+<section class="mt-8" aria-labelledby="supplier-catalog">
+  <h2 id="supplier-catalog" class="text-lg font-bold text-ink">Supplier catalog</h2>
+  <ul class="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+    <% tiles.each do |label, value, path, tone, note| %>
+      <li>
+        <%= link_to path, class: "card card-link h-full p-4 #{edges[tone]}" do %>
+          <span class="block text-xs font-semibold uppercase tracking-wide text-muted"><%= label %></span>
+          <span class="mt-1 block text-2xl font-bold tabular-nums text-ink"><%= number_with_delimiter(value) %></span>
+          <% if note %><span class="mt-0.5 block text-xs text-muted"><%= note %></span><% end %>
+        <% end %>
+      </li>
+    <% end %>
+  </ul>
+</section>

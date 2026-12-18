@@ -3,15 +3,17 @@ module Admin
   # the model work cost, and the list of prepared products.
   class ImportsController < BaseController
     def index
-      @counts = PreparedProduct.group(:state).count
+      # One reader for what the dashboard counts too (Admin::ShopNumbers).
+      numbers = ShopNumbers.new
+      @counts = numbers.states
       @held = PreparedProduct.where.not(hold: nil).group(:hold).count
-      @successors_proposed = PreparedProduct.successor_proposed.count
+      @successors_proposed = numbers.successors_proposed
       @not_taken_in = Product.published.not_delisted.where.not(id: PreparedProductSource.select(:product_id)).count
       @budget = Ai::Budget.new.summary
       @ai_blocker = Imports::Pipeline.ai_blocker
-      @proposed_franchises = Franchise.proposed.count
+      @proposed_franchises = numbers.franchises_to_confirm
       @stock = Stock::Status.counts
-      @stock_read_at = ShopVariant.maximum(:shop_read_at)
+      @stock_read_at = numbers.stock_read_at
       # The scheduled run: what an owner set, and what it recorded.
       @last_run = ImportRun.recent.first
       @dry_runs = ShopLinks.dry_run_counts(PreparedProduct.in_state("ready"))
