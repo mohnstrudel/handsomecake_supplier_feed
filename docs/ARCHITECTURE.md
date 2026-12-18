@@ -752,8 +752,9 @@ entry. Its two states, the rail on a wide screen and the drawer on a narrow
 one, are attributes of `<html>` that `sidebar_controller.js` sets and two
 Tailwind variants read (`rail:`, `drawer:`); Turbo replaces `<body>` and
 keeps `<html>`, so a state holds from page to page. Without JavaScript the
-sidebar is there, expanded. `spec/requests/admin/frame_spec.rb` opens every
-GET route under `/admin` and fails for one it does not know.
+sidebar is there, expanded, on a screen of 1024 px and wider; below that the
+drawer cannot be opened without it. `spec/requests/admin/frame_spec.rb`
+opens every GET route under `/admin` and fails for one it does not know.
 
 **The bridge.** The pages are rebuilt one pull request after the other
 (#77). Until its turn a page keeps its `zinc` utilities, and `tokens.css`

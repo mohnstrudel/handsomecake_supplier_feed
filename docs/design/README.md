@@ -92,7 +92,7 @@ where it stands.
 
 | Component | Class or partial | Notes |
 | --- | --- | --- |
-| Button | `btn` with `btn-primary`, `btn-secondary`, `btn-danger`, `btn-ghost`; `btn-sm` (32 px instead of 40), `btn-icon` (square, for an icon alone) | `btn-primary` is the key: a bottom edge that grows by 1 px on hover and gives way when pressed. `btn-danger` is the same key in the error colour, for a confirmation that writes. Disabled, or in a form that is being sent (`form[aria-busy="true"]`), a button is flat. |
+| Button | `btn` with `btn-primary`, `btn-secondary`, `btn-danger`, `btn-ghost`; `btn-sm` (32 px instead of 40), `btn-icon` (square, for an icon alone) | `btn-primary` is the key: a bottom edge that grows by 1 px on hover and gives way when pressed. `btn-danger` is the same key in the error colour, for a confirmation that writes. Disabled, or in a form that is being sent (`form[data-sending]`, the mark of `submit_controller.js`), a button is flat. |
 | Badge | `Admin::UiHelper#badge(text, tone = nil, icon: nil)` → `badge badge-success`, `-review`, `-error`, `-info`, `-ai`, `-neutral` | A status is always text; the colour and an icon only support it. |
 | Card | `card`, `card-title`, `card-link` | `card` sets the surface, never the padding. |
 | Field | `field`, `field-sm`, `field-label` | `field` sets the look of an input, a select or a textarea, never its width. |
@@ -105,7 +105,8 @@ where it stands.
 ## The frame
 
 `layouts/admin.html.erb`: a skip link, the top bar, the sidebar, and the
-page in `<main id="main">` with the flash above it.
+page in `<main id="main">`, whose first element is the flash: the skip link
+lands on a notice or an alert and does not jump over it.
 
 * **1024 px and wider:** the sidebar is fixed to the left, 248 px wide. The
   button "Collapse sidebar" turns it into a rail of icons, 72 px wide; each
@@ -115,12 +116,16 @@ page in `<main id="main">` with the flash above it.
 * **Below 1024 px:** a top bar with the button "Open menu" and the logo. The
   sidebar is a drawer over the page. While it is open the page behind it is
   `inert` and does not scroll; Escape, the backdrop, a tap on an entry or a
-  wider window close it, and the focus returns to the menu button.
+  wider window close it, and the focus returns to the menu button. A page
+  starts with the drawer closed; only the same page drawn again while it is
+  open (a busy product's page reloads itself every few seconds) keeps it.
 * **Two attributes on `<html>`** carry the states, and the stylesheet reads
   them through two variants: `data-sidebar="collapsed"` (`rail:`) and
   `data-drawer="open"` (`drawer:`). Turbo keeps `<html>` between two pages.
-* **Without JavaScript** the sidebar is there, expanded, and the profile
-  opens (it is a `<details>`).
+* **Without JavaScript**, 1024 px and wider, the sidebar is there,
+  expanded, and the profile opens (it is a `<details>`). Below 1024 px the
+  drawer needs JavaScript to open: without it the top bar shows the logo,
+  which leads to the dashboard, and the sidebar stays out of sight.
 * The frame is built from `header`, `aside`, `nav`, `ul`, `details`,
   `button` and `main`. It holds no `section`, `table`, `dl`, `time` or
   `h1`: those are the page's, and specs select the pages' content by them.
@@ -132,7 +137,10 @@ frame.
 Three Stimulus controllers belong to it, each importing Stimulus only:
 `sidebar` (the drawer and the rail), `flash` (removes a message on
 "Dismiss") and `submit` (on `<body>`: a form that writes is sent once and
-carries `aria-busy="true"` meanwhile).
+carries `data-sending` meanwhile; a form that only reads, a filter, is left
+alone. A form the browser sends without Turbo is released again after ten
+seconds, when the page is shown again or when the tab comes back to the
+front, so that an answer that is no new page cannot leave it disabled).
 
 ## The logo
 

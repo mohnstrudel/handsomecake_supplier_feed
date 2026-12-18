@@ -21,18 +21,17 @@
       drawer, and the page beside it. It is built from header, aside, nav, ul, details, button and main,
       and holds no section, table, dl, time or h1: those are the page's. %>
   <body class="min-h-full antialiased" data-controller="submit"
-        data-action="submit->submit#sent turbo:submit-start->submit#busy turbo:submit-end->submit#done pageshow@window->submit#reset">
+        data-action="submit->submit#sent turbo:submit-start->submit#busy turbo:submit-end->submit#done pageshow@window->submit#reset visibilitychange@document->submit#returned">
     <a href="#main" class="skip-link">Skip to content</a>
     <%= render "admin/shared/topbar" %>
     <%= render "admin/shared/sidebar" %>
 
-    <%# The flash stands above <main>, not in it: what <main> holds is the page's own, and a page that
-        offers no action holds no button (spec/requests/admin/import_runs_spec.rb). %>
+    <%# The flash comes first in <main>: the skip link lands on it, so that an alert is not jumped over. %>
     <div class="lg:pl-sidebar lg:rail:pl-rail" data-sidebar-inert>
-      <div class="mx-auto max-w-[90rem] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+      <main id="main" tabindex="-1" class="mx-auto max-w-[90rem] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         <%= render "admin/shared/flash" %>
-        <main id="main" tabindex="-1"><%= yield %></main>
-      </div>
+        <%= yield %>
+      </main>
     </div>
   </body>
 </html>

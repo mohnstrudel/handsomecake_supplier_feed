@@ -10,7 +10,21 @@ RSpec.describe "The frame of the admin interface", type: :request do
 
   def queue_adapter_for_test = ActiveJob::QueueAdapters::TestAdapter.new
 
-  ENTRIES = [ "Dashboard", "Products", "Shop import", "Supplier catalog", "Synchronisation", "Supplier syncs", "Scheduled runs", "Connected apps", "Settings" ].freeze
+  # The entries of the sidebar in their order, each with the address it leads to.
+  LINKS = [
+    [ "Dashboard", "/admin" ],
+    [ "Products", "/admin/imports" ], [ "Shop import", "/admin/imports" ], [ "Supplier catalog", "/admin/products" ],
+    [ "Synchronisation", "/admin/sync_runs" ], [ "Supplier syncs", "/admin/sync_runs" ], [ "Scheduled runs", "/admin/import_runs" ],
+    [ "Connected apps", "/admin/connected_apps" ],
+    [ "Settings", "/admin/settings" ]
+  ].freeze
+  ENTRIES = LINKS.map(&:first).freeze
+
+  # What the form guard listens to, on <body> of both layouts (submit_controller.js).
+  GUARD = %w[
+    submit->submit#sent turbo:submit-start->submit#busy turbo:submit-end->submit#done
+    pageshow@window->submit#reset visibilitychange@document->submit#returned
+  ].freeze
 
   # Every page of the admin interface: its controller and action, and the
   # entry of the sidebar it marks. A new GET route under /admin gets a line
@@ -115,9 +129,12 @@ RSpec.describe "The frame of the admin interface", type: :request do
 
         expect(page.css("aside#sidebar").size).to eq(1), name
         expect(sidebar.css("nav[aria-label='Main']").size).to eq(1), name
-        expect(sidebar.css("nav[aria-label='Main'] a").map(&:text)).to eq(ENTRIES), name
+        expect(sidebar.css("nav[aria-label='Main'] a").map { |entry| [ entry.text, entry["href"] ] }).to eq(LINKS), name
         expect(page.css("main").size).to eq(1), name
-        expect(page.at_css("main")["id"]).to eq("main"), name
+        # The skip link's target, which takes the focus without being a stop of the keyboard.
+        expect(page.at_css("main").to_h).to include("id" => "main", "tabindex" => "-1"), name
+        expect(page.at_css("body").to_h).to include("data-controller" => "submit"), name
+        expect(page.at_css("body")["data-action"].split).to eq(GUARD), name
         expect(page.css("h1").size).to eq(1), "#{name} has #{page.css('h1').size} h1"
         expect(page.css("main h1").size).to eq(1), "#{name}: the heading is the page's, inside main"
         expect(page.at_css("body > a.skip-link")["href"]).to eq("#main"), name
@@ -221,7 +238,34 @@ RSpec.describe "The frame of the admin interface", type: :request do
         expect(flash.at_css("svg").to_h).to include("aria-hidden" => "true")
         expect(flash.at_css("button").to_h).to include("type" => "button", "aria-label" => "Dismiss", "data-action" => "flash#dismiss")
         expect(flash["data-controller"]).to eq("flash")
-        expect(flash.ancestors("main")).to be_empty
+        # First in main: the skip link lands on the message and does not jump over it.
+        expect(flash.parent.name).to eq("main")
+        expect(flash.parent.element_children.first).to eq(flash)
+      end
+    end
+
+    # The plan of #77: "No confirmation becomes violet."
+    it "keeps the button of a confirmation that writes red, never the primary key" do
+      pages = addresses
+      confirming = {
+        "admin/settings#confirm" => "form#confirm-form [type='submit']",
+        "admin/shop#confirm" => "form[action$='/shop/push'] [type='submit']"
+      }
+
+      confirming.each do |name, selector|
+        get pages.fetch(name)
+        buttons = page.css("main #{selector}")
+
+        expect(buttons.size).to eq(1), "#{name} has #{buttons.size} confirming buttons"
+        expect(buttons.first["class"].split).to include("btn", "btn-danger"), name
+        expect(buttons.first["class"].split).not_to include("btn-primary"), name
+      end
+      # The other two that confirm a write: the takeover from Heroku and the stop of the scheduled run.
+      %w[settings/takeover import_runs/_stop settings/confirm shop/confirm].each do |view|
+        source = Rails.root.join("app/views/admin/#{view}.html.erb").read
+
+        expect(source).to include(%("btn btn-danger")), view
+        expect(source).not_to include("btn-primary"), view
       end
     end
 
@@ -244,6 +288,9 @@ RSpec.describe "The frame of the admin interface", type: :request do
       expect(page.css("h1").size).to eq(1)
       expect(page.css("img").map { |logo| [ logo["src"], logo["alt"] ] }).to contain_exactly([ a_string_matching(%r{\A/assets/logo-\h+\.svg\z}), "" ])
       expect(page.css("[style], style")).to be_empty
+      # A form of these pages is sent once too: the sign-in and the two of the consent.
+      expect(page.at_css("body").to_h).to include("data-controller" => "submit")
+      expect(page.at_css("body")["data-action"].split).to eq(GUARD)
     end
 
     it "shows the sign-in page with the logo and no navigation" do

@@ -121,12 +121,14 @@
   }
 
   /*
-   * Disabled, or in a form that is being sent (submit_controller.js marks it
-   * aria-busy): flat, faded, and nothing moves.
+   * Disabled, or in a form that is being sent: flat, faded, and nothing
+   * moves. The mark is submit_controller.js's own (data-sending), set on a
+   * form that writes. Not aria-busy: Turbo sets that on every form it sends,
+   * and a filter that is sent again while someone types must not flicker.
    */
   .btn:disabled,
   .btn[aria-disabled="true"],
-  form[aria-busy="true"] .btn {
+  form[data-sending] .btn {
     opacity: 0.55;
     cursor: not-allowed;
     transform: none;
@@ -215,9 +217,10 @@
     line-height: 1.5rem;
   }
 
+  /* Full strength: muted is the lightest text that still reads on white (4.5:1), and Firefox would fade it. */
   .field::placeholder {
     color: var(--color-muted);
-    opacity: 0.8;
+    opacity: 1;
   }
 
   .field:focus {

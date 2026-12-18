@@ -14,6 +14,12 @@ import { Controller } from "@hotwired/stimulus"
 const STORE = "hsmc:sidebar"
 const WIDE = "(min-width: 64rem)"
 
+// The page the drawer was opened on, and where the focus stood in it when
+// Turbo last took the page away. Kept in the module, which outlives a Turbo
+// visit and no reload: the drawer itself is remembered nowhere.
+let openedOn = null
+let focusAt = -1
+
 export default class extends Controller {
   static targets = ["collapse"]
 
@@ -23,8 +29,11 @@ export default class extends Controller {
     // A window that grows to the desktop's width has no drawer.
     this.widened = () => { if (this.wide.matches) this.shut() }
     this.wide.addEventListener("change", this.widened)
-    // A page never starts with the drawer open.
-    this.shut()
+    // A page starts with the drawer closed. The one exception is the page the
+    // drawer was opened on, drawn again while it is open: refresh_controller.js
+    // visits a busy product's page every few seconds, and the drawer stays.
+    if (this.isOpen && !this.wide.matches && openedOn === this.address) this.resume()
+    else this.shut()
     this.collapsed = this.remembered() === "collapsed"
   }
 
@@ -54,10 +63,20 @@ export default class extends Controller {
   open() {
     if (this.wide.matches) return
 
+    openedOn = this.address
+    focusAt = -1
     this.root.setAttribute("data-drawer", "open")
     this.mark(true)
     const first = this.element.querySelector("nav a")
     if (first) first.focus()
+  }
+
+  // The drawer on its page drawn again: the new page behind it goes out of
+  // reach, and the focus returns to where it stood in the drawer.
+  resume() {
+    this.mark(true)
+    const target = this.stops[focusAt] || this.element.querySelector("nav a")
+    if (target) target.focus()
   }
 
   // Closes the drawer and gives the focus back to the button that opened it.
@@ -69,12 +88,18 @@ export default class extends Controller {
     if (opener) opener.focus()
   }
 
-  // Before Turbo caches the page: "back" never shows the drawer open.
+  // Before Turbo caches the page: the copy it keeps has no open drawer, so
+  // that "back" never shows one. <html> keeps its attribute until the next
+  // page connects, which decides (connect).
   reset() {
-    this.shut()
+    if (!this.isOpen) return
+
+    focusAt = this.stops.indexOf(document.activeElement)
+    this.mark(false)
   }
 
   shut() {
+    openedOn = null
     this.root.removeAttribute("data-drawer")
     this.mark(false)
   }
@@ -91,6 +116,15 @@ export default class extends Controller {
 
   get isOpen() {
     return this.root.getAttribute("data-drawer") === "open"
+  }
+
+  get address() {
+    return window.location.pathname + window.location.search
+  }
+
+  // What the keyboard stops at in the sidebar, in its order.
+  get stops() {
+    return Array.from(this.element.querySelectorAll("a, button, summary"))
   }
 
   get openers() {

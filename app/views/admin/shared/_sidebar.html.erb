@@ -1,9 +1,9 @@
 <%# The sidebar of every page: the logo, the entries of Admin::NavigationHelper, the collapse button and the
     profile. 1024 px and wider it is fixed to the left, and collapses to a rail of icons (`rail:`); below
     that it is a drawer that slides in over the page (`drawer:`). Both states are set on <html> by
-    sidebar_controller.js; without JavaScript the sidebar is simply there, expanded. Closed, the drawer is
-    invisible as well as moved out, so that nothing in it takes the focus; it becomes visible at once when it
-    opens and stays visible until it has slid out. -%>
+    sidebar_controller.js; without JavaScript the wide screen's sidebar is simply there, expanded, and the
+    drawer does not open. Closed, the drawer is invisible as well as moved out, so that nothing in it takes
+    the focus; it becomes visible at once when it opens and stays visible until it has slid out. -%>
 <% marked = marked_entry %>
 <aside id="sidebar" data-controller="sidebar"
        data-action="keydown@window->sidebar#key click@document->sidebar#control turbo:before-cache@document->sidebar#reset"

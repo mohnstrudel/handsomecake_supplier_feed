@@ -63,6 +63,39 @@ RSpec.describe "The stylesheet", type: :request do
     expect(css.scan(/\[data-(?:sidebar|drawer)="?[a-z]+"?\]/).uniq).to contain_exactly('[data-sidebar="collapsed"]', '[data-drawer="open"]')
   end
 
+  # A rule of the compiled stylesheet whose selector list holds this selector: its declarations.
+  def declarations(selector)
+    css.scan(/(?:^|\})\s*([^{}@]+)\{([^{}]*)\}/).filter_map { |selectors, block| block.squish if selectors.split(",").map(&:squish).include?(selector) }
+  end
+
+  # The plan of #77: "No confirmation becomes violet."
+  it "draws the danger key in the error colour, never in the primary one" do
+    own = css.scan(/(?:^|\})\s*\.btn-danger\s*\{([^{}]*)\}/).flatten.map(&:squish)
+
+    expect(own).to eq([ "--key-face: var(--color-error-ink); --key-edge: var(--color-error-deep);" ])
+    # After the rule it shares with the primary key, so that it is the one that holds.
+    expect(css.index(/\.btn-danger\s*\{/)).to be > css.index(/\.btn-primary,\s*\.btn-danger\s*\{/)
+    expect(token("error-ink")).not_to eq(token("primary"))
+    expect(token("error-deep")).not_to eq(token("primary-deep"))
+    expect(contrast("#FFFFFF", token("error-ink"))).to be >= 4.5
+    expect(contrast("#FFFFFF", token("primary"))).to be >= 4.5
+  end
+
+  it "shows a form that is being sent on its buttons, and leaves a form Turbo only reads with alone" do
+    faded = declarations("form[data-sending] .btn")
+
+    expect(faded.size).to eq(1)
+    expect(faded.first).to include("opacity: 0.55;", "cursor: not-allowed;", "transform: none;", "box-shadow: none;")
+    expect(declarations(".btn:disabled")).to eq(faded)
+    # Turbo sets aria-busy on every form it sends, the filters included: no rule may hang on it.
+    expect(css.scan(/[^{}]*aria-busy[^{}]*\{/)).to be_empty
+  end
+
+  it "writes a placeholder in the muted colour at full strength" do
+    expect(declarations(".field::placeholder")).to eq([ "color: var(--color-muted); opacity: 1;" ])
+    expect(contrast(token("muted"), token("card"))).to be >= 4.5
+  end
+
   it "switches every transition and movement off for people who asked for less motion" do
     block = css[/@media \(prefers-reduced-motion:\s*reduce\)\s*\{(.*?\n)\}/m, 1]
 

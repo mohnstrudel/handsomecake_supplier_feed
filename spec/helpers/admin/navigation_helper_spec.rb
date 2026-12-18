@@ -29,9 +29,23 @@ RSpec.describe Admin::NavigationHelper, type: :helper do
       end
     end
 
-    it "each lead to a page of the admin interface" do
+    it "each lead to their own page" do
+      leads = described_class::ALL.map { |entry| [ entry.label, helper.public_send(entry.route) ] }
+
+      expect(leads).to eq(
+        [
+          [ "Dashboard", "/admin" ],
+          [ "Products", "/admin/imports" ], [ "Shop import", "/admin/imports" ], [ "Supplier catalog", "/admin/products" ],
+          [ "Synchronisation", "/admin/sync_runs" ], [ "Supplier syncs", "/admin/sync_runs" ], [ "Scheduled runs", "/admin/import_runs" ],
+          [ "Connected apps", "/admin/connected_apps" ],
+          [ "Settings", "/admin/settings" ]
+        ]
+      )
+    end
+
+    it "draws each with the address it leads to" do
       described_class::ALL.each do |entry|
-        expect(helper.public_send(entry.route)).to start_with("/admin"), entry.label
+        expect(link(helper.navigation_link(entry, nil))["href"]).to eq(helper.public_send(entry.route)), entry.label
       end
     end
 
