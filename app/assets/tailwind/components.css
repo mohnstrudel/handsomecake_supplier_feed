@@ -1,0 +1,457 @@
+/*
+ * The components of the admin interface (docs/design/README.md).
+ *
+ * A view names these classes; it does not repeat a string of utilities for a
+ * button, a badge, a card or a field. They live in the `components` layer, so
+ * that a utility beside one (`w-full`, `mt-1`, `font-mono`) still wins.
+ * Colours, radii and shadows come from tokens.css: no colour is written here
+ * (spec/assets/design_tokens_spec.rb).
+ */
+
+/*
+ * The two states of the frame, set on <html> by sidebar_controller.js, as
+ * variants: `rail:` while the sidebar is collapsed to its icons, `drawer:`
+ * while it is open over the page on a narrow screen.
+ */
+@custom-variant rail (&:where([data-sidebar="collapsed"] *));
+@custom-variant drawer (&:where([data-drawer="open"] *));
+
+@layer components {
+  /* ------------------------------------------------------------ buttons */
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding: 0.5rem 1rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+    transition: transform 160ms ease, box-shadow 160ms ease;
+  }
+
+  /* A label stays on one line where there is room for it; on a narrow screen it may wrap. */
+  @media (width >= 40rem) {
+    .btn {
+      white-space: nowrap;
+    }
+  }
+
+  .btn > svg {
+    width: 1.125rem;
+    height: 1.125rem;
+    flex: none;
+  }
+
+  /* 32 px high instead of 40. */
+  .btn-sm {
+    min-height: 2rem;
+    padding: 0.25rem 0.75rem;
+    font-size: 0.8125rem;
+  }
+
+  /* A button that is its icon; its name is its aria-label. */
+  .btn-icon {
+    width: 2.5rem;
+    padding: 0;
+  }
+
+  /*
+   * The key: the primary action feels like a small physical key. At rest a
+   * light inner top edge, a darker bottom edge 3 px deep and a soft shadow.
+   * On hover it rises 1 px and the edge grows to 4 px, so that its foot stays
+   * where it was; pressed it sinks 2 px onto an edge of 1 px, in 80 ms.
+   * Only transform and box-shadow move: nothing around it shifts.
+   */
+  .btn-primary,
+  .btn-danger {
+    --key-face: var(--color-primary);
+    --key-edge: var(--color-primary-deep);
+    --key-light: inset 0 1px 0 color-mix(in srgb, var(--color-white) 25%, transparent);
+    background-color: var(--key-face);
+    color: var(--color-white);
+    box-shadow: var(--key-light), 0 3px 0 var(--key-edge), 0 6px 14px color-mix(in srgb, var(--key-face) 22%, transparent);
+  }
+
+  /* The same key in the error colour: a confirmation that writes for good is never violet. */
+  .btn-danger {
+    --key-face: var(--color-error-ink);
+    --key-edge: var(--color-error-deep);
+  }
+
+  .btn-primary:hover,
+  .btn-danger:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--key-light), 0 4px 0 var(--key-edge), 0 8px 16px color-mix(in srgb, var(--key-face) 24%, transparent);
+  }
+
+  .btn-primary:active,
+  .btn-danger:active {
+    transform: translateY(2px);
+    box-shadow: var(--key-light), 0 1px 0 var(--key-edge), 0 2px 6px color-mix(in srgb, var(--key-face) 20%, transparent);
+    transition-duration: 80ms;
+  }
+
+  /* Calmer: white, a line, no depth. */
+  .btn-secondary {
+    border-color: var(--color-line-strong);
+    background-color: var(--color-card);
+    color: var(--color-ink);
+  }
+
+  .btn-secondary:hover {
+    background-color: var(--color-subtle);
+  }
+
+  /* Text only. */
+  .btn-ghost {
+    color: var(--color-muted);
+  }
+
+  .btn-ghost:hover {
+    background-color: var(--color-subtle);
+    color: var(--color-ink);
+  }
+
+  /*
+   * Disabled, or in a form that is being sent (submit_controller.js marks it
+   * aria-busy): flat, faded, and nothing moves.
+   */
+  .btn:disabled,
+  .btn[aria-disabled="true"],
+  form[aria-busy="true"] .btn {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+  }
+
+  /* -------------------------------------------------------------- badge */
+
+  /* A status is always text; the colour only supports it. */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    white-space: nowrap;
+  }
+
+  .badge > svg {
+    width: 0.875rem;
+    height: 0.875rem;
+    flex: none;
+  }
+
+  .badge-success { background-color: var(--color-success-soft); color: var(--color-success-ink); }
+  .badge-review { background-color: var(--color-review-soft); color: var(--color-review-ink); }
+  .badge-error { background-color: var(--color-error-soft); color: var(--color-error-ink); }
+  .badge-info { background-color: var(--color-info-soft); color: var(--color-info-ink); }
+  .badge-ai { background-color: var(--color-ai-soft); color: var(--color-ai-ink); }
+  .badge-neutral { background-color: var(--color-subtle); color: var(--color-muted); }
+
+  /* --------------------------------------------------------------- card */
+
+  .card {
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    background-color: var(--color-card);
+    box-shadow: var(--shadow-card);
+  }
+
+  /* What sits in a corner of the card takes the corner's shape. */
+  .card > :first-child {
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
+  }
+
+  .card > :last-child {
+    border-end-start-radius: inherit;
+    border-end-end-radius: inherit;
+  }
+
+  .card-title {
+    padding: 1rem 1rem 0.75rem;
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.75rem;
+    letter-spacing: -0.01em;
+    color: var(--color-ink);
+  }
+
+  /* Only a card that is a link reacts to the pointer. */
+  .card-link {
+    display: block;
+    transition: transform 160ms ease, box-shadow 160ms ease;
+  }
+
+  .card-link:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 3px 6px color-mix(in srgb, var(--color-ink) 5%, transparent), 0 12px 28px color-mix(in srgb, var(--color-ink) 7%, transparent);
+  }
+
+  /* -------------------------------------------------------------- field */
+
+  /* How a field looks. Where it stands and how wide it is are the page's: `block w-full`, `w-28` beside it. */
+  .field {
+    min-height: 2.5rem;
+    padding: 0.4375rem 0.75rem;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-control);
+    background-color: var(--color-card);
+    color: var(--color-ink);
+    font-size: 0.9375rem;
+    line-height: 1.5rem;
+  }
+
+  .field::placeholder {
+    color: var(--color-muted);
+    opacity: 0.8;
+  }
+
+  .field:focus {
+    border-color: var(--color-primary);
+  }
+
+  .field:disabled {
+    background-color: var(--color-subtle);
+    color: var(--color-muted);
+    cursor: not-allowed;
+  }
+
+  /* 32 px high, for a field in a table row. */
+  .field-sm {
+    min-height: 2rem;
+    padding: 0.1875rem 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.5rem;
+  }
+
+  .field-label {
+    display: block;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    color: var(--color-muted);
+  }
+
+  /* --------------------------------------------------------- page title */
+
+  .page-title {
+    font-size: clamp(1.75rem, 1.35rem + 1.2vw, 2.5rem);
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    color: var(--color-ink);
+    overflow-wrap: anywhere;
+  }
+
+  /* -------------------------------------------------------------- flash */
+
+  /* A notice or an alert at the top of the page. It stays until it is dismissed. */
+  .flash {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+    padding: 0.75rem 0.75rem 0.75rem 1rem;
+    border-radius: var(--radius-control);
+    font-size: 0.875rem;
+    line-height: 1.5rem;
+    font-weight: 500;
+  }
+
+  .flash > svg {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex: none;
+    margin-top: 0.125rem;
+  }
+
+  .flash-notice { background-color: var(--color-success-soft); color: var(--color-success-ink); }
+  .flash-alert { background-color: var(--color-error-soft); color: var(--color-error-ink); }
+
+  .flash-dismiss {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    margin-left: auto;
+    border-radius: 0.375rem;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .flash-dismiss:hover {
+    background-color: color-mix(in srgb, currentColor 12%, transparent);
+  }
+
+  .flash-dismiss > svg {
+    width: 1rem;
+    height: 1rem;
+  }
+
+  /* -------------------------------------------------------------- frame */
+
+  /* Shown only while it has the keyboard's focus. */
+  .skip-link {
+    position: fixed;
+    top: 0.5rem;
+    left: 0.5rem;
+    z-index: 60;
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--radius-control);
+    background-color: var(--color-card);
+    color: var(--color-ink);
+    font-size: 0.875rem;
+    font-weight: 600;
+    box-shadow: var(--shadow-card);
+    transform: translateY(-200%);
+  }
+
+  .skip-link:focus {
+    transform: none;
+  }
+
+  /* A row of the sidebar: an entry, the collapse button, the profile. */
+  .nav-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.75rem;
+    color: var(--color-ink);
+    font-size: 0.9375rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .nav-item > svg {
+    width: 1.375rem;
+    height: 1.375rem;
+    flex: none;
+    color: var(--color-muted);
+  }
+
+  .nav-item:hover {
+    background-color: var(--color-subtle);
+  }
+
+  /* Inside the row, so that the list, which scrolls, does not cut the ring off. */
+  .nav-item:focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* The page that is open: lavender, a violet icon, bold. */
+  .nav-item[aria-current="page"] {
+    background-color: var(--color-ai-soft);
+    color: var(--color-ai-ink);
+    font-weight: 700;
+  }
+
+  /* An entry whose child is the open page is drawn as open, without the mark. */
+  .nav-item[aria-current="page"] > svg,
+  .nav-item[data-open="true"] > svg {
+    color: var(--color-primary);
+  }
+
+  .nav-item[data-open="true"] {
+    font-weight: 700;
+  }
+
+  /* A view under an entry: no icon, its text in line with the entry's. */
+  .nav-item-child {
+    min-height: 2.25rem;
+    padding-left: 2.875rem;
+    font-size: 0.875rem;
+    color: var(--color-muted);
+  }
+
+  .nav-item-child:hover {
+    color: var(--color-ink);
+  }
+
+  /* The initials of the signed-in administrator. */
+  .avatar {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 9999px;
+    background-color: var(--color-primary);
+    color: var(--color-white);
+    font-size: 0.8125rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+
+  /*
+   * The rail (1024 px and wider, collapsed): a row is its icon, and its name,
+   * which stays in the markup for screen readers, shows beside it while the
+   * pointer is over it or the keyboard is on it.
+   */
+  @media (width >= 64rem) {
+    :where([data-sidebar="collapsed"]) .nav-item {
+      justify-content: center;
+      padding-inline: 0;
+    }
+
+    /* The views under an entry are not shown in the rail: the entry carries their mark. */
+    :where([data-sidebar="collapsed"]) .nav-item[data-open="true"] {
+      background-color: var(--color-ai-soft);
+    }
+
+    :where([data-sidebar="collapsed"]) .nav-item[data-tip]::after {
+      content: attr(data-tip);
+      position: absolute;
+      top: 50%;
+      left: calc(100% + 0.75rem);
+      z-index: 10;
+      padding: 0.25rem 0.5rem;
+      border-radius: 0.375rem;
+      background-color: var(--color-ink);
+      color: var(--color-white);
+      font-size: 0.75rem;
+      font-weight: 500;
+      line-height: 1.25rem;
+      white-space: nowrap;
+      transform: translateY(-50%);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    :where([data-sidebar="collapsed"]) .nav-item[data-tip]:hover::after,
+    :where([data-sidebar="collapsed"]) .nav-item[data-tip]:focus-visible::after {
+      opacity: 1;
+      visibility: visible;
+    }
+  }
+
+  /* While the drawer is open the page behind it does not scroll. */
+  @media (width < 64rem) {
+    :where([data-drawer="open"]) body {
+      overflow: hidden;
+    }
+  }
+}

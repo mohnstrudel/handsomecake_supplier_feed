@@ -1,0 +1,93 @@
+/*
+ * The design tokens of the admin interface (docs/design/README.md).
+ *
+ * Every colour, radius, shadow and the font of the interface is defined here,
+ * once. `@theme` makes each one a CSS variable and a utility: `bg-canvas`,
+ * `text-ink`, `border-line`, `rounded-card`, `shadow-card`. `static` keeps
+ * every variable in the stylesheet, also one no class names yet.
+ *
+ * The ten colours of the owner's brief (#77) are exact:
+ * canvas, card, ink, muted, primary and the five `-soft` colours.
+ * A `-strong` colour is the tile behind a white icon; an `-ink` colour is text
+ * on the `-soft` colour of its family. Text needs 4.5:1 on the surface it
+ * stands on: spec/assets/design_tokens_spec.rb computes it.
+ */
+@theme static {
+  /* Surfaces and text */
+  --color-canvas: #F7F8FC;
+  --color-card: #FFFFFF;
+  --color-ink: #22243A;
+  --color-muted: #596176;
+
+  /* Hairlines, field borders, table heads and hover */
+  --color-line: #E6E8F0;
+  --color-line-strong: #CFD4E1;
+  --color-subtle: #F1F3F9;
+
+  /* The primary action, with white text; the key's bottom edge */
+  --color-primary: #5946C8;
+  --color-primary-deep: #3F3096;
+
+  /* AI and the active navigation (lavender) */
+  --color-ai-soft: #EEE9FF;
+  --color-ai-strong: #5946C8;
+  --color-ai-ink: #4A38B0;
+
+  /* Success (mint) */
+  --color-success-soft: #DDF6EA;
+  --color-success-strong: #2FB56B;
+  --color-success-ink: #17693F;
+
+  /* Needs review (peach) */
+  --color-review-soft: #FFEBD9;
+  --color-review-strong: #F28A2E;
+  --color-review-ink: #98480A;
+
+  /* Error (rosé); `-ink` is also the face of a dangerous key, `-deep` its bottom edge */
+  --color-error-soft: #FDE4E7;
+  --color-error-strong: #EE5A74;
+  --color-error-ink: #B0233D;
+  --color-error-deep: #7F162A;
+
+  /* Information (ice blue) */
+  --color-info-soft: #E3EFFF;
+  --color-info-strong: #3D83F0;
+  --color-info-ink: #1F55A8;
+
+  /* Cards 16 px; buttons and fields 10 px */
+  --radius-card: 1rem;
+  --radius-control: 0.625rem;
+
+  --shadow-card: 0 2px 4px rgb(34 36 58 / 0.04), 0 8px 24px rgb(34 36 58 / 0.05);
+
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  /* The frame: the sidebar expanded and as a rail of icons */
+  --spacing-sidebar: 15.5rem;
+  --spacing-rail: 4.5rem;
+}
+
+/*
+ * THE BRIDGE. It goes with PR 4 of #77.
+ *
+ * The pages that are not rebuilt yet name Tailwind's `zinc` scale in about a
+ * thousand places. So that they do not sit grey in the new frame, the scale's
+ * steps point at the new neutrals. No markup changes for it. A page that is
+ * rebuilt names the tokens above (`text-ink`, `text-muted`, `border-line`),
+ * and once no view names `zinc`, this block is removed
+ * (spec/assets/design_tokens_spec.rb counts the views that still do).
+ * `zinc-400` and darker reach 4.5:1 on white, where they are text today.
+ */
+@theme static {
+  --color-zinc-50: #F7F8FC;
+  --color-zinc-100: #F1F3F9;
+  --color-zinc-200: #E6E8F0;
+  --color-zinc-300: #CFD4E1;
+  --color-zinc-400: #687087;
+  --color-zinc-500: #596176;
+  --color-zinc-600: #596176;
+  --color-zinc-700: #3F445C;
+  --color-zinc-800: #2E3148;
+  --color-zinc-900: #22243A;
+  --color-zinc-950: #16182B;
+}
