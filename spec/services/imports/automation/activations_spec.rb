@@ -519,6 +519,24 @@ RSpec.describe Imports::Automation::Activations do
       expect(status_of(second)).to eq("DRAFT")
     end
 
+    it "is failed where the write raised after its push was recorded, and the next run of the day holds (#88)" do
+      first, second = drafts!(1, 2)
+      allow_any_instance_of(Imports::Automation::Writer).to receive(:activation).and_wrap_original do |original, *arguments|
+        original.call(*arguments)
+        raise ArgumentError, "after the write"
+      end
+
+      run = automate(due)
+
+      expect(status_of(first)).to eq("ACTIVE")
+      expect(attempts.sole).to have_attributes(prepared_product_id: first.id, status: "failed", shop_push_id: activations(first).last.id)
+      expect(run.activate_stop).to eq("write_failed")
+      expect(run.notes.find { |note| note["code"] == "activate_write_failed" }["detail"]).to include("broke off (ArgumentError)")
+
+      expect(automate(due + 1.hour).activate_stop).to eq("doubt_today")
+      expect(status_of(second)).to eq("DRAFT")
+    end
+
     it "is refused by the database a second time" do
       draft = drafts!(1).sole
       automate(due)

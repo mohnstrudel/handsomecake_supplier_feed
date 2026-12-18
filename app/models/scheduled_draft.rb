@@ -40,9 +40,16 @@ class ScheduledDraft < ApplicationRecord
 
   def open? = status.nil?
 
-  # The outcome, once: the status of the write, or unknown without one.
-  def finish!(push, now: Time.current)
-    update!(status: push ? push.status : "unknown", shop_push: push, finished_at: now)
+  # The outcome, once: the status of the write, or unknown without one. A
+  # write that raised, or whose client met an error of the shop, is failed
+  # whatever the push says (failed, #88): the run ends the day's writes on
+  # it, and the row is what the next runs of the day go by.
+  def finish!(push, now: Time.current, failed: false)
+    status = if push.nil? then "unknown"
+    elsif failed then "failed"
+    else push.status
+    end
+    update!(status: status, shop_push: push, finished_at: now)
   end
 
   def readonly? = persisted? && finished_at_in_database.present?

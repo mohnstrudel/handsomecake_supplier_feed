@@ -56,9 +56,17 @@ class ScheduledMaintenance < ApplicationRecord
   # How many doubts the writes whose outcome was written on the business day left.
   def self.doubts_on(day) = on_day(day, by: :finished_at).where(status: [ *DOUBTFUL, "incomplete" ]).includes(:shop_push).count(&:doubt?)
 
-  # The outcome, once: the status of the write, or unknown without one.
-  def finish!(push, now: Time.current)
-    update!(status: push ? push.status : "unknown", shop_push: push, finished_at: now)
+  # The outcome, once: the status of the write, or unknown without one. A
+  # write that raised, or whose client met an error of the shop, is failed
+  # whatever the push says (failed, #88): the run ends its stock writes on
+  # it, and the row is what leaves the product in doubt and counts among
+  # the day's doubts (decision D of #30).
+  def finish!(push, now: Time.current, failed: false)
+    status = if push.nil? then "unknown"
+    elsif failed then "failed"
+    else push.status
+    end
+    update!(status: status, shop_push: push, finished_at: now)
   end
 
   def readonly? = persisted? && finished_at_in_database.present?

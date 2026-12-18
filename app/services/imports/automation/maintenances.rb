@@ -230,7 +230,8 @@ module Imports
       # The attempt row first, committed, outside any transaction: the
       # limits and the doubts count it also when the process dies during
       # the write. Its outcome in the ensure: the push the write returned or
-      # recorded; a signal leaves it open for the next run.
+      # recorded, failed where the write raised or the shop's client met an
+      # error (#88); a signal leaves it open for the next run.
       def write_once(prepared, preview, item)
         attempt = begin
           ScheduledMaintenance.create!(prepared_product: prepared, import_run: @run, preview: preview, shop_domain: FeedSettings.import_automation_shop,
@@ -249,7 +250,7 @@ module Imports
         rescue StandardError => e
           error = e
         ensure
-          attempt.finish!(push || recorded(prepared, preview), now: @now.call) unless signalled
+          attempt.finish!(push || recorded(prepared, preview), now: @now.call, failed: error.present? || @writer.client&.error.present?) unless signalled
         end
         decide(prepared, push, error)
       end

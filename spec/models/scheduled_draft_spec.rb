@@ -29,6 +29,20 @@ RSpec.describe ScheduledDraft do
     expect(row.reload).to have_attributes(status: "incomplete", shop_push_id: write.id)
   end
 
+  it "is failed where the write raised or the shop's client met an error, whatever the push says (#88)" do
+    write = prepared.shop_pushes.create!(dry_run: false, status: "incomplete", action: "create", started_by: Imports::Automation::BY, finished_at: Time.current)
+    row = attempt
+    row.finish!(write, failed: true)
+    expect(row.reload).to have_attributes(status: "failed", shop_push_id: write.id)
+    expect(described_class.doubtful).to eq([ row ])
+  end
+
+  it "stays unknown without a push, also where the write raised" do
+    row = attempt
+    row.finish!(nil, failed: true)
+    expect(row.reload.status).to eq("unknown")
+  end
+
   it "is checked by the database: one per product and per dry run, a known status, an outcome with its time" do
     attempt
     refused { attempt }.to raise_error(ActiveRecord::RecordNotUnique)

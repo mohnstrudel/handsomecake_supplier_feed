@@ -862,6 +862,39 @@ RSpec.describe Imports::Automation::Maintenances do
       expect(ScheduledMaintenance.doubts_on(Date.new(2026, 12, 16))).to eq(3)
     end
 
+    it "is failed where the shop's client met an error, whatever the push says, and leaves the product in doubt (#88)" do
+      p1 = product
+      sold_out(p1, at: at(10, 10))
+      allow_any_instance_of(Imports::Automation::Writer).to receive(:stock).and_wrap_original do |original, *arguments|
+        original.call(*arguments).tap { original.receiver.client.instance_variable_set(:@error, Shopify::RequestError.new("The request to Shopify failed: ConnectionFailed.")) }
+      end
+
+      run = automate(time: at(10, 30))
+
+      # The shop took the number; the client's error makes the outcome a doubt all the same (decision D of #30).
+      expect(shop.stock_of(sku_of(0))).to eq(0)
+      expect(maintenances(p1).where(dry_run: false).sole.status).to eq("done")
+      expect(attempts.sole.status).to eq("failed")
+      expect(run).to have_attributes(status: "blocked", stock_stop: "write_failed")
+      expect(ScheduledMaintenance.doubts_on(Date.new(2026, 12, 16))).to eq(1)
+      expect(Imports::Automation::MaintenanceCheck.new.in_doubt).to eq([ p1.id ])
+    end
+
+    it "is failed where the write raised after its push was recorded (#88)" do
+      p1 = product
+      sold_out(p1, at: at(10, 10))
+      allow_any_instance_of(Imports::Automation::Writer).to receive(:stock).and_wrap_original do |original, *arguments|
+        original.call(*arguments)
+        raise ArgumentError, "after the write"
+      end
+
+      run = automate(time: at(10, 30))
+
+      expect(attempts.sole).to have_attributes(status: "failed", shop_push_id: maintenances(p1).where(dry_run: false).sole.id)
+      expect(run).to have_attributes(status: "blocked", stock_stop: "write_failed")
+      expect(Imports::Automation::MaintenanceCheck.new.in_doubt).to eq([ p1.id ])
+    end
+
     it "is closed as unknown where its process died, and nothing is written twice" do
       p1 = product
       sold_out(p1, at: at(10, 10))
