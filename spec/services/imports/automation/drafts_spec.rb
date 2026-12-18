@@ -541,9 +541,34 @@ RSpec.describe Imports::Automation::Drafts do
           run = automate
 
           expect(created).to eq(1)
-          expect(attempts.sole.status).to eq("incomplete")
+          # The push read the draft back as incomplete; the attempt is failed, so that the next runs of the day hold (#88).
+          expect(writes.last.status).to eq("incomplete")
+          expect(attempts.sole).to have_attributes(status: "failed", shop_push_id: writes.last.id)
           expect(run).to have_attributes(status: "blocked", write_stop: "write_failed")
           expect(run.counts).to include("drafts_failed" => 1, "drafts_incomplete" => 0)
+
+          expect(automate.write_stop).to eq("doubt_today")
+          expect(created).to eq(1)
+        end
+
+        it "is failed where the write raised after its push was recorded, and the next run of the day holds (#88)" do
+          open_shop
+          listing(1)
+          listing(2)
+          allow_any_instance_of(Imports::Automation::Writer).to receive(:draft).and_wrap_original do |original, *arguments|
+            original.call(*arguments)
+            raise ArgumentError, "after the write"
+          end
+
+          run = automate
+
+          expect(created).to eq(1)
+          expect(attempts.sole).to have_attributes(status: "failed", shop_push_id: writes.last.id)
+          expect(run).to have_attributes(status: "blocked", write_stop: "write_failed")
+          expect(run.notes.find { |note| note["code"] == "write_failed" }["detail"]).to include("broke off (ArgumentError)")
+
+          expect(automate.write_stop).to eq("doubt_today")
+          expect(created).to eq(1)
         end
       end
 

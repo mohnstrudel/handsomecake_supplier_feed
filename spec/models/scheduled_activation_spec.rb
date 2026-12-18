@@ -29,10 +29,10 @@ RSpec.describe ScheduledActivation do
     expect(row.reload).to have_attributes(status: "incomplete", shop_push_id: write.id)
   end
 
-  it "is failed where the shop's client met an error, whatever the push says" do
+  it "is failed where the write raised or the shop's client met an error, whatever the push says (#88)" do
     write = prepared.shop_pushes.create!(dry_run: false, status: "incomplete", action: "activate", started_by: Imports::Automation::BY, finished_at: Time.current)
     row = attempt
-    row.finish!(write, client_error: true)
+    row.finish!(write, failed: true)
     expect(row.reload).to have_attributes(status: "failed", shop_push_id: write.id)
     expect(row).to be_doubtful
   end
