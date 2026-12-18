@@ -48,6 +48,7 @@ RSpec.describe Admin::IconHelper, type: :helper do
     named = sources.flat_map { |file| file.read.scan(/\bicon[ (]\s*["':]([a-z0-9-]+)["']?/).flatten }
     listed = sources.flat_map { |file| file.read.scan(/\bicon:\s*"([a-z0-9-]+)"/).flatten }
 
+    expect(named).not_to be_empty
     expect((named + listed).uniq - described_class::ICONS.keys).to be_empty
   end
 end

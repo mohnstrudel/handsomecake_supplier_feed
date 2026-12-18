@@ -1,0 +1,283 @@
+require "rails_helper"
+
+# The frame of the admin interface (#77, PR 1; docs/design/README.md): every
+# page a signed-in administrator opens stands in the same sidebar, marks its
+# one entry there, has one <main> and one <h1>, and brings nothing the content
+# security policy would have to be loosened for. The sign-in page and the two
+# pages of the OAuth consent show the logo and nothing of the frame.
+RSpec.describe "The frame of the admin interface", type: :request do
+  include SettingsHelpers
+
+  def queue_adapter_for_test = ActiveJob::QueueAdapters::TestAdapter.new
+
+  ENTRIES = [ "Dashboard", "Products", "Shop import", "Supplier catalog", "Synchronisation", "Supplier syncs", "Scheduled runs", "Connected apps", "Settings" ].freeze
+
+  # Every page of the admin interface: its controller and action, and the
+  # entry of the sidebar it marks. A new GET route under /admin gets a line
+  # here (the last example finds one that has none).
+  PAGES = {
+    "admin/dashboard#show" => "Dashboard",
+    "admin/imports#index" => "Shop import",
+    "admin/franchises#index" => "Shop import",
+    "admin/description_instructions#show" => "Shop import",
+    "admin/products#index" => "Supplier catalog",
+    "admin/products#new" => "Supplier catalog",
+    "admin/products#show" => "Products",
+    "admin/products#history" => "Products",
+    "admin/preparations#show" => "Products",
+    "admin/shop#confirm" => "Products",
+    "admin/sync_runs#index" => "Supplier syncs",
+    "admin/sync_runs#show" => "Supplier syncs",
+    "admin/import_runs#index" => "Scheduled runs",
+    "admin/connected_apps#index" => "Connected apps",
+    "admin/connected_apps#new" => "Connected apps",
+    "admin/connected_apps#edit" => "Connected apps",
+    "admin/settings#index" => "Settings",
+    "admin/settings#show" => "Settings",
+    "admin/settings#confirm" => "Settings",
+    "admin/settings#takeover" => "Settings"
+  }.freeze
+
+  # GET routes under /admin that are no page of the frame, each with its reason.
+  OUTSIDE = { "admin/sessions#new" => "the sign-in page: its own layout, no navigation" }.freeze
+
+  let(:admin) { create_owner(email: "anna.schmidt@example.com", password: AdminHelpers::ADMIN_PASSWORD) }
+  let(:supplier) { create(:fnc_supplier) }
+  let(:configured) { { "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN, "SHOPIFY_ADMIN_PUSH_ENABLED" => "true" } }
+
+  # The page of the latest response, parsed once.
+  def page
+    @parsed = [ response, Nokogiri::HTML5(response.body) ] unless @parsed&.first.equal?(response)
+    @parsed.last
+  end
+
+  def sidebar = page.at_css("aside#sidebar")
+  def host_of(url) = URI.parse(url).host
+
+  # A prepared product, the shop read, and a dry run a person could confirm.
+  def prepared_with_dry_run
+    seed_ai_prices
+    store_rate
+    create(:franchise, name: "Elden Ring")
+    stub_openai_pipeline
+    listing = supplier_listing(
+      supplier: supplier, original_title: "Elden Ring Messmer the Impaler 1/6 Scale Statue", franchise: "Elden Ring",
+      character: "Messmer the Impaler", studio: "Dragon Studio", scale: "1:6", edition_size: 199,
+      release_date: Date.new(2027, 6, 30), release_date_precision: "day", variants: [ { full_price: BigDecimal("609.00") } ]
+    )
+    prepared = prepare(listing).prepared
+    WritableShop.new(self, products: [])
+    Shopify::ReferenceSync.call(client: shopify_client)
+    post "/admin/products/#{listing.id}/shop/preview"
+    perform_enqueued_jobs(only: ShopPreviewJob)
+    [ listing, prepared.reload, ShopPush.sole ]
+  end
+
+  # The address of every page, by controller and action.
+  def addresses
+    listing, _prepared, dry_run = prepared_with_dry_run
+    run = create(:sync_run, supplier: supplier)
+    app = create(:oauth_application)
+    {
+      "admin/dashboard#show" => admin_root_path,
+      "admin/imports#index" => admin_imports_path,
+      "admin/franchises#index" => admin_franchises_path,
+      "admin/description_instructions#show" => admin_description_instructions_path,
+      "admin/products#index" => admin_products_path,
+      "admin/products#new" => new_admin_product_path,
+      "admin/products#show" => admin_product_path(listing),
+      "admin/products#history" => history_admin_product_path(listing),
+      "admin/preparations#show" => admin_product_preparation_path(listing),
+      "admin/shop#confirm" => "#{push_admin_product_shop_path(listing)}?preview=#{dry_run.id}",
+      "admin/sync_runs#index" => admin_sync_runs_path,
+      "admin/sync_runs#show" => admin_sync_run_path(run),
+      "admin/import_runs#index" => admin_import_runs_path,
+      "admin/connected_apps#index" => admin_connected_apps_path,
+      "admin/connected_apps#new" => new_admin_connected_app_path,
+      "admin/connected_apps#edit" => edit_admin_connected_app_path(app),
+      "admin/settings#index" => admin_settings_path,
+      "admin/settings#show" => admin_setting_path("IMPORT_AUTOMATION"),
+      "admin/settings#confirm" => "#{confirm_admin_setting_path('IMPORT_AUTOMATION')}?value=dry_run",
+      "admin/settings#takeover" => takeover_admin_settings_path
+    }
+  end
+
+  around { |example| with_env(configured) { example.run } }
+
+  describe "for a signed-in administrator" do
+    before { sign_in_admin(admin) }
+
+    it "stands around every page: one sidebar with the entries in their order, one main, one heading" do
+      addresses.each do |name, address|
+        get address
+        expect(response).to have_http_status(:ok), "#{name} (#{address}) answered #{response.status}"
+        expect(controller.class.name.underscore.delete_suffix("_controller") + "##{controller.action_name}").to eq(name)
+
+        expect(page.css("aside#sidebar").size).to eq(1), name
+        expect(sidebar.css("nav[aria-label='Main']").size).to eq(1), name
+        expect(sidebar.css("nav[aria-label='Main'] a").map(&:text)).to eq(ENTRIES), name
+        expect(page.css("main").size).to eq(1), name
+        expect(page.at_css("main")["id"]).to eq("main"), name
+        expect(page.css("h1").size).to eq(1), "#{name} has #{page.css('h1').size} h1"
+        expect(page.css("main h1").size).to eq(1), "#{name}: the heading is the page's, inside main"
+        expect(page.at_css("body > a.skip-link")["href"]).to eq("#main"), name
+        expect(page.at_css("body > a.skip-link")).to eq(page.at_css("body").element_children.first), "#{name}: the skip link comes first"
+      end
+    end
+
+    it "marks exactly one entry, the page's own" do
+      addresses.each do |name, address|
+        get address
+
+        expect(sidebar.css("[aria-current]").map { |entry| [ entry.name, entry["aria-current"], entry.text ] })
+          .to eq([ [ "a", "page", PAGES.fetch(name) ] ]), "#{name} marks #{sidebar.css('[aria-current]').map(&:text).inspect}"
+      end
+    end
+
+    it "shows the views under an entry on its pages and on theirs, and nowhere else" do
+      shown = lambda do
+        sidebar.css("nav > ul > li").filter_map do |entry|
+          views = entry.at_css("ul")
+          entry.at_css("a").text if views && !views["class"].split.include?("hidden")
+        end
+      end
+
+      get admin_root_path
+      expect(shown.call).to be_empty
+      get admin_imports_path
+      expect(shown.call).to eq([ "Products" ])
+      get admin_products_path
+      expect(shown.call).to eq([ "Products" ])
+      get admin_import_runs_path
+      expect(shown.call).to eq([ "Synchronisation" ])
+      get admin_settings_path
+      expect(shown.call).to be_empty
+    end
+
+    it "has the button that opens the drawer, the one that collapses the sidebar and the one behind the drawer" do
+      get admin_root_path
+
+      menu = page.at_css("body > header button[aria-label='Open menu']")
+      expect(menu.to_h).to include("type" => "button", "aria-controls" => "sidebar", "aria-expanded" => "false")
+      expect(page.at_css("##{menu['aria-controls']}")).to eq(sidebar)
+      expect(sidebar.at_css("button[data-sidebar-target='collapse']").to_h).to include("type" => "button", "aria-pressed" => "false")
+      expect(sidebar.at_css("button[data-sidebar-target='collapse']").text.strip).to eq("Collapse sidebar")
+      expect(page.at_css("button[aria-label='Close menu']")["type"]).to eq("button")
+      # What goes inert behind the open drawer: the top bar and the page, never the drawer itself.
+      expect(page.css("[data-sidebar-inert]").map(&:name)).to eq(%w[header div])
+      expect(page.css("[data-sidebar-inert] aside, aside [data-sidebar-inert]")).to be_empty
+      expect(page.at_css("[data-sidebar-inert] main#main")).to be_present
+    end
+
+    it "shows who is signed in, with a form that signs out" do
+      get admin_root_path
+
+      profile = sidebar.at_css("details")
+      expect(profile.at_css("summary").text.squish).to eq("AS anna.schmidt@example.com")
+      expect(profile.at_css("summary .avatar").to_h).to include("aria-hidden" => "true")
+      form = profile.at_css("form")
+      expect(form.to_h).to include("action" => admin_logout_path, "method" => "post")
+      expect(form.at_css("input[name='_method']")["value"]).to eq("delete")
+      expect(form.at_css("button").text.strip).to eq("Sign out")
+      # The address the administrator signed in with, and no other administrator's.
+      create(:admin_user, email: "someone.else@example.com")
+      get admin_root_path
+      expect(response.body).not_to include("someone.else@example.com")
+    end
+
+    it "takes the logo, the font and every script and style from the app itself, and carries no style attribute" do
+      addresses.each do |name, address|
+        get address
+
+        logos = page.css("aside#sidebar img, body > header img")
+        expect(logos.map { |logo| logo["src"] }.uniq).to contain_exactly(a_string_matching(%r{\A/assets/logo-\h+\.svg\z})), name
+        expect(logos.map { |logo| logo["alt"] }.uniq).to eq([ "" ]), "#{name}: the drawing is decoration, the wordmark names the link"
+        expect(page.css("[style]")).to be_empty, "#{name} carries a style attribute"
+        expect(page.css("style")).to be_empty, "#{name} carries a style element"
+        expect(page.css("script").reject { |script| script["nonce"].present? || script["src"].to_s.start_with?("/assets/") }).to be_empty, "#{name} carries a script without a nonce"
+        expect(page.css("script[src], link[rel='stylesheet'], link[rel='preload'], link[rel='modulepreload'], link[rel='icon']").map { |tag| host_of(tag["src"] || tag["href"]) }.compact)
+          .to be_empty, "#{name} takes an asset from another host"
+        expect(page.at_css("link[rel='preload'][as='font']")["href"]).to match(%r{\A/assets/InterVariable-\h+\.woff2\z}), name
+        expect(page.at_css("meta[name='referrer']")["content"]).to eq("same-origin"), name
+      end
+    end
+
+    it "shows a notice as a status and an alert as an alert, each with a decorative icon and a button that dismisses it" do
+      follow_redirect!
+      notice = page.at_css(".flash")
+      expect(notice.at_css("[role]").to_h).to include("role" => "status")
+      expect(notice.at_css("[role='status']").text).to eq("Signed in.")
+      expect(notice["class"].split).to include("flash-notice")
+
+      sign_in_admin(create(:admin_user, email: "helper@example.com", password: AdminHelpers::ADMIN_PASSWORD))
+      get "#{confirm_admin_setting_path('IMPORT_AUTOMATION')}?value=dry_run"
+      follow_redirect!
+      alert = page.at_css(".flash")
+      expect(alert.at_css("[role='alert']").text).to eq(Admin::SettingsController::NOT_OWNER)
+      expect(alert["class"].split).to include("flash-alert")
+
+      [ notice, alert ].each do |flash|
+        expect(flash.css("[role]").size).to eq(1)
+        expect(flash.at_css("svg").to_h).to include("aria-hidden" => "true")
+        expect(flash.at_css("button").to_h).to include("type" => "button", "aria-label" => "Dismiss", "data-action" => "flash#dismiss")
+        expect(flash["data-controller"]).to eq("flash")
+        expect(flash.ancestors("main")).to be_empty
+      end
+    end
+
+    it "knows every GET route under /admin" do
+      routes = Rails.application.routes.routes.select { |route| route.verb == "GET" && route.path.spec.to_s.start_with?("/admin") }
+      names = routes.map { |route| "#{route.defaults[:controller]}##{route.defaults[:action]}" }.uniq
+
+      expect(names - PAGES.keys - OUTSIDE.keys).to be_empty, "a page of the admin interface this spec does not open: #{(names - PAGES.keys - OUTSIDE.keys).join(', ')}"
+      expect(PAGES.keys + OUTSIDE.keys - names).to be_empty
+      expect(PAGES.values.uniq - ENTRIES).to be_empty
+    end
+  end
+
+  describe "without the frame" do
+    def unframed
+      expect(page.css("aside, nav, main ~ aside, details")).to be_empty
+      expect(page.css("[aria-controls='sidebar'], [data-controller='sidebar']")).to be_empty
+      expect(page.css("form[action='#{admin_logout_path}']")).to be_empty
+      expect(page.text).not_to include("Sign out")
+      expect(page.css("h1").size).to eq(1)
+      expect(page.css("img").map { |logo| [ logo["src"], logo["alt"] ] }).to contain_exactly([ a_string_matching(%r{\A/assets/logo-\h+\.svg\z}), "" ])
+      expect(page.css("[style], style")).to be_empty
+    end
+
+    it "shows the sign-in page with the logo and no navigation" do
+      get admin_login_path
+
+      expect(response).to have_http_status(:ok)
+      unframed
+      expect(page.css("form[action='#{admin_login_path}'] input").map { |input| input["name"] }).to include("email", "password")
+    end
+
+    it "sends a signed-out visitor of any page to the sign-in page, which names no administrator" do
+      create(:admin_user, email: "anna.schmidt@example.com")
+      get admin_settings_path
+      expect(response).to redirect_to(admin_login_path)
+      follow_redirect!
+
+      unframed
+      expect(response.body).not_to include("anna.schmidt@example.com")
+    end
+
+    it "shows the two pages of the OAuth consent with the logo and no navigation" do
+      https!
+      sign_in_admin(admin)
+      client = create(:oauth_application)
+
+      get oauth_authorization_path, params: authorization_params(client, challenge: pkce_pair.last)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Allow access")
+      unframed
+
+      get oauth_authorization_path, params: authorization_params(client, challenge: pkce_pair.last).merge(redirect_uri: "https://chatgpt.com/connector/oauth/another-callback")
+      expect(response.body).to include("The app could not be connected")
+      expect(response.body).not_to include("Allow access")
+      unframed
+    end
+  end
+end

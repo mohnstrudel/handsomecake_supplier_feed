@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="h-full bg-zinc-50">
+<html lang="en" class="h-full">
   <head>
     <title><%= [ content_for(:title), "Supplier Feed" ].compact.join(" · ") %></title>
     <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -10,37 +10,29 @@
     <meta name="referrer" content="same-origin">
     <%= csrf_meta_tags %>
     <%= csp_meta_tag %>
-    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <%= favicon_link_tag "logo.svg", type: "image/svg+xml" %>
+    <%# The font is the app's own file (app/assets/fonts); until it is there the system font shows. %>
+    <%= preload_link_tag "InterVariable.woff2", as: "font", type: "font/woff2", crossorigin: "anonymous" %>
     <%= stylesheet_link_tag :app, "data-turbo-track": "reload" %>
     <%= javascript_importmap_tags %>
   </head>
 
-  <body class="h-full text-zinc-800 antialiased">
-    <header class="border-b border-zinc-200 bg-white">
-      <div class="mx-auto flex max-w-7xl items-center gap-6 px-4 py-3 sm:px-6">
-        <%= link_to admin_root_path, class: "flex items-center gap-2 text-sm font-semibold text-zinc-900" do %>
-          <span class="inline-block h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
-          HandsomeCake Supplier Feed
-        <% end %>
-        <nav class="flex flex-1 items-center gap-1" aria-label="Main">
-          <%= nav_link "Dashboard", admin_root_path, active: controller_name == "dashboard" %>
-          <%= nav_link "Products", admin_products_path, active: controller_name == "preparations" || (controller_name == "products" && action_name != "new" && action_name != "create") %>
-          <%= nav_link "Shop import", admin_imports_path, active: %w[imports import_runs franchises description_instructions].include?(controller_name) %>
-          <%= nav_link "Synchronisation", admin_sync_runs_path, active: controller_name == "sync_runs" %>
-          <%= nav_link "Import product", new_admin_product_path, active: controller_name == "products" && %w[new create].include?(action_name) %>
-          <%= nav_link "Connected apps", admin_connected_apps_path, active: controller_name == "connected_apps" %>
-          <%= nav_link "Settings", admin_settings_path, active: controller_name == "settings" %>
-        </nav>
-        <div class="flex items-center gap-3 text-sm text-zinc-500">
-          <span class="hidden sm:inline"><%= current_admin&.email %></span>
-          <%= button_to "Sign out", admin_logout_path, method: :delete, class: "rounded-md px-2 py-1 text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900" %>
-        </div>
-      </div>
-    </header>
+  <%# The frame (docs/design/README.md): the sidebar, on a narrow screen a top bar and the sidebar as a
+      drawer, and the page beside it. It is built from header, aside, nav, ul, details, button and main,
+      and holds no section, table, dl, time or h1: those are the page's. %>
+  <body class="min-h-full antialiased" data-controller="submit"
+        data-action="submit->submit#sent turbo:submit-start->submit#busy turbo:submit-end->submit#done pageshow@window->submit#reset">
+    <a href="#main" class="skip-link">Skip to content</a>
+    <%= render "admin/shared/topbar" %>
+    <%= render "admin/shared/sidebar" %>
 
-    <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-      <%= render "admin/shared/flash" %>
-      <%= yield %>
-    </main>
+    <%# The flash stands above <main>, not in it: what <main> holds is the page's own, and a page that
+        offers no action holds no button (spec/requests/admin/import_runs_spec.rb). %>
+    <div class="lg:pl-sidebar lg:rail:pl-rail" data-sidebar-inert>
+      <div class="mx-auto max-w-[90rem] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <%= render "admin/shared/flash" %>
+        <main id="main" tabindex="-1"><%= yield %></main>
+      </div>
+    </div>
   </body>
 </html>

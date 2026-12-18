@@ -1,5 +1,11 @@
-<% { notice: "border-emerald-200 bg-emerald-50 text-emerald-800", alert: "border-rose-200 bg-rose-50 text-rose-800" }.each do |key, classes| %>
+<%# A notice or an alert, at the top of the page. It stays until it is dismissed: an alert has to be read.
+    The role is on the text, so that a screen reader announces the message and nothing beside it. -%>
+<% { notice: %w[flash-notice status check], alert: %w[flash-alert alert triangle-exclamation-point] }.each do |key, (tone, role, symbol)| %>
   <% if flash[key].present? %>
-    <div class="mb-4 rounded-md border px-4 py-2.5 text-sm <%= classes %>" role="<%= key == :alert ? 'alert' : 'status' %>"><%= flash[key] %></div>
+    <div class="flash <%= tone %>" data-controller="flash">
+      <%= icon symbol %>
+      <span class="min-w-0 flex-1" role="<%= role %>"><%= flash[key] %></span>
+      <button type="button" class="flash-dismiss" aria-label="Dismiss" data-action="flash#dismiss"><%= icon "x" %></button>
+    </div>
   <% end %>
 <% end %>

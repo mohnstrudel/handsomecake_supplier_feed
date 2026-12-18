@@ -1,11 +1,16 @@
 module Admin
   module UiHelper
+    include IconHelper
+
+    # The tones of a badge and the class of each (app/assets/tailwind/components.css):
+    # a pastel area with dark text. `ai` is for what a model wrote or found.
     TONES = {
-      neutral: "bg-zinc-100 text-zinc-700 ring-zinc-200",
-      good: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-      warn: "bg-amber-50 text-amber-800 ring-amber-200",
-      bad: "bg-rose-50 text-rose-700 ring-rose-200",
-      info: "bg-sky-50 text-sky-700 ring-sky-200"
+      neutral: "badge-neutral",
+      good: "badge-success",
+      warn: "badge-review",
+      bad: "badge-error",
+      info: "badge-info",
+      ai: "badge-ai"
     }.freeze
 
     STATUS_TONES = {
@@ -24,9 +29,12 @@ module Admin
       "time_box" => :warn
     }.freeze
 
-    def badge(text, tone = nil)
+    # A status as text on its tone's colour, with an icon where one helps. The
+    # text says what the status is; the colour and the icon only support it.
+    def badge(text, tone = nil, icon: nil)
       tone ||= STATUS_TONES.fetch(text.to_s, :neutral)
-      tag.span(text.to_s.tr("_", " "), class: "inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset #{TONES.fetch(tone)}")
+      label = text.to_s.tr("_", " ")
+      tag.span(icon ? safe_join([ icon(icon), label ]) : label, class: "badge #{TONES.fetch(tone)}")
     end
 
     def money(amount, currency = nil)
@@ -81,8 +89,12 @@ module Admin
               class: "hover:text-zinc-900 #{active ? 'text-zinc-900' : ''}", data: { turbo_action: "advance" }
     end
 
-    def nav_link(label, path, active:)
-      link_to label, path, class: "rounded-md px-3 py-1.5 text-sm font-medium #{active ? 'bg-zinc-900 text-white' : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900'}"
+    # The letters in the round badge of the profile, from the e-mail address the
+    # administrator signed in with: "anton.kostin@…" gives "AK", "owner@…" gives "OW".
+    def initials(email)
+      words = email.to_s.split("@").first.to_s.scan(/[[:alnum:]]+/)
+      letters = words.size > 1 ? words.first(2).map { |word| word[0] }.join : words.first.to_s[0, 2]
+      letters.upcase.presence || "?"
     end
 
     # A link that leaves the application, opened in a new tab. Only http(s)
