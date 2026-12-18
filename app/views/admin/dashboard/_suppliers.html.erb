@@ -1,0 +1,36 @@
+<%# locals: (suppliers:) -%>
+<%# The suppliers, each with its last successful synchronisation and, where it is active, the three buttons that queue a
+    run (they post what they posted before the redesign). The values only a developer reads are folded. -%>
+<section class="mt-8" aria-labelledby="suppliers">
+  <h2 id="suppliers" class="text-lg font-bold text-ink">Suppliers</h2>
+  <% if suppliers.any? %>
+    <ul class="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <% suppliers.each do |supplier| %>
+        <li class="card space-y-3 p-4" id="supplier-<%= supplier.slug %>">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-base font-bold text-ink"><%= supplier.name %> <span class="font-normal text-muted">(<%= supplier.slug %>)</span></h3>
+            <%= badge(supplier.active ? "active" : "inactive", supplier.active ? :good : :neutral) %>
+          </div>
+          <p class="text-sm text-muted">Last successful sync <%= timestamp(supplier.last_successful_sync_at, fallback: "never") %></p>
+          <% if supplier.active %>
+            <div class="flex flex-wrap gap-2">
+              <%= button_to "Sync now", admin_sync_runs_path(supplier: supplier.slug, mode: "incremental"), class: "btn btn-primary btn-sm" %>
+              <%= button_to "Refresh existing", admin_sync_runs_path(supplier: supplier.slug, mode: "refresh"), class: "btn btn-secondary btn-sm" %>
+              <%= button_to "Retry failed", admin_sync_runs_path(supplier: supplier.slug, mode: "retry"), class: "btn btn-secondary btn-sm" %>
+            </div>
+          <% end %>
+          <details class="disclosure">
+            <summary><%= icon "chevron-right" %>Technical details</summary>
+            <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm text-muted">
+              <dt>Checkpoint</dt><dd class="text-ink"><%= supplier.checkpoint.present? ? "newest #{supplier.checkpoint.data['newest_identity']}" : "none – run an initial sync" %></dd>
+              <dt>robots.txt policy</dt><dd class="text-ink"><%= supplier.robots_policy.tr("_", " ") %></dd>
+              <dt>Request interval</dt><dd class="text-ink"><%= supplier.min_request_interval %> s</dd>
+            </dl>
+          </details>
+        </li>
+      <% end %>
+    </ul>
+  <% else %>
+    <p class="mt-3 text-sm text-muted">No suppliers. Run <code class="font-mono text-xs">bin/rails db:seed</code>.</p>
+  <% end %>
+</section>

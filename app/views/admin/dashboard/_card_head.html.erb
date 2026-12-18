@@ -1,0 +1,6 @@
+<%# locals: (id:, title:, link:, path:) -%>
+<%# The head of a card with a way on: its title, and the link to the whole list. -%>
+<div class="flex flex-wrap items-center justify-between gap-3 px-4 pb-3 pt-4">
+  <h2 id="<%= id %>" class="card-title p-0"><%= title %></h2>
+  <%= link_to path, class: "inline-flex items-center gap-1 rounded text-sm font-semibold text-primary hover:underline" do %><%= link %><%= icon "arrow-right", class: "size-4" %><% end %>
+</div>

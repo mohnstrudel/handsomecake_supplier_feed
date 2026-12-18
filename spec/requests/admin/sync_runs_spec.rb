@@ -1,6 +1,7 @@
 require "rails_helper"
 
-RSpec.describe "Admin dashboard and synchronisation runs", type: :request do
+# The dashboard's examples are in spec/requests/admin/dashboard_spec.rb (#77, PR 2).
+RSpec.describe "Admin synchronisation runs", type: :request do
   # The application runs jobs on the in-process :async adapter; in specs they are only recorded.
   def queue_adapter_for_test = ActiveJob::QueueAdapters::TestAdapter.new
 
@@ -24,7 +25,6 @@ RSpec.describe "Admin dashboard and synchronisation runs", type: :request do
   def notice_text = page.at_css("[role='status']")&.text&.strip
   def run_rows = page.css("table tbody tr").map { |row| row.css("td").map { |cell| cell.text.squish } }
   def listed_run_ids = page.css("table tbody tr td:first-child a").map { |link| link["href"][%r{/admin/sync_runs/(\d+)}, 1].to_i }
-  def tiles = page.css("dl > a").to_h { |tile| [ tile.at_css("dt").text.strip, tile.at_css("dd").text.strip ] }
 
   def expect_no_supplier_request
     expect(a_request(:any, /.*/)).not_to have_been_made
@@ -76,105 +76,6 @@ RSpec.describe "Admin dashboard and synchronisation runs", type: :request do
                             new_value: { "variants" => 2, "images" => 5 }, detected_at: t0 - 1.day)
 
     { product: product, succeeded: succeeded, partial: partial, failed: failed, skipped: skipped, running: running }
-  end
-
-  describe "GET /admin (dashboard)" do
-    it "renders an empty installation" do
-      Supplier.destroy_all
-
-      get "/admin"
-
-      expect(response).to have_http_status(:ok)
-      expect(page.at_css("h1").text).to eq("Dashboard")
-      expect(tiles.values.uniq).to eq([ "0" ])
-      expect(page_text).to include("No suppliers.", "No synchronisation has run yet.", "No products yet.", "Last successful synchronisation: never")
-    end
-
-    it "summarises the catalogue" do
-      history = create_history
-      create(:product_variant, product: history[:product], full_price: BigDecimal("609"))
-      create(:product_image, product: history[:product])
-      create(:product, supplier: fnc, first_seen_at: t0, last_seen_at: t0)
-      create(:product, :failed, supplier: fnc, first_seen_at: t0 - 2.days, last_seen_at: t0, needs_review: true)
-      create(:product, :published, supplier: fnc, original_title: "Bravo Naruto Figure", first_seen_at: t0 - 20.days, last_seen_at: t0, published_at: t0 - 20.days)
-
-      get "/admin"
-
-      expect(response).to have_http_status(:ok)
-      expect(tiles).to eq(
-        "Discovered products" => "4", "New today" => "1", "New in the last 7 days" => "3", "Requiring manual review" => "1",
-        "Missing images" => "1", "Unknown full price" => "1", "Awaiting details" => "1", "Sync failures (7 days)" => "1"
-      )
-      expect(page_text).to include("2 with extracted details", "1 failed")
-    end
-
-    it "shows the suppliers with their checkpoint and offers a sync only for active ones" do
-      create_history
-
-      get "/admin"
-
-      expect(page_text).to include("Fanatic Anime Store (fnc) active", "Retired Supplier (retired) inactive")
-      suppliers = page.css("li").select { |item| item.at_css("dl") }.to_h do |item|
-        [ item.at_css("span").text.squish, item.css("dt").map(&:text).zip(item.css("dd").map { |value| value.text.squish }).to_h ]
-      end
-      expect(suppliers["Fanatic Anime Store (fnc)"]).to eq(
-        "Last successful sync" => "2026-11-19 12:00 UTC", "Checkpoint" => "newest 21632", "robots.txt policy" => "permission granted", "Request interval" => "10.0 s"
-      )
-      expect(suppliers["Retired Supplier (retired)"]).to include("Last successful sync" => "never", "Checkpoint" => "none – run an initial sync")
-      sync_forms = page.css("form").map { |form| form["action"] }.grep(%r{\A/admin/sync_runs})
-      expect(sync_forms).to contain_exactly(
-        "/admin/sync_runs?mode=incremental&supplier=fnc", "/admin/sync_runs?mode=refresh&supplier=fnc", "/admin/sync_runs?mode=retry&supplier=fnc"
-      )
-    end
-
-    it "shows the recent runs, the last failure and a running synchronisation" do
-      history = create_history
-
-      get "/admin"
-
-      expect(listed_run_ids).to eq(history.values_at(:running, :skipped, :failed, :partial, :succeeded).map(&:id))
-      expect(run_rows.first).to eq([ "2026-11-20 17:00 UTC", "fnc", "retry", "running", "0", "0", "0", "—" ])
-      expect(run_rows.last).to eq([ "2026-11-19 12:00 UTC", "fnc", "incremental", "succeeded", "3", "1", "0", "4 min 0 s" ])
-      expect(page_text).to include("synchronisation running")
-      expect(page_text).to include("Last successful synchronisation: 2026-11-19 12:00 UTC")
-      expect(page_text).to include("Last failure: fnc · failed 2026-11-20 10:00 UTC")
-      expect(page.at_css("a[href='/admin/sync_runs/#{history[:failed].id}']")).to be_present
-    end
-
-    it "shows the latest published products" do
-      history = create_history
-      create(:product, supplier: fnc, original_title: "Delta Pending Import", first_seen_at: t0, last_seen_at: t0)
-
-      get "/admin"
-
-      expect(page_text).to include("Latest products", "Alpha Messmer Statue", "609.00 – 689.50 USD")
-      expect(page_text).not_to include("Delta Pending Import")
-      expect(page.at_css("a[href='/admin/products/#{history[:product].id}']")).to be_present
-      expect(page_text).not_to include("No products yet.")
-    end
-
-    it "shows at most eight runs and eight products" do
-      create_list(:sync_run, 10, supplier: fnc, started_at: t0, finished_at: t0 + 1.minute)
-      create_list(:product, 10, :published, supplier: fnc, published_at: t0, first_seen_at: t0, last_seen_at: t0)
-
-      get "/admin"
-
-      expect(response).to have_http_status(:ok)
-      expect(run_rows.size).to eq(8)
-      expect(page.css("section ul li a[href^='/admin/products/']").size).to eq(8)
-    end
-
-    it "does not count old failures or skipped runs as recent sync failures" do
-      create(:sync_run, supplier: fnc, status: "failed", started_at: t0 - 8.days, finished_at: t0 - 8.days)
-      create(:sync_run, supplier: fnc, status: "skipped", started_at: t0, finished_at: t0)
-      create(:sync_run, supplier: fnc, status: "blocked", started_at: t0, finished_at: t0)
-      create(:sync_run, supplier: fnc, status: "interrupted", started_at: t0, finished_at: t0)
-
-      get "/admin"
-
-      expect(tiles["Sync failures (7 days)"]).to eq("2")
-      expect(page_text).not_to include("synchronisation running")
-    end
   end
 
   describe "GET /admin/sync_runs" do

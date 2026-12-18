@@ -1,0 +1,34 @@
+<%# locals: (runs:, last_failure:, several_suppliers:) -%>
+<%# The newest synchronisation runs, each the link to its run. The other columns of a run are on the runs page. -%>
+<%
+  columns = "grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_1.125rem]"
+  icons = { "succeeded" => "check", "partial" => "circle-exclamation-point", "failed" => "triangle-exclamation-point",
+            "blocked" => "triangle-exclamation-point", "interrupted" => "triangle-exclamation-point", "running" => "refresh-cw" }
+%>
+<section class="card pb-2" aria-labelledby="recent-syncs">
+  <%= render "card_head", id: "recent-syncs", title: "Recent syncs", link: "All runs", path: admin_sync_runs_path %>
+  <% if runs.any? %>
+    <div class="grid <%= columns %> gap-3 border-b border-line px-4 pb-2 text-xs font-semibold uppercase tracking-wide text-muted" aria-hidden="true">
+      <span>Started</span><span>Mode</span><span>Status</span><span></span>
+    </div>
+    <ul class="divide-y divide-line px-2">
+      <% runs.each do |run| %>
+        <li>
+          <%= link_to admin_sync_run_path(run), class: "list-row #{columns}" do %>
+            <span class="min-w-0"><%= timestamp(run.started_at) %><span class="sr-only">,</span></span>
+            <span class="min-w-0 truncate"><%= run.mode.humanize %><% if several_suppliers %> <span class="text-sm text-muted"><%= run.supplier.slug %></span><% end %><span class="sr-only">,</span></span>
+            <span class="min-w-0"><%= badge run.status, icon: icons[run.status] %></span>
+            <%= icon "chevron-right" %>
+          <% end %>
+        </li>
+      <% end %>
+    </ul>
+  <% else %>
+    <p class="px-4 pb-4 text-sm text-muted">No synchronisation has run yet.</p>
+  <% end %>
+  <% if last_failure %>
+    <p id="last-failure" class="mt-1 border-t border-line px-4 pb-2 pt-3 text-sm text-muted">
+      Last failure: <%= link_to admin_sync_run_path(last_failure), class: "rounded font-medium text-ink underline" do %><%= last_failure.supplier.slug %> · <%= last_failure.status %><% end %> <%= timestamp(last_failure.started_at) %>
+    </p>
+  <% end %>
+</section>

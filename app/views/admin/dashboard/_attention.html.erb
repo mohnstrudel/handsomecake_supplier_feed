@@ -1,0 +1,22 @@
+<%# locals: (rows:) -%>
+<%# What a person has to do something about (Admin::DashboardHelper#attention_rows): a row per reason above 0,
+    each the link to the list that shows exactly its number. -%>
+<section class="card pb-2" aria-labelledby="needs-attention">
+  <h2 id="needs-attention" class="card-title">Needs attention</h2>
+  <% if rows.any? %>
+    <ul class="divide-y divide-line px-2">
+      <% rows.each do |row| %>
+        <li>
+          <%= link_to row.path, class: "list-row grid-cols-[auto_minmax(0,1fr)_auto_auto]" do %>
+            <span class="icon-tile <%= Admin::DashboardHelper::ICON_TILES.fetch(row.tone) %>"><%= icon row.icon %></span>
+            <span class="font-semibold"><%= row.label %></span>
+            <span class="text-base font-bold tabular-nums"><%= number_with_delimiter(row.number) %></span>
+            <%= icon "chevron-right" %>
+          <% end %>
+        </li>
+      <% end %>
+    </ul>
+  <% else %>
+    <p class="px-4 pb-4 text-sm text-muted">Nothing needs attention.</p>
+  <% end %>
+</section>
