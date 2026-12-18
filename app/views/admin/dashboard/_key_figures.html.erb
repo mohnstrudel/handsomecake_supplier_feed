@@ -11,7 +11,7 @@
 %>
 <section class="mt-4" aria-labelledby="key-figures">
   <h2 id="key-figures" class="sr-only">Key figures</h2>
-  <ul class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+  <ul class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
     <% figures.each do |id, tone, symbol, label, number, path, note, title| %>
       <li>
         <%= link_to path, id: id, class: "stat #{tone}", title: title do %>

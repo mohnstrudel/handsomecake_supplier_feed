@@ -543,6 +543,9 @@ RSpec.describe "Admin dashboard", type: :request do
       # The largest day is 0.8639 USD: the scale reaches 1 USD, and the bar is 138.2 of 160 px, 4 px past the baseline.
       expect(page.css("figure svg[aria-hidden='true'] text").map(&:text)).to eq(%w[0.0 0.2 0.4 0.6 0.8 1.0])
       expect(days[4].at_css("rect.chart-bar").to_h).to include("y" => "21.8", "height" => "142.2", "rx" => "4")
+      # Every second label is one a narrow chart leaves out (the stylesheet, by the chart's own width).
+      expect(days.map { |day| day.at_css("text")["class"].split.include?("chart-label-wide") }).to eq([ false, true, false, true, false, true, false ])
+      expect(page.at_css("figure")["class"].split).to include("chart")
       expect(page.at_css("figure [data-chart-target='readout']").text).to eq(today["aria-label"])
       expect(page.at_css("figure")["data-controller"]).to eq("chart")
       expect(page.css("figure script, figure canvas, figure [style]")).to be_empty
@@ -615,6 +618,9 @@ RSpec.describe "Admin dashboard", type: :request do
       expect(links.map { |link| link.at_css(".badge")["class"].split.last }).to eq(%w[badge-info badge-error badge-review])
       expect(links.map { |link| link.at_css("time")["datetime"] }).to eq([ "2026-11-20T17:00:00Z", "2026-11-20T10:00:00Z", "2026-11-20T00:00:00Z" ])
       expect(section("recent-syncs").css("div[aria-hidden='true'] span").map(&:text)).to eq([ "Started", "Mode", "Status", "" ])
+      # The heading row and the three columns are a wide card's; a narrow one puts the mode under the start.
+      expect(section("recent-syncs")["class"].split).to include("@container")
+      expect(section("recent-syncs").at_css("div[aria-hidden='true']")["class"].split).to include("hidden", "@lg:grid")
       expect(section("recent-syncs").at_css("a[href='/admin/sync_runs']").text.squish).to eq("All runs")
       expect(text_of("last-failure")).to eq("Last failure: fnc · failed 2026-11-20 10:00 UTC")
       expect(at("last-failure").at_css("a[href='/admin/sync_runs/#{failed.id}']").text.squish).to eq("fnc · failed")

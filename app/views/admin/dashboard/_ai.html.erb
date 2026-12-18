@@ -7,9 +7,9 @@
   periods = [ [ 7, "7D", "Last 7 days", admin_root_path ], [ 30, "30D", "Last 30 days", admin_root_path(days: 30) ] ]
 %>
 <%= turbo_frame_tag "ai-usage", class: "block h-full" do %>
-  <section class="card h-full pb-4" aria-labelledby="ai">
+  <section class="card @container h-full pb-4" aria-labelledby="ai">
     <div class="flex flex-wrap items-center justify-between gap-3 px-4 pb-3 pt-4">
-      <h2 id="ai" class="card-title flex items-center gap-2 p-0"><%= icon "sparkles", class: "size-6 flex-none text-primary" %>AI usage &amp; cost</h2>
+      <h2 id="ai" class="card-title flex scroll-mt-20 items-center gap-2 p-0"><%= icon "sparkles", class: "size-6 flex-none text-primary" %>AI usage &amp; cost</h2>
       <div class="segmented" role="group" aria-label="Period">
         <% periods.each do |period, label, title, path| %>
           <%= link_to label, path, class: "segmented-item", title: title, aria: { current: (true if period == days) } %>
@@ -17,7 +17,7 @@
       </div>
     </div>
 
-    <dl class="grid grid-cols-1 gap-x-8 gap-y-4 px-4 sm:grid-cols-2">
+    <dl class="grid grid-cols-1 gap-x-8 gap-y-4 px-4 @sm:grid-cols-2">
       <% budgets.each do |key, label, spent_label, budget| %>
         <% meter = budget_meter(budget[:spent], budget[:limit]) %>
         <div id="ai-<%= key %>">

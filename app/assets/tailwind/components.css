@@ -233,16 +233,17 @@
    */
   .status-line {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.5rem 1rem;
     padding: 0.75rem 1rem;
     font-size: 0.9375rem;
     line-height: 1.5rem;
   }
 
+  /* The entries wrap among themselves: the dot stays at the first line's side. */
   .status-line > ul {
     display: flex;
+    flex: 1;
     flex-direction: column;
     gap: 0.25rem;
     min-width: 0;
@@ -279,6 +280,8 @@
     flex: none;
     width: 0.75rem;
     height: 0.75rem;
+    /* In the middle of a line of 1.5rem. */
+    margin-block: 0.375rem;
     border-radius: 9999px;
   }
 
@@ -531,7 +534,17 @@
    * most; a browser that does not read sizes from a stylesheet keeps the 70 %
    * of the attributes.
    */
+  .chart {
+    container-type: inline-size;
+  }
+
   .chart-plot {
+    overflow: visible;
+  }
+
+  /* A day's band is narrower than its label when there are thirty: the label may reach past it. The drawing
+     inside the band that holds the bar keeps its edge, which is what squares the bar's foot. */
+  .chart-plot > svg {
     overflow: visible;
   }
 
@@ -551,6 +564,14 @@
   .chart-label-today {
     fill: var(--color-ink);
     font-weight: 700;
+  }
+
+  /* A label for which only a wide chart has room (Admin::ChartHelper#narrow_label?). The chart's own width
+     decides, not the window's: beside "Needs attention" the card is narrow in a window that is not. */
+  @container (max-width: 26rem) {
+    .chart-label-wide {
+      display: none;
+    }
   }
 
   .chart-bar {

@@ -101,6 +101,20 @@ RSpec.describe Admin::ChartHelper, type: :helper do
         [ [ 0, "Nov 16" ], [ 7, "Nov 23" ], [ 14, "Nov 30" ], [ 21, "Dec 7" ], [ 29, "Today" ] ]
       )
     end
+
+    # A label is about 41 px wide: a card of a phone has some 30 px a day for seven days, and 7 px for thirty.
+    it "keeps every second day of seven in a narrow chart, counted from today" do
+      bars = chart(*[ "0.01" ] * 7).bars
+
+      expect(bars.select(&:narrow).map(&:label)).to eq([ "Dec 9", "Dec 11", "Dec 13", "Today" ])
+    end
+
+    it "keeps today and the labels more than a week before it of thirty in a narrow chart" do
+      bars = helper.cost_chart((0...30).map { |index| day(today - (29 - index), "0.01") }).bars
+
+      expect(bars.select { |bar| bar.label && bar.narrow }.map(&:label)).to eq([ "Nov 16", "Nov 23", "Nov 30", "Dec 7", "Today" ])
+      expect(bars.select { |bar| bar.label && !bar.narrow }).to eq([])
+    end
   end
 
   describe "#day_text" do

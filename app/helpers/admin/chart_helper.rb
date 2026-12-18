@@ -34,8 +34,9 @@ module Admin
     # x, band: where the day's band starts and how wide it is, in per cent of
     # the plot. top, height: the bar's rectangle inside the plot's box, in
     # px; nil where the day draws no bar (no cost, or no record). label: the
-    # day under the axis, where it is written. text: the day in a sentence.
-    Bar = Data.define(:day, :x, :band, :top, :height, :today, :label, :text)
+    # day under the axis, where it is written; narrow: whether it is written
+    # in a narrow chart too. text: the day in a sentence.
+    Bar = Data.define(:day, :x, :band, :top, :height, :today, :label, :narrow, :text)
 
     # The chart of the days of Ai::Budget#daily. The last day is today.
     def cost_chart(days)
@@ -78,7 +79,7 @@ module Admin
       Bar.new(
         day: day, x: (band * index).round(4).to_s("F"), band: band.round(4).to_s("F"),
         top: height && (PLOT - height).to_s("F"), height: height && (height + FOOT).to_s("F"),
-        today: today, label: axis_label(day, index, count, today), text: day_text(day)
+        today: today, label: axis_label(day, index, count, today), narrow: narrow_label?(index, count), text: day_text(day)
       )
     end
 
@@ -96,6 +97,15 @@ module Admin
       return day.date.strftime("%b %-d") if count <= 7
 
       day.date.strftime("%b %-d") if (index % 7).zero? && count - 1 - index > 3
+    end
+
+    # A narrow chart (a phone, half a small window) has room for fewer
+    # labels: of seven days every second, counted from today; of thirty none
+    # within a week of today. The stylesheet hides the others there
+    # (`chart-label-wide`), so that no label runs into the next.
+    def narrow_label?(index, count)
+      back = count - 1 - index
+      count <= 7 ? back.even? : back.zero? || back > 7
     end
   end
 end

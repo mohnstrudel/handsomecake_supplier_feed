@@ -100,6 +100,13 @@ RSpec.describe "The stylesheet", type: :request do
     expect(css.index(/\.chart-bar-today\s*\{/)).to be > css.index(/\.chart-bar\s*\{/)
   end
 
+  # The chart's card is narrow on a phone and beside another card in a small window: its own width decides.
+  it "hides the labels a narrow chart has no room for by the chart's own width, and lets a label reach past its day" do
+    expect(declarations(".chart").join).to include("container-type: inline-size;")
+    expect(css).to match(/@container\s*\(max-width:\s*26rem\)\s*\{\s*\.chart-label-wide\s*\{\s*display:\s*none;?\s*\}/)
+    expect(declarations(".chart-plot > svg").join).to include("overflow: visible;")
+  end
+
   it "styles a budget's bar alike in every browser, and a used-up one in the error tone" do
     %w[.meter::-webkit-progress-value .meter::-moz-progress-bar].each { |selector| expect(declarations(selector).join).to include("background-color: var(--color-primary);") }
     %w[.meter-full::-webkit-progress-value .meter-full::-moz-progress-bar].each { |selector| expect(declarations(selector)).to eq([ "background-color: var(--color-error-strong);" ]) }

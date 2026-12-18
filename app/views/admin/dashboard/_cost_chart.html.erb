@@ -4,7 +4,7 @@
     positions are per cent and whose vertical ones are px. Each day is one group with its sentence as its name, its
     title and its text for the readout (chart_controller.js); the table under the chart has the same numbers. -%>
 <% height = Admin::ChartHelper::HEIGHT; baseline = Admin::ChartHelper::BASELINE %>
-<figure class="mt-4 px-4" data-controller="chart">
+<figure class="chart mt-4 px-4" data-controller="chart">
   <figcaption class="text-xs text-muted">Estimated cost per day, last <%= days %> days · USD, estimated</figcaption>
   <div class="mt-1 flex">
     <svg class="flex-none" width="52" height="<%= height %>" aria-hidden="true" focusable="false">
@@ -25,7 +25,7 @@
             <% elsif !bar.day.recorded %>
               <line class="chart-gap" x1="35%" x2="65%" y1="<%= baseline - 3 %>" y2="<%= baseline - 3 %>"/>
             <% end %>
-            <% if bar.label %><text class="<%= bar.today ? 'chart-label chart-label-today' : 'chart-label' %>" x="50%" y="<%= Admin::ChartHelper::LABELS_AT %>" text-anchor="middle"><%= bar.label %></text><% end %>
+            <% if bar.label %><text class="<%= bar.today ? 'chart-label chart-label-today' : (bar.narrow ? 'chart-label' : 'chart-label chart-label-wide') %>" x="50%" y="<%= Admin::ChartHelper::LABELS_AT %>" text-anchor="middle"><%= bar.label %></text><% end %>
           </g>
         </svg>
       <% end %>
