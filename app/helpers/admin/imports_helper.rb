@@ -36,7 +36,7 @@ module Admin
       "successor_busy" => "a person is at the product of the shop it would join, or another process works on it: the next run tries again"
     }.freeze
 
-    FIELD_CLASS = "block w-full rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm text-zinc-900 focus:border-zinc-900 focus:outline-none".freeze
+    FIELD_CLASS = "field block w-full".freeze
 
     def reason_hint(code) = REASON_HINTS[code.to_s]
 

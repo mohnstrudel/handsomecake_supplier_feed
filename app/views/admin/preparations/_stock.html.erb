@@ -67,7 +67,7 @@
               <span class="text-xs text-zinc-500">the shop has <%= row.available %>, read <%= timestamp(row.variant.shop_read_at) %></span>
               <%= hidden_field_tag "seen[#{row.variant.id}]", row.variant.shop_read_at.utc.iso8601(6) %>
               <%= label_tag "units_#{row.variant.id}", "the owner's own units", class: "text-xs text-zinc-600" %>
-              <%= number_field_tag "units[#{row.variant.id}]", nil, min: 0, step: 1, required: true, id: "units_#{row.variant.id}", class: "w-20 rounded-md border border-zinc-300 px-2 py-1 text-sm" %>
+              <%= number_field_tag "units[#{row.variant.id}]", nil, min: 0, step: 1, required: true, id: "units_#{row.variant.id}", class: "field field-sm w-20" %>
             </div>
           <% end %>
           <%= form.submit "Take the stock over", class: small %>
@@ -103,14 +103,14 @@
       <% end %>
       <%= form_with url: purchases_admin_product_shop_path(@product), method: :post, class: "mt-2 flex flex-wrap items-end gap-2 text-sm" do |form| %>
         <label class="text-xs text-zinc-600">Variant
-          <%= select_tag :shop_variant, options_for_select(shop.stock_rows.select(&:managed?).map { |row| [ row.sku, row.variant.id ] }), class: "block rounded-md border border-zinc-300 px-2 py-1 text-sm" %></label>
+          <%= select_tag :shop_variant, options_for_select(shop.stock_rows.select(&:managed?).map { |row| [ row.sku, row.variant.id ] }), class: "field field-sm block" %></label>
         <label class="text-xs text-zinc-600">Units
-          <%= number_field_tag :quantity, nil, min: 1, step: 1, required: true, class: "block w-20 rounded-md border border-zinc-300 px-2 py-1 text-sm" %></label>
+          <%= number_field_tag :quantity, nil, min: 1, step: 1, required: true, class: "field field-sm block w-20" %></label>
         <label class="text-xs text-zinc-600">Bought on
           <% today = FeedSettings.business_day %>
-          <%= date_field_tag :purchased_on, today, max: today, required: true, class: "block rounded-md border border-zinc-300 px-2 py-1 text-sm" %></label>
+          <%= date_field_tag :purchased_on, today, max: today, required: true, class: "field field-sm block" %></label>
         <label class="text-xs text-zinc-600">Reference
-          <%= text_field_tag :reference, nil, maxlength: 100, class: "block rounded-md border border-zinc-300 px-2 py-1 text-sm" %></label>
+          <%= text_field_tag :reference, nil, maxlength: 100, class: "field field-sm block" %></label>
         <%= form.submit "Record the purchase", class: small, disabled: shop.busy? %>
       <% end %>
     </div>
@@ -141,9 +141,9 @@
                 <%= hidden_field_tag :shop_variant, row.variant.id, id: nil %>
                 <label class="text-xs text-zinc-600">Amount in EUR
                   <%= text_field_tag :amount, (Shopify::ProductPlan.amount(discount.amount_eur) if discount), required: true, inputmode: "decimal", pattern: "\\d{1,6}([.,]\\d{1,2})?", id: nil,
-                        class: "block w-28 rounded-md border border-zinc-300 px-2 py-1 text-sm" %></label>
+                        class: "field field-sm block w-28" %></label>
                 <label class="text-xs text-zinc-600">Last day (optional)
-                  <%= date_field_tag :ends_on, discount&.ends_on, min: day, id: nil, class: "block rounded-md border border-zinc-300 px-2 py-1 text-sm" %></label>
+                  <%= date_field_tag :ends_on, discount&.ends_on, min: day, id: nil, class: "field field-sm block" %></label>
                 <%= form.submit "Save the discount", class: small, disabled: shop.busy? %>
               <% end %>
               <% if discount && !discount.ended? %>

@@ -1,15 +1,15 @@
 <% proposal = @proposal %>
 <% content_for :title, "#{proposal.key} · confirm" %>
 <%
-  card = "rounded-lg border border-zinc-200 bg-white shadow-sm"
-  heading = "border-b border-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-900"
-  primary = "cursor-pointer rounded-md bg-rose-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-rose-600"
-  field = "rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900"
+  card = "card"
+  heading = "card-title"
+  primary = "btn btn-danger"
+  field = "field"
   errors = (@refusal.presence || proposal.errors)
 %>
 
 <div class="mb-3 text-sm"><%= link_to "← Back to #{proposal.key}", admin_setting_path(proposal.key), class: "text-zinc-500 underline" %></div>
-<h1 class="text-xl font-semibold text-zinc-900"><%= proposal.clear ? "Clear" : "Change" %> the owner switch <span class="font-mono"><%= proposal.key %></span></h1>
+<h1 class="page-title"><%= proposal.clear ? "Clear" : "Change" %> the owner switch <span class="font-mono"><%= proposal.key %></span></h1>
 
 <section class="mt-4 <%= card %>" id="proposal">
   <h2 class="<%= heading %>">What would change</h2>

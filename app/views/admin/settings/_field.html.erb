@@ -1,6 +1,6 @@
 <%# The field of a value: a list to choose from for a choice, a switch and the shop of the drafts, else a text. A personal value is typed anew, never shown. %>
 <% definition = entry.definition %>
-<% field = "rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900" %>
+<% field = "field" %>
 <% current = typed.nil? ? (entry.personal? ? nil : entry.saved) : typed %>
 <% if definition.key == "IMPORT_AUTOMATION_SHOP" %>
   <% if (domain = FeedSettings.shopify_shop_domain) %>

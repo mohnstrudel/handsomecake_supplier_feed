@@ -1,11 +1,11 @@
 <% content_for :title, "Run ##{@run.id}" %>
-<% card = "rounded-lg border border-zinc-200 bg-white shadow-sm" %>
-<% heading = "border-b border-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-900" %>
+<% card = "card" %>
+<% heading = "card-title" %>
 
 <div class="mb-3 text-sm"><%= link_to "← Synchronisation runs", admin_sync_runs_path, class: "text-zinc-500 underline" %></div>
 
 <div class="flex flex-wrap items-center gap-3">
-  <h1 class="text-xl font-semibold text-zinc-900">Run #<%= @run.id %> · <%= @run.supplier.name %></h1>
+  <h1 class="page-title">Run #<%= @run.id %> · <%= @run.supplier.name %></h1>
   <%= badge @run.status %>
   <span class="text-sm text-zinc-500"><%= @run.mode %> · triggered by <%= @run.trigger %></span>
 </div>
@@ -47,7 +47,7 @@
   </ul>
 </section>
 
-<div class="mt-4 grid gap-4 lg:grid-cols-2">
+<div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
   <% { "Checkpoint before" => @run.checkpoint_before, "Checkpoint after" => @run.checkpoint_after }.each do |label, checkpoint| %>
     <section class="<%= card %>">
       <h2 class="<%= heading %>"><%= label %></h2>

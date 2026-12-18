@@ -1,8 +1,8 @@
 <% content_for :title, "Shop import" %>
 <%
-  card = "rounded-lg border border-zinc-200 bg-white shadow-sm"
+  card = "card"
   tile = "#{card} px-4 py-3"
-  field = "rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm"
+  field = "field"
   day, month = @budget[:day], @budget[:month]
   states = [
     [ "new", "Taken in" ], [ "waiting", "Waiting" ], [ "failed", "Failed" ], [ "review", "Review" ], [ "ready", "Ready" ], [ "excluded", "Excluded" ]
@@ -11,13 +11,13 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <h1 class="text-xl font-semibold text-zinc-900">Shop import</h1>
+    <h1 class="page-title">Shop import</h1>
     <p class="mt-1 text-sm text-zinc-500">Products as the shop will offer them. Nothing on this list writes to the shop: a push is confirmed on a product's own page.</p>
   </div>
   <div class="flex flex-wrap gap-2">
-    <%= link_to "Instructions for descriptions", admin_description_instructions_path, class: "rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50",
+    <%= link_to "Instructions for descriptions", admin_description_instructions_path, class: "btn btn-secondary",
           title: "What the model is told when it writes a product's description" %>
-    <%= link_to "Franchises#{" (#{@proposed_franchises} to confirm)" if @proposed_franchises.positive?}", admin_franchises_path, class: "rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50" %>
+    <%= link_to "Franchises#{" (#{@proposed_franchises} to confirm)" if @proposed_franchises.positive?}", admin_franchises_path, class: "btn btn-secondary" %>
   </div>
 </div>
 
@@ -35,7 +35,7 @@
   <% end %>
 </div>
 
-<div class="mt-3 grid gap-3 sm:grid-cols-3">
+<div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
   <div class="<%= tile %>">
     <div class="text-xs uppercase tracking-wide text-zinc-500">Model cost today</div>
     <div class="mt-1 text-lg font-semibold tabular-nums text-zinc-900"><%= usd(day[:spent]) %></div>
@@ -69,7 +69,7 @@
       The stock is written by keeping it: a dry run in a product's Shop section, or bin/rails shopify:push MAINTAIN=yes.
     </div>
   </div>
-  <%= button_to "Read the shop's stock", reconcile_stock_admin_imports_path, class: "cursor-pointer rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50",
+  <%= button_to "Read the shop's stock", reconcile_stock_admin_imports_path, class: "btn btn-secondary",
         title: "Reads what the shop has of every variant the import knows, in the background. Queries only: nothing is written." %>
 </div>
 
@@ -88,7 +88,7 @@
     <%= hidden_field_tag :draft, @draft %>
     <span class="rounded-md border border-zinc-300 px-2 py-1 text-xs text-zinc-600" id="draft-filter">Stage 2: <%= Imports::Automation::DraftCheck::LABELS.fetch(@draft) %></span>
   <% end %>
-  <%= submit_tag "Filter", name: nil, class: "cursor-pointer rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700" %>
+  <%= submit_tag "Filter", name: nil, class: "btn btn-primary" %>
   <% if @stock_filter %>
     <%= hidden_field_tag :stock, @stock_filter %>
     <span class="rounded-md border border-zinc-300 px-2 py-1 text-xs text-zinc-600" id="stock-filter">Stock: <%= Imports::Automation::MaintenanceCheck::LABELS.fetch(@stock_filter) %></span>

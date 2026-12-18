@@ -1,14 +1,14 @@
 <% content_for :title, "#{@product.title} · history" %>
 <%
-  card = "rounded-lg border border-zinc-200 bg-white shadow-sm"
-  heading = "border-b border-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-900"
+  card = "card"
+  heading = "card-title"
   th = "px-2 py-2 font-medium first:pl-4 last:pr-4"
   td = "px-2 py-2 first:pl-4 last:pr-4"
 %>
 
 <%= render layout: "admin/products/header", locals: { product: @product, tab: :history, prepared: @prepared } do %><% end %>
 
-<div class="mt-4 grid gap-4 lg:grid-cols-2">
+<div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
   <section class="<%= card %>">
     <h2 class="<%= heading %>">Changes at the supplier</h2>
     <ul class="divide-y divide-zinc-100 text-sm">

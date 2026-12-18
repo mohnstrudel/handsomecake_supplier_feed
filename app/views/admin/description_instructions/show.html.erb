@@ -1,11 +1,11 @@
 <% content_for :title, "Instructions for descriptions" %>
 <%
-  card = "rounded-lg border border-zinc-200 bg-white shadow-sm"
-  heading = "border-b border-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-900"
+  card = "card"
+  heading = "card-title"
   field = Admin::ImportsHelper::FIELD_CLASS
-  primary = "cursor-pointer rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700"
-  secondary = "cursor-pointer rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
-  small = "cursor-pointer rounded border border-zinc-300 bg-white px-2 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+  primary = "btn btn-primary"
+  secondary = "btn btn-secondary"
+  small = "btn btn-secondary btn-sm"
   prompt = Ai::Prompts::ProductCopy
   photo_count = Ai::Prompts::ProductAnalysis::MAX_IMAGES
   photo_side = Ai::Prompts::ProductAnalysis::IMAGE_SIDE
@@ -18,7 +18,7 @@
 %>
 
 <div class="mb-3 text-sm"><%= link_to "← Shop import", admin_imports_path, class: "text-zinc-500 underline" %></div>
-<h1 class="text-xl font-semibold text-zinc-900">Instructions for product descriptions</h1>
+<h1 class="page-title">Instructions for product descriptions</h1>
 <p class="mt-1 max-w-3xl text-sm text-zinc-500">
   What the model is told when it writes the English description of a product. The grey text is the frame: it is sent with every text as it stands,
   so that the product's data is taken as data and a description keeps to its three parts. The fields are yours: who the text is for and how it sounds,
@@ -123,7 +123,7 @@
         <span class="text-xs text-zinc-400">(sent only while the photos are shown: see "The data" below)</span>
       <% elsif prompt::NUMBERS.include?(part) %>
         <%= number_field_tag "description_instruction[#{part}]", @form.public_send(part), in: prompt::NUMBER_BOUNDS.fetch(part), step: 1, required: true,
-              class: "inline-block w-20 rounded-md border border-zinc-300 px-2 py-0.5 text-sm text-zinc-900 tabular-nums focus:border-zinc-900 focus:outline-none",
+              class: "field field-sm inline-block w-20 tabular-nums",
               aria: { label: number_labels.fetch(part) } %>
       <% elsif part == :rule_lines %>
         <div class="my-1 space-y-3 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-3 leading-5" id="rules">
