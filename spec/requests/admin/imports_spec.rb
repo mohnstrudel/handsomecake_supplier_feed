@@ -378,6 +378,12 @@ RSpec.describe "Admin shop import", type: :request do
       expect(more.css("select[name='shop'] option").map { |option| option["value"] }).to eq([ "", *Admin::ShopLinks::FILTERS ])
       expect(more.at_css("input[type='submit']")["value"]).to eq("Apply")
       expect(form.at_css("[data-controller='listview']")).to be_present
+
+      # Each of the four filters the form does not show is kept as a hidden field, so that a search stays on it.
+      get admin_imports_path(state: "review", draft: "would_create", stock: "lowers", activation: "would_activate")
+      hidden = page.at_css("form[action='/admin/imports']").css("input[type='hidden']")
+      expect(hidden.to_h { |field| [ field["name"], field["value"] ] }).to eq("state" => "review", "draft" => "would_create", "stock" => "lowers", "activation" => "would_activate")
+      expect(hidden.map { |field| field["id"] }.compact).to be_empty
     end
 
     it "answers a request of the frame with the list alone, without the bar and its readers" do

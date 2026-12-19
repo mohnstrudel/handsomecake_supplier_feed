@@ -22,6 +22,16 @@ RSpec.describe Admin::ImportsHelper, type: :helper do
       expect(helper.main_reason(prepared(state: "excluded", exclusions: [ entry("manual_exclusion", "Excluded by a person.") ])).label).to eq("Excluded by a person")
     end
 
+    # A step that stored the same code twice (two variants, say) still counts one reason more.
+    it "counts each other reason once, however often a step stored it" do
+      product = prepared(reviews: [ entry("variant_values_missing", "Edition of A"), entry("sku_incomplete", "No edition of A"),
+                                    entry("sku_incomplete", "No edition of B"), entry("variant_values_missing", "Edition of B") ])
+      reason = helper.main_reason(product)
+
+      expect(reason.code).to eq("variant_values_missing")
+      expect(helper.more_reasons(product, reason)).to eq(1)
+    end
+
     # The brief's example: missing variant values and an incomplete SKU.
     it "takes what is missing or undecided before a doubt, each in the order the steps stored it" do
       product = prepared(reviews: [ entry("model_concerns", "Base looks cropped | Two figures"), entry("variant_values_missing", "Edition of A"),

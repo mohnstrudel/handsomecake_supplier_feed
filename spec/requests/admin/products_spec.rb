@@ -219,6 +219,9 @@ RSpec.describe "Admin products", type: :request do
         expect(listed_titles).to eq([])
         expect(page_text).to include("No products match these filters.")
         expect(page_text).to include("0 results")
+        # Its own way back: "Clear all" in the empty card, beside the one under the chips, both leaving the frame.
+        empty = page.css("turbo-frame#products .card").find { |card| card.text.include?("No products match these filters.") }
+        expect(empty.css("a").map { |link| [ link.text, link["href"], link["data-turbo-frame"] ] }).to eq([ [ "Clear all", "/admin/products", "_top" ] ])
       end
 
       it "treats wildcards and quotes as plain text" do

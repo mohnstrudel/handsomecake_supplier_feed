@@ -38,6 +38,16 @@ RSpec.describe Admin::ImportList do
     expect(ids("shop" => "no")).to contain_exactly(*named(:fresh, :waiting, :failing, :ready_new, :ready_blocked, :excluded_alone, :paused))
   end
 
+  # Products prepared in one run share their time of change; the higher ID first, so that a page break between
+  # them neither repeats nor drops a row.
+  it "orders products changed at the same time by their ID, the newer first" do
+    older, newer, newest = Array.new(3) { create(:prepared_product, supplier_product: create(:product, :published), state: "ready") }
+    [ newest, older, newer ].each { |prepared| prepared.update_columns(updated_at: now - 1.hour) }
+
+    expect(ids).to eq([ newest.id, newer.id, older.id ])
+    expect(ids("state" => "ready")).to eq([ newest.id, newer.id, older.id ])
+  end
+
   it "combines two filters" do
     world
 

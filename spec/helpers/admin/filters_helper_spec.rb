@@ -127,5 +127,17 @@ RSpec.describe Admin::FiltersHelper, type: :helper do
       expect(address).to start_with("/admin/products?")
       expect(query(address)).to eq("host" => "evil.example", "controller" => "admin/sessions", "action" => "destroy", "only_path" => "false", "sort" => "title")
     end
+
+    # An empty field of a form that was sent (q=, hold=) is no filter, and no address carries it on.
+    it "drops a blank value, the request's and a change's, also on the page links of a list without a reader" do
+      on("/admin/sync_runs", q: "", status: "failed", supplier: "", page: "2")
+
+      expect(query(helper.query_address(sort: "title"))).to eq("status" => "failed", "sort" => "title")
+      expect(helper.query_address(status: "")).to eq("/admin/sync_runs")
+
+      assign(:pagination, { page: 2, pages: 3, total: 70, per_page: 30 })
+      links = fragment(helper.render("admin/shared/pagination")).css("a")
+      expect(links.map { |link| query(link["href"]) }).to eq([ { "status" => "failed", "page" => "1" }, { "status" => "failed", "page" => "3" } ])
+    end
   end
 end
