@@ -40,7 +40,8 @@ module Admin
       end, " ")
     end
 
-    # Back to the list without a filter, its order and layout as they are.
+    # Back to the list as it opens: no filter, no tab, and the default order (the old "Reset" dropped the sort too).
+    # The layout, list or grid, is the browser's and stays.
     def clear_all
       link_to "Clear all", request.path, class: "rounded text-sm font-semibold text-primary hover:underline", data: { turbo_frame: "_top" }
     end

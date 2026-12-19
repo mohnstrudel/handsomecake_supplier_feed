@@ -457,9 +457,11 @@ proposed and how many listings are not prepared; and one line where model
 work is off or a model budget stops it ("Model work is off: …", "The daily
 model budget is used up (3.00 USD)."; of a limit of 0 it says "Model work
 has no budget: the daily model budget is 0.", as the dashboard says "no
-budget", through one helper, `Admin::DashboardHelper#budget_stop`), grey
-where the owner switched model work off or set no budget and amber where a
-key is missing or a budget is used up; with model work on and room in both
+budget": which budget stops it is read once, by
+`Admin::DashboardHelper#budget_stopping`, and worded by `#budget_stop` on
+both pages), grey where the owner switched model work off or set no budget
+and amber where a key is missing or a budget is used up (the tone from
+`budget_stopping` too); with model work on and room in both
 budgets the page says nothing about it. Two folded parts follow: "Scheduled
 run" (its stage, its start date, its last run, the stop and its release,
 and how many ready products have a latest dry run that would create the
