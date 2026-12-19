@@ -1,0 +1,113 @@
+module Admin
+  # The list of the supplier catalog (/admin/products) as its filters and
+  # its sort order leave it: the rows, the numbers on its status tabs and
+  # the filters that are set, from one object, so that no filter is counted
+  # a second way. It reads the database alone. A value it does not know is
+  # ignored, and so is an array or a hash: only a String counts.
+  class CatalogList
+    # The sort orders the list offers, each by its parameter.
+    SORTS = {
+      "first_seen" => "products.first_seen_at",
+      "title" => "lower(products.original_title)",
+      "studio" => "lower(products.studio)",
+      "franchise" => "lower(products.franchise)",
+      "price" => "products.min_full_price",
+      "variants" => "variants_count",
+      "availability" => "products.availability",
+      "images" => "images_count",
+      "status" => "products.extraction_status"
+    }.freeze
+    DIRECTIONS = %w[desc asc].freeze
+    FLAGS = %w[needs_review missing_images unknown_price delisted].freeze
+    SHOP = %w[yes no].freeze
+    # The filters a chip shows and removes, in their order. The status is
+    # the tabs' and has no chip.
+    FILTERS = %w[q supplier availability studio franchise days flag shop].freeze
+
+    attr_reader :q, :supplier, :status, :availability, :studio, :franchise, :days, :flag, :shop, :sort, :direction
+
+    # now: the time "today" and "the last N days" count from. "Today" is
+    # the UTC day, the boundary Admin::CatalogNumbers#new_today counts by
+    # (owner, decision J).
+    def initialize(params, now: Time.current)
+      params = params.to_h.transform_keys(&:to_s)
+      @now = now
+      @q, @supplier, @studio, @franchise = %w[q supplier studio franchise].map { |name| text(params[name]) }
+      days = text(params["days"])
+      @days = days if days == "today" || days.to_i.positive?
+      @status = known(params["status"], Product::EXTRACTION_STATUSES)
+      @availability = known(params["availability"], Product::AVAILABILITIES)
+      @flag = known(params["flag"], FLAGS)
+      @shop = known(text(params["shop"]), SHOP)
+      @sort = known(params["sort"], SORTS.keys) || "first_seen"
+      @direction = params["direction"] == "asc" ? "asc" : "desc"
+    end
+
+    # The listings the filters leave, in the sort order, unknown values
+    # last in both directions; with the number of their images and their
+    # variants.
+    def scope
+      conditions(Product.all).then { |scope| @status ? scope.where(extraction_status: @status) : scope }
+                             .includes(:supplier)
+                             .select(
+                               "products.*",
+                               "(SELECT COUNT(*) FROM product_images pi WHERE pi.product_id = products.id) AS images_count",
+                               "(SELECT COUNT(*) FROM product_variants pv WHERE pv.product_id = products.id) AS variants_count"
+                             ).order(Arel.sql("#{SORTS.fetch(@sort)} #{@direction} NULLS LAST, products.id DESC"))
+    end
+
+    # { extraction status => count } of what every other filter that is set
+    # leaves: the number on a tab is what a click on it lists (owner,
+    # decision W). One query.
+    def status_counts = @status_counts ||= conditions(Product.all).group(:extraction_status).count
+
+    def total = status_counts.values.sum
+
+    # The filters that are set, without the status, in the order of
+    # FILTERS: { "q" => "messmer", "flag" => "delisted" }.
+    def active = FILTERS.filter_map { |name| [ name, public_send(name) ] if public_send(name) }.to_h
+
+    # What Shop import takes over when the list is switched (owner,
+    # decision X): the search, and "in the shop".
+    def compatible = { "q" => @q, "shop" => @shop }.compact
+
+    def filtered? = @status.present? || active.any?
+
+    # The listings of a page that the filters "Missing images" and "Unknown
+    # full price" would list: their badges in the column "Attention", by
+    # the same scopes. Two queries.
+    def attention(ids)
+      return { "missing_images" => Set.new, "unknown_price" => Set.new } if ids.empty?
+
+      {
+        "missing_images" => Product.without_images.where(id: ids).pluck(:id).to_set,
+        "unknown_price" => Product.with_unknown_full_price.where(id: ids).pluck(:id).to_set
+      }
+    end
+
+    private
+
+    def text(value) = (value.strip.presence if value.is_a?(String))
+    def known(value, values) = (value if value.is_a?(String) && values.include?(value))
+
+    # Every filter but the status.
+    def conditions(scope)
+      scope = scope.search(@q) if @q
+      scope = scope.for_supplier_slug(@supplier) if @supplier
+      scope = scope.where(availability: @availability) if @availability
+      scope = scope.where("products.studio ILIKE ?", "%#{Product.sanitize_sql_like(@studio)}%") if @studio
+      scope = scope.where("products.franchise ILIKE ?", "%#{Product.sanitize_sql_like(@franchise)}%") if @franchise
+      scope = scope.where(first_seen_at: @days.to_i.days.ago(@now)..) if @days.to_i.positive?
+      scope = scope.where(first_seen_at: @now.beginning_of_day..) if @days == "today"
+      scope = ShopLinks.products(scope, in_shop: @shop == "yes") if @shop
+
+      case @flag
+      when "needs_review" then scope.needing_review
+      when "missing_images" then scope.without_images
+      when "unknown_price" then scope.with_unknown_full_price
+      when "delisted" then scope.where.not(delisted_at: nil)
+      else scope
+      end
+    end
+  end
+end

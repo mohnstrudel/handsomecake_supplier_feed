@@ -90,6 +90,31 @@ module Admin
       end
     end
 
+    # { prepared product ID => Entry } for the prepared products of a page,
+    # by the rules of #for: the link, and the status the latest push that
+    # read the linked product found. Two queries, whatever its length.
+    def for_prepared(prepared_ids)
+      return {} if prepared_ids.empty?
+
+      links = ShopProduct.where(prepared_product_id: prepared_ids).pluck(:prepared_product_id, :origin, :shopify_product_id)
+                         .to_h { |id, *link| [ id, link ] }
+      states = ShopPush.latest_states(links.keys)
+      prepared_ids.to_h do |id|
+        origin, shop_id = links[id]
+        state = states[id] if shop_id
+        status = state&.status_of(shop_id)
+        [ id, Entry.new(prepared_product_id: id, origin: origin, shopify_product_id: shop_id, status: status, read_at: (state.read_at if status)) ]
+      end
+    end
+
+    # The IDs of the prepared products of a page whose latest push left
+    # something open, by the filter "open" itself. One query.
+    def open_among(prepared_ids)
+      return Set.new if prepared_ids.empty?
+
+      prepared(PreparedProduct.where(id: prepared_ids), "open").pluck(:id).to_set
+    end
+
     # { product ID => Entry } for the listings of a page: two queries,
     # whatever its length.
     def for(products)

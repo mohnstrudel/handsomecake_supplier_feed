@@ -1,32 +1,16 @@
 module Admin
   class ProductsController < BaseController
-    SORTS = {
-      "first_seen" => "products.first_seen_at",
-      "title" => "lower(products.original_title)",
-      "studio" => "lower(products.studio)",
-      "franchise" => "lower(products.franchise)",
-      "price" => "products.min_full_price",
-      "variants" => "variants_count",
-      "availability" => "products.availability",
-      "images" => "images_count",
-      "status" => "products.extraction_status"
-    }.freeze
-    FLAGS = %w[needs_review missing_images unknown_price delisted].freeze
-    SHOP_FILTERS = %w[yes no].freeze
+    # The sort orders of the list, where they always were (Admin::CatalogList).
+    SORTS = CatalogList::SORTS
 
     before_action :set_product, only: %i[show history refetch reparse retry_images review]
 
     def index
       @suppliers = Supplier.order(:name)
-      @sort = SORTS.key?(params[:sort]) ? params[:sort] : "first_seen"
-      @direction = params[:direction] == "asc" ? "asc" : "desc"
-
-      scope = filtered(Product.includes(:supplier)).select(
-        "products.*",
-        "(SELECT COUNT(*) FROM product_images pi WHERE pi.product_id = products.id) AS images_count",
-        "(SELECT COUNT(*) FROM product_variants pv WHERE pv.product_id = products.id) AS variants_count"
-      ).order(Arel.sql("#{SORTS.fetch(@sort)} #{@direction} NULLS LAST, products.id DESC"))
-      @products = paginate(scope)
+      # The list's filters and sort order in one object: the rows, the tabs' numbers and the chips (Admin::CatalogList).
+      @list = CatalogList.new(request.query_parameters)
+      @sort, @direction = @list.sort, @list.direction
+      @products = paginate(@list.scope)
       @shop_links = ShopLinks.for(@products)
     end
 
@@ -110,27 +94,6 @@ module Admin
     # Parsing needs no network; give the adapter a client that cannot make requests.
     def offline_adapter
       @product.supplier.adapter_instance(http: Http::Client.new(guard: Http::UrlGuard.new(allowed_hosts: [])))
-    end
-
-    def filtered(scope)
-      query, supplier, studio, franchise, days, shop = %i[q supplier studio franchise days shop].map { |name| text_param(name) }
-      scope = scope.search(query) if query
-      scope = scope.for_supplier_slug(supplier) if supplier
-      scope = scope.where(extraction_status: params[:status]) if Product::EXTRACTION_STATUSES.include?(params[:status])
-      scope = scope.where(availability: params[:availability]) if Product::AVAILABILITIES.include?(params[:availability])
-      scope = scope.where("products.studio ILIKE ?", "%#{Product.sanitize_sql_like(studio)}%") if studio
-      scope = scope.where("products.franchise ILIKE ?", "%#{Product.sanitize_sql_like(franchise)}%") if franchise
-      scope = scope.where(first_seen_at: days.to_i.days.ago..) if days.to_i.positive?
-      scope = scope.where(first_seen_at: Time.current.beginning_of_day..) if days == "today"
-      scope = ShopLinks.products(scope, in_shop: shop == "yes") if SHOP_FILTERS.include?(shop)
-
-      case params[:flag]
-      when "needs_review" then scope.needing_review
-      when "missing_images" then scope.without_images
-      when "unknown_price" then scope.with_unknown_full_price
-      when "delisted" then scope.where.not(delisted_at: nil)
-      else scope
-      end
     end
   end
 end

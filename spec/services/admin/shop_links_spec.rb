@@ -102,6 +102,51 @@ RSpec.describe Admin::ShopLinks do
     expect { narrowed.call("maybe") }.to raise_error(ArgumentError)
   end
 
+  # Shop import's column "Shop" (#77, PR 3): the same entries, by prepared product.
+  describe "for the prepared products of a page" do
+    it "says what #for says of the same products' listings" do
+      world = shop_in_every_state(now: now)
+      prepared = world.except(:unprepared, :gone).values
+
+      by_prepared = described_class.for_prepared(prepared.map(&:id))
+      by_listing = described_class.for(prepared.map(&:supplier_product))
+
+      prepared.each { |record| expect(by_prepared.fetch(record.id)).to eq(by_listing.fetch(record.supplier_product.id)), record.import_key }
+      expect(by_prepared.values.count(&:in_shop?)).to eq(7)
+      expect(by_prepared.fetch(world[:relinked].id).status).to be_nil
+      expect(by_prepared.fetch(world[:created].id)).to have_attributes(status: "ACTIVE", created?: true)
+    end
+
+    it "reads no status for a product that is not linked, whatever its pushes read" do
+      unlinked = prepare(listing)
+      unlinked.shop_pushes.create!(dry_run: true, status: "planned", started_by: "owner@example.com", shopify_product_id: nil, product_status: "ACTIVE", finished_at: now)
+
+      expect(described_class.for_prepared([ unlinked.id ]).fetch(unlinked.id)).to have_attributes(in_shop?: false, status: nil, read_at: nil)
+    end
+
+    it "finds those whose latest push left something open, as the filter open lists them" do
+      world = shop_in_every_state(now: now)
+      ids = world.except(:unprepared, :gone).values.map(&:id)
+
+      expect(described_class.open_among(ids)).to eq(described_class.prepared(PreparedProduct.all, "open").pluck(:id).to_set)
+      expect(described_class.open_among(ids)).to eq(Set[world[:reviewed].id, world[:blocked_now].id, world[:refused].id])
+      # Blocked, and not in the shop: nothing is open in the shop.
+      expect(described_class.open_among(ids)).not_to include(world[:ready_blocked].id)
+    end
+
+    it "reads a page in two queries and one, whatever its length" do
+      world = shop_in_every_state(now: now)
+      short = world.values_at(:created, :fresh).map(&:id)
+      long = world.except(:unprepared, :gone).values.map(&:id)
+
+      expect(count_queries { described_class.for_prepared(short) }).to eq(2)
+      expect(count_queries { described_class.for_prepared(long) }).to eq(2)
+      expect(count_queries { described_class.open_among(long) }).to eq(1)
+      expect(count_queries { expect(described_class.for_prepared([])).to eq({}) }).to eq(0)
+      expect(count_queries { expect(described_class.open_among([])).to be_empty }).to eq(0)
+    end
+  end
+
   it "reads a page in two queries, whatever its length, and none for an empty one" do
     short = [ listing.tap { |product| pushed(link(prepare(product), 7001), at: now, status: "ACTIVE") } ]
     long = short + Array.new(4) { |n| listing.tap { |product| pushed(link(prepare(product), 7100 + n), at: now, status: "DRAFT") } }

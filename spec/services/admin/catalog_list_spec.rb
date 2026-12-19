@@ -1,0 +1,138 @@
+require "rails_helper"
+
+# The list of the supplier catalog as its filters and its sort order leave
+# it (#77, PR 3): the rows, the numbers on the tabs and the filters that are
+# set come from one object.
+RSpec.describe Admin::CatalogList do
+  let(:now) { Time.utc(2026, 12, 18, 23, 30) }
+  let(:fnc) { create(:fnc_supplier) }
+
+  around { |example| travel_to(now) { example.run } }
+
+  def list(params = {}) = described_class.new(params)
+  def titles(params = {}) = list(params).scope.map(&:original_title)
+
+  def listing(title, **attributes)
+    create(:product, :published, supplier: fnc, original_title: title, first_seen_at: now - 2.days, **attributes)
+  end
+
+  # Five listings: complete with a known price, complete without images, delisted with an unknown price, pending, failed.
+  def world
+    @world ||= {
+      alpha: listing("Alpha Messmer", studio: "Singularity", franchise: "Elden Ring", min_full_price: BigDecimal("609"), max_full_price: BigDecimal("689.5"),
+                                      availability: "preorder", needs_review: true, first_seen_at: now - 3.days)
+                .tap { |product| create(:product_variant, product: product, full_price: BigDecimal("609")) && create(:product_image, product: product) },
+      bravo: listing("Bravo Naruto", studio: "Rocket", franchise: "Naruto", min_full_price: BigDecimal("129"), max_full_price: BigDecimal("129"),
+                                     availability: "in_stock", first_seen_at: now - 1.day)
+                .tap { |product| create(:product_variant, product: product, full_price: BigDecimal("129")) },
+      charlie: listing("Charlie Bust", studio: "Old", franchise: "Bleach", availability: "discontinued", min_full_price: nil, max_full_price: nil, delisted_at: now - 1.day, first_seen_at: now - 10.days)
+                .tap { |product| create(:product_variant, product: product, full_price: nil) && create(:product_image, product: product) },
+      delta: create(:product, supplier: fnc, original_title: "Delta Pending", first_seen_at: now - 1.hour),
+      echo: create(:product, :failed, supplier: fnc, original_title: "Echo Failed", first_seen_at: now - 2.hours, needs_review: true)
+    }
+  end
+
+  it "leaves what each filter alone leaves" do
+    world
+
+    expect(titles).to eq([ "Delta Pending", "Echo Failed", "Bravo Naruto", "Alpha Messmer", "Charlie Bust" ])
+    expect(titles("status" => "complete")).to eq([ "Bravo Naruto", "Alpha Messmer", "Charlie Bust" ])
+    expect(titles("q" => "naruto")).to eq([ "Bravo Naruto" ])
+    expect(titles("supplier" => "fnc").size).to eq(5)
+    expect(titles("supplier" => "other")).to eq([])
+    expect(titles("availability" => "in_stock")).to eq([ "Bravo Naruto" ])
+    expect(titles("studio" => "ROCK")).to eq([ "Bravo Naruto" ])
+    expect(titles("franchise" => "elden")).to eq([ "Alpha Messmer" ])
+    expect(titles("days" => "7")).to eq([ "Delta Pending", "Echo Failed", "Bravo Naruto", "Alpha Messmer" ])
+    expect(titles("flag" => "needs_review")).to eq([ "Echo Failed", "Alpha Messmer" ])
+    expect(titles("flag" => "missing_images")).to eq([ "Bravo Naruto" ])
+    expect(titles("flag" => "unknown_price")).to eq([ "Charlie Bust" ])
+    expect(titles("flag" => "delisted")).to eq([ "Charlie Bust" ])
+  end
+
+  it "combines two filters" do
+    world
+
+    expect(titles("status" => "complete", "flag" => "needs_review")).to eq([ "Alpha Messmer" ])
+    expect(titles("q" => "a", "days" => "7", "availability" => "preorder")).to eq([ "Alpha Messmer" ])
+  end
+
+  it "sorts by every order in both directions, unknown values last in both" do
+    world
+
+    described_class::SORTS.each_key do |sort|
+      %w[asc desc].each do |direction|
+        expect(titles("sort" => sort, "direction" => direction).size).to eq(5), "#{sort} #{direction}"
+      end
+    end
+    expect(titles("sort" => "price", "direction" => "asc").first(2)).to eq([ "Bravo Naruto", "Alpha Messmer" ])
+    expect(titles("sort" => "price", "direction" => "desc").first(2)).to eq([ "Alpha Messmer", "Bravo Naruto" ])
+    expect(titles("sort" => "price", "direction" => "asc").last(3)).to match_array(titles("sort" => "price", "direction" => "desc").last(3))
+    expect(titles("sort" => "title", "direction" => "asc")).to eq([ "Alpha Messmer", "Bravo Naruto", "Charlie Bust", "Delta Pending", "Echo Failed" ])
+    expect(titles("sort" => "images", "direction" => "desc").first(2)).to match_array([ "Alpha Messmer", "Charlie Bust" ])
+    expect(list("sort" => "nonsense", "direction" => "sideways")).to have_attributes(sort: "first_seen", direction: "desc")
+    expect(list("sort" => [ "title" ], "direction" => [ "asc" ])).to have_attributes(sort: "first_seen", direction: "desc")
+  end
+
+  # Owner, decision W.
+  it "counts on every tab what a click on it lists, under every other filter that is set" do
+    world
+    [ {}, { "q" => "a" }, { "flag" => "needs_review" }, { "days" => "today" }, { "availability" => "unknown" }, { "shop" => "no", "studio" => "o" },
+      { "status" => "complete", "supplier" => "fnc" } ].each do |params|
+      counts = list(params).status_counts
+
+      Product::EXTRACTION_STATUSES.each do |status|
+        expect(counts.fetch(status, 0)).to eq(list(params.merge("status" => status)).scope.to_a.size), "#{params} #{status}"
+      end
+      expect(list(params).total).to eq(list(params.except("status")).scope.to_a.size), params.to_s
+    end
+  end
+
+  # Owner, decision J: "New today" and the list's "today" are the UTC day, not the business day.
+  it "takes today as the UTC day, the boundary of New today on the dashboard" do
+    fnc
+    before_midnight = create(:product, supplier: fnc, original_title: "Before", first_seen_at: Time.utc(2026, 12, 17, 23, 59, 59))
+    at_midnight = create(:product, supplier: fnc, original_title: "At", first_seen_at: Time.utc(2026, 12, 18, 0, 0, 0))
+    after_midnight = create(:product, supplier: fnc, original_title: "After", first_seen_at: Time.utc(2026, 12, 18, 0, 0, 1))
+    # In Berlin it is 19 December already: the business day began at 23:00 UTC.
+    create(:product, supplier: fnc, original_title: "Late", first_seen_at: Time.utc(2026, 12, 18, 23, 10))
+
+    today = list("days" => "today")
+
+    expect(today.scope.map(&:id)).to include(at_midnight.id, after_midnight.id)
+    expect(today.scope.map(&:id)).not_to include(before_midnight.id)
+    expect(today.total).to eq(Admin::CatalogNumbers.new(now: now).new_today).and eq(3)
+  end
+
+  it "takes an array, a hash, an unknown value and an empty text as absent" do
+    world
+    every = titles
+
+    [ { "status" => [ "complete" ] }, { "availability" => "sometimes" }, { "flag" => { "x" => "y" } }, { "days" => "soon" }, { "days" => [ "7" ] },
+      { "studio" => [ "rocket" ] }, { "q" => " " }, { "shop" => "maybe" }, { "shop" => [ "yes" ] }, { "supplier" => [ "fnc" ] } ].each do |params|
+      expect(titles(params)).to eq(every), params.to_s
+      expect(list(params).active).to eq({})
+    end
+  end
+
+  it "says which filters are set, in a fixed order, and what Shop import takes over" do
+    filtered = list("shop" => "yes", "flag" => "delisted", "q" => "messmer", "status" => "complete", "days" => "7", "studio" => " rocket ", "sort" => "title")
+
+    expect(filtered.active).to eq("q" => "messmer", "studio" => "rocket", "days" => "7", "flag" => "delisted", "shop" => "yes")
+    expect(filtered.compatible).to eq("q" => "messmer", "shop" => "yes")
+    expect(list("sort" => "title")).not_to be_filtered
+    expect(list("status" => "failed")).to be_filtered
+  end
+
+  it "finds the listings of a page that would be listed as missing images or with an unknown full price, by the filters' scopes" do
+    world
+    page = list.scope.to_a
+    attention = nil
+
+    expect(count_queries { attention = list.attention(page.map(&:id)) }).to eq(2)
+    expect(attention["missing_images"]).to eq(Product.without_images.pluck(:id).to_set)
+    expect(attention["unknown_price"]).to eq(Product.with_unknown_full_price.pluck(:id).to_set)
+    expect(attention["unknown_price"]).to eq(Set[world[:charlie].id])
+    expect(count_queries { list.attention([]) }).to eq(0)
+  end
+end
