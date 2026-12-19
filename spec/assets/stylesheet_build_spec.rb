@@ -99,6 +99,8 @@ RSpec.describe "The stylesheet", type: :request do
     # them: else the placeholder of a product without an approved image has no width, or no height, at all.
     expect(declarations('[data-list="grid"] .product-list tbody tr').join).to include("align-items: stretch;", "flex-wrap: nowrap;")
     expect(css.index('[data-list="grid"] .product-list td {')).to be > css.index(/\.product-list td\[data-cell="product"\]\s*\{\s*min-width: 14rem;/)
+    # An empty reason or attention cell is left out of a block (below 56 rem) as of a card: no stray dash.
+    expect(css).to match(%r{@container product-list (?:\(width < 56rem\)|not \(min-width: ?56rem\))\s*\{\s*\.\\@max-\\\[56rem\\\]\\/product-list\\:hidden\s*\{\s*display: ?none;?\s*\}})
     rows = Rails.root.glob("app/views/admin/{imports,products}/_row.html.erb")
     expect(rows.size).to eq(2)
     expect(rows.select { |file| file.read.match?(/\bmin-w-/) }).to eq([])

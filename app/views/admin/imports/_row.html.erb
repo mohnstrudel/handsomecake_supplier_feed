@@ -36,7 +36,7 @@
   <td role="cell" data-cell="state">
     <div class="flex flex-wrap gap-1"><%= badge prepared.state %><% if prepared.paused? || prepared.joined? %> <%= badge prepared.hold %><% end %></div>
   </td>
-  <td role="cell" data-cell="reason" class="cards:-order-1 <%= 'cards:hidden' unless reason %>">
+  <td role="cell" data-cell="reason" class="cards:-order-1 <%= 'cards:hidden @max-[56rem]/product-list:hidden' unless reason %>">
     <% if reason %>
       <%= path ? link_to(reason.label, path + (reason.anchor ? "##{reason.anchor}" : ""), title: reason.title, data: { turbo_frame: "_top" }, class: "rounded font-semibold underline-offset-2 hover:underline #{reason.tone}") : tag.span(reason.label, title: reason.title, class: "font-semibold #{reason.tone}") %>
       <% if more.positive? %>

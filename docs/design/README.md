@@ -360,7 +360,12 @@ names itself (`data-cell`). The stylesheet chooses:
 
 In the second and the third the heading row is out of sight, not out of
 reach of a screen reader. The cell of a card's action is hidden in the
-other two (`hidden cards:block`).
+other two (`hidden cards:block`). An empty reason (Shop import) or
+attention cell (catalog) keeps its dash in the table's column and is left
+out of a block and a card (`@max-[56rem]/product-list:hidden`,
+`cards:hidden`). The product's column keeps 14 rem in the table only
+(`components.css`): a utility on a cell would beat the component and hold a
+card wider than its column.
 
 **List or grid** is one choice for both lists, kept in the browser (decision
 Z): `listview_controller.js` keeps it in `localStorage` under `hsmc:list`

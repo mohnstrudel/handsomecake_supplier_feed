@@ -541,6 +541,20 @@ RSpec.describe "Admin shop import", type: :request do
         expect(row("Gap Statue").css("td").map { |cell| cell["data-cell"] }).to eq(%w[picture product state reason price shop time action])
       end
 
+      # The screenshots of PR 3 at 1024 and 768 px: a row of blocks said "ready — 390 EUR", the dash of an empty reason
+      # between the state and the price. The table keeps the dash in its column; a block and a card leave the cell out.
+      it "leaves an empty reason out of a block and a card, and keeps its dash in the table" do
+        prepared("Gap Statue", reviews: [ { "code" => "variant_values_missing", "detail" => "Edition of A" } ])
+        prepared("Quiet Statue", state: "ready")
+
+        get admin_imports_path
+
+        empty = cells("Quiet Statue").fetch("reason")
+        expect(empty.text.squish).to eq("—")
+        expect(css_classes(empty)).to include("cards:hidden", "@max-[56rem]/product-list:hidden")
+        expect(css_classes(cells("Gap Statue").fetch("reason"))).not_to include("cards:hidden", "@max-[56rem]/product-list:hidden")
+      end
+
       it "shows the product's facts: name, studio and franchise, key, three SKUs and how many more, the price in EUR" do
         product = prepared("Facts Statue", studio: "Dragon Studio", franchise: Franchise.find_by!(name: "Elden Ring"))
         5.times { |index| create(:prepared_variant, prepared_product: product, sku: "SKU-#{index}", price_eur: BigDecimal(229 + (index * 5))) }

@@ -19,7 +19,7 @@
     <% if facts.any? %><div class="mt-0.5 text-muted"><%= facts.join(" · ") %></div><% end %>
     <div class="mt-0.5 text-xs text-muted cards:hidden"><%= [ ("##{product.external_id}" if product.external_id), product.supplier.slug ].compact.join(" · ") %></div>
   </td>
-  <td role="cell" data-cell="attention" class="cards:-order-1 <%= 'cards:hidden' if flags.empty? %>">
+  <td role="cell" data-cell="attention" class="cards:-order-1 <%= 'cards:hidden @max-[56rem]/product-list:hidden' if flags.empty? %>">
     <% if flags.any? %>
       <div class="flex flex-wrap gap-1"><%= safe_join(flags.map { |words, tone| badge(words, tone) }, " ") %></div>
     <% else %>
