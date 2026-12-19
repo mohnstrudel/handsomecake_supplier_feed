@@ -11,13 +11,13 @@
       <li id="status-run"><%= status_entry(:run, @status.run) %></li>
       <li id="status-shop"><%= status_entry(:shop, @status.shop) %></li>
       <% if @stock["not_at_target"].positive? %>
-        <li><%= link_to badge(pluralize(@stock["not_at_target"], "variant") + " not at the rule's number", :warn), "#stock-levels", class: "rounded-lg" %></li>
+        <li><%= link_to badge(pluralize(@stock["not_at_target"], "variant") + " not at the rule's number", :warn), "#stock", class: "rounded-lg" %></li>
       <% end %>
       <% if @stock["listings_closed"].positive? %>
-        <li><%= link_to badge(pluralize(@stock["listings_closed"], "product") + " with a closed or gone listing still on offer", :warn), "#stock-levels", class: "rounded-lg" %></li>
+        <li><%= link_to badge(pluralize(@stock["listings_closed"], "product") + " with a closed or gone listing still on offer", :warn), "#stock", class: "rounded-lg" %></li>
       <% end %>
       <% if @stock["not_read"].positive? %>
-        <li><%= link_to badge("stock unknown for #{pluralize(@stock['not_read'], 'variant')}", :neutral), "#stock-levels", class: "rounded-lg" %></li>
+        <li><%= link_to badge("stock unknown for #{pluralize(@stock['not_read'], 'variant')}", :neutral), "#stock", class: "rounded-lg" %></li>
       <% end %>
       <% if @successors_proposed.positive? %>
         <li><%= link_to "#{@successors_proposed} with a successor proposed", admin_imports_path(successor: "proposed"), class: "rounded text-info-ink underline" %></li>

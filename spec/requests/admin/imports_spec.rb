@@ -428,7 +428,7 @@ RSpec.describe "Admin shop import", type: :request do
 
       it "warns of each number of the stock above 0, and of none at 0, each leading into Stock in the shop" do
         get admin_imports_path
-        expect(page.css("#import-status ~ .status-line a[href='#stock-levels'], .status-line a[href='#stock-levels']")).to be_empty
+        expect(page.css(".status-line a[href='#stock'], .status-line a[href='#stock-levels']")).to be_empty
 
         kept = stocked_product(skus: %w[messmer-regular messmer-deluxe], origin: "created", managed: true)
         kept.shop_variants.each { |variant| started_with(variant) }
@@ -438,8 +438,12 @@ RSpec.describe "Admin shop import", type: :request do
 
         get admin_imports_path
 
-        warnings = page.css(".status-line a[href='#stock-levels']").map { |link| link.text.squish }
-        expect(warnings).to eq([ "1 variant not at the rule's number", "1 product with a closed or gone listing still on offer", "stock unknown for 2 variants" ])
+        warnings = page.css(".status-line a[href^='#']")
+        expect(warnings.map { |link| link.text.squish }).to eq([ "1 variant not at the rule's number", "1 product with a closed or gone listing still on offer", "stock unknown for 2 variants" ])
+        # To the folded part itself, whose summary every browser shows: an anchor inside closed details is opened on
+        # the way by Chromium only.
+        expect(warnings.map { |link| link["href"] }.uniq).to eq([ "#stock" ])
+        expect(page.at_css("details#stock > summary")).to be_present
         expect(page.at_css("#stock #stock-levels")).to be_present
       end
 
