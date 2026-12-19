@@ -21,33 +21,33 @@
     <%= render "admin/shared/list_toggle" %>
   </div>
   <details class="disclosure">
-    <summary class="rounded"><%= icon("chevron-right") %><%= icon("sliders-horizontal") %>More filters<%= " (#{more} set)" if more.positive? %></summary>
+    <summary class="rounded"><%= icon("chevron-right") %><%= icon("sliders-horizontal") %>More filters<span data-autosubmit-target="count"><%= " (#{more} set)" if more.positive? %></span></summary>
     <div class="mt-3 flex flex-wrap items-end gap-3">
       <label class="field-label">Supplier
         <%= form.select :supplier, options_for_select(@suppliers.map { |supplier| [ supplier.name, supplier.slug ] }, @list.supplier), { include_blank: "All" },
-              class: "field mt-1 block", data: { action: "change->autosubmit#now" } %>
+              class: "field mt-1 block", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
       </label>
       <label class="field-label">Availability
         <%= form.select :availability, options_for_select(Product::AVAILABILITIES.map { |value| [ value.tr("_", " "), value ] }, @list.availability), { include_blank: "All" },
-              class: "field mt-1 block", data: { action: "change->autosubmit#now" } %>
+              class: "field mt-1 block", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
       </label>
       <label class="field-label">Studio
-        <%= form.text_field :studio, value: @list.studio, class: "field mt-1 block w-40", data: { action: "input->autosubmit#later" } %>
+        <%= form.text_field :studio, value: @list.studio, class: "field mt-1 block w-40", data: { action: "input->autosubmit#later", autosubmit_target: "field" } %>
       </label>
       <label class="field-label">Franchise
-        <%= form.text_field :franchise, value: @list.franchise, class: "field mt-1 block w-40", data: { action: "input->autosubmit#later" } %>
+        <%= form.text_field :franchise, value: @list.franchise, class: "field mt-1 block w-40", data: { action: "input->autosubmit#later", autosubmit_target: "field" } %>
       </label>
       <label class="field-label">Discovered
-        <%= form.select :days, options_for_select(Admin::CatalogList::DAYS_WORDS.invert, @list.days), { include_blank: "Any time" },
-              class: "field mt-1 block", data: { action: "change->autosubmit#now" } %>
+        <%= form.select :days, options_for_select(Admin::CatalogList::DAYS_WORDS.merge(@list.days.to_s => @list.days_words).compact.invert, @list.days), { include_blank: "Any time" },
+              class: "field mt-1 block", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
       </label>
       <label class="field-label">Attention
         <%= form.select :flag, options_for_select(Admin::CatalogList::FLAG_WORDS.invert, @list.flag), { include_blank: "—" },
-              class: "field mt-1 block", data: { action: "change->autosubmit#now" } %>
+              class: "field mt-1 block", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
       </label>
       <label class="field-label">In the shop
         <%= form.select :shop, options_for_select([ [ "Yes", "yes" ], [ "No", "no" ] ], @list.shop), { include_blank: "All" },
-              class: "field mt-1 block", data: { action: "change->autosubmit#now" } %>
+              class: "field mt-1 block", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
       </label>
       <%= form.submit "Apply", name: nil, class: "btn btn-secondary" %>
     </div>

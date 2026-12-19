@@ -386,6 +386,21 @@ RSpec.describe "Admin products", type: :request do
         expect(listed_titles).to eq([ "Charlie Delisted Bust", "Bravo Naruto Figure", "Alpha Messmer Statue" ])
       end
 
+      it "answers a period beyond any date with the list of ten years, and names one day in the singular" do
+        get "/admin/products", params: { days: "99999999999999999999" }
+        expect(response).to have_http_status(:ok)
+        expect(page.at_css("#days-filter").text.squish).to eq("Remove filter Discovered: Last 3650 days")
+
+        get "/admin/products", params: { days: "1" }
+        expect(response).to have_http_status(:ok)
+        expect(page.at_css("#days-filter").text.squish).to eq("Remove filter Discovered: Last day")
+        # The select keeps a period it does not offer, so that another field's change does not drop it.
+        expect(page.at_css("select[name='days'] option[selected]").to_h.slice("value")).to eq("value" => "1")
+        expect(page.at_css("select[name='days'] option[selected]").text).to eq("Last day")
+        expect(page.css("form[action='/admin/products'] [data-autosubmit-target='field']").map { |field| field["name"] }).to eq(%w[supplier availability studio franchise days flag shop])
+        expect(page.at_css("form[action='/admin/products'] summary [data-autosubmit-target='count']").text).to eq(" (1 set)")
+      end
+
       it "ignores an unknown sort column safely" do
         get "/admin/products"
         default_order = listed_titles

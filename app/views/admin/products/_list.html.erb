@@ -5,7 +5,7 @@
     "q" => [ "Search", nil ], "supplier" => [ "Supplier", @suppliers.to_h { |supplier| [ supplier.slug, supplier.name ] } ],
     "availability" => [ "Availability", Product::AVAILABILITIES.to_h { |value| [ value, value.tr("_", " ").capitalize ] } ],
     "studio" => [ "Studio", nil ], "franchise" => [ "Franchise", nil ],
-    "days" => [ "Discovered", Admin::CatalogList::DAYS_WORDS.merge(@list.days.to_s => "Last #{@list.days} days") { |_, known, _| known } ],
+    "days" => [ "Discovered", { @list.days => @list.days_words } ],
     "flag" => [ "Attention", Admin::CatalogList::FLAG_WORDS ], "shop" => [ "In the shop", { "yes" => "Yes", "no" => "No" } ]
   }
 %>

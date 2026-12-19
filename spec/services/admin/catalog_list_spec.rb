@@ -115,6 +115,18 @@ RSpec.describe Admin::CatalogList do
     end
   end
 
+  # days=99999999999999999999 asked PostgreSQL for a date before any it takes, and the page answered 500.
+  it "takes a period of at most ten years, and words its chip in the singular for one day" do
+    world
+    every = titles
+
+    expect(list("days" => "99999999999999999999").days).to eq("3650")
+    expect(titles("days" => "99999999999999999999")).to eq(every)
+    expect(list("days" => "3651").days).to eq("3650")
+    expect(list("days" => "3650").days).to eq("3650")
+    expect([ "1", "7", "90", "today", nil ].map { |days| list("days" => days).days_words }).to eq([ "Last day", "Last 7 days", "Last 90 days", "Today", nil ])
+  end
+
   it "says which filters are set, in a fixed order, and what Shop import takes over" do
     filtered = list("shop" => "yes", "flag" => "delisted", "q" => "messmer", "status" => "complete", "days" => "7", "studio" => " rocket ", "sort" => "title")
 

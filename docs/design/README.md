@@ -327,7 +327,10 @@ its release, "Read the shop's stock") and post what they posted.
 **The form stands outside the frame.** It is a GET to the page into the
 frame (`data-turbo-frame`, `advance`), so that typing keeps the focus and
 the address follows: a select applies at once, the search after 300 ms
-(`autosubmit_controller.js`), "Apply" without JavaScript. What the tabs and
+(`autosubmit_controller.js`), "Apply" without JavaScript. Since the form is
+not drawn again with the frame, the controller counts the fields of "More
+filters" that hold a value before it submits and writes the number beside
+the summary, in the server's words ("(2 set)"), as text. What the tabs and
 the chips set is kept in the form as hidden fields, so that a search stays
 on a tab. A tab, a chip, "Clear all" and a sort link in a heading change
 what the form holds, so they load the whole page (`data-turbo-frame="_top"`)

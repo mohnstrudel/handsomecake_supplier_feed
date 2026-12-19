@@ -372,6 +372,9 @@ RSpec.describe "Admin shop import", type: :request do
       more = form.at_css("details.disclosure")
       expect(more["open"]).to be_nil
       expect(more.at_css("summary").text.squish).to eq("More filters (1 set)")
+      # The form stays when the frame loads: its controller counts these fields again before it submits.
+      expect(more.at_css("summary [data-autosubmit-target='count']").text).to eq(" (1 set)")
+      expect(form.css("[data-autosubmit-target='field']").map { |field| field["name"] }).to eq(%w[hold successor shop])
       expect(more.css("select").map { |select| select["name"] }).to eq(%w[hold successor shop])
       expect(more.css("select[name='hold'] option").map(&:text)).to eq([ "With or without hold", "Paused (2)", "Excluded by a person (0)", "Joined into a product of the shop (0)" ])
       expect(more.at_css("select[name='hold'] option[selected]")["value"]).to eq("paused")

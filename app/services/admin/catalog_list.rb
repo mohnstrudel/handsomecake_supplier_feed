@@ -31,6 +31,9 @@ module Admin
       "variants" => "Variants", "availability" => "Availability", "images" => "Images", "status" => "Extraction"
     }.freeze
     DAYS_WORDS = { "today" => "Today", "7" => "Last 7 days", "30" => "Last 30 days" }.freeze
+    # The longest period an address may ask for: ten years. A larger number is this one, so that the date the query
+    # counts from stays a date PostgreSQL takes (days=99999999999999999999 gave a 500).
+    MAX_DAYS = 3650
     FLAG_WORDS = { "needs_review" => "Needs review", "missing_images" => "Missing images", "unknown_price" => "Unknown full price", "delisted" => "Delisted" }.freeze
 
     attr_reader :q, :supplier, :status, :availability, :studio, :franchise, :days, :flag, :shop, :sort, :direction
@@ -43,7 +46,7 @@ module Admin
       @now = now
       @q, @supplier, @studio, @franchise = %w[q supplier studio franchise].map { |name| text(params[name]) }
       days = text(params["days"])
-      @days = days == "today" ? days : (days.to_i.to_s if days.to_i.positive?)
+      @days = days == "today" ? days : ([ days.to_i, MAX_DAYS ].min.to_s if days.to_i.positive?)
       @status = known(params["status"], Product::EXTRACTION_STATUSES)
       @availability = known(params["availability"], Product::AVAILABILITIES)
       @flag = known(params["flag"], FLAGS)
@@ -79,6 +82,14 @@ module Admin
     # What Shop import takes over when the list is switched (owner,
     # decision X): the search, and "in the shop".
     def compatible = { "q" => @q, "shop" => @shop }.compact
+
+    # The words of the period on its chip: "Today", "Last 7 days", and for a number the select does not offer "Last
+    # day" or "Last 90 days".
+    def days_words
+      return unless @days
+
+      DAYS_WORDS.fetch(@days) { @days == "1" ? "Last day" : "Last #{@days} days" }
+    end
 
     def filtered? = @status.present? || active.any?
 
