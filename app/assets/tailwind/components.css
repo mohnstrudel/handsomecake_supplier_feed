@@ -16,6 +16,13 @@
 @custom-variant rail (&:where([data-sidebar="collapsed"] *));
 @custom-variant drawer (&:where([data-drawer="open"] *));
 
+/*
+ * The layout of the product lists, set on <html> by listview_controller.js:
+ * `cards:` while they are shown as a grid of cards (data-list="grid"). A
+ * view names it for what a card hides or shows (`cards:hidden`).
+ */
+@custom-variant cards (&:where([data-list="grid"] *));
+
 @layer components {
   /* ------------------------------------------------------------ buttons */
 
@@ -365,6 +372,31 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* Below 640 px two stand side by side (owner, decision S): the tile above the label, the number at 28 px. */
+  @media (width < 40rem) {
+    .stat {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.625rem;
+      padding: 1rem;
+    }
+
+    .stat-icon {
+      width: 2.5rem;
+      height: 2.5rem;
+      border-radius: 0.75rem;
+    }
+
+    .stat-icon > svg {
+      width: 1.375rem;
+      height: 1.375rem;
+    }
+
+    .stat-value {
+      font-size: 1.75rem;
+    }
+  }
+
   /* ------------------------------------------------- row link, icon tile */
 
   /*
@@ -451,9 +483,17 @@
     color: var(--color-ink);
   }
 
-  .segmented-item[aria-current="true"] {
+  /* The chosen link, or the pressed button of a switch that is no link (the lists' "List · Grid"). */
+  .segmented-item[aria-current="true"],
+  .segmented-item[aria-pressed="true"] {
     background-color: var(--color-primary);
     color: var(--color-card);
+  }
+
+  .segmented-item > svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
   }
 
   /* A <progress>: how much of a budget is used. Its value and its max are attributes. */
@@ -614,6 +654,284 @@
     fill: var(--color-subtle);
     stroke: var(--color-primary);
     stroke-width: 2;
+  }
+
+  /* ------------------------------------------------------ tabs and chips */
+
+  /* The status tabs of a list: links in a row that wraps, each with its number; the current one carries aria-current. */
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+
+  .tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 2.25rem;
+    padding: 0.375rem 0.75rem;
+    border-radius: var(--radius-control);
+    color: var(--color-muted);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    white-space: nowrap;
+  }
+
+  .tab:hover {
+    background-color: var(--color-subtle);
+    color: var(--color-ink);
+  }
+
+  .tab[aria-current="true"] {
+    background-color: var(--color-ai-soft);
+    color: var(--color-ai-ink);
+    font-weight: 700;
+  }
+
+  .tab-count {
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A filter that is set: a link that removes it. Its text says the filter; the cross is decoration. */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    max-width: 100%;
+    min-height: 2rem;
+    padding: 0.25rem 0.5rem 0.25rem 0.75rem;
+    border-radius: 9999px;
+    background-color: var(--color-ai-soft);
+    color: var(--color-ai-ink);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    overflow-wrap: anywhere;
+  }
+
+  .chip:hover {
+    box-shadow: inset 0 0 0 1px var(--color-ai-ink);
+  }
+
+  .chip > svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+  }
+
+  /* ------------------------------------------------------------- picture */
+
+  /*
+   * The picture of a product in a list (admin/shared/_thumbnail): 60 x 80 px,
+   * never squeezed by a cell or a row (owner, decision U). In the grid of
+   * cards the same file fills the card's width at 3:4. The placeholder is a
+   * quiet area of the same size.
+   */
+  .thumb {
+    display: block;
+    flex: none;
+    width: 3.75rem;
+    height: 5rem;
+  }
+
+  .thumb-image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 0.5rem;
+    background-color: var(--color-subtle);
+    box-shadow: 0 0 0 1px var(--color-line);
+    object-fit: cover;
+  }
+
+  .thumb-empty {
+    border-radius: 0.5rem;
+    background-color: var(--color-subtle);
+    box-shadow: inset 0 0 0 1px var(--color-line);
+  }
+
+  /* The same file shown larger beside it; preview_controller.js places it in the window. */
+  .thumb-preview {
+    position: fixed;
+    z-index: 50;
+    width: 15rem;
+    height: 20rem;
+    border-radius: 0.75rem;
+    background-color: var(--color-card);
+    box-shadow: var(--shadow-card), 0 0 0 1px var(--color-line-strong);
+    object-fit: cover;
+    pointer-events: none;
+  }
+
+  /* -------------------------------------------------------- product list */
+
+  /*
+   * A list of products (Shop import, the supplier catalog): one table in one
+   * markup, laid out by the stylesheet in three ways. Its roles are written
+   * out (role="table", "row", "cell", ...), so that it stays a table for a
+   * screen reader whatever the layout; each cell names itself (data-cell).
+   *
+   *   1. A table, where the list itself is 56 rem wide or more.
+   *   2. Narrower, each row a block: the picture at the left, the product
+   *      beside it, the other cells under it. Nothing scrolls sideways.
+   *   3. A grid of cards, where <html> carries data-list="grid". What a card
+   *      hides or moves is the view's (`cards:hidden`, `cards:order-1`).
+   *
+   * In the second and the third the heading row is out of sight, not out
+   * of reach of a screen reader.
+   */
+  .product-list-frame {
+    container: product-list / inline-size;
+    overflow: clip;
+  }
+
+  .product-list {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+
+  .product-list th {
+    padding: 0.625rem 0.75rem;
+    background-color: var(--color-subtle);
+    color: var(--color-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-align: left;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .product-list td {
+    padding: 0.75rem;
+    vertical-align: top;
+  }
+
+  .product-list tbody tr {
+    border-top: 1px solid var(--color-line);
+  }
+
+  .product-list tbody tr:hover {
+    background-color: var(--color-subtle);
+  }
+
+  @container product-list (width < 56rem) {
+    .product-list,
+    .product-list tbody {
+      display: block;
+    }
+
+    .product-list thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .product-list tbody tr {
+      position: relative;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.375rem 1rem;
+      min-height: 6.5rem;
+      padding: 0.75rem 1rem 0.75rem 5.75rem;
+    }
+
+    .product-list td {
+      display: block;
+      padding: 0;
+    }
+
+    .product-list td[data-cell="picture"] {
+      position: absolute;
+      top: 0.75rem;
+      left: 1rem;
+    }
+
+    .product-list td[data-cell="product"] {
+      flex-basis: 100%;
+      min-width: 0;
+    }
+  }
+
+  /* The grid: cards on the page, two in a narrow list, more where there is room. */
+  [data-list="grid"] .product-list-frame {
+    overflow: visible;
+    border-color: transparent;
+    background-color: transparent;
+    box-shadow: none;
+  }
+
+  [data-list="grid"] .product-list,
+  [data-list="grid"] .product-list tbody {
+    display: block;
+  }
+
+  [data-list="grid"] .product-list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  [data-list="grid"] .product-list tbody {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  @container product-list (width >= 36rem) {
+    [data-list="grid"] .product-list tbody {
+      grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
+      gap: 1rem;
+    }
+  }
+
+  [data-list="grid"] .product-list tbody tr {
+    position: static;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-height: 0;
+    padding: 0.75rem;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    background-color: var(--color-card);
+    box-shadow: var(--shadow-card);
+  }
+
+  [data-list="grid"] .product-list tbody tr:hover {
+    background-color: var(--color-card);
+  }
+
+  [data-list="grid"] .product-list td {
+    position: static;
+    display: block;
+    flex-basis: auto;
+    min-width: 0;
+    padding: 0;
+  }
+
+  [data-list="grid"] .product-list .thumb {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 3 / 4;
+  }
+
+  /* A list that is loading: dimmed, nothing moves (Turbo sets `busy` on the frame). */
+  turbo-frame[busy] {
+    opacity: 0.6;
+    transition: opacity 160ms ease;
   }
 
   /* -------------------------------------------------------------- field */

@@ -458,11 +458,11 @@ RSpec.describe "Admin products", type: :request do
 
         expect(page.at_css("table thead th:nth-child(3)").text.strip).to eq("Shop")
         {
-          "Alpha Messmer Statue" => [ "text-emerald-600", "In the shop: active, read 19 Nov 2026 11:10 UTC, created by the import", alpha ],
-          "Charlie Delisted Bust" => [ "text-emerald-600", "In the shop: draft, read 19 Nov 2026 09:10 UTC, the shop had it", charlie ],
-          "Bravo Naruto Figure" => [ "text-zinc-300", "Not in the shop", bravo ],
-          "Delta Pending Import" => [ "text-zinc-300", "Not in the shop: not prepared yet", nil ],
-          "Echo Failed Fetch" => [ "text-zinc-300", "Not in the shop: not prepared yet", nil ]
+          "Alpha Messmer Statue" => [ "text-success-solid", "In the shop: active, read 19 Nov 2026 11:10 UTC, created by the import", alpha ],
+          "Charlie Delisted Bust" => [ "text-success-solid", "In the shop: draft, read 19 Nov 2026 09:10 UTC, the shop had it", charlie ],
+          "Bravo Naruto Figure" => [ "text-line-strong", "Not in the shop", bravo ],
+          "Delta Pending Import" => [ "text-line-strong", "Not in the shop: not prepared yet", nil ],
+          "Echo Failed Fetch" => [ "text-line-strong", "Not in the shop: not prepared yet", nil ]
         }.each do |title, (colour, text, product)|
           cell = shop_cells.fetch(title)
           expect(cell.css("svg").size).to eq(1)
@@ -486,7 +486,7 @@ RSpec.describe "Admin products", type: :request do
         get "/admin/products"
 
         expect(shop_cells.fetch("Golf Unread Statue").at_css(".sr-only").text).to eq("In the shop: status not read yet, the shop had it")
-        expect(css_classes(shop_cells.fetch("Golf Unread Statue").at_css("svg"))).to include("text-emerald-600")
+        expect(css_classes(shop_cells.fetch("Golf Unread Statue").at_css("svg"))).to include("text-success-solid")
       end
 
       it "filters by it, together with the other filters" do
@@ -537,7 +537,7 @@ RSpec.describe "Admin products", type: :request do
         end
 
         expect(count_queries { get "/admin/products" }).to eq(queries)
-        expect(shop_cells.values.count { |cell| css_classes(cell.at_css("svg")).include?("text-emerald-600") }).to eq(5)
+        expect(shop_cells.values.count { |cell| css_classes(cell.at_css("svg")).include?("text-success-solid") }).to eq(5)
       end
     end
 

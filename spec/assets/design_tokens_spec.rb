@@ -5,7 +5,7 @@ require "rails_helper"
 # read on the surface it stands on, that no colour is written outside
 # tokens.css, and that the bridge for the pages not yet rebuilt only shrinks.
 RSpec.describe "The design tokens" do
-  VIEWS_THAT_NAME_ZINC = 40
+  VIEWS_THAT_NAME_ZINC = 38
 
   it "holds the ten colours of the brief, exactly" do
     expect(design_tokens).to include(
@@ -34,6 +34,9 @@ RSpec.describe "The design tokens" do
     %w[card primary], %w[card error-ink], %w[primary card], %w[primary ai-soft],
     %w[ai-ink ai-soft], %w[success-ink success-soft], %w[review-ink review-soft], %w[error-ink error-soft], %w[info-ink info-soft],
     %w[ai-ink card], %w[success-ink card], %w[review-ink card], %w[error-ink card], %w[info-ink card],
+    # A row of a list turns subtle under the pointer: what stands in it in a tone's colour, a reason of
+    # Shop import or a word of the shop, is read there too (#77, PR 3).
+    %w[review-ink subtle], %w[error-ink subtle], %w[info-ink subtle], %w[ai-ink subtle], %w[success-ink subtle],
     # The dashboard's tinted key figures: the label and the number are ink, a note is muted.
     %w[ink info-soft], %w[ink review-soft], %w[ink error-soft], %w[ink success-soft],
     %w[muted info-soft], %w[muted review-soft], %w[muted error-soft], %w[muted success-soft],

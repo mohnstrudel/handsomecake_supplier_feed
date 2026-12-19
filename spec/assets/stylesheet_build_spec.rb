@@ -73,6 +73,42 @@ RSpec.describe "The stylesheet", type: :request do
     expect(classes.reject { |name| css.match?(/\.#{name}[\s,:{>\[]/) }).to be_empty
   end
 
+  # The product lists (#77, PR 3; docs/design/README.md, "The lists").
+  it "holds the components of the lists and the layout of their grid" do
+    classes = %w[tabs tab tab-count chip thumb thumb-image thumb-empty thumb-preview product-list product-list-frame]
+
+    expect(classes.reject { |name| css.match?(/\.#{name}[\s,:{>\[]/) }).to be_empty
+    # The variant `cards:` of a view, and the grid it switches the list to.
+    expect(css).to include('[data-list="grid"] .product-list tbody')
+    expect(declarations(".product-list-frame").join).to include("container: product-list / inline-size;")
+    expect(css).to match(/@container product-list \(width < 56rem\)/).and match(/@container product-list \(width >= 36rem\)/)
+    expect(declarations('[data-list="grid"] .product-list .thumb').join).to include("width: 100%;", "aspect-ratio: 3 / 4;")
+    expect(declarations(".thumb").join).to include("width: 3.75rem;", "height: 5rem;", "flex: none;")
+    expect(declarations(".thumb-empty").join).to include("background-color: var(--color-subtle);")
+    expect(declarations(".thumb-preview").join).to include("position: fixed;", "pointer-events: none;")
+  end
+
+  it "marks the current tab, a filter's chip and the pressed button of a switch by their state, in colours that can be read" do
+    expect(declarations('.tab[aria-current="true"]').join).to include("background-color: var(--color-ai-soft);", "color: var(--color-ai-ink);")
+    expect(declarations(".chip").join).to include("background-color: var(--color-ai-soft);", "color: var(--color-ai-ink);")
+    expect(declarations(".tab").join).to include("color: var(--color-muted);")
+    expect(declarations('.segmented-item[aria-pressed="true"]')).to eq(declarations('.segmented-item[aria-current="true"]'))
+    expect(contrast(token("ai-ink"), token("ai-soft"))).to be >= 4.5
+    expect(contrast(token("muted"), token("card"))).to be >= 4.5
+  end
+
+  it "dims a list while it loads, by the attribute Turbo sets and not by aria-busy" do
+    expect(declarations("turbo-frame[busy]").join).to include("opacity: 0.6;")
+  end
+
+  # Owner, decision S: the dashboard's four key figures in two compact columns on a phone.
+  it "draws a key figure compact below 640 px, the tile above the label and the number at 28 px" do
+    block = css[/@media \(width < 40rem\)\s*\{\s*\.stat\s*\{.*?\n  \}/m]
+
+    expect(block).to be_present
+    expect(block).to include("flex-direction: column;", "font-size: 1.75rem;")
+  end
+
   # From 768 px the entries of the status line stand in a row with a divider between two of them. Which entry
   # starts a row when they wrap is the browser's to decide, so no entry is told apart by its place: every entry
   # draws its divider at its start, and the list is moved left by a divider and its room and cut off there.
