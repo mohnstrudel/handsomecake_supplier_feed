@@ -24,6 +24,15 @@ module Admin
     # the tabs' and has no chip.
     FILTERS = %w[q supplier availability studio franchise days flag shop].freeze
 
+    # The words of the tabs, the selects and the chips, by value.
+    STATUS_WORDS = { "complete" => "Complete", "partial" => "Partial", "pending" => "Pending", "failed" => "Failed" }.freeze
+    SORT_WORDS = {
+      "first_seen" => "First discovered", "title" => "Title", "studio" => "Studio", "franchise" => "Franchise", "price" => "Full price",
+      "variants" => "Variants", "availability" => "Availability", "images" => "Images", "status" => "Extraction"
+    }.freeze
+    DAYS_WORDS = { "today" => "Today", "7" => "Last 7 days", "30" => "Last 30 days" }.freeze
+    FLAG_WORDS = { "needs_review" => "Needs review", "missing_images" => "Missing images", "unknown_price" => "Unknown full price", "delisted" => "Delisted" }.freeze
+
     attr_reader :q, :supplier, :status, :availability, :studio, :franchise, :days, :flag, :shop, :sort, :direction
 
     # now: the time "today" and "the last N days" count from. "Today" is
@@ -34,7 +43,7 @@ module Admin
       @now = now
       @q, @supplier, @studio, @franchise = %w[q supplier studio franchise].map { |name| text(params[name]) }
       days = text(params["days"])
-      @days = days if days == "today" || days.to_i.positive?
+      @days = days == "today" ? days : (days.to_i.to_s if days.to_i.positive?)
       @status = known(params["status"], Product::EXTRACTION_STATUSES)
       @availability = known(params["availability"], Product::AVAILABILITIES)
       @flag = known(params["flag"], FLAGS)
@@ -72,6 +81,14 @@ module Admin
     def compatible = { "q" => @q, "shop" => @shop }.compact
 
     def filtered? = @status.present? || active.any?
+
+    # The list's address as the values it took leave it: what a tab, a chip,
+    # a sort link and a page link start from, so that none carries a value
+    # the list ignored. The order only where it is not the default.
+    def query
+      order = { "sort" => @sort, "direction" => @direction } unless @sort == "first_seen" && @direction == "desc"
+      active.merge("status" => @status).merge(order || {}).compact
+    end
 
     # The listings of a page that the filters "Missing images" and "Unknown
     # full price" would list: their badges in the column "Attention", by

@@ -110,12 +110,17 @@ module Admin
     end
 
     # The page's own address with some of its parameters changed; a blank
-    # value drops one, and the page number is always dropped: a list whose
-    # filter or order changes starts at its first page. Built from the path
-    # and the query alone, so that no parameter can name another host or
-    # route, as url_for would take "host" or "controller" from the query.
+    # value drops one, and the page number is dropped unless it is the
+    # change: a list whose filter or order changes starts at its first page.
+    # A product list starts from the values its reader took (@list, #query
+    # of Admin::ImportList and Admin::CatalogList), so that an address
+    # carries no value the list ignored; another page from its query. Built
+    # from the path and the query alone, so that no parameter can name
+    # another host or route, as url_for would take "host" or "controller"
+    # from the query.
     def query_address(changes = {})
-      query = request.query_parameters.except("page").merge(changes.stringify_keys).compact_blank
+      base = @list.respond_to?(:query) ? @list.query : request.query_parameters
+      query = base.except("page").merge(changes.stringify_keys).compact_blank
       query.empty? ? request.path : "#{request.path}?#{query.to_query}"
     end
 

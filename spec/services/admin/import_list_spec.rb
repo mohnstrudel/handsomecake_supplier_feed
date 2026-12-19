@@ -116,6 +116,12 @@ RSpec.describe Admin::ImportList do
     expect(list("state" => "ready")).to be_filtered
   end
 
+  it "gives the address of what it took, without a value it ignored" do
+    expect(list("q" => " reze ", "state" => "ready", "shop" => "maybe", "hold" => "paused", "page" => "2", "controller" => "x").query)
+      .to eq("q" => "reze", "hold" => "paused", "state" => "ready")
+    expect(list.query).to eq({})
+  end
+
   describe "#step_notes" do
     def step(prepared, name, status, reason = nil)
       prepared.steps.create!(name: name, status: status, blocked_reason: reason, input_fingerprint: "x")

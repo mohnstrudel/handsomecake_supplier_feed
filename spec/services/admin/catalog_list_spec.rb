@@ -124,6 +124,14 @@ RSpec.describe Admin::CatalogList do
     expect(list("status" => "failed")).to be_filtered
   end
 
+  it "gives the address of what it took, without a value it ignored, and the order only where it is not the default" do
+    expect(list("q" => " messmer ", "status" => "failed", "flag" => "bogus", "sort" => "(SELECT 1)", "page" => "3", "host" => "evil.example").query)
+      .to eq("q" => "messmer", "status" => "failed")
+    expect(list("sort" => "title", "direction" => "desc").query).to eq("sort" => "title", "direction" => "desc")
+    expect(list("sort" => "first_seen", "direction" => "asc").query).to eq("sort" => "first_seen", "direction" => "asc")
+    expect(list("sort" => "first_seen", "direction" => "desc", "days" => "7abc").query).to eq("days" => "7")
+  end
+
   it "finds the listings of a page that would be listed as missing images or with an unknown full price, by the filters' scopes" do
     world
     page = list.scope.to_a

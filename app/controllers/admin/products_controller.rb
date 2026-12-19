@@ -12,6 +12,9 @@ module Admin
       @sort, @direction = @list.sort, @list.direction
       @products = paginate(@list.scope)
       @shop_links = ShopLinks.for(@products)
+      @attention = @list.attention(@products.map(&:id))
+      # A search, a select or a page link reloads the frame alone: the list, its tabs and its chips.
+      render(partial: "list") if turbo_frame_request_id == "products"
     end
 
     def show

@@ -69,6 +69,11 @@ module Admin
 
     def filtered? = @state.present? || active.any?
 
+    # The list's address as the values it took leave it: what a tab, a chip
+    # and a page link start from, so that none carries a value the list
+    # ignored.
+    def query = active.merge("state" => @state).compact
+
     # { prepared product ID => StepNote } of the products of a page that
     # have a step that failed or is blocked. One query.
     def step_notes(ids)
