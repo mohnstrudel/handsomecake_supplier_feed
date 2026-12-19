@@ -82,6 +82,7 @@ RSpec.describe Imports::Automation::Mode do
     expect { mode(stage: "activate", stock: true) }.not_to change { [ AutomationStop.count, Setting.count, SettingChange.count ] }
 
     callers = Rails.root.glob("{app,lib}/**/*.{rb,rake}").select { |file| file.read.match?(/\bMode\.current\b/) }.map { |file| file.relative_path_from(Rails.root).to_s }
-    expect(callers - [ "app/controllers/admin/dashboard_controller.rb" ]).to eq([])
+    # The pill of the dashboard and of Shop import's status bar (#77, PR 3): admin pages that read, no run and no writer.
+    expect(callers - [ "app/controllers/admin/dashboard_controller.rb", "app/controllers/admin/imports_controller.rb" ]).to eq([])
   end
 end

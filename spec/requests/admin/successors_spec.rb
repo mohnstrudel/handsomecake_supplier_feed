@@ -241,7 +241,7 @@ RSpec.describe "Admin successor listings", type: :request do
       expect(page.text.squish).to include("2 with a successor proposed")
 
       get admin_imports_path(successor: "proposed")
-      shown = page.css("tbody tr td:nth-child(3) .font-mono").map { |cell| cell.text.strip }
+      shown = page.css("tbody tr").map { |row| row.at_css("td[data-cell='product'] .font-mono").text.strip }
       expect(shown).to contain_exactly(old.import_key, fresh.import_key)
       expect(shown).not_to include(bystander.import_key)
     end
@@ -254,7 +254,8 @@ RSpec.describe "Admin successor listings", type: :request do
 
       row = page.css("tbody tr").sole
       expect(row.text.squish).to include("joined", "Joined into Messmer | 1:6 Resin Statue | by Singularity Studio")
-      expect(row.css("a").map { |link| link["href"] }.uniq).to eq([ tab(candidate.product) ])
+      # The row's links (#77, PR 3: its name, its reason, its shop and its card's action) all lead to that product's page.
+      expect(row.css("a").map { |link| link["href"].split("#").first }.uniq).to eq([ tab(candidate.product) ])
     end
   end
 end

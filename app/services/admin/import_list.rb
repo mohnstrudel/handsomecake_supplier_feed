@@ -18,6 +18,15 @@ module Admin
     # "In the shop" values the supplier catalog takes too (Admin::CatalogList).
     COMPATIBLE_SHOP = %w[yes no].freeze
 
+    # The words of the tabs, the selects and the chips, by value.
+    STATE_WORDS = { "new" => "Taken in", "waiting" => "Waiting", "failed" => "Failed", "review" => "Review", "ready" => "Ready", "excluded" => "Excluded" }.freeze
+    HOLD_WORDS = { "paused" => "Paused", "excluded" => "Excluded by a person", "joined" => "Joined into a product of the shop" }.freeze
+    SHOP_WORDS = {
+      "yes" => "In the shop", "created" => "Created by the import", "existing" => "The shop had it", "open" => "In the shop, something open",
+      "no" => "Not in the shop", "would_create" => "Dry run: would create", "would_complete" => "Dry run: would complete",
+      "dry_run_blocked" => "Dry run: blocked", "nothing_to_send" => "Dry run: nothing to send"
+    }.freeze
+
     # Why a product that failed or waits does: the first step that failed,
     # else the first that is blocked, in the order of the pipeline.
     StepNote = Data.define(:step, :status, :blocked_reason) do
