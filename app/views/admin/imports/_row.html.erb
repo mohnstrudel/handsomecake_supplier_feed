@@ -21,7 +21,7 @@
   <td role="cell" data-cell="picture" class="cards:-order-2">
     <%= path ? link_to(thumbnail, path, tabindex: -1, data: { turbo_frame: "_top" }, class: "block") : thumbnail %>
   </td>
-  <td role="cell" data-cell="product" class="min-w-56">
+  <td role="cell" data-cell="product">
     <%= path ? link_to(name, path, data: { turbo_frame: "_top" }, title: name, class: "line-clamp-2 rounded font-semibold text-ink hover:underline") : tag.span(name, class: "font-semibold text-ink") %>
     <% if into %><div class="mt-0.5 text-xs text-muted">Joined into <%= into.title.presence || into.import_key %></div><% end %>
     <% if facts.any? %>

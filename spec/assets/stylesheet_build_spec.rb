@@ -88,6 +88,22 @@ RSpec.describe "The stylesheet", type: :request do
     expect(declarations(".thumb-preview").join).to include("position: fixed;", "pointer-events: none;")
   end
 
+  # The screenshots of PR 3 found a card of 172 px whose name was held at 224 px by a utility on the cell (min-w-56),
+  # which beats a component: the page scrolled sideways on a phone and names ran into the next card.
+  it "keeps the product's column wide in the table only, and sets it free in a block and in a card" do
+    table = declarations('.product-list td[data-cell="product"]')
+
+    expect(table).to include("min-width: 14rem;", a_string_including("min-width: 0;"))
+    expect(declarations('[data-list="grid"] .product-list td').join).to include("min-width: 0;")
+    # A card's cells are one column as wide as the card, also below 56 rem, where a row of the list wraps and centres
+    # them: else the placeholder of a product without an approved image has no width, or no height, at all.
+    expect(declarations('[data-list="grid"] .product-list tbody tr').join).to include("align-items: stretch;", "flex-wrap: nowrap;")
+    expect(css.index('[data-list="grid"] .product-list td {')).to be > css.index(/\.product-list td\[data-cell="product"\]\s*\{\s*min-width: 14rem;/)
+    rows = Rails.root.glob("app/views/admin/{imports,products}/_row.html.erb")
+    expect(rows.size).to eq(2)
+    expect(rows.select { |file| file.read.match?(/\bmin-w-/) }).to eq([])
+  end
+
   it "marks the current tab, a filter's chip and the pressed button of a switch by their state, in colours that can be read" do
     expect(declarations('.tab[aria-current="true"]').join).to include("background-color: var(--color-ai-soft);", "color: var(--color-ai-ink);")
     expect(declarations(".chip").join).to include("background-color: var(--color-ai-soft);", "color: var(--color-ai-ink);")

@@ -14,7 +14,7 @@
   <td role="cell" data-cell="picture" class="cards:-order-2">
     <%= link_to path, data: { turbo_frame: "_top" }, tabindex: -1, class: "block" do %><%= render "admin/shared/thumbnail", url: product.thumbnail_url %><% end %>
   </td>
-  <td role="cell" data-cell="product" class="min-w-56">
+  <td role="cell" data-cell="product">
     <%= link_to product.title, path, data: { turbo_frame: "_top" }, title: product.title, class: "line-clamp-2 rounded font-semibold text-ink hover:underline" %>
     <% if facts.any? %><div class="mt-0.5 text-muted"><%= facts.join(" · ") %></div><% end %>
     <div class="mt-0.5 text-xs text-muted cards:hidden"><%= [ ("##{product.external_id}" if product.external_id), product.supplier.slug ].compact.join(" · ") %></div>

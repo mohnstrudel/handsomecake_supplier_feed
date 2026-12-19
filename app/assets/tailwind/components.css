@@ -816,6 +816,11 @@
     border-top: 1px solid var(--color-line);
   }
 
+  /* The product's column keeps room for its name in the table; a block and a card set it free (below). */
+  .product-list td[data-cell="product"] {
+    min-width: 14rem;
+  }
+
   .product-list tbody tr:hover {
     background-color: var(--color-subtle);
   }
@@ -901,6 +906,10 @@
     position: static;
     display: flex;
     flex-direction: column;
+    /* One column of cells as wide as the card, also where a narrow list wraps and centres them (above): a column
+       that wraps is measured too short, and a picture without a file would lose its height. */
+    flex-wrap: nowrap;
+    align-items: stretch;
     gap: 0.5rem;
     min-height: 0;
     padding: 0.75rem;
