@@ -198,7 +198,7 @@ RSpec.describe Imports::Automation::Maintenances do
       expect(shop.stock_of(sku_of(2))).to eq(1)
       expect(run).to have_attributes(status: "done", stock_stop: nil)
       expect(numbers(run, :stock_blocked, :stock_written)).to eq([ 1, 1 ])
-      expect(Imports::Automation::MaintenanceCheck.new.refusal(q.reload)).to be_nil
+      expect(Imports::Automation::MaintenanceCheck.new(now: at(14, 30)).refusal(q.reload)).to be_nil
     end
 
     it "overwrites nothing where a unit was sold during the write itself, and takes the next product" do
@@ -332,7 +332,7 @@ RSpec.describe Imports::Automation::Maintenances do
       expect(shop.mutations).to be_empty
       expect(maintenances(r).count).to eq(before)
       expect(run.number(:stock_waiting)).to eq(1)
-      expect(Imports::Automation::MaintenanceCheck.new.summary["waiting"]).to eq("supplier_refused" => 1)
+      expect(Imports::Automation::MaintenanceCheck.new(now: at(14, 30)).summary["waiting"]).to eq("supplier_refused" => 1)
     end
   end
 
