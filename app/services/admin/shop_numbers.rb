@@ -17,6 +17,13 @@ module Admin
     # them in the import: an excluded one counts.
     def listings = @listings ||= Product.not_delisted.count
 
+    # The listings whose details were read, that are not delisted and that
+    # no prepared product is made from: what Shop import says is not
+    # prepared yet.
+    def not_prepared
+      @not_prepared ||= Product.published.not_delisted.where.not(id: PreparedProductSource.select(:product_id)).count
+    end
+
     def prepared = states.values.sum
     def ready = states.fetch("ready", 0)
     def excluded = states.fetch("excluded", 0)

@@ -118,4 +118,41 @@ RSpec.describe Admin::UiHelper, type: :helper do
       expect(helper.change_summary(change)).not_to be_html_safe
     end
   end
+
+  # The lists of #77, PR 3: a price that is not known in the tokens' colour of an error, and the sort order of the
+  # catalog's headings out of the list's frame, since the form outside it holds the order too.
+  describe "the prices and the sort links of the lists" do
+    palette = /\b(?:zinc|slate|gray|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/
+
+    it "says that a price is unknown in words, in the colour of an error, and never 0" do
+      product = build(:product, min_full_price: nil, max_full_price: nil, currency: "USD")
+
+      [ helper.money(nil, "USD"), helper.price_range(product) ].each do |html|
+        span = Nokogiri::HTML5.fragment(html).at_css("span")
+        expect([ span.text, span["class"] ]).to eq([ "unknown", "text-error-ink" ])
+        expect(html).not_to match(palette)
+      end
+      expect(helper.price_range(build(:product, min_full_price: BigDecimal("609"), max_full_price: BigDecimal("689.5"), currency: "USD"))).to eq("609.00 – 689.50 USD")
+      expect(helper.money(BigDecimal("1234.5"), "EUR")).to eq("1,234.50 EUR")
+    end
+
+    it "sorts descending first and the other way round on the second click, leaving the frame and dropping the page" do
+      controller.request.path = "/admin/products"
+      allow(controller.request).to receive(:query_parameters).and_return({ "q" => "reze", "page" => "3", "sort" => "title", "direction" => "desc" }.with_indifferent_access)
+      assign(:sort, "title")
+      assign(:direction, "desc")
+
+      active = Nokogiri::HTML5.fragment(helper.sort_link("Title", "title")).at_css("a")
+      other = Nokogiri::HTML5.fragment(helper.sort_link("Full price", "price")).at_css("a")
+
+      expect(active.text).to eq("Title ↓")
+      expect(Rack::Utils.parse_query(URI(active["href"]).query)).to eq("q" => "reze", "sort" => "title", "direction" => "asc")
+      expect(Rack::Utils.parse_query(URI(other["href"]).query)).to eq("q" => "reze", "sort" => "price", "direction" => "desc")
+      expect([ active, other ].map { |link| link["data-turbo-frame"] }).to eq(%w[_top _top])
+      expect(active["class"].split).to include("text-ink")
+      expect(other["class"].split).to include("text-muted")
+      expect(active["class"] + other["class"]).not_to match(palette)
+      expect([ helper.sort_state("title"), helper.sort_state("price") ]).to eq([ "descending", nil ])
+    end
+  end
 end

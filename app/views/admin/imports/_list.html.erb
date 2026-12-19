@@ -1,0 +1,42 @@
+<%# The frame of Shop import: the tabs with their numbers (owner, decision W), the chips of the filters that are set, the
+    list and its pages. A request of the frame gets this alone (Admin::ImportsController#index), without the bar. -%>
+<%
+  chips = {
+    "q" => [ "Search", nil ], "hold" => [ "Hold", Admin::ImportList::HOLD_WORDS ], "successor" => [ "Successor", { "proposed" => "proposed" } ],
+    "shop" => [ "Shop", Admin::ImportList::SHOP_WORDS ], "draft" => [ "Stage 2", Imports::Automation::DraftCheck::LABELS ],
+    "stock" => [ "Stock", Imports::Automation::MaintenanceCheck::LABELS ], "activation" => [ "Stage 3", Imports::Automation::ActivationCheck::LABELS ]
+  }
+%>
+<%= turbo_frame_tag "prepared", class: "mt-4 block", data: { turbo_action: "advance" } do %>
+  <%= filter_tabs(@list.state_counts, @list.total, param: "state", labels: Admin::ImportList::STATE_WORDS, current: @list.state, label: "State") %>
+  <% if @list.active.any? %>
+    <div class="mt-3 flex flex-wrap items-center gap-2"><%= filter_chips(@list.active, chips) %> <%= clear_all %></div>
+  <% end %>
+
+  <% if @prepared.any? %>
+    <div class="card product-list-frame mt-3">
+      <table class="product-list" role="table" aria-label="Prepared products">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col" data-cell="picture"><span class="sr-only">Picture</span></th>
+            <th role="columnheader" scope="col" data-cell="product">Product</th>
+            <th role="columnheader" scope="col" data-cell="state">State</th>
+            <th role="columnheader" scope="col" data-cell="reason">Open</th>
+            <th role="columnheader" scope="col" data-cell="price" class="text-right">Price</th>
+            <th role="columnheader" scope="col" data-cell="shop">Shop</th>
+            <th role="columnheader" scope="col" data-cell="time">Changed</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          <%= render partial: "row", collection: @prepared, as: :prepared %>
+        </tbody>
+      </table>
+    </div>
+  <% else %>
+    <div class="card mt-3 px-6 py-10 text-center text-muted">
+      <p>No prepared product<%= " matches" if @list.filtered? %>. A listing is prepared from its "Prepared data" tab, or with <code class="font-mono text-xs">bin/rails imports:prepare</code>.</p>
+      <% if @list.filtered? %><p class="mt-2"><%= clear_all %></p><% end %>
+    </div>
+  <% end %>
+  <%= render "admin/shared/pagination", live: true %>
+<% end %>

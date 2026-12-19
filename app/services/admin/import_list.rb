@@ -1,0 +1,126 @@
+module Admin
+  # The list of Shop import (/admin/imports) as its filters leave it: the
+  # rows, the numbers on its status tabs and the filters that are set, from
+  # one object, so that no filter is counted a second way. It reads the
+  # database alone. A value it does not know is ignored, and so is an array
+  # or a hash: only a String counts, as Admin::BaseController#text_param
+  # reads it.
+  #
+  #   list = Admin::ImportList.new(request.query_parameters)
+  #   list.scope          # the rows, newest change first
+  #   list.state_counts   # { "ready" => 3, … } under every other filter that is set
+  #   list.active         # { "q" => "reze", "hold" => "paused" }: what a chip shows
+  class ImportList
+    # The filters a chip shows and removes, in their order. The state is the
+    # tabs' and has no chip.
+    FILTERS = %w[q hold successor shop draft stock activation].freeze
+    SUCCESSORS = %w[proposed].freeze
+    # "In the shop" values the supplier catalog takes too (Admin::CatalogList).
+    COMPATIBLE_SHOP = %w[yes no].freeze
+
+    # The words of the tabs, the selects and the chips, by value.
+    STATE_WORDS = { "new" => "Taken in", "waiting" => "Waiting", "failed" => "Failed", "review" => "Review", "ready" => "Ready", "excluded" => "Excluded" }.freeze
+    HOLD_WORDS = { "paused" => "Paused", "excluded" => "Excluded by a person", "joined" => "Joined into a product of the shop" }.freeze
+    SHOP_WORDS = {
+      "yes" => "In the shop", "created" => "Created by the import", "existing" => "The shop had it", "open" => "In the shop, something open",
+      "no" => "Not in the shop", "would_create" => "Dry run: would create", "would_complete" => "Dry run: would complete",
+      "dry_run_blocked" => "Dry run: blocked", "nothing_to_send" => "Dry run: nothing to send"
+    }.freeze
+
+    # Why a product that failed or waits does: the first step that failed,
+    # else the first that is blocked, in the order of the pipeline.
+    StepNote = Data.define(:step, :status, :blocked_reason) do
+      def failed? = status == "failed"
+    end
+
+    attr_reader :q, :state, :hold, :shop, :successor, :draft, :stock, :activation
+
+    def initialize(params)
+      params = params.to_h.transform_keys(&:to_s)
+      query = params["q"]
+      @q = query.strip.presence if query.is_a?(String)
+      @state = known(params["state"], PreparedProduct::STATES)
+      @hold = known(params["hold"], PreparedProduct::HOLDS)
+      @shop = known(params["shop"], ShopLinks::FILTERS)
+      @successor = known(params["successor"], SUCCESSORS)
+      # What the scheduled run would create, keep of the stock or activate,
+      # or why a product waits: the page of the scheduled runs links here.
+      @draft = known(params["draft"], Imports::Automation::DraftCheck.filters)
+      @stock = known(params["stock"], Imports::Automation::MaintenanceCheck.filters)
+      @activation = known(params["activation"], Imports::Automation::ActivationCheck.filters)
+    end
+
+    # The prepared products the filters leave, newest change first.
+    def scope
+      conditions(PreparedProduct.all).then { |scope| @state ? scope.where(state: @state) : scope }
+                                     .includes(:franchise, :variants, :sources).order(updated_at: :desc, id: :desc)
+    end
+
+    # { state => count } of what every other filter that is set leaves: the
+    # number on a tab is what a click on it lists (owner, decision W).
+    # Without a filter these are Admin::ShopNumbers#states. One query.
+    def state_counts = @state_counts ||= conditions(PreparedProduct.all).group(:state).count
+
+    def total = state_counts.values.sum
+
+    # { hold => count } of every prepared product, as the select of the hold
+    # shows them.
+    def hold_counts = @hold_counts ||= PreparedProduct.where.not(hold: nil).group(:hold).count
+
+    # The filters that are set, without the state, in the order of FILTERS:
+    # { "q" => "reze", "hold" => "paused" }.
+    def active = FILTERS.filter_map { |name| [ name, public_send(name) ] if public_send(name) }.to_h
+
+    # What the supplier catalog takes over when the list is switched
+    # (owner, decision X): the search, and "in the shop" where it is yes or
+    # no.
+    def compatible = { "q" => @q, "shop" => (@shop if COMPATIBLE_SHOP.include?(@shop)) }.compact
+
+    def filtered? = @state.present? || active.any?
+
+    # The list's address as the values it took leave it: what a tab, a chip
+    # and a page link start from, so that none carries a value the list
+    # ignored.
+    def query = active.merge("state" => @state).compact
+
+    # { prepared product ID => StepNote } of the products of a page that
+    # have a step that failed or is blocked. One query.
+    def step_notes(ids)
+      return {} if ids.empty?
+
+      order = Imports::Pipeline::STEP_NAMES
+      ImportStep.where(prepared_product_id: ids, status: %w[failed blocked]).order(:id)
+                .pluck(:prepared_product_id, :name, :status, :blocked_reason)
+                .group_by(&:first).transform_values do |steps|
+                  first = steps.min_by { |_, name, status, _| [ status == "failed" ? 0 : 1, order.index(name) || order.size ] }
+                  StepNote.new(step: first[1], status: first[2], blocked_reason: first[3])
+                end
+    end
+
+    private
+
+    def known(value, values) = (value if value.is_a?(String) && values.include?(value))
+
+    # Every filter but the state. The checks of the scheduled run are asked
+    # once a request: the rows and the counts take the same IDs.
+    def conditions(scope)
+      scope = scope.where(hold: @hold) if @hold
+      scope = ShopLinks.prepared(scope, @shop) if @shop
+      scope = scope.successor_proposed if @successor
+      scope = scope.where(id: draft_ids) if @draft
+      scope = scope.where(id: stock_ids) if @stock
+      scope = scope.where(id: activation_ids) if @activation
+      return scope unless @q
+
+      pattern = "%#{PreparedProduct.sanitize_sql_like(@q)}%"
+      scope.where(
+        "prepared_products.title ILIKE :q OR prepared_products.character ILIKE :q OR prepared_products.import_key ILIKE :q " \
+        "OR EXISTS (SELECT 1 FROM prepared_variants pv WHERE pv.prepared_product_id = prepared_products.id AND pv.sku ILIKE :q)", q: pattern
+      )
+    end
+
+    def draft_ids = @draft_ids ||= Imports::Automation::DraftCheck.new.ids_with(@draft)
+    def stock_ids = @stock_ids ||= Imports::Automation::MaintenanceCheck.new.ids_with(@stock)
+    def activation_ids = @activation_ids ||= Imports::Automation::ActivationCheck.new.ids_with(@activation)
+  end
+end

@@ -1,0 +1,44 @@
+<%# The frame of the supplier catalog: the tabs with their numbers (owner, decision W), the chips of the filters that are
+    set, the list and its pages. A request of the frame gets this alone (Admin::ProductsController#index). -%>
+<%
+  chips = {
+    "q" => [ "Search", nil ], "supplier" => [ "Supplier", @suppliers.to_h { |supplier| [ supplier.slug, supplier.name ] } ],
+    "availability" => [ "Availability", Product::AVAILABILITIES.to_h { |value| [ value, value.tr("_", " ").capitalize ] } ],
+    "studio" => [ "Studio", nil ], "franchise" => [ "Franchise", nil ],
+    "days" => [ "Discovered", { @list.days => @list.days_words } ],
+    "flag" => [ "Attention", Admin::CatalogList::FLAG_WORDS ], "shop" => [ "In the shop", { "yes" => "Yes", "no" => "No" } ]
+  }
+%>
+<%= turbo_frame_tag "products", class: "mt-4 block", data: { turbo_action: "advance" } do %>
+  <%= filter_tabs(@list.status_counts, @list.total, param: "status", labels: Admin::CatalogList::STATUS_WORDS, current: @list.status, label: "Extraction") %>
+  <% if @list.active.any? %>
+    <div class="mt-3 flex flex-wrap items-center gap-2"><%= filter_chips(@list.active, chips) %> <%= clear_all %></div>
+  <% end %>
+
+  <% if @products.any? %>
+    <div class="card product-list-frame mt-3">
+      <table class="product-list" role="table" aria-label="Supplier catalog">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col" data-cell="picture"><span class="sr-only">Picture</span></th>
+            <%= tag.th sort_link("Product", "title"), role: "columnheader", scope: "col", data: { cell: "product" }, aria: { sort: sort_state("title") } %>
+            <th role="columnheader" scope="col" data-cell="attention">Attention</th>
+            <%= tag.th sort_link("Full price", "price"), role: "columnheader", scope: "col", class: "text-right", data: { cell: "price" }, aria: { sort: sort_state("price") } %>
+            <%= tag.th sort_link("Extraction", "status"), role: "columnheader", scope: "col", data: { cell: "state" }, aria: { sort: sort_state("status") } %>
+            <th role="columnheader" scope="col" data-cell="shop">Shop</th>
+            <%= tag.th sort_link("First discovered", "first_seen"), role: "columnheader", scope: "col", data: { cell: "time" }, aria: { sort: sort_state("first_seen") } %>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          <%= render partial: "row", collection: @products, as: :product %>
+        </tbody>
+      </table>
+    </div>
+  <% else %>
+    <div class="card mt-3 px-6 py-10 text-center text-muted">
+      <p>No products match these filters.</p>
+      <% if @list.filtered? %><p class="mt-2"><%= clear_all %></p><% end %>
+    </div>
+  <% end %>
+  <%= render "admin/shared/pagination", live: true %>
+<% end %>

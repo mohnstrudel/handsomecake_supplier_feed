@@ -123,6 +123,10 @@ The dashboard (#77, PR 2) added eleven icons of the same version: `box`,
 `calendar`, `file-x`, `flag`, `git-merge`, `image`, `search`,
 `shopping-bag`, `sparkles`, `store`, `tag`.
 
+The product lists (#77, PR 3) added two, unchanged, neither of them derived
+from Feather: `list` (the switch "List · Grid") and `sliders-horizontal`
+("More filters").
+
 One change to a copied shape: the small circle of `tag` carries
 `fill="currentColor"` in Lucide's file. The attribute is left out here,
 because an icon of `ICONS` is drawn by its stroke alone and

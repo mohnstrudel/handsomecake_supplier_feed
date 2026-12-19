@@ -103,11 +103,19 @@ module Admin
     # as on the dashboard (NO_BUDGET), never as a budget of 0.00 USD that is
     # used up.
     def budget_stop(summary)
+      name, state, budget = budget_stopping(summary)
+      case state
+      when :none then "Model work has #{NO_BUDGET}: the #{name} model budget is 0."
+      when :used_up then "The #{name} model budget is used up (#{usd(budget[:limit], 2)})."
+      end
+    end
+
+    # The budget that stops model work, as [name, state, budget], or nil:
+    # the one budget_stop words, for the tone of Shop import's line.
+    def budget_stopping(summary)
       [ [ "daily", summary[:day] ], [ "monthly", summary[:month] ] ].each do |name, budget|
-        case budget_state(budget[:spent], budget[:limit])
-        when :none then return "Model work has #{NO_BUDGET}: the #{name} model budget is 0."
-        when :used_up then return "The #{name} model budget is used up (#{usd(budget[:limit], 2)})."
-        end
+        state = budget_state(budget[:spent], budget[:limit])
+        return [ name, state, budget ] unless state == :open
       end
       nil
     end

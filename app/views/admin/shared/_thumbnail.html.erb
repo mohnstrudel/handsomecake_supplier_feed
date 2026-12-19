@@ -1,15 +1,26 @@
-<%# locals: (url:) -%>
-<%# The small product image of an overview page: one size everywhere, never squeezed by a table cell or a flex row,
-    and the same file shown larger beside it while the pointer is over it or the link it stands in has keyboard focus
-    (preview_controller.js). The preview is the file the small image loaded already, so it costs no request: no other
-    URL, no proxy. The grey placeholder stands where there is no image. %>
-<% if url.present? %>
-  <span class="block h-16 w-12 flex-none" data-controller="preview" data-action="pointerenter->preview#enter pointerleave->preview#leave">
-    <%= image_tag url, alt: "", loading: "lazy", referrerpolicy: "no-referrer", data: { preview_target: "thumbnail" },
-          class: "h-16 w-12 rounded object-cover ring-1 ring-zinc-200" %>
+<%# locals: (url:, large: true) -%>
+<%# The picture of a product in a list and on the dashboard (owner, decision U): 60 x 80 px everywhere, never squeezed
+    by a cell or a row, and in the grid of cards the same file at the card's width. While the pointer is over it, or the
+    link it stands in has keyboard focus, the same file is shown larger beside it (preview_controller.js); in the grid,
+    where it is large already, not. The preview is the file the small picture loaded already, so it costs no request: no
+    other URL, no proxy, no other size (rule 5). A quiet area of the same size stands where there is no picture.
+    `large: false` keeps the picture small: in a list it is the small one, in the grid the quiet area stands in its
+    place and the picture is not displayed (display: none, so no pointer reaches its preview). Shop import passes it for
+    an excluded product, whose picture the grid must not enlarge (AGENTS.md: nothing shows a product excluded for its
+    content). %>
+<% if url.present? && !large %>
+  <span class="thumb cards:hidden" data-controller="preview" data-action="pointerenter->preview#enter pointerleave->preview#leave">
+    <%= image_tag url, alt: "", loading: "lazy", referrerpolicy: "no-referrer", data: { preview_target: "thumbnail" }, class: "thumb-image" %>
     <%= image_tag url, alt: "", loading: "lazy", referrerpolicy: "no-referrer", aria: { hidden: true }, data: { preview_target: "image" },
-          class: "pointer-events-none fixed z-50 hidden h-80 w-60 rounded-md bg-white object-cover shadow-xl ring-1 ring-zinc-300" %>
+          class: "thumb-preview hidden" %>
+  </span>
+  <span class="thumb thumb-empty hidden cards:block"></span>
+<% elsif url.present? %>
+  <span class="thumb" data-controller="preview" data-action="pointerenter->preview#enter pointerleave->preview#leave">
+    <%= image_tag url, alt: "", loading: "lazy", referrerpolicy: "no-referrer", data: { preview_target: "thumbnail" }, class: "thumb-image" %>
+    <%= image_tag url, alt: "", loading: "lazy", referrerpolicy: "no-referrer", aria: { hidden: true }, data: { preview_target: "image" },
+          class: "thumb-preview hidden" %>
   </span>
 <% else %>
-  <span class="block h-16 w-12 flex-none rounded bg-zinc-100 ring-1 ring-zinc-200"></span>
+  <span class="thumb thumb-empty"></span>
 <% end %>
