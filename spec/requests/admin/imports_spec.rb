@@ -193,6 +193,37 @@ RSpec.describe "Admin shop import", type: :request do
         expect(page.css("[data-controller='preview']")).to be_empty
       end
 
+      # The grid enlarges a picture to the card's width (#77, PR 3). Of an excluded product the list keeps the small
+      # picture it had on main, and the grid shows the placeholder: nothing shows a product excluded for its content
+      # large (AGENTS.md). One markup serves both layouts, so the picture stands only inside what the grid hides.
+      it "stays small for an excluded product: the grid shows the placeholder, and nothing the grid displays names the picture" do
+        excluded = prepared_with_images("Excluded Statue", "approved")
+        excluded.update!(state: "excluded")
+        ruled_out = prepared_with_images("Ruled Out Statue", "approved")
+        ruled_out.update!(hold: "excluded")
+        shown = prepared_with_images("Shown Statue", "approved")
+
+        get admin_imports_path
+
+        [ excluded, ruled_out ].each do |prepared|
+          cell = image_cell(prepared)
+          url = prepared.images.sole.product_image.thumbnail_url
+          holder = cell.at_css("[data-controller='preview']")
+          expect(css_classes(holder)).to eq(%w[thumb cards:hidden])
+          expect(holder.css("img").map { |image| image["src"] }).to eq([ url, url ])
+          expect(css_classes(cell.at_css("span.thumb-empty"))).to eq(%w[thumb thumb-empty hidden cards:block])
+          # What the grid displays: the cell without what `cards:hidden` takes out of it.
+          in_grid = cell.dup
+          in_grid.css("[class~='cards:hidden']").each(&:remove)
+          expect(in_grid.css("img")).to be_empty
+          expect(in_grid.to_html).not_to include(url)
+          expect(in_grid.at_css("[data-controller='preview']")).to be_nil
+        end
+        # Any other product keeps its picture in both layouts.
+        expect_thumbnail(image_cell(shown), shown.images.sole.product_image.thumbnail_url)
+        expect(image_cell(shown).at_css(".thumb-empty, [class~='cards:hidden']")).to be_nil
+      end
+
       it "is read for the whole page at once, not once per row" do
         prepared_with_images("First Statue", "approved")
         get admin_imports_path

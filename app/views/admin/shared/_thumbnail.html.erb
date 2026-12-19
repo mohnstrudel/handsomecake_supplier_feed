@@ -1,10 +1,21 @@
-<%# locals: (url:) -%>
+<%# locals: (url:, large: true) -%>
 <%# The picture of a product in a list and on the dashboard (owner, decision U): 60 x 80 px everywhere, never squeezed
     by a cell or a row, and in the grid of cards the same file at the card's width. While the pointer is over it, or the
     link it stands in has keyboard focus, the same file is shown larger beside it (preview_controller.js); in the grid,
     where it is large already, not. The preview is the file the small picture loaded already, so it costs no request: no
-    other URL, no proxy, no other size (rule 5). A quiet area of the same size stands where there is no picture. %>
-<% if url.present? %>
+    other URL, no proxy, no other size (rule 5). A quiet area of the same size stands where there is no picture.
+    `large: false` keeps the picture small: in a list it is the small one, in the grid the quiet area stands in its
+    place and the picture is not displayed (display: none, so no pointer reaches its preview). Shop import passes it for
+    an excluded product, whose picture the grid must not enlarge (AGENTS.md: nothing shows a product excluded for its
+    content). %>
+<% if url.present? && !large %>
+  <span class="thumb cards:hidden" data-controller="preview" data-action="pointerenter->preview#enter pointerleave->preview#leave">
+    <%= image_tag url, alt: "", loading: "lazy", referrerpolicy: "no-referrer", data: { preview_target: "thumbnail" }, class: "thumb-image" %>
+    <%= image_tag url, alt: "", loading: "lazy", referrerpolicy: "no-referrer", aria: { hidden: true }, data: { preview_target: "image" },
+          class: "thumb-preview hidden" %>
+  </span>
+  <span class="thumb thumb-empty hidden cards:block"></span>
+<% elsif url.present? %>
   <span class="thumb" data-controller="preview" data-action="pointerenter->preview#enter pointerleave->preview#leave">
     <%= image_tag url, alt: "", loading: "lazy", referrerpolicy: "no-referrer", data: { preview_target: "thumbnail" }, class: "thumb-image" %>
     <%= image_tag url, alt: "", loading: "lazy", referrerpolicy: "no-referrer", aria: { hidden: true }, data: { preview_target: "image" },

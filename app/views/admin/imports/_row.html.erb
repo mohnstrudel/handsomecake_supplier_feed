@@ -15,7 +15,8 @@
   more = more_reasons(prepared, reason)
   entry = @shop_links.fetch(prepared.id)
   shop_words = prepared_shop_words(entry, open: @open.include?(prepared.id), verdict: @verdicts[prepared.id])
-  thumbnail = render("admin/shared/thumbnail", url: @thumbnails[prepared.id])
+  # An excluded product keeps its small picture in the list, and the grid shows the placeholder instead of enlarging it.
+  thumbnail = render("admin/shared/thumbnail", url: @thumbnails[prepared.id], large: !(prepared.excluded? || prepared.ruled_out?))
 %>
 <tr role="row">
   <td role="cell" data-cell="picture" class="cards:-order-2">

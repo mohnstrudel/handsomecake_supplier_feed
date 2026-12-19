@@ -1423,6 +1423,7 @@ Read `docs/design/README.md` first.
   list writes starts from the values its reader took and is the path and a
   query, never `url_for` of the request's parameters. A list shows a
   prepared product's approved images only (the first, or the
+  placeholder; of an excluded product only small, and the grid shows the
   placeholder), and the supplier catalog the listing's stored thumbnail,
   both at the supplier's address (rule 5). Its layout is the stylesheet's:
   one table with its roles written out, laid out as a table, as blocks or

@@ -370,10 +370,14 @@ the switch is hidden and the list is a list.
 
 **Pictures.** Shop import shows a prepared product's first approved image
 and nothing else: a product without one gets the placeholder, and no
-address of another of its images is in the page. The catalog shows the
-listing's stored `thumbnail_url`. Both at the supplier's address, lazily,
-without a referrer, through `_thumbnail`: no proxy, no copy, no other size
-(rule 5). The grid enlarges the same file.
+address of another of its images is in the page. An excluded product keeps
+it small: the list shows the small picture, and the grid the placeholder
+in its place (`_thumbnail`, `large: false`: the picture stands inside
+`cards:hidden`, so the grid does not display it and no pointer reaches its
+preview). Nothing shows a product excluded for its content large. The
+catalog shows the listing's stored `thumbnail_url`. Both at the
+supplier's address, lazily, without a referrer, through `_thumbnail`: no
+proxy, no copy, no other size (rule 5). The grid enlarges the same file.
 
 **The reason a row shows** (Shop import, decision V): an excluded product's
 first exclusion; otherwise the first open reason that names something
