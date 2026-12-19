@@ -5,7 +5,7 @@ require "rails_helper"
 # read on the surface it stands on, that no colour is written outside
 # tokens.css, and that the bridge for the pages not yet rebuilt only shrinks.
 RSpec.describe "The design tokens" do
-  VIEWS_THAT_NAME_ZINC = 38
+  VIEWS_THAT_NAME_ZINC = 32
 
   it "holds the ten colours of the brief, exactly" do
     expect(design_tokens).to include(
@@ -113,5 +113,21 @@ RSpec.describe "The design tokens" do
 
     expect(files.size).to be >= 14
     expect(files.select { |file| file.read.match?(palette) }.map { |file| file.basename.to_s }).to eq([])
+  end
+
+  # The two lists are rebuilt (#77, PR 3): their views, their partials, the shared parts they use and the helpers
+  # that word them name the tokens only.
+  it "finds no colour of Tailwind's own palette in the rebuilt lists" do
+    views = %w[imports/index imports/_status_bar imports/_automation imports/_stock imports/_filters imports/_list imports/_row
+               products/index products/_filters products/_list products/_row products/_shop_link
+               shared/_thumbnail shared/_shop_mark shared/_list_toggle shared/_pagination import_runs/_stop]
+    files = views.map { |view| Rails.root.join("app/views/admin/#{view}.html.erb") } +
+            %w[ui_helper filters_helper shop_links_helper].map { |helper| Rails.root.join("app/helpers/admin/#{helper}.rb") }
+    palette = /\b(?:zinc|slate|gray|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/
+
+    expect(files.select { |file| !file.exist? }).to eq([])
+    expect(files.select { |file| file.read.match?(palette) }.map { |file| file.relative_path_from(Rails.root).to_s }).to eq([])
+    # The tones of a row's reason are tokens too (Admin::ImportsHelper, whose older wordings are not rebuilt yet).
+    expect(Admin::ImportsHelper::REASON_TONES.values.join(" ")).not_to match(palette)
   end
 end

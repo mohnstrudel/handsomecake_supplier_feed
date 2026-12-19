@@ -448,21 +448,36 @@ A product's page (`/admin/products/:id`) has three tabs:
   log of decisions, every model call about the product with tokens and
   estimated cost, and the review of each image.
 
-`/admin/imports` is the overview: how many listings are not prepared, how
-many prepared products are in each state, one line where model work is off
-or a model budget is used up ("Model work is off: …", "The daily model
-budget is used up (3.00 USD)."; of a limit of 0 it says "Model work has no
-budget: the daily model budget is 0.", as the dashboard says "no budget",
-through one helper, `Admin::DashboardHelper#budget_stop`; with model work
-on and room in both budgets
-the page says nothing about it), the scheduled run (its stage, its start date, its
-last run, and how many ready products have a latest dry run that would
-create the product, would complete it, is blocked or has nothing to send,
-each number a list), and the list with search and filters: by state, by
-hold (`joined` included), by whether a successor is proposed, by whether
-the product is in the shop and by what its latest dry run says (see
-[`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"). A joined product
-links to the product of the shop it went into.
+`/admin/imports` is the overview (#77, PR 3; [`design/README.md`](design/README.md),
+"The lists"). Its status bar says what the scheduled run may write (the
+mode pill of the dashboard), its last run, when the shop's stock was last
+read (or that it never was: a stock not read is unknown, never 0), a warning
+for each number of the stock above 0, how many products have a successor
+proposed and how many listings are not prepared; and one line where model
+work is off or a model budget stops it ("Model work is off: …", "The daily
+model budget is used up (3.00 USD)."; of a limit of 0 it says "Model work
+has no budget: the daily model budget is 0.", as the dashboard says "no
+budget", through one helper, `Admin::DashboardHelper#budget_stop`), grey
+where the owner switched model work off or set no budget and amber where a
+key is missing or a budget is used up; with model work on and room in both
+budgets the page says nothing about it. Two folded parts follow: "Scheduled
+run" (its stage, its start date, its last run, the stop and its release,
+and how many ready products have a latest dry run that would create the
+product, would complete it, is blocked or has nothing to send, each number
+a list), open while an administrator's stop is in force; and "Stock in the
+shop" with "Read the shop's stock". Then the list: a search, the states as
+tabs whose numbers are what a click lists within the other filters, and in
+"More filters" the hold (`joined` included), whether a successor is
+proposed, and whether the product is in the shop or what its latest dry run
+says (see [`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"); every
+filter that is set is a chip that removes it. The filters, the counts and
+the chips come from one reader, `Admin::ImportList`. A row shows the one
+reason that is open first (what is missing or undecided before a doubt a
+person may accept, never one a person accepted; for a product that failed
+or waits without one, the step), with a link to the section of the
+product's page that settles it and "+N more"; and where the product stands
+in the shop. A joined product links to the product of the shop it went
+into.
 `/admin/import_runs` lists the scheduled runs as they recorded themselves.
 Neither page starts a run or changes the stage. What the model work cost,
 today, this month and day by day, is on the dashboard (`/admin#ai`, linked
@@ -470,8 +485,9 @@ from that line; [`AI.md`](AI.md), "Budgets"), which also says what the
 scheduled run may write now ([`design/README.md`](design/README.md), "The
 dashboard"). The list
 shows each product's first approved image, small and larger while the
-pointer is over it, and a grey placeholder for a product without one: an
-image that is not approved is not shown there either (see "Images").
+pointer is over it (in the grid of cards larger at once), and a quiet
+placeholder for a product without one: an image that is not approved is not
+shown there either (see "Images").
 `/admin/franchises` is the directory: confirm a proposed franchise, rename
 one, or merge a proposal into the franchise it really is. Confirming or
 merging changes the state of the franchise's products at once; a changed

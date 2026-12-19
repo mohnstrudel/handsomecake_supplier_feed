@@ -2,8 +2,8 @@
 
 What the admin interface looks like, where each part of that look lives, and
 how to change it. The redesign is ticket #77, built in four pull requests:
-the foundation, the dashboard (both this document's subject so far), the
-lists, and the product page.
+the foundation, the dashboard, the lists (the three this document's subject
+so far), and the product page.
 
 ## The mockups
 
@@ -30,6 +30,10 @@ approved, a name the app does not have), the rule holds.
 | the chart of the model cost | `Admin::ChartHelper` (the geometry), `admin/dashboard/_cost_chart` (the drawing), the `chart-*` classes, `chart_controller.js` | `spec/helpers/admin/chart_helper_spec.rb`, `spec/javascript/chart_controller_source_spec.rb` |
 | how a day or a time is written | `Admin::UiHelper::DAY` (a day the server writes), `local_time_controller.js` (a time, in the viewer's zone) | `spec/helpers/admin/ui_helper_spec.rb`, `spec/javascript/local_time_controller_source_spec.rb`: the two read alike ("Days and times" below) |
 | the frame (sidebar, top bar, drawer, profile) | `app/views/layouts/admin.html.erb`, `app/views/admin/shared/_sidebar`, `_topbar`, `_profile`, `_logo`, `app/javascript/controllers/sidebar_controller.js` | `spec/requests/admin/frame_spec.rb` |
+| a filter of a list, its words, a tab | the list's reader (`Admin::ImportList`, `Admin::CatalogList`: the filter, its words, `FILTERS` for the order of the chips), the field in the list's `_filters`, the chip's words in its `_list` ("The lists" below) | `spec/services/admin/import_list_spec.rb`, `catalog_list_spec.rb`; the list's request spec |
+| a column of a list | the list's `_row` (a cell with its `data-cell`) and the heading in its `_list`; what a card shows of it with `cards:` | the list's request spec, which reads the cells by `data-cell` |
+| the reason a row of Shop import shows, its words, where it leads, the card's action | `Admin::ImportsHelper`: `main_reason`, `REASON_WORDS`, `REASON_SECTIONS`, `REASON_ACTIONS` | `spec/helpers/admin/imports_helper_spec.rb`, which reads every anchor from the product page's source |
+| the three layouts of a list | `.product-list` and the variant `cards:` in `components.css`, `listview_controller.js` | `spec/assets/stylesheet_build_spec.rb`, `spec/javascript/listview_controller_source_spec.rb`; the screenshots |
 
 `bin/rails tailwindcss:build` compiles the stylesheet; `bin/dev` watches it.
 
@@ -124,6 +128,12 @@ where it stands.
 | Disclosure | `<details class="disclosure">` | What most visits do not need: a summary with a chevron that turns. Open without JavaScript. |
 | Chart | `chart-plot`, `chart-grid`, `chart-label`, `chart-bar`, `chart-bar-today`, `chart-gap`, `chart-day` | "The chart" below. |
 | Page header with something beside the title | `admin/shared/_page_header`, local `beside:` | Without it the header is as before. |
+| Tabs | `tabs`, `tab`, `tab-count`; `Admin::FiltersHelper#filter_tabs` | The status filter of a list: links that wrap, each with its number. The current one carries `aria-current="true"` and is `ai-soft` with `ai-ink`, bold. |
+| Chip | `chip`; `Admin::FiltersHelper#filter_chips` | A filter that is set: a link that removes it, 32 px high, `ai-soft` with `ai-ink` and a cross. Its text is "Label: value", its name "Remove filter Label: value". |
+| Picture of a product | `admin/shared/_thumbnail` → `thumb`, `thumb-image`, `thumb-preview`, `thumb-empty` | 60 × 80 px in a list and on the dashboard (owner, decision U), never squeezed; in the grid the card's width at 3:4, the same file. The placeholder is `subtle`. The larger preview beside it (`preview_controller.js`) is the same file, and off in the grid. |
+| Product list | `product-list-frame` (on the card) and `product-list` (on the table); the variant `cards:` | "The lists" below. |
+| Switch List · Grid | `admin/shared/_list_toggle`: `segmented` with two buttons, the pressed one `aria-pressed="true"` (drawn as `aria-current`) | Shown by `listview_controller.js`; without JavaScript there is no grid and no switch. |
+| A frame that loads | `turbo-frame[busy]` | Dimmed while Turbo loads it; nothing moves. |
 
 ## The frame
 
@@ -191,7 +201,8 @@ phone. "AI usage & cost" puts its two budgets under each other, "Recent
 syncs" puts a run's mode under its start and drops its heading row, and
 the chart names fewer days (Tailwind's `@container` on the card, `@sm:` and
 `@lg:` on what changes; "The chart" below). The four key figures stand in
-two columns below 1280 px.
+two columns below 1280 px, and below 640 px in two compact columns: the tile
+above the label, the figure at 28 px (owner, decision S).
 
 **Days and times.** A time is written by the server in UTC and turned by
 `local_time_controller.js` into the viewer's zone, in one fixed wording
@@ -293,6 +304,87 @@ library, no script that draws, no `<canvas>`.
 A further chart is drawn the same way: a helper for the geometry, a partial
 for the drawing, a table of the same numbers beside it.
 
+## The lists
+
+Shop import (`/admin/imports`) and the supplier catalog (`/admin/products`),
+rebuilt in PR 3 of #77 (owner, decisions S to Z). Both have the same order:
+the header, (Shop import only) the status bar, the form, then the list's
+Turbo frame with the tabs, the chips, the list and its pages. Neither page
+writes: the three forms Shop import had stay (the stop of the scheduled run,
+its release, "Read the shop's stock") and post what they posted.
+
+| Part | Partial | Shows | Read from |
+| --- | --- | --- | --- |
+| Header | `index` | The title, Shop import's note and its two links ("Instructions for descriptions", "Franchises (N to confirm)"); the catalog's "Import by URL"; beside the title the switch "Shop import · Supplier catalog", which takes the search and "in the shop" (yes or no) to the other list and nothing else (decisions X, Y) | the list's reader (`#compatible`), `Admin::ShopNumbers` |
+| Status bar (Shop import) | `imports/_status_bar` | The mode pill, the last scheduled run, the last reading of the shop's stock (or "never read": unknown, never 0), the line on the model work where it stops (grey for the owner's switch and a budget of 0, amber for a missing key and a budget that is used up; decision T), a warning per number of the stock above 0, the successors proposed, the listings not prepared | `Admin::StatusLine`, `Imports::Automation::Mode`, `Admin::ShopNumbers`, `Stock::Status`, `Ai::Budget`, `Imports::Pipeline.ai_blocker` |
+| Folded parts (Shop import) | `imports/_automation` (`#automation`), `imports/_stock` (`#stock`) | "Scheduled run": the whole of the old panel, open while a stop is in force, so that a stop is never hidden. "Stock in the shop": the three numbers and "Read the shop's stock". A warning of the bar leads to `#stock-levels` inside it, which a browser opens on the way | as before |
+| Form | `_filters` | The search, wide; the catalog's order ("Sort by", the direction); the switch "List · Grid"; "More filters", folded, with the rarer fields and "Apply" | the list's reader |
+| Tabs | `Admin::FiltersHelper#filter_tabs` | The main status filter: "All" and each status, with the number a click on it lists within the other filters (decision W) | `ImportList#state_counts`, `CatalogList#status_counts` |
+| Chips | `Admin::FiltersHelper#filter_chips`, `#clear_all` | Every other filter that is set; Shop import's `#draft-filter`, `#stock-filter` and `#activation-filter`, which the page of the scheduled runs links to, among them | the list's reader (`#active`) |
+| List | `_list`, `_row` | Shop import: picture, product (name, studio · franchise, key, three SKUs and how many more), state, the one reason that is open (decision V), price in EUR, the shop's status, the time of the change. The catalog: picture, product (title, studio · franchise, supplier ID · supplier), attention, full price, extraction (with availability and counts), the shop, the first discovery | the list's reader, `PreparedImage.first_approved_urls`, `Admin::ShopLinks` |
+| Pages | `admin/shared/_pagination`, `live: true` | "N results · page x of y", announced (`role="status"`) when a search changes it | `Admin::BaseController#paginate` |
+
+**The form stands outside the frame.** It is a GET to the page into the
+frame (`data-turbo-frame`, `advance`), so that typing keeps the focus and
+the address follows: a select applies at once, the search after 300 ms
+(`autosubmit_controller.js`), "Apply" without JavaScript. What the tabs and
+the chips set is kept in the form as hidden fields, so that a search stays
+on a tab. A tab, a chip, "Clear all" and a sort link in a heading change
+what the form holds, so they load the whole page (`data-turbo-frame="_top"`)
+and the form is drawn again with them; a page link stays in the frame. A
+request of the frame gets the list's partial alone, as the dashboard's
+`ai-usage` does: on Shop import a keystroke reads none of the bar's numbers.
+
+**Addresses** start from the values the list's reader took (`#query`), with
+the page number dropped unless it is the change: an address never carries a
+value the list ignored. They are the path and a query, never `url_for` of
+the request's parameters, so that no parameter can name another host.
+
+**One markup, three layouts.** The list is one `<table>` whose roles are
+written out (`role="table"`, `rowgroup`, `row`, `columnheader`, `cell`), so
+that it stays a table for a screen reader however it is laid out; every cell
+names itself (`data-cell`). The stylesheet chooses:
+
+1. a table, where the list itself is 56 rem wide or more (a container
+   query on `product-list-frame`);
+2. narrower, each row a block: the picture at the left, the product beside
+   it across the width, the other cells under it. Nothing scrolls sideways;
+3. a grid of cards where `<html>` carries `data-list="grid"`: two columns on
+   a phone, as many of at least 200 px as fit elsewhere. A card shows the
+   picture, the reason (Shop import) or what needs attention (catalog), the
+   name in two lines with the whole as its `title`, studio and franchise,
+   the price, the state, and one action; key, SKUs, the shop and the time
+   are on the product's page (`cards:hidden`). The order of a card is the
+   stylesheet's (`cards:-order-*`): the keyboard reaches the name before the
+   reason.
+
+In the second and the third the heading row is out of sight, not out of
+reach of a screen reader. The cell of a card's action is hidden in the
+other two (`hidden cards:block`).
+
+**List or grid** is one choice for both lists, kept in the browser (decision
+Z): `listview_controller.js` keeps it in `localStorage` under `hsmc:list`
+and sets `data-list` on `<html>`, which Turbo keeps from page to page, as
+the sidebar's `data-sidebar`. The list is the default. Without JavaScript
+the switch is hidden and the list is a list.
+
+**Pictures.** Shop import shows a prepared product's first approved image
+and nothing else: a product without one gets the placeholder, and no
+address of another of its images is in the page. The catalog shows the
+listing's stored `thumbnail_url`. Both at the supplier's address, lazily,
+without a referrer, through `_thumbnail`: no proxy, no copy, no other size
+(rule 5). The grid enlarges the same file.
+
+**The reason a row shows** (Shop import, decision V): an excluded product's
+first exclusion; otherwise the first open reason that names something
+missing or undecided, then the first doubt a person may accept, never one
+a person accepted; without one, the step that failed or waits. It is a
+link to the section of the product's page that settles it where the page
+has one (`#images`, `#shop-entries`), else to the page. The model's
+concerns are named by the first of them, cut to 60 characters. "+N more"
+counts the other reasons. A card's action is worded by the same reason
+("Set variant values", "Review images", "Open").
+
 ## The logo
 
 A slice of cake with a cherry and two sparkles, as pixel art on a grid of
@@ -354,7 +446,12 @@ script that is not part of the repository:
    drawer closed and open, the primary button at rest, hovered and pressed,
    the keyboard focus on an entry, a notice and an alert; on the dashboard
    the focus on a key figure and on a bar of the chart, the pointer over a
-   bar, thirty days, and the folded parts open.
+   bar, thirty days, and the folded parts open; on the lists the list and
+   the grid at each size, a tab chosen with chips, "More filters" and the
+   folded parts open, the empty state, the switch between the lists, and
+   the focus on a tab, a chip, a row's link and the switch. To keep the
+   outside requests few, one picture shows a whole page of 30 rows and
+   every other a search of twelve rows or fewer.
 8. The pictures show the development database as it is. Nothing is
    inserted for a picture: a database without model calls shows a chart of
    days with "no record", and the pull request says so.
