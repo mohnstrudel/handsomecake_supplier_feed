@@ -22,7 +22,7 @@
       <% if @successors_proposed.positive? %>
         <li><%= link_to "#{@successors_proposed} with a successor proposed", admin_imports_path(successor: "proposed"), class: "rounded text-info-ink underline" %></li>
       <% end %>
-      <li id="not-prepared" class="text-muted"><%= pluralize(@not_taken_in, "supplier listing") %> not prepared</li>
+      <li id="not-prepared" class="whitespace-nowrap text-muted"><%= pluralize(@not_taken_in, "supplier listing") %> not prepared</li>
     </ul>
   </div>
   <%# What the model work cost is on the dashboard (#77). Here one line, and only when model work is off or a budget stops it:

@@ -31,7 +31,7 @@
   </td>
   <td role="cell" data-cell="state">
     <div class="flex flex-wrap gap-1"><%= badge product.extraction_status %> <%= badge product.availability %></div>
-    <div class="mt-1 text-xs text-muted cards:hidden"><%= pluralize(product.variants_count, "variant") %> · <%= pluralize(product.images_count, "image") %></div>
+    <div class="mt-1 whitespace-nowrap text-xs text-muted cards:hidden"><%= pluralize(product.variants_count, "variant") %> · <%= pluralize(product.images_count, "image") %></div>
   </td>
   <td role="cell" data-cell="shop" class="cards:hidden"><%= render "shop_link", product: product, entry: @shop_links.fetch(product.id) %></td>
   <td role="cell" data-cell="time" class="text-muted cards:hidden"><%= timestamp(product.first_seen_at) %></td>

@@ -41,7 +41,7 @@
       <%= path ? link_to(reason.label, path + (reason.anchor ? "##{reason.anchor}" : ""), title: reason.title, data: { turbo_frame: "_top" }, class: "rounded font-semibold underline-offset-2 hover:underline #{reason.tone}") : tag.span(reason.label, title: reason.title, class: "font-semibold #{reason.tone}") %>
       <% if more.positive? %>
         <% more_words = safe_join([ "+#{more} more", tag.span(" open for #{name}", class: "sr-only") ]) %>
-        <%= path ? link_to(more_words, path, data: { turbo_frame: "_top" }, class: "ml-1 whitespace-nowrap rounded text-muted hover:underline") : tag.span(more_words, class: "ml-1 text-muted") %>
+        <%= path ? link_to(more_words, path, data: { turbo_frame: "_top" }, class: "whitespace-nowrap rounded text-muted hover:underline") : tag.span(more_words, class: "whitespace-nowrap text-muted") %>
       <% end %>
     <% else %>
       <span class="text-muted">—</span>
