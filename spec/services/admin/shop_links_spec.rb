@@ -50,6 +50,25 @@ RSpec.describe Admin::ShopLinks do
     end
   end
 
+  # The catalog's grid shows the placeholder for such a listing (#77, PR 3), as Shop import does for the prepared row.
+  it "says whether the import excluded the listing's prepared product, by its state or a person's hold" do
+    excluded = listing.tap { |product| create(:prepared_product, supplier_product: product, state: "excluded") }
+    ruled_out = listing.tap { |product| create(:prepared_product, supplier_product: product, state: "review", hold: "excluded") }
+    joined = listing.tap { |product| create(:prepared_product, supplier_product: product, state: "excluded", hold: "joined") }
+    paused = listing.tap { |product| create(:prepared_product, supplier_product: product, state: "ready", hold: "paused") }
+    linked = listing.tap { |product| link(prepare(product), 7001) }
+    not_prepared = listing
+
+    entries = described_class.for([ excluded, ruled_out, joined, paused, linked, not_prepared ])
+
+    expect(entries.transform_values(&:excluded?)).to eq(excluded.id => true, ruled_out.id => true, joined.id => true, paused.id => false,
+                                                        linked.id => false, not_prepared.id => false)
+    expect(entries.fetch(linked.id).in_shop?).to be(true)
+    # The same, by prepared product.
+    by_prepared = described_class.for_prepared([ excluded, paused, linked ].map { |product| Imports::Intake.linked(product).id })
+    expect(by_prepared.values.map(&:excluded?)).to eq([ true, false, false ])
+  end
+
   it "counts every listing of a prepared product, also one it was listed under before" do
     record = prepare(listing)
     former = listing

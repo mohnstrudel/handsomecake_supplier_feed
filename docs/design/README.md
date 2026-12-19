@@ -383,9 +383,12 @@ it small: the list shows the small picture, and the grid the placeholder
 in its place (`_thumbnail`, `large: false`: the picture stands inside
 `cards:hidden`, so the grid does not display it and no pointer reaches its
 preview). Nothing shows a product excluded for its content large. The
-catalog shows the listing's stored `thumbnail_url`. Both at the
-supplier's address, lazily, without a referrer, through `_thumbnail`: no
-proxy, no copy, no other size (rule 5). The grid enlarges the same file.
+catalog shows the listing's stored `thumbnail_url`, and keeps it small in
+the same way for a listing whose prepared product the import excluded (its
+state, or a person's hold; `Admin::ShopLinks` reads that with the shop's
+link, in the same query). Both at the supplier's address, lazily, without
+a referrer, through `_thumbnail`: no proxy, no copy, no other size (rule
+5). The grid enlarges the same file.
 
 **The reason a row shows** (Shop import, decision V): an excluded product's
 first exclusion; otherwise the first open reason that names something

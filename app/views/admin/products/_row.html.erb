@@ -4,6 +4,7 @@
     supplier's ID, the shop and the time are on the listing's page. -%>
 <%
   path = admin_product_path(product)
+  shop = @shop_links.fetch(product.id)
   facts = [ product.studio.presence, product.franchise.presence ].compact
   flags = [
     ([ "delisted", :bad ] if product.delisted?), ([ "needs review", :warn ] if product.needs_review),
@@ -12,7 +13,9 @@
 %>
 <tr role="row">
   <td role="cell" data-cell="picture" class="cards:-order-2">
-    <%= link_to path, data: { turbo_frame: "_top" }, tabindex: -1, class: "block" do %><%= render "admin/shared/thumbnail", url: product.thumbnail_url %><% end %>
+    <%# A listing whose prepared product the import excluded keeps its small picture, and the grid shows the placeholder
+        instead of enlarging it, as in Shop import. -%>
+    <%= link_to path, data: { turbo_frame: "_top" }, tabindex: -1, class: "block" do %><%= render "admin/shared/thumbnail", url: product.thumbnail_url, large: !shop.excluded? %><% end %>
   </td>
   <td role="cell" data-cell="product">
     <%= link_to product.title, path, data: { turbo_frame: "_top" }, title: product.title, class: "line-clamp-2 rounded font-semibold text-ink hover:underline" %>
@@ -33,7 +36,7 @@
     <div class="flex flex-wrap gap-1"><%= badge product.extraction_status %> <%= badge product.availability %></div>
     <div class="mt-1 whitespace-nowrap text-xs text-muted cards:hidden"><%= pluralize(product.variants_count, "variant") %> · <%= pluralize(product.images_count, "image") %></div>
   </td>
-  <td role="cell" data-cell="shop" class="cards:hidden"><%= render "shop_link", product: product, entry: @shop_links.fetch(product.id) %></td>
+  <td role="cell" data-cell="shop" class="cards:hidden"><%= render "shop_link", product: product, entry: shop %></td>
   <td role="cell" data-cell="time" class="text-muted cards:hidden"><%= timestamp(product.first_seen_at) %></td>
   <td role="cell" data-cell="action" class="hidden cards:block cards:mt-auto">
     <%= link_to path, data: { turbo_frame: "_top" }, class: "btn btn-secondary btn-sm w-full" do %>Open<span class="sr-only"> <%= product.title %></span><% end %>

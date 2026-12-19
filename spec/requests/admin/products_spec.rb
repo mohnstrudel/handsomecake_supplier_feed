@@ -188,6 +188,42 @@ RSpec.describe "Admin products", type: :request do
       expect(page.at_css("table thead th:nth-child(1) .sr-only").text).to eq("Picture")
     end
 
+    # The grid enlarges a picture to the card's width (#77, PR 3). A listing whose prepared product the import excluded
+    # keeps its small picture in the list, as on main, and the grid shows the placeholder, as in Shop import: nothing
+    # shows a product excluded for its content large (AGENTS.md). Read with the shop's link, in the same query.
+    it "keeps the picture of a listing the import excluded small: the grid shows the placeholder, with no further query" do
+      queries = count_queries { get "/admin/products" }
+      listing = lambda do |title, number|
+        create(:product, :published, supplier: fnc, original_title: title, first_seen_at: t0, last_seen_at: t0,
+                                     thumbnail_url: "https://cdn11.bigcommerce.com/s-x/images/stencil/100x100/products/2170#{number}/1/front.jpg?c=2")
+      end
+      excluded = listing.call("Explicit Listing", 1).tap { |product| create(:prepared_product, supplier_product: product, state: "excluded") }
+      ruled_out = listing.call("Ruled Out Listing", 2).tap { |product| create(:prepared_product, supplier_product: product, state: "review", hold: "excluded") }
+      paused = listing.call("Paused Listing", 3).tap { |product| create(:prepared_product, supplier_product: product, state: "review", hold: "paused") }
+
+      expect(count_queries { get "/admin/products" }).to eq(queries)
+      images = page.css("table tbody tr").to_h { |row| [ row.at_css("td:nth-child(2) > a").text.strip, row.at_css("td[data-cell='picture']") ] }
+
+      { "Explicit Listing" => excluded, "Ruled Out Listing" => ruled_out }.each do |title, product|
+        cell = images.fetch(title)
+        holder = cell.at_css("[data-controller='preview']")
+        expect(css_classes(holder)).to eq(%w[thumb cards:hidden])
+        expect(holder.css("img").map { |image| image["src"] }).to eq([ product.thumbnail_url, product.thumbnail_url ])
+        expect(css_classes(cell.at_css("span.thumb-empty"))).to eq(%w[thumb thumb-empty hidden cards:block])
+        # What the grid displays: the cell without what `cards:hidden` takes out of it.
+        in_grid = cell.dup
+        in_grid.css("[class~='cards:hidden']").each(&:remove)
+        expect(in_grid.css("img")).to be_empty
+        expect(in_grid.to_html).not_to include(product.thumbnail_url)
+        expect(in_grid.at_css("[data-controller='preview']")).to be_nil
+      end
+      # A listing whose prepared product is only paused, and one not prepared, keep their picture in both layouts.
+      { "Paused Listing" => paused, "Alpha Messmer Statue" => alpha }.each do |title, product|
+        expect_thumbnail(images.fetch(title), product.thumbnail_url)
+        expect(images.fetch(title).at_css(".thumb-empty, [class~='cards:hidden']")).to be_nil
+      end
+    end
+
     it "shows the source URL as the title of a product that has none yet" do
       delta.update!(original_title: nil)
 
