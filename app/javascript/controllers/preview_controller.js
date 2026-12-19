@@ -41,6 +41,8 @@ export default class extends Controller {
   }
 
   show() {
+    // In the grid of a product list the picture is large already (listview_controller.js).
+    if (document.documentElement.dataset.list === "grid" && this.element.closest(".product-list")) return
     const thumbnail = this.thumbnailTarget
     // A file the supplier no longer serves would only be a larger empty box.
     if (thumbnail.complete && thumbnail.naturalWidth === 0) return

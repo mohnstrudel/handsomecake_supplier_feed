@@ -1,0 +1,6 @@
+<%# The switch "List · Grid" of the product lists (owner, decision Z): one choice for both lists, kept in this browser by
+    listview_controller.js, the list by default. Hidden until the controller shows it: without JavaScript there is no grid. -%>
+<div class="segmented hidden" role="group" aria-label="Layout of the list" data-controller="listview">
+  <button type="button" class="segmented-item gap-1.5" aria-pressed="true" data-listview-target="choice" data-action="listview#choose" data-listview-layout-param="list"><%= icon("list") %>List</button>
+  <button type="button" class="segmented-item gap-1.5" aria-pressed="false" data-listview-target="choice" data-action="listview#choose" data-listview-layout-param="grid"><%= icon("layout-grid") %>Grid</button>
+</div>
