@@ -9,8 +9,8 @@
 %>
 
 <div <%= busy ? 'data-controller=refresh data-refresh-interval-value=5000' : '' %>>
+  <%# The supplier's page is opened from the head's line, as on every tab (#77, PR 4a review: not a second time here). %>
   <%= render layout: "admin/products/header", locals: { head: @head, tab: :supplier } do %>
-    <%= external_link "Open supplier page ↗", product.source_url, class: secondary %>
     <%= button_to "Re-fetch details", refetch_admin_product_path(product), class: secondary, disabled: busy %>
     <%= button_to "Re-run parser", reparse_admin_product_path(product), class: secondary, disabled: @snapshot.nil?, title: "Parses the stored snapshot again without contacting the supplier. The time of the last reading stays." %>
     <%= button_to "Retry image extraction", retry_images_admin_product_path(product), class: secondary, disabled: busy %>

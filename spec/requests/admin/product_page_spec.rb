@@ -56,7 +56,7 @@ RSpec.describe "Admin product page", type: :request do
         expect(page.at_css("main h1").parent.css(".pill")).to be_empty
         expect(page.at_css("main h1").parent.at_css(".badge").text).to eq(prepared.state)
         expect(page_text).to include("Elden Ring · Dragon Studio · Key #{prepared.import_key}")
-        expect(page.at_css("a[href='#{product.source_url}']").text.squish).to eq("Open supplier")
+        expect(page.css("main a[href='#{product.source_url}']").map { |link| link.text.squish }).to eq([ "Open supplier" ])
         # The written-out address of the listing is gone from the head.
         expect(page.at_css("main h1").ancestors("div").find { |block| block.at_css("nav[aria-label='Product']").nil? && block.parent.at_css("nav[aria-label='Product']") }.text)
           .not_to include(product.source_url)
@@ -274,6 +274,10 @@ RSpec.describe "Admin product page", type: :request do
       expect(menu.css("form").map { |form| form["action"] }).to eq(
         [ run_admin_product_preparation_path(product), review_admin_product_preparation_path(product, state: "flag"), hold_admin_product_preparation_path(product) ]
       )
+      # Both notes are named note and post as they did; each has its own id, and the review's the whole width.
+      expect(menu.css("input[name='note']").map { |input| [ input["id"], input["aria-label"] ] }).to eq([ %w[review-note Note\ for\ the\ review], %w[hold-note Reason\ for\ the\ hold] ])
+      expect(menu.at_css("#review-note")["class"].split).to include("w-full")
+      expect(page.css("[id]").map { |node| node["id"] }.tally.select { |_id, count| count > 1 }).to eq({})
 
       Imports::Decisions.new(prepared, by: admin.email).pause("Waiting.")
       get tab(product)

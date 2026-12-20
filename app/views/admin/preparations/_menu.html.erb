@@ -21,11 +21,12 @@
         <% end %>
       </div>
       <%= form_with url: review_admin_product_preparation_path(@product, state: "flag"), method: :patch, class: "flex flex-wrap items-center gap-2 border-t border-line pt-3" do %>
-        <%= text_field_tag :note, nil, placeholder: "What should be looked at?", class: "#{field} min-w-0 flex-1", aria: { label: "Note for the review" } %>
+        <%# The whole width, so that the placeholder is read in full; each note its own id (both are named note). %>
+        <%= text_field_tag :note, nil, id: "review-note", placeholder: "What should be looked at?", class: "#{field} w-full", aria: { label: "Note for the review" } %>
         <%= submit_tag "Mark for review", class: "btn btn-secondary" %>
       <% end %>
       <%= form_with url: hold_admin_product_preparation_path(@product), method: :patch, class: "flex flex-wrap items-center gap-2 border-t border-line pt-3" do %>
-        <%= text_field_tag :note, nil, placeholder: "Reason (optional)", class: "#{field} w-full", aria: { label: "Reason for the hold" } %>
+        <%= text_field_tag :note, nil, id: "hold-note", placeholder: "Reason (optional)", class: "#{field} w-full", aria: { label: "Reason for the hold" } %>
         <%= button_tag "Pause", name: "state", value: "pause", class: "btn btn-secondary", title: "No run works on the product until it is released" %>
         <%= button_tag "Exclude from the import", name: "state", value: "exclude", class: "btn btn-secondary" %>
       <% end %>
