@@ -95,7 +95,13 @@ module Admin
       "sku_incomplete" => "Check SKUs", "sku_not_unique" => "Check SKUs", "possible_duplicate" => "Check SKUs",
       "franchise_unknown" => "Choose franchise", "franchise_unconfirmed" => "Confirm franchise",
       "character_missing" => "Enter character", "studio_missing" => "Enter studio", "copy_refused" => "Write description",
-      "successor_undecided" => "Decide successor"
+      "successor_undecided" => "Decide successor",
+      # What a model found (#77, PR 4): a person looks at the field or the findings, and corrects or accepts.
+      "character_unconfirmed" => "Check character", "many_characters" => "Check character",
+      "franchise_conflict" => "Check franchise", "franchise_uncertain" => "Check franchise",
+      "copy_length" => "Check description", "copy_money_amount" => "Check description",
+      "translation_refused" => "Check translation", "translation_incomplete" => "Check translation",
+      "model_concerns" => "Read findings", "product_type_unclear" => "Read findings", "analysis_refused" => "Read findings", "manual_review" => "Read findings"
     }.freeze
 
     # Codes whose words are not the code's own.
