@@ -150,8 +150,9 @@ RSpec.describe "The controllers of the product page" do
     expect(body("changes", "submitStarted()")).to eq("this.submitting = true")
     expect(body("changes", "submitEnded(event)")).to eq("if (!event.detail.success) this.submitting = false")
     expect(code("changes").scan(/this\.submitting = true/).size).to eq(1)
-    # Nothing on the page sets the flag by a submit any more: Turbo's submit-start does, after its own question.
-    expect(Rails.root.join("app/views/admin/preparations/show.html.erb").read).not_to include("changes#submitted")
+    # Nothing on the page calls the controller but its check: the flag is Turbo's submit-start's, after its own question.
+    views = Dir[Rails.root.join("app/views/admin/**/*.erb")].map { |path| File.read(path) }.join
+    expect(views.scan(/changes#\w+/).uniq).to eq([ "changes#check" ])
   end
 
   it "does not reload while a form of the page is changed, and looks again after its interval" do
