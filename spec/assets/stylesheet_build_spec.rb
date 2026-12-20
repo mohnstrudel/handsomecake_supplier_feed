@@ -236,6 +236,12 @@ RSpec.describe "The stylesheet", type: :request do
     expect(moving.reject(&held)).to eq([])
   end
 
+  # The screenshots of PR 4a at 390 px: the descriptions' three tabs with their words were wider than the screen.
+  it "keeps a tab's word off below 640 px, where three tabs with their words do not fit" do
+    phone = css.scan(/@media\s*\((?:width\s*<\s*40rem|max-width:\s*39\.9\d*rem)\)\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/m).flatten.join
+    expect(phone).to match(/\.tabline-note\s*\{\s*display:\s*none;?\s*\}/)
+  end
+
   it "shows one ring where the keyboard is" do
     expect(css.scan(/^\s*:focus-visible\s*\{[^}]*\}/).map(&:squish)).to eq([ ":focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }" ])
   end

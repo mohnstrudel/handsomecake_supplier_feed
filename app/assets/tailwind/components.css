@@ -1253,6 +1253,17 @@
   }
 
   /*
+   * Below 640 px three tabs with their words are wider than the screen and
+   * the first scrolls out of view: the tabs keep their codes, and each panel
+   * says its state at its heading (the origin mark).
+   */
+  @media (width < 40rem) {
+    .tabline-note {
+      display: none;
+    }
+  }
+
+  /*
    * The panels of the descriptions: side by side from 1024 px while there
    * is no script; once tabs_controller.js connected, the chosen one, and
    * from 1280 px the pinned one beside it while "Compare with English" is

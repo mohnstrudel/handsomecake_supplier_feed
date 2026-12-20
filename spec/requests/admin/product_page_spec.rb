@@ -57,6 +57,10 @@ RSpec.describe "Admin product page", type: :request do
         expect(page.at_css("main h1").parent.at_css(".badge").text).to eq(prepared.state)
         expect(page_text).to include("Elden Ring · Dragon Studio · Key #{prepared.import_key}")
         expect(page.css("main a[href='#{product.source_url}']").map { |link| link.text.squish }).to eq([ "Open supplier" ])
+        # Below 640 px the line wraps after nearly every part: its dots are not shown there, so that none ends a line.
+        dots = page.at_css("main a[href='#{product.source_url}']").parent.css("span[aria-hidden='true']").select { |span| span.text == "·" }
+        expect(dots.size).to be >= 3
+        expect(dots.map { |dot| dot["class"].to_s.split }).to all(include("max-sm:hidden"))
         # The written-out address of the listing is gone from the head.
         expect(page.at_css("main h1").ancestors("div").find { |block| block.at_css("nav[aria-label='Product']").nil? && block.parent.at_css("nav[aria-label='Product']") }.text)
           .not_to include(product.source_url)

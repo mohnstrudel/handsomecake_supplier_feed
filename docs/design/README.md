@@ -137,7 +137,7 @@ where it stands.
 | Product list | `product-list-frame` (on the card) and `product-list` (on the table); the variant `cards:` | "The lists" below. |
 | Switch List · Grid | `admin/shared/_list_toggle`: `segmented` with two buttons, the pressed one `aria-pressed="true"` (drawn as `aria-current`) | Shown by `listview_controller.js`; without JavaScript there is no grid and no switch. |
 | A frame that loads | `turbo-frame[busy]` | Dimmed while Turbo loads it; nothing moves. |
-| Tabs of a page | `tabline`, `tabline-item`, `tabline-note` | Underlined tabs: the tabs of a product's page (links, the current one `aria-current="page"`) and the descriptions' tabs (buttons, the chosen one `aria-selected="true"`), both in `primary`. |
+| Tabs of a page | `tabline`, `tabline-item`, `tabline-note` | Underlined tabs: the tabs of a product's page (links, the current one `aria-current="page"`) and the descriptions' tabs (buttons, the chosen one `aria-selected="true"`), both in `primary`. A tab's word (`tabline-note`) is not shown below 640 px, where the panel's heading says it. |
 | Card of the product's head | `ai-row`; `ai-card` with `ai-card-ai`, `-success`, `-info`, `-review`, `-error`, `-neutral`, and inside it `ai-card-icon`, `-text`, `-label`, `-line`, `-mark` | A tinted link with an icon, the label, one line and a mark at the right. Three in a row from 40 rem; below, three rows of one card, the line beside its label and wrapping, never cut. |
 | Gallery | `gallery-stage`, `gallery-quiet`, `gallery-zoom`, `gallery-strip`, `gallery-thumb`, `gallery-thumb-mark`; `lightbox` | One large picture at most 60 % of the window's height, the strip of small ones under it, the large view a `<dialog>` on a backdrop of `ink`. An image that is not approved is a quiet tile (`gallery-quiet`) with its status, never a picture. |
 | Origin of a value | `origin`, `origin-ai`, `origin-locked`, `origin-unlock`; `Admin::ProductHelper#origin_mark` | After a field's label: a star with "AI-generated" for the stored origin `model`, a lock with "Locked" and "Unlock" for a locked field, else the origin's word. |
@@ -427,7 +427,7 @@ the page posts what it posted (`spec/requests/admin/product_forms_spec.rb`).
 | Context line (`_context`) | "Back to products", and "Previous" and "Next" where the product is one of the rows of the list it was opened from | `context_controller.js` (below); without it "Back" leads to Shop import for a prepared listing, else to the catalog |
 | Cards (`_ai_row`) | "AI review": the first open point, a failed step, what waits, "Not run." where a step that asks a model has not run, and "Analysis complete." only where nothing is open, failed, waiting or not run. "Image review": approved of all, to decide, excluded. "AI usage": calls, cached, the cost; it leads to History's `#ai-calls`. Each leads to the section that settles it | `Admin::ProductHead`, `Admin::ProductHelper#ai_review_card`, `#image_review_card`, `#ai_usage_card` |
 | Name | The `<h1>`: the character, else the shop's title (with the pill "shop title"), else the supplier's (with "supplier title"); beside it the state, or the hold, or "not prepared" | `Admin::ProductHead#name` |
-| Meta line | Franchise · studio · "Key" and the key with a button that copies it, or the supplier and its ID; the availability; "delisted"; "Open supplier" | `Admin::ProductHead` |
+| Meta line | Franchise · studio · "Key" and the key with a button that copies it, or the supplier and its ID; the availability; "delisted"; "Open supplier", the one link to the supplier's page on every tab. Below 640 px the dots are not shown and the gap alone parts the parts | `Admin::ProductHead` |
 | Shop's line ("Prepared data") | The shop's status in the words of Shop import's row, a link to `#shop` | `Admin::ShopLinks`, `Admin::ImportsHelper#prepared_shop_words` |
 | Actions | On "Prepared data" the main action and "More"; on "Supplier data" its own buttons as before | `Admin::ProductHelper#main_action` |
 | Tabs | "Prepared data", "Supplier data", "History"; the current one `aria-current="page"` | |
@@ -452,7 +452,8 @@ page.
 **The work area** of "Prepared data": the gallery at the left, sticky from
 64 rem, and at the right the line of the preparation, the open points, the
 product's details, the variants and the descriptions; under both the
-successor panel, the section "Shop", the steps and the supplier's listings.
+successor panel, the section "Shop", the steps and the supplier's listings
+(side by side from 64 rem, each as tall as its content).
 
 * **The gallery** (`_gallery`, `_image`, `#images`): one panel per image in
   the shop's order (`PreparedProduct#shop_images`), the strip of small
