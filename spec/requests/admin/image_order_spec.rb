@@ -167,6 +167,8 @@ RSpec.describe "Admin image order", type: :request do
     expect(page.css("#images form[action*='unlock']").map { |form| form["action"] }).to eq([
       unlock_admin_product_preparation_path(product, field: "first_image_sha256"), unlock_admin_product_preparation_path(product, field: "second_image_sha256")
     ])
+    # Under the images and their strip, before the notes on approving and placing.
+    expect(stray.last.next_element.matches?("details.disclosure")).to be(true)
 
     expect { patch unlock_admin_product_preparation_path(product, field: "first_image_sha256") }.to have_enqueued_job(ProductPreparationJob)
     expect(prepared.reload.locked?("first_image_sha256")).to be(false)
