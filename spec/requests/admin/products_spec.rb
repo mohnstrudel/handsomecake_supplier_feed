@@ -177,6 +177,21 @@ RSpec.describe "Admin products", type: :request do
       )
     end
 
+    # Owner, decision AC (#77, PR 4): a prepared listing opens on the tab of its page that has its work.
+    it "links a prepared listing to its tab Prepared data, the others to Supplier data, and keeps the list for back, previous and next" do
+      create(:prepared_product, supplier_product: bravo)
+
+      get "/admin/products"
+
+      links = page.css("table tbody tr td:nth-child(2) > a")
+      expect(links.map { |link| link["href"] }).to eq(
+        [ "/admin/products/#{delta.id}", "/admin/products/#{bravo.id}/preparation", "/admin/products/#{echo.id}", "/admin/products/#{alpha.id}", "/admin/products/#{charlie.id}" ]
+      )
+      expect(links.map { |link| link["data-context-target"] }.uniq).to eq([ "link" ])
+      frame = page.at_css("turbo-frame#products")
+      expect([ frame["data-controller"], frame["data-action"] ]).to eq([ "context", "click->context#follow" ])
+    end
+
     it "shows each product's image at the overview size with its larger preview, and the placeholder where there is none" do
       get "/admin/products"
       images = page.css("table tbody tr").to_h { |row| [ row.at_css("td:nth-child(2) > a").text.strip, row.at_css("td:nth-child(1)") ] }

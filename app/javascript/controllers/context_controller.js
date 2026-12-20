@@ -31,7 +31,11 @@ export default class extends Controller {
     requestAnimationFrame(() => window.scrollTo(0, stored.scroll))
   }
 
-  follow() {
+  // A click in the list: where it follows a link to a product, the list and its position are stored.
+  follow(event) {
+    const link = event.target.closest("a[href]")
+    if (!link || !PRODUCT.test(link.getAttribute("href").split("#")[0])) return
+
     this.store(window.scrollY)
   }
 

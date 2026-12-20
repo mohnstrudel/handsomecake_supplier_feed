@@ -23,7 +23,7 @@
     <%= path ? link_to(thumbnail, path, tabindex: -1, data: { turbo_frame: "_top" }, class: "block") : thumbnail %>
   </td>
   <td role="cell" data-cell="product">
-    <%= path ? link_to(name, path, data: { turbo_frame: "_top" }, title: name, class: "line-clamp-2 rounded font-semibold text-ink hover:underline") : tag.span(name, class: "font-semibold text-ink") %>
+    <%= path ? link_to(name, path, data: { turbo_frame: "_top", context_target: "link" }, title: name, class: "line-clamp-2 rounded font-semibold text-ink hover:underline") : tag.span(name, class: "font-semibold text-ink") %>
     <% if into %><div class="mt-0.5 text-xs text-muted">Joined into <%= into.title.presence || into.import_key %></div><% end %>
     <% if facts.any? %>
       <div class="mt-0.5 text-muted"><%= facts.join(" · ") %><% if prepared.franchise&.proposed? %> <%= badge "proposed" %><% end %></div>
@@ -41,7 +41,7 @@
       <%= path ? link_to(reason.label, path + (reason.anchor ? "##{reason.anchor}" : ""), title: reason.title, data: { turbo_frame: "_top" }, class: "rounded font-semibold underline-offset-2 hover:underline #{reason.tone}") : tag.span(reason.label, title: reason.title, class: "font-semibold #{reason.tone}") %>
       <% if more.positive? %>
         <% more_words = safe_join([ "+#{more} more", tag.span(" open for #{name}", class: "sr-only") ]) %>
-        <%= path ? link_to(more_words, path, data: { turbo_frame: "_top" }, class: "whitespace-nowrap rounded text-muted hover:underline") : tag.span(more_words, class: "whitespace-nowrap text-muted") %>
+        <%= path ? link_to(more_words, "#{path}#open-points", data: { turbo_frame: "_top" }, class: "whitespace-nowrap rounded text-muted hover:underline") : tag.span(more_words, class: "whitespace-nowrap text-muted") %>
       <% end %>
     <% else %>
       <span class="text-muted">—</span>

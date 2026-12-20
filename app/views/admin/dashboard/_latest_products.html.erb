@@ -1,4 +1,4 @@
-<%# locals: (products:) -%>
+<%# locals: (products:, shop_links:) -%>
 <%# The newest supplier listings whose details were read (owner, decision I), each with the supplier's own small picture
     at its stored URL (admin/shared/_thumbnail: no copy, no proxy) and the supplier's price in its currency. A title
     is cut after two lines; the row's own title has all of it. -%>
@@ -8,7 +8,8 @@
     <ul class="divide-y divide-line px-2">
       <% products.each do |product| %>
         <li>
-          <%= link_to admin_product_path(product), class: "list-row grid-cols-[auto_minmax(0,1fr)_auto]", title: product.title do %>
+          <%# The tab "Prepared data" where the listing is prepared, otherwise "Supplier data" (owner, decision AC). %>
+          <%= link_to product_page_path(product, shop_links.fetch(product.id).prepared?), class: "list-row grid-cols-[auto_minmax(0,1fr)_auto]", title: product.title do %>
             <%= render "admin/shared/thumbnail", url: product.thumbnail_url %>
             <span class="line-clamp-2 font-semibold"><%= product.title %></span>
             <span class="whitespace-nowrap text-sm font-semibold tabular-nums"><%= price_range(product) %></span>

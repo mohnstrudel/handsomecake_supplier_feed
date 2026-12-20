@@ -542,12 +542,17 @@ RSpec.describe "Admin shop import", type: :request do
         page_path = admin_product_preparation_path(product.supplier_product)
         reason = cells("Gap Statue").fetch("reason")
         expect(reason.css("a").map { |link| [ link.text, link["href"], link["title"] ] }).to eq([
-          [ "Variant values missing", "#{page_path}#shop-entries", "Edition of A" ], [ "+2 more open for Gap Statue", page_path, nil ]
+          # "+N more" leads to the open points, where the others are listed (#77, PR 4).
+          [ "Variant values missing", "#{page_path}#shop-entries", "Edition of A" ], [ "+2 more open for Gap Statue", "#{page_path}#open-points", nil ]
         ])
         expect(css_classes(reason.at_css("a"))).to include("text-review-ink")
         action = cells("Gap Statue").fetch("action").at_css("a")
         expect([ action.text.squish, action["href"] ]).to eq([ "Set variant values Gap Statue", "#{page_path}#shop-entries" ])
         expect(row("Gap Statue").css("td").map { |cell| cell["data-cell"] }).to eq(%w[picture product state reason price shop time action])
+        # The name's link is kept with the list for back, previous and next on the product's page (owner, decision AB).
+        expect(cells("Gap Statue").fetch("product").at_css("a")["data-context-target"]).to eq("link")
+        frame = page.at_css("turbo-frame#prepared")
+        expect([ frame["data-controller"], frame["data-action"] ]).to eq([ "context", "click->context#follow" ])
       end
 
       # The screenshots of PR 3 at 1024 and 768 px: a row of blocks said "ready — 390 EUR", the dash of an empty reason
