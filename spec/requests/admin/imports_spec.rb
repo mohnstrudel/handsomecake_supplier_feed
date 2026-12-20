@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# The import dashboard, the History & AI tab and the franchise directory.
+# The import dashboard, the History tab of a product and the franchise directory.
 RSpec.describe "Admin shop import", type: :request do
   def queue_adapter_for_test = ActiveJob::QueueAdapters::TestAdapter.new
 
