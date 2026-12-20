@@ -40,6 +40,8 @@ RSpec.describe "The design tokens" do
     # The dashboard's tinted key figures: the label and the number are ink, a note is muted.
     %w[ink info-soft], %w[ink review-soft], %w[ink error-soft], %w[ink success-soft],
     %w[muted info-soft], %w[muted review-soft], %w[muted error-soft], %w[muted success-soft],
+    # The cards above a product's title (#77, PR 4): the label is ink, the line muted, the tab primary.
+    %w[ink ai-soft], %w[muted ai-soft],
     # The bridge: where the pages not yet rebuilt write text today.
     %w[zinc-400 card], %w[zinc-500 card], %w[zinc-600 card], %w[zinc-700 card], %w[zinc-800 card], %w[zinc-900 card], %w[zinc-950 card],
     %w[zinc-500 canvas], %w[zinc-600 canvas], %w[zinc-700 canvas], %w[zinc-800 canvas], %w[zinc-900 canvas]
@@ -56,7 +58,9 @@ RSpec.describe "The design tokens" do
   # dashboard take the `-solid` ones (owner, 2026-12-18, decision O).
   marks_on_surface = [
     %w[card info-strong], %w[card review-solid], %w[card error-strong], %w[card success-solid],
-    %w[ai-mid card], %w[primary card], %w[success-solid card], %w[review-solid card], %w[error-ink card]
+    %w[ai-mid card], %w[primary card], %w[success-solid card], %w[review-solid card], %w[error-ink card],
+    # The marks of the product's cards: a white check on the violet and on the green.
+    %w[card ai-strong]
   ]
   marks_on_surface.each do |mark, surface|
     it "lets #{mark} be seen on #{surface}" do

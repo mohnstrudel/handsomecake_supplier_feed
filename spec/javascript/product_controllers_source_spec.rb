@@ -1,0 +1,128 @@
+require "rails_helper"
+
+# The Stimulus controllers of a product's page (#77, PR 4a), read as text:
+# the repository has no browser tests and no JavaScript runtime
+# (spec/javascript/frame_controllers_source_spec.rb says why). What a spec
+# can hold on to is what the source must not contain and the lines each
+# behaviour rests on; the behaviour itself is looked at in a browser
+# (docs/design/README.md, "Looking at it").
+RSpec.describe "The controllers of the product page" do
+  PRODUCT_CONTROLLERS = %w[context tabs viewer changes autogrow copy menu refresh].freeze
+
+  def source(name) = Rails.root.join("app/javascript/controllers/#{name}_controller.js").read
+  def code(name) = source(name).gsub(%r{/\*.*?\*/}m, "").gsub(%r{^\s*//.*$}, "")
+
+  def body(name, signature)
+    text = code(name)
+    start = text.index(/^  (?:async )?#{Regexp.escape(signature)} \{$/) or raise "#{name}_controller.js has no method #{signature}"
+    opening = text.index("{", start)
+    depth = 0
+    closing = (opening...text.size).find do |index|
+      depth += 1 if text[index] == "{"
+      depth -= 1 if text[index] == "}"
+      depth.zero?
+    end
+    text[(opening + 1)...closing].squish
+  end
+
+  it "import Stimulus and nothing else, and are loaded by the importmap under their file names" do
+    PRODUCT_CONTROLLERS.each do |name|
+      expect(code(name).scan(/^\s*import .*$/)).to eq([ %(import { Controller } from "@hotwired/stimulus") ]), "#{name}_controller.js"
+      expect(code(name)).to match(/export default class extends Controller/)
+    end
+    expect(Rails.root.join("config/importmap.rb").read).to include(%(pin_all_from "app/javascript/controllers", under: "controllers"))
+  end
+
+  it "write no markup, no style and no class, evaluate nothing, and ask no server" do
+    forbidden = /innerHTML|outerHTML|insertAdjacentHTML|document\.write|createElement|\.append\(|\.prepend\(|\beval\(|new Function|\.style\b|cssText|className|classList|
+                 textContent|innerText|\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|import\(|localStorage|indexedDB|\.cookie/x
+
+    PRODUCT_CONTROLLERS.each do |name|
+      expect(code(name).scan(forbidden)).to be_empty, "#{name}_controller.js"
+      expect(code(name).scan(/setAttribute\(\s*["']style/)).to be_empty, "#{name}_controller.js"
+    end
+  end
+
+  it "set only the attributes their behaviour needs" do
+    set = PRODUCT_CONTROLLERS.to_h { |name| [ name, code(name).scan(/(?:setAttribute|toggleAttribute|removeAttribute)\("([\w-]+)"/).flatten.uniq.sort ] }
+
+    expect(set).to eq(
+      "context" => %w[hidden href], "tabs" => %w[aria-pressed aria-selected data-compare data-tabs-ready hidden tabindex], "viewer" => [],
+      "changes" => %w[data-changed hidden], "autogrow" => %w[data-value], "copy" => %w[hidden], "menu" => %w[open], "refresh" => []
+    )
+    # The only property written is the one beforeunload requires.
+    expect(PRODUCT_CONTROLLERS.flat_map { |name| code(name).scan(/\b(?!this\.)\w+\.(\w+) = /).flatten }).to eq([ "returnValue" ])
+  end
+
+  describe "context" do
+    let(:context) { code("context") }
+
+    it "keeps one key of sessionStorage, read and written inside a try, and never localStorage" do
+      expect(context).to include('const STORE = "hsmc:context"')
+      expect(context.scan(/sessionStorage\.(\w+)\((\w+)/)).to eq([ %w[getItem STORE], %w[setItem STORE] ])
+      expect(body("context", "write(context)")).to eq("try { window.sessionStorage.setItem(STORE, JSON.stringify(context)) } catch { }")
+      expect(body("context", "read()")).to start_with("try { const stored = JSON.parse(window.sessionStorage.getItem(STORE))")
+    end
+
+    # A stored address is taken only where it is one of the two lists or a product's page: no other
+    # path, no other host, no javascript: address can come out of the browser's storage into a link.
+    it "takes a stored address only if it is one of the two lists or a product's page" do
+      list = Regexp.new(context[%r{^const LIST = /(.*)/$}, 1])
+      product = Regexp.new(context[%r{^const PRODUCT = /(.*)/$}, 1])
+
+      expect([ "/admin/imports", "/admin/imports?status=review&page=2", "/admin/products", "/admin/products?q=messmer" ]).to all(match(list))
+      expect([ "/admin/imports/franchises", "/admin/products/12", "/admin/settings", "https://example.com/admin/imports", "javascript:alert(1)",
+               "//example.com/admin/products", "/admin/importsx", "/admin/products?q=1#x" ]).to all(satisfy { |path| !path.match?(list) })
+      expect([ "/admin/products/12", "/admin/products/12/preparation" ]).to all(match(product))
+      expect([ "/admin/products/12/history", "/admin/products/x", "/admin/products/12/preparation/run", "https://example.com/admin/products/12",
+               "/admin/products/12?x=1" ]).to all(satisfy { |path| !path.match?(product) })
+      expect(body("context", "read()")).to include("!LIST.test(stored.list)", "PRODUCT.test(href)")
+      expect(body("context", "store(scroll)")).to include("PRODUCT.test(href")
+    end
+
+    it "fills Back, Previous and Next only where the product is one of the stored rows, and scrolls back once" do
+      expect(body("context", "fill()")).to include("if (index < 0) return", 'this.backTarget.setAttribute("href", stored.list)')
+      expect(body("context", "offer(link, href)")).to eq('if (!href) return link.setAttribute("href", href) link.removeAttribute("hidden")')
+      expect(body("context", "back()")).to eq("const stored = this.read() if (this.filled && stored) this.write({ ...stored, restore: true })")
+      expect(body("context", "arrive()")).to include("this.store(0)", "if (!stored || !stored.restore || stored.list !== this.here()) return")
+    end
+  end
+
+  describe "tabs" do
+    it "keeps its choice in sessionStorage per key, inside a try" do
+      tabs = code("tabs")
+
+      expect(tabs).to include('const STORE = "hsmc:tabs:"')
+      expect(body("tabs", "remembered()")).to eq("if (!this.keyValue) return null try { return window.sessionStorage.getItem(STORE + this.keyValue) } catch { return null }")
+      expect(body("tabs", "remember(id)")).to eq("if (!this.keyValue) return try { window.sessionStorage.setItem(STORE + this.keyValue, id) } catch { }")
+    end
+
+    it "hides the panels it does not show by the attribute, and moves the focus by the ARIA pattern" do
+      expect(body("tabs", "show(index)")).to include('panel.toggleAttribute("hidden", !shown)', 'tab.setAttribute("tabindex", position === index ? "0" : "-1")')
+      expect(body("tabs", "key(event)")).to include("ArrowRight", "ArrowLeft", "Home: 0", "End: tabs.length - 1", "tabs[next].focus()")
+      expect(body("tabs", "connect()")).to start_with("if (this.tabTargets.length === 0) return")
+    end
+  end
+
+  it "opens the large view as a modal dialog, among the dialogs the server wrote, and gives the focus back" do
+    expect(body("viewer", "showAt(index)")).to include("dialogs[this.index].showModal()")
+    expect(body("viewer", "closed()")).to eq("if (this.dialogTargets.some((dialog) => dialog.open)) return this.opener?.focus()")
+  end
+
+  it "asks before a changed page is left, and not after a submit" do
+    expect(body("changes", "beforeVisit(event)")).to include("if (this.submitting || !this.changed()) return", "event.preventDefault()")
+    expect(body("changes", "beforeUnload(event)")).to start_with("if (this.submitting || !this.changed()) return")
+    expect(body("changes", "check()")).to include('form.toggleAttribute("data-changed", changed)', 'this.barTarget.toggleAttribute("hidden", !any)')
+  end
+
+  it "does not reload while a form of the page is changed, and looks again after its interval" do
+    expect(body("refresh", "reload()")).to eq('if (document.querySelector("form[data-changed]")) return this.schedule() window.Turbo.visit(window.location.href, { action: "replace" })')
+    expect(body("refresh", "schedule()")).to eq("this.timer = setTimeout(() => this.reload(), this.intervalValue)")
+  end
+
+  it "copies a text the server wrote and shows the word the server wrote" do
+    expect(body("copy", "copy()")).to include("navigator.clipboard.writeText(this.textValue)", 'this.doneTarget.removeAttribute("hidden")')
+    expect(body("autogrow", "copy()")).to eq('this.element.setAttribute("data-value", this.areaTarget.value)')
+    expect(body("menu", "close()")).to include('this.element.removeAttribute("open")', "this.buttonTarget.focus()")
+  end
+end
