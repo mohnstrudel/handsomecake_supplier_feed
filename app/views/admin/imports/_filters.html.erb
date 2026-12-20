@@ -1,0 +1,35 @@
+<%# The search and the rarer filters of Shop import. GET to the page, into the frame "prepared"; a select applies at
+    once, the search after 300 ms (autosubmit_controller.js), "Apply" without JavaScript. The state is the tabs', and
+    what the scheduled run's page links to (draft, stock, activation) is a chip: each is kept here as a hidden field, so
+    that a search stays on them. -%>
+<% more = %w[hold successor shop].count { |name| @list.public_send(name) } %>
+<%= form_with url: admin_imports_path, method: :get, class: "mt-6 flex flex-col gap-3",
+      data: { controller: "autosubmit", turbo_frame: "prepared", turbo_action: "advance" } do %>
+  <% { state: @list.state, draft: @list.draft, stock: @list.stock, activation: @list.activation }.compact.each do |name, value| %>
+    <%= hidden_field_tag name, value, id: nil %>
+  <% end %>
+  <div class="flex flex-wrap items-end gap-3">
+    <label class="field-label min-w-64 grow">Search
+      <%= search_field_tag :q, @list.q, placeholder: "Title, character, SKU or key", class: "field mt-1 block w-full", data: { action: "input->autosubmit#later" } %>
+    </label>
+    <%= render "admin/shared/list_toggle" %>
+  </div>
+  <details class="disclosure">
+    <summary class="rounded"><%= icon("chevron-right") %><%= icon("sliders-horizontal") %>More filters<span data-autosubmit-target="count"><%= " (#{more} set)" if more.positive? %></span></summary>
+    <div class="mt-3 flex flex-wrap items-end gap-3">
+      <label class="field-label">Hold
+        <%= select_tag :hold, options_for_select([ [ "With or without hold", "" ] ] + Admin::ImportList::HOLD_WORDS.map { |hold, words| [ "#{words} (#{@list.hold_counts.fetch(hold, 0)})", hold ] }, @list.hold),
+              class: "field mt-1 block", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
+      </label>
+      <label class="field-label">Successor
+        <%= select_tag :successor, options_for_select([ [ "Successor or not", "" ], [ "Successor proposed", "proposed" ] ], @list.successor),
+              class: "field mt-1 block", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
+      </label>
+      <label class="field-label">Shop
+        <%= select_tag :shop, options_for_select([ [ "In the shop or not", "" ] ] + Admin::ImportList::SHOP_WORDS.invert.to_a, @list.shop),
+              class: "field mt-1 block", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
+      </label>
+      <%= submit_tag "Apply", name: nil, class: "btn btn-secondary" %>
+    </div>
+  </details>
+<% end %>

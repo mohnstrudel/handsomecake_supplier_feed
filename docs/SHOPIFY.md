@@ -1829,10 +1829,12 @@ older than the shop, and the page says when it was made. A link to a product
 the shop has deleted since is found by the next push (`shop_product_missing`)
 and can be removed.
 
-**The list of products** (`/admin/products`) says in its column "Shop"
+**The supplier catalog** (`/admin/products`) says in its column "Shop"
 whether each listing is in the shop: a green bag when the prepared product
 it belongs to has a link, whatever its latest push left open, and a grey one
 when it has none or the listing was never prepared. A draft is green too.
+A word stands beside the bag ("Active", "Draft", "Archived", "In shop"
+while no push has read the status, "Not in shop", "Not prepared").
 The mark's tooltip, which is also its text for screen readers, gives the
 status the shop's product had when a push last read it, with the time, and
 whether the import created the product or the shop had it; the mark of a
@@ -1841,6 +1843,17 @@ listings that are in it, or those that are not. The list reads this for its
 page from the database in two queries (`Admin::ShopLinks`), by the rules of
 this section (`ShopPush.latest_state`, `ShopPush#status_of`), and asks the
 shop nothing.
+
+**Shop import** (`/admin/imports`) says the same of each prepared product in
+its column "Shop" (#77, PR 3): the shop's status when a push last read it
+("Active", "Draft", "Archived", "In shop, status not read"), or "Not in
+shop"; "Something open" where the latest push of a product in the shop left
+something open; and what the latest dry run would do ("Dry run: would
+create", and so on). It reads them for its page by the same rules:
+`Admin::ShopLinks.for_prepared` (two queries: the links and the latest
+readings), `.open_among` (one query, the filter "open"), and
+`.dry_run_verdicts` (one query per verdict), and asks the shop nothing. A
+product that is not linked has no status, whatever a push read.
 
 **The dashboard** (`/admin`) counts the shop from the database and without
 asking the shop (`Admin::ShopNumbers`). Its section "Shop" shows:

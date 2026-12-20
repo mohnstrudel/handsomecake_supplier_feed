@@ -1,16 +1,20 @@
+<%# locals: (live: false) -%>
+<%# The count of a list and its pages. live: the count is announced when it changes (role="status"), for the lists whose
+    frame a search reloads while one types. A page link keeps the query, built from the path and the query alone
+    (UiHelper#query_address), so that no parameter can name another host. -%>
 <% pagination = @pagination %>
 <% if pagination && pagination[:pages] > 1 %>
   <nav class="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted" aria-label="Pagination">
-    <span><%= number_with_delimiter(pagination[:total]) %> results · page <%= pagination[:page] %> of <%= pagination[:pages] %></span>
+    <%= tag.span role: ("status" if live) do %><%= number_with_delimiter(pagination[:total]) %> results · page <%= pagination[:page] %> of <%= pagination[:pages] %><% end %>
     <span class="flex gap-2">
       <% if pagination[:page] > 1 %>
-        <%= link_to "← Previous", url_for(request.query_parameters.merge(page: pagination[:page] - 1)), class: "btn btn-secondary btn-sm", data: { turbo_action: "advance" } %>
+        <%= link_to "← Previous", query_address(page: pagination[:page] - 1), class: "btn btn-secondary btn-sm", data: { turbo_action: "advance" } %>
       <% end %>
       <% if pagination[:page] < pagination[:pages] %>
-        <%= link_to "Next →", url_for(request.query_parameters.merge(page: pagination[:page] + 1)), class: "btn btn-secondary btn-sm", data: { turbo_action: "advance" } %>
+        <%= link_to "Next →", query_address(page: pagination[:page] + 1), class: "btn btn-secondary btn-sm", data: { turbo_action: "advance" } %>
       <% end %>
     </span>
   </nav>
 <% elsif pagination %>
-  <p class="mt-4 text-sm text-muted"><%= number_with_delimiter(pagination[:total]) %> result<%= "s" unless pagination[:total] == 1 %></p>
+  <%= tag.p class: "mt-4 text-sm text-muted", role: ("status" if live) do %><%= number_with_delimiter(pagination[:total]) %> result<%= "s" unless pagination[:total] == 1 %><% end %>
 <% end %>

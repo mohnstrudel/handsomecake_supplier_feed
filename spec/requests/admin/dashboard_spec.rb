@@ -126,6 +126,9 @@ RSpec.describe "Admin dashboard", type: :request do
       expect(section("key-figures").css("a").map { |link| link["class"].split.last }).to eq(%w[stat-info stat-review stat-error stat-success])
       expect(at("ready-not-in-the-shop")["title"]).to eq("ready and without a link")
       expect(section("key-figures").css("a svg").map { |icon| icon["aria-hidden"] }).to eq(%w[true] * 4)
+      # Two columns on a phone too, each figure compact below 640 px (owner, decision S; #77, PR 3), four from 1280 px.
+      expect(section("key-figures").at_css("ul")["class"].split).to include("grid-cols-2", "xl:grid-cols-4")
+      expect(section("key-figures").at_css("ul")["class"].split).not_to include("grid-cols-1")
       figures.each { |label, number, href| expect(listed(href)).to eq(number.to_i), "#{label}: #{href} listed another number" }
       expect(a_request(:any, //)).not_to have_been_made
     end

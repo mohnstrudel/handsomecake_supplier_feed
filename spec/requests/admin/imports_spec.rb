@@ -49,7 +49,7 @@ RSpec.describe "Admin shop import", type: :request do
       get admin_imports_path
 
       expect(response).to have_http_status(:ok)
-      expect(page_text).to include("Not prepared 1 supplier listings", "No prepared product.", "Model work is off: model work is switched off (IMPORT_AI_ENABLED). Costs and budgets")
+      expect(page_text).to include("1 supplier listing not prepared", "No prepared product.", "Model work is off: model work is switched off (IMPORT_AI_ENABLED). Costs and budgets")
       expect(page.at_css("#model-work a[href='/admin#ai']").text).to eq("Costs and budgets")
       expect(a_request(:any, //)).not_to have_been_made
     end
@@ -90,11 +90,12 @@ RSpec.describe "Admin shop import", type: :request do
 
       get admin_imports_path
 
-      expect(page_text).to include("Not prepared 1 supplier listings", "Taken in 1", "Review 1", "Ready 1", "Franchises (1 to confirm)", "1 paused")
+      expect(page_text).to include("1 supplier listing not prepared", "Taken in 1", "Review 1", "Ready 1", "Franchises (1 to confirm)")
+      expect(page.css("select[name='hold'] option").map(&:text)).to include("Paused (1)")
       expect(rows.size).to eq(3)
       expect(rows.find { |row| row.include?(ready.title) }).to include("ready", ready.variants.first.sku, ready.import_key, "Elden Ring")
-      expect(rows.find { |row| row.include?("The Hunter") }).to include("review", "Bloodborne proposed", "franchise unconfirmed")
-      expect(page.at_css("td:nth-child(3) > a[href='#{admin_product_preparation_path(ready.supplier_product)}']").text).to eq(ready.title)
+      expect(rows.find { |row| row.include?("The Hunter") }).to include("review", "Bloodborne proposed", "Franchise unconfirmed")
+      expect(page.at_css("td[data-cell='product'] > a[href='#{admin_product_preparation_path(ready.supplier_product)}']").text).to eq(ready.title)
 
       get admin_imports_path(state: "review")
       expect(rows.sole).to include(review.import_key)
@@ -115,7 +116,7 @@ RSpec.describe "Admin shop import", type: :request do
       get admin_imports_path
 
       expect(page_text).to include("Review 1", "Ready 0")
-      expect(rows.sole).to include(held.import_key, "review", "few images left")
+      expect(rows.sole).to include(held.import_key, "review", "Few images left")
       get admin_imports_path(state: "review")
       expect(rows.sole).to include(held.import_key)
     end
@@ -128,7 +129,7 @@ RSpec.describe "Admin shop import", type: :request do
 
         expect(rows.size).to eq(count), "shop=#{shop} listed #{rows.size} rows"
         expect(page.at_css("select[name='shop'] option[selected]")["value"]).to eq(shop)
-        expect(page.at_css("a", text: "Reset")).to be_present
+        expect(page.css("a").map(&:text)).to include("Clear all")
       end
       get admin_imports_path(shop: "open", state: "ready")
       expect(rows.sole).to include(world[:blocked_now].import_key)
@@ -174,7 +175,7 @@ RSpec.describe "Admin shop import", type: :request do
         expect(response.body).not_to include(*(urls(pictured) - [ first_approved.thumbnail_url ]))
         # Without a thumbnail the "Prepared data" tab shows the original file; so does the list.
         expect_thumbnail(image_cell(unsized), unsized.images.sole.product_image.original_url)
-        expect(css_classes(page.at_css("table thead th:nth-child(1)"))).to include("w-18")
+        expect(page.at_css("table thead th:nth-child(1)")["data-cell"]).to eq("picture")
         expect(a_request(:any, //)).not_to have_been_made
       end
 
@@ -190,6 +191,37 @@ RSpec.describe "Admin shop import", type: :request do
         [ undecided, left_out, none ].each { |prepared| expect_placeholder(image_cell(prepared)) }
         expect(response.body).not_to include(*urls(undecided), *urls(left_out))
         expect(page.css("[data-controller='preview']")).to be_empty
+      end
+
+      # The grid enlarges a picture to the card's width (#77, PR 3). Of an excluded product the list keeps the small
+      # picture it had on main, and the grid shows the placeholder: nothing shows a product excluded for its content
+      # large (AGENTS.md). One markup serves both layouts, so the picture stands only inside what the grid hides.
+      it "stays small for an excluded product: the grid shows the placeholder, and nothing the grid displays names the picture" do
+        excluded = prepared_with_images("Excluded Statue", "approved")
+        excluded.update!(state: "excluded")
+        ruled_out = prepared_with_images("Ruled Out Statue", "approved")
+        ruled_out.update!(hold: "excluded")
+        shown = prepared_with_images("Shown Statue", "approved")
+
+        get admin_imports_path
+
+        [ excluded, ruled_out ].each do |prepared|
+          cell = image_cell(prepared)
+          url = prepared.images.sole.product_image.thumbnail_url
+          holder = cell.at_css("[data-controller='preview']")
+          expect(css_classes(holder)).to eq(%w[thumb cards:hidden])
+          expect(holder.css("img").map { |image| image["src"] }).to eq([ url, url ])
+          expect(css_classes(cell.at_css("span.thumb-empty"))).to eq(%w[thumb thumb-empty hidden cards:block])
+          # What the grid displays: the cell without what `cards:hidden` takes out of it.
+          in_grid = cell.dup
+          in_grid.css("[class~='cards:hidden']").each(&:remove)
+          expect(in_grid.css("img")).to be_empty
+          expect(in_grid.to_html).not_to include(url)
+          expect(in_grid.at_css("[data-controller='preview']")).to be_nil
+        end
+        # Any other product keeps its picture in both layouts.
+        expect_thumbnail(image_cell(shown), shown.images.sole.product_image.thumbnail_url)
+        expect(image_cell(shown).at_css(".thumb-empty, [class~='cards:hidden']")).to be_nil
       end
 
       it "is read for the whole page at once, not once per row" do
@@ -266,6 +298,345 @@ RSpec.describe "Admin shop import", type: :request do
       with_env("AI_DAILY_BUDGET_USD" => "3", "AI_MONTHLY_BUDGET_USD" => "30") { get admin_imports_path }
 
       expect(page.at_css("#model-work").text.squish).to eq("Model work is off: model work is switched off (IMPORT_AI_ENABLED). Costs and budgets")
+    end
+  end
+
+  # The redesign of the list (#77, PR 3; owner, decisions S to Z).
+  describe "the status bar, the filters and the list" do
+    let(:now) { Time.utc(2026, 12, 18, 10, 0) }
+
+    around { |example| travel_to(now) { example.run } }
+
+    def tabs = page.css("nav.tabs a").to_h { |tab| [ tab.children.first.text.strip, [ tab.at_css(".tab-count").text.to_i, tab["href"], tab["aria-current"] ] ] }
+    def chips = page.css("a.chip").to_h { |chip| [ chip["id"], [ chip.text.squish, chip["href"] ] ] }
+    def query(href) = Rack::Utils.parse_query(URI(href).query.to_s)
+    def row(text) = page.css("table tbody tr").find { |tr| tr.text.include?(text) }
+    def cells(text) = row(text).css("td").to_h { |cell| [ cell["data-cell"], cell ] }
+
+    def prepared(title, state: "review", reviews: [], exclusions: [], **attributes)
+      create(:prepared_product, supplier_product: create(:product, :published, supplier: supplier), title: title, state: state,
+                                review_reasons: reviews, exclusion_reasons: exclusions, **attributes)
+    end
+
+    it "counts on each tab what its address lists, also within a search" do
+      world = shop_in_every_state(now: now)
+      world[:fresh].update!(title: "Chainsaw Man - Reze")
+      world[:ready_new].update!(title: "Reze again")
+
+      get admin_imports_path
+      expect(tabs.transform_values(&:first)).to eq("All" => 13, "Taken in" => 1, "Waiting" => 1, "Failed" => 1, "Review" => 3, "Ready" => 5, "Excluded" => 2)
+      expect(tabs["All"].last).to eq("true")
+      expect(tabs.values.map { |_, href, _| href }.first(2)).to eq([ "/admin/imports", "/admin/imports?state=new" ])
+
+      get admin_imports_path(q: "reze", state: "ready")
+      counted = tabs
+      expect(counted.transform_values(&:first)).to eq("All" => 2, "Taken in" => 1, "Waiting" => 0, "Failed" => 0, "Review" => 0, "Ready" => 1, "Excluded" => 0)
+      expect(counted["Ready"].last).to eq("true")
+      counted.each_value do |count, href, _|
+        get href
+        expect(rows.size).to eq(count), href
+        expect(query(href)["q"]).to eq("reze")
+      end
+      expect(page.css("nav.tabs a").map { |tab| tab["data-turbo-frame"] }.uniq).to eq([ "_top" ])
+    end
+
+    it "shows a chip for every filter, also the scheduled run's three with their words, each removing its filter alone" do
+      prepared("Paused Statue", hold: "paused")
+      params = { q: "statue", hold: "paused", successor: "proposed", shop: "no", draft: "would_create", stock: "lowers", activation: "would_activate", state: "review" }
+
+      get admin_imports_path(params)
+
+      expect(chips.transform_values(&:first)).to eq(
+        "q-filter" => "Remove filter Search: statue", "hold-filter" => "Remove filter Hold: Paused", "successor-filter" => "Remove filter Successor: proposed",
+        "shop-filter" => "Remove filter Shop: Not in the shop", "draft-filter" => "Remove filter Stage 2: would be created",
+        "stock-filter" => "Remove filter Stock: would be lowered", "activation-filter" => "Remove filter Stage 3: would be activated"
+      )
+      all = params.transform_keys(&:to_s)
+      chips.each { |id, (_, href)| expect(query(href)).to eq(all.except(id.delete_suffix("-filter"))), id }
+      expect(page.at_css("a.chip").parent.css("a").map(&:text).last).to eq("Clear all")
+      expect(page.css("a").find { |link| link.text == "Clear all" }["href"]).to eq("/admin/imports")
+      expect(chips.values.map { |_, href| href }.join).not_to include("page=")
+    end
+
+    it "keeps the search, the state and the scheduled run's filters in a form outside the frame, with More filters" do
+      prepared("Paused Statue", hold: "paused")
+      prepared("Another Paused", hold: "paused")
+
+      get admin_imports_path(state: "ready", draft: "would_create", hold: "paused", q: "statue")
+      form = page.at_css("form[action='/admin/imports']")
+
+      expect([ form["method"], form["data-turbo-frame"], form["data-turbo-action"], form["data-controller"] ]).to eq(%w[get prepared advance autosubmit])
+      expect(form.ancestors("turbo-frame")).to be_empty
+      expect(form.css("input[type='hidden']").to_h { |field| [ field["name"], field["value"] ] }).to eq("state" => "ready", "draft" => "would_create")
+      expect(form.at_css("input[name='q']").to_h).to include("value" => "statue", "data-action" => "input->autosubmit#later", "placeholder" => "Title, character, SKU or key")
+      more = form.at_css("details.disclosure")
+      expect(more["open"]).to be_nil
+      expect(more.at_css("summary").text.squish).to eq("More filters (1 set)")
+      # The form stays when the frame loads: its controller counts these fields again before it submits.
+      expect(more.at_css("summary [data-autosubmit-target='count']").text).to eq(" (1 set)")
+      expect(form.css("[data-autosubmit-target='field']").map { |field| field["name"] }).to eq(%w[hold successor shop])
+      expect(more.css("select").map { |select| select["name"] }).to eq(%w[hold successor shop])
+      expect(more.css("select[name='hold'] option").map(&:text)).to eq([ "With or without hold", "Paused (2)", "Excluded by a person (0)", "Joined into a product of the shop (0)" ])
+      expect(more.at_css("select[name='hold'] option[selected]")["value"]).to eq("paused")
+      expect(more.css("select[name='shop'] option").map { |option| option["value"] }).to eq([ "", *Admin::ShopLinks::FILTERS ])
+      expect(more.at_css("input[type='submit']")["value"]).to eq("Apply")
+      expect(form.at_css("[data-controller='listview']")).to be_present
+
+      # Each of the four filters the form does not show is kept as a hidden field, so that a search stays on it.
+      get admin_imports_path(state: "review", draft: "would_create", stock: "lowers", activation: "would_activate")
+      hidden = page.at_css("form[action='/admin/imports']").css("input[type='hidden']")
+      expect(hidden.to_h { |field| [ field["name"], field["value"] ] }).to eq("state" => "review", "draft" => "would_create", "stock" => "lowers", "activation" => "would_activate")
+      expect(hidden.map { |field| field["id"] }.compact).to be_empty
+    end
+
+    it "answers a request of the frame with the list alone, without the bar and its readers" do
+      prepared("Framed Statue")
+      allow(Stock::Status).to receive(:counts).and_call_original
+      allow(Admin::ShopNumbers).to receive(:new).and_call_original
+
+      get admin_imports_path(q: "framed"), headers: { "Turbo-Frame" => "prepared" }
+
+      expect(response).to have_http_status(:ok)
+      expect(page.css("h1, form, #model-work, #automation, #stock, #mode")).to be_empty
+      expect(page.css("turbo-frame#prepared table tbody tr").size).to eq(1)
+      expect(page.at_css("turbo-frame#prepared nav.tabs")).to be_present
+      expect(page.at_css("[role='status']").text).to eq("1 result")
+      expect(Stock::Status).not_to have_received(:counts)
+      expect(Admin::ShopNumbers).not_to have_received(:new)
+    end
+
+    describe "the bar" do
+      it "says what the scheduled run may write, in two stages, and its last run" do
+        get admin_imports_path
+        expect(page.at_css("#mode").text.squish).to eq("Scheduled run off")
+        expect(page.at_css("#status-run").text.squish).to eq("No run recorded")
+
+        ImportRun.create!(status: "done", stage: "dry_run", trigger: "scheduler", started_at: now - 30.minutes, finished_at: now - 25.minutes, batch_limit: 10,
+                          since: Date.new(2026, 12, 10))
+        with_env("IMPORT_AUTOMATION" => "dry_run") { get admin_imports_path }
+        expect(page.at_css("#mode").text.squish).to eq("Preview only · No Shopify writes")
+        expect(page.at_css("#mode a")["href"]).to eq(admin_import_runs_path)
+        expect(page.at_css("#status-run").text.squish).to start_with("Last run")
+        expect(page.at_css("#status-run time")["datetime"]).to eq((now - 30.minutes).iso8601)
+      end
+
+      it "gives the time the shop's stock was last read, the reader's, and says never where it was not read" do
+        shop = { "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN }
+        with_env(shop) { get admin_imports_path }
+        expect(page.at_css("#status-shop").text.squish).to eq("Shop stock: never read")
+        expect(page.at_css("#stock").text.squish).to include("The shop's stock has not been read yet")
+
+        kept = stocked_product(skus: %w[messmer-regular], origin: "created", managed: true, now: now)
+        shop_stated(kept.shop_variants.sole, 2, at: now - 2.hours)
+        with_env(shop) { get admin_imports_path }
+
+        expect(page.at_css("#status-shop time")["datetime"]).to eq(Admin::ShopNumbers.new.stock_read_at.utc.iso8601)
+        expect(page.at_css("#status-shop time")["datetime"]).to eq((now - 2.hours).iso8601)
+        expect(page.at_css("#stock time")["datetime"]).to eq((now - 2.hours).iso8601)
+      end
+
+      it "warns of each number of the stock above 0, and of none at 0, each leading into Stock in the shop" do
+        get admin_imports_path
+        expect(page.css(".status-line a[href='#stock'], .status-line a[href='#stock-levels']")).to be_empty
+
+        kept = stocked_product(skus: %w[messmer-regular messmer-deluxe], origin: "created", managed: true)
+        kept.shop_variants.each { |variant| started_with(variant) }
+        shop_stated(kept.shop_variants.first, 0)
+        closed = stocked_product(skus: [ "light-yagami" ], origin: "created", managed: true, listing: { availability: "discontinued" })
+        started_with(closed.shop_variants.sole)
+
+        get admin_imports_path
+
+        warnings = page.css(".status-line a[href^='#']")
+        expect(warnings.map { |link| link.text.squish }).to eq([ "1 variant not at the rule's number", "1 product with a closed or gone listing still on offer", "stock unknown for 2 variants" ])
+        # To the folded part itself, whose summary every browser shows: an anchor inside closed details is opened on
+        # the way by Chromium only.
+        expect(warnings.map { |link| link["href"] }.uniq).to eq([ "#stock" ])
+        expect(page.at_css("details#stock > summary")).to be_present
+        expect(page.at_css("#stock #stock-levels")).to be_present
+      end
+
+      it "counts the listings not prepared and links the successors proposed" do
+        create(:product, :published, supplier: supplier)
+        create_list(:product, 2, :published, supplier: supplier)
+        old = prepared("Old Statue", state: "ready")
+        fresh = prepared("New Listing", state: "review")
+        SuccessorCandidate.create!(prepared_product: old, successor: fresh)
+
+        get admin_imports_path
+
+        expect(page.at_css("#not-prepared").text.squish).to eq("3 supplier listings not prepared")
+        link = page.css(".status-line a").find { |anchor| anchor.text == "2 with a successor proposed" }
+        expect(link["href"]).to eq(admin_imports_path(successor: "proposed"))
+      end
+    end
+
+    # Owner, decision T: grey for the owner's switch and a budget of 0, amber for a missing key and a used-up budget.
+    it "tones the line on the model work by why it stops" do
+      on = { "IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => AiHelpers::TEST_API_KEY }
+      tone = -> { css_classes(page.at_css("#model-work")) & %w[bg-subtle text-ink bg-review-soft text-review-ink] }
+
+      get admin_imports_path
+      expect(tone.call).to eq(%w[bg-subtle text-ink])
+      with_env(on.merge("AI_DAILY_BUDGET_USD" => "0")) { get admin_imports_path }
+      expect(tone.call).to eq(%w[bg-subtle text-ink])
+      with_env("IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => nil) { get admin_imports_path }
+      expect(page.at_css("#model-work").text.squish).to eq("Model work is off: no model API key is set (OPENAI_API_KEY). Costs and budgets")
+      expect(tone.call).to eq(%w[bg-review-soft text-review-ink])
+      create(:ai_request, estimated_cost: "3")
+      with_env(on.merge("AI_DAILY_BUDGET_USD" => "3", "AI_MONTHLY_BUDGET_USD" => "30")) { get admin_imports_path }
+      expect(tone.call).to eq(%w[bg-review-soft text-review-ink])
+    end
+
+    describe "the folded parts" do
+      it "are closed, the scheduled run open while a stop is in force, with the forms they had" do
+        with_env("IMPORT_AUTOMATION" => "drafts") { get admin_imports_path }
+
+        expect(page.css("details#automation, details#stock").map { |part| [ part["id"], part["open"], part.at_css("summary").text.squish ] })
+          .to eq([ [ "automation", nil, "Scheduled run" ], [ "stock", nil, "Stock in the shop" ] ])
+        expect(page.css("#automation form").map { |form| [ form["action"], form["method"], form.at_css("input[name='_method']")&.[]("value") ] })
+          .to eq([ [ admin_automation_stop_path, "post", nil ] ])
+        expect(page.at_css("#automation button.btn-danger").text).to eq("Stop the scheduled run's writes")
+        expect(page.css("#dry-runs a").map { |link| link["href"] }).to eq(%w[would_create would_complete dry_run_blocked nothing_to_send].map { |filter| admin_imports_path(state: "ready", shop: filter) })
+        expect(page.css("#stock form").map { |form| [ form["action"], form["method"], form.at_css("button").text ] })
+          .to eq([ [ reconcile_stock_admin_imports_path, "post", "Read the shop's stock" ] ])
+
+        AutomationStop.create!(stopped_by: admin.email, created_at: now - 1.hour)
+        get admin_imports_path
+
+        expect(page.at_css("details#automation")["open"]).not_to be_nil
+        expect(page.at_css("details#stock")["open"]).to be_nil
+        expect(page.css("#automation form").map { |form| [ form["action"], form.at_css("input[name='_method']")&.[]("value") ] }).to eq([ [ admin_automation_stop_path, "delete" ] ])
+        expect(page.at_css("#automation-stop").text.squish).to include("the scheduled run's writes are stopped")
+      end
+
+      it "marks the dry runs' link of the filter that is set" do
+        get admin_imports_path(state: "ready", shop: "would_create")
+
+        expect(page.css("#dry-runs a[aria-current='true']").map { |link| link["href"] }).to eq([ admin_imports_path(state: "ready", shop: "would_create") ])
+      end
+    end
+
+    it "heads the page with its note, its two links and the switch to the supplier catalog" do
+      create(:franchise, name: "Proposed", status: "proposed", origin: "model")
+
+      get admin_imports_path(q: "reze", shop: "open", state: "ready")
+
+      expect(page.css("main h1").map(&:text)).to eq([ "Shop import" ])
+      expect(page.at_css("header p").text).to eq("Products as the shop will offer them. Nothing on this list writes to the shop: a push is confirmed on a product's own page.")
+      expect(page.css("header a.btn").map { |link| [ link.text, link["href"] ] }).to eq([
+        [ "Instructions for descriptions", admin_description_instructions_path ], [ "Franchises (1 to confirm)", admin_franchises_path ]
+      ])
+      expect(page.css("header nav.segmented a").map { |link| [ link.text, link["href"], link["aria-current"] ] }).to eq([
+        [ "Shop import", "/admin/imports?q=reze", "true" ], [ "Supplier catalog", "/admin/products?q=reze", nil ]
+      ])
+    end
+
+    describe "a row" do
+      it "names the first reason that is missing, leads to its section, and counts the rest (the brief's example)" do
+        product = prepared("Gap Statue", reviews: [ { "code" => "model_concerns", "detail" => "Base looks cropped | b" },
+                                                    { "code" => "variant_values_missing", "detail" => "Edition of A" }, { "code" => "sku_incomplete", "detail" => "No edition" } ])
+
+        get admin_imports_path
+
+        page_path = admin_product_preparation_path(product.supplier_product)
+        reason = cells("Gap Statue").fetch("reason")
+        expect(reason.css("a").map { |link| [ link.text, link["href"], link["title"] ] }).to eq([
+          [ "Variant values missing", "#{page_path}#shop-entries", "Edition of A" ], [ "+2 more open for Gap Statue", page_path, nil ]
+        ])
+        expect(css_classes(reason.at_css("a"))).to include("text-review-ink")
+        action = cells("Gap Statue").fetch("action").at_css("a")
+        expect([ action.text.squish, action["href"] ]).to eq([ "Set variant values Gap Statue", "#{page_path}#shop-entries" ])
+        expect(row("Gap Statue").css("td").map { |cell| cell["data-cell"] }).to eq(%w[picture product state reason price shop time action])
+      end
+
+      # The screenshots of PR 3 at 1024 and 768 px: a row of blocks said "ready — 390 EUR", the dash of an empty reason
+      # between the state and the price. The table keeps the dash in its column; a block and a card leave the cell out.
+      it "leaves an empty reason out of a block and a card, and keeps its dash in the table" do
+        prepared("Gap Statue", reviews: [ { "code" => "variant_values_missing", "detail" => "Edition of A" } ])
+        prepared("Quiet Statue", state: "ready")
+
+        get admin_imports_path
+
+        empty = cells("Quiet Statue").fetch("reason")
+        expect(empty.text.squish).to eq("—")
+        expect(css_classes(empty)).to include("cards:hidden", "@max-[56rem]/product-list:hidden")
+        expect(css_classes(cells("Gap Statue").fetch("reason"))).not_to include("cards:hidden", "@max-[56rem]/product-list:hidden")
+      end
+
+      it "shows the product's facts: name, studio and franchise, key, three SKUs and how many more, the price in EUR" do
+        product = prepared("Facts Statue", studio: "Dragon Studio", franchise: Franchise.find_by!(name: "Elden Ring"))
+        5.times { |index| create(:prepared_variant, prepared_product: product, sku: "SKU-#{index}", price_eur: BigDecimal(229 + (index * 5))) }
+
+        get admin_imports_path
+        product_cell = cells("Facts Statue").fetch("product")
+
+        expect(product_cell.text.squish).to eq("Facts Statue Dragon Studio · Elden Ring #{product.import_key} SKU-0 · SKU-1 · SKU-2 +2 more")
+        expect(cells("Facts Statue").fetch("price").text.squish).to eq("229 – 249 EUR")
+        expect(cells("Facts Statue").fetch("state").text.squish).to eq("review")
+      end
+
+      it "leads a joined product to the product it went into" do
+        old = prepared("Old Statue", state: "ready")
+        fresh = create(:prepared_product, title: "Joined Listing", state: "excluded", hold: "joined",
+                                          exclusion_reasons: [ { "code" => "joined", "detail" => "The listing went into another product of the shop." } ])
+        SuccessorCandidate.create!(prepared_product: old, successor: fresh, status: "joined", decided_by: admin.email, decided_at: now, carried_by: "person")
+
+        get admin_imports_path
+
+        joined = cells("Joined Listing")
+        expect(joined.fetch("product").at_css("a")["href"]).to eq(admin_product_preparation_path(old.supplier_product))
+        expect(joined.fetch("product").text.squish).to include("Joined into Old Statue")
+        expect(joined.fetch("state").text.squish).to eq("excluded joined")
+        expect(joined.fetch("reason").text.squish).to eq("Joined into another product")
+        expect(css_classes(joined.fetch("reason").at_css("a"))).to include("text-error-ink")
+      end
+
+      it "says where a product stands in the shop: its status, something open, what its latest dry run would do" do
+        world = shop_in_every_state(now: now)
+        world[:fresh].shop_pushes.create!(dry_run: true, status: "planned", action: "create", started_by: admin.email,
+                                          steps: [ { "name" => "create_product", "status" => "planned" } ], finished_at: now)
+
+        get admin_imports_path
+        shop = ->(name) { page.css("table tbody tr").find { |tr| tr.text.include?(world[name].import_key) }.at_css("td[data-cell='shop']") }
+
+        expect(shop.call(:created).text.squish).to eq("Active")
+        expect(shop.call(:created).at_css("a")["href"]).to eq("#{admin_product_preparation_path(world[:created].supplier_product)}#shop")
+        expect(shop.call(:created).at_css("a")["title"]).to start_with("In the shop: active, read")
+        expect(shop.call(:reviewed).text.squish).to eq("Draft Something open")
+        expect(shop.call(:relinked).text.squish).to eq("In shop, status not read")
+        expect(shop.call(:fresh).text.squish).to eq("Not in shop Dry run: would create")
+        expect(shop.call(:waiting).text.squish).to eq("Not in shop")
+        expect(css_classes(shop.call(:created).at_css("svg"))).to include("text-success-solid")
+        expect(css_classes(shop.call(:waiting).at_css("svg"))).to include("text-line-strong")
+      end
+    end
+
+    it "shows the empty state with Clear all where a filter is set" do
+      get admin_imports_path(q: "nothing")
+
+      expect(page.css("table")).to be_empty
+      expect(page.at_css("turbo-frame#prepared").text.squish).to include("No prepared product matches.", "Clear all")
+      expect(page.at_css("turbo-frame#prepared [role='status']").text).to eq("0 results")
+    end
+
+    it "reads the database only: no request, no job, no write and no style attribute, with the same number of queries for 3 and 30 rows" do
+      3.times { |index| prepared("Statue #{index}", reviews: [ { "code" => "studio_missing" } ]) }
+      get admin_imports_path
+      queries = count_queries { get admin_imports_path }
+      writes = []
+      callback = ->(*, payload) { writes << payload[:sql] if payload[:sql].match?(/\A\s*(INSERT|UPDATE|DELETE)/i) }
+      27.times { |index| prepared("More #{index}", state: "failed") }
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        expect(count_queries { get admin_imports_path }).to eq(queries)
+      end
+      expect(rows.size).to eq(30)
+      expect(writes).to eq([])
+      expect(enqueued_jobs).to be_empty
+      expect(a_request(:any, //)).not_to have_been_made
+      expect(page.css("[style]")).to be_empty
+      expect(page.css("main h1").size).to eq(1)
     end
   end
 

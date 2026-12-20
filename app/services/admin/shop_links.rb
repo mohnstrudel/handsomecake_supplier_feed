@@ -11,6 +11,10 @@ module Admin
     PREPARED = "(SELECT MIN(prepared_product_sources.prepared_product_id) FROM prepared_product_sources " \
                "WHERE prepared_product_sources.product_id = products.id)".freeze
     IN_SHOP = "EXISTS (SELECT 1 FROM shop_products WHERE shop_products.prepared_product_id = #{PREPARED})".freeze
+    # The import excluded that prepared product: by its state, or a person's hold (as a row of Shop import counts it,
+    # PreparedProduct#excluded? or #ruled_out?). Read with the link, in the same query: a list then shows the listing's
+    # picture small only (admin/shared/_thumbnail, large: false).
+    EXCLUDED = "COALESCE(prepared_products.state = 'excluded' OR prepared_products.hold = 'excluded', false)".freeze
 
     # What the latest dry run of a prepared product says a push would do, as
     # the scheduled run counts its dry runs (Imports::Automation::DryRuns):
@@ -35,8 +39,12 @@ module Admin
 
     # What a list shows about a listing. Without a prepared product it has
     # no link either; status (ACTIVE, DRAFT, …) and read_at are nil while no
-    # push has read the shop's product it is linked to.
-    Entry = Data.define(:prepared_product_id, :origin, :shopify_product_id, :status, :read_at) do
+    # push has read the shop's product it is linked to. excluded: the import
+    # excluded the prepared product (EXCLUDED); false without one.
+    Entry = Data.define(:prepared_product_id, :origin, :shopify_product_id, :status, :read_at, :excluded) do
+      def initialize(excluded: false, **rest) = super(excluded: excluded == true, **rest)
+
+      def excluded? = excluded
       def prepared? = !prepared_product_id.nil?
       def in_shop? = !shopify_product_id.nil?
       def created? = origin == "created"
@@ -90,21 +98,52 @@ module Admin
       end
     end
 
+    # { prepared product ID => Entry } for the prepared products of a page,
+    # by the rules of #for: the link, the status the latest push that read
+    # the linked product found, and whether the import excluded it. Two
+    # queries, whatever its length.
+    def for_prepared(prepared_ids)
+      return {} if prepared_ids.empty?
+
+      rows = PreparedProduct.where(id: prepared_ids).left_joins(:shop_product)
+                            .pluck(:id, "shop_products.origin", "shop_products.shopify_product_id", Arel.sql(EXCLUDED))
+                            .to_h { |id, *link| [ id, link ] }
+      states = ShopPush.latest_states(rows.filter_map { |id, (_, shop_id)| id if shop_id })
+      prepared_ids.to_h do |id|
+        origin, shop_id, excluded = rows[id]
+        state = states[id] if shop_id
+        status = state&.status_of(shop_id)
+        [ id, Entry.new(prepared_product_id: id, origin: origin, shopify_product_id: shop_id, status: status, read_at: (state.read_at if status),
+                        excluded: excluded) ]
+      end
+    end
+
+    # The IDs of the prepared products of a page whose latest push left
+    # something open, by the filter "open" itself. One query.
+    def open_among(prepared_ids)
+      return Set.new if prepared_ids.empty?
+
+      prepared(PreparedProduct.where(id: prepared_ids), "open").pluck(:id).to_set
+    end
+
     # { product ID => Entry } for the listings of a page: two queries,
-    # whatever its length.
+    # whatever its length, whether the import excluded a listing's prepared
+    # product included.
     def for(products)
       ids = products.map(&:id)
       return {} if ids.empty?
 
       rows = Product.where(id: ids).joins("LEFT JOIN shop_products ON shop_products.prepared_product_id = #{PREPARED}")
-                    .pluck(:id, Arel.sql(PREPARED), "shop_products.origin", "shop_products.shopify_product_id")
+                    .joins("LEFT JOIN prepared_products ON prepared_products.id = #{PREPARED}")
+                    .pluck(:id, Arel.sql(PREPARED), "shop_products.origin", "shop_products.shopify_product_id", Arel.sql(EXCLUDED))
                     .to_h { |id, *link| [ id, link ] }
       states = ShopPush.latest_states(rows.values.filter_map { |prepared, _, shop_id| prepared if shop_id })
       ids.to_h do |id|
-        prepared, origin, shop_id = rows[id]
+        prepared, origin, shop_id, excluded = rows[id]
         state = states[prepared] if shop_id
         status = state&.status_of(shop_id)
-        [ id, Entry.new(prepared_product_id: prepared, origin: origin, shopify_product_id: shop_id, status: status, read_at: (state.read_at if status)) ]
+        [ id, Entry.new(prepared_product_id: prepared, origin: origin, shopify_product_id: shop_id, status: status, read_at: (state.read_at if status),
+                        excluded: excluded) ]
       end
     end
   end

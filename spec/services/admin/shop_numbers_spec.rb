@@ -100,4 +100,20 @@ RSpec.describe Admin::ShopNumbers do
       expect(count_queries { 2.times { numbers.stock_read_at } }).to eq(1)
     end
   end
+
+  # Shop import's bar (#77, PR 3): the listings nothing is prepared from yet.
+  it "counts the published listings that are not delisted and that no prepared product is made from" do
+    waiting = create_list(:product, 2, :published)
+    create(:product, supplier: waiting.first.supplier, extraction_status: "pending", published_at: nil)
+    create(:product, :published, supplier: waiting.first.supplier, delisted_at: now - 1.day)
+    create(:prepared_product, supplier_product: create(:product, :published, supplier: waiting.first.supplier))
+    # A listing a prepared product took over as an alias counts as prepared too.
+    alias_listing = create(:product, :published, supplier: waiting.first.supplier)
+    create(:prepared_product, supplier_product: create(:product, :published, supplier: waiting.first.supplier)).sources
+      .create!(product: alias_listing, role: "alias", source_url: alias_listing.source_url)
+    numbers = described_class.new
+
+    expect(numbers.not_prepared).to eq(2)
+    expect(count_queries { numbers.not_prepared }).to eq(0)
+  end
 end

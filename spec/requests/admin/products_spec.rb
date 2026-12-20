@@ -128,18 +128,45 @@ RSpec.describe "Admin products", type: :request do
       expect(page_text).to include("5 results")
     end
 
+    # Seven cells (#77, PR 3): the picture, the product with studio, franchise, supplier ID and supplier, what needs
+    # attention, the full price, the extraction with availability and counts, the shop, and the time. The eighth is
+    # the card's action, which the table does not show.
     it "shows the key facts of each product" do
       get "/admin/products"
-      rows = page.css("table tbody tr").to_h { |row| [ row.at_css("td:nth-child(2) > a").text.strip, row.css("td").map { |cell| cell.text.squish } ] }
+      rows = page.css("table tbody tr").to_h { |row| [ row.at_css("td:nth-child(2) > a").text.strip, row.css("td").to_h { |cell| [ cell["data-cell"], cell.text.squish ] } ] }
 
+      expect(page.css("table thead th").map { |heading| heading["data-cell"] }).to eq(%w[picture product attention price state shop time])
       expect(rows["Alpha Messmer Statue"]).to eq(
-        [ "", "Alpha Messmer Statue #21577 needs review", "Not in the shop: not prepared yet", "fnc", "Singularity Studio", "Elden Ring", "609.00 – 689.50 USD", "3", "preorder", "2",
-          "2026-11-17 12:00 UTC", "complete" ]
+        "picture" => "", "product" => "Alpha Messmer Statue Singularity Studio · Elden Ring #21577 · fnc", "attention" => "needs review full price unknown",
+        "price" => "609.00 – 689.50 USD", "state" => "complete preorder 3 variants · 2 images", "shop" => "Not prepared Not in the shop: not prepared yet",
+        "time" => "2026-11-17 12:00 UTC", "action" => "Open Alpha Messmer Statue"
       )
-      expect(rows["Bravo Naruto Figure"]).to include("129.00 USD", "in stock", "0")
-      expect(rows["Charlie Delisted Bust"]).to include("Charlie Delisted Bust #20001 delisted", "unknown", "discontinued")
-      expect(rows["Delta Pending Import"]).to include("Delta Pending Import", "—", "pending")
-      expect(rows["Echo Failed Fetch"]).to include("Echo Failed Fetch #21700 needs review", "failed")
+      expect(rows["Bravo Naruto Figure"]).to include("price" => "129.00 USD", "state" => "complete in stock 1 variant · 0 images", "attention" => "no images")
+      expect(rows["Charlie Delisted Bust"]).to include("product" => "Charlie Delisted Bust Old Studio · Bleach #20001 · fnc", "attention" => "delisted full price unknown",
+                                                       "price" => "unknown", "state" => "complete discontinued 1 variant · 1 image")
+      expect(rows["Delta Pending Import"]).to include("product" => "Delta Pending Import fnc", "attention" => "—", "price" => "—", "state" => "pending unknown 0 variants · 0 images")
+      expect(rows["Echo Failed Fetch"]).to include("product" => "Echo Failed Fetch #21700 · fnc", "attention" => "needs review", "state" => "failed unknown 0 variants · 0 images")
+      expect(page.css("table tbody td[data-cell='price'] span.text-error-ink").map(&:text)).to eq([ "unknown" ])
+      # The dash of nothing to attend to stands in the table's column only: a block and a card leave the cell out.
+      attention = page.css("table tbody tr").to_h { |row| [ row.at_css("td:nth-child(2) > a").text.strip, row.at_css("td[data-cell='attention']")["class"].split ] }
+      expect(attention["Delta Pending Import"]).to include("cards:hidden", "@max-[56rem]/product-list:hidden")
+      expect(attention["Echo Failed Fetch"]).not_to include("cards:hidden", "@max-[56rem]/product-list:hidden")
+    end
+
+    it "is one table in one markup, with its roles written out for the layouts the stylesheet gives it" do
+      get "/admin/products"
+      table = page.at_css("table.product-list")
+
+      expect(table.ancestors(".product-list-frame")).to be_present
+      expect(table["role"]).to eq("table")
+      expect(table.css("thead, tbody").map { |group| group["role"] }).to eq(%w[rowgroup rowgroup])
+      expect(table.css("tr").map { |row| row["role"] }.uniq).to eq([ "row" ])
+      expect(table.css("th").map { |heading| heading["role"] }.uniq).to eq([ "columnheader" ])
+      expect(table.css("td").map { |cell| cell["role"] }.uniq).to eq([ "cell" ])
+      expect(table.css("tbody tr").map { |row| row.css("td").map { |cell| cell["data-cell"] } }.uniq).to eq([ %w[picture product attention price state shop time action] ])
+      # The card's action is out of the table and the blocks; the grid shows it.
+      expect(table.css("td[data-cell='action']").map { |cell| css_classes(cell) }.uniq).to eq([ %w[hidden cards:block cards:mt-auto] ])
+      expect(table.css("td[data-cell='shop'], td[data-cell='time']").map { |cell| css_classes(cell) }.all? { |classes| classes.include?("cards:hidden") }).to be(true)
     end
 
     it "links each row to the product page" do
@@ -157,7 +184,44 @@ RSpec.describe "Admin products", type: :request do
       expect(images["Alpha Messmer Statue"].at_css("a[href='/admin/products/#{alpha.id}'][tabindex='-1']")).to be_present
       expect_thumbnail(images["Alpha Messmer Statue"], alpha.thumbnail_url)
       [ "Bravo Naruto Figure", "Charlie Delisted Bust", "Delta Pending Import", "Echo Failed Fetch" ].each { |title| expect_placeholder(images[title]) }
-      expect(css_classes(page.at_css("table thead th:nth-child(1)"))).to include("w-18")
+      expect(page.at_css("table thead th:nth-child(1)")["data-cell"]).to eq("picture")
+      expect(page.at_css("table thead th:nth-child(1) .sr-only").text).to eq("Picture")
+    end
+
+    # The grid enlarges a picture to the card's width (#77, PR 3). A listing whose prepared product the import excluded
+    # keeps its small picture in the list, as on main, and the grid shows the placeholder, as in Shop import: nothing
+    # shows a product excluded for its content large (AGENTS.md). Read with the shop's link, in the same query.
+    it "keeps the picture of a listing the import excluded small: the grid shows the placeholder, with no further query" do
+      queries = count_queries { get "/admin/products" }
+      listing = lambda do |title, number|
+        create(:product, :published, supplier: fnc, original_title: title, first_seen_at: t0, last_seen_at: t0,
+                                     thumbnail_url: "https://cdn11.bigcommerce.com/s-x/images/stencil/100x100/products/2170#{number}/1/front.jpg?c=2")
+      end
+      excluded = listing.call("Explicit Listing", 1).tap { |product| create(:prepared_product, supplier_product: product, state: "excluded") }
+      ruled_out = listing.call("Ruled Out Listing", 2).tap { |product| create(:prepared_product, supplier_product: product, state: "review", hold: "excluded") }
+      paused = listing.call("Paused Listing", 3).tap { |product| create(:prepared_product, supplier_product: product, state: "review", hold: "paused") }
+
+      expect(count_queries { get "/admin/products" }).to eq(queries)
+      images = page.css("table tbody tr").to_h { |row| [ row.at_css("td:nth-child(2) > a").text.strip, row.at_css("td[data-cell='picture']") ] }
+
+      { "Explicit Listing" => excluded, "Ruled Out Listing" => ruled_out }.each do |title, product|
+        cell = images.fetch(title)
+        holder = cell.at_css("[data-controller='preview']")
+        expect(css_classes(holder)).to eq(%w[thumb cards:hidden])
+        expect(holder.css("img").map { |image| image["src"] }).to eq([ product.thumbnail_url, product.thumbnail_url ])
+        expect(css_classes(cell.at_css("span.thumb-empty"))).to eq(%w[thumb thumb-empty hidden cards:block])
+        # What the grid displays: the cell without what `cards:hidden` takes out of it.
+        in_grid = cell.dup
+        in_grid.css("[class~='cards:hidden']").each(&:remove)
+        expect(in_grid.css("img")).to be_empty
+        expect(in_grid.to_html).not_to include(product.thumbnail_url)
+        expect(in_grid.at_css("[data-controller='preview']")).to be_nil
+      end
+      # A listing whose prepared product is only paused, and one not prepared, keep their picture in both layouts.
+      { "Paused Listing" => paused, "Alpha Messmer Statue" => alpha }.each do |title, product|
+        expect_thumbnail(images.fetch(title), product.thumbnail_url)
+        expect(images.fetch(title).at_css(".thumb-empty, [class~='cards:hidden']")).to be_nil
+      end
     end
 
     it "shows the source URL as the title of a product that has none yet" do
@@ -191,6 +255,9 @@ RSpec.describe "Admin products", type: :request do
         expect(listed_titles).to eq([])
         expect(page_text).to include("No products match these filters.")
         expect(page_text).to include("0 results")
+        # Its own way back: "Clear all" in the empty card, beside the one under the chips, both leaving the frame.
+        empty = page.css("turbo-frame#products .card").find { |card| card.text.include?("No products match these filters.") }
+        expect(empty.css("a").map { |link| [ link.text, link["href"], link["data-turbo-frame"] ] }).to eq([ [ "Clear all", "/admin/products", "_top" ] ])
       end
 
       it "treats wildcards and quotes as plain text" do
@@ -355,6 +422,21 @@ RSpec.describe "Admin products", type: :request do
         expect(listed_titles).to eq([ "Charlie Delisted Bust", "Bravo Naruto Figure", "Alpha Messmer Statue" ])
       end
 
+      it "answers a period beyond any date with the list of ten years, and names one day in the singular" do
+        get "/admin/products", params: { days: "99999999999999999999" }
+        expect(response).to have_http_status(:ok)
+        expect(page.at_css("#days-filter").text.squish).to eq("Remove filter Discovered: Last 3650 days")
+
+        get "/admin/products", params: { days: "1" }
+        expect(response).to have_http_status(:ok)
+        expect(page.at_css("#days-filter").text.squish).to eq("Remove filter Discovered: Last day")
+        # The select keeps a period it does not offer, so that another field's change does not drop it.
+        expect(page.at_css("select[name='days'] option[selected]").to_h.slice("value")).to eq("value" => "1")
+        expect(page.at_css("select[name='days'] option[selected]").text).to eq("Last day")
+        expect(page.css("form[action='/admin/products'] [data-autosubmit-target='field']").map { |field| field["name"] }).to eq(%w[supplier availability studio franchise days flag shop])
+        expect(page.at_css("form[action='/admin/products'] summary [data-autosubmit-target='count']").text).to eq(" (1 set)")
+      end
+
       it "ignores an unknown sort column safely" do
         get "/admin/products"
         default_order = listed_titles
@@ -442,7 +524,7 @@ RSpec.describe "Admin products", type: :request do
                                      shopify_product_id: prepared.shop_product.shopify_product_id, product_status: status, finished_at: at)
       end
 
-      def shop_cells = page.css("table tbody tr").to_h { |row| [ row.at_css("td:nth-child(2) > a").text.strip, row.at_css("td:nth-child(3)") ] }
+      def shop_cells = page.css("table tbody tr").to_h { |row| [ row.at_css("td:nth-child(2) > a").text.strip, row.at_css("td[data-cell='shop']") ] }
 
       before do
         created = linked(alpha, 7001, origin: "created")
@@ -456,15 +538,17 @@ RSpec.describe "Admin products", type: :request do
       it "shows a green or a grey mark with what it means as tooltip and for screen readers, linked to the section Shop" do
         get "/admin/products"
 
-        expect(page.at_css("table thead th:nth-child(3)").text.strip).to eq("Shop")
+        expect(page.at_css("table thead th[data-cell='shop']").text.strip).to eq("Shop")
         {
-          "Alpha Messmer Statue" => [ "text-emerald-600", "In the shop: active, read 19 Nov 2026 11:10 UTC, created by the import", alpha ],
-          "Charlie Delisted Bust" => [ "text-emerald-600", "In the shop: draft, read 19 Nov 2026 09:10 UTC, the shop had it", charlie ],
-          "Bravo Naruto Figure" => [ "text-zinc-300", "Not in the shop", bravo ],
-          "Delta Pending Import" => [ "text-zinc-300", "Not in the shop: not prepared yet", nil ],
-          "Echo Failed Fetch" => [ "text-zinc-300", "Not in the shop: not prepared yet", nil ]
-        }.each do |title, (colour, text, product)|
+          "Alpha Messmer Statue" => [ "text-success-solid", "In the shop: active, read 19 Nov 2026 11:10 UTC, created by the import", alpha, "Active" ],
+          "Charlie Delisted Bust" => [ "text-success-solid", "In the shop: draft, read 19 Nov 2026 09:10 UTC, the shop had it", charlie, "Draft" ],
+          "Bravo Naruto Figure" => [ "text-line-strong", "Not in the shop", bravo, "Not in shop" ],
+          "Delta Pending Import" => [ "text-line-strong", "Not in the shop: not prepared yet", nil, "Not prepared" ],
+          "Echo Failed Fetch" => [ "text-line-strong", "Not in the shop: not prepared yet", nil, "Not prepared" ]
+        }.each do |title, (colour, text, product, word)|
           cell = shop_cells.fetch(title)
+          # The word in sight, hidden from screen readers, which read the sentence.
+          expect(cell.at_css("[aria-hidden='true']:not(svg)").text).to eq(word)
           expect(cell.css("svg").size).to eq(1)
           expect(css_classes(cell.at_css("svg"))).to include(colour)
           expect(cell.at_css("svg")["aria-hidden"]).to eq("true")
@@ -486,7 +570,7 @@ RSpec.describe "Admin products", type: :request do
         get "/admin/products"
 
         expect(shop_cells.fetch("Golf Unread Statue").at_css(".sr-only").text).to eq("In the shop: status not read yet, the shop had it")
-        expect(css_classes(shop_cells.fetch("Golf Unread Statue").at_css("svg"))).to include("text-emerald-600")
+        expect(css_classes(shop_cells.fetch("Golf Unread Statue").at_css("svg"))).to include("text-success-solid")
       end
 
       it "filters by it, together with the other filters" do
@@ -537,7 +621,145 @@ RSpec.describe "Admin products", type: :request do
         end
 
         expect(count_queries { get "/admin/products" }).to eq(queries)
-        expect(shop_cells.values.count { |cell| css_classes(cell.at_css("svg")).include?("text-emerald-600") }).to eq(5)
+        expect(shop_cells.values.count { |cell| css_classes(cell.at_css("svg")).include?("text-success-solid") }).to eq(5)
+      end
+    end
+
+    # The redesign of the list (#77, PR 3; owner, decisions W, X, Y and Z).
+    describe "tabs, chips, order and switch" do
+      def tabs = page.css("nav.tabs a").to_h { |tab| [ tab.children.first.text.strip, [ tab.at_css(".tab-count").text.to_i, tab["href"], tab["aria-current"] ] ] }
+      def chips = page.css("a.chip").to_h { |chip| [ chip["id"], [ chip.text.squish, chip["href"] ] ] }
+      def query(href) = Rack::Utils.parse_query(URI(href).query.to_s)
+
+      it "heads the page Supplier catalog, with the button Import by URL and the switch to Shop import" do
+        get "/admin/products", params: { q: "messmer", shop: "no", flag: "delisted", status: "complete" }
+
+        expect(page.css("main h1").map(&:text)).to eq([ "Supplier catalog" ])
+        expect(page.at_css("title").text).to start_with("Supplier catalog")
+        button = page.at_css("header a.btn-primary")
+        expect([ button.text.squish, button["href"] ]).to eq([ "Import by URL", "/admin/products/new" ])
+        switch = page.css("header nav.segmented a").map { |link| [ link.text, link["href"], link["aria-current"] ] }
+        expect(switch).to eq([ [ "Shop import", "/admin/imports?q=messmer&shop=no", nil ], [ "Supplier catalog", "/admin/products?q=messmer&shop=no", "true" ] ])
+      end
+
+      it "counts on each status tab what its address lists, within the other filters" do
+        get "/admin/products"
+        expect(tabs).to eq(
+          "All" => [ 5, "/admin/products", "true" ], "Complete" => [ 3, "/admin/products?status=complete", nil ], "Partial" => [ 0, "/admin/products?status=partial", nil ],
+          "Pending" => [ 1, "/admin/products?status=pending", nil ], "Failed" => [ 1, "/admin/products?status=failed", nil ]
+        )
+        expect(page.css("nav.tabs a").map { |tab| tab["data-turbo-frame"] }.uniq).to eq([ "_top" ])
+
+        get "/admin/products", params: { flag: "needs_review", status: "failed", page: "1" }
+        counted = tabs
+        expect(counted.transform_values(&:first)).to eq("All" => 2, "Complete" => 1, "Partial" => 0, "Pending" => 0, "Failed" => 1)
+        expect(counted["Failed"].last).to eq("true")
+        counted.each_value do |count, href, _|
+          get href
+          expect(listed_titles.size).to eq(count), href
+          expect(query(href)).not_to include("page")
+        end
+      end
+
+      it "shows a chip per filter that is set, each removing its filter alone, then Clear all" do
+        other = create(:supplier, slug: "other", name: "Other Supplier")
+        get "/admin/products", params: { q: "statue", supplier: "fnc", availability: "preorder", studio: "singularity", franchise: "elden", days: "7",
+                                         flag: "needs_review", shop: "no", status: "complete", sort: "title", direction: "asc", page: "1" }
+
+        expect(listed_titles).to eq([ "Alpha Messmer Statue" ])
+        expect(chips.transform_values(&:first)).to eq(
+          "q-filter" => "Remove filter Search: statue", "supplier-filter" => "Remove filter Supplier: Fanatic Anime Store", "availability-filter" => "Remove filter Availability: Preorder",
+          "studio-filter" => "Remove filter Studio: singularity", "franchise-filter" => "Remove filter Franchise: elden",
+          "days-filter" => "Remove filter Discovered: Last 7 days", "flag-filter" => "Remove filter Attention: Needs review", "shop-filter" => "Remove filter In the shop: No"
+        )
+        all = query(request.fullpath).except("page")
+        chips.each do |id, (_, href)|
+          removed = id.delete_suffix("-filter")
+          expect(query(href)).to eq(all.except(removed)), id
+        end
+        expect(page.at_css("a.chip").parent.css("a").map(&:text).last).to eq("Clear all")
+        expect(page.css("a").find { |link| link.text == "Clear all" }["href"]).to eq("/admin/products")
+        expect(other).to be_persisted
+      end
+
+      it "shows no chip and no Clear all without a filter, and a status alone is the tab's" do
+        get "/admin/products", params: { status: "failed", sort: "title" }
+
+        expect(chips).to eq({})
+        expect(page.css("a").map(&:text)).not_to include("Clear all")
+      end
+
+      it "offers every order in Sort by, with the direction, and sorts by four headings" do
+        get "/admin/products", params: { sort: "price", direction: "asc" }
+
+        sort = page.at_css("form select[name='sort']")
+        expect(sort.css("option").map { |option| option["value"] }).to eq(Admin::ProductsController::SORTS.keys)
+        expect(sort.at_css("option[selected]")["value"]).to eq("price")
+        expect(page.at_css("form select[name='direction'] option[selected]")["value"]).to eq("asc")
+        expect(page.css("form input[name='sort'], form input[name='direction']")).to be_empty
+
+        headings = page.css("table thead th a").to_h { |link| [ link.text, [ query(link["href"]), link["data-turbo-frame"] ] ] }
+        expect(headings).to eq(
+          "Product" => [ { "sort" => "title", "direction" => "desc" }, "_top" ], "Full price ↑" => [ { "sort" => "price", "direction" => "desc" }, "_top" ],
+          "Extraction" => [ { "sort" => "status", "direction" => "desc" }, "_top" ], "First discovered" => [ { "sort" => "first_seen", "direction" => "desc" }, "_top" ]
+        )
+        expect(page.at_css("table thead th[data-cell='price']")["aria-sort"]).to eq("ascending")
+        expect(page.css("table thead th[aria-sort]").size).to eq(1)
+      end
+
+      it "keeps the search, the status and More filters in a form outside the frame, which it reloads" do
+        get "/admin/products", params: { status: "pending", q: "delta", flag: "delisted" }
+        form = page.at_css("form[action='/admin/products']")
+
+        expect(form["method"]).to eq("get")
+        expect(form["data-turbo-frame"]).to eq("products")
+        expect(form["data-turbo-action"]).to eq("advance")
+        expect(form["data-controller"]).to eq("autosubmit")
+        expect(form.ancestors("turbo-frame")).to be_empty
+        expect(form.at_css("input[name='status'][type='hidden']")["value"]).to eq("pending")
+        expect(form.at_css("input[name='q']")["data-action"]).to eq("input->autosubmit#later")
+        more = form.at_css("details.disclosure")
+        expect(more["open"]).to be_nil
+        expect(more.at_css("summary").text.squish).to eq("More filters (1 set)")
+        expect(more.css("select, input:not([type='submit'])").map { |field| field["name"] }).to eq(%w[supplier availability studio franchise days flag shop])
+        expect(more.at_css("select[name='flag'] option[selected]")["value"]).to eq("delisted")
+        expect(more.at_css("input[type='submit']")["value"]).to eq("Apply")
+        expect(form.at_css("[data-controller='listview']")).to be_present
+        expect(page.at_css("turbo-frame#products nav.tabs")).to be_present
+      end
+
+      it "answers a request of the frame with the list alone" do
+        get "/admin/products", params: { q: "messmer" }, headers: { "Turbo-Frame" => "products" }
+
+        expect(response).to have_http_status(:ok)
+        expect(page.css("h1, form, header")).to be_empty
+        expect(page.css("turbo-frame#products table tbody tr").size).to eq(1)
+        expect(page.at_css("turbo-frame#products nav.tabs")).to be_present
+        expect(page.at_css("[role='status']").text).to eq("1 result")
+      end
+
+      it "drops a value the list ignored from every address it writes" do
+        get "/admin/products", params: { sort: "password_digest", direction: "sideways", flag: "everything", host: "evil.example", q: "statue" }
+
+        addresses = page.css("turbo-frame a").map { |link| link["href"] }
+        expect(addresses).not_to be_empty
+        expect(addresses.join).not_to include("password_digest", "sideways", "everything", "evil.example")
+        expect(addresses.reject { |address| address.start_with?("/admin/products") }).to eq([])
+      end
+
+      it "reads the database only: no request, no job and no write, with the same number of queries for 5 and 35 rows" do
+        queries = count_queries { get "/admin/products" }
+        writes = []
+        callback = ->(*, payload) { writes << payload[:sql] if payload[:sql].match?(/\A\s*(INSERT|UPDATE|DELETE)/i) }
+        create_list(:product, 30, :published, supplier: fnc, first_seen_at: t0 - 20.days, last_seen_at: t0, published_at: t0 - 20.days)
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          expect(count_queries { get "/admin/products" }).to eq(queries)
+        end
+        expect(writes).to eq([])
+        expect(enqueued_jobs).to be_empty
+        expect(a_request(:any, /.*/)).not_to have_been_made
+        expect(page.css("[style]")).to be_empty
       end
     end
 

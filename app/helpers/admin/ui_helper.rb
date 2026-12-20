@@ -37,14 +37,17 @@ module Admin
       tag.span(icon ? safe_join([ icon(icon), label ]) : label, class: "badge #{TONES.fetch(tone)}")
     end
 
+    # A price that is not known is said in words, in the colour of an error: never a 0 (rule 2).
+    UNKNOWN = "text-error-ink".freeze
+
     def money(amount, currency = nil)
-      return tag.span("unknown", class: "text-rose-600") if amount.nil?
+      return tag.span("unknown", class: UNKNOWN) if amount.nil?
 
       safe_join([ number_with_precision(amount, precision: 2, delimiter: ","), currency ].compact, " ")
     end
 
     def price_range(product)
-      return tag.span("unknown", class: "text-rose-600") if product.min_full_price.nil?
+      return tag.span("unknown", class: UNKNOWN) if product.min_full_price.nil?
 
       low = number_with_precision(product.min_full_price, precision: 2, delimiter: ",")
       high = number_with_precision(product.max_full_price, precision: 2, delimiter: ",")
@@ -88,12 +91,37 @@ module Admin
       specs.find { |label, _| labels.include?(label.to_s.downcase) }&.then { |label, value| "#{label}: #{value}" }
     end
 
+    # A heading that sorts a list by its column: descending first, the other
+    # way round on the second click. The order is a field of the form
+    # outside the list as well, so the link loads the whole page.
     def sort_link(label, key)
       active = @sort == key
       direction = active && @direction == "desc" ? "asc" : "desc"
       arrow = active ? (@direction == "asc" ? " ↑" : " ↓") : ""
-      link_to "#{label}#{arrow}", url_for(request.query_parameters.merge(sort: key, direction: direction, page: nil)),
-              class: "hover:text-zinc-900 #{active ? 'text-zinc-900' : ''}", data: { turbo_action: "advance" }
+      link_to "#{label}#{arrow}", query_address(sort: key, direction: direction),
+              class: "rounded hover:text-ink #{active ? 'text-ink' : 'text-muted'}", data: { turbo_frame: "_top", turbo_action: "advance" }
+    end
+
+    # The value of aria-sort for the heading of a column a list sorts by.
+    def sort_state(key)
+      return nil unless @sort == key
+
+      @direction == "asc" ? "ascending" : "descending"
+    end
+
+    # The page's own address with some of its parameters changed; a blank
+    # value drops one, and the page number is dropped unless it is the
+    # change: a list whose filter or order changes starts at its first page.
+    # A product list starts from the values its reader took (@list, #query
+    # of Admin::ImportList and Admin::CatalogList), so that an address
+    # carries no value the list ignored; another page from its query. Built
+    # from the path and the query alone, so that no parameter can name
+    # another host or route, as url_for would take "host" or "controller"
+    # from the query.
+    def query_address(changes = {})
+      base = @list.respond_to?(:query) ? @list.query : request.query_parameters
+      query = base.except("page").merge(changes.stringify_keys).compact_blank
+      query.empty? ? request.path : "#{request.path}?#{query.to_query}"
     end
 
     # The letters in the round badge of the profile, from the e-mail address the
