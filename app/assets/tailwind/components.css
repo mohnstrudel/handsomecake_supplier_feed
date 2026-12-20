@@ -1283,8 +1283,8 @@
 
   /*
    * The three cards above a product's title: a link each, tinted by its
-   * tone (`ai-card-<tone>`). Below 640 px they are three one-line rows of
-   * one card.
+   * tone (`ai-card-<tone>`). Below 640 px they are three rows of one card,
+   * the line beside its label.
    */
   .ai-row {
     display: grid;
@@ -1410,10 +1410,9 @@
       font-size: 0.875rem;
     }
 
+    /* The line wraps beside its label rather than being cut: a status is text, and all of it is read. */
     .ai-card-line {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      min-width: 0;
     }
 
     .ai-card-mark {
