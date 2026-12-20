@@ -185,6 +185,8 @@ RSpec.describe "Admin product page", type: :request do
         expect(page.css("##{id}").size).to eq(id == "open-points" ? page.css("#open-points").size : 1), id
       end
       expect(page.css("h2").map { |heading| heading.text.squish }).not_to include("Locked fields", "Decisions")
+      expect(page.at_css("#lock-note").text.squish).to eq("A value you change here is locked: no later run and no model overwrites it until you unlock it.")
+      expect(page.at_css("#lock-note").ancestors("section").first.at_css("h2").text.squish).to eq("Product details")
     end
 
     it "opens every variant's fields while an open reason belongs to the variants, and shows the whole SKU and the price in EUR" do

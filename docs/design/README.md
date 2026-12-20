@@ -440,8 +440,9 @@ failed steps" where a step failed; in review, a link to the field or the
 section of the first reason that names something to do ("Enter studio",
 "Set variant values", …), else "Finish review"; "Prepare again" for a new
 or waiting product; and for a ready one the shop's next step: "Push into
-the shop…", "Complete in the shop…" or "Activate in the shop…" (a link to
-the page that confirms it) only where `Shopify::Overview#pushable?` says so,
+the shop…", "Write the stock and prices…" or "Activate the draft…" (a link
+to the page that confirms it, labelled as in the section "Shop") only where
+`Shopify::Overview#pushable?` says so,
 else the dry run that comes first ("Run dry run", "Check draft for
 activation", "Check stock and prices"). Its form is written last in the
 page, after the section "Shop", and its button names it with `form=`. A
@@ -470,7 +471,9 @@ successor panel, the section "Shop", the steps and the supplier's listings.
   errors, each with its hint and a link to the field or section that
   settles it (`Admin::ImportsHelper::REASON_SECTIONS`); the accepted ones
   folded.
-* **The details** (`_details`): every field of the product, each with its
+* **The details** (`_details`): under the heading, one line that a value
+  a person changes is locked and that no later run and no model overwrites
+  it until it is unlocked; every field of the product, each with its
   origin mark; all of them name the empty form `prepared-form` (`form=`),
   so that the descriptions, further down, are saved with them.
 * **The variants** (`_variants`, `_variant`, `#variants`): one line per
@@ -480,8 +483,11 @@ successor panel, the section "Shop", the steps and the supplier's listings.
 * **The descriptions** (`_descriptions`, `#descriptions`): English, German
   and French as tabs, each with its state ("AI-generated", "Locked",
   "Missing"; German and French by the one origin of the translations,
-  decision L); from 80 rem "Compare with English" shows English beside the
-  chosen one. The text fields grow with their text.
+  decision L, each with its "Unlock" where they are locked, which hands
+  back both); from 80 rem "Compare with English" shows English beside the
+  chosen one. The text fields grow with their text. Without script the
+  three panels stand one under the other; `tabs_controller.js` makes them
+  tab panels when it shows the tabs, as it does the images of the gallery.
 * **The save bar** (`_savebar`): while a form is changed, "Unsaved
   changes" and the button of each changed form at the foot of the window;
   leaving the page, or sending another of its forms, asks first, and the

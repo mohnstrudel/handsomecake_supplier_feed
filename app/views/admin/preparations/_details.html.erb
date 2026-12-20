@@ -8,6 +8,8 @@
 %>
 <section class="card p-4">
   <h2 class="flex items-center gap-2 text-xl font-bold text-ink"><%= icon "sparkles", class: "size-5 text-ai-ink" %>Product details</h2>
+  <%# What the card "Locked fields" said by being there (#77, PR 4a review): a correction is locked. %>
+  <p class="mt-1 flex items-start gap-1.5 text-sm text-muted" id="lock-note"><%= icon "lock", class: "mt-0.5 size-4 shrink-0" %><span>A value you change here is locked: no later run and no model overwrites it until you unlock it.</span></p>
   <%= fields :prepared do |form| %>
     <fieldset <%= "disabled" if busy %> class="mt-4 grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
       <div class="sm:col-span-2">
