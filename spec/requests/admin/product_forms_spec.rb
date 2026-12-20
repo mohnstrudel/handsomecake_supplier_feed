@@ -226,6 +226,66 @@ RSpec.describe "The forms of a product's page", type: :request do
     expect(seen.uniq).to match_array(PRODUCT_FORMS.map { |method, path, names, confirm| [ method, path, names.sort, confirm ] })
   end
 
+  # The list above pins which forms exist; these pin which button sends which of them (#77, PR 4a review): a
+  # button whose label and action were swapped would leave the list as it is.
+  def buttons(scope)
+    scope.css("button[type='submit'], button:not([type]), input[type='submit']").map do |button|
+      form = button["form"].present? ? html.at_css("form##{button['form']}") : button.ancestors("form").first
+      method = form.at_css("input[name='_method']")&.[]("value") || form["method"]
+      label = button.name == "input" ? button["value"] : button.text.squish
+      value = ("#{button['name']}=#{button['value']}" if button["name"].present? && button["name"] != "commit")
+      [ label, method.to_s.downcase, form["action"], value ]
+    end
+  end
+
+  it "sends from each decision and each image's button what its label says" do
+    listing = in_review
+    get admin_product_preparation_path(listing)
+    base = "/admin/products/#{listing.id}/preparation"
+
+    expect(buttons(html.at_css("details.menu"))).to eq([
+      [ "Prepare again", "post", "#{base}/run", nil ], [ "Retry failed steps", "post", "#{base}/run?retry=failed", nil ],
+      [ "Finish review", "patch", "#{base}/review", nil ], [ "Mark for review", "patch", "#{base}/review?state=flag", nil ],
+      [ "Pause", "patch", "#{base}/hold", "state=pause" ], [ "Exclude from the import", "patch", "#{base}/hold", "state=exclude" ]
+    ])
+
+    actions = { "Take back" => "?decision=undo", "Approve" => "?decision=approve", "Leave out" => "?decision=exclude",
+                "First in shop" => "/place?place=first", "Second (hover)" => "/place?place=second" }
+    seen = html.css("#images li[id^='image-panel-']").flat_map do |panel|
+      image = panel["id"].delete_prefix("image-panel-")
+      buttons(panel).reject { |label, *| label == "Hand back" }.map do |label, method, action, value|
+        expect([ method, action, value ]).to eq([ "patch", "#{base}/images/#{image}#{actions.fetch(label)}", nil ]), "#{label} of image #{image}"
+        label
+      end
+    end
+    expect(seen.uniq).to match_array(actions.keys)
+    expect(html.css("#images form[data-turbo-confirm]").map { |form| form.at_css("button").text.squish }.uniq).to eq([ "Approve" ])
+
+    held = supplier_listing(**attributes, studio: "Held Studio", external_id: "12", source_url: "https://www.fanaticanimestore.com/held/")
+    Imports::Decisions.new(prepare(held).prepared, by: admin.email).exclude("Not ours.")
+    get admin_product_preparation_path(held)
+    expect(buttons(html.at_css("details.menu"))).to eq([ [ "Release", "patch", "/admin/products/#{held.id}/preparation/hold?state=release", nil ] ])
+  end
+
+  it "disables the image buttons, the fields of both groups and the runs while a run is queued, and enables them otherwise" do
+    listing = in_review
+    image_buttons = -> { html.css("#images li[id^='image-panel-'] form button, #images [data-stray-place] form button") }
+    groups = -> { %w[prepared[title] prepared[copy][heading]].map { |name| html.at_css("[name='#{name}']").ancestors("fieldset").first } }
+    runs = -> { html.css("details.menu form[action$='/run'] button, details.menu form[action*='/run?'] button, details.menu form[action$='/review'] button") }
+
+    get admin_product_preparation_path(listing)
+    expect(image_buttons.call.size).to be >= 5
+    expect(image_buttons.call.map { |button| button.key?("disabled") }.uniq).to eq([ false ])
+    expect(groups.call.map { |fieldset| fieldset.key?("disabled") }).to eq([ false, false ])
+    expect(runs.call.map { |button| button.key?("disabled") }).to eq([ false, false, false ])
+
+    post run_admin_product_preparation_path(listing)
+    get admin_product_preparation_path(listing)
+    expect(image_buttons.call.map { |button| button.key?("disabled") }.uniq).to eq([ true ])
+    expect(groups.call.map { |fieldset| fieldset.key?("disabled") }).to eq([ true, true ])
+    expect(runs.call.map { |button| button.key?("disabled") }).to eq([ true, true, true ])
+  end
+
   it "links to the page that confirms a push from a dry run of a product the shop lacks, and nowhere else posts it" do
     with_env(configured.merge("SHOPIFY_ADMIN_PUSH_ENABLED" => "true")) do
       listing = supplier_listing(**attributes, variants: [ { full_price: BigDecimal("609.00") } ])
