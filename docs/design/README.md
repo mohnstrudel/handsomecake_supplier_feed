@@ -2,8 +2,9 @@
 
 What the admin interface looks like, where each part of that look lives, and
 how to change it. The redesign is ticket #77, built in four pull requests:
-the foundation, the dashboard, the lists (the three this document's subject
-so far), and the product page.
+the foundation, the dashboard, the lists, and the product page (its head
+and the work area of "Prepared data" in PR 4a; the sections "Shop", the
+stock and a successor listing in PR 4b).
 
 ## The mockups
 
@@ -34,6 +35,8 @@ approved, a name the app does not have), the rule holds.
 | a column of a list | the list's `_row` (a cell with its `data-cell`) and the heading in its `_list`; what a card shows of it with `cards:` | the list's request spec, which reads the cells by `data-cell` |
 | the reason a row of Shop import shows, its words, where it leads, the card's action | `Admin::ImportsHelper`: `main_reason`, `REASON_WORDS`, `REASON_SECTIONS`, `REASON_ACTIONS` | `spec/helpers/admin/imports_helper_spec.rb`, which reads every anchor from the product page's source |
 | the three layouts of a list | `.product-list` and the variant `cards:` in `components.css`, `listview_controller.js` | `spec/assets/stylesheet_build_spec.rb`, `spec/javascript/listview_controller_source_spec.rb`; the screenshots |
+| the head of a product's page, its cards, the main action | `Admin::ProductHead` (what it reads), `Admin::ProductHelper` (the words), `admin/products/_header`, `_context`, `_ai_row` ("The product page" below) | `spec/services/admin/product_head_spec.rb`, `spec/helpers/admin/product_helper_spec.rb`, `spec/requests/admin/product_page_spec.rb` |
+| a part of the tab "Prepared data" | its partial under `app/views/admin/preparations/` (`_gallery`, `_image`, `_open_points`, `_details`, `_variants`, `_variant`, `_descriptions`, `_savebar`, `_steps`, `_step`, `_menu`) | `spec/requests/admin/product_forms_spec.rb` (every form posts what it posted), `product_page_spec.rb` |
 
 `bin/rails tailwindcss:build` compiles the stylesheet; `bin/dev` watches it.
 
@@ -134,6 +137,13 @@ where it stands.
 | Product list | `product-list-frame` (on the card) and `product-list` (on the table); the variant `cards:` | "The lists" below. |
 | Switch List · Grid | `admin/shared/_list_toggle`: `segmented` with two buttons, the pressed one `aria-pressed="true"` (drawn as `aria-current`) | Shown by `listview_controller.js`; without JavaScript there is no grid and no switch. |
 | A frame that loads | `turbo-frame[busy]` | Dimmed while Turbo loads it; nothing moves. |
+| Tabs of a page | `tabline`, `tabline-item`, `tabline-note` | Underlined tabs: the tabs of a product's page (links, the current one `aria-current="page"`) and the descriptions' tabs (buttons, the chosen one `aria-selected="true"`), both in `primary`. |
+| Card of the product's head | `ai-row`; `ai-card` with `ai-card-ai`, `-success`, `-info`, `-review`, `-error`, `-neutral`, and inside it `ai-card-icon`, `-text`, `-label`, `-line`, `-mark` | A tinted link with an icon, the label, one line and a mark at the right. Three in a row from 40 rem, one line each below. |
+| Gallery | `gallery-stage`, `gallery-quiet`, `gallery-zoom`, `gallery-strip`, `gallery-thumb`, `gallery-thumb-mark`; `lightbox` | One large picture at most 60 % of the window's height, the strip of small ones under it, the large view a `<dialog>` on a backdrop of `ink`. An image that is not approved is a quiet tile (`gallery-quiet`) with its status, never a picture. |
+| Origin of a value | `origin`, `origin-ai`, `origin-locked`, `origin-unlock`; `Admin::ProductHelper#origin_mark` | After a field's label: a star with "AI-generated" for the stored origin `model`, a lock with "Locked" and "Unlock" for a locked field, else the origin's word. |
+| Save bar | `savebar` | At the foot of the window while a form is changed: "Unsaved changes" and the button of each changed form. |
+| Menu | `<details class="menu">`, `menu-panel` | "More" beside the main action: a summary and a panel of forms, closed by Escape or a click outside (`menu_controller.js`). Open without JavaScript as a disclosure. |
+| Field that grows | `field-grow` around a `<textarea>` | The textarea grows with its text (`autogrow_controller.js`); without JavaScript it keeps its rows and its handle. |
 
 ## The frame
 
@@ -394,11 +404,121 @@ a referrer, through `_thumbnail`: no proxy, no copy, no other size (rule
 first exclusion; otherwise the first open reason that names something
 missing or undecided, then the first doubt a person may accept, never one
 a person accepted; without one, the step that failed or waits. It is a
-link to the section of the product's page that settles it where the page
-has one (`#images`, `#shop-entries`), else to the page. The model's
-concerns are named by the first of them, cut to 60 characters. "+N more"
-counts the other reasons. A card's action is worded by the same reason
+link to the field or the section of the product's page that settles it
+where the page has one (`#images`, `#shop-entries`, `#field-franchise`,
+`#field-character`, `#field-studio`, `#descriptions`, `#successors`,
+`#open-points`; PR 4), else to the page. The model's concerns are named by
+the first of them, cut to 60 characters. "+N more" counts the other reasons
+and leads to the open points, where they are listed. A card's action is worded by the same reason
 ("Set variant values", "Review images", "Open").
+
+## The product page
+
+`/admin/products/:id` and its tabs, rebuilt in PR 4 of #77 after
+`product.png` (owner, decisions AA to AI). PR 4a rebuilt the head of all
+three tabs and the work area of "Prepared data"; the sections "Shop", the
+stock and a successor listing keep their look until PR 4b. Every form of
+the page posts what it posted (`spec/requests/admin/product_forms_spec.rb`).
+
+**The head** (`admin/products/_header`) is the same on the three tabs:
+
+| Part | Shows | Read from |
+| --- | --- | --- |
+| Context line (`_context`) | "Back to products", and "Previous" and "Next" where the product is one of the rows of the list it was opened from | `context_controller.js` (below); without it "Back" leads to Shop import for a prepared listing, else to the catalog |
+| Cards (`_ai_row`) | "AI review": the first open point, a failed step, what waits, "Not run." where a step that asks a model has not run, and "Analysis complete." only where nothing is open, failed, waiting or not run. "Image review": approved of all, to decide, excluded. "AI usage": calls, cached, the cost; it leads to History's `#ai-calls`. Each leads to the section that settles it | `Admin::ProductHead`, `Admin::ProductHelper#ai_review_card`, `#image_review_card`, `#ai_usage_card` |
+| Name | The `<h1>`: the character, else the shop's title (with the pill "shop title"), else the supplier's (with "supplier title"); beside it the state, or the hold, or "not prepared" | `Admin::ProductHead#name` |
+| Meta line | Franchise · studio · "Key" and the key with a button that copies it, or the supplier and its ID; the availability; "delisted"; "Open supplier" | `Admin::ProductHead` |
+| Shop's line ("Prepared data") | The shop's status in the words of Shop import's row, a link to `#shop` | `Admin::ShopLinks`, `Admin::ImportsHelper#prepared_shop_words` |
+| Actions | On "Prepared data" the main action and "More"; on "Supplier data" its own buttons as before | `Admin::ProductHelper#main_action` |
+| Tabs | "Prepared data", "Supplier data", "History"; the current one `aria-current="page"` | |
+
+**The main action** is one of the page's own buttons shown a second time
+(decision AD), chosen in this order by `main_action`: "Prepare product" for
+a listing nobody prepared; "being prepared…" (a word, no button) while a
+run waits; nothing for a joined product; "Release" for a held one; "Retry
+failed steps" where a step failed; in review, a link to the field or the
+section of the first reason that names something to do ("Enter studio",
+"Set variant values", …), else "Finish review"; "Prepare again" for a new
+or waiting product; and for a ready one the shop's next step: "Push into
+the shop…", "Complete in the shop…" or "Activate in the shop…" (a link to
+the page that confirms it) only where `Shopify::Overview#pushable?` says so,
+else the dry run that comes first ("Run dry run", "Check draft for
+activation", "Check stock and prices"). Its form is written last in the
+page, after the section "Shop", and its button names it with `form=`. A
+push, an activation and a maintenance run stay behind their confirmation
+page.
+
+**The work area** of "Prepared data": the gallery at the left, sticky from
+64 rem, and at the right the line of the preparation, the open points, the
+product's details, the variants and the descriptions; under both the
+successor panel, the section "Shop", the steps and the supplier's listings.
+
+* **The gallery** (`_gallery`, `_image`, `#images`): one panel per image in
+  the shop's order (`PreparedProduct#shop_images`), the strip of small
+  pictures as tabs and a large view per approved image (a `<dialog>`, its
+  original loaded lazily). Only an approved image is a picture, at the
+  supplier's stored address; any other is a quiet tile with its status, and
+  one waiting for a person links to the supplier ("Open at the supplier").
+  Every picture but the first loads lazily. A place a person set is
+  "Locked" at its image with "Hand back". There is no strip for one image,
+  and no place button for a product the shop has.
+* **The open points** (`_open_points`, `#open-points`): excluded, to
+  settle, the model's findings (each concern on its line) and technical
+  errors, each with its hint and a link to the field or section that
+  settles it (`Admin::ImportsHelper::REASON_SECTIONS`); the accepted ones
+  folded.
+* **The details** (`_details`): every field of the product, each with its
+  origin mark; all of them name the empty form `prepared-form` (`form=`),
+  so that the descriptions, further down, are saved with them.
+* **The variants** (`_variants`, `_variant`, `#variants`): one line per
+  variant with its whole SKU and its price in EUR, its fields in "Edit",
+  open while a reason of the product leads to `#shop-entries` (decision
+  AF), each variant its own form; the calculation folded.
+* **The descriptions** (`_descriptions`, `#descriptions`): English, German
+  and French as tabs, each with its state ("AI-generated", "Locked",
+  "Missing"; German and French by the one origin of the translations,
+  decision L); from 80 rem "Compare with English" shows English beside the
+  chosen one. The text fields grow with their text.
+* **The save bar** (`_savebar`): while a form is changed, "Unsaved
+  changes" and the button of each changed form at the foot of the window;
+  leaving the page asks first, and the page's reload waits.
+* **The steps** (`_steps`, `_step`): those that failed or wait in sight,
+  the rest folded.
+* **"More"** (`_menu`): "Prepare again", "Retry failed steps", "Finish
+  review", "Mark for review", "Pause" and "Exclude from the import", or
+  "Release" for a held product, each the form it was.
+
+**What works without script.** Every form, link and disclosure. The strip,
+the descriptions' tabs, "Compare with English", the copy button, "Previous"
+and "Next" are hidden without it: the panels and the three descriptions
+stand one under the other, every picture is in its panel, and "Back"
+leads to the list the server knows.
+
+**The controllers**, each importing Stimulus and nothing else, building no
+markup, setting no style and sending no request:
+
+| Controller | Does |
+| --- | --- |
+| `context_controller.js` | On a list (its frame), stores the list's address and its rows' product links in `sessionStorage` (`hsmc:context`), and the scroll position when a row's link to a product is followed. On a product, puts the stored list behind "Back" and shows "Previous" and "Next" where the product is one of the stored rows. A list reached by "Back" scrolls to the stored position once. It takes a stored address only if it is one of the two lists or a product's page (decision AB). |
+| `tabs_controller.js` | Tabs by the ARIA pattern (arrow keys, Home, End, roving `tabindex`); one panel shown by `hidden`; a key keeps the choice in `sessionStorage`; "Compare with English". The gallery and the descriptions. |
+| `viewer_controller.js` | Opens an image's large view, previous and next among approved images, the focus back on close. |
+| `changes_controller.js` | Marks a changed form (`data-changed`), shows the save bar and its buttons, asks before leaving. |
+| `autogrow_controller.js` | Copies a textarea's text into `data-value`, so that the grid of `field-grow` grows with it. |
+| `copy_controller.js` | Copies the key and shows "Copied" in an `aria-live` text the server wrote. |
+| `menu_controller.js` | Closes "More" by Escape or a click outside. |
+| `refresh_controller.js` | Reloads a page that waits for a run, never while a form is changed. |
+
+**Where the page differs from the mockup.** The mockup draws every field
+as a dropdown; each field keeps its kind and its parameter (decision K): a
+text field stays a text field, the franchise a select, the dimensions three
+numbers. The variants' table has the SKU, whole, beside the variant and the
+price, and "Edit" under each line. The key carries the word "Key" and a
+button that copies it. The gallery's head says how many images are approved
+of all and that only approved ones are used, where the mockup counts
+images. Below the mockup's fold the page goes on with the open points (above
+the details, so that what is to settle comes first), the descriptions, the
+successor panel, "Shop", the steps and the supplier's listings, which the
+mockup does not show.
 
 ## The logo
 
@@ -466,7 +586,16 @@ script that is not part of the repository:
    folded parts open, the empty state, the switch between the lists, and
    the focus on a tab, a chip, a row's link and the switch. To keep the
    outside requests few, one picture shows a whole page of 30 rows and
-   every other a search of twelve rows or fewer.
+   every other a search of twelve rows or fewer. On the product page: a
+   ready product with one image, one with many, one without an approved
+   image, one in review with open points and a locked field, a long title,
+   many variants with "Edit" open, a listing nobody prepared, a product of
+   the shop; the German tab, "Compare with English", the save bar after
+   typing (nothing is sent), "More" open, the large view open, the focus on
+   a card, a strip button and a tab, and the cards on a phone; at 1440 ×
+   900 scrolled to the French description the gallery is in view, at 390 ×
+   844 it has scrolled away. Products with six images or fewer, but for the
+   one case of many images.
 8. The pictures show the development database as it is. Nothing is
    inserted for a picture: a database without model calls shows a chart of
    days with "no record", and the pull request says so.

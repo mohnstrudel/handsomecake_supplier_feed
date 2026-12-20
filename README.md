@@ -88,7 +88,7 @@ First supplier: **Fanatic Anime Store (FNC)**,
   would do; a model is asked only when that is switched on
   (`docs/IMPORT.md`, "The scheduled run").
 * **Working on prepared products** in the admin interface: every product has
-  the tabs "Supplier data", "Prepared data" and "History & AI". A person
+  the tabs "Prepared data", "Supplier data" and "History". A person
   corrects fields, sets a price, decides about an image the content review
   left open, finishes a review, pauses or excludes a product, confirms a
   franchise, has the shop read for a product in a dry run (a job) and says
