@@ -26,6 +26,12 @@ module Admin
     SETTLED_BY_FINISHING = (Imports::State::ACKNOWLEDGEABLE + %w[manual_review]).freeze
 
     DOUBT = "A doubt: \"Finish review\" accepts it.".freeze
+    # The tint of a card by its tone, and the mark at its right (decoration: the line says the result).
+    CARD_CLASSES = {
+      ai: "ai-card ai-card-ai", success: "ai-card ai-card-success", info: "ai-card ai-card-info", review: "ai-card ai-card-review",
+      error: "ai-card ai-card-error", neutral: "ai-card ai-card-neutral"
+    }.freeze
+    CARD_MARKS = { ai: "check", success: "check", info: "info", review: "triangle-exclamation-point", error: "circle-exclamation-point", neutral: "info" }.freeze
     LOCKED = "You changed this value. No later run and no model overwrites it.".freeze
 
     # One of the three cards above the title: its label, its one line, its
@@ -118,7 +124,7 @@ module Admin
 
         button = button_to("Unlock", unlock, method: :patch, class: "origin-unlock", disabled: busy, title: "Hands the field back to the automatic preparation",
                                                 form: { class: "inline-flex" })
-        return safe_join([ mark, button ])
+        return safe_join([ mark, button ], " ")
       end
 
       case (origin = record.origin_of(field))
@@ -221,13 +227,15 @@ module Admin
       disabled = shop.busy? || !shop.configured?
       if shop.link.nil?
         Action.new(label: "Run dry run", path: preview_admin_product_shop_path(product), disabled: disabled,
-                   title: "Asks the shop what it has for this product and works out what a push would send. Nothing is written to the shop.")
+                   title: "Asks the shop what it has for this product and works out what a push would send, after reading the supplier's listing again " \
+                          "where it is too old for the starting stock. Nothing is written to the shop.")
       elsif shop.activation_offered?
         Action.new(label: "Check draft for activation", path: preview_admin_product_shop_path(product, activate: 1), disabled: disabled,
                    title: "Reads the draft the import created and says whether it is what the plan says. Nothing is written.")
       else
         Action.new(label: "Check stock and prices", path: preview_admin_product_shop_path(product, maintain: 1), disabled: disabled,
-                   title: "Reads the shop's stock and prices of each variant and says what keeping the stock and prices would write. Nothing is written to the shop.")
+                   title: "Reads the shop's stock and prices of each variant, and the supplier's listing where a refill is due, and says what keeping the " \
+                          "stock and prices would write. Nothing is written to the shop.")
       end
     end
 

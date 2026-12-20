@@ -6,7 +6,7 @@
   td = "px-2 py-2 first:pl-4 last:pr-4"
 %>
 
-<%= render layout: "admin/products/header", locals: { product: @product, tab: :history, prepared: @prepared } do %><% end %>
+<%= render layout: "admin/products/header", locals: { head: @head, tab: :history } do %><% end %>
 
 <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
   <section class="<%= card %>">
@@ -76,7 +76,7 @@
   </div>
 </section>
 
-<section class="mt-4 <%= card %>">
+<section class="mt-4 <%= card %> scroll-mt-4" id="ai-calls">
   <h2 class="<%= heading %>">Model work
     <span class="font-normal text-zinc-500"><% usage = @head.usage %>(<%= usage.calls %> paid call<%= "s" unless usage.calls == 1 %>, <%= usage.cached %> from the cache, <%= number_with_delimiter(usage.input) %> input and <%= number_with_delimiter(usage.output) %> output tokens, <%= usd(usage.cost) %> estimated)</span>
   </h2>

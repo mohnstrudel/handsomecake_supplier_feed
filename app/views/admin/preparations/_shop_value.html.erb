@@ -8,7 +8,7 @@
 <% if shop_values.read? %>
   <% names = shop_values.names(kind) %>
   <div data-controller="combobox">
-    <select name="variant[<%= kind %>]" id="<%= id %>" form="<%= form_id %>" aria-label="<%= label %>" class="<%= field %> bg-white" data-combobox-target="select">
+    <select name="variant[<%= kind %>]" id="<%= id %>" form="<%= form_id %>" aria-label="<%= label %>" class="<%= field %> bg-card" data-combobox-target="select">
       <option value=""<%= " selected" if held.blank? %>>(none)</option>
       <% if held.present? && !names.include?(held) %>
         <option value="<%= held %>" selected data-foreign="true"><%= held %> (not an entry of the shop)</option>
@@ -20,13 +20,13 @@
     <template data-combobox-target="template">
       <div data-combobox-part="widget">
         <input type="text" form="<%= form_id %>" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="<%= id %>-list" aria-label="<%= label %>" autocomplete="off" spellcheck="false" placeholder="<%= placeholder %>" class="<%= field %>" data-combobox-part="input">
-        <div class="fixed z-50 hidden max-h-64 min-w-40 overflow-y-auto rounded-md border border-zinc-300 bg-white py-1 text-sm text-zinc-900 shadow-lg" data-combobox-part="popup">
+        <div class="fixed z-50 hidden max-h-64 min-w-40 overflow-y-auto rounded-lg border border-line-strong bg-card py-1 text-sm text-ink shadow-lg" data-combobox-part="popup">
           <ul id="<%= id %>-list" role="listbox" aria-label="<%= label %>: the shop's entries" data-combobox-part="listbox"></ul>
-          <p role="status" aria-live="polite" class="px-2.5 py-1 text-xs text-zinc-500 empty:hidden" data-combobox-part="empty" data-message="No entry of the shop matches."></p>
+          <p role="status" aria-live="polite" class="px-2.5 py-1 text-xs text-muted empty:hidden" data-combobox-part="empty" data-message="No entry of the shop matches."></p>
         </div>
       </div>
-      <li role="option" aria-selected="false" class="group flex cursor-pointer items-baseline justify-between gap-3 px-2.5 py-1 aria-selected:bg-zinc-100 data-current:font-semibold" data-combobox-part="option">
-        <span data-combobox-part="label"></span><span class="hidden text-xs font-normal text-zinc-500 group-data-current:inline">current</span>
+      <li role="option" aria-selected="false" class="group flex cursor-pointer items-baseline justify-between gap-3 px-2.5 py-1 aria-selected:bg-subtle data-current:font-semibold" data-combobox-part="option">
+        <span data-combobox-part="label"></span><span class="hidden text-xs font-normal text-muted group-data-current:inline">current</span>
       </li>
     </template>
   </div>

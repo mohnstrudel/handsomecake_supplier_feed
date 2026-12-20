@@ -1,0 +1,32 @@
+<%# The steps of the preparation (#77, PR 4): one form, as before. What failed or waits stands in sight; the others are folded, each with its box, status, details and time. %>
+<%
+  pressing = steps.select { |step| step.failed? || step.blocked? }
+  folded = steps - pressing
+  succeeded = folded.count(&:succeeded?)
+  disabled = busy || prepared.held?
+%>
+<section class="card scroll-mt-4 overflow-x-auto" id="steps">
+  <h2 class="card-title">Steps</h2>
+  <%= form_with url: run_admin_product_preparation_path(@product), method: :post do %>
+    <% if pressing.any? %>
+      <table class="min-w-full text-sm"><tbody class="divide-y divide-line"><%= render partial: "step", collection: pressing, locals: { disabled: disabled } %></tbody></table>
+    <% end %>
+    <% if folded.any? %>
+      <details class="disclosure border-t border-line py-1">
+        <summary class="mx-4"><%= icon "chevron-right" %><%= succeeded == folded.size ? "#{pluralize(folded.size, 'step')} succeeded" : "#{pluralize(folded.size, 'more step')} (#{succeeded} succeeded)" %></summary>
+        <table class="mt-1 min-w-full text-sm"><tbody class="divide-y divide-line"><%= render partial: "step", collection: folded, locals: { disabled: disabled } %></tbody></table>
+      </details>
+    <% end %>
+    <% if steps.empty? %><p class="px-4 py-6 text-center text-sm text-muted">No step has run yet.</p><% end %>
+    <% if steps.any? %>
+      <div class="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2.5">
+        <%= submit_tag "Run selected steps again", class: "btn btn-secondary btn-sm", disabled: disabled %>
+        <span class="text-xs text-muted">A model's answer to an unchanged question comes from the cache and costs nothing.</span>
+      </div>
+      <p class="border-t border-line px-4 py-2.5 text-xs text-muted" id="copy-step-hint">
+        "copy" writes the English description with the <%= link_to "instructions in use", admin_description_instructions_path, class: "font-medium text-primary hover:underline" %>,
+        and the translations follow it. A description you corrected is locked: running the step leaves it as it is.
+      </p>
+    <% end %>
+  <% end %>
+</section>

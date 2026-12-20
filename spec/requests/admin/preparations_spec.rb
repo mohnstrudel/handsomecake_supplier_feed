@@ -59,7 +59,7 @@ RSpec.describe "Admin prepared product", type: :request do
       get tab(product)
 
       expect(response).to have_http_status(:ok)
-      expect(page_text).to include("This listing has not been prepared for the shop yet.", "Supplier data", "Prepared data", "History & AI")
+      expect(page_text).to include("This listing has not been prepared for the shop yet.", "Supplier data", "Prepared data", "History")
       expect(page.at_css("form[action='#{tab(product)}'][method='post']")).to be_present
     end
 
@@ -139,7 +139,9 @@ RSpec.describe "Admin prepared product", type: :request do
       expect(prepared.decisions.sole).to have_attributes(action: "correct", decided_by: admin.email)
 
       get tab(product)
-      expect(page_text).to include("Locked fields", "manual · locked")
+      # A locked field carries its lock and its "Unlock" (#77, PR 4: no card "Locked fields").
+      expect(%w[character edition_size release_date].map { |name| page.at_css("label[for='prepared_#{name}']").parent.text.squish })
+        .to eq([ "Character Locked Unlock", "Edition size Locked Unlock", "Release date Locked Unlock" ])
       expect(page.css("form[action*='unlock']").map { |form| form["action"][/field=(\w+)/, 1] }).to match_array(%w[character edition_size release_date])
     end
 
@@ -627,8 +629,10 @@ RSpec.describe "Admin prepared product", type: :request do
 
       get tab(product)
 
+      # The approved image is shown in its panel, the strip and the large view (#77, PR 4), at its own addresses only.
       shown = page.css("#images img").map { |image| image["src"] }
-      expect(shown).to eq([ approved.product_image.thumbnail_url.presence || approved.product_image.original_url ])
+      expect(shown).not_to be_empty
+      expect(shown - approved.product_image.attributes.values_at("thumbnail_url", "source_url", "original_url").compact).to be_empty
       expect(response.body).not_to include("src=\"#{undecided.product_image.original_url}\"")
       expect(page.css("#images a").map { |link| link["href"] }).to eq([ undecided.product_image.original_url ])
       expect(page_text).to include("1 of 2 approved", "censored genitals – Hard to say.", "Decide about the images below")

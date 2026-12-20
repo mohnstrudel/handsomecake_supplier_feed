@@ -1,0 +1,101 @@
+<%# The gallery of a prepared product (#77, PR 4; docs/design/README.md, "The gallery"). One panel per image in the shop's order (#80: the approved images as PreparedProduct#shop_images gives them, then the others); a picture only for an approved image, at the supplier's stored addresses (rule 5); any other image is a quiet tile with its status. Without script every panel stands under the other; tabs_controller.js shows one and the strip, viewer_controller.js the large view. %>
+<%
+  shop_order = prepared.shop_images
+  in_shop = prepared.shop_product.present?
+  placing = !in_shop && shop_order.size >= 2
+  order_step = steps.detect { |step| step.name == "image_order" }
+  shots = order_step&.succeeded? ? order_step.details["shots"].to_h : {}
+  kept = prepared.notes.find { |note| note["code"] == "image_order_kept" }
+  places = { 0 => [ "1st in shop", "first_image_sha256" ], 1 => [ "On hover", "second_image_sha256" ] }
+  placed = places.to_h { |index, (_mark, field)| [ index, shop_order[index] && prepared.public_send(field) == shop_order[index].sha256 ? prepared.origin_of(field) : nil ] }
+  numbers = shop_order.first(2).map { |image| "##{image.position + 1}" }
+  ordered = shop_order + (images - shop_order)
+  viewable = ordered.select(&:approved?)
+  counts = head.image_counts
+  word, tone = if counts.approved.zero? then [ "None approved", :bad ] elsif counts.to_decide.positive? then [ "To decide", :warn ] else [ "Approved", :good ] end
+  strip = ordered.size > 1
+  # A place a person set whose image no panel shows any more is handed back here.
+  stray = in_shop ? [] : places.values.select { |_mark, field| prepared.locked?(field) && ordered.none? { |image| image.sha256 == prepared.public_send(field) } }
+%>
+<section class="card scroll-mt-4 p-4" id="images" data-controller="tabs viewer" data-tabs-key-value="images-<%= prepared.id %>">
+  <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <h2 class="text-xl font-bold text-ink">Gallery</h2>
+    <% if images.any? %><%= badge word, tone %><% end %>
+    <span class="ml-auto text-xs text-muted"><%= images.count(&:approved?) %> of <%= images.size %> approved; only approved images are used</span>
+  </div>
+  <% if shop_order.any? %>
+    <p class="mt-2 text-xs text-muted" id="image-order">
+      <% if in_shop %>
+        The shop has this product: its images keep the order they have there.
+      <% elsif placed.values.any? %>
+        In the shop: first <%= numbers[0] %><%= ", on hover #{numbers[1]}" if numbers[1] %>, the rest in the supplier's order.
+      <% else %>
+        The supplier's order<%= ": #{kept['detail']}" if kept %><%= "." unless kept %>
+      <% end %>
+      <% if !in_shop && (order_step&.blocked? || order_step&.failed?) %>
+        <span data-order-pending>The image order <%= order_step.failed? ? "failed" : "waits (#{order_step.blocked_reason.to_s.tr('_', ' ')})" %>: the shop keeps the supplier's order meanwhile; the product is ready without it.</span>
+      <% end %>
+      The push still sends the supplier's order (#80, part 2).
+    </p>
+  <% end %>
+
+  <% if images.any? %>
+    <ul class="mt-3 space-y-6">
+      <% ordered.each_with_index do |image, index| %>
+        <%= render "image", image: image, index: index, total: ordered.size, strip: strip, place: (shop_order.index(image) if image.approved?), places: places, placed: placed,
+                            in_shop: in_shop, placing: placing, shots: shots, prepared: prepared, busy: busy %>
+      <% end %>
+    </ul>
+
+    <% if strip %>
+      <div class="gallery-strip mt-4" role="tablist" aria-label="Images" hidden data-tabs-target="list">
+        <% ordered.each_with_index do |image, index| %>
+          <% mark = { 0 => "1st", 1 => "hover" }[shop_order.index(image)] if image.approved? && placing %>
+          <button type="button" role="tab" id="image-tab-<%= image.id %>" aria-controls="image-panel-<%= image.id %>" aria-selected="<%= index.zero? %>" tabindex="<%= index.zero? ? 0 : -1 %>"
+                  aria-label="Image <%= image.position + 1 %>, <%= image.status.tr("_", " ") %>" class="gallery-thumb" data-tabs-target="tab" data-action="tabs#select keydown->tabs#key">
+            <% if image.approved? %>
+              <%= image_tag image.product_image.thumbnail_url.presence || image.product_image.original_url, alt: "", loading: "lazy", referrerpolicy: "no-referrer" %>
+            <% else %>
+              <%= image.status.tr("_", " ") %>
+            <% end %>
+            <% if mark %><span class="gallery-thumb-mark"><%= mark %></span><% end %>
+          </button>
+        <% end %>
+      </div>
+    <% end %>
+
+    <%# The large view: one dialog per approved image, outside the panels (a modal dialog in a hidden panel is not drawn); its picture loads when it opens. %>
+    <% viewable.each_with_index do |image, index| %>
+      <dialog class="lightbox" aria-label="Image <%= image.position + 1 %>" data-viewer-target="dialog" data-action="close->viewer#closed">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <span class="text-sm font-semibold text-ink">Image #<%= image.position + 1 %><% if viewable.size > 1 %> <span class="font-normal text-muted">· <%= index + 1 %> / <%= viewable.size %> approved</span><% end %></span>
+          <div class="flex gap-2">
+            <% if viewable.size > 1 %>
+              <button type="button" class="btn btn-secondary btn-sm" data-action="viewer#previous"><%= icon "chevron-left" %>Previous</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-action="viewer#next">Next<%= icon "chevron-right" %></button>
+            <% end %>
+            <button type="button" class="btn btn-secondary btn-sm" data-action="viewer#close" autofocus><%= icon "x" %>Close</button>
+          </div>
+        </div>
+        <%= image_tag image.product_image.original_url, alt: "Image #{image.position + 1}", loading: "lazy", referrerpolicy: "no-referrer" %>
+      </dialog>
+    <% end %>
+
+    <% stray.each do |mark, field| %>
+      <p class="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted">
+        <span><%= Imports::CorrectionForm.name_of(field).upcase_first %>: set by a person.</span>
+        <%= button_to "Hand back", unlock_admin_product_preparation_path(@product, field: field), method: :patch, class: "origin-unlock", disabled: busy, title: "Hands the field back to the automatic preparation", form: { class: "inline-flex" } %>
+      </p>
+    <% end %>
+
+    <details class="disclosure mt-4 text-xs text-muted">
+      <summary><%= icon "chevron-right" %>About approving and placing</summary>
+      <p class="mt-2">An image the content review excluded stays excluded. You can approve an image the review could not decide about, and leave out any image. An image that may show a minor in a sexualised way can only be left out. If the review excluded an image and fewer than half of the images, or only one, are approved, the product waits for "Finish review"; leaving out another one makes it wait again.</p>
+      <% if placing %>
+        <p class="mt-2" id="image-places">"First in shop" sets the first image of the product in the shop, "Second (hover)" the one shown when a customer hovers over it: the next run keeps your choice and chooses the other place around it. Leaving out a placed image frees its place; "Hand back" at a placed image hands its place back.</p>
+      <% end %>
+    </details>
+  <% else %>
+    <p class="mt-3 rounded-xl bg-subtle px-4 py-8 text-center text-sm text-muted">No image has been reviewed yet<%= @ai_blocker ? ": the content review needs a model" : "" %>.</p>
+  <% end %>
+</section>

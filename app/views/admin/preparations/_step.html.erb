@@ -1,0 +1,13 @@
+<%# One step of the preparation, with its box for "Run selected steps again". %>
+<tr class="align-top">
+  <td class="w-8 py-2 pl-4"><%= check_box_tag "steps[]", step.name, false, id: "step-#{step.name}", disabled: disabled, aria: { label: "Run #{step.name} again" } %></td>
+  <td class="px-2 py-2 font-medium text-ink"><label for="step-<%= step.name %>"><%= step.name.tr("_", " ") %></label></td>
+  <td class="px-2 py-2"><%= badge step.status %></td>
+  <td class="px-2 py-2 text-xs text-muted">
+    <% if step.blocked? %><%= blocked_reason_text(step.blocked_reason) %><% end %>
+    <% if step.failed? %><span class="text-error-ink"><%= step.error.to_h["class"] %>: <%= step.error.to_h["message"] %></span> (attempt <%= step.attempts %> of <%= FeedSettings.import_step_max_attempts %>)<% end %>
+    <% shown = step.details.reject { |_key, value| value.is_a?(Hash) } %>
+    <% if step.succeeded? && shown.any? %><%= shown.map { |key, value| "#{key.tr('_', ' ')}: #{value.is_a?(Array) ? value.join(', ') : value}" }.join(" · ").truncate(160) %><% end %>
+  </td>
+  <td class="px-4 py-2 text-right text-xs text-muted"><%= timestamp(step.finished_at) %></td>
+</tr>

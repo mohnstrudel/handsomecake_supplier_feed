@@ -640,7 +640,7 @@ RSpec.describe "Admin shop import", type: :request do
     end
   end
 
-  describe "the History & AI tab" do
+  describe "the History tab" do
     it "shows steps, decisions, model calls with their cost, and the review of each image" do
       stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "uncertain", "possible_minor", "Hard to say." ]))
       product = listing
@@ -678,9 +678,11 @@ RSpec.describe "Admin shop import", type: :request do
       [ admin_product_path(product), admin_product_preparation_path(product), history_admin_product_path(product) ].each do |path|
         get path
         links = page.css("nav[aria-label='Product'] a")
-        expect(links.map { |link| link["href"] }).to eq([ admin_product_path(product), admin_product_preparation_path(product), history_admin_product_path(product) ])
+        # Prepared data first, and the state beside the name, no longer in the tab (#77, PR 4).
+        expect(links.map { |link| link["href"] }).to eq([ admin_product_preparation_path(product), admin_product_path(product), history_admin_product_path(product) ])
+        expect(links.map { |link| link.text.squish }).to eq([ "Prepared data", "Supplier data", "History" ])
         expect(links.select { |link| link["aria-current"] == "page" }.map { |link| link["href"] }).to eq([ path ])
-        expect(links[1].text.squish).to eq("Prepared data #{prepared.state}")
+        expect(page.at_css("main h1").parent.at_css(".badge").text).to eq(prepared.state)
       end
     end
   end

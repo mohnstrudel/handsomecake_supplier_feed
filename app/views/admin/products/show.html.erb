@@ -9,7 +9,7 @@
 %>
 
 <div <%= busy ? 'data-controller=refresh data-refresh-interval-value=5000' : '' %>>
-  <%= render layout: "admin/products/header", locals: { product: product, tab: :supplier, busy: busy } do %>
+  <%= render layout: "admin/products/header", locals: { head: @head, tab: :supplier } do %>
     <%= external_link "Open supplier page ↗", product.source_url, class: secondary %>
     <%= button_to "Re-fetch details", refetch_admin_product_path(product), class: secondary, disabled: busy %>
     <%= button_to "Re-run parser", reparse_admin_product_path(product), class: secondary, disabled: @snapshot.nil?, title: "Parses the stored snapshot again without contacting the supplier. The time of the last reading stays." %>
@@ -20,6 +20,16 @@
       <%= button_to "Flag for review", review_admin_product_path(product, state: "reopen"), method: :patch, class: secondary %>
     <% end %>
   <% end %>
+
+  <%# What the head showed of the supplier's reading before the product page was rebuilt (#77, PR 4), in its words. %>
+  <p class="mt-4 flex flex-wrap items-center gap-2 text-sm text-muted">
+    <span><%= product.supplier.name %></span>
+    <% if product.external_id %><span aria-hidden="true">·</span><span>ID <%= product.external_id %></span><% end %>
+    <%= badge product.extraction_status %>
+    <% if product.needs_review %><%= badge "needs review", :warn %><% end %>
+    <% if product.reviewed_at %><%= badge "reviewed", :good %><% end %>
+    <% if busy %><%= badge "fetching…", :info %><% end %>
+  </p>
 
   <% if product.last_error.present? %>
     <div class="mt-4 rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">

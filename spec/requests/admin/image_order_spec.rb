@@ -36,7 +36,7 @@ RSpec.describe "Admin image order", type: :request do
   def notice_text = page.at_css("[role='status']")&.text&.strip
   def tab = admin_product_preparation_path(product)
   def tiles = page.css("#images ul > li")
-  def numbers = tiles.map { |tile| tile.at_css("span.text-zinc-400").text }
+  def numbers = tiles.map { |tile| tile.at_css("[data-number]").text }
   def images(prepared) = prepared.images.order(:position).to_a
   def place_forms = page.css("#images [data-place-buttons] form").map { |form| form["action"] }
 
@@ -95,7 +95,10 @@ RSpec.describe "Admin image order", type: :request do
     expect(prepared.reload).to have_attributes(first_image_sha256: second.sha256)
     expect(prepared).to be_locked("first_image_sha256")
     expect(page.css("#images li").first.at_css("[data-place='first']").text.squish).to eq("1st in shop (set by a person)")
-    expect(page_text).to include("First image in the shop")
+    # The place a person set is locked at its image, with the way to hand it back (#77, PR 4: no card "Locked fields").
+    expect(page.css("#images li").first.at_css(".origin-locked").text.squish).to eq("Locked")
+    expect(page.css("#images li").first.css("form[action*='unlock']").map { |form| [ form["action"], form.text.squish ] })
+      .to eq([ [ unlock_admin_product_preparation_path(product, field: "first_image_sha256"), "Hand back" ] ])
 
     perform_enqueued_jobs(only: ProductPreparationJob)
     expect(prepared.reload.first_image_sha256).to eq(second.sha256)

@@ -1,0 +1,65 @@
+<%# One image of the gallery: the picture of an approved image, any other as a quiet tile, then what is known of it and the decisions on it, in today's words. %>
+<% source = image.product_image %>
+<% number = "##{image.position + 1}" %>
+<li id="image-panel-<%= image.id %>" class="scroll-mt-4" data-tabs-target="panel" <%= tag.attributes(role: ("tabpanel" if strip), aria: { labelledby: ("image-tab-#{image.id}" if strip) }) %>>
+  <div class="gallery-stage">
+    <% if image.approved? %>
+      <%= image_tag source.source_url.presence || source.original_url, alt: "Image #{image.position + 1}", loading: (index.zero? ? nil : "lazy"), referrerpolicy: "no-referrer" %>
+      <button type="button" class="gallery-zoom" aria-label="Large view of image <%= image.position + 1 %>" data-viewer-target="opener" data-action="viewer#open"><%= icon "zoom-in" %></button>
+    <% else %>
+      <div class="gallery-quiet min-h-48">
+        <span>Not shown</span>
+        <% if image.manual_review? %><%= external_link "Open at the supplier ↗", source.original_url, class: "font-semibold text-primary hover:underline" %><% end %>
+      </div>
+    <% end %>
+  </div>
+
+  <div class="mt-3 flex flex-wrap items-center gap-2 text-xs">
+    <span class="font-semibold text-ink" data-number><%= number %></span> <%= badge image.status %>
+    <% if image.decision %><span class="text-info-ink">by <%= image.decided_by %></span><% end %>
+    <% if total > 1 %><span class="ml-auto tabular-nums text-muted"><%= index + 1 %> / <%= total %></span><% end %>
+  </div>
+  <% if place && places.key?(place) && !in_shop %>
+    <div class="mt-1 flex flex-wrap items-center gap-2 text-xs">
+      <p class="text-info-ink" data-place="<%= place.zero? ? 'first' : 'second' %>">
+        <span class="font-medium"><%= places.fetch(place).first %></span>
+        <span class="text-muted">(<%= { "manual" => "set by a person", "model" => "chosen from the photos" }.fetch(placed[place].to_s, "the supplier's order") %>)</span>
+      </p>
+    </div>
+  <% end %>
+  <% places.each_value do |_mark, field| %>
+    <% next if in_shop || !prepared.locked?(field) || prepared.public_send(field) != image.sha256 %>
+    <p class="mt-1 flex flex-wrap items-center gap-2 text-xs">
+      <span class="origin origin-locked" title="<%= Admin::ProductHelper::LOCKED %>"><%= icon "lock" %>Locked</span>
+      <%= button_to "Hand back", unlock_admin_product_preparation_path(@product, field: field), method: :patch, class: "origin-unlock", disabled: busy, title: "Hands the field back to the automatic preparation", form: { class: "inline-flex" } %>
+    </p>
+  <% end %>
+  <% if image.approved? && shots[image.sha256] %><p class="mt-1 text-xs text-muted" data-shot>Photo: <%= shots[image.sha256] %></p><% end %>
+  <% if image.reasons.any? || image.note.present? %>
+    <p class="mt-1 text-xs text-ink"><%= Array(image.reasons).map { |reason| reason.to_s.tr("_", " ") }.join(", ") %><%= " – " if image.reasons.any? && image.note.present? %><%= image.note %></p>
+  <% end %>
+  <% if image.decision && image.reviewed_status != image.status %><p class="mt-1 text-xs text-muted">Review: <%= image.reviewed_status.tr("_", " ") %></p><% end %>
+
+  <div class="mt-2 flex flex-wrap gap-1.5 text-xs">
+    <% if image.decision %>
+      <%= button_to "Take back", image_admin_product_preparation_path(@product, image, decision: "undo"), method: :patch, class: "btn btn-secondary btn-sm", disabled: busy %>
+    <% else %>
+      <% if image.decision_allowed?("approved") %>
+        <%= button_to "Approve", image_admin_product_preparation_path(@product, image, decision: "approve"), method: :patch, class: "btn btn-secondary btn-sm", disabled: busy, form: { data: { turbo_confirm: "Approve this image for the shop? Look at it first." } } %>
+      <% elsif image.manual_review? %>
+        <span class="w-full text-error-ink">Cannot be approved, only left out.</span>
+      <% end %>
+      <% unless image.reviewed_status == "excluded" %>
+        <%= button_to "Leave out", image_admin_product_preparation_path(@product, image, decision: "exclude"), method: :patch, class: "btn btn-secondary btn-sm", disabled: busy %>
+      <% end %>
+    <% end %>
+  </div>
+  <% if placing && image.approved? %>
+    <div class="flex flex-wrap gap-1.5 pt-1.5" data-place-buttons>
+      <% { "first" => [ "First in shop", "first_image_sha256" ], "second" => [ "Second (hover)", "second_image_sha256" ] }.each do |name, (label, field)| %>
+        <% next if prepared.locked?(field) && prepared.public_send(field) == image.sha256 %>
+        <%= button_to label, place_image_admin_product_preparation_path(@product, image, place: name), method: :patch, class: "btn btn-secondary btn-sm", disabled: busy %>
+      <% end %>
+    </div>
+  <% end %>
+</li>

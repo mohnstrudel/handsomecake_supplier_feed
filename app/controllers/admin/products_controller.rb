@@ -20,6 +20,7 @@ module Admin
     def show
       @changes = @product.changes_log.includes(:sync_run).limit(50)
       @snapshot = @product.snapshot
+      @head = ProductHead.new(@product)
     end
 
     # What happened to the product: the supplier's changes, the steps of its
