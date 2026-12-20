@@ -47,7 +47,7 @@ RSpec.describe "The controllers of the product page" do
     set = PRODUCT_CONTROLLERS.to_h { |name| [ name, code(name).scan(/(?:setAttribute|toggleAttribute|removeAttribute)\("([\w-]+)"/).flatten.uniq.sort ] }
 
     expect(set).to eq(
-      "context" => %w[hidden href], "tabs" => %w[aria-pressed aria-selected data-compare data-tabs-ready hidden tabindex], "viewer" => [],
+      "context" => %w[hidden href], "tabs" => %w[aria-labelledby aria-pressed aria-selected data-compare data-tabs-ready hidden role tabindex], "viewer" => [],
       "changes" => %w[data-changed hidden], "autogrow" => %w[data-value], "copy" => %w[hidden], "menu" => %w[open], "refresh" => []
     )
     # The only property written is the one beforeunload requires.
@@ -101,6 +101,18 @@ RSpec.describe "The controllers of the product page" do
       expect(body("tabs", "show(index)")).to include('panel.toggleAttribute("hidden", !shown)', 'tab.setAttribute("tabindex", position === index ? "0" : "-1")')
       expect(body("tabs", "key(event)")).to include("ArrowRight", "ArrowLeft", "Home: 0", "End: tabs.length - 1", "tabs[next].focus()")
       expect(body("tabs", "connect()")).to start_with("if (this.tabTargets.length === 0) return")
+    end
+
+    # Without script the server's markup is what it is: a list of images, three descriptions. Only once the tabs show
+    # are the panels tab panels, each named by its tab, and their list no list (#77, PR 4a review).
+    it "makes the panels tab panels, named by their tabs, only once the tabs are shown" do
+      expect(body("tabs", "connect()")).to include(
+        'this.groupTargets.forEach((group) => group.setAttribute("role", "none"))', 'panel.setAttribute("role", "tabpanel")',
+        'if (this.tabTargets[position]) panel.setAttribute("aria-labelledby", this.tabTargets[position].id)'
+      )
+      views = %w[_gallery _image _descriptions].map { |name| Rails.root.join("app/views/admin/preparations/#{name}.html.erb").read }.join
+      expect(views).not_to include("tabpanel")
+      expect(views).not_to match(/aria-labelledby="(?:copy|image)-tab/)
     end
   end
 

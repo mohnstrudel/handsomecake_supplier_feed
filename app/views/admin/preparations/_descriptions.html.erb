@@ -27,11 +27,11 @@
   </div>
   <fieldset <%= "disabled" if busy %> class="panes mt-4">
     <% texts.each do |code, name, prefix, text, origin| %>
-      <div id="copy-panel-<%= code %>" class="min-w-0 space-y-3" data-tabs-target="<%= code == "en" ? "panel pinned" : "panel" %>" role="tabpanel" aria-labelledby="copy-tab-<%= code %>">
+      <div id="copy-panel-<%= code %>" class="min-w-0 space-y-3" data-tabs-target="<%= code == "en" ? "panel pinned" : "panel" %>">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
           <h3 class="text-sm font-bold text-ink"><%= name %></h3>
-          <%# The translations are one field: its "Unlock" stands at the first of them. %>
-          <%= origin_mark(prepared, origin, unlock: (unlock_admin_product_preparation_path(@product, field: origin) if [ "en", texts.second&.first ].include?(code)), busy: busy) %>
+          <%# The translations are one field with one lock (owner, decision L): German and French each show it with its "Unlock", which hands back both. %>
+          <%= origin_mark(prepared, origin, unlock: unlock_admin_product_preparation_path(@product, field: origin), busy: busy) %>
         </div>
         <div>
           <label for="copy-<%= code %>-heading" class="field-label">Heading</label>

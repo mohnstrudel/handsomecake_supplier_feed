@@ -41,7 +41,7 @@
   <% end %>
 
   <% if images.any? %>
-    <ul class="mt-3 space-y-6">
+    <ul class="mt-3 space-y-6" data-tabs-target="group">
       <% ordered.each_with_index do |image, index| %>
         <%= render "image", image: image, index: index, total: ordered.size, strip: strip, place: (shop_order.index(image) if image.approved?), places: places, placed: placed,
                             in_shop: in_shop, placing: placing, shots: shots, prepared: prepared, busy: busy %>

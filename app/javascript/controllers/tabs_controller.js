@@ -8,16 +8,25 @@ import { Controller } from "@hotwired/stimulus"
 // chosen one), and keeps the choice per key in the browser's tab
 // (sessionStorage), so that after a decision the page comes back on the
 // same image. "Compare with English" keeps the pinned panel beside the
-// chosen one. Tabs and panels pair by their order.
+// chosen one. Tabs and panels pair by their order. The server writes the
+// panels as what they are without script (a list of images, three
+// descriptions one under the other); once the tabs are shown, each panel
+// becomes the tab panel of its tab, and a list that holds them (a group
+// target) is no list any more.
 const STORE = "hsmc:tabs:"
 
 export default class extends Controller {
-  static targets = ["tab", "panel", "list", "compare", "pinned"]
+  static targets = ["tab", "panel", "list", "compare", "pinned", "group"]
   static values = { key: String }
 
   connect() {
     if (this.tabTargets.length === 0) return
 
+    this.groupTargets.forEach((group) => group.setAttribute("role", "none"))
+    this.panelTargets.forEach((panel, position) => {
+      panel.setAttribute("role", "tabpanel")
+      if (this.tabTargets[position]) panel.setAttribute("aria-labelledby", this.tabTargets[position].id)
+    })
     this.compared = false
     const stored = this.remembered()
     const chosen = this.tabTargets.findIndex((tab) => tab.id === stored)

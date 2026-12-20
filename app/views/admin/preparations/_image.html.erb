@@ -1,7 +1,8 @@
 <%# One image of the gallery: the picture of an approved image, any other as a quiet tile, then what is known of it and the decisions on it, in today's words. %>
 <% source = image.product_image %>
 <% number = "##{image.position + 1}" %>
-<li id="image-panel-<%= image.id %>" class="scroll-mt-4" data-tabs-target="panel" <%= tag.attributes(role: ("tabpanel" if strip), aria: { labelledby: ("image-tab-#{image.id}" if strip) }) %>>
+<%# A list item without script; tabs_controller.js makes it the panel of its tab once the strip is shown. %>
+<li id="image-panel-<%= image.id %>" class="scroll-mt-4" data-tabs-target="panel">
   <div class="gallery-stage">
     <% if image.approved? %>
       <%= image_tag source.source_url.presence || source.original_url, alt: "Image #{image.position + 1}", loading: (index.zero? ? nil : "lazy"), referrerpolicy: "no-referrer" %>
