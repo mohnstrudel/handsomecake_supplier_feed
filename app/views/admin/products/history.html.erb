@@ -78,7 +78,7 @@
 
 <section class="mt-4 <%= card %>">
   <h2 class="<%= heading %>">Model work
-    <span class="font-normal text-zinc-500">(<%= @ai_totals[:calls] %> paid call<%= "s" unless @ai_totals[:calls] == 1 %>, <%= @ai_totals[:cached] %> from the cache, <%= number_with_delimiter(@ai_totals[:input].to_i) %> input and <%= number_with_delimiter(@ai_totals[:output].to_i) %> output tokens, <%= usd(@ai_totals[:cost]) %> estimated)</span>
+    <span class="font-normal text-zinc-500"><% usage = @head.usage %>(<%= usage.calls %> paid call<%= "s" unless usage.calls == 1 %>, <%= usage.cached %> from the cache, <%= number_with_delimiter(usage.input) %> input and <%= number_with_delimiter(usage.output) %> output tokens, <%= usd(usage.cost) %> estimated)</span>
   </h2>
   <div class="overflow-x-auto">
     <table class="min-w-full text-sm">

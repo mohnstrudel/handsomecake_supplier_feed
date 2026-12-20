@@ -30,12 +30,9 @@ module Admin
       @steps = @prepared ? @prepared.steps.to_a : []
       @decisions = @prepared ? @prepared.decisions.recent.limit(100).to_a : []
       @images = @prepared ? @prepared.images.includes(:image_review).to_a : []
-      requests = AiRequest.where(product_id: @product.id)
-      @ai_requests = requests.order(started_at: :desc, id: :desc).limit(100).to_a
-      @ai_totals = {
-        calls: requests.paid.count, cached: requests.where(status: "cached").count, cost: requests.paid.sum(:estimated_cost),
-        input: requests.paid.sum(:input_tokens), output: requests.paid.sum(:output_tokens)
-      }
+      @ai_requests = AiRequest.where(product_id: @product.id).order(started_at: :desc, id: :desc).limit(100).to_a
+      # The totals of the model work are the head's, so that the card "AI usage" and this tab count them once.
+      @head = ProductHead.new(@product, prepared: @prepared, steps: @steps, images: @images)
     end
 
     def new
