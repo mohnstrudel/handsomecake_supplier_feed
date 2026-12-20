@@ -146,17 +146,43 @@ RSpec.describe "Admin image order", type: :request do
     expect(alert_text).to eq("The shop has this product: its images keep the order they have there.")
   end
 
-  # A place a person set before the shop had the product: no mark, no lock and no "Hand back" at an image (#77, PR 4).
-  it "shows no place a person set, and no way to hand it back, at an image of a product the shop has" do
+  # A place a person set before the shop had the product (#77, PR 4): no image carries it, since the shop keeps its own
+  # order, but its lock is handed back under the gallery, as the card "Locked fields" did (Decisions#unlock asks no shop).
+  it "shows no place at an image of a product the shop has, and hands back a place a person set under the gallery" do
     prepared = prepare(product).prepared
     Imports::Decisions.new(prepared, by: admin.email).place_image(images(prepared)[2], "first")
+    Imports::Decisions.new(prepared.reload, by: admin.email).place_image(images(prepared)[3], "second")
     Imports::Decisions.new(prepared.reload, by: admin.email).link_shop_product("gid://shopify/Product/9001")
-    expect(prepared.reload.locked?("first_image_sha256")).to be(true)
+    expect(%w[first_image_sha256 second_image_sha256].map { |field| prepared.reload.locked?(field) }).to eq([ true, true ])
 
     get tab
 
-    expect(page.css("#images [data-place], #images .origin-locked")).to be_empty
-    expect(page.css("#images form[action*='unlock']")).to be_empty
+    expect(tiles.css("[data-place], .origin-locked, form[action*='unlock']")).to be_empty
+    expect(place_forms).to be_empty
+    stray = page.css("#images [data-stray-place]")
+    expect(stray.map { |line| line.text.squish }).to eq([
+      "Locked First image in the shop: set by a person, before the shop had the product. Hand back",
+      "Locked Second image (hover): set by a person, before the shop had the product. Hand back"
+    ])
+    expect(page.css("#images form[action*='unlock']").map { |form| form["action"] }).to eq([
+      unlock_admin_product_preparation_path(product, field: "first_image_sha256"), unlock_admin_product_preparation_path(product, field: "second_image_sha256")
+    ])
+
+    expect { patch unlock_admin_product_preparation_path(product, field: "first_image_sha256") }.to have_enqueued_job(ProductPreparationJob)
+    expect(prepared.reload.locked?("first_image_sha256")).to be(false)
+  end
+
+  # Departure 5 of PR 4a: a place whose image no panel shows any more (here its file changed) is handed back under the gallery.
+  it "hands back a place whose image no panel shows any more" do
+    prepared = prepare(product).prepared
+    Imports::Decisions.new(prepared, by: admin.email).place_image(images(prepared)[2], "first")
+    images(prepared.reload)[2].update_columns(sha256: "f" * 64)
+
+    get tab
+
+    expect(tiles.css(".origin-locked")).to be_empty
+    expect(page.css("#images [data-stray-place]").map { |line| line.text.squish }).to eq([ "Locked First image in the shop: set by a person. Hand back" ])
+    expect(page.css("#images form[action*='unlock']").map { |form| form["action"] }).to eq([ unlock_admin_product_preparation_path(product, field: "first_image_sha256") ])
   end
 
   it "frees the place of an image a person leaves out, and queues a run that chooses again" do

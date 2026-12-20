@@ -460,8 +460,11 @@ successor panel, the section "Shop", the steps and the supplier's listings.
   supplier's stored address; any other is a quiet tile with its status, and
   one waiting for a person links to the supplier ("Open at the supplier").
   Every picture but the first loads lazily. A place a person set is
-  "Locked" at its image with "Hand back". There is no strip for one image,
-  and no place button for a product the shop has.
+  "Locked" at its image with "Hand back". For a product the shop has, no
+  image carries a place and there is no place button; a place a person set
+  before the shop had the product, like one whose image no panel shows any
+  more, is "Locked" under the gallery with its "Hand back". There is no
+  strip for one image.
 * **The open points** (`_open_points`, `#open-points`): excluded, to
   settle, the model's findings (each concern on its line) and technical
   errors, each with its hint and a link to the field or section that

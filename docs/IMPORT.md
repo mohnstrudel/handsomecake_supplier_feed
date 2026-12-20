@@ -442,7 +442,8 @@ import", or "Release" for a held product: the decisions that were the card
   of each image's review in the shop's order (approved images as pictures,
   any other as a tile with its status), the first two marked "1st in shop"
   and "On hover" with where they come from, a place a person set locked at
-  its image with "Hand back", the model's few words on each
+  its image with "Hand back" (under the gallery for a product the shop has,
+  whose images keep the shop's order), the model's few words on each
   photo and, on a product the shop does not have and with at least two
   approved images, the buttons "First in shop" and "Second (hover)" (see
   "The image order"), the section **Shop** (the link, what a dry run found in

@@ -14,8 +14,9 @@
   counts = head.image_counts
   word, tone = if counts.approved.zero? then [ "None approved", :bad ] elsif counts.to_decide.positive? then [ "To decide", :warn ] else [ "Approved", :good ] end
   strip = ordered.size > 1
-  # A place a person set whose image no panel shows any more is handed back here.
-  stray = in_shop ? [] : places.values.select { |_mark, field| prepared.locked?(field) && ordered.none? { |image| image.sha256 == prepared.public_send(field) } }
+  # A place a person set whose image no panel shows any more, and for a product the shop has every place a person
+  # set (its images keep the shop's order, so no image carries a place), is handed back under the gallery.
+  stray = places.values.select { |_mark, field| prepared.locked?(field) && (in_shop || ordered.none? { |image| image.sha256 == prepared.public_send(field) }) }
 %>
 <section class="card scroll-mt-4 p-4" id="images" data-controller="tabs viewer" data-tabs-key-value="images-<%= prepared.id %>">
   <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -81,13 +82,6 @@
       </dialog>
     <% end %>
 
-    <% stray.each do |mark, field| %>
-      <p class="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted">
-        <span><%= Imports::CorrectionForm.name_of(field).upcase_first %>: set by a person.</span>
-        <%= button_to "Hand back", unlock_admin_product_preparation_path(@product, field: field), method: :patch, class: "origin-unlock", disabled: busy, title: "Hands the field back to the automatic preparation", form: { class: "inline-flex" } %>
-      </p>
-    <% end %>
-
     <details class="disclosure mt-4 text-xs text-muted">
       <summary><%= icon "chevron-right" %>About approving and placing</summary>
       <p class="mt-2">An image the content review excluded stays excluded. You can approve an image the review could not decide about, and leave out any image. An image that may show a minor in a sexualised way can only be left out. If the review excluded an image and fewer than half of the images, or only one, are approved, the product waits for "Finish review"; leaving out another one makes it wait again.</p>
@@ -97,5 +91,14 @@
     </details>
   <% else %>
     <p class="mt-3 rounded-xl bg-subtle px-4 py-8 text-center text-sm text-muted">No image has been reviewed yet<%= @ai_blocker ? ": the content review needs a model" : "" %>.</p>
+  <% end %>
+
+  <%# A place a person set that no image shows: its image is gone, or the shop has the product and keeps its own order. Its lock is handed back here, as the card "Locked fields" did (a div: a form may not stand in a paragraph). %>
+  <% stray.each do |_mark, field| %>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted" data-stray-place>
+      <span class="origin origin-locked" title="<%= Admin::ProductHelper::LOCKED %>"><%= icon "lock" %>Locked</span>
+      <span><%= Imports::CorrectionForm.name_of(field).upcase_first %>: set by a person<%= ", before the shop had the product" if in_shop %>.</span>
+      <%= button_to "Hand back", unlock_admin_product_preparation_path(@product, field: field), method: :patch, class: "origin-unlock", disabled: busy, title: "Hands the field back to the automatic preparation", form: { class: "inline-flex" } %>
+    </div>
   <% end %>
 </section>

@@ -29,10 +29,11 @@
   <% end %>
   <% places.each_value do |_mark, field| %>
     <% next if in_shop || !prepared.locked?(field) || prepared.public_send(field) != image.sha256 %>
-    <p class="mt-1 flex flex-wrap items-center gap-2 text-xs">
+    <%# A div: a form may not stand in a paragraph, the parser would close it before "Hand back". %>
+    <div class="mt-1 flex flex-wrap items-center gap-2 text-xs">
       <span class="origin origin-locked" title="<%= Admin::ProductHelper::LOCKED %>"><%= icon "lock" %>Locked</span>
       <%= button_to "Hand back", unlock_admin_product_preparation_path(@product, field: field), method: :patch, class: "origin-unlock", disabled: busy, title: "Hands the field back to the automatic preparation", form: { class: "inline-flex" } %>
-    </p>
+    </div>
   <% end %>
   <% if image.approved? && shots[image.sha256] %><p class="mt-1 text-xs text-muted" data-shot>Photo: <%= shots[image.sha256] %></p><% end %>
   <% if image.reasons.any? || image.note.present? %>
