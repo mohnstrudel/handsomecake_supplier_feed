@@ -146,6 +146,19 @@ RSpec.describe "Admin image order", type: :request do
     expect(alert_text).to eq("The shop has this product: its images keep the order they have there.")
   end
 
+  # A place a person set before the shop had the product: no mark, no lock and no "Hand back" at an image (#77, PR 4).
+  it "shows no place a person set, and no way to hand it back, at an image of a product the shop has" do
+    prepared = prepare(product).prepared
+    Imports::Decisions.new(prepared, by: admin.email).place_image(images(prepared)[2], "first")
+    Imports::Decisions.new(prepared.reload, by: admin.email).link_shop_product("gid://shopify/Product/9001")
+    expect(prepared.reload.locked?("first_image_sha256")).to be(true)
+
+    get tab
+
+    expect(page.css("#images [data-place], #images .origin-locked")).to be_empty
+    expect(page.css("#images form[action*='unlock']")).to be_empty
+  end
+
   it "frees the place of an image a person leaves out, and queues a run that chooses again" do
     prepared = prepare(product).prepared
     first = images(prepared)[2]
