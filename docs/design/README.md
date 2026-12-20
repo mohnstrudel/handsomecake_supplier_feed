@@ -484,7 +484,8 @@ successor panel, the section "Shop", the steps and the supplier's listings.
   chosen one. The text fields grow with their text.
 * **The save bar** (`_savebar`): while a form is changed, "Unsaved
   changes" and the button of each changed form at the foot of the window;
-  leaving the page asks first, and the page's reload waits.
+  leaving the page, or sending another of its forms, asks first, and the
+  page's reload waits.
 * **The steps** (`_steps`, `_step`): those that failed or wait in sight,
   the rest folded.
 * **"More"** (`_menu`): "Prepare again", "Retry failed steps", "Finish
@@ -505,7 +506,7 @@ markup, setting no style and sending no request:
 | `context_controller.js` | On a list (its frame), stores the list's address and its rows' product links in `sessionStorage` (`hsmc:context`), and the scroll position when a row's link to a product is followed. On a product, puts the stored list behind "Back" and shows "Previous" and "Next" where the product is one of the stored rows. A list reached by "Back" scrolls to the stored position once. It takes a stored address only if it is one of the two lists or a product's page (decision AB). |
 | `tabs_controller.js` | Tabs by the ARIA pattern (arrow keys, Home, End, roving `tabindex`); one panel shown by `hidden`; a key keeps the choice in `sessionStorage`; "Compare with English". The gallery and the descriptions. |
 | `viewer_controller.js` | Opens an image's large view, previous and next among approved images, the focus back on close. |
-| `changes_controller.js` | Marks a changed form (`data-changed`), shows the save bar and its buttons, asks before leaving. |
+| `changes_controller.js` | Marks a changed form (`data-changed`), shows the save bar and its buttons, and asks before the page is left with a changed form: by a link, a reload, or the submit of another form (a decision, an unlock, a run). The submit of a changed form itself asks nothing, and nor does the visit after it once its request was sent. |
 | `autogrow_controller.js` | Copies a textarea's text into `data-value`, so that the grid of `field-grow` grows with it. |
 | `copy_controller.js` | Copies the key and shows "Copied" in an `aria-live` text the server wrote. |
 | `menu_controller.js` | Closes "More" by Escape or a click outside. |

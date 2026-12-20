@@ -4,8 +4,15 @@ import { Controller } from "@hotwired/stimulus"
 // watched form (its own and those that name it with form=) with what the
 // page came with, marks a form that differs data-changed, shows the save bar
 // and, of the bar's buttons, those of the changed forms. With a changed form
-// it asks before the page is left; a submit asks nothing. Everything it
-// shows was written by the server.
+// it asks before the page is left: by a link, by a reload, and by a submit
+// of any other form of the page, whose answer replaces the page (a decision,
+// an unlock, a run). A submit of a watched form asks nothing. The visit
+// that follows a submit asks nothing once its request was sent (Turbo's own
+// question, "Approve this image…?", may still cancel it before), and asks
+// again where the request failed. Everything it shows was written by the
+// server.
+const QUESTION = "You have unsaved changes. Leave this page without saving them?"
+
 export default class extends Controller {
   static targets = ["form", "bar", "save"]
 
@@ -14,13 +21,23 @@ export default class extends Controller {
     this.submitting = false
     this.unloading = (event) => this.beforeUnload(event)
     this.visiting = (event) => this.beforeVisit(event)
+    this.sending = (event) => this.beforeSubmit(event)
+    this.starting = () => this.submitStarted()
+    this.ending = (event) => this.submitEnded(event)
     window.addEventListener("beforeunload", this.unloading)
     document.addEventListener("turbo:before-visit", this.visiting)
+    // In the capture phase, before Turbo takes the submit: a "no" leaves the form unsent.
+    document.addEventListener("submit", this.sending, true)
+    document.addEventListener("turbo:submit-start", this.starting)
+    document.addEventListener("turbo:submit-end", this.ending)
   }
 
   disconnect() {
     window.removeEventListener("beforeunload", this.unloading)
     document.removeEventListener("turbo:before-visit", this.visiting)
+    document.removeEventListener("submit", this.sending, true)
+    document.removeEventListener("turbo:submit-start", this.starting)
+    document.removeEventListener("turbo:submit-end", this.ending)
   }
 
   check() {
@@ -34,8 +51,17 @@ export default class extends Controller {
     this.saveTargets.forEach((button) => button.toggleAttribute("hidden", !button.form?.hasAttribute("data-changed")))
   }
 
-  submitted() {
+  beforeSubmit(event) {
+    if (this.formTargets.includes(event.target) || !this.changed()) return
+    if (!window.confirm(QUESTION)) event.preventDefault()
+  }
+
+  submitStarted() {
     this.submitting = true
+  }
+
+  submitEnded(event) {
+    if (!event.detail.success) this.submitting = false
   }
 
   beforeUnload(event) {
@@ -47,7 +73,7 @@ export default class extends Controller {
 
   beforeVisit(event) {
     if (this.submitting || !this.changed()) return
-    if (!window.confirm("You have unsaved changes. Leave this page without saving them?")) event.preventDefault()
+    if (!window.confirm(QUESTION)) event.preventDefault()
   }
 
   changed() {

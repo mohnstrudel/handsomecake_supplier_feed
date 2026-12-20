@@ -127,6 +127,33 @@ RSpec.describe "The controllers of the product page" do
     expect(body("changes", "check()")).to include('form.toggleAttribute("data-changed", changed)', 'this.barTarget.toggleAttribute("hidden", !any)')
   end
 
+  # The review of PR 4a: the handlers were pinned, not that they are registered; and a flag set by any submit stayed
+  # set where Turbo's question ("Approve this image…?") was answered no, and let another form drop typed changes.
+  it "registers its handlers on connect and removes them on disconnect" do
+    expect(body("changes", "connect()")).to include(
+      "this.unloading = (event) => this.beforeUnload(event)", "this.visiting = (event) => this.beforeVisit(event)",
+      "this.sending = (event) => this.beforeSubmit(event)", "this.starting = () => this.submitStarted()", "this.ending = (event) => this.submitEnded(event)",
+      'window.addEventListener("beforeunload", this.unloading)', 'document.addEventListener("turbo:before-visit", this.visiting)',
+      'document.addEventListener("submit", this.sending, true)', 'document.addEventListener("turbo:submit-start", this.starting)',
+      'document.addEventListener("turbo:submit-end", this.ending)'
+    )
+    expect(body("changes", "disconnect()")).to eq(
+      'window.removeEventListener("beforeunload", this.unloading) document.removeEventListener("turbo:before-visit", this.visiting) ' \
+      'document.removeEventListener("submit", this.sending, true) document.removeEventListener("turbo:submit-start", this.starting) ' \
+      'document.removeEventListener("turbo:submit-end", this.ending)'
+    )
+  end
+
+  it "asks before another form of a changed page is sent, and lets the visit after a submit pass only once its request was sent" do
+    expect(code("changes")).to include('const QUESTION = "You have unsaved changes. Leave this page without saving them?"')
+    expect(body("changes", "beforeSubmit(event)")).to eq("if (this.formTargets.includes(event.target) || !this.changed()) return if (!window.confirm(QUESTION)) event.preventDefault()")
+    expect(body("changes", "submitStarted()")).to eq("this.submitting = true")
+    expect(body("changes", "submitEnded(event)")).to eq("if (!event.detail.success) this.submitting = false")
+    expect(code("changes").scan(/this\.submitting = true/).size).to eq(1)
+    # Nothing on the page sets the flag by a submit any more: Turbo's submit-start does, after its own question.
+    expect(Rails.root.join("app/views/admin/preparations/show.html.erb").read).not_to include("changes#submitted")
+  end
+
   it "does not reload while a form of the page is changed, and looks again after its interval" do
     expect(body("refresh", "reload()")).to eq('if (document.querySelector("form[data-changed]")) return this.schedule() window.Turbo.visit(window.location.href, { action: "replace" })')
     expect(body("refresh", "schedule()")).to eq("this.timer = setTimeout(() => this.reload(), this.intervalValue)")

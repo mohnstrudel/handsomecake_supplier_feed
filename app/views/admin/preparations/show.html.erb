@@ -37,7 +37,7 @@
       <% end %>
     </section>
   <% else %>
-    <div data-controller="changes" data-action="input->changes#check change->changes#check submit->changes#submitted">
+    <div data-controller="changes" data-action="input->changes#check change->changes#check">
       <%# The form of the product's fields: written once and empty, its fields name it (form=), so that they stand above and below the variants and no form is nested. %>
       <%= form_with url: admin_product_preparation_path(@product), method: :patch, id: "prepared-form", data: { changes_target: "form" } do %><% end %>
 
