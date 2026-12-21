@@ -2,15 +2,16 @@ require "rails_helper"
 
 # Every form of a product's page posts what it posted (#77, PR 4): the
 # redesign arranges the page, its forms are today's. The list below was
-# written from the views of main before the product page was rebuilt (PR 4a,
-# rows 1 to 21 and 35 to 39 of the plan's section 3). A form that is new,
-# gone or changed fails it; a form shown twice (a main action beside the title
-# and the same button in its section) is one entry.
+# written from the views of main before the files it reads were rebuilt:
+# rows 1 to 21 and 35 to 39 of the plan's section 3 before PR 4a, and rows
+# 22 to 34 (the shop's links and statues, the stock, the purchases, the
+# discounts, the successor panel and the page that confirms a write) before
+# PR 4b, in a commit of their own that changed nothing else. A form that is
+# new, gone or changed fails it; a form shown twice (a main action beside the
+# title and the same button in its section) is one entry.
 #
 # Do not change this list to make a rebuild pass: a red line here is a bug in
-# the rebuild. The forms of the shop's links and statues, the stock, the
-# purchases, the discounts and the successor panel (rows 22 to 34) are left
-# out until their files are rebuilt (PR 4b adds them first).
+# the rebuild.
 RSpec.describe "The forms of a product's page", type: :request do
   include ShopifyHelpers
 
@@ -27,14 +28,13 @@ RSpec.describe "The forms of a product's page", type: :request do
   end
   let(:configured) { { "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN } }
 
-  # The forms of rows 22 to 34, whose files PR 4a does not touch.
-  LATER_FORMS = %r{/shop/(?:link|other_statue|take_over|purchases|discount)\b|/successors/}
-
-  # Rows 1 to 21 and 35 to 39, as main's views wrote them: the method, the
-  # path with its query, the names of the controls (inside the form and those
-  # that name it with form=; a named button also with its value; the
-  # request's token aside), and the question a person confirms. :id is the
-  # listing, :image_id an image, :variant_id a variant.
+  # The rows as main's views wrote them: the method, the path with its query,
+  # the names of the controls (inside the form and those that name it with
+  # form=; a named button also with its value; the request's token aside),
+  # and the question a person confirms. :id is the listing, :image_id an
+  # image, :variant_id a variant, :shop_product a product of the shop,
+  # :shop_variant a variant of the shop the import has paired, :purchase_id a
+  # purchase and :candidate_id a proposal of a successor listing.
   PRODUCT_FORMS = [
     # 1, 14: "Prepare again"; "Run selected steps again" with its steps.
     [ "post", "/admin/products/:id/preparation/run", [], nil ],
@@ -87,6 +87,37 @@ RSpec.describe "The forms of a product's page", type: :request do
     [ "post", "/admin/products/:id/shop/preview", [], nil ],
     [ "post", "/admin/products/:id/shop/preview?maintain=1", [], nil ],
     [ "post", "/admin/products/:id/shop/preview?activate=1", [], nil ],
+    # 22: "Remove link".
+    [ "delete", "/admin/products/:id/shop/link", %w[_method], "Remove the link? The next push would no longer complete this product of the shop." ],
+    # 23, 24: "This is the product", "Another statue" of a product the reading found.
+    [ "post", "/admin/products/:id/shop/link?shop_product=:shop_product", [], "Link this product to :shop_product? A push then completes that product and creates nothing." ],
+    [
+      "post", "/admin/products/:id/shop/other_statue?shop_product=:shop_product", [],
+      "Is :shop_product another statue than this product? It then no longer stands in the way of creating this one."
+    ],
+    # 25: "Take back".
+    [ "delete", "/admin/products/:id/shop/other_statue?shop_product=:shop_product", %w[_method], nil ],
+    # 26: "Take the stock over", with the reading the person saw and the owner's own units per variant.
+    [ "post", "/admin/products/:id/shop/take_over", %w[commit seen[:shop_variant] units[:shop_variant]], "Take the stock of these variants over? From then on the stock rule writes it." ],
+    # 27, 28: "Record the purchase", "Void".
+    [ "post", "/admin/products/:id/shop/purchases", %w[commit purchased_on quantity reference shop_variant], nil ],
+    [ "delete", "/admin/products/:id/shop/purchases/:purchase_id", %w[_method], "Void this purchase? It is kept and no longer counts." ],
+    # 29, 30: "Save the discount"; "End the discount" of one no run wrote, and of one a run wrote.
+    [ "post", "/admin/products/:id/shop/discount", %w[amount commit ends_on shop_variant], nil ],
+    [ "delete", "/admin/products/:id/shop/discount", %w[_method shop_variant], "End the discount? No run wrote it: the shop has nothing of it." ],
+    [ "delete", "/admin/products/:id/shop/discount", %w[_method shop_variant], "End the discount? The next confirmed run of keeping the stock and prices puts the regular price back." ],
+    # 31, 32, 33: "The same statue: join", "Another statue", "Undo" of a successor panel.
+    [
+      "post", "/admin/products/:id/preparation/successors/:candidate_id/join", [],
+      "Join? The product of the shop reads the new listing from now on, with the same variants of the shop and the same ledger."
+    ],
+    [ "post", "/admin/products/:id/preparation/successors/:candidate_id/refusal", [], nil ],
+    [
+      "delete", "/admin/products/:id/preparation/successors/:candidate_id/join", %w[_method],
+      "Undo the join? The product reads its former listing again and the new listing gets its own product back. What a maintenance run wrote stays."
+    ],
+    # 34: the page that confirms a write, "Write to <domain>" or "Activate in <domain>".
+    [ "post", "/admin/products/:id/shop/push", %w[commit preview_id shop], nil ],
     # 35 to 39: the supplier data's "Re-fetch details", "Re-run parser", "Retry image extraction", "Mark reviewed", "Flag for review".
     [ "post", "/admin/products/:id/refetch", [], nil ],
     [ "post", "/admin/products/:id/reparse", [], nil ],
@@ -105,6 +136,9 @@ RSpec.describe "The forms of a product's page", type: :request do
 
   def html = Nokogiri::HTML(response.body)
 
+  # A product of the shop, as a question names it.
+  SHOP_PRODUCT = %r{gid://shopify/Product/\d+}
+
   # Each form of the page's content as [method, path, control names, question].
   def forms_of(listing)
     page = html
@@ -112,17 +146,18 @@ RSpec.describe "The forms of a product's page", type: :request do
       controls = form.css("input, select, textarea, button").to_a
       controls += page.css("[form='#{form['id']}']").to_a if form["id"].present?
       # The token of the request (off in tests) is no part of what a form sends on purpose.
-      names = controls.filter_map { |control| control["name"].presence } - %w[authenticity_token]
+      names = controls.filter_map { |control| control["name"].presence&.sub(/\A(seen|units)\[\d+\]\z/, '\1[:shop_variant]') } - %w[authenticity_token]
       named_buttons = controls.select { |control| control["name"].present? && control["name"] != "commit" && (control.name == "button" || control["type"] == "submit") }
       names += named_buttons.map { |button| "#{button['name']}=#{button['value']}" }
       method = form.at_css("input[name='_method']")&.[]("value") || form["method"]
-      [ method.to_s.downcase, normalised(form["action"], listing), names.uniq.sort, form["data-turbo-confirm"] ]
-    end.reject { |_method, path, _names, _confirm| path.match?(LATER_FORMS) }.uniq
+      [ method.to_s.downcase, normalised(form["action"], listing), names.uniq.sort, form["data-turbo-confirm"]&.gsub(SHOP_PRODUCT, ":shop_product") ]
+    end.uniq
   end
 
   def normalised(path, listing)
     path.to_s.sub("/admin/products/#{listing.id}/", "/admin/products/:id/").sub(%r{/admin/products/#{listing.id}\z}, "/admin/products/:id")
         .gsub(%r{/images/\d+}, "/images/:image_id").gsub(%r{/variants/\d+}, "/variants/:variant_id").gsub(/variant_id=\d+/, "variant_id=:variant_id")
+        .gsub(/shop_product=[^&]+/, "shop_product=:shop_product").gsub(%r{/purchases/\d+}, "/purchases/:purchase_id").gsub(%r{/successors/\d+/}, "/successors/:candidate_id/")
   end
 
   # No form stands inside a form: the browser would drop the inner one.
@@ -173,28 +208,119 @@ RSpec.describe "The forms of a product's page", type: :request do
     listing
   end
 
-  # A draft the import created, linked, whose activation dry run a person may confirm.
-  def draft_with_activation_dry_run
-    with_env(configured.merge("SHOPIFY_ADMIN_PUSH_ENABLED" => "true")) do
-      listing = supplier_listing(**attributes, studio: "Draft Studio", variants: [ { full_price: BigDecimal("609.00") } ])
-      prepared = prepare(listing).prepared
-      expect(prepared.state).to eq("ready")
-      shop = WritableShop.new(self, products: [])
-      Shopify::ReferenceSync.call(client: shopify_client)
-      post "/admin/products/#{listing.id}/shop/preview"
-      perform_enqueued_jobs(only: ShopPreviewJob)
-      post "/admin/products/#{listing.id}/shop/push", params: { preview_id: ShopPush.recent.first.id, shop: ShopifyHelpers::SHOP }
-      perform_enqueued_jobs(only: ShopPushJob)
-      shop.join_group(shop.product["id"], { "id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments" })
-      post "/admin/products/#{listing.id}/shop/preview", params: { activate: "1" }
-      perform_enqueued_jobs(only: ShopPreviewJob)
-      expect(ShopPush.recent.first).to have_attributes(dry_run: true, action: "activate", status: "planned")
-      expect(prepared.reload.shop_product).to be_created
-      [ listing, ShopPush.recent.first ]
-    end
+  # --- the stand-in shop and the successor listings, as shop_spec.rb and successors_spec.rb build them ---
+
+  # The shop configured and pushes from the admin interface released. Not nested: with_env clears its keys when it ends.
+  def released(&block) = with_env(configured.merge("SHOPIFY_ADMIN_PUSH_ENABLED" => "true"), &block)
+  def tab(listing) = admin_product_preparation_path(listing)
+  def shop_path(listing, action) = "/admin/products/#{listing.id}/shop/#{action}"
+  def confirmation_path(listing, preview) = "#{shop_path(listing, 'push')}?preview=#{preview.id}"
+  def prepared_of(listing) = Imports::Intake.linked(listing)
+
+  # A ready product of a studio of its own, so that no two products of an example share a SKU or a title.
+  def ready(studio)
+    listing = supplier_listing(**attributes, studio: studio, variants: [ { full_price: BigDecimal("609.00") } ])
+    expect(prepare(listing).prepared.state).to eq("ready")
+    listing
   end
 
-  it "posts what it posted: every form of the tabs Prepared data and Supplier data, in every state that shows it" do
+  # The stand-in shop with these products, its references read. A new one takes the requests from then on.
+  def shop_with(*products)
+    shop = WritableShop.new(self, products: products)
+    Shopify::ReferenceSync.call(client: shopify_client)
+    shop
+  end
+
+  # A dry run read by its job: of a push, or with activate: "1" or maintain: "1" of its kind.
+  def read_shop(listing, **kind)
+    post shop_path(listing, "preview"), params: kind
+    perform_enqueued_jobs(only: ShopPreviewJob)
+    ShopPush.recent.first
+  end
+
+  # The write a person confirmed on the page of the dry run, done by its job.
+  def confirm(listing, preview)
+    post shop_path(listing, "push"), params: { preview_id: preview.id, shop: ShopifyHelpers::SHOP }
+    perform_enqueued_jobs(only: ShopPushJob)
+  end
+
+  # A product of the shop with this product's title, found by a dry run: it stands in the way (rows 23, 24).
+  def in_the_way
+    listing = ready("Way Studio")
+    shop_with(shop_product(title: prepared_of(listing).title))
+    expect(read_shop(listing).problems).to include(a_hash_including("code" => "title_in_shop"))
+    listing
+  end
+
+  # "Another statue" said of it (row 25). The product then waits for its next preparation.
+  def said_to_be_another_statue(listing)
+    post shop_path(listing, "other_statue"), params: { shop_product: ShopifyHelpers::SHOP_PRODUCT_ID }
+    expect(prepared_of(listing).other_statues.size).to eq(1)
+  end
+
+  HAD_BEFORE = "gid://shopify/Product/7002".freeze
+
+  # A product the shop had, linked by a person, whose stock a dry run read: not taken over yet (rows 22, 26).
+  def had_by_the_shop
+    listing = ready("Had Studio")
+    prepared = prepared_of(listing)
+    sku = prepared.variants.sole.sku
+    shop_with(shop_product(id: HAD_BEFORE, variants: [ shop_variant("sku" => sku) ])).stock!(sku, 5)
+    Imports::Decisions.new(prepared, by: admin.email).link_shop_product(HAD_BEFORE, basis: "title")
+    read_shop(listing, maintain: "1")
+    expect(prepared.shop_variants.sole).not_to be_managed
+    listing
+  end
+
+  # Its stock taken over with one unit of the owner's, a purchase recorded and a discount no run wrote (rows 27 to 30).
+  def taken_over(listing)
+    variant = prepared_of(listing).shop_variants.sole
+    post shop_path(listing, "take_over"), params: { units: { variant.id => "1" }, seen: { variant.id => variant.shop_read_at.utc.iso8601(6) } }
+    post shop_path(listing, "purchases"), params: { shop_variant: variant.id, quantity: "2", purchased_on: FeedSettings.business_day.iso8601, reference: "PO-7" }
+    post shop_path(listing, "discount"), params: { shop_variant: variant.id, amount: "50" }
+    expect(variant.reload).to be_managed
+    expect([ variant.purchases.count, variant.discounts.sole.written? ]).to eq([ 2, false ])
+    variant
+  end
+
+  # A draft the import created, linked, complete: an activation dry run of it may be confirmed.
+  def created_draft
+    listing = ready("Draft Studio")
+    shop = shop_with
+    confirm(listing, read_shop(listing))
+    shop.join_group(shop.product["id"], { "id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments" })
+    expect(prepared_of(listing).shop_product).to be_created
+    listing
+  end
+
+  def activation_dry_run(listing)
+    preview = read_shop(listing, activate: "1")
+    expect(preview).to have_attributes(dry_run: true, action: "activate", status: "planned")
+    preview
+  end
+
+  # A discount of a product the import created, as a maintenance dry run would write it.
+  def maintenance_dry_run_with_discount(listing)
+    variant = prepared_of(listing).shop_variants.sole
+    post shop_path(listing, "discount"), params: { shop_variant: variant.id, amount: "50" }
+    preview = read_shop(listing, maintain: "1")
+    expect(preview).to have_attributes(dry_run: true, action: "maintain", status: "planned")
+    expect(preview.steps.map { |step| step["name"] }).to include("prices")
+    preview
+  end
+
+  # An open proposal: the product of the shop whose pre-order closed, the new listing and the row.
+  def proposal
+    old = closed_preorder(supplier: supplier, files: %w[front back side top])
+    fresh = new_listing(supplier: supplier, files: %w[front back other])
+    candidate = SuccessorCandidate.create!(
+      prepared_product: old, successor: fresh, product: fresh.supplier_product, former_product: old.supplier_product,
+      evidence: Imports::Successors::Evidence.call(old, fresh).to_h, basis: Imports::Successors::Rule.predecessors(fresh).sole.basis, reasons: %w[switch_off]
+    )
+    [ old, fresh, candidate ]
+  end
+
+  it "posts what it posted: every form of the tabs Prepared data and Supplier data and of the page that confirms a write, in every state that shows it" do
     # A listing nobody prepared.
     fresh = supplier_listing(**attributes, studio: "Fresh Studio", external_id: "11", source_url: "https://www.fanaticanimestore.com/fresh/")
     look_at(admin_product_preparation_path(fresh), fresh)
@@ -208,14 +334,50 @@ RSpec.describe "The forms of a product's page", type: :request do
     Imports::Decisions.new(prepare(held).prepared, by: admin.email).pause("Waiting.")
     look_at(admin_product_preparation_path(held), held)
 
-    # Linked to a draft the import created, with an activation a person may confirm.
-    linked, dry_run = draft_with_activation_dry_run
-    with_env(configured.merge("SHOPIFY_ADMIN_PUSH_ENABLED" => "true")) do
-      look_at(admin_product_preparation_path(linked), linked)
+    released do
+      # Row 34: the page that confirms a push that would create the product.
+      lacking = ready("New Studio")
+      shop_with
+      look_at(confirmation_path(lacking, read_shop(lacking)), lacking)
+
+      # Linked to a draft the import created, with an activation a person may confirm.
+      linked = created_draft
+      dry_run = activation_dry_run(linked)
+      look_at(tab(linked), linked)
       # Row 21: the link to the page that confirms it, a GET.
       links = html.css("main a[href*='/shop/push']")
       expect(links.map { |link| [ link["href"], link.text.squish ] }.uniq).to eq([ [ "/admin/products/#{linked.id}/shop/push?preview=#{dry_run.id}", "Activate the draft…" ] ])
       expect(links.map { |link| link["data-turbo-method"] }.uniq).to eq([ nil ])
+      # Row 34: the page that confirms the activation.
+      look_at(confirmation_path(linked, dry_run), linked)
+
+      # The same product with a discount: the page that confirms the maintenance run (row 34), and, once that
+      # run wrote the discount, "End the discount" with its second question (row 30).
+      maintenance = maintenance_dry_run_with_discount(linked)
+      look_at(confirmation_path(linked, maintenance), linked)
+      confirm(linked, maintenance)
+      expect(Discount.sole).to be_written
+      look_at(tab(linked), linked)
+
+      # A product of the shop stands in the way (rows 23, 24); then it is said to be another statue (row 25).
+      blocked = in_the_way
+      look_at(tab(blocked), blocked)
+      said_to_be_another_statue(blocked)
+      look_at(tab(blocked), blocked)
+
+      # A product the shop had, linked by a person (rows 22, 26); then taken over, with a purchase and a
+      # discount no run wrote (rows 27, 28, 29 and 30 with its first question).
+      had = had_by_the_shop
+      look_at(tab(had), had)
+      taken_over(had)
+      look_at(tab(had), had)
+
+      # A successor listing proposed, on the pages of both listings (rows 31, 32), and joined (row 33).
+      old, successor, candidate = proposal
+      look_at(tab(successor.supplier_product), successor.supplier_product)
+      look_at(tab(old.supplier_product), old.supplier_product)
+      Imports::Decisions.new(old, by: admin.email).join_successor(candidate)
+      look_at(tab(candidate.product), candidate.product)
     end
 
     # The supplier data of a listing that needs review, and of one that was reviewed.
@@ -267,6 +429,78 @@ RSpec.describe "The forms of a product's page", type: :request do
     expect(buttons(html.at_css("details.menu"))).to eq([ [ "Release", "patch", "/admin/products/#{held.id}/preparation/hold?state=release", nil ] ])
   end
 
+  # The buttons a part of the page holds, without those of a part inside it: the section "Shop" without the
+  # stock, the stock without the discounts. In any order: where a part stands is the rebuild's.
+  def buttons_in(scope, without: nil)
+    inner = without && html.at_css(without)
+    buttons(html.at_css(scope)) - (inner ? buttons(inner) : [])
+  end
+
+  it "sends from each button of the section Shop, the stock, the discounts and a successor panel what its label says" do
+    released do
+      id = CGI.escape(ShopifyHelpers::SHOP_PRODUCT_ID)
+
+      # A product of the shop in the way: the two decisions about it, and the dry run.
+      blocked = in_the_way
+      get tab(blocked)
+      expect(html.at_css("#stock")).to be_nil
+      expect(buttons_in("#shop")).to contain_exactly(
+        [ "This is the product", "post", "#{shop_path(blocked, 'link')}?shop_product=#{id}", nil ],
+        [ "Another statue", "post", "#{shop_path(blocked, 'other_statue')}?shop_product=#{id}", nil ],
+        [ "Read the shop (dry run)", "post", shop_path(blocked, "preview"), nil ]
+      )
+      said_to_be_another_statue(blocked)
+      get tab(blocked)
+      expect(buttons_in("#shop")).to contain_exactly(
+        [ "Take back", "delete", "#{shop_path(blocked, 'other_statue')}?shop_product=#{id}", nil ],
+        [ "Read the shop (dry run)", "post", shop_path(blocked, "preview"), nil ]
+      )
+
+      # A product the shop had: the link, the two dry runs, the take-over and a discount.
+      had = had_by_the_shop
+      own = [
+        [ "Remove link", "delete", shop_path(had, "link"), nil ], [ "Read the shop (dry run)", "post", shop_path(had, "preview"), nil ],
+        [ "Check stock and prices (dry run)", "post", "#{shop_path(had, 'preview')}?maintain=1", nil ]
+      ]
+      get tab(had)
+      expect(buttons_in("#shop", without: "#stock")).to match_array(own)
+      expect(buttons_in("#stock", without: "#discounts")).to eq([ [ "Take the stock over", "post", shop_path(had, "take_over"), nil ] ])
+      expect(buttons_in("#discounts")).to eq([ [ "Save the discount", "post", shop_path(had, "discount"), nil ] ])
+
+      # Taken over: the purchases and the discount.
+      variant = taken_over(had)
+      get tab(had)
+      expect(buttons_in("#shop", without: "#stock")).to match_array(own)
+      expect(buttons_in("#stock", without: "#discounts")).to match_array(
+        variant.purchases.map { |purchase| [ "Void", "delete", "#{shop_path(had, 'purchases')}/#{purchase.id}", nil ] } +
+        [ [ "Record the purchase", "post", shop_path(had, "purchases"), nil ] ]
+      )
+      expect(buttons_in("#discounts")).to contain_exactly(
+        [ "Save the discount", "post", shop_path(had, "discount"), nil ], [ "End the discount", "delete", shop_path(had, "discount"), nil ]
+      )
+
+      # A draft the import created: the third dry run, and no "Remove link".
+      draft = created_draft
+      get tab(draft)
+      expect(buttons_in("#shop", without: "#stock")).to contain_exactly(
+        [ "Read the shop (dry run)", "post", shop_path(draft, "preview"), nil ],
+        [ "Check stock and prices (dry run)", "post", "#{shop_path(draft, 'preview')}?maintain=1", nil ],
+        [ "Check the draft for activation (dry run)", "post", "#{shop_path(draft, 'preview')}?activate=1", nil ]
+      )
+
+      # A successor panel, on the pages of both listings and after the join.
+      old, successor, candidate = proposal
+      [ successor.supplier_product, old.supplier_product ].each do |listing|
+        get tab(listing)
+        base = "/admin/products/#{listing.id}/preparation/successors/#{candidate.id}"
+        expect(buttons_in("#successor-#{candidate.id}")).to eq([ [ "The same statue: join", "post", "#{base}/join", nil ], [ "Another statue", "post", "#{base}/refusal", nil ] ])
+      end
+      Imports::Decisions.new(old, by: admin.email).join_successor(candidate)
+      get tab(candidate.product)
+      expect(buttons_in("#successor-#{candidate.id}")).to eq([ [ "Undo", "delete", "/admin/products/#{candidate.product_id}/preparation/successors/#{candidate.id}/join", nil ] ])
+    end
+  end
+
   it "disables the image buttons, the fields of both groups and the runs while a run is queued, and enables them otherwise" do
     listing = in_review
     image_buttons = -> { html.css("#images li[id^='image-panel-'] form button, #images [data-stray-place] form button") }
@@ -286,6 +520,70 @@ RSpec.describe "The forms of a product's page", type: :request do
     expect(runs.call.map { |button| button.key?("disabled") }).to eq([ true, true, true ])
   end
 
+  # { label => whether its buttons are disabled } of a part of the page; a label whose buttons differ fails.
+  def disabled_in(scope)
+    html.css("#{scope} button[type='submit'], #{scope} button:not([type]), #{scope} input[type='submit']")
+        .group_by { |button| button.name == "input" ? button["value"] : button.text.squish }
+        .transform_values { |same| same.map { |button| button.key?("disabled") }.uniq.sole }
+  end
+
+  # The page of a product before and while a dry run it asked for waits for its job.
+  def while_the_shop_is_read(listing, scope)
+    get tab(listing)
+    before = disabled_in(scope)
+    post shop_path(listing, "preview")
+    get tab(listing)
+    during = disabled_in(scope)
+    perform_enqueued_jobs(only: ShopPreviewJob)
+    [ before, during ]
+  end
+
+  it "disables the buttons of the section Shop while the shop is read, but for the take-over, and never those of a successor panel" do
+    released do
+      blocked = in_the_way
+      before, during = while_the_shop_is_read(blocked, "#shop")
+      expect(before).to eq("This is the product" => false, "Another statue" => false, "Read the shop (dry run)" => false)
+      expect(during).to eq("This is the product" => true, "Another statue" => true, "Read the shop (dry run)" => true)
+
+      said_to_be_another_statue(blocked)
+      before, during = while_the_shop_is_read(blocked, "#shop")
+      expect(before).to eq("Take back" => false, "Read the shop (dry run)" => false)
+      expect(during).to eq("Take back" => true, "Read the shop (dry run)" => true)
+
+      # "Take the stock over" is written as main writes it: not disabled, also while the shop is read (the
+      # decision refuses under the product's lock all the same).
+      had = had_by_the_shop
+      before, during = while_the_shop_is_read(had, "#shop")
+      labels = [ "Remove link", "Read the shop (dry run)", "Check stock and prices (dry run)", "Save the discount" ]
+      expect(before).to eq(labels.index_with(false).merge("Take the stock over" => false))
+      expect(during).to eq(labels.index_with(true).merge("Take the stock over" => false))
+
+      read_shop(had, maintain: "1")
+      taken_over(had)
+      before, during = while_the_shop_is_read(had, "#shop")
+      labels += [ "Void", "Record the purchase", "End the discount" ]
+      expect(before).to eq(labels.index_with(false))
+      expect(during).to eq(labels.index_with(true))
+
+      draft = created_draft
+      before, during = while_the_shop_is_read(draft, "#shop")
+      labels = [ "Read the shop (dry run)", "Check stock and prices (dry run)", "Check the draft for activation (dry run)", "Record the purchase", "Save the discount" ]
+      expect(before).to eq(labels.index_with(false))
+      expect(during).to eq(labels.index_with(true))
+
+      # The buttons of a successor panel are never disabled, on either page nor after the join.
+      old, successor, candidate = proposal
+      panel = "#successor-#{candidate.id}"
+      [ successor.supplier_product, old.supplier_product ].each do |listing|
+        before, during = while_the_shop_is_read(listing, panel)
+        expect([ before, during ]).to eq([ { "The same statue: join" => false, "Another statue" => false } ] * 2)
+      end
+      Imports::Decisions.new(old, by: admin.email).join_successor(candidate)
+      before, during = while_the_shop_is_read(candidate.product, panel)
+      expect([ before, during ]).to eq([ { "Undo" => false } ] * 2)
+    end
+  end
+
   it "links to the page that confirms a push from a dry run of a product the shop lacks, and nowhere else posts it" do
     with_env(configured.merge("SHOPIFY_ADMIN_PUSH_ENABLED" => "true")) do
       listing = supplier_listing(**attributes, variants: [ { full_price: BigDecimal("609.00") } ])
@@ -301,6 +599,54 @@ RSpec.describe "The forms of a product's page", type: :request do
       expect(links.map { |link| [ link["href"], link.text.squish ] }.uniq).to eq([ [ "/admin/products/#{listing.id}/shop/push?preview=#{ShopPush.sole.id}", "Push into the shop…" ] ])
       expect(html.css("main form[action*='/shop/push']")).to be_empty
       expect(nesting(response.body)).to be <= 1
+    end
+  end
+
+  # The page that confirms a write (owner, 2026-12-09: the button of the page that names the product and the
+  # shop is the confirmation; nothing is typed, and there is no dialog). It shows, and writes nothing.
+  def expect_confirmation_page(listing, preview, heading:, button:)
+    expect { get confirmation_path(listing, preview) }.not_to(change { [ ShopPushRequest.count, ShopPush.count, enqueued_jobs.size ] })
+    expect(response).to have_http_status(:ok)
+    main = html.at_css("main")
+    expect(html.css("h1").map { |title| title.text.squish }).to eq([ heading ])
+
+    form = main.css("form").sole
+    expect([ form["method"], form["action"] ]).to eq([ "post", shop_path(listing, "push") ])
+    controls = form.css("input, select, textarea, button")
+    expect(controls.map { |control| [ control.name, control["type"], control["name"], control["value"] ] }).to eq(
+      [ [ "input", "hidden", "preview_id", preview.id.to_s ], [ "input", "hidden", "shop", ShopifyHelpers::SHOP ], [ "input", "submit", "commit", button ] ]
+    )
+    expect(controls.last["class"].split).to include("btn", "btn-danger")
+    expect(controls.last["class"].split).not_to include("btn-primary")
+    expect(controls.last.key?("disabled")).to be(false)
+    # No question before it, no dialog, and nothing else to press or fill in in its card.
+    expect(main.css("[data-turbo-confirm], dialog")).to be_empty
+    expect(form.ancestors("section").first.css("input, select, textarea, button, a").to_a).to eq(controls.to_a)
+    expect(main.css("[role='alert']")).to be_empty
+  end
+
+  it "confirms a push, an activation and a maintenance run each on a page with one form that carries the dry run and the shop's domain, and one red button that names the domain" do
+    listing = maintenance = nil
+    released do
+      lacking = ready("New Studio")
+      shop_with
+      expect_confirmation_page(lacking, read_shop(lacking), heading: "Push into the shop", button: "Write to #{ShopifyHelpers::SHOP}")
+
+      listing = created_draft
+      expect_confirmation_page(listing, activation_dry_run(listing), heading: "Activate the draft", button: "Activate in #{ShopifyHelpers::SHOP}")
+
+      maintenance = maintenance_dry_run_with_discount(listing)
+      expect_confirmation_page(listing, maintenance, heading: "Write the stock and prices", button: "Write to #{ShopifyHelpers::SHOP}")
+    end
+
+    # Without the release nothing can be confirmed: no form, and the page's first alert says why.
+    with_env(configured) do
+      get confirmation_path(listing, maintenance)
+
+      expect(response).to have_http_status(:ok)
+      expect(html.css("h1").map { |title| title.text.squish }).to eq([ "Write the stock and prices" ])
+      expect(html.css("main form")).to be_empty
+      expect(html.at_css("[role='alert']").text.squish).to eq("Nothing can be written from this dry run. #{Admin::ShopController::NOT_RELEASED}")
     end
   end
 end
