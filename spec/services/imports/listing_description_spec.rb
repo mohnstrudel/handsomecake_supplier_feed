@@ -91,6 +91,15 @@ RSpec.describe Imports::ListingDescription do
     end
   end
 
+  describe ".for a supplier's listing" do
+    it "takes the standing lines from the listing's adapter, so that the import layer has no branch per supplier" do
+      product = create(:product, supplier: create(:fnc_supplier), description: "FNC Select – Artistry in every detail. Redefine collection with excellence.\nA: statue only")
+
+      expect(described_class.for(product).lines).to eq([ "A: statue only" ])
+      expect(described_class.for(build(:product, description: nil)).lines).to eq([])
+    end
+  end
+
   describe "the bounds" do
     it "takes at most 60 lines" do
       expect(cut((1..80).map { |number| "Part #{number}" }.join("\n")).lines.size).to eq(60)

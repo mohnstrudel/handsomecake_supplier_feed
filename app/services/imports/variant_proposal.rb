@@ -8,7 +8,8 @@ module Imports
   # 2. a model is asked, once per listing, about the options code does not
   #    settle (Ai::Tasks::ReadVariantOptions, which checks its answer), and
   #    for an option of versions about what each contains in the photos
-  #    (owner, 2026-12-15, #79; Imports::VariantScope);
+  #    (owner, 2026-12-15, #79; Imports::VariantScope), with the supplier's
+  #    description as evidence (owner, 2026-12-21, #96);
   # 3. code decides what the variants get: the rules below.
   #
   # Pure: it reads the rows it is given and the shop's entries, writes
@@ -21,7 +22,13 @@ module Imports
   # jsonb column keeps.
   class VariantProposal
     # Part of the step's input: raise it with every change of the rules.
-    VERSION = "2026-12-15.1".freeze
+    VERSION = "2026-12-21.1".freeze
+    # The rule before the supplier's description was evidence (#96): a
+    # record taken with it holds while what it read is the same, except
+    # for a product that waits for a person because of the variants and
+    # whose description leaves a line (Steps::ProposeVariantValues#
+    # alternate_fingerprints).
+    VERSION_BEFORE_DESCRIPTION = "2026-12-15.1".freeze
     # The rule before the photos were compared (#79): a record taken with it
     # holds while what it read is the same (Steps::ProposeVariantValues#
     # alternate_fingerprints), so that the change made nothing due.
@@ -154,6 +161,12 @@ module Imports
     def needs_model_by_words? = values.read? && asked_by_words.any? && asked_by_words.sum { |option| option.values.size } <= Ai::Prompts::VariantOptions::MAX_VALUES
     def mixed_by_words? = asked_by_words.any?(&:mixed?)
 
+    # Whether the supplier's description is read (#96): for a listing a
+    # model would be asked about by its words, or with an option of versions
+    # by its values alone that has an open value. Not for a listing code
+    # settles otherwise, and not for one whose variants are all the shop's.
+    def reads_description? = needs_model_by_words? || version_options.any? { |option| open?(option) }
+
     # The values of mixed options code read as an edition: their colour may
     # come from the photos.
     def edition_values = asked_options.select(&:mixed?).flat_map { |option| option.values.select { |value| value.reading.edition }.map { |value| [ option.number, value.number ] } }
@@ -167,6 +180,9 @@ module Imports
       @unused = {}
       @lettered = {}
       @scoped = {}
+      # Whether the question carried lines of the supplier's description:
+      # the sentences then name both sources.
+      @described = answer.respond_to?(:description) && answer.description.to_i.positive?
       usable = answer && answer.faults.empty?
       @gaps.concat(answer.faults) if answer && !usable
       no_reading = !values.read? && options.any? { |option| option.values.any? { |value| open_rows(option, value).any? } }
@@ -394,22 +410,36 @@ module Imports
       versions = plain.map { |entry| described.detect { |version| version["value"] == entry.value.number } }
       return unverified(option, plain, claims, "the photos were not compared for them") if versions.any?(&:nil?)
 
-      verdict = VariantScope.call(versions)
+      verdict = VariantScope.call(versions, description: @described)
       @scoped[option.number] = { verdict: verdict, versions: versions.zip(plain) }
       letters = plain.map { |entry| letter?(entry.value) }
       if verdict.tiers?
         tiers(option, plain, verdict, claims)
       elsif claims.any?
-        unverified(option, plain, claims, verdict.level? ? "the photos show versions of the same scope" : "the photos do not tell the versions apart (#{verdict.reason})")
+        unverified(option, plain, claims, verdict.level? ? "#{sources} show versions of the same scope" : "#{not_told} the versions apart (#{verdict.reason})")
       elsif verdict.level?
         # Versions of the same scope follow the words as before, and the
         # note says nothing of the photos, unless the LED pair decided.
         led(option, plain, versions, letters) || (@scoped.delete(option.number) && false)
       elsif letters.none?
-        @scoped[option.number][:note] = "the photos did not tell the versions apart (#{verdict.reason}), so they follow the words"
+        @scoped[option.number][:note] = "#{not_told(past: true)} the versions apart (#{verdict.reason}), so they follow the words"
         false
       else
-        wait(option, plain, "the photos do not tell what the versions #{quoted(plain)} contain or which is which (#{verdict.reason}): a person sets the editions")
+        wait(option, plain, "#{not_told} what the versions #{quoted(plain)} contain or which is which (#{verdict.reason}): a person sets the editions")
+      end
+    end
+
+    # The sources a sentence names: the photos, and the description where
+    # the question carried it.
+    def sources = @described ? "the photos and the description" : "the photos"
+
+    # "the photos do not tell", or with the description "neither the
+    # photos nor the description tell".
+    def not_told(past: false)
+      if @described
+        "neither the photos nor the description #{past ? 'told' : 'tell'}"
+      else
+        past ? "the photos did not tell" : "the photos do not tell"
       end
     end
 
@@ -421,12 +451,12 @@ module Imports
       names = ShopValues::SCOPE_EDITIONS_BY_COUNT.fetch(plain.size)
       given = verdict.order.zip(names).to_h
       against = claims.reject { |entry| Shopify::References.key(entry.edition) == Shopify::References.key(given.fetch(entry.value.number)) }
-      return unverified(option, plain, against, "the photos show the versions of increasing scope in another order") if against.any?
+      return unverified(option, plain, against, "#{sources} show the versions of increasing scope in another order") if against.any?
 
       found = names.map { |name| values.name("edition", name) }
       if found.any?(&:nil?)
         missing = names.zip(found).select { |_name, entry| entry.nil? }.map(&:first)
-        return wait(option, plain, "the photos show #{plain.size} versions of increasing scope, and the shop has no edition #{missing.map { |name| "\"#{name}\"" }.join(' or ')}: create it in Shopify and read the shop's entries again, or set the variants")
+        return wait(option, plain, "#{sources} show #{plain.size} versions of increasing scope, and the shop has no edition #{missing.map { |name| "\"#{name}\"" }.join(' or ')}: create it in Shopify and read the shop's entries again, or set the variants")
       end
 
       @scoped[option.number][:replaced] = plain.filter_map { |entry| entry.edition if entry.edition && !entry.edition.match?(LETTER) }.uniq
@@ -681,11 +711,21 @@ module Imports
       verdict = scoped[:verdict]
       return [ scoped[:note] ].compact unless verdict.told?
 
-      shown = scoped[:versions].map { |version, entry| "\"#{entry.text}\" #{contents(version)}" }
-      lines = [ "the photos show #{shown.join(', ')}" ]
+      shown = scoped[:versions].map { |version, entry| "\"#{entry.text}\" #{contents(version)}#{cited(version)}" }
+      described = scoped[:versions].any? { |version, _entry| Array(version["lines"]).any? }
+      lines = [ "#{described ? 'the photos and the description show' : 'the photos show'} #{shown.join(', ')}" ]
       lines << (verdict.tiers? ? "versions of increasing scope" : "versions of the same scope")
       lines << "#{scoped[:replaced].join(', ')} #{scoped[:replaced].one? ? 'was' : 'were'} not used" if scoped[:replaced]&.any?
       lines
+    end
+
+    # The lines of the description a version rests on, by number only:
+    # the supplier's text is never part of a note.
+    def cited(version)
+      numbers = Array(version["lines"])
+      return "" if numbers.empty?
+
+      " (#{numbers.one? ? 'line' : 'lines'} #{numbers.join(', ')} of the description)"
     end
 
     def contents(version)

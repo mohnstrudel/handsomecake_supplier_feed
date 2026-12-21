@@ -77,6 +77,15 @@ module Imports
       (text[VariantReading::LETTER, 1] || text[PARENTHESISED, 1])&.upcase
     end
 
+    # The description of a supplier's listing, with the standing lines its
+    # supplier's adapter names: the import layer has no branch of its own
+    # per supplier.
+    def self.for(product)
+      adapter = product.supplier&.adapter
+      boilerplate = adapter && Suppliers::Registry.known?(adapter) ? Suppliers::Registry.adapter_class(adapter).description_boilerplate : []
+      new(product.description, boilerplate: boilerplate)
+    end
+
     attr_reader :lines, :stored
 
     # text: the stored description. boilerplate: the supplier's standing
