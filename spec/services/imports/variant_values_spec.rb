@@ -1574,6 +1574,45 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(due(prepared)).to be_nil
       end
 
+      def link(prepared, variants)
+        shop = prepared.shop_product || prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{prepared.id}", origin: "created", linked_by: "owner@example.com")
+        variants.each do |variant|
+          shop.shop_variants.create!(
+            prepared_variant: variant, shopify_variant_id: "gid://shopify/ProductVariant/#{variant.id}", inventory_item_id: "gid://shopify/InventoryItem/#{variant.id}",
+            basis: "created", sku: variant.sku || "sku-#{variant.id}"
+          )
+        end
+      end
+
+      it "keeps a letter code read where the model, shown the photos and the description, names an edition for it" do
+        stub_model("Pair", { "A" => { "edition" => "Deluxe" } })
+        prepared = run(pair(description: "A: the deluxe statue with LED\nB: the regular statue"))
+
+        expect(variant_requests.size).to eq(1)
+        expect(editions(prepared)).to eq(%w[A B])
+        expect(origins(prepared).map { |origin| origin["edition"] }).to eq(%w[supplier supplier])
+      end
+
+      it "names no description in the input of a product whose variants are all the shop's" do
+        stub_model("Pair", {}, "B" => richer.merge("identified_by" => "unclear"))
+        prepared = run(pair)
+        link(prepared, prepared.variants)
+
+        expect(Imports::ListingDescription.for(prepared.supplier_product)).to be_any
+        expect(step_of(prepared).input).not_to have_key("description")
+        expect(step_of(prepared).alternate_fingerprints.size).to eq(2)
+      end
+
+      it "does not ask a product in the shop again, also where a variant of it waits" do
+        stub_model("Pair", {}, "B" => richer.merge("identified_by" => "unclear"))
+        prepared = run(pair)
+        expect(review_codes(prepared)).to include("variant_values_missing")
+        link(prepared, [ prepared.variants.first ])
+
+        expect(step_of(prepared).input).to have_key("description")
+        expect(step_of(prepared).alternate_fingerprints.size).to eq(2)
+      end
+
       it "does not ask a waiting listing again whose description leaves no line, or that is in the shop" do
         stub_model("Pair", {}, "B" => richer.merge("identified_by" => "unclear"))
         prepared = run(pair(description: parse_fnc_product("ruri").description))
