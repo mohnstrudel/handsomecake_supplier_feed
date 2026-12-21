@@ -136,7 +136,7 @@ module Imports
 
       def values = @values ||= ShopValues.new
       def listed = @listed ||= product.variants.to_a
-      def proposal = @proposal ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a)
+      def proposal = @proposal ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, description: description_lines)
 
       # The content review ran before this step in the same walk: its
       # record says how it ended.

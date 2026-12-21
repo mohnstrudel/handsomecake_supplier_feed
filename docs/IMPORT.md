@@ -612,7 +612,25 @@ the supplier's order. In this order:
    `Normal` → `Regular`; `EX` → `Exclusive`) whose entry the shop has; else
    an edition of the shop by its exact name (spaces, punctuation and case
    aside); else a colour of the shop by its exact name; else not read. A
-   supplier's own letter is noted ("A: Red apple" → `A`). A value that is
+   supplier's own letter is noted ("A: Red apple" → `A`), and is filler
+   for the rest (owner, 2026-12-21, on #96: "bei 'A: regular' und 'B:
+   deluxe' will ich bei uns schon regular/deluxe sehen. Aber wenn da jetzt
+   A:Tokomaki, B:Sufolaki ist, dann soll er stattdessen nur A/B
+   verwenden"): "A: Regular" is `Regular`, "B. Deluxe ver." `Deluxe`,
+   "C) EX" `Exclusive`, "A: Pink" the colour, each the supplier's; "A:
+   Tokomaki" and "A: Red apple" are not read. **The supplier's wording in
+   the description** (#96, BB): where every version of an option of
+   versions (below) is labelled with its letter in a line of the
+   description ("A: Regular version", "Version B: Deluxe", "C ver.: EX",
+   a closed list of forms, each with an example in the spec) whose rest,
+   after the filler words, is exactly an edition of the shop, no letter
+   and no combination, each version a different one, those are its
+   editions, origin `supplier`, and the option is neither asked about nor
+   compared; the note `variant_values_proposed` names the lines. A line
+   with more words, a version without a line, two alike or a letter worded
+   twice apart reads nothing. It is a first proposal, like the comparison:
+   an option one of whose variants holds an edition, is the shop's or has
+   a person's value is left alone. A value that is
    nothing but a scale is the scale's. Code settles a listing where every
    value is read, each option gives only editions or only colours, and no
    option of versions has a letter among its values none of whose variants
@@ -696,8 +714,8 @@ the other on a large, elaborate base with a background: "a classic case of
 Regular / Deluxe / Exclusive"). An **option of versions** has two or three
 values that are no set, and at most one set beside them (a value code
 reads as the shop's `Combo`, or with "+", "set", "combo", "bundle" or
-"both" in it); at least one a letter, a supplier's letter or a value code
-does not read; none worded Regular, Deluxe or Exclusive by the supplier, a
+"both" in it); at least one a letter or a value code does not read ("A:
+Tokomaki"; "A: Regular" is read); none worded Regular, Deluxe or Exclusive by the supplier, a
 spelling of one or an abbreviation (`DX`, `EX`, `Reg`:
 `VariantProposal::SCOPE_ABBREVIATIONS`, a closed list); and not every
 value a colour. Four versions without a set are read as before. Where the supplier writes the shop's entries exactly ("No LED" /
@@ -754,8 +772,9 @@ editions it waits for a person. Existing proposals made before this rule
 them in the variants' table (the owner's decision 3).
 
 **Origins and locks.** Everything is written through `PreparedFields#prepare`:
-edition and colour `supplier` where the value is the entry's name or the
-supplier's letter, `model` where the model named it or the edition rests on
+edition and colour `supplier` where the value is the entry's name (also
+after a supplier's letter), the supplier's letter or the supplier's
+wording in the description (#96, BB), `model` where the model named it or the edition rests on
 the photos or on what the model described from the supplier's description
 (`Regular`, `Deluxe`, `Exclusive`, and `No LED` given as a counterpart;
 #96 changes no origin, and `IMPORT_AUTOMATION_MODEL_VARIANTS` keeps its

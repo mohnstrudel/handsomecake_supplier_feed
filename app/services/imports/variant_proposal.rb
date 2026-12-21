@@ -74,9 +74,12 @@ module Imports
     # gaps: sentences of what is missing (variant_values_missing); doubts:
     # of what a person should confirm (variant_values_unconfirmed); used:
     # whether a model's answer was used; lines: what each asked value
-    # became, and for a compared option what the photos showed.
-    Result = Data.define(:assignments, :gaps, :doubts, :used, :lines) do
-      def proposed? = used && gaps.empty? && doubts.empty?
+    # became, and for a compared option what the photos showed; worded:
+    # whether code read the supplier's wording of its versions in the
+    # description (#96, BB), which the note names too.
+    Result = Data.define(:assignments, :gaps, :doubts, :used, :lines, :worded) do
+      def initialize(assignments:, gaps:, doubts:, used:, lines:, worded: false) = super
+      def proposed? = (used || worded) && gaps.empty? && doubts.empty?
     end
 
     # One value of an option as the rules see it.
@@ -94,7 +97,11 @@ module Imports
 
     # listed: the supplier's variants, in their order; prepared: the
     # prepared variants of the product, withdrawn ones included.
-    def initialize(values:, listed:, prepared:)
+    # description: the supplier's description as code cut it
+    # (Imports::ListingDescription), for the supplier's own wording of its
+    # versions (owner, 2026-12-21, #96); nil where there is none.
+    def initialize(values:, listed:, prepared:, description: nil)
+      @description = description
       @values = values
       @listed = listed
       @prepared = prepared.index_by(&:variant_key)
@@ -115,7 +122,7 @@ module Imports
     # photos is asked about, also where code reads every value: a letter
     # settles nothing about what a version contains (#79).
     def asked_options
-      @asked_options ||= options.select { |option| (!option.settled? || compared_options.include?(option)) && open?(option) }
+      @asked_options ||= options.select { |option| (!option.settled? || compared_options.include?(option)) && !worded_settles?(option) && open?(option) }
     end
 
     def asked_count = asked_options.sum { |option| option.values.size }
@@ -131,9 +138,10 @@ module Imports
     # An option of versions (owner, 2026-12-15, #79), by code's reading
     # alone: two or three values that are no set, and at most one set
     # beside them (review of #79, F2); at least one a
-    # letter ("A"), a supplier's letter ("A: …") or a value code does not
-    # read; none worded Regular, Deluxe or Exclusive by the supplier, or a
-    # spelling of one; not every value a colour. Where the supplier writes
+    # letter ("A") or a value code does not read ("A: Tokomaki"; "A:
+    # Regular" is read as Regular, the letter is filler: owner, 2026-12-21,
+    # on #96); none worded Regular, Deluxe or Exclusive by the supplier, or
+    # a spelling of one; not every value a colour. Where the supplier writes
     # the shop's entries exactly ("No LED" / "With LED"), nothing is
     # compared (the owner's decision 1).
     def version_options
@@ -143,7 +151,26 @@ module Imports
     # The options of versions none of whose listed variants is the shop's,
     # has an edition a person set or holds an edition already: the
     # comparison is a first proposal, and what a variant holds stays.
-    def pending_options = @pending_options ||= version_options.reject { |option| held?(option) }
+    # An option the supplier's description words (#96) is not compared:
+    # the words stand.
+    def pending_options = @pending_options ||= version_options.reject { |option| held?(option) || worded.key?(option.number) }
+
+    # The supplier's wording of its versions in the description, read by
+    # code (owner, 2026-12-21, #96, BB): { option number => { value number
+    # => [edition, line numbers] } } for the options of versions that are
+    # not held and each of whose versions (sets aside) is labelled in a
+    # line of the description ("A: Regular version") whose rest, after the
+    # filler words, is exactly an edition of the shop, no letter and no
+    # combination, each version a different one. A line with more words
+    # ("B: Deluxe version with LED base") is not read; a letter labelled in
+    # two lines that read differently is not read. What a model reads in
+    # the description is a claim, never this.
+    def worded
+      @worded ||= version_options.reject { |option| held?(option) }.filter_map do |option|
+        editions = worded_editions(option)
+        [ option.number, editions ] if editions
+      end.to_h
+    end
 
     # Whether the pending options are compared: the step says so once the
     # content review succeeded and left approved photos.
@@ -207,8 +234,10 @@ module Imports
         @lines = lines(entries)
         unsure_singles(answer.doubts)
       end
+      worded_options = options.select { |option| worded.key?(option.number) && !asked_options.include?(option) }
+      @lines += lines(entries, worded_options) if worded_options.any?
 
-      Result.new(assignments: assignments, gaps: @gaps.uniq, doubts: @doubts, used: usable ? true : false, lines: @lines)
+      Result.new(assignments: assignments, gaps: @gaps.uniq, doubts: @doubts, used: usable ? true : false, lines: @lines, worded: worded_options.any?)
     end
 
     private
@@ -245,10 +274,30 @@ module Imports
       list = option.values
       sets = list.count { |value| set?(value) }
       VERSION_VALUES.cover?(list.size - sets) && sets <= 1 &&
-        list.any? { |value| letter?(value) || value.reading.letter || !value.reading.read? } &&
+        list.any? { |value| letter?(value) || !value.reading.read? } &&
         list.none? { |value| SCOPE_WORDS.intersect?(Names.slug(value.text).split("-")) } &&
         !list.all? { |value| value.reading.color }
     end
+
+    def worded_editions(option)
+      return nil unless @description&.any?
+
+      versions = option.values.reject { |value| set?(value) }
+      reader = VariantReading.new(values)
+      found = versions.to_h do |value|
+        letter = ListingDescription.letter_of(value.text)
+        readings = letter ? @description.worded(letter).map { |rest| reader.call(rest).edition } : []
+        edition = readings.uniq.one? ? readings.first : nil
+        edition = nil if edition.nil? || edition.match?(LETTER) || COMBO_KEYS.include?(Shopify::References.key(edition))
+        [ value.number, edition && [ edition, @description.labelled_lines(letter) ] ]
+      end
+      editions = found.values
+      found if editions.all? && editions.map(&:first).uniq.size == editions.size
+    end
+
+    # A worded option whose other values code reads: no model is asked
+    # about it.
+    def worded_settles?(option) = worded.key?(option.number) && option.values.all? { |value| worded[option.number].key?(value.number) || value.reading.read? }
 
     def set?(value) = COMBO_KEYS.include?(Shopify::References.key(value.reading.edition)) || value.text.match?(SET)
 
@@ -314,6 +363,11 @@ module Imports
         entry = Entry.new(option: option, value: value, combines: [], unresolved: false)
         entry.edition, entry.edition_origin = value.reading.edition, ("supplier" if value.reading.edition)
         entry.color, entry.color_origin = value.reading.color, ("supplier" if value.reading.color)
+        # The supplier's wording in the description (BB) stands like the
+        # value's own words.
+        if (worded_edition = worded.dig(option.number, value.number))
+          entry.edition, entry.edition_origin = worded_edition.first, "supplier"
+        end
         if answer
           # Code's own reading stands whatever the answer says of it.
           entry.edition, entry.edition_origin = answer["edition"], "model" if entry.edition.nil? && answer["edition"]
@@ -690,8 +744,8 @@ module Imports
     end
 
     # What each asked value became, for the note and the doubt.
-    def lines(entries)
-      asked_options.map do |option|
+    def lines(entries, list = asked_options)
+      list.map do |option|
         parts = entries.fetch(option.number).map do |entry|
           became = [ ("edition #{entry.edition}" if entry.edition), ("colour #{entry.color}" if entry.color) ].compact
           "\"#{entry.text}\" → #{became.any? ? became.join(', ') : 'nothing'}"
@@ -699,9 +753,15 @@ module Imports
         extra = []
         extra.concat(scope_lines(option)) if @scoped.key?(option.number)
         extra << "no edition of the shop fits, lettered #{@lettered[option.number]}" if @lettered.key?(option.number)
+        extra << "as the description words them (#{worded_lines(option)})" if worded.key?(option.number)
         extra << "the colours were not used: #{@unused[option.number].join(', ')}" if @unused.key?(option.number)
         "#{option.name}: #{parts.join(', ')}#{"; #{extra.join('; ')}" if extra.any?}"
       end
+    end
+
+    def worded_lines(option)
+      numbers = worded.fetch(option.number).values.flat_map(&:last).uniq.sort
+      "#{numbers.one? ? 'line' : 'lines'} #{numbers.join(', ')}"
     end
 
     # What the photos showed of each version, where they decided or were

@@ -610,7 +610,26 @@ a value only where it names that value, by its label or its own words,
 and prices, payment and shipping were left out on purpose. A listing whose
 description leaves no line gets the text and the instructions of a
 listing without one. `products.description` is not changed: the feed
-keeps delivering what the supplier wrote. **Photos for
+keeps delivering what the supplier wrote.
+
+**The supplier's own wording, read by code** (owner, 2026-12-21, #96, BB:
+"bei 'A: regular' und 'B: deluxe' will ich bei uns schon regular/deluxe
+sehen. Aber wenn da jetzt A:Tokomaki, B:Sufolaki ist, dann soll er
+stattdessen nur A/B verwenden"). A letter before an option value is
+filler: "A: Regular", "B. Deluxe ver." and "C) EX" are read as `Regular`,
+`Deluxe` and `Exclusive` (`Imports::VariantReading`), the supplier's, and
+"A: Pink" as the colour; "A: Tokomaki" and "A: Red apple" are not read and
+go on as before. Where the description labels every version of an option
+of versions with its letter ("A: Regular version", "Version B: Deluxe",
+"C ver.: EX") and the rest of each line is exactly an edition of the
+shop, no letter and no combination, each a different one, those are the
+editions, with the origin `supplier`, and the option is neither asked
+about nor compared (`VariantProposal#worded`). A line with more words
+("B: Deluxe version with LED base"), a version without a line, two
+versions read alike, or a letter worded twice apart is not read: the
+question and the comparison go on as before, and what the model reads
+there is a claim. An option one of whose variants holds an edition, is
+the shop's or has a person's value is left alone. **Photos for
 two kinds of option only.** A mixed option (owner, 2026-12-14): where one
 value of an option names an edition of the shop and another does not
 ("Regular" beside "Pink"), the listing's approved photos follow the text
@@ -618,7 +637,9 @@ value of an option names an edition of the shop and another does not
 them (`PHOTOS`), so that the edition's value may get the colour its statue
 shows. An option of versions (owner, 2026-12-15, #79): two or three values
 that are no set and at most one set beside them, at least one a letter
-("A"), a supplier's letter ("A: …") or a value code does not read, none
+("A") or a value code does not read ("A: Tokomaki"; a supplier's letter
+is filler, and "A: Regular" is read as `Regular`: owner, 2026-12-21, on
+#96), none
 worded Regular, Deluxe or Exclusive by the supplier, a spelling of one or
 an abbreviation (`DX`, `EX`, `Reg`), and not every value a colour; four
 versions are not compared; compared only while none of its listed variants is the shop's, has

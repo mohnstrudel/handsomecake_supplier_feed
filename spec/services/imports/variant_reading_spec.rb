@@ -67,6 +67,38 @@ RSpec.describe Imports::VariantReading do
     end
   end
 
+  # The owner, 2026-12-21 (on #96): a supplier's letter before a value is
+  # filler; the rest is read as a plain value is, and the letter is noted.
+  describe "a value after a supplier's letter" do
+    it "reads the rest as an edition, in each form of the label: \"A: …\", \"B. …\", \"C) …\", \"D - …\"" do
+      expect(read("A: Regular")).to have_attributes(edition: "Regular", color: nil, letter: "A")
+      expect(read("B. Deluxe ver.")).to have_attributes(edition: "Deluxe", letter: "B")
+      expect(read("C) EX")).to have_attributes(edition: "Exclusive", letter: "C")
+      expect(read("D - with LED")).to have_attributes(edition: "With LED", letter: "D")
+      expect(read("a: standard").edition).to eq("Regular")
+    end
+
+    it "reads the rest as a colour of the shop by its exact name" do
+      expect(read("A: Pink")).to have_attributes(edition: nil, color: "Pink", letter: "A")
+      expect(read("B. Dark red").color).to eq("Dark red")
+    end
+
+    it "reads nothing where the rest is no entry: the letter stays" do
+      expect(read("A: Tokomaki")).to have_attributes(edition: nil, color: nil, letter: "A")
+      expect(read("B: Sufolaki").read?).to be(false)
+      expect(read("A: Red apple").read?).to be(false)
+      expect(read("A: Regular with LED base").read?).to be(false)
+      expect(read("A: Collector").read?).to be(false)
+    end
+
+    it "takes no single letter after the label for an edition, and no label without a separator" do
+      expect(read("A-B").read?).to be(false)
+      expect(read("A. B").read?).to be(false)
+      expect(read("A Regular").read?).to be(false)
+      expect(read("DX: Regular").read?).to be(false)
+    end
+  end
+
   it "notes a letter the supplier put before a value" do
     expect(read("A: Red apple").letter).to eq("A")
     expect(read("b. Blue apple").letter).to eq("B")

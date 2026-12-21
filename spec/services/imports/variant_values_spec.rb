@@ -1459,7 +1459,7 @@ RSpec.describe "Proposing edition and colour of variants" do
 
     it "keeps code's reading of a value whatever the model reads in the description" do
       stub_model("Pair", { "A" => { "edition" => "Deluxe" } })
-      prepared = run(pair(description: "A: Deluxe\nB: Regular", images: 0))
+      prepared = run(pair(description: "A: the deluxe statue with LED\nB: the regular statue", images: 0))
 
       expect(editions(prepared)).to eq(%w[A B])
       expect(origins(prepared).map { |origin| origin["edition"] }).to eq(%w[supplier supplier])
@@ -1631,6 +1631,135 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(prepared.reload.open_review_reasons).to be_empty
 
         expect(step_of(prepared).alternate_fingerprints.size).to eq(2)
+      end
+    end
+  end
+
+  # The owner, 2026-12-21 (#96, BB, and on it: "bei 'A: regular' und 'B:
+  # deluxe' will ich bei uns schon regular/deluxe sehen. Aber wenn da jetzt
+  # A:Tokomaki, B:Sufolaki ist, dann soll er stattdessen nur A/B
+  # verwenden"): the supplier's own wording stands, read by code, in the
+  # option values after a letter and in the description's labelled lines.
+  describe "the supplier's own wording after a letter (owner, 2026-12-21)" do
+    let(:richer) { { "base" => "scenic", "backdrop" => "yes", "exceeds" => [ 1 ] } }
+
+    def pair(values, description: nil, external_id: values.join("-").parameterize, **changes)
+      listing(studio: "Some Studio", character: "Pair", external_id: external_id, description: description,
+              variants: values.each_with_index.map { |value, index| [ "v#{index}", { "Version" => value } ] }, **changes)
+    end
+
+    def editions(prepared) = rows(prepared).map(&:first)
+    def edition_origins(prepared) = origins(prepared).map { |origin| origin["edition"] }
+    def draft_refusal(prepared) = Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 1)).refusal(prepared.reload, nil)&.code
+
+    describe "in the option values" do
+      it "reads \"A: Regular\" / \"B: Deluxe\" as Regular and Deluxe, the supplier's, and asks nobody" do
+        stub_model("Pair", {}, "B: Deluxe" => richer)
+        prepared = run(pair([ "A: Regular", "B. Deluxe ver." ]))
+
+        expect(variant_requests).to be_empty
+        expect(editions(prepared)).to eq(%w[Regular Deluxe])
+        expect(edition_origins(prepared)).to eq(%w[supplier supplier])
+        expect(prepared.state).to eq("ready")
+        expect(draft_refusal(prepared)).not_to eq("variant_values_from_model")
+      end
+
+      it "reads \"A: Regular\" beside \"B: Pink\" as a mixed option, as \"Regular\" beside \"Pink\"" do
+        stub_model("Ruri & Hiyoko", "A: Regular" => { "colour" => "White" })
+        prepared = run(listing(studio: "WeArtDoing Studio", character: "Ruri & Hiyoko", variants: [ [ "regular", { "Version" => "A: Regular" } ], [ "pink", { "Version" => "B: Pink" } ] ]))
+
+        expect(rows(prepared).map { |row| row.first(2) }).to eq([ %w[Regular White], %w[Regular Pink] ])
+        expect(origins(prepared)).to eq([ { "edition" => "supplier", "color" => "model" }, { "edition" => "derived", "color" => "supplier" } ])
+        expect(openai_images(variant_requests.sole).size).to eq(2)
+        expect(variant_options_compared(variant_requests.sole)).to be_empty
+      end
+
+      it "reads \"A: With LED\" / \"B: No LED\" as the shop's With LED and No LED: no option of versions, asked about nothing" do
+        stub_model("Pair")
+        prepared = run(pair([ "A: With LED", "B: No LED" ]))
+
+        expect(variant_requests).to be_empty
+        expect(editions(prepared)).to eq([ "With LED", "No LED" ])
+        expect(edition_origins(prepared)).to eq(%w[supplier supplier])
+      end
+
+      it "keeps \"A: Tokomaki\" / \"B: Sufolaki\" as before: not read, compared, and lettered as the supplier wrote them where the photos show the same scope" do
+        stub_model("Pair")
+        prepared = run(pair([ "A: Tokomaki", "B: Sufolaki" ]))
+
+        expect(variant_options_compared(variant_requests.sole)).to eq([ 1 ])
+        expect(editions(prepared)).to eq(%w[A B])
+        expect(edition_origins(prepared)).to eq(%w[supplier supplier])
+      end
+    end
+
+    describe "in the description" do
+      let(:worded) { "FNC Select – Artistry in every detail.\nA: Regular version\nB: Deluxe version\nPrice:239USD/349USD" }
+
+      it "makes \"A\" / \"B\" Regular and Deluxe where every version is worded so, the supplier's, with no question and no comparison" do
+        stub_model("Pair", {}, "A" => richer)
+        prepared = run(pair(%w[A B], description: worded))
+
+        expect(variant_requests).to be_empty
+        expect(editions(prepared)).to eq(%w[Regular Deluxe])
+        expect(edition_origins(prepared)).to eq(%w[supplier supplier])
+        expect(reason(prepared, "variant_values_proposed")["detail"]).to eq("Version: \"A\" → edition Regular, \"B\" → edition Deluxe; as the description words them (lines 1, 2).")
+        expect(prepared.state).to eq("ready")
+        expect(draft_refusal(prepared)).not_to eq("variant_values_from_model")
+      end
+
+      it "reads each label form, and a value with a letter before a parenthesis" do
+        {
+          "Version A: Regular\nVersion B: Exclusive" => %w[Regular Exclusive], "A ver.: Regular\nB ver.: Deluxe edition" => %w[Regular Deluxe],
+          "- A) Regular\n- B) EX" => %w[Regular Exclusive]
+        }.each_with_index do |(description, wanted), index|
+          stub_model("Pair")
+          prepared = run(pair([ "A", "B (with LED)" ], description: description, external_id: "form-#{index}"))
+
+          expect(variant_requests).to be_empty, description
+          expect(editions(prepared)).to eq(wanted), description
+        end
+      end
+
+      it "reads nothing where a line has more words, a version is not worded, two are the same, a letter is worded twice apart, or the words are no entry" do
+        [
+          "A: Regular version\nB: Deluxe version with LED base", "A: Regular version", "A: Regular\nB: Regular",
+          "A: Regular\nA: Deluxe\nB: Exclusive", "A: Tokomaki version\nB: Sufolaki version", "A: Regular\nB: B", "A: Regular\nB: Combo"
+        ].each_with_index do |description, index|
+          AiResult.delete_all
+          stub_model("Pair", {}, "B" => richer)
+          prepared = run(pair(%w[A B], description: description, external_id: "refused-#{index}"))
+
+          expect(variant_options_compared(variant_requests.last)).to eq([ 1 ]), description
+          expect(editions(prepared)).to eq(%w[Regular Deluxe]), description
+          expect(edition_origins(prepared)).to eq(%w[model model]), description
+        end
+      end
+
+      it "leaves an option alone one of whose variants holds a letter, a person's edition, or is the shop's" do
+        stub_model("Pair")
+        lettered = run(pair(%w[A B], external_id: "lettered"))
+        expect(editions(lettered)).to eq(%w[A B])
+
+        lettered.supplier_product.update_columns(description: worded)
+        prepare(lettered.reload, force: %w[variant_values])
+        expect(editions(lettered)).to eq(%w[A B])
+
+        stub_model("Pair", {}, "B" => richer.merge("identified_by" => "unclear"))
+        by_person = run(pair(%w[A B], external_id: "person"))
+        Imports::Decisions.new(by_person, by: "owner@example.com").correct_variant(by_person.variants.first, "edition" => "Limited")
+        by_person.supplier_product.update_columns(description: worded)
+        prepare(by_person.reload, force: %w[variant_values])
+        expect(editions(by_person)).to eq(%w[Limited B])
+      end
+
+      it "gives a set beside worded versions the edition Combo from the model, and the versions the supplier's words" do
+        stub_model("Trio", "A+B set" => { "edition" => "Combo", "combines" => [ 1, 2 ] })
+        prepared = run(pair([ "A", "B", "A+B set" ], description: worded))
+
+        expect(variant_options_compared(variant_requests.sole)).to be_empty
+        expect(editions(prepared)).to eq(%w[Regular Deluxe Combo])
+        expect(edition_origins(prepared)).to eq(%w[supplier supplier model])
       end
     end
   end

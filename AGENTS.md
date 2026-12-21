@@ -347,7 +347,11 @@ Read `docs/AI.md` first.
   from what the model described of the versions (`Imports::VariantScope`).
   Do not show it prices or stock, do not ask it for a scale, a letter or a
   SKU, and do not ask it where code settles the listing; a letter settles
-  nothing about what a version contains. Do not show it a line the cut
+  nothing about what a version contains. A supplier's letter before an
+  option value is filler: "A: Regular" is worded Regular by the supplier
+  and read by code (owner, 2026-12-21, on #96), and so is a version the
+  supplier's description words in a line labelled with its letter. Do
+  not show it a line the cut
   did not pass, the specification fields, or the description uncut or
   squished into one line; do not put the description into the
   instructions; do not add a setting for its bounds; and do not change
@@ -459,7 +463,14 @@ Read `docs/IMPORT.md` first.
   option holds stays, like a letter; owner, 2026-12-21 (#96): the
   supplier's description is evidence for the variants: a version no photo
   shows is told where a line of the description that names it says what
-  it contains; docs/IMPORT.md, "Variants"). Code
+  it contains; where the description words every version of an option as
+  an entry of the shop, each in a line that begins with the version's
+  label ("A: Regular version"), the words stand as the supplier's, read by
+  code, and nothing is compared; and on it: "bei 'A: regular' und 'B:
+  deluxe' will ich bei uns schon regular/deluxe sehen. Aber wenn da jetzt
+  A:Tokomaki, B:Sufolaki ist, dann soll er stattdessen nur A/B
+  verwenden": a supplier's letter before an option value is filler, and
+  "A: Regular" is `Regular` as "Regular" is; docs/IMPORT.md, "Variants"). Code
   first (a stated scale, the entry's exact name), then one question per
   listing to a model, then code's checks (`Imports::VariantProposal`).
   `Regular`, `Deluxe`, `Exclusive`, `Combo`, `Combo (both)`, `With LED`
@@ -498,7 +509,14 @@ Read `docs/IMPORT.md` first.
   * a comparison of four versions, or of two sets;
   * an edition from the photos for an option one of whose variants holds
     an edition, is the shop's or has a person's value;
-  * a fact, a rank or a number of versions as a setting.
+  * a fact, a rank or a number of versions as a setting;
+  * a line of the description read by code as an edition that does not
+    begin with the value's label, or whose rest is not exactly an entry
+    of the latest reading after the filler words; a form of label without
+    an example in the spec; the description's wording for an option one
+    of whose variants holds an edition, is the shop's or has a person's
+    value; an option value read after a letter whose rest is not exactly
+    an entry ("A: Tokomaki" keeps its letter).
 * **The first two images of a new product are chosen among the
   supplier's, and nothing else is reordered** (owner, 2026-12-15, #80: new
   products only; a person sets the order with two buttons; without a

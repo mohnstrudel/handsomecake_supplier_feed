@@ -8,7 +8,12 @@ module Imports
   #
   # A value is, in this order: a spelling of an edition the shop has
   # ("Standard", "EX"), an edition of the shop by its exact name, a colour
-  # of the shop by its exact name, or not read. What code does not read is
+  # of the shop by its exact name, or not read. A supplier's letter before
+  # a value is filler like "ver." (owner, 2026-12-21, on #96: "bei 'A:
+  # regular' und 'B: deluxe' will ich bei uns schon regular/deluxe sehen.
+  # Aber wenn da jetzt A:Tokomaki, B:Sufolaki ist, dann soll er stattdessen
+  # nur A/B verwenden"): "A: Regular" is Regular, with the letter noted;
+  # "A: Tokomaki" and "A: Red apple" are not read. What code does not read is
   # not interpreted here: Imports::VariantProposal asks a model about it, or
   # leaves it to a person.
   class VariantReading
@@ -23,6 +28,9 @@ module Imports
     FILLER = /\b(?:ver(?:sion)?|edition|colou?r)\b\.?/i
     # "A: Red apple", "B. Blue", "C) Gold", "D - Silver".
     LETTER = /\A([A-Za-z])\s*[:.)\-–—]\s*\S/
+    # The letter with its separator, taken off before the rest is read
+    # again: "A: Regular" -> "Regular".
+    LABEL = /\A[A-Za-z]\s*[:.)\-–—]\s*/
 
     # The scale a value states, and what is left of it to read:
     #   "1/6 Scale"   -> ["1:6", ""]
@@ -52,11 +60,23 @@ module Imports
     # text: the value without its scale (VariantReading.scale).
     def call(text)
       text = text.to_s.squish
-      plain = text.gsub(FILLER, " ").squish
       letter = text[LETTER, 1]&.upcase
-      edition = @values.name("edition", text) || @values.name("edition", plain)
-      color = (@values.name("color", text) || @values.name("color", plain)) unless edition
+      forms = [ text, text.gsub(FILLER, " ").squish ]
+      forms.concat(labelled(text)) if letter
+      edition = forms.lazy.filter_map { |form| @values.name("edition", form) }.first
+      color = forms.lazy.filter_map { |form| @values.name("color", form) }.first unless edition
       Value.new(edition: edition, color: color, letter: letter)
+    end
+
+    private
+
+    # The rest after a supplier's letter, as it stands and without the
+    # filler words; nothing where the rest is itself a single letter
+    # ("A-B" is no edition B).
+    def labelled(text)
+      rest = text.sub(LABEL, "")
+      plain = rest.gsub(FILLER, " ").squish
+      [ rest, plain ].reject { |form| Shopify::References.key(form).to_s.match?(/\A[a-z]?\z/) }
     end
   end
 end
