@@ -2,17 +2,28 @@ import { Controller } from "@hotwired/stimulus"
 
 // Reloads the current page (as a Turbo visit that keeps the scroll position)
 // while a background fetch is in progress. The server stops rendering this
-// controller once the product is no longer busy.
+// controller once the product is no longer busy. While a person has changed
+// a form of the page (changes_controller.js marks it data-changed), it does
+// not reload but looks again after its interval: a reload in the background
+// must not replace what was typed.
 export default class extends Controller {
   static values = { interval: { type: Number, default: 5000 } }
 
   connect() {
-    this.timer = setTimeout(() => {
-      window.Turbo.visit(window.location.href, { action: "replace" })
-    }, this.intervalValue)
+    this.schedule()
   }
 
   disconnect() {
     clearTimeout(this.timer)
+  }
+
+  schedule() {
+    this.timer = setTimeout(() => this.reload(), this.intervalValue)
+  }
+
+  reload() {
+    if (document.querySelector("form[data-changed]")) return this.schedule()
+
+    window.Turbo.visit(window.location.href, { action: "replace" })
   }
 }

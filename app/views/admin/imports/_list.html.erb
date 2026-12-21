@@ -7,7 +7,8 @@
     "stock" => [ "Stock", Imports::Automation::MaintenanceCheck::LABELS ], "activation" => [ "Stage 3", Imports::Automation::ActivationCheck::LABELS ]
   }
 %>
-<%= turbo_frame_tag "prepared", class: "mt-4 block", data: { turbo_action: "advance" } do %>
+<%# context_controller.js keeps this list and its rows' product links in the browser's tab, for back, previous and next on a product's page (owner, decision AB). -%>
+<%= turbo_frame_tag "prepared", class: "mt-4 block", data: { turbo_action: "advance", controller: "context", action: "click->context#follow" } do %>
   <%= filter_tabs(@list.state_counts, @list.total, param: "state", labels: Admin::ImportList::STATE_WORDS, current: @list.state, label: "State") %>
   <% if @list.active.any? %>
     <div class="mt-3 flex flex-wrap items-center gap-2"><%= filter_chips(@list.active, chips) %> <%= clear_all %></div>

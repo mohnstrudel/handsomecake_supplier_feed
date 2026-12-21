@@ -1,0 +1,69 @@
+<%# The product's fields (#77, PR 4): each names the form "prepared-form" (form=), with today's names, kinds and values (owner, decision K). After its label the origin of the value (Admin::ProductHelper#origin_mark): a lock and "Unlock" where a person set it, a star where the model did, the word otherwise. %>
+<%
+  field = Admin::ImportsHelper::FIELD_CLASS
+  label = "field-label"
+  form_id = "prepared-form"
+  mark = ->(name) { origin_mark(prepared, name, unlock: unlock_admin_product_preparation_path(@product, field: name), busy: busy) }
+  heading = ->(text, name) { tag.div(safe_join([ text, mark.call(name) ].compact, " "), class: "flex flex-wrap items-center gap-x-2 gap-y-1") }
+%>
+<section class="card p-4">
+  <h2 class="flex items-center gap-2 text-xl font-bold text-ink"><%= icon "sparkles", class: "size-5 text-ai-ink" %>Product details</h2>
+  <%# What the card "Locked fields" said by being there (#77, PR 4a review): a correction is locked. %>
+  <p class="mt-1 flex items-start gap-1.5 text-sm text-muted" id="lock-note"><%= icon "lock", class: "mt-0.5 size-4 shrink-0" %><span>A value you change here is locked: no later run and no model overwrites it until you unlock it.</span></p>
+  <%= fields :prepared do |form| %>
+    <fieldset <%= "disabled" if busy %> class="mt-4 grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+      <div class="sm:col-span-2">
+        <%= heading.call(form.label(:title, "Title", class: label), "title") %>
+        <%= form.text_field :title, value: prepared.title, class: field, form: form_id %>
+      </div>
+      <div class="scroll-mt-4" id="field-franchise">
+        <%= heading.call(form.label(:franchise_id, "Franchise", class: label), "franchise_id") %>
+        <%= form.select :franchise_id, options_for_select(@franchises.map { |franchise| [ franchise.proposed? ? "#{franchise.name} (proposed)" : franchise.name, franchise.id ] }, prepared.franchise_id), { include_blank: "— none —" }, class: field, form: form_id %>
+        <%= form.text_field :new_franchise, placeholder: "or a new franchise", class: "#{field} mt-1.5", autocomplete: "off", form: form_id %>
+      </div>
+      <div class="scroll-mt-4" id="field-character">
+        <%= heading.call(form.label(:character, "Character", class: label), "character") %>
+        <%= form.text_field :character, value: prepared.character, class: field, form: form_id %>
+      </div>
+      <div>
+        <%= heading.call(form.label(:theme, "Theme", class: label), "theme") %>
+        <%= form.text_field :theme, value: prepared.theme, class: field, form: form_id %>
+      </div>
+      <div class="scroll-mt-4" id="field-studio">
+        <%= heading.call(form.label(:studio, "Studio / manufacturer", class: label), "studio") %>
+        <%= form.text_field :studio, value: prepared.studio, class: field, form: form_id %>
+      </div>
+      <div>
+        <%= heading.call(form.label(:material, "Material", class: label), "material") %>
+        <%= form.text_field :material, value: prepared.material, class: field, form: form_id %>
+      </div>
+      <div>
+        <%= heading.call(form.label(:warehouse_location, "Warehouse location", class: label), "warehouse_location") %>
+        <%= form.select :warehouse_location, options_for_select([ Imports::WarehouseLocation::IN_PRODUCTION, Imports::WarehouseLocation::WAREHOUSE_CHINA, prepared.warehouse_location ].compact.uniq, prepared.warehouse_location), { include_blank: "— not stated —" }, class: field, form: form_id %>
+      </div>
+      <div>
+        <%= heading.call(form.label(:release_date, "Release date", class: label), "release_date") %>
+        <%= form.date_field :release_date, value: prepared.release_date&.iso8601, class: field, form: form_id %>
+        <% if prepared.release_date_basis %><p class="mt-1 text-xs text-muted">Basis: <%= prepared.release_date_basis.tr("_", " ") %></p><% end %>
+      </div>
+      <div>
+        <%= heading.call(form.label(:edition_size, "Edition size", class: label), "edition_size") %>
+        <%= form.number_field :edition_size, value: prepared.edition_size, min: 0, class: field, form: form_id %>
+      </div>
+      <% [ [ "dimensions", "Dimensions (cm)" ], [ "packed_size", "Packed product size (cm)" ] ].each do |name, text| %>
+        <div>
+          <%= heading.call(tag.span(text, class: label), name) %>
+          <div class="mt-0.5 grid grid-cols-3 gap-2">
+            <% Imports::CorrectionForm::SIDES.each do |side| %>
+              <div>
+                <label for="prepared-<%= name %>-<%= side %>" class="block text-xs font-semibold text-muted"><%= side[0].upcase %></label>
+                <%= text_field_tag "prepared[#{name}][#{side}]", prepared.public_send(name).to_h[side], id: "prepared-#{name}-#{side}", class: field, inputmode: "decimal", form: form_id, aria: { label: "#{text} #{side}" } %>
+              </div>
+            <% end %>
+          </div>
+          <% if name == "packed_size" %><p class="mt-1 text-xs text-muted">Never derived from the figure's measurements.</p><% end %>
+        </div>
+      <% end %>
+    </fieldset>
+  <% end %>
+</section>

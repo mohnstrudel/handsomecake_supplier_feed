@@ -15,7 +15,7 @@
 </div>
 
 <div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
-  <%= render "latest_products", products: @recent_products %>
+  <%= render "latest_products", products: @recent_products, shop_links: @shop_links %>
   <%= render "recent_syncs", runs: @recent_runs, last_failure: @last_failure, several_suppliers: @suppliers.size > 1 %>
 </div>
 

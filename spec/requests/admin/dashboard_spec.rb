@@ -666,6 +666,21 @@ RSpec.describe "Admin dashboard", type: :request do
     end
   end
 
+  describe "Latest products, prepared" do
+    # Owner, decision AC (#77, PR 4): a prepared listing opens on its tab Prepared data, the others on Supplier data.
+    it "links a prepared listing to the tab of its page that has its work" do
+      prepared = create(:product, :published, supplier: fnc, original_title: "Prepared Statue", published_at: 1.hour.ago)
+      create(:prepared_product, supplier_product: prepared)
+      fresh = create(:product, :published, supplier: fnc, original_title: "Fresh Statue", published_at: 2.hours.ago)
+
+      get "/admin"
+
+      expect(section("latest-products").css("ul > li > a").map { |link| link["href"] })
+        .to eq([ "/admin/products/#{prepared.id}/preparation", "/admin/products/#{fresh.id}" ])
+      expect(a_request(:any, //)).not_to have_been_made
+    end
+  end
+
   describe "Recent syncs" do
     it "shows the three newest runs, each a link to its run with its start, its mode and its status as text" do
       run("succeeded", at: t0 - 1.day)

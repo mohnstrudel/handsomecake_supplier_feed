@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# The import dashboard, the History & AI tab and the franchise directory.
+# The import dashboard, the History tab of a product and the franchise directory.
 RSpec.describe "Admin shop import", type: :request do
   def queue_adapter_for_test = ActiveJob::QueueAdapters::TestAdapter.new
 
@@ -542,12 +542,17 @@ RSpec.describe "Admin shop import", type: :request do
         page_path = admin_product_preparation_path(product.supplier_product)
         reason = cells("Gap Statue").fetch("reason")
         expect(reason.css("a").map { |link| [ link.text, link["href"], link["title"] ] }).to eq([
-          [ "Variant values missing", "#{page_path}#shop-entries", "Edition of A" ], [ "+2 more open for Gap Statue", page_path, nil ]
+          # "+N more" leads to the open points, where the others are listed (#77, PR 4).
+          [ "Variant values missing", "#{page_path}#shop-entries", "Edition of A" ], [ "+2 more open for Gap Statue", "#{page_path}#open-points", nil ]
         ])
         expect(css_classes(reason.at_css("a"))).to include("text-review-ink")
         action = cells("Gap Statue").fetch("action").at_css("a")
         expect([ action.text.squish, action["href"] ]).to eq([ "Set variant values Gap Statue", "#{page_path}#shop-entries" ])
         expect(row("Gap Statue").css("td").map { |cell| cell["data-cell"] }).to eq(%w[picture product state reason price shop time action])
+        # The name's link is kept with the list for back, previous and next on the product's page (owner, decision AB).
+        expect(cells("Gap Statue").fetch("product").at_css("a")["data-context-target"]).to eq("link")
+        frame = page.at_css("turbo-frame#prepared")
+        expect([ frame["data-controller"], frame["data-action"] ]).to eq([ "context", "click->context#follow" ])
       end
 
       # The screenshots of PR 3 at 1024 and 768 px: a row of blocks said "ready — 390 EUR", the dash of an empty reason
@@ -640,7 +645,7 @@ RSpec.describe "Admin shop import", type: :request do
     end
   end
 
-  describe "the History & AI tab" do
+  describe "the History tab" do
     it "shows steps, decisions, model calls with their cost, and the review of each image" do
       stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "uncertain", "possible_minor", "Hard to say." ]))
       product = listing
@@ -678,9 +683,11 @@ RSpec.describe "Admin shop import", type: :request do
       [ admin_product_path(product), admin_product_preparation_path(product), history_admin_product_path(product) ].each do |path|
         get path
         links = page.css("nav[aria-label='Product'] a")
-        expect(links.map { |link| link["href"] }).to eq([ admin_product_path(product), admin_product_preparation_path(product), history_admin_product_path(product) ])
+        # Prepared data first, and the state beside the name, no longer in the tab (#77, PR 4).
+        expect(links.map { |link| link["href"] }).to eq([ admin_product_preparation_path(product), admin_product_path(product), history_admin_product_path(product) ])
+        expect(links.map { |link| link.text.squish }).to eq([ "Prepared data", "Supplier data", "History" ])
         expect(links.select { |link| link["aria-current"] == "page" }.map { |link| link["href"] }).to eq([ path ])
-        expect(links[1].text.squish).to eq("Prepared data #{prepared.state}")
+        expect(page.at_css("main h1").parent.at_css(".badge").text).to eq(prepared.state)
       end
     end
   end

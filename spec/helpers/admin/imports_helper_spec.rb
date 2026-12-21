@@ -94,11 +94,15 @@ RSpec.describe Admin::ImportsHelper, type: :helper do
     sources = Rails.root.glob("app/views/admin/preparations/**/*.erb").map(&:read).join
     anchors = sources.scan(/\bid="([a-z-]+)"/).flatten.uniq
 
-    expect(described_class::REASON_SECTIONS.values.uniq).to contain_exactly("images", "shop-entries")
+    expect(described_class::REASON_SECTIONS.values.uniq).to contain_exactly(
+      "images", "shop-entries", "field-franchise", "field-character", "field-studio", "descriptions", "successors", "open-points"
+    )
     expect(described_class::REASON_SECTIONS.values.uniq - anchors).to be_empty
     expect(described_class::REASON_SECTIONS.keys - described_class::REASON_ACTIONS.keys).to contain_exactly("full_price_unknown", "currency_not_usd", "no_variants", "no_images")
     expect(described_class::REASON_SECTIONS.keys.select { |code| Imports::State::ACKNOWLEDGEABLE.include?(code) })
-      .to contain_exactly("few_images_left", "variant_values_unconfirmed", "variant_option_unresolved", "possible_duplicate")
+      .to contain_exactly("few_images_left", "variant_values_unconfirmed", "variant_option_unresolved", "possible_duplicate",
+                          "model_concerns", "product_type_unclear", "analysis_refused", "franchise_conflict", "franchise_uncertain",
+                          "character_unconfirmed", "many_characters", "copy_length", "copy_money_amount", "translation_refused", "translation_incomplete")
   end
 
   describe "#model_work_note" do

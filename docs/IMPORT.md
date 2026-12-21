@@ -410,24 +410,49 @@ basis `manual`.
 
 ## The admin interface
 
-A product's page (`/admin/products/:id`) has three tabs:
+A product's page (`/admin/products/:id`) has three tabs, in this order since
+#77, PR 4 ([`design/README.md`](design/README.md), "The product page"):
+"Prepared data", "Supplier data" and "History". A link from a list or the
+dashboard opens "Prepared data" where the listing is prepared, otherwise
+"Supplier data" (owner, decision AC). The head is the same on all three:
+the name (the character, else the shop's title, else the supplier's) with
+the state beside it, the key, the supplier's availability, and three cards:
+"AI review" (what the model's steps left open), "Image review" (how many
+images are approved) and "AI usage" (the product's model calls and their
+cost, which lead to History's `#ai-calls`). On "Prepared data" the head
+carries the one main action, which is one of the page's own buttons shown a
+second time, and the menu "More" with "Prepare again", "Retry failed
+steps", "Finish review", "Mark for review", "Pause" and "Exclude from the
+import", or "Release" for a held product: the decisions that were the card
+"Decisions" are there now, each the form it was.
 
-* **Supplier data**: what the supplier states, as before.
-* **Prepared data** (`/admin/products/:id/preparation`): state and reasons
-  with a hint how each is settled, every prepared field with its origin and
-  lock, variants with the whole price calculation (from 1000 USD on with the
+* **Prepared data** (`/admin/products/:id/preparation`): the open points in
+  four groups (excluded, to settle, the model's findings, technical errors),
+  each with a hint how it is settled and a link to the field or the section
+  that settles it (`#field-franchise`, `#field-character`, `#field-studio`,
+  `#shop-entries`, `#images`, `#descriptions`, `#successors`, `#steps`;
+  `Admin::ImportsHelper::REASON_SECTIONS`), the accepted ones folded; every
+  prepared field with its origin, a star at a value whose stored origin is
+  `model` and a lock with "Unlock" at a field a person set; one form for the
+  product's fields and the three descriptions ("Save & prepare again"),
+  which a bar at the foot of the window offers while something is changed,
+  and a form per variant; variants with the whole price calculation (from 1000 USD on with the
   field for the shipping and what the supplier's page states about it; see
-  "Prices"), images with the outcome
-  of their review in the shop's order, the first two marked "1st in shop"
-  and "On hover" with where they come from, the model's few words on each
+  "Prices"), the gallery beside them with the outcome
+  of each image's review in the shop's order (approved images as pictures,
+  any other as a tile with its status), the first two marked "1st in shop"
+  and "On hover" with where they come from, a place a person set locked at
+  its image with "Hand back" (under the gallery for a product the shop has,
+  whose images keep the shop's order), the model's few words on each
   photo and, on a product the shop does not have and with at least two
   approved images, the buttons "First in shop" and "Second (hover)" (see
   "The image order"), the section **Shop** (the link, what a dry run found in
   the shop and the decisions about it, the stock with the purchases, the
   pushes, and a push or a maintenance run of the product once the owner
   released it; see
-  [`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"), the steps, and the
-  decisions above. A listing that was never prepared is taken in from here.
+  [`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"), and the steps,
+  those that succeeded folded. A listing that was never prepared is taken in
+  from here.
   Where a successor listing is proposed or was joined, the pages of both
   listings show a panel **A successor listing**: the other product, how its
   old listing is known (a pre-order, gone, shown as discontinued), what the
@@ -444,7 +469,7 @@ A product's page (`/admin/products/:id`) has three tabs:
   still names the pair; no photos and no buttons (see "When a proposal
   lapses"). Pausing or excluding either listing on its page ends its
   proposal.
-* **History & AI**: the supplier's changes, the steps with their reports, the
+* **History**: the supplier's changes, the steps with their reports, the
   log of decisions, every model call about the product with tokens and
   estimated cost, and the review of each image.
 

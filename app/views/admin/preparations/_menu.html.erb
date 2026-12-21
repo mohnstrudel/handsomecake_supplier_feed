@@ -1,0 +1,36 @@
+<%# The menu "More" of a prepared product (#77, PR 4): the decisions and runs the head and the card "Decisions" offered, with their fields and sentences. menu_controller.js closes it on Escape and on a click outside. %>
+<% field = Admin::ImportsHelper::FIELD_CLASS %>
+<details class="menu" data-controller="menu" data-action="keydown.esc->menu#close click@document->menu#outside">
+  <summary class="btn btn-secondary" data-menu-target="button"><%= icon "ellipsis" %>More</summary>
+  <div class="menu-panel text-sm">
+    <% if prepared.joined? %>
+      <p class="text-xs text-muted">Joined into another product of the shop, which reads its listing now: only the undo on that product's page ends this.</p>
+    <% elsif prepared.held? %>
+      <div class="flex flex-wrap items-center gap-3">
+        <%= button_to "Release", hold_admin_product_preparation_path(@product, state: "release"), method: :patch, class: "btn btn-primary" %>
+        <span class="text-xs text-muted"><%= prepared.paused? ? "Paused: no run works on this product." : "Excluded by a person: it is not imported." %></span>
+      </div>
+    <% else %>
+      <div class="flex flex-wrap gap-2">
+        <%= button_to "Prepare again", run_admin_product_preparation_path(@product), class: "btn btn-secondary", disabled: busy, title: "Runs every step whose input changed. Steps that are done are not repeated." %>
+        <% if steps.any?(&:failed?) %>
+          <%= button_to "Retry failed steps", run_admin_product_preparation_path(@product, retry: "failed"), class: "btn btn-secondary", disabled: busy %>
+        <% end %>
+        <% if prepared.review? %>
+          <%= button_to "Finish review", review_admin_product_preparation_path(@product), method: :patch, class: "btn btn-primary", disabled: busy, title: "Accepts the doubts listed below. What is missing stays open." %>
+        <% end %>
+      </div>
+      <%= form_with url: review_admin_product_preparation_path(@product, state: "flag"), method: :patch, class: "flex flex-wrap items-center gap-2 border-t border-line pt-3" do %>
+        <%# The whole width, so that the placeholder is read in full; each note its own id (both are named note). %>
+        <%= text_field_tag :note, nil, id: "review-note", placeholder: "What should be looked at?", class: "#{field} w-full", aria: { label: "Note for the review" } %>
+        <%= submit_tag "Mark for review", class: "btn btn-secondary" %>
+      <% end %>
+      <%= form_with url: hold_admin_product_preparation_path(@product), method: :patch, class: "flex flex-wrap items-center gap-2 border-t border-line pt-3" do %>
+        <%= text_field_tag :note, nil, id: "hold-note", placeholder: "Reason (optional)", class: "#{field} w-full", aria: { label: "Reason for the hold" } %>
+        <%= button_tag "Pause", name: "state", value: "pause", class: "btn btn-secondary", title: "No run works on the product until it is released" %>
+        <%= button_tag "Exclude from the import", name: "state", value: "exclude", class: "btn btn-secondary" %>
+      <% end %>
+      <p class="text-xs text-muted">A pause stops every run for this product. An exclusion rules it out until it is released. What the content review excluded cannot be released here.</p>
+    <% end %>
+  </div>
+</details>

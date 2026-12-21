@@ -117,6 +117,7 @@ it works.
 | `app/controllers/admin/`, `app/views/admin/` | Admin interface (Turbo, Stimulus, Tailwind). `app/views/admin/preparations/_shop_value.html.erb` and `app/javascript/controllers/combobox_controller.js`: the searchable list of the shop's entries for a variant's scale, edition and colour, over a plain `<select>`. |
 | `app/assets/tailwind/`, `app/assets/fonts/`, `app/assets/images/logo.svg` | The look of the admin interface: `tokens.css` (colours, radii, the shadow, the font, as variables of `@theme`; and the bridge that re-points `zinc` for pages not yet rebuilt), `base.css` (the font face, the focus ring, reduced motion), `components.css` (`btn`, `badge`, `card`, `field`, `flash`, `nav-item`, `tabs`, `chip`, `thumb`, `product-list`, and the variants `rail:`, `drawer:` and `cards:`), all three imported by `application.css`; the font Inter as one file; the logo, the app's own drawing. |
 | `app/helpers/admin/filters_helper.rb`, `app/views/admin/imports/`, `app/views/admin/products/`, `app/views/admin/shared/_thumbnail`, `_list_toggle`, `app/javascript/controllers/listview_controller.js` | The two product lists (docs/design/README.md, "The lists"): the tabs, the chips, "Clear all" and the switch between the lists (`Admin::FiltersHelper`); the reason a row of Shop import shows (`Admin::ImportsHelper#main_reason`); the form outside the frame, the frame with the list, one markup in three layouts; the choice "List · Grid", kept in the browser. |
+| `app/services/admin/product_head.rb`, `app/helpers/admin/product_helper.rb`, `app/views/admin/products/_header`, `_context`, `_ai_row`, `app/views/admin/preparations/show` and its partials, `app/javascript/controllers/context_controller.js`, `tabs_controller.js`, `viewer_controller.js`, `changes_controller.js`, `autogrow_controller.js`, `copy_controller.js`, `menu_controller.js`, `refresh_controller.js` | The product page (docs/design/README.md, "The product page"; #77, PR 4): `Admin::ProductHead` (what the head of every tab reads: the name and its kind, the facts, the key, the steps, the image counts, the product's model usage, which History reads too), `Admin::ProductHelper` (the three cards and their lines, the origin marks, the main action, the open points in their groups, which tab a product link opens), the head with back, previous and next and the cards, the tab "Prepared data" as a frame of its partials (gallery, open points, details, variants, descriptions, save bar, steps, menu); the controllers of the context (kept in the browser's tab), the tabs, the large view, the unsaved changes, the growing fields, the copied key, the menu and the reload. |
 | `app/views/layouts/admin.html.erb`, `admin_login.html.erb`, `app/views/admin/shared/`, `app/helpers/admin/navigation_helper.rb`, `icon_helper.rb`, `app/javascript/controllers/sidebar_controller.js`, `flash_controller.js`, `submit_controller.js` | The frame of every admin page: the sidebar (`_sidebar`, `_profile`, `_logo`), the top bar and drawer of a narrow screen (`_topbar`), the flash, the page header and the pagination; `Admin::NavigationHelper` (the entries and which page marks which), `Admin::IconHelper` (the icons, inline SVG from a constant); the three controllers of the frame. |
 | `docs/design/` | The owner's two mockups, the tokens and components (`README.md`), and the licences of the font and the icons (`LICENSES.md`). |
 | `app/services/admin/` | What the lists and the dashboard of the admin interface read, from the database alone: `ImportList` and `CatalogList` (a list's filters in one object, which gives its rows, the numbers of its tabs within the other filters, its chips and the values its addresses carry), `ShopLinks` (whether a listing or a prepared product is in the shop, as a lookup for a page and as a filter, and whether the import excluded it, for the size of its picture), `ShopNumbers` (the dashboard's numbers of the shop and the import: in the shop, the states, what waits for a person, the time of the stock's last reading), `CatalogNumbers` (its numbers of the supplier's listings), `StatusLine` (the last synchronisation, scheduled run and reading of the shop's stock, and whether each is out of date by the rule of `Ops::Check.too_old_after`; the daily report names its out-of-date feeds through it). They take the status by the rules of the section "Shop" (`ShopPush.latest_states`, `#status_of`); `Product` gets no association to the import layer, and nothing here reaches the API, the feeds or the MCP endpoint. |
@@ -1406,8 +1407,10 @@ Read `docs/design/README.md` first.
   a button writes where it wrote before.
 * **A number on the dashboard has one reader and leads to its list.** The
   dashboard reads the database only, through `Admin::ShopNumbers`,
-  `Admin::CatalogNumbers`, `Admin::StatusLine`, `Ai::Budget` and
-  `Imports::Automation::Mode`; its controller holds no count. A number they
+  `Admin::CatalogNumbers`, `Admin::StatusLine`, `Ai::Budget`,
+  `Imports::Automation::Mode` and `Admin::ShopLinks` (which tab of a
+  product's page its latest products open; owner, decision AC of #77); its
+  controller holds no count. A number they
   lack is added to them, never counted a second way on the page, and it
   links to the list that shows exactly that number
   (`spec/requests/admin/dashboard_spec.rb` follows the links). The page
@@ -1433,6 +1436,20 @@ Read `docs/design/README.md` first.
   starts a run: the forms Shop import had (the stop, its release, "Read the
   shop's stock") post what they posted. A rebuilt file names no colour of
   Tailwind's palette.
+* **The product page arranges, its forms are today's** (#77, PR 4). The
+  head of a product reads the database only (`Admin::ProductHead`), and its
+  three cards have their words from `Admin::ProductHelper`: "Analysis
+  complete" never stands beside an open reason. A star stands only at a
+  value whose stored origin is `model`, a lock only at a locked field;
+  neither follows from a field's name. The gallery, its strip and its large
+  view show approved images only, at the supplier's stored addresses; any
+  other image is a quiet tile with its status. The main action is one of
+  the page's own buttons shown a second time, chosen by `main_action`, and
+  a push, an activation and a maintenance run stay behind their
+  confirmation page. Back, previous and next are kept in the browser's tab,
+  never in a parameter, a form or the session. Every form of the page posts
+  what it posted (`spec/requests/admin/product_forms_spec.rb`); do not
+  change that spec's list to make a rebuild pass.
 * **A chart is SVG from the server, with a table of the same numbers.** A
   helper has the geometry, a partial the drawing; no chart library, no
   script that draws, no `<canvas>`. A cost is a `BigDecimal` from the query

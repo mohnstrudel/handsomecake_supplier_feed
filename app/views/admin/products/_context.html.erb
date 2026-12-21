@@ -1,0 +1,8 @@
+<%# Back, previous and next (owner, decision AB). The server writes the way back to the list the listing belongs to; context_controller.js puts the list a person came from behind it and shows previous and next, from the browser's tab alone. All three are links: following one changes nothing. %>
+<div class="flex flex-wrap items-center justify-between gap-2" data-controller="context" data-context-product-value="<%= product.id %>">
+  <%= link_to safe_join([ icon("arrow-left"), "Back to products" ]), fallback, class: "btn btn-secondary", data: { context_target: "back", action: "click->context#back" } %>
+  <div class="flex gap-2">
+    <%= link_to safe_join([ icon("arrow-left"), "Previous" ]), fallback, class: "btn btn-secondary", hidden: true, data: { context_target: "previous" } %>
+    <%= link_to safe_join([ "Next", icon("arrow-right") ]), fallback, class: "btn btn-secondary", hidden: true, data: { context_target: "next" } %>
+  </div>
+</div>

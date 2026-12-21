@@ -25,7 +25,7 @@ module Admin
     end
 
     def show
-      return unless @prepared
+      return @head = ProductHead.new(@product, prepared: nil) unless @prepared
 
       @steps = @prepared.steps.to_a
       @variants = @prepared.variants.includes(:supplier_variant).to_a
@@ -48,6 +48,13 @@ module Admin
         prepared_product: [ :shop_product, { images: :product_image }, { primary_source: :product } ],
         successor: [ { images: :product_image }, { primary_source: :product } ]
       ).order(:id).to_a
+      # The head of the page (#77, PR 4): what every tab shows, from what this tab loaded, and the
+      # shop's line in the words of Shop import's row, from the same readers.
+      @head = ProductHead.new(@product, prepared: @prepared, steps: @steps, images: @images)
+      ids = [ @prepared.id ]
+      @shop_entry = ShopLinks.for_prepared(ids).fetch(@prepared.id)
+      @shop_open = ShopLinks.open_among(ids).include?(@prepared.id)
+      @shop_verdict = ShopLinks.dry_run_verdicts(ids)[@prepared.id]
     end
 
     # Takes the listing in and prepares it for the first time.

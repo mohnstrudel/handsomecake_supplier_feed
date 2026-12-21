@@ -115,9 +115,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 ## Lucide: ISC License, and the MIT License for the icons derived from Feather
 
 Of the icons in `Admin::IconHelper::ICONS`, these are derived from Feather:
-`arrow-right`, `calendar`, `check`, `chevron-down`, `chevron-left`,
-`chevron-right`, `external-link`, `info`, `log-out`, `plus`, `search`,
-`shopping-bag`, `x`.
+`arrow-left`, `arrow-right`, `calendar`, `check`, `chevron-down`,
+`chevron-left`, `chevron-right`, `ellipsis`, `external-link`, `info`,
+`lock`, `log-out`, `plus`, `search`, `shopping-bag`, `x`, `zoom-in`.
 
 The dashboard (#77, PR 2) added eleven icons of the same version: `box`,
 `calendar`, `file-x`, `flag`, `git-merge`, `image`, `search`,
@@ -126,6 +126,13 @@ The dashboard (#77, PR 2) added eleven icons of the same version: `box`,
 The product lists (#77, PR 3) added two, unchanged, neither of them derived
 from Feather: `list` (the switch "List · Grid") and `sliders-horizontal`
 ("More filters").
+
+The product page (#77, PR 4a) added seven, unchanged: `arrow-left` ("Back
+to products"), `cpu` (the card "AI usage"), `lock` (a locked field),
+`zoom-in` (the large view of an image), `copy` ("Copy key"), `ellipsis`
+(the menu "More") and `play` (the main action). Four of them are derived
+from Feather: `arrow-left`, `lock`, `zoom-in`, and `ellipsis`, which is
+Feather's `more-horizontal` under Lucide's name.
 
 One change to a copied shape: the small circle of `tag` carries
 `fill="currentColor"` in Lucide's file. The attribute is left out here,

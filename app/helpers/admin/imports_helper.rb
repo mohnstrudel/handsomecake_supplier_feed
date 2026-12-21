@@ -49,16 +49,6 @@ module Admin
       BLOCKED_REASONS.fetch(reason, reason.tr("_", " "))
     end
 
-    # Where a prepared value comes from, and whether a person locked it.
-    def origin_note(record, field)
-      origin = record.origin_of(field)
-      locked = record.locked?(field)
-      return nil if origin.nil? && !locked
-
-      tone = locked ? "text-sky-700" : "text-zinc-400"
-      tag.span([ origin, ("locked" if locked) ].compact.join(" · "), class: "text-xs #{tone}")
-    end
-
     def usd(amount, places = 4)
       "#{Ai::Cost.format(amount || 0, places)} USD"
     end
@@ -83,7 +73,14 @@ module Admin
       "variant_values_missing" => "shop-entries", "variant_values_unconfirmed" => "shop-entries", "variant_values_proposed" => "shop-entries",
       "variant_option_unresolved" => "shop-entries", "manual_price_required" => "shop-entries", "shipping_cost_required" => "shop-entries",
       "full_price_unknown" => "shop-entries", "currency_not_usd" => "shop-entries", "no_variants" => "shop-entries",
-      "sku_incomplete" => "shop-entries", "sku_not_unique" => "shop-entries", "possible_duplicate" => "shop-entries"
+      "sku_incomplete" => "shop-entries", "sku_not_unique" => "shop-entries", "possible_duplicate" => "shop-entries",
+      # The fields and sections of the product's page that settle the rest (#77, PR 4): each a literal id in app/views/admin/preparations.
+      "franchise_unknown" => "field-franchise", "franchise_unconfirmed" => "field-franchise", "franchise_conflict" => "field-franchise",
+      "franchise_uncertain" => "field-franchise", "character_missing" => "field-character", "character_unconfirmed" => "field-character",
+      "many_characters" => "field-character", "studio_missing" => "field-studio", "copy_refused" => "descriptions", "copy_length" => "descriptions",
+      "copy_money_amount" => "descriptions", "translation_refused" => "descriptions", "translation_incomplete" => "descriptions",
+      "successor_undecided" => "successors", "model_concerns" => "open-points", "product_type_unclear" => "open-points",
+      "analysis_refused" => "open-points", "manual_review" => "open-points"
     }.freeze
 
     # The words of a card's one action, by its main reason; "Open" otherwise.
@@ -95,7 +92,13 @@ module Admin
       "sku_incomplete" => "Check SKUs", "sku_not_unique" => "Check SKUs", "possible_duplicate" => "Check SKUs",
       "franchise_unknown" => "Choose franchise", "franchise_unconfirmed" => "Confirm franchise",
       "character_missing" => "Enter character", "studio_missing" => "Enter studio", "copy_refused" => "Write description",
-      "successor_undecided" => "Decide successor"
+      "successor_undecided" => "Decide successor",
+      # What a model found (#77, PR 4): a person looks at the field or the findings, and corrects or accepts.
+      "character_unconfirmed" => "Check character", "many_characters" => "Check character",
+      "franchise_conflict" => "Check franchise", "franchise_uncertain" => "Check franchise",
+      "copy_length" => "Check description", "copy_money_amount" => "Check description",
+      "translation_refused" => "Check translation", "translation_incomplete" => "Check translation",
+      "model_concerns" => "Read findings", "product_type_unclear" => "Read findings", "analysis_refused" => "Read findings", "manual_review" => "Read findings"
     }.freeze
 
     # Codes whose words are not the code's own.

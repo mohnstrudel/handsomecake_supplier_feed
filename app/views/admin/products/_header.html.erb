@@ -1,39 +1,67 @@
-<%# The head of every tab of a product: title, state, tabs. The block is the tab's own actions. %>
+<%# The head of every tab of a product (#77, PR 4; docs/design/README.md, "The product page"): back, previous and next, the three cards, the name with its state, the meta line, the shop's line, the tab's actions (the block) and the tabs. It reads Admin::ProductHead and asks the database nothing itself. %>
 <%
-  prepared = Imports::Intake.linked(product) unless local_assigns.key?(:prepared)
+  product = head.product
+  prepared = head.prepared
+  name = head.name
+  facts = head.facts.compact_blank
   tabs = [
-    [ :supplier, "Supplier data", admin_product_path(product) ],
     [ :prepared, "Prepared data", admin_product_preparation_path(product) ],
-    [ :history, "History & AI", history_admin_product_path(product) ]
+    [ :supplier, "Supplier data", admin_product_path(product) ],
+    [ :history, "History", history_admin_product_path(product) ]
   ]
 %>
-<div class="mb-3 text-sm"><%= link_to "← Products", admin_products_path, class: "text-zinc-500 underline" %></div>
+<%= render "admin/products/context", product: product, fallback: (prepared ? admin_imports_path : admin_products_path) %>
+<%= render "admin/products/ai_row", head: head, tab: tab %>
 
-<div class="flex flex-wrap items-start justify-between gap-4">
-  <div class="min-w-0">
-    <h1 class="page-title"><%= product.title %></h1>
-    <div class="mt-2 flex flex-wrap items-center gap-2 text-sm text-zinc-600">
-      <span><%= product.supplier.name %></span>
-      <% if product.external_id %><span class="text-zinc-400">·</span><span>ID <%= product.external_id %></span><% end %>
-      <%= badge product.extraction_status %>
-      <%= badge product.availability %>
-      <% if product.needs_review %><%= badge "needs review", :warn %><% end %>
-      <% if product.reviewed_at %><%= badge "reviewed", :good %><% end %>
-      <% if product.delisted? %><%= badge "delisted", :bad %><% end %>
-      <% if local_assigns[:busy] %><%= badge "fetching…", :info %><% end %>
+<%# The name keeps 20 rem before the actions wrap under it, so that a phone shows it across the width. %>
+<div class="mt-5 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+  <div class="min-w-0 grow basis-80">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <h1 class="page-title"><%= name.text %></h1>
+      <% if name.kind == :shop_title %>
+        <span class="pill">shop title</span>
+      <% elsif name.kind == :supplier_title %>
+        <span class="pill">supplier title</span>
+      <% end %>
+      <%= prepared ? badge(prepared.held? ? prepared.hold : prepared.state) : badge("not prepared", :neutral) %>
     </div>
-    <p class="mt-2 truncate text-sm">
-      <%= external_link product.source_url, product.source_url, class: "text-sky-700 underline" %>
+    <%# One line that wraps; the dots are decoration, the spaces between the parts are for whoever reads or copies the text. Below 640 px, where the line wraps after nearly every part, the dots are not shown (one would end a line), and the gap alone parts them. %>
+    <p class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted sm:gap-x-2">
+      <% facts.each do |fact| %>
+        <span><%= fact %></span>
+        <span aria-hidden="true" class="max-sm:hidden">·</span>
+      <% end %>
+      <% if head.key %>
+        <%# No gap of the wrapper: the live region is empty until "Copied" shows, and takes no room then. %>
+        <span class="inline-flex items-center" data-controller="copy" data-copy-text-value="<%= head.key %>">
+          <span>Key <span class="font-mono text-ink"><%= head.key %></span></span>
+          <button type="button" class="btn btn-ghost btn-icon btn-sm ml-0.5" hidden data-copy-target="button" data-action="copy#copy" aria-label="Copy key" title="Copy key"><%= icon "copy" %></button>
+          <span aria-live="polite" class="text-xs font-semibold text-success-ink"><span hidden data-copy-target="done" class="ml-1">Copied</span></span>
+        </span>
+      <% else %>
+        <span><%= product.supplier.name %></span>
+        <% if product.external_id %>
+          <span aria-hidden="true" class="max-sm:hidden">·</span>
+          <span>ID <%= product.external_id %></span>
+        <% end %>
+      <% end %>
+      <span aria-hidden="true" class="max-sm:hidden">·</span>
+      <%= badge product.availability %>
+      <% if product.delisted? %><%= badge "delisted", :bad %><% end %>
+      <span aria-hidden="true" class="max-sm:hidden">·</span>
+      <%= external_link safe_join([ "Open supplier", icon("external-link", class: "size-4") ]), product.source_url, class: "inline-flex items-center gap-1 font-semibold text-primary hover:underline" %>
     </p>
+    <% if local_assigns[:shop_words] %>
+      <p class="mt-1.5 text-sm text-muted">
+        Shop: <%= link_to shop_words.join(" · "), "#shop", class: "font-medium text-ink hover:underline" %>
+      </p>
+    <% end %>
   </div>
-  <div class="flex flex-wrap gap-2"><%= yield %></div>
+  <div class="flex flex-wrap items-center gap-2"><%= yield %></div>
 </div>
 
-<nav class="mt-4 flex gap-1 border-b border-zinc-200 text-sm" aria-label="Product">
+<nav class="tabline mt-5" aria-label="Product">
   <% tabs.each do |key, label, path| %>
-    <%= link_to path, class: "-mb-px flex items-center gap-2 border-b-2 px-3 py-2 font-medium #{key == tab ? 'border-zinc-900 text-zinc-900' : 'border-transparent text-zinc-500 hover:text-zinc-900'}", aria: { current: (key == tab ? "page" : nil) } do %>
-      <%= label %>
-      <% if key == :prepared && prepared %><%= badge(prepared.held? ? prepared.hold : prepared.state) %><% end %>
-    <% end %>
+    <%= link_to label, path, class: "tabline-item", aria: { current: (key == tab ? "page" : nil) } %>
   <% end %>
 </nav>

@@ -64,7 +64,8 @@
 
   .btn,
   .card-link,
-  .stat {
+  .stat,
+  .ai-card {
     transform: none !important;
   }
 }

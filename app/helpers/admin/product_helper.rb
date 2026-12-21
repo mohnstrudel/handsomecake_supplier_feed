@@ -1,0 +1,251 @@
+module Admin
+  # The words of a product's page (#77, PR 4; docs/design/README.md, "The
+  # product page"): the three cards above the title, the mark of where a
+  # prepared value comes from, the one main action beside the title, and the
+  # open points in their groups. What it reads comes from Admin::ProductHead,
+  # the prepared product and Shopify::Overview; it decides nothing a decision
+  # or a push would not check again.
+  module ProductHelper
+    include ImportsHelper
+
+    # The steps of the preparation that ask a model (they call
+    # require_model!; spec/helpers/admin/product_helper_spec.rb reads the
+    # step classes and fails where one is missing). The analysis is complete
+    # only once each of them ran.
+    MODEL_STEPS = %w[image_review variant_values successor analysis franchise copy translation image_order].freeze
+
+    # The open reasons that are a model's finding, listed apart from what a
+    # person has to settle (docs/IMPORT.md names each code).
+    AI_CODES = %w[
+      model_concerns product_type_unclear analysis_refused franchise_conflict franchise_uncertain character_unconfirmed many_characters
+      copy_refused copy_length copy_money_amount translation_refused translation_incomplete variant_values_unconfirmed
+    ].freeze
+
+    # What "Finish review" settles: the doubts a person may accept, and the
+    # review a person asked for (Imports::Decisions#finish_review).
+    SETTLED_BY_FINISHING = (Imports::State::ACKNOWLEDGEABLE + %w[manual_review]).freeze
+
+    DOUBT = "A doubt: \"Finish review\" accepts it.".freeze
+    # The tint of a card by its tone, and the mark at its right (decoration: the line says the result).
+    CARD_CLASSES = {
+      ai: "ai-card ai-card-ai", success: "ai-card ai-card-success", info: "ai-card ai-card-info", review: "ai-card ai-card-review",
+      error: "ai-card ai-card-error", neutral: "ai-card ai-card-neutral"
+    }.freeze
+    CARD_MARKS = { ai: "check", success: "check", info: "info", review: "triangle-exclamation-point", error: "circle-exclamation-point", neutral: "info" }.freeze
+    LOCKED = "You changed this value. No later run and no model overwrites it.".freeze
+
+    # One of the three cards above the title: its label, its one line, its
+    # tone (ai-card-<tone>) and where it leads.
+    Card = Data.define(:label, :line, :tone, :path)
+
+    # The main action beside the title. kind: :button (a form that posts,
+    # one of the page's own buttons shown a second time), :link (a GET:
+    # an anchor of the page, or the page that confirms a push) or :badge
+    # (no action, a word on what is happening).
+    Action = Data.define(:label, :path, :method, :params, :kind, :primary, :title, :disabled) do
+      def initialize(label:, path: nil, method: :post, params: nil, kind: :button, primary: true, title: nil, disabled: false)
+        super
+      end
+    end
+
+    # One line of the open points.
+    Point = Data.define(:code, :words, :step, :detail, :lines, :hint, :anchor, :action, :accepted_by)
+    OpenPoints = Data.define(:excluded, :to_settle, :findings, :errors, :accepted, :notes) do
+      def any? = [ excluded, to_settle, findings, errors, accepted, notes ].any?(&:any?)
+      def open? = [ excluded, to_settle, findings, errors ].any?(&:any?)
+    end
+
+    # ------------------------------------------------------------ the cards
+
+    # "Analysis complete." stands only where nothing is excluded, failed,
+    # open, waiting or not run.
+    def ai_review_card(head, tab: :prepared)
+      prepared = head.prepared
+      steps = head.steps
+      card = ->(line, tone, anchor = nil) { Card.new(label: "AI review", line: line, tone: tone, path: page_anchor(head, tab, anchor)) }
+      return card.call("Not run.", :neutral) unless prepared
+
+      if prepared.excluded?
+        first = prepared.exclusion_reasons.first
+        return card.call(first ? "Excluded: #{reason_words(first['code'])}." : "Excluded.", :error, "open-points")
+      end
+      failed = steps.detect(&:failed?)
+      return card.call("Step \u201c#{failed.name.tr('_', ' ')}\u201d failed.", :error, "steps") if failed
+
+      if (reason = main_reason(prepared))
+        more = more_reasons(prepared, reason)
+        return card.call("#{reason.label}#{" +#{more} more" if more.positive?}", :review, reason.anchor || "open-points")
+      end
+      blocked = steps.detect(&:blocked?)
+      pending_anchor = open_points(prepared, steps).any? ? "open-points" : nil
+      return card.call("Pending: #{blocked_reason_text(blocked.blocked_reason) || 'waits'}.", :info, pending_anchor) if blocked
+      return card.call("Pending: being prepared\u2026", :info, pending_anchor) if prepared.run_pending?
+
+      ran = steps.select { |step| step.succeeded? || step.skipped? }.map(&:name)
+      return card.call("Not run.", :neutral, pending_anchor) if (MODEL_STEPS - ran).any?
+
+      card.call("Analysis complete.", :ai)
+    end
+
+    def image_review_card(head, tab: :prepared)
+      counts = head.image_counts
+      path = page_anchor(head, tab, "images")
+      if counts.total.zero?
+        step = head.steps.detect { |candidate| candidate.name == "image_review" }
+        line = step&.blocked? ? "Pending: #{blocked_reason_text(step.blocked_reason)}." : "Not run."
+        return Card.new(label: "Image review", line: line, tone: step&.blocked? ? :info : :neutral, path: path)
+      end
+
+      line = [ "#{counts.approved} / #{counts.total} approved.", ("#{counts.to_decide} to decide." if counts.to_decide.positive?),
+               ("#{counts.excluded} excluded." if counts.excluded.positive?) ].compact.join(" ")
+      tone = if counts.approved.zero? then :error elsif counts.to_decide.positive? then :review else :success end
+      Card.new(label: "Image review", line: line, tone: tone, path: path)
+    end
+
+    # The model work of the listing, as the tab "History" counts it; the calls themselves are there (#ai-calls).
+    def ai_usage_card(head)
+      usage = head.usage
+      line = if usage.calls.zero? && usage.cached.zero? then "No calls."
+      else "#{pluralize(usage.calls, 'call')} \u00b7 #{usage.cached} cached \u00b7 #{usd(usage.cost)}"
+      end
+      Card.new(label: "AI usage", line: line, tone: :info, path: "#{history_admin_product_path(head.product)}#ai-calls")
+    end
+
+    # ------------------------------------------------------------ the marks
+
+    # Where a prepared value comes from, after its label. It reads the
+    # field's stored origin and whether it is locked, and nothing else: a
+    # star only for the origin `model`, a lock only for a locked field.
+    # unlock: the address that hands the field back (a product's field).
+    def origin_mark(record, field, unlock: nil, busy: false)
+      if record.locked?(field)
+        mark = tag.span(safe_join([ icon("lock"), "Locked" ]), class: "origin origin-locked", title: LOCKED)
+        return mark unless unlock
+
+        button = button_to("Unlock", unlock, method: :patch, class: "origin-unlock", disabled: busy, title: "Hands the field back to the automatic preparation",
+                                                form: { class: "inline-flex" })
+        return safe_join([ mark, button ], " ")
+      end
+
+      case (origin = record.origin_of(field))
+      when nil then nil
+      when "model" then tag.span(safe_join([ icon("sparkles"), tag.span("AI-generated", class: "sr-only") ]), class: "origin origin-ai", title: "AI-generated")
+      else tag.span(origin, class: "origin")
+      end
+    end
+
+    # ------------------------------------------------------ the main action
+
+    # The one action beside the title (docs/design/README.md, "The main
+    # action"): what is open first, then the shop. A write to the shop is
+    # offered only as the link to its confirmation page, and only where the
+    # section "Shop" offers it (Shopify::Overview#pushable?); otherwise the
+    # matching dry run. nil where there is none.
+    def main_action(product, prepared, steps, shop)
+      return prepare_product(product) unless prepared
+      return Action.new(label: "being prepared\u2026", kind: :badge) if prepared.run_pending?
+      return nil if prepared.joined?
+      return Action.new(label: "Release", path: hold_admin_product_preparation_path(product, state: "release"), method: :patch) if prepared.held?
+
+      if steps.any?(&:failed?)
+        return Action.new(label: "Retry failed steps", path: run_admin_product_preparation_path(product, retry: "failed"))
+      end
+      return review_action(product, prepared) if prepared.review?
+      return prepare_again(product) if prepared.new? || prepared.waiting?
+      return nil unless prepared.ready?
+
+      shop_action(product, shop)
+    end
+
+    # ------------------------------------------------------ the open points
+
+    # What the tab "Prepared data" lists as found: the exclusions, what a
+    # person has to settle, what a model found, the steps that failed, and
+    # apart from them what a person accepted and the notes.
+    def open_points(prepared, steps)
+      open = prepared.open_review_reasons
+      accepted = prepared.review_reasons.select { |entry| entry["acknowledged"] }
+      OpenPoints.new(
+        excluded: prepared.exclusion_reasons.map { |entry| point(entry) },
+        to_settle: open.reject { |entry| AI_CODES.include?(entry["code"].to_s) }.map { |entry| point(entry) },
+        findings: open.select { |entry| AI_CODES.include?(entry["code"].to_s) }.map { |entry| point(entry) },
+        errors: steps.select(&:failed?),
+        accepted: accepted.map { |entry| point(entry) },
+        notes: prepared.notes.map { |entry| point(entry) }
+      )
+    end
+
+    # A product link (owner, decision AC): the tab "Prepared data" where the
+    # listing has a prepared product, else "Supplier data".
+    def product_page_path(product, prepared)
+      prepared ? admin_product_preparation_path(product) : admin_product_path(product)
+    end
+
+    private
+
+    # An anchor of the tab "Prepared data": on that tab the anchor alone,
+    # from the other two the tab with it; without an anchor the tab itself.
+    def page_anchor(head, tab, anchor)
+      return admin_product_preparation_path(head.product) unless anchor
+
+      "#{admin_product_preparation_path(head.product) unless tab == :prepared}##{anchor}"
+    end
+
+    def prepare_product(product)
+      return nil unless product.published?
+
+      Action.new(label: "Prepare product", path: admin_product_preparation_path(product))
+    end
+
+    def prepare_again(product, primary: true)
+      Action.new(label: "Prepare again", path: run_admin_product_preparation_path(product), primary: primary,
+                 title: "Runs every step whose input changed. Steps that are done are not repeated.")
+    end
+
+    def review_action(product, prepared)
+      gap = prepared.open_review_reasons.find { |entry| !SETTLED_BY_FINISHING.include?(entry["code"].to_s) }
+      unless gap
+        return Action.new(label: "Finish review", path: review_admin_product_preparation_path(product), method: :patch,
+                          title: "Accepts the doubts listed below. What is missing stays open.")
+      end
+
+      code = gap["code"].to_s
+      words = REASON_ACTIONS.fetch(code, "See what is open")
+      Action.new(label: words, path: "##{REASON_SECTIONS.fetch(code, 'open-points')}", method: :get, kind: :link)
+    end
+
+    def shop_action(product, shop)
+      return prepare_again(product, primary: false) unless shop.configured?
+      return Action.new(label: "the shop is being read or written\u2026", kind: :badge) if shop.busy?
+
+      if shop.pushable?
+        preview = shop.preview
+        label = if preview.activation? then "Activate the draft\u2026" elsif preview.maintenance? then "Write the stock and prices\u2026" else "Push into the shop\u2026" end
+        return Action.new(label: label, path: push_admin_product_shop_path(product, preview: preview.id), method: :get, kind: :link)
+      end
+
+      disabled = shop.busy? || !shop.configured?
+      if shop.link.nil?
+        Action.new(label: "Run dry run", path: preview_admin_product_shop_path(product), disabled: disabled,
+                   title: "Asks the shop what it has for this product and works out what a push would send, after reading the supplier's listing again " \
+                          "where it is too old for the starting stock. Nothing is written to the shop.")
+      elsif shop.activation_offered?
+        Action.new(label: "Check draft for activation", path: preview_admin_product_shop_path(product, activate: 1), disabled: disabled,
+                   title: "Reads the draft the import created and says whether it is what the plan says. Nothing is written.")
+      else
+        Action.new(label: "Check stock and prices", path: preview_admin_product_shop_path(product, maintain: 1), disabled: disabled,
+                   title: "Reads the shop's stock and prices of each variant, and the supplier's listing where a refill is due, and says what keeping the " \
+                          "stock and prices would write. Nothing is written to the shop.")
+      end
+    end
+
+    def point(entry)
+      code = entry["code"].to_s
+      detail = entry["detail"].to_s.presence
+      lines = code == "model_concerns" && detail ? detail.split(" | ").map(&:strip).reject(&:empty?) : []
+      hint = reason_hint(code) || DOUBT
+      Point.new(code: code, words: reason_words(code), step: entry["step"], detail: detail, lines: lines, hint: hint, anchor: REASON_SECTIONS[code],
+                action: REASON_ACTIONS[code], accepted_by: entry["acknowledged_by"])
+    end
+  end
+end

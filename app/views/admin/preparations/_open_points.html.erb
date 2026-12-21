@@ -1,0 +1,66 @@
+<%# What the preparation found (#77, PR 4; docs/design/README.md, "The open points"): what excludes the product, what a person has to settle, what a model found, and the steps that failed; what a person accepted and the notes apart. Each line names its code, and leads to the field or section that settles it. %>
+<% points = open_points(prepared, steps) %>
+<% if points.any? %>
+  <section class="card scroll-mt-4 p-4" id="open-points">
+    <h2 class="text-xl font-bold text-ink">What was found</h2>
+    <% groups = [ [ "Excluded", points.excluded, :bad ], [ "To settle", points.to_settle, :warn ], [ "AI findings", points.findings, :ai ] ] %>
+    <% groups.each do |title, entries, tone| %>
+      <% next if entries.empty? %>
+      <h3 class="mt-4 text-xs font-semibold uppercase tracking-wide text-muted"><%= title %></h3>
+      <ul class="mt-1 divide-y divide-line text-sm">
+        <% entries.each do |point| %>
+          <li class="flex items-start gap-3 py-2.5">
+            <%= badge(tone == :bad ? "excluded" : (tone == :ai ? "AI" : "review"), tone, icon: (tone == :ai ? "sparkles" : nil)) %>
+            <div class="min-w-0 flex-1">
+              <p>
+                <% unless point.code == "model_concerns" %><span class="font-semibold text-ink"><%= point.words %></span><% end %>
+                <code class="font-mono text-xs text-muted"><%= point.code %></code><% if point.step %> <span class="text-xs text-muted">(<%= point.step %>)</span><% end %>
+              </p>
+              <% if point.lines.any? %>
+                <ul class="mt-1 list-disc space-y-0.5 pl-5 text-ink">
+                  <% point.lines.each do |line| %><li><%= line %></li><% end %>
+                </ul>
+              <% elsif point.detail %>
+                <p class="mt-0.5 text-ink"><%= point.detail %></p>
+              <% end %>
+              <% unless tone == :bad %><p class="mt-0.5 text-xs text-muted"><%= point.hint %></p><% end %>
+            </div>
+            <% if point.anchor && point.action && tone != :bad %>
+              <%= link_to point.action, "##{point.anchor}", class: "btn btn-secondary btn-sm shrink-0" %>
+            <% end %>
+          </li>
+        <% end %>
+      </ul>
+    <% end %>
+    <% if points.errors.any? %>
+      <h3 class="mt-4 text-xs font-semibold uppercase tracking-wide text-muted">Technical errors</h3>
+      <ul class="mt-1 divide-y divide-line text-sm">
+        <% points.errors.each do |step| %>
+          <li class="flex items-start gap-3 py-2.5">
+            <%= badge "failed" %>
+            <p class="min-w-0 flex-1"><span class="font-semibold text-ink">Step “<%= step.name.tr("_", " ") %>” failed</span>
+              <span class="block text-xs text-error-ink"><%= step.error.to_h["class"] %>: <%= step.error.to_h["message"] %></span></p>
+            <%= link_to "See steps", "#steps", class: "btn btn-secondary btn-sm shrink-0" %>
+          </li>
+        <% end %>
+      </ul>
+    <% end %>
+    <% quiet = points.accepted + points.notes %>
+    <% if quiet.any? %>
+      <details class="disclosure mt-4 text-sm">
+        <summary><%= icon "chevron-right" %>Accepted and notes (<%= quiet.size %>)</summary>
+        <ul class="mt-1 divide-y divide-line">
+          <% points.accepted.each do |point| %>
+            <li class="flex items-start gap-3 py-2 text-muted"><%= badge "accepted", :neutral %>
+              <span><code class="font-mono text-xs"><%= point.code %></code><% if point.step %> <span class="text-xs">(<%= point.step %>)</span><% end %><br>
+                <%= point.detail %><span class="block text-xs">Accepted by <%= point.accepted_by %></span></span></li>
+          <% end %>
+          <% points.notes.each do |point| %>
+            <li class="flex items-start gap-3 py-2 text-muted"><%= badge "note", :neutral %>
+              <span><code class="font-mono text-xs"><%= point.code %></code><br><%= point.detail %></span></li>
+          <% end %>
+        </ul>
+      </details>
+    <% end %>
+  </section>
+<% end %>

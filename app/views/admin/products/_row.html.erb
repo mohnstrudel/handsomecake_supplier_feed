@@ -3,8 +3,9 @@
     (components.css, .product-list). In a card the picture comes first, then what needs attention, then the name; the
     supplier's ID, the shop and the time are on the listing's page. -%>
 <%
-  path = admin_product_path(product)
   shop = @shop_links.fetch(product.id)
+  # The tab "Prepared data" where the listing is prepared, otherwise "Supplier data" (owner, decision AC).
+  path = product_page_path(product, shop.prepared?)
   facts = [ product.studio.presence, product.franchise.presence ].compact
   flags = [
     ([ "delisted", :bad ] if product.delisted?), ([ "needs review", :warn ] if product.needs_review),
@@ -18,7 +19,7 @@
     <%= link_to path, data: { turbo_frame: "_top" }, tabindex: -1, class: "block" do %><%= render "admin/shared/thumbnail", url: product.thumbnail_url, large: !shop.excluded? %><% end %>
   </td>
   <td role="cell" data-cell="product">
-    <%= link_to product.title, path, data: { turbo_frame: "_top" }, title: product.title, class: "line-clamp-2 rounded font-semibold text-ink hover:underline" %>
+    <%= link_to product.title, path, data: { turbo_frame: "_top", context_target: "link" }, title: product.title, class: "line-clamp-2 rounded font-semibold text-ink hover:underline" %>
     <% if facts.any? %><div class="mt-0.5 text-muted"><%= facts.join(" · ") %></div><% end %>
     <div class="mt-0.5 text-xs text-muted cards:hidden"><%= [ ("##{product.external_id}" if product.external_id), product.supplier.slug ].compact.join(" · ") %></div>
   </td>

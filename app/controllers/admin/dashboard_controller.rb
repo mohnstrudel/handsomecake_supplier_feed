@@ -24,7 +24,9 @@ module Admin
       @suppliers = Supplier.order(:name).to_a
       @last_failure = SyncRun.unsuccessful.recent.includes(:supplier).first
       @recent_runs = SyncRun.recent.includes(:supplier).limit(3)
-      @recent_products = Product.published.includes(:supplier, :variants).order(published_at: :desc, id: :desc).limit(3)
+      @recent_products = Product.published.includes(:supplier, :variants).order(published_at: :desc, id: :desc).limit(3).to_a
+      # Which of them are prepared, so that each links to the tab of its page that has its work (owner, decision AC).
+      @shop_links = ShopLinks.for(@recent_products)
     end
   end
 end

@@ -1,0 +1,11 @@
+<%# The bar of unsaved changes (#77, PR 4): written by the server, hidden until changes_controller.js finds a changed form, and then showing the buttons of the changed forms. Each button sends its form, as the form's own button does. %>
+<div class="savebar mt-5" hidden data-changes-target="bar">
+  <span class="text-sm font-semibold text-ink">Unsaved changes</span>
+  <div class="flex flex-wrap gap-2">
+    <button type="submit" form="prepared-form" class="btn btn-primary btn-sm" hidden data-changes-target="save" <%= "disabled" if busy %>>Save &amp; prepare again</button>
+    <% variants.each do |variant| %>
+      <button type="submit" form="variant-<%= variant.id %>" class="btn btn-secondary btn-sm" hidden data-changes-target="save" <%= "disabled" if busy %>>Save <%= variant.name.presence || "variant" %></button>
+    <% end %>
+  </div>
+  <p class="w-full text-xs text-muted">A value you change is locked: no later run and no model overwrites it.<%= " A changed description or name is sent to the model again." unless @ai_blocker %></p>
+</div>
