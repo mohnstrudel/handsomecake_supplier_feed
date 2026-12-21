@@ -199,6 +199,15 @@
     color: var(--color-ink);
   }
 
+  /* A sentence that belongs to the title: directly under it, before the card's content. */
+  .card-subtitle {
+    margin-top: -0.5rem;
+    padding: 0 1rem 0.75rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    color: var(--color-muted);
+  }
+
   /* Only a card that is a link reacts to the pointer. */
   .card-link {
     display: block;

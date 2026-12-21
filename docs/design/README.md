@@ -118,7 +118,7 @@ where it stands.
 | --- | --- | --- |
 | Button | `btn` with `btn-primary`, `btn-secondary`, `btn-danger`, `btn-ghost`; `btn-sm` (32 px instead of 40), `btn-icon` (square, for an icon alone) | `btn-primary` is the key: a bottom edge that grows by 1 px on hover and gives way when pressed. `btn-danger` is the same key in the error colour, for a confirmation that writes. Disabled, or in a form that is being sent (`form[data-sending]`, the mark of `submit_controller.js`), a button is flat. |
 | Badge | `Admin::UiHelper#badge(text, tone = nil, icon: nil)` → `badge badge-success`, `-review`, `-error`, `-info`, `-ai`, `-neutral` | A status is always text; the colour and an icon only support it. |
-| Card | `card`, `card-title`, `card-link` | `card` sets the surface, never the padding. |
+| Card | `card`, `card-title`, `card-subtitle`, `card-link` | `card` sets the surface, never the padding. `card-subtitle` is a sentence that belongs to the title, directly under it (the bracketed sentences of Stock, Purchases and Discounts). |
 | Field | `field`, `field-sm`, `field-label` | `field` sets the look of an input, a select or a textarea, never its width. |
 | Page title, page header | `page-title`; `admin/shared/_page_header` (title, a note, a block of actions) | Exactly one `<h1>` a page. |
 | Flash | `admin/shared/_flash` | A notice (`role="status"`) and an alert (`role="alert"`), each with a button "Dismiss". Neither vanishes by itself. |
@@ -518,7 +518,7 @@ bottom in the order a person acts:
 | The status | "Link": which product of the shop this is, how it was found, by whom, its status when it was last read, and "Remove link" for a product the shop had; the scheduled run's rows (`#scheduled-draft`, `#scheduled-activation`); what is being read or written; a request that never finished or was not taken up, as a `note` | |
 | The action | The write where the latest dry run offers one, as the card's one primary button: a link to the page that confirms it ("Push into the shop…", "Activate the draft…", "Write the stock and prices…"), only where `Shopify::Overview#pushable?` says so; else why not, in a sentence. Then the dry runs in one row, each a secondary button with the `title` it had. A stock in doubt (`#stock-in-doubt`) as a `note` | "What the dry runs do": the three sentences that stood beside the buttons |
 | "Pushes" | The latest push (`_push`): dry run or write, what for, for whom, when, its steps in a line, what stood in the way and its notes. It is what the action above rests on | "What it would send": the list of the confirmation page (`admin/shop/_sends`), for a latest dry run with steps. "Earlier pushes": the four before it |
-| "What the shop has" | The products the latest reading found, with "This is the product" and "Another statue"; the table scrolls sideways by itself on a narrow screen | |
+| "What the shop has" | The products the latest reading found, with "This is the product" and "Another statue": one table with its roles written out, laid out as a table from 40rem and stacked below it (the product, then what it was found by, its SKU, what was decided and the two buttons under one another), so that no button is off the screen | |
 | "Said to be other statues" | The list, with "Take back" while the product has no link | |
 
 The section has no `role="alert"` and no `role="status"`: the page's flash

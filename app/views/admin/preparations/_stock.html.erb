@@ -2,7 +2,7 @@
 <div class="space-y-5" id="stock">
   <div class="card">
     <h3 class="card-title">Stock</h3>
-    <p class="-mt-2 px-4 pb-3 text-xs text-muted">(the owner's rule: the owner's own units first; otherwise two on offer while the supplier delivers, refilled once both are sold)</p>
+    <p class="card-subtitle">(the owner's rule: the owner's own units first; otherwise two on offer while the supplier delivers, refilled once both are sold)</p>
     <% if shop.stock_rows.empty? %>
       <p class="px-4 pb-4 text-sm text-muted">No variant of the shop's product is paired with one of this product yet. Check the stock (dry run) to read the shop.</p>
     <% else %>
@@ -83,7 +83,7 @@
   <% if shop.stock_rows.any?(&:managed?) %>
     <div class="card">
       <h3 class="card-title">Purchases</h3>
-      <p class="-mt-2 px-4 pb-3 text-xs text-muted">(entered by a person until StoreMate is connected)</p>
+      <p class="card-subtitle">(entered by a person until StoreMate is connected)</p>
       <% if shop.stock_purchases.any? %>
         <ul class="divide-y divide-line border-y border-line text-sm text-ink">
           <% shop.stock_purchases.each do |purchase| %>
@@ -124,7 +124,7 @@
     <% day = shop.discount_day %>
     <div class="card" id="discounts">
       <h3 class="card-title">Discounts</h3>
-      <p class="-mt-2 px-4 pb-3 text-xs text-muted">(a fixed amount off a variant's price: the shop shows the regular price crossed out. Only a confirmed run of keeping the stock and prices writes it, and puts the regular price back once it is over.)</p>
+      <p class="card-subtitle">(a fixed amount off a variant's price: the shop shows the regular price crossed out. Only a confirmed run of keeping the stock and prices writes it, and puts the regular price back once it is over.)</p>
       <ul class="divide-y divide-line border-t border-line text-sm text-ink">
         <% shop.discount_rows.each do |row| %>
           <% discount = row.discount %>
