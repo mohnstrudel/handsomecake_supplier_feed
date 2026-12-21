@@ -381,11 +381,27 @@ module Imports
       used = colours(option, plain)
       combinations(option, combos, used)
       plainer(plain, used)
+      unletter(option, plain, used)
       keep(option, plain) if version_options.include?(option) && !pending_options.include?(option)
       decided = described && scope(option, plain, used, described)
       editions(option, plain, used) unless decided
       entries.each { |entry| entry.unresolved = true unless entry.answered }
       entries
+    end
+
+    # Where the colours tell the versions of an option apart, a bare letter
+    # code read is no edition (owner, 2026-12-21, #96, BD): "A" / "B" with
+    # the colours red and blue are the regular edition in two colours, as
+    # "A: Red apple" / "B: Blue apple" are. Only for an option not held: a
+    # letter a variant holds stays.
+    def unletter(option, plain, used)
+      return unless used && pending_options.include?(option) && plain.map(&:color).uniq.size == plain.size
+
+      plain.each do |entry|
+        next unless entry.edition_origin == "supplier" && entry.edition.to_s.match?(LETTER) && letter?(entry.value)
+
+        entry.edition = entry.edition_origin = nil
+      end
     end
 
     # A colour is used only where every value of the option that is no

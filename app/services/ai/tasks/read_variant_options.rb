@@ -12,7 +12,9 @@ module Ai
     # 4. a letter is never the model's: an edition that is a single letter
     #    counts as none;
     # 5. the model was sure (SURE, a constant, never a setting);
-    # 6. a colour is written in the listing;
+    # 6. a colour is written in the listing: in the option values, or in a
+    #    line of the supplier's description that names the value and states
+    #    no other colour of the shop (owner, 2026-12-21, #96, BD);
     # 13. for an option whose versions were to be compared (owner,
     #    2026-12-15, #79): every value described once and no other, its
     #    photos among those shown, its lines of the supplier's description
@@ -222,6 +224,7 @@ module Ai
         wanted = words(colour)
         return true if contains?(words(value.text), wanted)
         return true if @photo_values.include?([ option_number, value_number ]) && (@photos_shown || title_names?(wanted))
+        return true if described?(value, colour, wanted)
 
         labels = labels(value.text)
         return false if labels.empty?
@@ -231,6 +234,19 @@ module Ai
         supporting = others.select { |other| contains?(words(other.text), wanted) }
         conflicting = others.select { |other| (@values.names("color") - [ colour ]).any? { |name| words(name) != wanted && contains?(words(other.text), words(name)) } }
         supporting.any? && conflicting.empty?
+      end
+
+      # A line of the supplier's description that names the value ("A: red
+      # dress") states the colour and no other colour of the shop: "Dark
+      # red" beside "Red" counts as one, "red or blue" as two (#96, BD).
+      def described?(value, colour, wanted)
+        return false unless @description
+
+        others = @values.names("color").map { |name| words(name) }.reject { |other| other == wanted || contains?(wanted, other) }
+        @description.naming(value.text).any? do |number|
+          line = words(@description.lines[number - 1])
+          contains?(line, wanted) && others.none? { |other| contains?(line, other) }
+        end
       end
 
       # The title is evidence for one colour only: a title that names more

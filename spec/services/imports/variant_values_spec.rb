@@ -1252,6 +1252,61 @@ RSpec.describe "Proposing edition and colour of variants" do
     end
   end
 
+  # The owner's basis of 2026-12-21 (#96, BD): a colour written in a line
+  # of the description that names the value counts as written, and where
+  # the colours tell lettered versions apart, the bare letter is no edition.
+  describe "a colour written in the description (owner, 2026-12-21)" do
+    let(:colours) { { "A" => { "colour" => "Red" }, "B" => { "colour" => "Blue" } } }
+
+    def pair(description, external_id: "colours", character: "Pair", **changes)
+      listing(studio: "Some Studio", character: character, external_id: external_id, description: description,
+              variants: [ [ "a", { "Version" => "A" } ], [ "b", { "Version" => "B" } ] ], **changes)
+    end
+
+    it "makes \"A\" / \"B\" with \"A: Red dress\", \"B: Blue dress\" Regular / Red and Regular / Blue, as Rossi, without a doubt" do
+      stub_model("Pair", colours)
+      prepared = run(pair("A: Red dress\nB: Blue dress"))
+
+      expect(rows(prepared)).to eq([ [ "Regular", "Red", "1:6", "some-studio-pair-red" ], [ "Regular", "Blue", "1:6", "some-studio-pair-blue" ] ])
+      expect(origins(prepared)).to eq([ { "edition" => "derived", "color" => "model" } ] * 2)
+      expect(review_codes(prepared)).to be_empty
+      expect(prepared.state).to eq("ready")
+    end
+
+    it "counts \"Dark red\" as one colour, not also Red" do
+      stub_model("Pair", "A" => { "colour" => "Dark red" }, "B" => { "colour" => "Blue" })
+      prepared = run(pair("A: dark red dress\nB: blue dress", external_id: "dark"))
+
+      expect(rows(prepared).map { |row| row.first(2) }).to eq([ [ "Regular", "Dark red" ], %w[Regular Blue] ])
+      expect(review_codes(prepared)).to be_empty
+    end
+
+    it "doubts a colour from a line with two colours, or from a line that names no value" do
+      { "A: Red or blue dress\nB: Blue dress" => "\"A\"", "The dress is red\nB: Blue dress" => "\"A\"" }.each_with_index do |(description, value), index|
+        stub_model("Pair #{index}", colours)
+        prepared = run(pair(description, external_id: "doubt-#{index}", character: "Pair #{index}"))
+
+        expect(review_codes(prepared)).to eq(%w[variant_values_unconfirmed]), description
+        expect(reason(prepared, "variant_values_unconfirmed")["detail"]).to include("The colour Red of #{value} (Version) is not written in the listing."), description
+      end
+    end
+
+    it "keeps the letters an option holds, and asks nobody about them again" do
+      stub_model("Pair")
+      prepared = run(pair(nil, external_id: "held"))
+      expect(editions = rows(prepared).map(&:first)).to eq(%w[A B])
+
+      prepared.supplier_product.update_columns(description: "A: Red dress\nB: Blue dress")
+      AiResult.delete_all
+      stub_model("Pair", colours)
+      requests = variant_requests.size
+      prepare(prepared.reload, force: %w[variant_values])
+
+      expect(variant_requests.size).to eq(requests)
+      expect(rows(prepared).map(&:first)).to eq(editions)
+    end
+  end
+
   # The owner, 2026-12-21 (#96): the supplier states versions and details
   # in the description, under "Products Details", as plain text. The
   # question carries its lines, cut by code; the model still describes,

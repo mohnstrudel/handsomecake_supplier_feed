@@ -482,8 +482,11 @@ Read `docs/IMPORT.md` first.
     no setting;
   * a scale or a letter from a model, or a letter where a named edition or
     a colour tells the variants apart;
-  * a colour that is not written in the option values, or where a variant
-    of the option has none;
+  * a colour that is written neither in the option values nor in a line
+    of the description that names the value and states no other colour
+    (owner's basis of 2026-12-21, #96, BD: such a line counts as written,
+    and where the colours tell lettered versions apart the bare letter is
+    no edition), or where a variant of the option has none;
   * a proposal that holds although a check failed or the model was not
     sure, or a threshold as a setting;
   * a proposal that overwrites a person's value, or changes a variant the
