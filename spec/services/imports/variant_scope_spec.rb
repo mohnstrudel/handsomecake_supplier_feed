@@ -116,4 +116,59 @@ RSpec.describe Imports::VariantScope do
       expect(verdict(version(1), version(2), version(3), version(4)).kind).to eq(:not_told)
     end
   end
+
+  # The supplier's description (owner, 2026-12-21, #96): a version code
+  # found stated by a line that names it (check 17) is told where no photo
+  # shows it. Everything else of checks 14 to 16 stays.
+  describe "a version stated by the description" do
+    def stated(value, **facts) = version(value, photos: [], identified_by: "unclear", lines: [ value ], stated: true, **facts)
+    def described(*versions) = described_class.call(versions, description: true)
+
+    it "is told where no photo shows it, and so are two of them" do
+      expect(described(version(1), stated(2, base: "scenic", backdrop: "yes", exceeds: [ 1 ]))).to have_attributes(kind: :tiers, order: [ 1, 2 ])
+      expect(described(stated(1), stated(2, base: "scenic", exceeds: [ 1 ]))).to have_attributes(kind: :tiers, order: [ 1, 2 ])
+      expect(described(version(1, identified_by: "unclear", lines: [ 1 ], stated: true), version(2, base: "scenic", exceeds: [ 1 ])).kind).to eq(:tiers)
+    end
+
+    it "is identified by the description where code found the line" do
+      expect(described(version(1, identified_by: "description"), version(2, base: "scenic", exceeds: [ 1 ])).kind).to eq(:tiers)
+    end
+
+    it "is not told on the model's word: lines it named that do not name the version state nothing" do
+      unstated = version(2, photos: [], identified_by: "unclear", lines: [ 2 ], stated: false, base: "scenic", exceeds: [ 1 ])
+
+      expect(described(version(1), unstated).reason).to eq("a version is in no photo, and no line of the description that names it says what it contains")
+      expect(described(version(1), unstated.merge("photos" => [ 2 ])).reason).to eq("neither the photos nor the description say which version is which")
+      expect(described(version(1), unstated.merge("stated" => "true")).kind).to eq(:not_told)
+    end
+
+    it "still needs every scope fact, a sure model, a strict chain stated in exceeds, and more than lighting" do
+      %w[base backdrop extra_figures extra_parts].each do |fact|
+        expect(described(version(1), stated(2, fact => "unclear")).reason).to eq("the photos and the description do not show what a version contains"), fact
+      end
+      expect(described(version(1), stated(2, base: "scenic", exceeds: [ 1 ], certainty: "medium")).reason).to eq("the model was not sure of what the photos and the description show")
+      expect(described(version(1), stated(2, base: "scenic")).reason).to eq(
+        "the versions are not of strictly increasing scope, or what the photos and the description show and the order the model stated disagree"
+      )
+      expect(described(version(1), stated(2, lighting: "yes", exceeds: [ 1 ])).kind).to eq(:not_told)
+      expect(described(version(1), stated(2, lighting: "yes")).kind).to eq(:level)
+    end
+
+    it "gives Exclusive's third step only to a strictly richer third" do
+      plain = version(1)
+      base = stated(2, base: "scenic", exceeds: [ 1 ])
+
+      expect(described(plain, base, stated(3, base: "scenic", backdrop: "yes", exceeds: [ 1, 2 ])).order).to eq([ 1, 2, 3 ])
+      expect(described(plain, base, stated(3, base: "scenic", lighting: "yes", exceeds: [ 1, 2 ])).kind).to eq(:not_told)
+    end
+
+    it "counts remaining at most once and only of two, as before" do
+      expect(described(version(1, identified_by: "remaining"), version(2, identified_by: "remaining")).kind).to eq(:not_told)
+    end
+
+    it "says the photos alone where no description was shown" do
+      expect(verdict(version(1), version(2, photos: [])).reason).to eq("a version is in no photo")
+      expect(verdict(version(1), version(2, photos: [], stated: true, base: "scenic", exceeds: [ 1 ])).kind).to eq(:tiers)
+    end
+  end
 end

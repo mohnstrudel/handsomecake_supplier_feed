@@ -15,8 +15,14 @@ module Ai
     # 6. a colour is written in the listing;
     # 13. for an option whose versions were to be compared (owner,
     #    2026-12-15, #79): every value described once and no other, its
-    #    photos among those shown, the values it exceeds other values of
-    #    the same option.
+    #    photos among those shown, its lines of the supplier's description
+    #    among those shown (owner, 2026-12-21, #96), the values it exceeds
+    #    other values of the same option;
+    # 17. a version is stated by the description only where it names a
+    #    line that was shown and that names the version
+    #    (Imports::ListingDescription#naming): the model's word alone
+    #    states nothing (#96). "identified_by: description" counts only
+    #    there; otherwise it is recorded as "unclear".
     #
     # A fault of 1 to 3 or 13 means nothing of the answer is used (faults).
     # A failed 5 or 6 is a doubt: the values are used, and a person confirms
@@ -33,9 +39,11 @@ module Ai
       # "option", "value", "text" }. photos: how many were shown. versions:
       # { option => [ { "value", "photos", "identified_by", "base",
       # "backdrop", "extra_figures", "extra_parts", "lighting", "exceeds",
-      # "certainty" } ] } for the options compared; empty without.
-      Result = Data.define(:values, :faults, :doubts, :cached, :photos, :versions) do
-        def initialize(values:, faults:, doubts:, cached:, photos:, versions: {}) = super
+      # "certainty", "lines", "stated" } ] } for the options compared; empty
+      # without. description: how many lines of the supplier's description
+      # were shown.
+      Result = Data.define(:values, :faults, :doubts, :cached, :photos, :versions, :description) do
+        def initialize(values:, faults:, doubts:, cached:, photos:, versions: {}, description: 0) = super
       end
       VERSION_FIELDS = %w[identified_by base backdrop extra_figures extra_parts lighting certainty].freeze
 
@@ -50,18 +58,28 @@ module Ai
       # versions are compared. photo_values: [option, value] of a mixed
       # option whose colour may come from the photos rather than the words.
       # compare: the numbers of the options whose versions are described.
-      def call(product, title:, options:, values:, photos: [], photo_values: [], compare: [])
+      # description: the supplier's description as code cut it
+      # (Imports::ListingDescription), or nil.
+      def call(product, title:, options:, values:, photos: [], photo_values: [], compare: [], description: nil)
         @options = options
         @values = values
         @title = title.to_s
         @photo_values = photo_values
         @photos_shown = photos.any?
         @compare = photos.any? ? compare : []
+        @description = description&.any? ? description : nil
+        @lines_shown = @description ? @description.size : 0
         request = Prompts::VariantOptions.request(
-          title: title, options: options, editions: values.names("edition"), colours: values.names("color"), model: @model, photos: photos, compare: @compare
+          title: title, options: options, editions: values.names("edition"), colours: values.names("color"), model: @model, photos: photos, compare: @compare,
+          description: @description ? @description.lines : []
         )
         result = @client.call(request, product: product)
-        return Result.new(values: nil, faults: [ "The model gave no reading of the option values (it refused)." ], doubts: [], cached: result.cached?, photos: photos.size) if result.refused?
+        if result.refused?
+          return Result.new(
+            values: nil, faults: [ "The model gave no reading of the option values (it refused)." ], doubts: [], cached: result.cached?, photos: photos.size,
+            description: @lines_shown
+          )
+        end
 
         check(result.output, cached: result.cached?, photos: photos.size)
       end
@@ -79,20 +97,21 @@ module Ai
         faults << "The model's reading leaves out #{named(missing)}." if missing.any?
         faults << "The model's reading answers #{named(twice)} more than once." if twice.any?
         faults << "The model's reading names values that were not asked about (#{other.map { |pair| pair.join('.') }.join(', ')})." if other.any?
-        return Result.new(values: nil, faults: faults, doubts: [], cached: cached, photos: photos) if faults.any?
+        return Result.new(values: nil, faults: faults, doubts: [], cached: cached, photos: photos, description: @lines_shown) if faults.any?
 
         values = answers.to_h { |answer| [ [ answer["option"], answer["value"] ], tidy(answer, faults) ] }
         combinations(values, faults)
         versions = versions(output, faults, photos)
-        return Result.new(values: nil, faults: faults, doubts: [], cached: cached, photos: photos) if faults.any?
+        return Result.new(values: nil, faults: faults, doubts: [], cached: cached, photos: photos, description: @lines_shown) if faults.any?
 
-        Result.new(values: values, faults: [], doubts: doubts(values), cached: cached, photos: photos, versions: versions)
+        Result.new(values: values, faults: [], doubts: doubts(values), cached: cached, photos: photos, versions: versions, description: @lines_shown)
       end
 
       # The description of the versions (check 13): every value of a
-      # compared option once, no other; photos among those shown; exceeds
-      # other values of the same option. Whether it tells anything is
-      # Imports::VariantScope's.
+      # compared option once, no other; photos and lines among those shown;
+      # exceeds other values of the same option. Whether a version is
+      # stated by the description is code's (check 17); whether it tells
+      # anything is Imports::VariantScope's.
       # Where no option was to be compared, a description of versions is
       # not read at all (review of #79, F12).
       def versions(output, faults, photos)
@@ -112,16 +131,32 @@ module Ai
         described.each_with_object({}) do |version, result|
           option, value = version["option"], version["value"]
           shown = Array(version["photos"])
+          lines = Array(version["lines"])
           exceeds = Array(version["exceeds"])
-          numbers = @options.detect { |candidate| candidate.number == option }.values.map(&:number)
+          compared = @options.detect { |candidate| candidate.number == option }
+          numbers = compared.values.map(&:number)
           unless shown.all? { |number| number.is_a?(Integer) && number.between?(1, photos) } && shown.uniq.size == shown.size
             faults << "The model's description of #{named([ [ option, value ] ])} names photos that were not shown."
+          end
+          unless lines.all? { |number| number.is_a?(Integer) && number.between?(1, @lines_shown) } && lines.uniq.size == lines.size
+            faults << "The model's description of #{named([ [ option, value ] ])} names lines of the description that were not shown."
           end
           unless exceeds.all? { |number| number.is_a?(Integer) && number != value && numbers.include?(number) } && exceeds.uniq.size == exceeds.size
             faults << "The model's description of #{named([ [ option, value ] ])} says it contains values that are not other values of the option."
           end
-          (result[option] ||= []) << { "value" => value, "photos" => shown, "exceeds" => exceeds, **VERSION_FIELDS.index_with { |field| version[field].to_s } }
+          fields = VERSION_FIELDS.index_with { |field| version[field].to_s }
+          stated = stated?(compared.value(value), lines)
+          fields["identified_by"] = "unclear" if fields["identified_by"] == "description" && !stated
+          (result[option] ||= []) << { "value" => value, "photos" => shown, "exceeds" => exceeds, **fields, "lines" => lines, "stated" => stated }
         end
+      end
+
+      # Check 17: one of the lines the model named was shown and names the
+      # value, by its label or its own words.
+      def stated?(value, lines)
+        return false unless @description && value && lines.any?
+
+        lines.intersect?(@description.naming(value.text))
       end
 
       # The shop's names for what the model named (check 2, 4).

@@ -11,8 +11,12 @@ module Imports
   #   VariantScope.call(versions)   # => Verdict(kind: :tiers, order: [2, 1], …)
   #
   # A version: { "value", "photos", "identified_by", "base", "backdrop",
-  # "extra_figures", "extra_parts", "lighting", "exceeds", "certainty" }, for
-  # the values of the option that are no combination.
+  # "extra_figures", "extra_parts", "lighting", "exceeds", "certainty",
+  # "lines", "stated" }, for the values of the option that are no
+  # combination. "stated": code found that a line of the supplier's
+  # description the model named names the version (owner, 2026-12-21, #96;
+  # Ai::Tasks::ReadVariantOptions, check 17). A stated version is told
+  # where no photo shows it; everything else of checks 14 to 16 stays.
   class VariantScope
     # The scope facts and their order. Lighting is recorded and never counts
     # as more scope by itself (the owner's example: a statue sold once with
@@ -26,7 +30,7 @@ module Imports
     FACTS = RANKS.keys.freeze
     UNCLEAR = "unclear".freeze
     # How a version is known; "remaining" only for the other of two.
-    IDENTIFIED = %w[label words remaining].freeze
+    IDENTIFIED = %w[label words description remaining].freeze
     SURE = "high".freeze
     COUNTS = (2..3)
 
@@ -39,10 +43,13 @@ module Imports
       def level? = kind == :level
     end
 
-    def self.call(versions) = new(versions).verdict
+    # description: whether the question carried lines of the supplier's
+    # description; the reasons then name both sources.
+    def self.call(versions, description: false) = new(versions, description: description).verdict
 
-    def initialize(versions)
+    def initialize(versions, description: false)
       @versions = versions
+      @description = description
     end
 
     def verdict
@@ -56,7 +63,7 @@ module Imports
       elsif (order = chain)
         Verdict.new(kind: :tiers, order: order.map { |version| version["value"] }, reason: nil)
       else
-        not_told("the versions are not of strictly increasing scope, or what the photos show and the order the model stated disagree")
+        not_told("the versions are not of strictly increasing scope, or what #{@description ? 'the photos and the description show' : 'the photos show'} and the order the model stated disagree")
       end
     end
 
@@ -64,17 +71,25 @@ module Imports
 
     def not_told(reason) = Verdict.new(kind: :not_told, order: [], reason: reason)
 
-    # Every version is shown, known and sure (check 14).
+    # Every version is shown and known, or stated by the description, and
+    # sure (check 14).
     def told_fault
-      return "a version is in no photo" if @versions.any? { |version| Array(version["photos"]).empty? }
-      return "the photos do not say which version is which" unless @versions.all? { |version| IDENTIFIED.include?(version["identified_by"]) }
+      if @versions.any? { |version| Array(version["photos"]).empty? && !described?(version) }
+        return @description ? "a version is in no photo, and no line of the description that names it says what it contains" : "a version is in no photo"
+      end
+      unknown = @description ? "neither the photos nor the description say which version is which" : "the photos do not say which version is which"
+      return unknown unless @versions.all? { |version| described?(version) || IDENTIFIED.include?(version["identified_by"]) }
 
       remaining = @versions.count { |version| version["identified_by"] == "remaining" }
-      return "the photos do not say which version is which" if remaining > 1 || (remaining == 1 && @versions.size != 2)
-      return "the photos do not show what a version contains" if @versions.any? { |version| FACTS.any? { |fact| rank(version, fact).nil? } }
+      return unknown if remaining > 1 || (remaining == 1 && @versions.size != 2)
+      return "#{sources} do not show what a version contains" if @versions.any? { |version| FACTS.any? { |fact| rank(version, fact).nil? } }
 
-      "the model was not sure of what the photos show" unless @versions.all? { |version| version["certainty"] == SURE }
+      "the model was not sure of what #{sources} show" unless @versions.all? { |version| version["certainty"] == SURE }
     end
+
+    # Stated by the description (check 17).
+    def described?(version) = version["stated"] == true
+    def sources = @description ? "the photos and the description" : "the photos"
 
     def rank(version, fact) = RANKS.fetch(fact).index(version[fact])
 
