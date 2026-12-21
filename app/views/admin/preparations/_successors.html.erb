@@ -4,7 +4,7 @@
   photo = lambda do |image|
     source = image.product_image
     image_tag(source.thumbnail_url.presence || source.original_url, alt: "Image #{image.position + 1}", loading: "lazy", referrerpolicy: "no-referrer",
-              class: "aspect-[3/4] w-full rounded object-cover")
+              class: "aspect-[3/4] w-full rounded-lg bg-subtle object-cover")
   end
   listing_text = lambda do |entry|
     next "—" unless entry
@@ -24,11 +24,11 @@
     <%
       other_path = prepared_product_path(on_old ? fresh : old)
       other_name = on_old ? "listing #{candidate.product_id}" : "prepared product #{old.id}"
-      other_link = other_path ? link_to(other_name, other_path, class: "text-sky-700 underline") : other_name
+      other_link = other_path ? link_to(other_name, other_path, class: "font-medium text-primary hover:underline") : other_name
     %>
-    <section class="mt-4 <%= card %>" id="successor-<%= candidate.id %>">
-      <h2 class="<%= heading %> flex flex-wrap items-center gap-2">A successor listing <%= badge("lapsed", :neutral) %></h2>
-      <p class="px-4 py-3 text-sm">
+    <section class="card mt-5 scroll-mt-4" id="successor-<%= candidate.id %>">
+      <h2 class="card-title flex flex-wrap items-center gap-2">A successor listing <%= badge("lapsed", :neutral) %></h2>
+      <p class="px-4 pb-4 text-sm text-ink">
         <% if on_old %>
           The proposal of <%= other_link %> as the successor of this product
         <% else %>
@@ -56,34 +56,34 @@
     other = on_old ? fresh : old
     other_path = prepared_product_path(other)
   %>
-  <section class="mt-4 <%= card %>" id="successor-<%= candidate.id %>">
-    <h2 class="<%= heading %> flex flex-wrap items-center gap-2">
+  <section class="card mt-5 scroll-mt-4" id="successor-<%= candidate.id %>">
+    <h2 class="card-title flex flex-wrap items-center gap-2">
       A successor listing <%= candidate.joined? ? badge("joined", :good) : badge("proposed", :warn) %>
     </h2>
-    <div class="space-y-3 px-4 py-3 text-sm">
+    <div class="space-y-3 px-4 pb-4 text-sm text-ink">
       <% if candidate.joined? %>
         <p>
-          <% former = candidate.former_product_id ? link_to("listing #{candidate.former_product_id}", admin_product_path(candidate.former_product_id), class: "text-sky-700 underline") : "listing" %>
-          This product reads <%= link_to "listing #{candidate.product_id}", admin_product_path(candidate.product_id), class: "text-sky-700 underline" %> since <%= timestamp(candidate.decided_at) %>,
+          <% former = candidate.former_product_id ? link_to("listing #{candidate.former_product_id}", admin_product_path(candidate.former_product_id), class: "font-medium text-primary hover:underline") : "listing" %>
+          This product reads <%= link_to "listing #{candidate.product_id}", admin_product_path(candidate.product_id), class: "font-medium text-primary hover:underline" %> since <%= timestamp(candidate.decided_at) %>,
           <% if pre_order %>in place of its closed pre-order <%= former %>.<% else %>in place of <%= former %>, <%= known_as == "gone" ? "which is gone" : "which the supplier shows as discontinued" %>.<% end %>
           Joined by <%= candidate.decided_by %> on <%= Imports::Successors.carried_by_text(candidate.carried_by) %>.
         </p>
       <% elsif on_old %>
         <p>
-          <%= other_path ? link_to(listing_text.call(basis["listing"]), other_path, class: "text-sky-700 underline") : listing_text.call(basis["listing"]) %>
+          <%= other_path ? link_to(listing_text.call(basis["listing"]), other_path, class: "font-medium text-primary hover:underline") : listing_text.call(basis["listing"]) %>
           (<%= basis.dig("listing", "title") %>) may be the successor of this product's <%= pre_order ? "closed pre-order, " : "" %><%= listing_text.call(basis["former_listing"]) %>.
         </p>
       <% else %>
         <p>
           This listing may be the successor of
-          <%= other_path ? link_to("prepared product #{old.id}", other_path, class: "text-sky-700 underline") : "prepared product #{old.id}" %>
+          <%= other_path ? link_to("prepared product #{old.id}", other_path, class: "font-medium text-primary hover:underline") : "prepared product #{old.id}" %>
           (<%= old.title.presence || basis.dig("product", "title") || old.import_key %>),
           <% if pre_order %>a product of the shop whose pre-order, <%= listing_text.call(basis["former_listing"]) %>, closed.<% else %>a product of the shop whose <%= listing_text.call(basis["former_listing"]) %> is no longer offered.<% end %>
         </p>
       <% end %>
 
       <dl class="grid grid-cols-1 gap-x-6 gap-y-1 text-xs sm:grid-cols-[max-content_1fr]">
-        <dt class="text-zinc-500">The rule</dt>
+        <dt class="font-semibold text-muted">The rule</dt>
         <dd>
           studio <%= basis["studio"] %>, character <%= basis["character"] %>;
           <%= Array(basis["pairs"]).map { |pair| [ pair["edition"], pair["color"], pair["scale"] ].compact.join(" / ").presence || "a variant" }.join(", ").presence || "no variant pair" %>
@@ -91,13 +91,13 @@
           <% if unpaired.any? %>; without a pair: <%= unpaired.join(", ") %><% end %>
           <% if basis["former_listing"] %>; <% if pre_order %>a pre-order by its <%= basis.dig("former_listing", "pre_order") == "recorded" ? "recorded availability" : "title" %><% else %><%= known_as == "gone" ? "a listing that is gone" : "a listing shown as discontinued" %><% end %><% end %>
         </dd>
-        <dt class="text-zinc-500">The title</dt>
+        <dt class="font-semibold text-muted">The title</dt>
         <dd>
           <% case title_state %>
           <% when nil %>
             not compared yet
           <% when "same" %>
-            the same apart from the listing's state, the studio and the character<span class="text-emerald-700">: <%= pre_order ? "it carries a join" : "it carries a join with an identical or similar photo" %></span>
+            the same apart from the listing's state, the studio and the character<span class="font-medium text-success-ink">: <%= pre_order ? "it carries a join" : "it carries a join with an identical or similar photo" %></span>
           <% when "differs" %>
             <% left_old = Array(title.dig("left", "old")) %>
             <% left_new = Array(title.dig("left", "new")) %>
@@ -106,16 +106,16 @@
             one title does not name the character
           <% end %>
         </dd>
-        <dt class="text-zinc-500">The photos</dt>
+        <dt class="font-semibold text-muted">The photos</dt>
         <dd>
           <%= Array(evidence["identical"]).size %> identical, <%= Array(evidence["similar"]).size %> similar
           (of <%= evidence.dig("photos", "old").to_i %> approved of the product of the shop and <%= evidence.dig("photos", "new").to_i %> of the new listing)<% if evidence["shared"].to_i.positive? %>;
           <%= evidence["shared"] %> left out because other listings have them<% end %><% if evidence["shared_similar"].to_i.positive? %>;
           <%= evidence["shared_similar"] %> similar left out because other listings have one alike<% end %><% if evidence.dig("photos", "old").to_i.positive? && evidence.dig("fingerprinted", "old").to_i.zero? %>;
           the product's photos have no visual fingerprint yet (bin/rails imports:fingerprints)<% end %>
-          <% if evidence["carries"] %><span class="text-emerald-700">: they carry a join on <%= Imports::Successors.carried_by_text(evidence["carries"]) %></span><% end %>
+          <% if evidence["carries"] %><span class="font-medium text-success-ink">: they carry a join on <%= Imports::Successors.carried_by_text(evidence["carries"]) %></span><% end %>
         </dd>
-        <dt class="text-zinc-500">The model</dt>
+        <dt class="font-semibold text-muted">The model</dt>
         <dd>
           <% case answer && answer["result"] %>
           <% when nil %>
@@ -127,11 +127,11 @@
           <% else %>
             <%= answer["same_statue"] || "no answer" %>, likelihood <%= answer["likelihood"] || "none" %>,
             <%= Array(answer["differences"]).any? ? "differences: #{Array(answer['differences']).map { |entry| "#{entry['aspect']} (#{entry['detail']})" }.join(', ')}" : "no difference" %>
-            <span class="text-zinc-400">(<%= answer["model"] %>, <%= answer.dig("photos", "old") %> and <%= answer.dig("photos", "new") %> photos shown)</span>
+            <span class="text-muted">(<%= answer["model"] %>, <%= answer.dig("photos", "old") %> and <%= answer.dig("photos", "new") %> photos shown)</span>
           <% end %>
         </dd>
         <% if candidate.open? && candidate.reasons.any? %>
-          <dt class="text-zinc-500">Not joined by itself</dt>
+          <dt class="font-semibold text-muted">Not joined by itself</dt>
           <dd><%= candidate.reasons.map { |code| Imports::Successors.not_joined_text(code) }.join("; ") %>.</dd>
         <% end %>
       </dl>
@@ -139,9 +139,9 @@
       <% if agreeing.any? %>
         <ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <% agreeing.each do |left, right, how| %>
-            <li class="rounded-md border border-zinc-200 p-2 text-xs">
+            <li class="rounded-lg border border-line p-2 text-xs">
               <div class="grid grid-cols-2 gap-2"><%= photo.call(left) %><%= photo.call(right) %></div>
-              <p class="mt-1 text-zinc-500">#<%= left.position + 1 %> and #<%= right.position + 1 %>: <%= how %></p>
+              <p class="mt-1 text-muted">#<%= left.position + 1 %> and #<%= right.position + 1 %>: <%= how %></p>
             </li>
           <% end %>
         </ul>
@@ -149,27 +149,27 @@
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <% [ [ "The product of the shop", old_photos.values ], [ "The new listing", new_photos.values ] ].each do |title, images| %>
             <div>
-              <p class="text-xs font-medium uppercase tracking-wide text-zinc-500"><%= title %></p>
+              <p class="text-xs font-semibold uppercase tracking-wide text-muted"><%= title %></p>
               <% if images.any? %>
                 <div class="mt-1 grid grid-cols-3 gap-2"><% images.first(3).each do |image| %><%= photo.call(image) %><% end %></div>
               <% else %>
-                <p class="mt-1 text-xs text-zinc-500">No approved photo.</p>
+                <p class="mt-1 text-xs text-muted">No approved photo.</p>
               <% end %>
             </div>
           <% end %>
         </div>
       <% end %>
 
-      <div class="flex flex-wrap items-center gap-2 border-t border-zinc-200 pt-3">
+      <div class="flex flex-wrap items-center gap-2 border-t border-line pt-3">
         <% if candidate.joined? %>
-          <%= button_to "Undo", undo_join_admin_product_preparation_path(product, candidate_id: candidate.id), method: :delete, class: secondary,
+          <%= button_to "Undo", undo_join_admin_product_preparation_path(product, candidate_id: candidate.id), method: :delete, class: "btn btn-secondary",
                 form: { data: { turbo_confirm: "Undo the join? The product reads its former listing again and the new listing gets its own product back. What a maintenance run wrote stays." } } %>
-          <span class="text-xs text-zinc-500">The ledger, the shop's variants and what was written to the shop stay as they are.</span>
+          <span class="text-xs text-muted">The ledger, the shop's variants and what was written to the shop stay as they are.</span>
         <% else %>
-          <%= button_to "The same statue: join", join_successor_admin_product_preparation_path(product, candidate_id: candidate.id), class: primary,
+          <%= button_to "The same statue: join", join_successor_admin_product_preparation_path(product, candidate_id: candidate.id), class: "btn btn-primary",
                 form: { data: { turbo_confirm: "Join? The product of the shop reads the new listing from now on, with the same variants of the shop and the same ledger." } } %>
-          <%= button_to "Another statue", refuse_successor_admin_product_preparation_path(product, candidate_id: candidate.id), class: secondary %>
-          <span class="text-xs text-zinc-500">"Another statue" prepares the new listing as a product of its own; whether the shop's product is another statue is still asked there.</span>
+          <%= button_to "Another statue", refuse_successor_admin_product_preparation_path(product, candidate_id: candidate.id), class: "btn btn-secondary" %>
+          <span class="text-xs text-muted">"Another statue" prepares the new listing as a product of its own; whether the shop's product is another statue is still asked there.</span>
         <% end %>
       </div>
     </div>

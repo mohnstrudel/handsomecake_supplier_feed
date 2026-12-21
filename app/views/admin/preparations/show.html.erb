@@ -56,8 +56,7 @@
       </div>
 
       <div id="successors" class="scroll-mt-4">
-        <%# The class strings the successor panels still take as locals (#77, PR 4b rebuilds them next). %>
-        <%= render "successors", successors: @successors, prepared: prepared, product: @product, card: "card", heading: "card-title", primary: "btn btn-primary", secondary: "btn btn-secondary" %>
+        <%= render "successors", successors: @successors, prepared: prepared, product: @product %>
       </div>
 
       <%= render "shop", shop: @shop %>
