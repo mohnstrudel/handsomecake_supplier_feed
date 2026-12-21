@@ -1,0 +1,187 @@
+require "rails_helper"
+
+# The lines of a listing's description the variant question carries
+# (owner, 2026-12-21, #96): the stored text, cut by code, line by line.
+# The four recorded FNC pages are the evidence of what the boilerplate is.
+RSpec.describe Imports::ListingDescription do
+  let(:boilerplate) { Suppliers::Fnc::Adapter.description_boilerplate }
+
+  def cut(text) = described_class.new(text, boilerplate: boilerplate)
+  def stored(name) = parse_fnc_product(name).description
+
+  describe "the cut, on the recorded pages" do
+    it "leaves nothing of Messmer's, Ruri's and Yagami's descriptions: they say nothing about the product" do
+      %w[messmer ruri yagami].each do |name|
+        description = cut(stored(name))
+
+        expect(description.stored.size).to eq(18), name
+        expect(description.lines).to eq([]), name
+        expect(description).not_to be_any
+      end
+    end
+
+    it "keeps Naruto's 23 lines about the product, word for word and in their order, and none of the shipping table" do
+      description = cut(stored("naruto_in_stock"))
+
+      expect(description.lines.size).to eq(23)
+      expect(description.lines.first).to eq("*Configuration")
+      expect(description.lines).to include("Weapon accessories", "- Rasengan x2 (LED illuminated)", "Bonus", "EX: extra DLC", "- Cloth scroll *1")
+      expect(description.lines.last).to eq("- Cloth scroll *1")
+      expect(description.lines).to eq(stored("naruto_in_stock").split("\n")[1, 23])
+      expect(description.lines.join("\n")).not_to include("USD", "Shipping", " | ", "FNC Select", "$")
+    end
+
+    it "never changes what the parser stores: the cut is the import layer's" do
+      text = stored("yagami")
+      cut(text)
+
+      expect(text).to include("Deposit:79USD/129USD(paid now)", "FNC Select – Artistry in every detail.")
+    end
+  end
+
+  describe "each rule alone" do
+    it "cuts a table row" do
+      expect(cut("United States | / | $40/40-65USD").lines).to eq([])
+      expect(cut("Region | Scale/Version | Shipping cost range").cut_reason("Region | Scale/Version | Shipping cost range")).to eq(:table_row)
+      expect(cut("A | B").lines).to eq([])
+    end
+
+    it "cuts a line with a money amount, whatever else it says" do
+      expect(cut("B: with LED and backdrop, 349USD").lines).to eq([])
+      expect(cut("Deluxe adds $40").lines).to eq([])
+      expect(cut("x").cut_reason("Second month:80USD/110USD")).to eq(:money_amount)
+      expect(cut("A 1/4 scale statue, 2.0 version").lines).to eq([ "A 1/4 scale statue, 2.0 version" ])
+    end
+
+    it "cuts a line that names payment, shipping or stock" do
+      [
+        "Payment Plan", "we will send invoice to your Paypal every 15th month", "Estimated Shipping cost",
+        "*All above delivery method we used STANDARD delivery method", "No refunds after the deposit", "Instalments are possible", "Only 3 in stock"
+      ].each do |line|
+        expect(cut(line).lines).to eq([]), line
+        expect(cut("x").cut_reason(line)).to eq(:payment_or_shipping), line
+      end
+    end
+
+    it "cuts a label line of a price, a deposit, a month of the plan, an edition size, a scale or a release time" do
+      [
+        "Price: on request", "Full price: see above", "Balance: later", "First month: half", "3rd month: the rest", "Edition size: 299",
+        "ES: 500 pcs", "Limited quantity: 300", "Scale: 1/4", "- Scale：1/6", "Release time: Q3 2027", "Estimated release time: 2027",
+        "Release date: soon", "ETA: Q2"
+      ].each do |line|
+        expect(cut("x").cut_reason(line)).to eq(:label), line
+      end
+      expect(cut("Limited: with an extra head").lines).to eq([ "Limited: with an extra head" ])
+      expect(cut("Scaled down from the 1/4 version").lines).to eq([ "Scaled down from the 1/4 version" ])
+    end
+
+    it "cuts the supplier's standing line, and only where the adapter names one" do
+      line = "FNC Select – Artistry in every detail. Redefine collection with excellence."
+
+      expect(cut(line).lines).to eq([])
+      expect(cut("x").cut_reason(line)).to eq(:boilerplate)
+      expect(described_class.new(line).lines).to eq([ line ])
+      expect(Suppliers::BaseAdapter.description_boilerplate).to eq([])
+    end
+
+    it "keeps a line about the product as it is: nothing is rewritten or joined" do
+      text = "A: Statue only\n\n  B:   with   LED  base\r\nC) with backdrop"
+
+      expect(cut(text).lines).to eq([ "A: Statue only", "B: with LED base", "C) with backdrop" ])
+    end
+  end
+
+  describe "the bounds" do
+    it "takes at most 60 lines" do
+      expect(cut((1..80).map { |number| "Part #{number}" }.join("\n")).lines.size).to eq(60)
+    end
+
+    it "takes whole lines up to 2,500 characters and leaves the rest out" do
+      lines = Array.new(30) { |index| "#{index} #{'x' * 97}" }
+      description = cut(lines.join("\n"))
+
+      expect(description.lines.sum(&:size)).to be <= 2_500
+      expect(description.lines).to eq(lines.first(description.lines.size))
+      expect(description.lines.size).to eq(2_500 / 100)
+    end
+
+    it "shortens a line longer than 300 characters to 300" do
+      expect(cut("x" * 400).lines).to eq([ "x" * 300 ])
+    end
+
+    it "has its bounds as constants" do
+      expect([ described_class::MAX_LINES, described_class::LIMIT, described_class::LINE_LIMIT ]).to eq([ 60, 2_500, 300 ])
+    end
+  end
+
+  describe "the lines that name a value" do
+    # Each label form with its example; a form is added only with one.
+    it "reads a letter with a separator: \"A: …\", \"B. …\", \"C) …\", \"D - …\", also after a bullet" do
+      description = cut("A: statue only\nB. with a scenic base\nC) with a backdrop\nD - with LED\n- E: with a second figure\n• F) bust")
+
+      expect(%w[A B C D E F].map { |letter| description.naming(letter) }).to eq([ [ 1 ], [ 2 ], [ 3 ], [ 4 ], [ 5 ], [ 6 ] ])
+      expect(description.worded("B")).to eq([ "with a scenic base" ])
+    end
+
+    it "reads a filler word before the letter: \"Version A\", \"Ver. B: …\", \"Edition C\"" do
+      description = cut("Version A\nVer. B: with LED\nEdition C - the bust\nColour D: red")
+
+      expect(%w[A B C D].map { |letter| description.naming(letter) }).to eq([ [ 1 ], [ 2 ], [ 3 ], [ 4 ] ])
+      expect(description.worded("A")).to eq([ "" ])
+      expect(description.worded("B")).to eq([ "with LED" ])
+      expect(description.worded("C")).to eq([ "the bust" ])
+    end
+
+    it "reads the letter before \"ver.\", \"version\" or \"edition\" and a separator or the end: \"A ver.: …\", \"B version\", \"C edition - …\"" do
+      description = cut("A ver.: statue only\nB version\nC edition - with backdrop")
+
+      expect(%w[A B C].map { |letter| description.naming(letter) }).to eq([ [ 1 ], [ 2 ], [ 3 ] ])
+      expect(description.worded("A")).to eq([ "statue only" ])
+      expect(description.worded("C")).to eq([ "with backdrop" ])
+    end
+
+    it "takes no letter followed by a word for a label" do
+      [
+        "A stunning statue", "A version with LED is also available", "Version Alpha", "Edition size kept small", "A ver. statue only", "Bonus", "- A statue"
+      ].each do |line|
+        description = cut(line)
+        expect(description.label(line)).to be_nil, line
+        expect(description.naming("A")).to eq([]), line
+        expect(description.naming("B")).to eq([]), line
+      end
+    end
+
+    it "names a worded value where its own words stand in the line, in their order" do
+      description = cut("*Configuration\nEX: extra DLC\nThe bareleg version comes with shoes\nLeg bare, no shoes\nRegular version: statue only")
+
+      expect(description.naming("EX ver.")).to eq([ 2 ])
+      expect(description.naming("Bareleg")).to eq([ 3 ])
+      expect(description.naming("Regular")).to eq([ 5 ])
+      expect(description.naming("Black pantyhose")).to eq([])
+    end
+
+    it "names a value with a letter by its label and by its words, never by a bare letter in running text" do
+      description = cut("A: Red dress\nB (with LED): the base lights up\nA lit base\nThe second version comes with LED")
+
+      expect(description.naming("A")).to eq([ 1 ])
+      expect(description.naming("Version A")).to eq([ 1 ])
+      expect(description.naming("A: Red apple")).to eq([ 1 ])
+      expect(description.naming("B (with LED)")).to eq([ 2 ])
+    end
+
+    it "reads the letter of an option value: bare, the supplier's, or before a parenthesis" do
+      expect(%w[A Version\ B b].map { |text| described_class.letter_of(text) }).to eq(%w[A B B])
+      expect(described_class.letter_of("A: Red apple")).to eq("A")
+      expect(described_class.letter_of("B (with LED)")).to eq("B")
+      expect([ "Bareleg", "EX ver", "Regular", "A stunning", "" ].map { |text| described_class.letter_of(text) }).to all(be_nil)
+    end
+
+    it "gives every line labelled with a letter, so that two lines with different words can be told" do
+      description = cut("A: Regular version\nA: Deluxe version\nA: Deluxe base not included")
+
+      expect(description.worded("A")).to eq([ "Regular version", "Deluxe version", "Deluxe base not included" ])
+      expect(description.labelled_lines("A")).to eq([ 1, 2, 3 ])
+      expect(description.worded("B")).to eq([])
+    end
+  end
+end

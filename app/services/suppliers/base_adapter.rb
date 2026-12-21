@@ -91,6 +91,15 @@ module Suppliers
       raise NotImplementedError
     end
 
+    # --- The import layer -------------------------------------------------
+
+    # Lines the supplier writes into every description and that say nothing
+    # about the product: patterns a whole description line is matched
+    # against. The import layer leaves them out of what a model is shown
+    # (Imports::ListingDescription); the stored description keeps them, so
+    # the feed delivers what the supplier wrote. Pure, no request.
+    def self.description_boilerplate = []
+
     # --- Helpers -------------------------------------------------------------
 
     def canonical_product_url(url)

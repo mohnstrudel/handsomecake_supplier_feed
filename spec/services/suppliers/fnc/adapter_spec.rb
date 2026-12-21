@@ -4,6 +4,24 @@ RSpec.describe Suppliers::Fnc::Adapter do
   let(:supplier) { create(:fnc_supplier) }
   let(:adapter) { supplier.adapter_instance }
 
+  # The import layer leaves FNC's standing first line out of what a model
+  # is shown (#96); the stored description keeps it.
+  describe ".description_boilerplate" do
+    it "matches the first line of every recorded page and no line about a product" do
+      %w[messmer ruri yagami naruto_in_stock].each do |name|
+        first, *rest = parse_fnc_product(name).description.split("\n")
+
+        expect(described_class.description_boilerplate).to be_any { |pattern| first.match?(pattern) }, name
+        expect(rest.grep(Regexp.union(described_class.description_boilerplate))).to be_empty, name
+      end
+    end
+
+    it "is a list of patterns, nothing of the supplier's database rows, and asks the supplier nothing" do
+      expect(described_class.description_boilerplate).to all(be_a(Regexp))
+      expect(described_class.description_boilerplate).to be_frozen
+    end
+  end
+
   describe ".canonical_product_url" do
     def canonical(url) = described_class.canonical_product_url(supplier, url)
 

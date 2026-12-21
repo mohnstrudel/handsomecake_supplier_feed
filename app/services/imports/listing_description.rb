@@ -1,0 +1,164 @@
+module Imports
+  # The lines of a listing's stored description a model may be shown, cut
+  # by code (owner, 2026-12-21, #96; docs/IMPORT.md, "Variants"). Pure: it
+  # reads the text it is given and writes nothing. `products.description`
+  # stays as the supplier wrote it, so the feed keeps delivering that; the
+  # cut is the import layer's.
+  #
+  #   description = Imports::ListingDescription.new(product.description, boilerplate: adapter.description_boilerplate)
+  #   description.lines          # => ["*Configuration", "- Head sculpt *1 (Sage Mode, serious expression)", …]
+  #   description.naming("EX")   # => [19]
+  #   description.worded("A")    # => ["Regular version"]
+  #
+  # Whole lines in the supplier's order, none rewritten or joined: a line
+  # that is cut is evidence the model lacks, never wrong evidence. A line
+  # is cut, in this order, where it is
+  # 1. a table row (the parser flattens every table to "cell | cell");
+  # 2. a line with a money amount (Ai::MoneyAmounts);
+  # 3. a line that names payment, shipping or stock (PAYMENT_OR_SHIPPING);
+  # 4. a "Label: value" line whose label is a price, a deposit, a month of
+  #    the payment plan, an edition size, a scale or a release time
+  #    (LABELS);
+  # 5. a standing line of the supplier (the adapter's
+  #    description_boilerplate).
+  # The question about the variants is shown no price and no stock
+  # (AGENTS.md, "Changing the model work").
+  class ListingDescription
+    # The bounds: constants, never a setting.
+    MAX_LINES = 60
+    LIMIT = 2_500
+    LINE_LIMIT = 300
+
+    TABLE_ROW = / \| /
+    # A closed list of words: a line with one of them is about payment,
+    # shipping or stock, never about what a version contains.
+    PAYMENT_OR_SHIPPING = /\b(?:shipping|delivery|deposits?|payments?|invoices?|paypal|instal{1,2}ments?|refunds?|stock)\b/i
+    # A bullet or a dash before a line's label.
+    BULLET = /[\s*•·●▪◆★☆\-–—]*/
+    # Labels whose value is a fact of rule 1 or a payment.
+    LABELS = /
+      \A#{BULLET}
+      (?:
+        (?:full\s|total\s|retail\s|original\s|final\s)?price | deposit | (?:remaining\s)?balance |
+        (?:first|second|third|fourth|fifth|sixth|final|last|\d+(?:st|nd|rd|th))\smonth |
+        edition\ssize | limited\s(?:edition\s)?(?:size|quantity) | es |
+        scale |
+        (?:estimated\s)?release(?:\stime|\sdate|\speriod)? | eta
+      )
+      \s*[:：]
+    /xi
+
+    # The label forms that name a value by its letter L, a closed list
+    # (each with an example in the spec; a form is added only with one):
+    # "A: …", "B. …", "C) …", "D - …", as VariantReading::LETTER reads an
+    # option value;
+    LETTER_LABEL = /\A#{BULLET}(?<letter>[A-Za-z])\s*[:.)\-–—](?:\s*(?<rest>\S.*))?\z/
+    # "Version A", "Ver. B: …", "Edition C", the filler words of
+    # VariantReading::FILLER before the letter;
+    FILLER_LABEL = /\A#{BULLET}#{VariantReading::FILLER}\s*(?<letter>[A-Za-z])(?=[\s:.)\-–—]|\z)\s*[:.)\-–—]?(?:\s*(?<rest>\S.*))?\z/
+    # "A ver.: …", "B version", "C edition - …": the letter before "ver.",
+    # "version" or "edition", followed by a separator or the end of the
+    # line. Not a label: "A version with LED is also available".
+    LETTER_FILLER_LABEL = /\A#{BULLET}(?<letter>[A-Za-z])\s+(?:ver(?:sion)?|edition)\b\.?\s*(?:[:)\-–—]\s*(?<rest>\S.*)?|\z)/i
+    LABEL_FORMS = [ LETTER_LABEL, FILLER_LABEL, LETTER_FILLER_LABEL ].freeze
+    # A value whose letter is a letter followed by what it adds: "B (with
+    # LED)" is B.
+    PARENTHESISED = /\A([A-Z])\s*\(/
+
+    # The letter a supplier's option value is labelled with, or nil: a bare
+    # letter after the filler words ("A", "Version B"), a supplier's
+    # letter ("A: Red apple"), or a letter before a parenthesis ("B (with
+    # LED)").
+    def self.letter_of(text)
+      text = text.to_s.squish
+      bare = Shopify::References.key(text.gsub(VariantReading::FILLER, " ")).to_s
+      return bare.upcase if bare.match?(/\A[a-z]\z/)
+
+      (text[VariantReading::LETTER, 1] || text[PARENTHESISED, 1])&.upcase
+    end
+
+    attr_reader :lines, :stored
+
+    # text: the stored description. boilerplate: the supplier's standing
+    # lines, as patterns (Suppliers::BaseAdapter.description_boilerplate).
+    def initialize(text, boilerplate: [])
+      @boilerplate = Array(boilerplate)
+      @stored = text.to_s.split(/\r?\n/).map(&:squish).reject(&:empty?)
+      @lines = bounded(@stored.reject { |line| cut?(line) })
+    end
+
+    def any? = lines.any?
+    def size = lines.size
+
+    # Why a line is cut, or nil where it is kept.
+    def cut_reason(line)
+      if line.match?(TABLE_ROW) then :table_row
+      elsif Ai::MoneyAmounts.find(line).any? then :money_amount
+      elsif line.match?(PAYMENT_OR_SHIPPING) then :payment_or_shipping
+      elsif line.match?(LABELS) then :label
+      elsif @boilerplate.any? { |pattern| line.match?(pattern) } then :boilerplate
+      end
+    end
+
+    def cut?(line) = !cut_reason(line).nil?
+
+    # The numbers (from 1) of the lines that name a value: by its letter as
+    # a label (LABEL_FORMS), or where the value's own words stand in the
+    # line, in their order. A bare letter is no word: "A" is named only by
+    # a label, never by the article in "A stunning statue".
+    def naming(value)
+      letter = self.class.letter_of(value)
+      wanted = value_words(value)
+      lines.each_with_index.filter_map do |line, index|
+        index + 1 if (letter && label(line) == letter) || (wanted && contains?(words(line), wanted))
+      end
+    end
+
+    # What the lines labelled with this letter say after the label, each
+    # squished; empty where no line is.
+    def worded(letter)
+      letter = letter.to_s.upcase
+      lines.filter_map { |line| (match = labelled(line)) && match[:letter].upcase == letter ? match[:rest].to_s.squish : nil }
+    end
+
+    # The numbers of the lines labelled with this letter.
+    def labelled_lines(letter)
+      letter = letter.to_s.upcase
+      lines.each_with_index.filter_map { |line, index| index + 1 if label(line) == letter }
+    end
+
+    # The letter a line is labelled with, or nil.
+    def label(line) = labelled(line)&.[](:letter)&.upcase
+
+    private
+
+    def labelled(line) = LABEL_FORMS.lazy.filter_map { |form| line.match(form) }.first
+
+    # Whole lines, each at most LINE_LIMIT characters, up to MAX_LINES and
+    # LIMIT characters in all; the rest is left out.
+    def bounded(kept)
+      total = 0
+      kept.each_with_object([]) do |line, result|
+        line = line[0, LINE_LIMIT]
+        break result if result.size >= MAX_LINES || total + line.size > LIMIT
+
+        total += line.size
+        result << line
+      end
+    end
+
+    # The value's own words, without the filler words and without a
+    # supplier's letter before it; nil where nothing but letters and
+    # numbers is left.
+    def value_words(value)
+      text = value.to_s.squish
+      text = text.sub(/\A[A-Za-z]\s*[:.)\-–—]\s*/, "") if text.match?(VariantReading::LETTER)
+      list = words(text.gsub(VariantReading::FILLER, " "))
+      list if list.any? { |word| word.match?(/[a-z]{2}/) }
+    end
+
+    def words(text) = Names.slug(text).split("-")
+
+    def contains?(haystack, needle) = haystack.each_cons(needle.size).any?(needle)
+  end
+end
