@@ -130,8 +130,44 @@ RSpec.describe Imports::VariantScope do
       expect(described(version(1, identified_by: "unclear", lines: [ 1 ], stated: true), version(2, base: "scenic", exceeds: [ 1 ])).kind).to eq(:tiers)
     end
 
-    it "is identified by the description where code found the line" do
-      expect(described(version(1, identified_by: "description"), version(2, base: "scenic", exceeds: [ 1 ])).kind).to eq(:tiers)
+    it "is identified by the description where code found the line, and only there" do
+      expect(described(version(1, identified_by: "description", stated: true), version(2, base: "scenic", exceeds: [ 1 ])).kind).to eq(:tiers)
+      expect(described(version(1, identified_by: "description"), version(2, base: "scenic", exceeds: [ 1 ])).reason).to eq("neither the photos nor the description say which version is which")
+      expect(verdict(version(1, identified_by: "description", stated: true), version(2, base: "scenic", exceeds: [ 1 ])).reason).to eq("the photos do not say which version is which")
+    end
+
+    # The review of #96 (scope_probe.rb): a stated version's photos count
+    # only where the model knew them; "remaining" rests only on a version
+    # known by a label, its words or the description.
+    it "counts the photos of a stated version the model did not know as none: told by its lines alone" do
+      unknown_photos = stated(2, photos: [ 1, 2 ], base: "scenic", backdrop: "yes", exceeds: [ 1 ])
+
+      expect(described(stated(1), unknown_photos)).to have_attributes(kind: :tiers, order: [ 1, 2 ])
+      expect(described(stated(1), unknown_photos.merge("stated" => false)).reason).to eq("neither the photos nor the description say which version is which")
+    end
+
+    it "does not let \"remaining\" rest on a version that is merely stated" do
+      remaining = version(2, photos: [ 1, 2 ], identified_by: "remaining", base: "scenic", backdrop: "yes", exceeds: [ 1 ])
+
+      expect(described(stated(1), remaining).reason).to eq("neither the photos nor the description say which version is which")
+      %w[label words].each do |known|
+        expect(described(version(1, identified_by: known), remaining).kind).to eq(:tiers), known
+      end
+      expect(described(stated(1, photos: [ 3 ], identified_by: "description"), remaining).kind).to eq(:tiers)
+    end
+
+    it "honours no \"stated\" in a call without the description" do
+      both = [ stated(1), stated(2, photos: [ 1, 2 ], base: "scenic", backdrop: "yes", exceeds: [ 1 ]) ]
+
+      expect(described_class.call(both, description: true).kind).to eq(:tiers)
+      expect(described_class.call(both).reason).to eq("a version is in no photo")
+    end
+
+    it "is not told where the model was not sure, or a fact of a stated version is unclear" do
+      richer = stated(2, photos: [ 1, 2 ], base: "scenic", backdrop: "yes", exceeds: [ 1 ])
+
+      expect(described(stated(1), richer.merge("certainty" => "medium")).reason).to eq("the model was not sure of what the photos and the description show")
+      expect(described(stated(1), richer.merge("backdrop" => "unclear")).reason).to eq("the photos and the description do not show what a version contains")
     end
 
     it "is not told on the model's word: lines it named that do not name the version state nothing" do
@@ -166,9 +202,9 @@ RSpec.describe Imports::VariantScope do
       expect(described(version(1, identified_by: "remaining"), version(2, identified_by: "remaining")).kind).to eq(:not_told)
     end
 
-    it "says the photos alone where no description was shown" do
+    it "says the photos alone where no description was shown, and takes nothing as stated there" do
       expect(verdict(version(1), version(2, photos: [])).reason).to eq("a version is in no photo")
-      expect(verdict(version(1), version(2, photos: [], stated: true, base: "scenic", exceeds: [ 1 ])).kind).to eq(:tiers)
+      expect(verdict(version(1), version(2, photos: [], stated: true, base: "scenic", exceeds: [ 1 ])).reason).to eq("a version is in no photo")
     end
   end
 end

@@ -717,8 +717,12 @@ its own words (`ListingDescription#naming`, 17): the model's word alone
 states nothing, and `identified_by` `description` counts only there
 (otherwise it is recorded as `unclear`). The versions, combinations aside, are
 told only where each is in a photo and identified (`remaining` at most
-once, and only of two), or stated, has no scope fact `unclear` and is described with
-certainty `high` (14). They are tiers only where they form a strict chain,
+once, only of two, and only where the other is identified by `label`,
+`words` or `description`, not merely stated), or stated, has no scope fact
+`unclear` and is described with certainty `high` (14). The photos of a
+stated version the model did not identify count as none: it is told by its
+lines alone. `VariantScope` honours "stated" and `description` only where
+the question carried the description. They are tiers only where they form a strict chain,
 each at least equal in base, backdrop, further figures and extra parts and
 greater in one (base: none < plain < scenic), and `exceeds` states the same
 order; facts alone or `exceeds` alone are not enough (15). Level is every

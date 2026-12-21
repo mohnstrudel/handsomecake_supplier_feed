@@ -15,8 +15,11 @@ module Imports
   # "lines", "stated" }, for the values of the option that are no
   # combination. "stated": code found that a line of the supplier's
   # description the model named names the version (owner, 2026-12-21, #96;
-  # Ai::Tasks::ReadVariantOptions, check 17). A stated version is told
-  # where no photo shows it; everything else of checks 14 to 16 stays.
+  # Ai::Tasks::ReadVariantOptions, check 17), and only where the question
+  # carried the description. A stated version is told where no photo
+  # shows it; a stated version whose photos the model did not know by a
+  # label, its words or the description counts as one in no photo, told
+  # by its lines alone. Everything else of checks 14 to 16 stays.
   class VariantScope
     # The scope facts and their order. Lighting is recorded and never counts
     # as more scope by itself (the owner's example: a statue sold once with
@@ -29,8 +32,11 @@ module Imports
     }.freeze
     FACTS = RANKS.keys.freeze
     UNCLEAR = "unclear".freeze
-    # How a version is known; "remaining" only for the other of two.
+    # How a version is known; "remaining" only for the other of two, and
+    # only where that one is known by a label, its words or the
+    # description (ANCHORS), not merely stated.
     IDENTIFIED = %w[label words description remaining].freeze
+    ANCHORS = %w[label words description].freeze
     SURE = "high".freeze
     COUNTS = (2..3)
 
@@ -78,17 +84,30 @@ module Imports
         return @description ? "a version is in no photo, and no line of the description that names it says what it contains" : "a version is in no photo"
       end
       unknown = @description ? "neither the photos nor the description say which version is which" : "the photos do not say which version is which"
-      return unknown unless @versions.all? { |version| described?(version) || IDENTIFIED.include?(version["identified_by"]) }
+      return unknown unless @versions.all? { |version| shown?(version) || described?(version) }
 
-      remaining = @versions.count { |version| version["identified_by"] == "remaining" }
-      return unknown if remaining > 1 || (remaining == 1 && @versions.size != 2)
+      remaining = @versions.select { |version| version["identified_by"] == "remaining" }
+      return unknown if remaining.size > 1
+      return unknown if remaining.one? && (@versions.size != 2 || !anchored?((@versions - remaining).first))
       return "#{sources} do not show what a version contains" if @versions.any? { |version| FACTS.any? { |fact| rank(version, fact).nil? } }
 
       "the model was not sure of what #{sources} show" unless @versions.all? { |version| version["certainty"] == SURE }
     end
 
-    # Stated by the description (check 17).
-    def described?(version) = version["stated"] == true
+    # Stated by the description (check 17), where the question carried it:
+    # a direct call without the description honours no "stated".
+    def described?(version) = @description && version["stated"] == true
+
+    # Known in the photos: by a label, its words, as the remaining one, or
+    # by the description where a line states it.
+    def identified?(version) = version["identified_by"] == "description" ? described?(version) : IDENTIFIED.include?(version["identified_by"])
+
+    # In a photo, and known there.
+    def shown?(version) = Array(version["photos"]).any? && identified?(version)
+
+    # The other of two that "remaining" rests on is known by a label, its
+    # words or the description, not merely stated.
+    def anchored?(version) = ANCHORS.include?(version["identified_by"]) && identified?(version)
     def sources = @description ? "the photos and the description" : "the photos"
 
     def rank(version, fact) = RANKS.fetch(fact).index(version[fact])
