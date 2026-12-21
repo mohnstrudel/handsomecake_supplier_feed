@@ -1,0 +1,27 @@
+<%# One push of the section "Shop": a dry run or a write, what it was for, its steps in a line, what stood in the way, and, for the latest one, its notes. It shows the stored row. %>
+<div class="flex flex-wrap items-center gap-2">
+  <%= badge push.status %>
+  <span class="font-semibold text-ink"><%= push.dry_run? ? "Dry run" : "Write" %></span>
+  <% if push.action %><span class="text-muted"><%= { "create" => "create a draft", "complete" => "complete the shop's product", "activate" => "activate the draft", "maintain" => "keep the stock and prices" }.fetch(push.action) %></span><% end %>
+  <span class="text-xs text-muted">for <%= push.started_by %>, <%= timestamp(push.finished_at || push.created_at) %></span>
+</div>
+<% if push.steps.any? %>
+  <p class="mt-1 text-xs text-muted"><%= push.steps.map { |step| "#{step['name'].tr('_', ' ')}: #{step['status']}" }.join(" · ") %></p>
+<% end %>
+<% if (creating = push.steps.detect { |step| step["name"] == "create_product" }) %>
+  <p class="mt-1 text-xs text-muted">New product: <%= Shopify::PushReport.filed_as(creating) %></p>
+<% end %>
+<% if push.planned? && push.steps_after_readings.empty? %>
+  <p class="mt-1 text-xs text-muted"><%= if push.activation? then "Nothing to send: there is nothing to activate."
+                                         elsif push.maintenance? then "Nothing to send: the stock is what the rule wants, and nothing else is due."
+                                         else "Nothing to send: the shop's product lacks nothing."
+                                         end %></p>
+<% end %>
+<% push.blockers.each do |problem| %>
+  <p class="mt-1 text-xs text-error-ink"><code class="font-mono"><%= problem["code"] %></code> <%= problem["detail"] %></p>
+<% end %>
+<% if notes %>
+  <% push.notes.each do |problem| %>
+    <p class="mt-1 text-xs text-muted"><code class="font-mono"><%= problem["code"] %></code> <%= problem["detail"] %></p>
+  <% end %>
+<% end %>

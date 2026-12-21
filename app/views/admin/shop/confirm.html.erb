@@ -3,25 +3,22 @@
 <% what = if activation then "Activate the draft" elsif maintenance then "Write the stock and prices" else "Push into the shop" end %>
 <% content_for :title, "#{@product.title} · #{what.downcase}" %>
 <%
-  card = "card"
-  heading = "card-title"
-  primary = "btn btn-danger"
   preview = @preview
   link = @prepared.shop_product
 %>
 
-<div class="mb-3 text-sm"><%= link_to "← Back to the product", admin_product_preparation_path(@product, anchor: "shop"), class: "text-zinc-500 underline" %></div>
+<div class="mb-3"><%= link_to safe_join([ icon("arrow-left"), "Back to the product" ]), admin_product_preparation_path(@product, anchor: "shop"), class: "btn btn-secondary" %></div>
 <h1 class="page-title"><%= what %></h1>
 
-<section class="mt-4 <%= card %>">
-  <h2 class="<%= heading %>">What would be written</h2>
-  <dl class="grid grid-cols-1 gap-x-6 gap-y-2 px-4 py-3 text-sm sm:grid-cols-[10rem_1fr]">
-    <dt class="text-zinc-500">Product</dt>
-    <dd><span class="font-medium"><%= @prepared.title.presence || @product.title %></span>
-      <span class="text-xs text-zinc-500">(prepared product <%= @prepared.id %>, supplier product <%= @product.id %>)</span></dd>
-    <dt class="text-zinc-500">Shop</dt>
-    <dd class="font-mono"><%= @domain || "not configured" %></dd>
-    <dt class="text-zinc-500">In the shop</dt>
+<section class="card mt-5">
+  <h2 class="card-title">What would be written</h2>
+  <dl class="grid grid-cols-1 gap-x-6 gap-y-2 px-4 pb-4 text-sm text-ink sm:grid-cols-[10rem_1fr]">
+    <dt class="text-muted">Product</dt>
+    <dd><span class="font-semibold"><%= @prepared.title.presence || @product.title %></span>
+      <span class="text-xs text-muted">(prepared product <%= @prepared.id %>, supplier product <%= @product.id %>)</span></dd>
+    <dt class="text-muted">Shop</dt>
+    <dd class="font-mono text-ink"><%= @domain || "not configured" %></dd>
+    <dt class="text-muted">In the shop</dt>
     <dd>
       <% if activation %>
         Activates the draft <span class="font-mono text-xs"><%= link&.shopify_product_id %></span><% if link&.title %> "<%= link.title %>"<% end %>:
@@ -40,51 +37,40 @@
       <% end %>
     </dd>
     <% if preview %>
-      <dt class="text-zinc-500">The dry run</dt>
+      <dt class="text-muted">The dry run</dt>
       <dd><%= badge preview.status %> of <%= timestamp(preview.created_at) %> for <%= preview.started_by %></dd>
     <% end %>
   </dl>
 
   <% if preview %>
-    <div class="border-t border-zinc-200 px-4 py-3">
-      <h3 class="text-xs font-medium uppercase tracking-wide text-zinc-500">What the dry run would send</h3>
-      <% if preview.steps.empty? %>
-        <p class="mt-1 text-sm text-zinc-600">Nothing.</p>
-      <% else %>
-        <ul class="mt-1 space-y-1 text-sm">
-          <% preview.steps.each do |step| %>
-            <li><span class="font-medium"><%= step["name"].tr("_", " ") %></span>
-              <% if step["status"] != "planned" %><%= badge step["status"] %><% end %>
-              <span class="text-xs text-zinc-500"><%= [ step["operation"], Shopify::PushReport.summary(step) ].compact.join(": ") %></span>
-              <% Array(step["errors"]).each do |error| %><span class="block text-xs text-amber-700"><%= error["message"] %></span><% end %></li>
-          <% end %>
-        </ul>
-      <% end %>
+    <div class="border-t border-line px-4 py-3">
+      <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">What the dry run would send</h3>
+      <%= render "admin/shop/sends", push: preview %>
       <% preview.problems.each do |problem| %>
-        <p class="mt-1 text-xs <%= problem['blocks'] ? 'text-rose-700' : 'text-zinc-500' %>"><code class="font-mono"><%= problem["code"] %></code> <%= problem["detail"] %></p>
+        <p class="mt-1 text-xs <%= problem['blocks'] ? 'text-error-ink' : 'text-muted' %>"><code class="font-mono"><%= problem["code"] %></code> <%= problem["detail"] %></p>
       <% end %>
     </div>
   <% end %>
 </section>
 
 <% if @refusal %>
-  <p class="mt-4 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200" role="alert">Nothing can be <%= if activation then "activated" elsif maintenance then "written" else "pushed" end %> from this dry run. <%= @refusal %></p>
+  <p class="note note-review mt-5" role="alert">Nothing can be <%= if activation then "activated" elsif maintenance then "written" else "pushed" end %> from this dry run. <%= @refusal %></p>
 <% else %>
-  <section class="mt-4 <%= card %>">
-    <h2 class="<%= heading %>">Confirm the write</h2>
-    <%= form_with url: push_admin_product_shop_path(@product), method: :post, class: "space-y-3 px-4 py-3 text-sm" do |form| %>
+  <section class="card mt-5">
+    <h2 class="card-title">Confirm the write</h2>
+    <%= form_with url: push_admin_product_shop_path(@product), method: :post, class: "space-y-3 px-4 pb-4 text-sm text-ink" do |form| %>
       <%= form.hidden_field :preview_id, value: preview.id %>
       <%# The shop this page named: the write is refused when another one is configured by then. %>
       <%= form.hidden_field :shop, value: @domain %>
       <% if maintenance %>
-        <p>This writes the stock<%= " and prices" if link&.created? || preview.steps.any? { |step| step["name"] == "prices" } %> of the product in the live shop <span class="font-mono font-medium"><%= @domain %></span>. The stock is read again first, and the write goes ahead only if it would send what the dry run showed; what was written is read back afterwards. It runs in the background and is not repeated when it fails.</p>
-        <%= form.submit "Write to #{@domain}", class: primary %>
+        <p>This writes the stock<%= " and prices" if link&.created? || preview.steps.any? { |step| step["name"] == "prices" } %> of the product in the live shop <span class="font-mono font-semibold text-ink"><%= @domain %></span>. The stock is read again first, and the write goes ahead only if it would send what the dry run showed; what was written is read back afterwards. It runs in the background and is not repeated when it fails.</p>
+        <%= form.submit "Write to #{@domain}", class: "btn btn-danger" %>
       <% elsif activation %>
-        <p>This makes the product visible to customers in the live shop <span class="font-mono font-medium"><%= @domain %></span>. The draft is read again first, and is activated only if it is still what the plan says; its status is read back afterwards. It runs in the background and is not repeated when it fails.</p>
-        <%= form.submit "Activate in #{@domain}", class: primary %>
+        <p>This makes the product visible to customers in the live shop <span class="font-mono font-semibold text-ink"><%= @domain %></span>. The draft is read again first, and is activated only if it is still what the plan says; its status is read back afterwards. It runs in the background and is not repeated when it fails.</p>
+        <%= form.submit "Activate in #{@domain}", class: "btn btn-danger" %>
       <% else %>
-        <p>This writes to the live shop <span class="font-mono font-medium"><%= @domain %></span>. The shop is read again first, and the write stops at whatever stands in the way by then; the product is read back afterwards. It runs in the background and is not repeated when it fails.</p>
-        <%= form.submit "Write to #{@domain}", class: primary %>
+        <p>This writes to the live shop <span class="font-mono font-semibold text-ink"><%= @domain %></span>. The shop is read again first, and the write stops at whatever stands in the way by then; the product is read back afterwards. It runs in the background and is not repeated when it fails.</p>
+        <%= form.submit "Write to #{@domain}", class: "btn btn-danger" %>
       <% end %>
     <% end %>
   </section>

@@ -1,135 +1,130 @@
 <% content_for :title, "#{@product.title} · history" %>
+<%# The tab "History" (#77, PR 4b; docs/design/README.md, "History"; owner, decision AJ): one list by time of what the supplier changed, what a person decided and what the preparation did; the model work, open, where the card "AI usage" leads (#ai-calls); the tables of the steps and of the image review, folded. It shows what the action loaded and asks nothing further. %>
 <%
-  card = "card"
-  heading = "card-title"
   th = "px-2 py-2 font-medium first:pl-4 last:pr-4"
   td = "px-2 py-2 first:pl-4 last:pr-4"
+  entries = history_entries(@changes, @decisions, @steps)
+  usage = @head.usage
 %>
 
 <%= render layout: "admin/products/header", locals: { head: @head, tab: :history } do %><% end %>
 
-<div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-  <section class="<%= card %>">
-    <h2 class="<%= heading %>">Changes at the supplier</h2>
-    <ul class="divide-y divide-zinc-100 text-sm">
-      <% @changes.each do |change| %>
-        <li class="px-4 py-2.5">
-          <div class="flex flex-wrap items-center gap-2">
-            <%= badge change.change_type, (change.change_type == "price_change" ? :warn : :neutral) %>
-            <% if change.field_name %><code class="font-mono text-xs text-zinc-500"><%= change.field_name %></code><% end %>
-            <span class="ml-auto text-xs text-zinc-500"><%= timestamp(change.detected_at) %></span>
-          </div>
-          <p class="mt-1 break-words text-xs text-zinc-600"><%= change_summary(change) %></p>
-        </li>
-      <% end %>
-      <% if @changes.empty? %><li class="px-4 py-6 text-center text-zinc-500">No changes recorded.</li><% end %>
+<section class="card mt-5">
+  <h2 class="card-title">Timeline</h2>
+  <% if entries.any? %>
+    <ol class="divide-y divide-line border-t border-line text-sm">
+      <%= render partial: "admin/products/history_entry", collection: entries.first(30), as: :entry, locals: { supplier: @product.supplier.name } %>
+    </ol>
+    <% if entries.size > 30 %>
+      <details class="disclosure border-t border-line px-4 py-3">
+        <summary><%= icon "chevron-right" %>Older entries</summary>
+        <ol class="-mx-4 mt-3 divide-y divide-line border-t border-line text-sm">
+          <%= render partial: "admin/products/history_entry", collection: entries.drop(30), as: :entry, locals: { supplier: @product.supplier.name } %>
+        </ol>
+      </details>
+    <% end %>
+  <% end %>
+  <% nothing = [ ("No changes recorded." if @changes.empty?), ("Nobody has decided anything about this product." if @decisions.empty?), ("The product has not been prepared yet." if @steps.empty?) ].compact %>
+  <% if nothing.any? %>
+    <ul class="space-y-1 border-t border-line px-4 py-3 text-sm text-muted">
+      <% nothing.each do |sentence| %><li><%= sentence %></li><% end %>
     </ul>
-  </section>
-
-  <section class="<%= card %>">
-    <h2 class="<%= heading %>">Decisions by a person</h2>
-    <ul class="divide-y divide-zinc-100 text-sm">
-      <% @decisions.each do |decision| %>
-        <li class="px-4 py-2.5">
-          <div class="flex flex-wrap items-center gap-2">
-            <%= badge decision.action, :info %>
-            <span class="text-xs text-zinc-600"><%= decision.decided_by %></span>
-            <span class="ml-auto text-xs text-zinc-500"><%= timestamp(decision.created_at) %></span>
-          </div>
-          <% if decision.details.any? %>
-            <p class="mt-1 break-words text-xs text-zinc-600"><%= decision.details.map { |key, value| "#{key}: #{value.is_a?(Array) ? value.join(', ') : value}" }.join(" · ").truncate(300) %></p>
-          <% end %>
-        </li>
-      <% end %>
-      <% if @decisions.empty? %><li class="px-4 py-6 text-center text-zinc-500">Nobody has decided anything about this product.</li><% end %>
-    </ul>
-  </section>
-</div>
-
-<section class="mt-4 <%= card %>">
-  <h2 class="<%= heading %>">Preparation steps</h2>
-  <div class="overflow-x-auto">
-    <table class="min-w-full text-sm">
-      <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
-        <tr><th class="<%= th %>">Step</th><th class="<%= th %>">Status</th><th class="<%= th %>">Attempts</th><th class="<%= th %>">Started</th><th class="<%= th %>">Finished</th><th class="<%= th %>">Result</th></tr>
-      </thead>
-      <tbody class="divide-y divide-zinc-100">
-        <% @steps.each do |step| %>
-          <tr class="align-top">
-            <td class="<%= td %> font-medium text-zinc-900"><%= step.name.tr("_", " ") %></td>
-            <td class="<%= td %>"><%= badge step.status %></td>
-            <td class="<%= td %> tabular-nums"><%= step.attempts %></td>
-            <td class="<%= td %> text-xs text-zinc-500"><%= timestamp(step.started_at) %></td>
-            <td class="<%= td %> text-xs text-zinc-500"><%= timestamp(step.finished_at) %></td>
-            <td class="<%= td %> text-xs text-zinc-600">
-              <% if step.blocked? %><%= blocked_reason_text(step.blocked_reason) %><% end %>
-              <% if step.error.present? %><span class="text-rose-700"><%= step.error["class"] %>: <%= step.error["message"] %></span><% end %>
-              <% ImportStep::KINDS.each do |kind| %>
-                <% step.reasons(kind).each do |entry| %><span class="block"><span class="text-zinc-400"><%= kind %></span> <code class="font-mono"><%= entry["code"] %></code> <%= entry["detail"].to_s.truncate(160) %></span><% end %>
-              <% end %>
-            </td>
-          </tr>
-        <% end %>
-        <% if @steps.empty? %><tr><td colspan="6" class="px-4 py-6 text-center text-zinc-500">The product has not been prepared yet.</td></tr><% end %>
-      </tbody>
-    </table>
-  </div>
+  <% end %>
 </section>
 
-<section class="mt-4 <%= card %> scroll-mt-4" id="ai-calls">
-  <h2 class="<%= heading %>">Model work
-    <span class="font-normal text-zinc-500"><% usage = @head.usage %>(<%= usage.calls %> paid call<%= "s" unless usage.calls == 1 %>, <%= usage.cached %> from the cache, <%= number_with_delimiter(usage.input) %> input and <%= number_with_delimiter(usage.output) %> output tokens, <%= usd(usage.cost) %> estimated)</span>
+<section class="card mt-5 scroll-mt-4" id="ai-calls">
+  <h2 class="card-title">Model work
+    <span class="text-sm font-normal text-muted">(<%= usage.calls %> paid call<%= "s" unless usage.calls == 1 %>, <%= usage.cached %> from the cache, <%= number_with_delimiter(usage.input) %> input and <%= number_with_delimiter(usage.output) %> output tokens, <%= usd(usage.cost) %> estimated)</span>
   </h2>
-  <div class="overflow-x-auto">
-    <table class="min-w-full text-sm">
-      <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
-        <tr>
-          <th class="<%= th %>">Time</th><th class="<%= th %>">Question</th><th class="<%= th %>">Model</th><th class="<%= th %>">Status</th>
-          <th class="<%= th %> text-right">Input</th><th class="<%= th %> text-right">Cached</th><th class="<%= th %> text-right">Output</th><th class="<%= th %> text-right">Cost</th>
-        </tr>
-      </thead>
-      <tbody class="divide-y divide-zinc-100">
-        <% @ai_requests.each do |request| %>
-          <tr>
-            <td class="<%= td %> text-xs text-zinc-500"><%= timestamp(request.started_at) %></td>
-            <td class="<%= td %>"><%= request.purpose.tr("_", " ") %> <span class="text-xs text-zinc-400"><%= request.prompt_version %></span></td>
-            <td class="<%= td %> text-xs text-zinc-600"><%= request.model %></td>
-            <td class="<%= td %>"><%= badge request.status %><% if request.error.present? %> <span class="text-xs text-rose-700"><%= request.error["class"].to_s.demodulize %></span><% end %></td>
-            <td class="<%= td %> text-right tabular-nums"><%= number_with_delimiter(request.input_tokens) || "—" %></td>
-            <td class="<%= td %> text-right tabular-nums"><%= number_with_delimiter(request.cached_input_tokens) || "—" %></td>
-            <td class="<%= td %> text-right tabular-nums"><%= number_with_delimiter(request.output_tokens) || "—" %></td>
-            <td class="<%= td %> whitespace-nowrap text-right tabular-nums"><%= request.cached? ? "—" : usd(request.estimated_cost, 5) %></td>
-          </tr>
-        <% end %>
-        <% if @ai_requests.empty? %><tr><td colspan="8" class="px-4 py-6 text-center text-zinc-500">No model has been asked about this product.</td></tr><% end %>
-      </tbody>
-    </table>
-  </div>
-  <p class="border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500">Costs are estimates from the token counts and the price list (<code class="font-mono">config/ai_model_prices.yml</code>), in USD.</p>
-</section>
-
-<% if @images.any? %>
-  <section class="mt-4 <%= card %>">
-    <h2 class="<%= heading %>">Content review of the images</h2>
+  <% if @ai_requests.any? %>
     <div class="overflow-x-auto">
       <table class="min-w-full text-sm">
-        <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
-          <tr><th class="<%= th %>">#</th><th class="<%= th %>">Counts as</th><th class="<%= th %>">Review</th><th class="<%= th %>">Reasons</th><th class="<%= th %>">Reviewed by</th><th class="<%= th %>">Decision</th><th class="<%= th %>">File</th></tr>
+        <thead class="text-left text-xs uppercase tracking-wide text-muted">
+          <tr>
+            <th class="<%= th %>">Time</th><th class="<%= th %>">Question</th><th class="<%= th %>">Model</th><th class="<%= th %>">Status</th>
+            <th class="<%= th %> text-right">Input</th><th class="<%= th %> text-right">Cached</th><th class="<%= th %> text-right">Output</th><th class="<%= th %> text-right">Cost</th>
+          </tr>
         </thead>
-        <tbody class="divide-y divide-zinc-100">
-          <% @images.each do |image| %>
-            <tr class="align-top">
-              <td class="<%= td %> tabular-nums"><%= image.position + 1 %></td>
-              <td class="<%= td %>"><%= badge image.status %></td>
-              <td class="<%= td %>"><%= badge image.reviewed_status %></td>
-              <td class="<%= td %> text-xs text-zinc-600"><%= Array(image.reasons).map { |reason| reason.to_s.tr("_", " ") }.join(", ") %><%= " – #{image.note}" if image.note.present? %></td>
-              <td class="<%= td %> text-xs text-zinc-600"><% if (review = image.image_review) %><%= review.decided_by_model || review.model %> · <%= review.basis.tr("_", " ") %> · rules <%= review.rules_version %><% else %>—<% end %></td>
-              <td class="<%= td %> text-xs text-zinc-600"><% if image.decision %><%= image.decision %> by <%= image.decided_by %>, <%= timestamp(image.decided_at) %><% else %>—<% end %></td>
-              <td class="<%= td %> font-mono text-xs text-zinc-400"><%= image.sha256.to_s.first(12) %>…</td>
+        <tbody class="divide-y divide-line border-t border-line">
+          <% @ai_requests.each do |request| %>
+            <tr>
+              <td class="<%= td %> text-xs text-muted"><%= timestamp(request.started_at) %></td>
+              <td class="<%= td %> text-ink"><%= request.purpose.tr("_", " ") %> <span class="text-xs text-muted"><%= request.prompt_version %></span></td>
+              <td class="<%= td %> text-xs text-muted"><%= request.model %></td>
+              <td class="<%= td %>"><%= badge request.status %><% if request.error.present? %> <span class="text-xs text-error-ink"><%= request.error["class"].to_s.demodulize %></span><% end %></td>
+              <td class="<%= td %> text-right tabular-nums text-ink"><%= number_with_delimiter(request.input_tokens) || "—" %></td>
+              <td class="<%= td %> text-right tabular-nums text-ink"><%= number_with_delimiter(request.cached_input_tokens) || "—" %></td>
+              <td class="<%= td %> text-right tabular-nums text-ink"><%= number_with_delimiter(request.output_tokens) || "—" %></td>
+              <td class="<%= td %> whitespace-nowrap text-right tabular-nums text-ink"><%= request.cached? ? "—" : usd(request.estimated_cost, 5) %></td>
             </tr>
           <% end %>
         </tbody>
       </table>
+    </div>
+  <% else %>
+    <p class="border-t border-line px-4 py-3 text-sm text-muted">No model has been asked about this product.</p>
+  <% end %>
+  <p class="border-t border-line px-4 py-2.5 text-xs text-muted">Costs are estimates from the token counts and the price list (<code class="font-mono">config/ai_model_prices.yml</code>), in USD.</p>
+</section>
+
+<% if @prepared %>
+  <section class="card mt-5">
+    <h2 class="card-title">Details of the preparation</h2>
+    <div class="space-y-2 px-4 pb-4 text-sm">
+      <details class="disclosure">
+        <summary><%= icon "chevron-right" %>Preparation steps</summary>
+        <div class="-mx-4 mt-2 overflow-x-auto">
+          <table class="min-w-full text-sm">
+            <thead class="text-left text-xs uppercase tracking-wide text-muted">
+              <tr><th class="<%= th %>">Step</th><th class="<%= th %>">Status</th><th class="<%= th %>">Attempts</th><th class="<%= th %>">Started</th><th class="<%= th %>">Finished</th><th class="<%= th %>">Result</th></tr>
+            </thead>
+            <tbody class="divide-y divide-line border-t border-line">
+              <% @steps.each do |step| %>
+                <tr class="align-top">
+                  <td class="<%= td %> font-medium text-ink"><%= step.name.tr("_", " ") %></td>
+                  <td class="<%= td %>"><%= badge step.status %></td>
+                  <td class="<%= td %> tabular-nums text-ink"><%= step.attempts %></td>
+                  <td class="<%= td %> text-xs text-muted"><%= timestamp(step.started_at) %></td>
+                  <td class="<%= td %> text-xs text-muted"><%= timestamp(step.finished_at) %></td>
+                  <td class="<%= td %> text-xs text-muted">
+                    <% if step.blocked? %><%= blocked_reason_text(step.blocked_reason) %><% end %>
+                    <% if step.error.present? %><span class="text-error-ink"><%= step.error["class"] %>: <%= step.error["message"] %></span><% end %>
+                    <% ImportStep::KINDS.each do |kind| %>
+                      <% step.reasons(kind).each do |entry| %><span class="block"><span class="font-semibold"><%= kind %></span> <code class="font-mono"><%= entry["code"] %></code> <%= entry["detail"].to_s.truncate(160) %></span><% end %>
+                    <% end %>
+                  </td>
+                </tr>
+              <% end %>
+              <% if @steps.empty? %><tr><td colspan="6" class="px-4 py-6 text-center text-muted">The product has not been prepared yet.</td></tr><% end %>
+            </tbody>
+          </table>
+        </div>
+      </details>
+      <% if @images.any? %>
+        <details class="disclosure">
+          <summary><%= icon "chevron-right" %>Content review of the images</summary>
+          <div class="-mx-4 mt-2 overflow-x-auto">
+            <table class="min-w-full text-sm">
+              <thead class="text-left text-xs uppercase tracking-wide text-muted">
+                <tr><th class="<%= th %>">#</th><th class="<%= th %>">Counts as</th><th class="<%= th %>">Review</th><th class="<%= th %>">Reasons</th><th class="<%= th %>">Reviewed by</th><th class="<%= th %>">Decision</th><th class="<%= th %>">File</th></tr>
+              </thead>
+              <tbody class="divide-y divide-line border-t border-line">
+                <% @images.each do |image| %>
+                  <tr class="align-top">
+                    <td class="<%= td %> tabular-nums text-ink"><%= image.position + 1 %></td>
+                    <td class="<%= td %>"><%= badge image.status %></td>
+                    <td class="<%= td %>"><%= badge image.reviewed_status %></td>
+                    <td class="<%= td %> text-xs text-muted"><%= Array(image.reasons).map { |reason| reason.to_s.tr("_", " ") }.join(", ") %><%= " – #{image.note}" if image.note.present? %></td>
+                    <td class="<%= td %> text-xs text-muted"><% if (review = image.image_review) %><%= review.decided_by_model || review.model %> · <%= review.basis.tr("_", " ") %> · rules <%= review.rules_version %><% else %>—<% end %></td>
+                    <td class="<%= td %> text-xs text-muted"><% if image.decision %><%= image.decision %> by <%= image.decided_by %>, <%= timestamp(image.decided_at) %><% else %>—<% end %></td>
+                    <td class="<%= td %> font-mono text-xs text-muted"><%= image.sha256.to_s.first(12) %>…</td>
+                  </tr>
+                <% end %>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      <% end %>
     </div>
   </section>
 <% end %>

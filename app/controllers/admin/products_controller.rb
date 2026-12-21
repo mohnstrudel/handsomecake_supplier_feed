@@ -17,8 +17,8 @@ module Admin
       render(partial: "list") if turbo_frame_request_id == "products"
     end
 
+    # The supplier's data as the feed stores it. Its changes stand on History alone (owner, decision AK of #77).
     def show
-      @changes = @product.changes_log.includes(:sync_run).limit(50)
       @snapshot = @product.snapshot
       @head = ProductHead.new(@product)
     end

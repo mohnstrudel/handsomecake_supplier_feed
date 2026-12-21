@@ -829,9 +829,15 @@ RSpec.describe "Admin products", type: :request do
       expect(response.body).to include("https://cdn11.bigcommerce.com/s-x/images/stencil/original/products/21577/1/front.jpg?c=2")
       expect(response.body).to include("https://cdn11.bigcommerce.com/s-x/images/stencil/original/products/21577/2/back.jpg?c=2")
 
-      expect(page_text).to include("Change history", "price change variants.default.full_price", "First extraction (3 variant(s), 2 image(s))")
       expect(page_text).to include("A statue of Messmer the Impaler.")
       expect(page_text).to include("No stored snapshot.")
+
+      # The supplier's changes stand on History alone (#77, PR 4b; owner, decision AK): this tab keeps the time
+      # the content last changed and leads there.
+      expect(page_text).not_to include("Change history", "price change variants.default.full_price")
+      expect(page.css("#reading a[href='/admin/products/#{product.id}/history']").map(&:text)).to eq([ "Changes: see History" ])
+      get "/admin/products/#{product.id}/history"
+      expect(page_text).to include("price change variants.default.full_price", "First extraction (3 variant(s), 2 image(s))")
     end
 
     it "shows the old and the new value of a change as readable text" do
@@ -839,7 +845,7 @@ RSpec.describe "Admin products", type: :request do
       create(:product_change, product: product, change_type: "availability_change", field_name: "availability",
                               previous_value: { "value" => "preorder" }, new_value: { "value" => "in_stock" }, detected_at: t0)
 
-      get "/admin/products/#{product.id}"
+      get "/admin/products/#{product.id}/history"
 
       expect(page_text).to include(%("300.00" → "320.00"), %("preorder" → "in_stock"))
       expect(response.body).not_to include("&amp;quot;")
@@ -881,8 +887,11 @@ RSpec.describe "Admin products", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(page.at_css("h1").text).to eq("https://www.fanaticanimestore.com/delta-pending-import/")
-      expect(page_text).to include("pending", "fetching…", "Details have not been fetched yet.", "No variants extracted.", "No changes recorded.", "No stored snapshot.")
+      expect(page_text).to include("pending", "fetching…", "Details have not been fetched yet.", "No variants extracted.", "No stored snapshot.")
       expect(page.at_css("form[action='/admin/products/#{product.id}/refetch'] button")["disabled"]).to be_present
+
+      get "/admin/products/#{product.id}/history"
+      expect(page_text).to include("No changes recorded.")
     end
 
     it "shows a failed product with its last error" do
@@ -920,6 +929,11 @@ RSpec.describe "Admin products", type: :request do
       create(:product_variant, product: product, name: "<script>alert('variant')</script>")
       create(:product_change, product: product, change_type: "attribute_change", field_name: "<b>field</b>",
                               previous_value: { "value" => "<script>alert('old')</script>" }, new_value: { "value" => "<script>alert('new')</script>" }, detected_at: t0)
+      # Two kinds of change whose summary is the supplier's text as it is, not quoted as JSON.
+      create(:product_change, product: product, change_type: "variant_added", field_name: "variants.<s>key</s>",
+                              previous_value: nil, new_value: { "name" => "<script>alert('added')</script>" }, detected_at: t0 + 1.minute)
+      create(:product_change, product: product, change_type: "source_url_change", field_name: "source_url",
+                              previous_value: "https://example.test/<em>old</em>", new_value: "https://example.test/<script>alert('url')</script>", detected_at: t0 + 2.minutes)
 
       get "/admin/products/#{product.id}"
 
@@ -929,6 +943,17 @@ RSpec.describe "Admin products", type: :request do
       expect(response.body).not_to include("<b>label</b>", "<b>field</b>", "<i>code</i>", "<u>now</u>")
       expect(page.css("script").map(&:text).join).not_to include("alert(")
       expect(page.at_css("h1").text).to eq(%(<script>alert("title")</script>))
+      expect(page_text).to include("<b>label</b>", "<i>code</i>", "<u>now</u>")
+
+      # The change's field and values are shown on History (#77, PR 4b; owner, decision AK), as text there too.
+      get "/admin/products/#{product.id}/history"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to match(/<script>alert\(/)
+      expect(response.body).not_to include("<b>field</b>", "<s>key</s>", "<em>old</em>")
+      expect(page.css("script").map(&:text).join).not_to include("alert(")
+      expect(page_text).to include("<b>field</b>", "alert('old')", "alert('new')")
+      expect(page_text).to include("variants.<s>key</s>", "Added <script>alert('added')</script>", "https://example.test/<em>old</em> → https://example.test/<script>alert('url')</script>")
     end
 
     it "answers 404 for an unknown product" do

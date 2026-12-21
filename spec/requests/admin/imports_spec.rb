@@ -658,8 +658,8 @@ RSpec.describe "Admin shop import", type: :request do
       expect(response).to have_http_status(:ok)
       requests = AiRequest.where(product_id: product.id)
       expect(page_text).to include(
-        "Changes at the supplier", "price change variants.default.full_price",
-        "Decisions by a person", "image decision #{admin.email}", "decision: excluded",
+        "Timeline", "price change variants.default.full_price",
+        "image decision #{admin.email}", "decision: excluded",
         "Preparation steps", "image review succeeded", "translation succeeded",
         "Model work (#{requests.paid.count} paid calls, 0 from the cache,", "#{Ai::Cost.format(requests.paid.sum(:estimated_cost))} USD estimated)",
         "content review", "product analysis", "gpt-6-luna",

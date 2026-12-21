@@ -446,10 +446,11 @@ import", or "Release" for a held product: the decisions that were the card
   whose images keep the shop's order), the model's few words on each
   photo and, on a product the shop does not have and with at least two
   approved images, the buttons "First in shop" and "Second (hover)" (see
-  "The image order"), the section **Shop** (the link, what a dry run found in
-  the shop and the decisions about it, the stock with the purchases, the
-  pushes, and a push or a maintenance run of the product once the owner
-  released it; see
+  "The image order"), the section **Shop** (the link, then a push, an
+  activation or a maintenance run of the product once the owner released
+  it and the dry runs, then the latest push, what a dry run found in the
+  shop and the decisions about it, and the stock, the purchases and the
+  discounts as cards of their own; see
   [`SHOPIFY.md`](SHOPIFY.md), "In the admin interface"), and the steps,
   those that succeeded folded. A listing that was never prepared is taken in
   from here.
@@ -469,9 +470,36 @@ import", or "Release" for a held product: the decisions that were the card
   still names the pair; no photos and no buttons (see "When a proposal
   lapses"). Pausing or excluding either listing on its page ends its
   proposal.
-* **History**: the supplier's changes, the steps with their reports, the
-  log of decisions, every model call about the product with tokens and
-  estimated cost, and the review of each image.
+* **Supplier data** (`/admin/products/:id`): what the supplier's page
+  said, as the feed stores it. First the card "Supplier reading": the
+  extraction status, the four times (first discovered, last seen in the
+  catalog, last scraped, content last changed), the three runs of the
+  listing ("Re-fetch details", "Re-run parser" on the stored snapshot,
+  "Retry image extraction") and what the stored snapshot is. The review of
+  the listing ("Mark reviewed", "Flag for review") is the tab's action in
+  the head. Then the last error and the extraction warnings, the
+  supplier's gallery (every image of the listing at its stored addresses;
+  "unverified" on one whose original was not confirmed) beside the
+  attributes with their source values, the variants with full price,
+  deposit, remaining balance and instalments, and the original source
+  values; the breadcrumbs and categories, the description and the raw data
+  are folded. The supplier's changes are not listed here: the tab leads to
+  History for them (owner, decision AK of #77).
+* **History** (owner, decision AJ of #77): one list by time, "Timeline",
+  newest first, of what the supplier changed (`product_changes`), what a
+  person decided (`import_decisions`) and what the preparation did. A step
+  stands in it at the time it last finished; steps that finished one after
+  another, with no change and no decision between them, are one entry
+  ("image review succeeded · … · copy failed", with a failed step's
+  error), and a step that never finished is none. Dry runs and pushes are
+  not in it: the section "Shop" lists them. The first thirty entries are
+  in sight, older ones folded. Under it "Model work" (`#ai-calls`), always
+  open: every model call about the product with tokens and estimated cost,
+  the totals being the head's, and never a prompt or an answer. Last, for
+  a prepared product and folded: the steps with their reports and the
+  review of each image. The tab orders what its action loaded
+  (`Admin::HistoryHelper`): the latest 100 changes, 100 decisions and 100
+  calls, and it counts nothing.
 
 `/admin/imports` is the overview (#77, PR 3; [`design/README.md`](design/README.md),
 "The lists"). Its status bar says what the scheduled run may write (the

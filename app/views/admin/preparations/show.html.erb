@@ -3,12 +3,6 @@
   prepared = @prepared
   busy = prepared&.run_pending?
   steps = @steps.to_a
-  # The locals the sections "Shop" and the successor panels take, as before (#77, PR 4b rebuilds them).
-  primary = "btn btn-primary"
-  secondary = "btn btn-secondary"
-  small = "btn btn-secondary btn-sm"
-  card = "card"
-  heading = "card-title"
   action = main_action(@product, prepared, steps, @shop)
   shop_words = prepared_shop_words(@shop_entry, open: @shop_open, verdict: @shop_verdict) if prepared
 %>
@@ -17,9 +11,9 @@
   <%= render layout: "admin/products/header", locals: { head: @head, tab: :prepared, shop_words: shop_words } do %>
     <% case action&.kind %>
     <% when :button %>
-      <button type="submit" form="main-action-form" class="<%= action.primary ? primary : secondary %>" <%= "disabled" if action.disabled %> <%= tag.attributes(title: action.title) %>><%= icon "play" %><%= action.label %></button>
+      <button type="submit" form="main-action-form" class="<%= action.primary ? 'btn btn-primary' : 'btn btn-secondary' %>" <%= "disabled" if action.disabled %> <%= tag.attributes(title: action.title) %>><%= icon "play" %><%= action.label %></button>
     <% when :link %>
-      <%= link_to safe_join([ icon(action.path.start_with?("#") ? "arrow-right" : "play"), action.label ]), action.path, class: primary %>
+      <%= link_to safe_join([ icon(action.path.start_with?("#") ? "arrow-right" : "play"), action.label ]), action.path, class: "btn btn-primary" %>
     <% when :badge %>
       <%= badge action.label, :info %>
     <% end %>
@@ -30,7 +24,7 @@
     <section class="mt-5 card px-4 py-8 text-center">
       <p class="text-sm text-muted">This listing has not been prepared for the shop yet.</p>
       <% if @product.published? %>
-        <div class="mt-4 flex justify-center"><%= button_to "Prepare product", admin_product_preparation_path(@product), class: primary %></div>
+        <div class="mt-4 flex justify-center"><%= button_to "Prepare product", admin_product_preparation_path(@product), class: "btn btn-primary" %></div>
         <p class="mt-3 text-xs text-muted">Reads the variants and calculates the prices. A model is asked only when model work is switched on. Nothing is written to a shop.</p>
       <% else %>
         <p class="mt-2 text-xs text-muted">Its details have not been extracted yet.</p>
@@ -62,10 +56,10 @@
       </div>
 
       <div id="successors" class="scroll-mt-4">
-        <%= render "successors", successors: @successors, prepared: prepared, product: @product, card: card, heading: heading, primary: primary, secondary: secondary %>
+        <%= render "successors", successors: @successors, prepared: prepared, product: @product %>
       </div>
 
-      <%= render "shop", shop: @shop, card: card, heading: heading, small: small, secondary: secondary, primary: primary %>
+      <%= render "shop", shop: @shop %>
 
       <div class="mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-[3fr_2fr]">
         <%= render "steps", prepared: prepared, steps: steps, busy: busy %>

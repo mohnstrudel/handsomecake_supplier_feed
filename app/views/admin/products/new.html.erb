@@ -1,7 +1,7 @@
 <% content_for :title, "Import product" %>
 
 <h1 class="page-title">Import a single product</h1>
-<p class="mt-1 max-w-2xl text-sm text-zinc-600">
+<p class="mt-1 max-w-2xl text-sm text-muted">
   Paste the URL of a product page of a supported supplier. The URL is validated against the supplier's own host and product URL
   format before anything is requested; other addresses are refused.
 </p>
@@ -10,12 +10,12 @@
   <%= form.label :url, "Product URL", class: "field-label" %>
   <%= form.url_field :url, value: @url, required: true, autofocus: true, maxlength: 500, placeholder: "https://www.fanaticanimestore.com/…/",
         class: "field mt-1 block w-full" %>
-  <p class="mt-2 text-xs text-zinc-500">
+  <p class="mt-2 text-xs text-muted">
     Supported suppliers:
-    <%= safe_join(Supplier.active.order(:name).map { |s| tag.span("#{s.name} (#{s.host})", class: "font-medium text-zinc-700") }, ", ") %>
+    <%= safe_join(Supplier.active.order(:name).map { |s| tag.span("#{s.name} (#{s.host})", class: "font-medium text-ink") }, ", ") %>
   </p>
   <div class="mt-4 flex items-center gap-3">
     <%= form.submit "Import product", class: "btn btn-primary" %>
-    <%= link_to "Cancel", admin_products_path, class: "text-sm text-zinc-500 underline" %>
+    <%= link_to "Cancel", admin_products_path, class: "btn btn-ghost" %>
   </div>
 <% end %>

@@ -1,38 +1,56 @@
 <% content_for :title, @product.title %>
+<%# The tab "Supplier data" (#77, PR 4b; docs/design/README.md, "Supplier data"): what the supplier's page said, as the feed stores it. The reading and its three runs first, then the gallery beside the attributes, the variants with their prices, and the source values; the description and the raw data folded. The gallery shows every image of the listing at the addresses its rows store (rule 5); nothing here belongs to a prepared product. The supplier's changes stand on History alone (owner, decision AK). %>
 <%
   product = @product
   busy = product.refetch_requested_at.present? || product.pending?
   specs = product.source_values["specifications"] || {}
-  secondary = "btn btn-secondary"
-  card = "card"
-  heading = "card-title"
 %>
 
 <div <%= busy ? 'data-controller=refresh data-refresh-interval-value=5000' : '' %>>
-  <%# The supplier's page is opened from the head's line, as on every tab (#77, PR 4a review: not a second time here). %>
+  <%# The supplier's page is opened from the head's line, as on every tab (#77, PR 4a review: not a second time here). The head keeps the tab's main action; the three runs stand in the card of the reading they act on. %>
   <%= render layout: "admin/products/header", locals: { head: @head, tab: :supplier } do %>
-    <%= button_to "Re-fetch details", refetch_admin_product_path(product), class: secondary, disabled: busy %>
-    <%= button_to "Re-run parser", reparse_admin_product_path(product), class: secondary, disabled: @snapshot.nil?, title: "Parses the stored snapshot again without contacting the supplier. The time of the last reading stays." %>
-    <%= button_to "Retry image extraction", retry_images_admin_product_path(product), class: secondary, disabled: busy %>
     <% if product.needs_review || product.reviewed_at.nil? %>
       <%= button_to "Mark reviewed", review_admin_product_path(product), method: :patch, class: "btn btn-primary" %>
     <% else %>
-      <%= button_to "Flag for review", review_admin_product_path(product, state: "reopen"), method: :patch, class: secondary %>
+      <%= button_to "Flag for review", review_admin_product_path(product, state: "reopen"), method: :patch, class: "btn btn-secondary" %>
     <% end %>
   <% end %>
 
-  <%# What the head showed of the supplier's reading before the product page was rebuilt (#77, PR 4), in its words. %>
-  <p class="mt-4 flex flex-wrap items-center gap-2 text-sm text-muted">
-    <span><%= product.supplier.name %></span>
-    <% if product.external_id %><span aria-hidden="true">·</span><span>ID <%= product.external_id %></span><% end %>
-    <%= badge product.extraction_status %>
-    <% if product.needs_review %><%= badge "needs review", :warn %><% end %>
-    <% if product.reviewed_at %><%= badge "reviewed", :good %><% end %>
-    <% if busy %><%= badge "fetching…", :info %><% end %>
-  </p>
+  <section class="card mt-5 scroll-mt-4" id="reading">
+    <h2 class="card-title">Supplier reading</h2>
+    <div class="space-y-4 px-4 pb-4 text-sm text-ink">
+      <p class="flex flex-wrap items-center gap-2 text-muted">
+        <span><%= product.supplier.name %></span>
+        <% if product.external_id %><span aria-hidden="true">·</span><span>ID <%= product.external_id %></span><% end %>
+        <%= badge product.extraction_status %>
+        <% if product.needs_review %><%= badge "needs review", :warn %><% end %>
+        <% if product.reviewed_at %><%= badge "reviewed", :good %><% end %>
+        <% if busy %><%= badge "fetching…", :info %><% end %>
+      </p>
+      <dl class="grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-4">
+        <div><dt class="font-semibold text-muted">First discovered</dt><dd class="mt-0.5"><%= timestamp(product.first_seen_at) %></dd></div>
+        <div><dt class="font-semibold text-muted">Last seen in catalog</dt><dd class="mt-0.5"><%= timestamp(product.last_seen_at) %></dd></div>
+        <div><dt class="font-semibold text-muted">Last scraped</dt><dd class="mt-0.5"><%= timestamp(product.last_scraped_at) %></dd></div>
+        <div><dt class="font-semibold text-muted">Content last changed</dt>
+          <dd class="mt-0.5"><%= timestamp(product.content_changed_at) %>
+            <%= link_to "Changes: see History", history_admin_product_path(product), class: "block font-semibold text-primary hover:underline" %></dd></div>
+      </dl>
+      <div class="flex flex-wrap items-center gap-2">
+        <%= button_to "Re-fetch details", refetch_admin_product_path(product), class: "btn btn-secondary", disabled: busy %>
+        <%= button_to "Re-run parser", reparse_admin_product_path(product), class: "btn btn-secondary", disabled: @snapshot.nil?, title: "Parses the stored snapshot again without contacting the supplier. The time of the last reading stays." %>
+        <%= button_to "Retry image extraction", retry_images_admin_product_path(product), class: "btn btn-secondary", disabled: busy %>
+      </div>
+      <% if @snapshot %>
+        <p class="text-xs text-muted">Stored snapshot: fetched <%= timestamp(@snapshot.fetched_at) %>, HTTP <%= @snapshot.http_status %>, <%= number_to_human_size(@snapshot.body_bytesize) %> (<%= number_to_human_size(@snapshot.body_gzip.bytesize) %> compressed), SHA-256 <code class="font-mono"><%= @snapshot.body_sha256.to_s.first(16) %>…</code></p>
+        <p class="text-xs text-muted">"Re-run parser" parses this snapshot again: the extracted data, and the changes recorded for it, follow the parser. It does not read the supplier: "Last scraped", a failed fetch and a delisting stay as they are.</p>
+      <% else %>
+        <p class="text-xs text-muted">No stored snapshot. "Re-run parser" becomes available after the next fetch.</p>
+      <% end %>
+    </div>
+  </section>
 
   <% if product.last_error.present? %>
-    <div class="mt-4 rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+    <div class="note note-error mt-5">
       <strong>Last fetch failed</strong> (<%= product.consecutive_failures %> consecutive failure<%= "s" unless product.consecutive_failures == 1 %>,
       <%= product.last_error["at"] %>): <%= product.last_error["message"] %>
       <% if product.published? %><br>The data below is from the last successful extraction.<% end %>
@@ -40,54 +58,57 @@
   <% end %>
 
   <% if product.warnings.any? %>
-    <section class="mt-4 <%= card %>">
-      <h2 class="<%= heading %>">Extraction warnings</h2>
-      <ul class="divide-y divide-zinc-100 text-sm">
+    <section class="card mt-5">
+      <h2 class="card-title">Extraction warnings</h2>
+      <ul class="divide-y divide-line border-t border-line text-sm text-ink">
         <% product.warnings.each do |warning| %>
           <li class="flex items-start gap-3 px-4 py-2.5">
             <%= badge warning["severity"] %>
-            <span><code class="font-mono text-xs text-zinc-500"><%= warning["code"] %></code><% if warning["field"] %> <span class="text-xs text-zinc-400">(<%= warning["field"] %>)</span><% end %><br><%= warning["message"] %></span>
+            <span><code class="font-mono text-xs text-muted"><%= warning["code"] %></code><% if warning["field"] %> <span class="text-xs text-muted">(<%= warning["field"] %>)</span><% end %><br><%= warning["message"] %></span>
           </li>
         <% end %>
       </ul>
     </section>
   <% end %>
 
-  <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-5">
-    <section class="<%= card %> lg:col-span-2" data-controller="gallery">
-      <h2 class="<%= heading %>">Gallery <span class="font-normal text-zinc-500">(<%= product.images.size %> image<%= "s" unless product.images.size == 1 %>, supplier order)</span></h2>
+  <div class="mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-5">
+    <section class="card min-w-0 lg:col-span-2" data-controller="gallery">
+      <h2 class="card-title">Gallery <span class="text-sm font-normal text-muted">(<%= product.images.size %> image<%= "s" unless product.images.size == 1 %>, supplier order)</span></h2>
       <% if product.images.any? %>
         <% main = product.primary_image %>
-        <div class="p-4">
-          <a href="<%= main.original_url %>" target="_blank" rel="noopener noreferrer" data-gallery-target="link" class="block">
-            <%= image_tag main.source_url.presence || main.original_url, alt: main.alt_text.to_s, referrerpolicy: "no-referrer", data: { gallery_target: "main" }, class: "mx-auto max-h-[28rem] rounded object-contain" %>
-          </a>
-          <p class="mt-2 break-all text-xs text-zinc-500" data-gallery-target="caption"><%= main.original_url %></p>
-          <ul class="mt-3 grid grid-cols-6 gap-2">
+        <div class="px-4 pb-4">
+          <div class="gallery-stage">
+            <a href="<%= main.original_url %>" target="_blank" rel="noopener noreferrer" data-gallery-target="link">
+              <%= image_tag main.source_url.presence || main.original_url, alt: main.alt_text.to_s, referrerpolicy: "no-referrer", data: { gallery_target: "main" } %>
+            </a>
+          </div>
+          <p class="mt-2 break-all text-xs text-muted" data-gallery-target="caption"><%= main.original_url %></p>
+          <ul class="gallery-strip mt-3">
             <% product.images.each do |image| %>
               <li>
-                <button type="button" class="relative block w-full rounded ring-1 ring-zinc-200 hover:ring-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900"
+                <%# The button's name is its picture's ("Image N") with the words on it: "1st", "unverified". %>
+                <button type="button" class="gallery-thumb"
                         data-action="gallery#select" data-full="<%= image.source_url.presence || image.original_url %>" data-original="<%= image.original_url %>"
                         title="#<%= image.position + 1 %><%= ' · primary' if image.primary %> · <%= image.url_origin.tr('_', ' ') %>">
-                  <%= image_tag image.thumbnail_url.presence || image.original_url, alt: "Image #{image.position + 1}", loading: "lazy", referrerpolicy: "no-referrer", class: "aspect-[3/4] w-full rounded object-cover" %>
-                  <% if image.primary %><span class="absolute left-0.5 top-0.5 rounded bg-zinc-900 px-1 text-[10px] font-medium text-white">1st</span><% end %>
-                  <% unless image.verified? %><span class="absolute bottom-0.5 right-0.5 h-2 w-2 rounded-full bg-amber-400" title="Original rendition not verified"></span><% end %>
+                  <%= image_tag image.thumbnail_url.presence || image.original_url, alt: "Image #{image.position + 1}", loading: "lazy", referrerpolicy: "no-referrer" %>
+                  <% if image.primary %><span class="gallery-thumb-mark">1st</span><% end %>
+                  <% unless image.verified? %><span class="gallery-thumb-flag" title="Original rendition not verified">unverified</span><% end %>
                 </button>
               </li>
             <% end %>
           </ul>
-          <p class="mt-3 text-xs text-zinc-500">
+          <p class="mt-3 text-xs text-muted">
             <%= product.images.count(&:verified?) %> of <%= product.images.size %> originals verified.
-            An amber dot marks images served from the largest rendition found in the page.
+            "Unverified" marks images served from the largest rendition found in the page.
           </p>
         </div>
       <% else %>
-        <p class="px-4 py-8 text-center text-sm text-zinc-500"><%= product.published? ? "No images were extracted." : "Details have not been fetched yet." %></p>
+        <p class="px-4 py-8 text-center text-sm text-muted"><%= product.published? ? "No images were extracted." : "Details have not been fetched yet." %></p>
       <% end %>
     </section>
 
-    <section class="<%= card %> overflow-x-auto lg:col-span-3">
-      <h2 class="<%= heading %>">Attributes</h2>
+    <section class="card min-w-0 overflow-x-auto lg:col-span-3">
+      <h2 class="card-title">Attributes</h2>
       <%
         rows = [
           [ "Title", product.original_title, nil ],
@@ -106,33 +127,27 @@
         ]
       %>
       <table class="min-w-full text-sm">
-        <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
+        <thead class="text-left text-xs uppercase tracking-wide text-muted">
           <tr><th class="px-4 py-2 font-medium">Attribute</th><th class="px-2 py-2 font-medium">Normalised value</th><th class="px-4 py-2 font-medium">Original source value</th></tr>
         </thead>
-        <tbody class="divide-y divide-zinc-100">
+        <tbody class="divide-y divide-line border-t border-line">
           <% rows.each do |label, value, original| %>
-            <tr>
-              <th scope="row" class="whitespace-nowrap px-4 py-2 text-left font-medium text-zinc-600"><%= label %></th>
-              <td class="px-2 py-2 text-zinc-900"><%= value.presence || tag.span("null", class: "font-mono text-xs text-zinc-400") %></td>
-              <td class="px-4 py-2 text-zinc-500"><%= original.presence || "—" %></td>
+            <tr class="align-top">
+              <th scope="row" class="px-4 py-2 text-left font-medium text-muted sm:whitespace-nowrap"><%= label %></th>
+              <td class="px-2 py-2 text-ink"><%= value.presence || tag.span("null", class: "font-mono text-xs text-muted") %></td>
+              <td class="px-4 py-2 text-muted"><%= original.presence || "—" %></td>
             </tr>
           <% end %>
         </tbody>
       </table>
-      <dl class="grid grid-cols-2 gap-x-4 gap-y-1 border-t border-zinc-200 px-4 py-3 text-xs text-zinc-600 sm:grid-cols-4">
-        <div><dt class="text-zinc-400">First discovered</dt><dd><%= timestamp(product.first_seen_at) %></dd></div>
-        <div><dt class="text-zinc-400">Last seen in catalog</dt><dd><%= timestamp(product.last_seen_at) %></dd></div>
-        <div><dt class="text-zinc-400">Last scraped</dt><dd><%= timestamp(product.last_scraped_at) %></dd></div>
-        <div><dt class="text-zinc-400">Content last changed</dt><dd><%= timestamp(product.content_changed_at) %></dd></div>
-      </dl>
     </section>
   </div>
 
-  <section class="mt-4 <%= card %>">
-    <h2 class="<%= heading %>">Variants and prices</h2>
+  <section class="card mt-5">
+    <h2 class="card-title">Variants and prices</h2>
     <div class="overflow-x-auto">
       <table class="min-w-full text-sm">
-        <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
+        <thead class="text-left text-xs uppercase tracking-wide text-muted">
           <tr>
             <th class="px-4 py-2 font-medium">Variant</th><th class="px-2 py-2 font-medium">Scale</th>
             <th class="px-2 py-2 text-right font-medium">Full price</th><th class="px-2 py-2 text-right font-medium">Deposit</th>
@@ -140,96 +155,84 @@
             <th class="px-2 py-2 font-medium">Price source</th><th class="px-2 py-2 font-medium">Dimensions</th><th class="px-4 py-2 font-medium">Supplier ID</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-zinc-100">
+        <tbody class="divide-y divide-line border-t border-line">
           <% product.variants.each do |variant| %>
-            <tr>
-              <td class="px-4 py-2 font-medium text-zinc-900"><%= variant.name %><% if variant.availability %> <%= badge variant.availability %><% end %></td>
-              <td class="px-2 py-2"><%= variant.scale || "—" %></td>
-              <td class="whitespace-nowrap px-2 py-2 text-right font-semibold tabular-nums"><%= money(variant.full_price, variant.currency) %></td>
-              <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums"><%= variant.deposit_price ? money(variant.deposit_price, variant.currency) : "—" %></td>
-              <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums"><%= variant.remaining_balance ? money(variant.remaining_balance, variant.currency) : "—" %></td>
-              <td class="px-2 py-2 text-xs text-zinc-600"><%= Array(variant.installment_plan).map { |step| "#{step['label']}: #{step['amount']}" }.join(", ").presence || "—" %></td>
-              <td class="px-2 py-2 text-xs text-zinc-600">
+            <tr class="align-top">
+              <td class="px-4 py-2 font-medium text-ink"><%= variant.name %><% if variant.availability %> <%= badge variant.availability %><% end %></td>
+              <td class="px-2 py-2 text-ink"><%= variant.scale || "—" %></td>
+              <td class="whitespace-nowrap px-2 py-2 text-right font-semibold tabular-nums text-ink"><%= money(variant.full_price, variant.currency) %></td>
+              <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums text-ink"><%= variant.deposit_price ? money(variant.deposit_price, variant.currency) : "—" %></td>
+              <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums text-ink"><%= variant.remaining_balance ? money(variant.remaining_balance, variant.currency) : "—" %></td>
+              <td class="px-2 py-2 text-xs text-muted"><%= Array(variant.installment_plan).map { |step| "#{step['label']}: #{step['amount']}" }.join(", ").presence || "—" %></td>
+              <td class="px-2 py-2 text-xs text-muted">
                 <%= variant.price_source.to_s.tr("_", " ").presence || "—" %>
                 <% if (candidates = variant.raw_data["price_candidates"]) %>
-                  <details class="mt-1"><summary class="cursor-pointer text-zinc-400">all sources</summary><pre class="mt-1 whitespace-pre-wrap font-mono text-[11px]"><%= pretty_json(candidates) %></pre></details>
+                  <details class="disclosure mt-1"><summary><%= icon "chevron-right" %>all sources</summary><pre class="mt-1 whitespace-pre-wrap font-mono text-[11px]"><%= pretty_json(candidates) %></pre></details>
                 <% end %>
               </td>
-              <td class="px-2 py-2 text-xs text-zinc-600"><%= dimensions_text(variant.dimensions) || "—" %></td>
-              <td class="px-4 py-2 text-xs text-zinc-500"><%= variant.external_id || "—" %></td>
+              <td class="px-2 py-2 text-xs text-muted"><%= dimensions_text(variant.dimensions) || "—" %></td>
+              <td class="px-4 py-2 text-xs text-muted"><%= variant.external_id || "—" %></td>
             </tr>
           <% end %>
-          <% if product.variants.empty? %><tr><td colspan="9" class="px-4 py-6 text-center text-zinc-500">No variants extracted.</td></tr><% end %>
+          <% if product.variants.empty? %><tr><td colspan="9" class="px-4 py-6 text-center text-muted">No variants extracted.</td></tr><% end %>
         </tbody>
       </table>
     </div>
     <% if product.source_values["listed_price"].present? %>
-      <p class="border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500">
-        Storefront listed price: <span class="font-medium text-zinc-700"><%= product.source_values["listed_price"] %></span>
+      <p class="border-t border-line px-4 py-2.5 text-xs text-muted">
+        Storefront listed price: <span class="font-semibold text-ink"><%= product.source_values["listed_price"] %></span>
         <% if product.source_values["payment_options"].present? %>– with payment options this is the deposit, not the full price.<% end %>
       </p>
     <% end %>
   </section>
 
-  <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-    <section class="<%= card %>">
-      <h2 class="<%= heading %>">Original source values</h2>
-      <div class="space-y-4 px-4 py-3 text-sm">
-        <% if specs.any? %>
-          <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-            <% specs.each do |label, value| %><dt class="text-zinc-500"><%= label %></dt><dd class="text-zinc-900"><%= value %></dd><% end %>
-          </dl>
-        <% else %>
-          <p class="text-zinc-500">No specification fields on the supplier page.</p>
-        <% end %>
-        <% { "Payment options" => product.source_values["payment_options"], "Payment plan text" => product.source_values["payment_plan"], "Breadcrumbs" => product.source_values["breadcrumbs"], "Categories" => product.source_values["categories"] }.each do |label, values| %>
-          <% next if values.blank? %>
-          <div><h3 class="text-xs font-medium uppercase tracking-wide text-zinc-500"><%= label %></h3><ul class="mt-1 list-inside list-disc text-zinc-700"><% Array(values).each do |value| %><li><%= value %></li><% end %></ul></div>
-        <% end %>
-        <% if product.source_values["variant_options"].present? %>
-          <div><h3 class="text-xs font-medium uppercase tracking-wide text-zinc-500">Variant options</h3>
-            <ul class="mt-1 text-zinc-700"><% product.source_values["variant_options"].each do |label, values| %><li><span class="text-zinc-500"><%= label %>:</span> <%= Array(values).join(" / ") %></li><% end %></ul></div>
-        <% end %>
-      </div>
-    </section>
-
-    <section class="<%= card %>">
-      <h2 class="<%= heading %>">Change history</h2>
-      <ul class="divide-y divide-zinc-100 text-sm">
-        <% @changes.each do |change| %>
-          <li class="px-4 py-2.5">
-            <div class="flex flex-wrap items-center gap-2">
-              <%= badge change.change_type, (change.change_type == "price_change" ? :warn : :neutral) %>
-              <% if change.field_name %><code class="font-mono text-xs text-zinc-500"><%= change.field_name %></code><% end %>
-              <span class="ml-auto text-xs text-zinc-500"><%= timestamp(change.detected_at) %></span>
-            </div>
-            <p class="mt-1 break-words text-xs text-zinc-600"><%= change_summary(change) %></p>
-          </li>
-        <% end %>
-        <% if @changes.empty? %><li class="px-4 py-6 text-center text-zinc-500">No changes recorded.</li><% end %>
-      </ul>
-    </section>
-  </div>
+  <section class="card mt-5">
+    <h2 class="card-title">Original source values</h2>
+    <div class="space-y-4 px-4 pb-4 text-sm">
+      <% if specs.any? %>
+        <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+          <% specs.each do |label, value| %><dt class="text-muted"><%= label %></dt><dd class="text-ink"><%= value %></dd><% end %>
+        </dl>
+      <% else %>
+        <p class="text-muted">No specification fields on the supplier page.</p>
+      <% end %>
+      <% { "Payment options" => product.source_values["payment_options"], "Payment plan text" => product.source_values["payment_plan"] }.each do |label, values| %>
+        <% next if values.blank? %>
+        <div><h3 class="text-xs font-semibold uppercase tracking-wide text-muted"><%= label %></h3><ul class="mt-1 list-inside list-disc text-ink"><% Array(values).each do |value| %><li><%= value %></li><% end %></ul></div>
+      <% end %>
+      <% if product.source_values["variant_options"].present? %>
+        <div><h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Variant options</h3>
+          <ul class="mt-1 text-ink"><% product.source_values["variant_options"].each do |label, values| %><li><span class="text-muted"><%= label %>:</span> <%= Array(values).join(" / ") %></li><% end %></ul></div>
+      <% end %>
+      <% trail = { "Breadcrumbs" => product.source_values["breadcrumbs"], "Categories" => product.source_values["categories"] }.compact_blank %>
+      <% if trail.any? %>
+        <details class="disclosure">
+          <summary><%= icon "chevron-right" %>Breadcrumbs and categories</summary>
+          <div class="mt-2 space-y-4">
+            <% trail.each do |label, values| %>
+              <div><h3 class="text-xs font-semibold uppercase tracking-wide text-muted"><%= label %></h3><ul class="mt-1 list-inside list-disc text-ink"><% Array(values).each do |value| %><li><%= value %></li><% end %></ul></div>
+            <% end %>
+          </div>
+        </details>
+      <% end %>
+    </div>
+  </section>
 
   <% if product.description.present? %>
-    <section class="mt-4 <%= card %>">
-      <h2 class="<%= heading %>">Description <span class="font-normal text-zinc-500">(text only)</span></h2>
-      <div class="max-h-80 overflow-y-auto whitespace-pre-line px-4 py-3 text-sm text-zinc-700"><%= product.description %></div>
+    <section class="card mt-5 px-4 py-3">
+      <details class="disclosure">
+        <summary><%= icon "chevron-right" %>Description (text only)</summary>
+        <div class="mt-2 max-h-80 overflow-y-auto whitespace-pre-line text-sm text-ink"><%= product.description %></div>
+      </details>
     </section>
   <% end %>
 
-  <section class="mt-4 <%= card %>">
-    <h2 class="<%= heading %>">Raw extracted data</h2>
-    <div class="space-y-2 px-4 py-3 text-sm">
-      <% if @snapshot %>
-        <p class="text-xs text-zinc-500">Stored snapshot: fetched <%= timestamp(@snapshot.fetched_at) %>, HTTP <%= @snapshot.http_status %>, <%= number_to_human_size(@snapshot.body_bytesize) %> (<%= number_to_human_size(@snapshot.body_gzip.bytesize) %> compressed), SHA-256 <code class="font-mono"><%= @snapshot.body_sha256.to_s.first(16) %>…</code></p>
-        <p class="text-xs text-zinc-500">"Re-run parser" parses this snapshot again: the extracted data, and the changes recorded for it, follow the parser. It does not read the supplier: "Last scraped", a failed fetch and a delisting stay as they are.</p>
-      <% else %>
-        <p class="text-xs text-zinc-500">No stored snapshot. "Re-run parser" becomes available after the next fetch.</p>
-      <% end %>
-      <details><summary class="cursor-pointer font-medium text-zinc-700">Raw JSON (products.raw_data)</summary><pre class="mt-2 max-h-96 overflow-auto rounded bg-zinc-900 p-3 font-mono text-xs text-zinc-100"><%= pretty_json(product.raw_data) %></pre></details>
+  <section class="card mt-5">
+    <h2 class="card-title">Raw extracted data</h2>
+    <div class="space-y-2 px-4 pb-4 text-sm">
+      <details class="disclosure"><summary><%= icon "chevron-right" %>Raw JSON (products.raw_data)</summary><pre class="mt-2 max-h-96 overflow-auto rounded-lg bg-ink p-3 font-mono text-xs text-canvas"><%= pretty_json(product.raw_data) %></pre></details>
       <% if @snapshot&.auxiliary.present? %>
-        <details><summary class="cursor-pointer font-medium text-zinc-700">Auxiliary supplier responses (price lookups, image checks)</summary><pre class="mt-2 max-h-96 overflow-auto rounded bg-zinc-900 p-3 font-mono text-xs text-zinc-100"><%= pretty_json(@snapshot.auxiliary) %></pre></details>
+        <details class="disclosure"><summary><%= icon "chevron-right" %>Auxiliary supplier responses (price lookups, image checks)</summary><pre class="mt-2 max-h-96 overflow-auto rounded-lg bg-ink p-3 font-mono text-xs text-canvas"><%= pretty_json(@snapshot.auxiliary) %></pre></details>
       <% end %>
     </div>
   </section>
