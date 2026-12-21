@@ -469,7 +469,7 @@ module FeedSettings
              description: <<~TEXT),
                Model that reads a listing's option values where code does not (`AI.md`, "The variant options"). The stronger
                model by default, because a sure answer that passes code's checks holds without a person (owner, 2026-12-14);
-               about 0.3 to 0.5 cent a listing.
+               about 0.3 to 0.6 cent a listing, text only.
              TEXT
       define("AI_FALLBACK_MODEL", group: :ai, label: "Fallback model", type: :fallback_model, default: "gpt-6.1-terra",
              reader: :ai_fallback_model, description: <<~TEXT),
