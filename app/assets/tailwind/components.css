@@ -1025,6 +1025,26 @@
   .flash-notice { background-color: var(--color-success-soft); color: var(--color-success-ink); }
   .flash-alert { background-color: var(--color-error-soft); color: var(--color-error-ink); }
 
+  /* --------------------------------------------------------------- note */
+
+  /*
+   * A boxed remark inside a card: what a person should know before acting
+   * on what stands beside it (a stock that stays, a request that never
+   * finished, a dry run nothing can be written from). Its words say what it
+   * is; the tone only supports them. It carries no role by itself: the
+   * page's flash is found by its role.
+   */
+  .note {
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--radius-control);
+    font-size: 0.875rem;
+    line-height: 1.375rem;
+  }
+
+  .note-review { background-color: var(--color-review-soft); color: var(--color-review-ink); }
+  .note-error { background-color: var(--color-error-soft); color: var(--color-error-ink); }
+  .note-info { background-color: var(--color-info-soft); color: var(--color-info-ink); }
+
   .flash-dismiss {
     display: inline-flex;
     flex: none;
@@ -1453,7 +1473,9 @@
     background-color: var(--color-subtle);
   }
 
-  .gallery-stage > img {
+  /* The picture, or the picture as a link to its original (the supplier's gallery). */
+  .gallery-stage > img,
+  .gallery-stage > a > img {
     display: block;
     max-width: 100%;
     max-height: min(60vh, 40rem);
@@ -1550,6 +1572,21 @@
     font-size: 0.625rem;
     font-weight: 700;
     line-height: 0.875rem;
+  }
+
+  /* A word across the top of a small picture: "unverified", where no request confirmed the original rendition. */
+  .gallery-thumb-flag {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    padding: 0.0625rem 0;
+    background-color: var(--color-review-soft);
+    color: var(--color-review-ink);
+    font-size: 0.5625rem;
+    font-weight: 700;
+    line-height: 0.75rem;
+    white-space: nowrap;
   }
 
   /* The large view: a modal <dialog> with the original file and its controls. */

@@ -1,0 +1,13 @@
+<%# What a dry run would send (#77, PR 4b): the stored steps of one push, as the page that confirms a write and the section "Shop" list them. It reads the row it is given and asks nothing. %>
+<% if push.steps.empty? %>
+  <p class="mt-1 text-sm text-muted">Nothing.</p>
+<% else %>
+  <ul class="mt-1 space-y-1 text-sm">
+    <% push.steps.each do |step| %>
+      <li><span class="font-medium text-ink"><%= step["name"].tr("_", " ") %></span>
+        <% if step["status"] != "planned" %><%= badge step["status"] %><% end %>
+        <span class="text-xs text-muted"><%= [ step["operation"], Shopify::PushReport.summary(step) ].compact.join(": ") %></span>
+        <% Array(step["errors"]).each do |error| %><span class="block text-xs text-review-ink"><%= error["message"] %></span><% end %></li>
+    <% end %>
+  </ul>
+<% end %>
