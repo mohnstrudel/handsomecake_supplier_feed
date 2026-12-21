@@ -329,9 +329,12 @@ Read `docs/AI.md` first.
   `AI_VARIANT_MODEL`. The description is the listing's stored text as
   code cuts it (`Imports::ListingDescription`): whole lines, numbered,
   within its bounds, in a data block of its own; no table row, no line
-  with a money amount (`Ai::MoneyAmounts`), no line about payment,
-  shipping, a price, a deposit, an edition size, a scale or a release
-  time, and none of the supplier's standing lines. Its answer
+  with a money amount (`Ai::MoneyAmounts`) or a currency word beside a
+  number ("79 USD", "79usd"), no line about payment, shipping, stock, a
+  price, a cost, a total, a balance, a deposit, an instalment or layaway,
+  a quantity or pieces, an arrival, a deadline, an edition size, a scale
+  or a release time (a closed list of words, matched whole, each with an
+  example in the spec), and none of the supplier's standing lines. Its answer
   describes; what a variant gets is the code's. Photos for two kinds of
   option only, approved ones through `Ai::Photos`, after the content
   review: an option where one value names an edition and another does not;

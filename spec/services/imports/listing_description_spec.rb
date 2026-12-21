@@ -63,6 +63,52 @@ RSpec.describe Imports::ListingDescription do
       end
     end
 
+    # The words the review of #96 asked for, each on a line of its own: a
+    # word is matched whole, case ignored.
+    {
+      "price" => "Price on request", "prices" => "Prices go up after the pre-order", "cost" => "Cost covers the statue", "total" => "Total of two parts",
+      "balance" => "The balance is due on arrival of the goods", "monthly" => "Monthly plan available", "per month" => "Pay per month",
+      "installment" => "One installment", "installments" => "Three installments", "instalment" => "One instalment", "instalments" => "Three instalments",
+      "layaway" => "Layaway possible", "arrival" => "Expected arrival soon", "eta" => "ETA late in the year", "ships" => "Ships after the factory finishes",
+      "sold out" => "Version A is sold out", "units left" => "Only two units left", "quantity" => "Quantity is limited", "pieces" => "Limited to 299 pieces",
+      "refundable" => "Not refundable", "klarna" => "Klarna accepted", "bank transfer" => "Bank transfer accepted", "deadline" => "The deadline is near",
+      "deposit" => "Deposit", "paypal" => "PayPal accepted"
+    }.each do |word, line|
+      it "cuts a line that names \"#{word}\": #{line.inspect}" do
+        expect(cut(line).lines).to eq([])
+        expect(cut(line).cut_reason(line)).to eq(:payment_or_shipping)
+      end
+    end
+
+    it "matches those words whole: \"Pricey\", \"Totally\", \"Etape\" and \"spaceships\" are kept" do
+      lines = [ "Pricey details on the cape", "Totally hand painted", "Etape one of the sculpt", "Two spaceships on the base", "A piece of armour" ]
+
+      expect(cut(lines.join("\n")).lines).to eq(lines)
+    end
+
+    it "cuts \"release\" only beside a time: \"Wind Release: Rasenshuriken\" is an attack" do
+      expect(cut("Releases in Q3 2027\nRelease soon\nRelease TBA").lines).to eq([])
+      expect(cut("- Wind Release: Rasenshuriken (LED illuminated)").lines).to eq([ "- Wind Release: Rasenshuriken (LED illuminated)" ])
+    end
+
+    # A currency word beside a number, glued or not; each its own example.
+    [
+      "79 USD", "79usd", "USD40", "usd 40", "79 dollars", "40 US dollars", "79 euros", "79 euro", "79 EUR", "EUR79", "800 CNY", "RMB 500", "500 yuan",
+      "50 GBP", "12000 JPY", "12000yen", "Yen 12000"
+    ].each do |amount|
+      it "cuts a line with the amount #{amount.inspect}" do
+        line = "Version B: #{amount}"
+        expect(cut(line).lines).to eq([])
+        expect(cut(line).cut_reason(line)).to eq(:money_amount)
+      end
+    end
+
+    it "keeps a currency word without a number, and a number without a currency word" do
+      lines = [ "Dollar sign on the base", "Head sculpt *2", "The yen symbol is printed on the coin" ]
+
+      expect(cut(lines.join("\n")).lines).to eq(lines)
+    end
+
     it "cuts a label line of a price, a deposit, a month of the plan, an edition size, a scale or a release time" do
       [
         "Price: on request", "Full price: see above", "Balance: later", "First month: half", "3rd month: the rest", "Edition size: 299",
@@ -114,6 +160,13 @@ RSpec.describe Imports::ListingDescription do
       expect(description.lines.size).to eq(2_500 / 100)
     end
 
+    it "takes exactly 2,500 characters, and not one more" do
+      lines = Array.new(10) { |index| "#{index}#{'x' * 249}" }
+
+      expect(cut(lines.join("\n")).lines).to eq(lines)
+      expect(cut([ *lines, "y" ].join("\n")).lines).to eq(lines)
+    end
+
     it "shortens a line longer than 300 characters to 300" do
       expect(cut("x" * 400).lines).to eq([ "x" * 300 ])
     end
@@ -149,14 +202,17 @@ RSpec.describe Imports::ListingDescription do
       expect(description.worded("C")).to eq([ "with backdrop" ])
     end
 
-    it "takes no letter followed by a word for a label" do
+    it "takes no letter followed by a word, and no \"e.g.\" or \"i.e.\", for a label" do
       [
-        "A stunning statue", "A version with LED is also available", "Version Alpha", "Edition size kept small", "A ver. statue only", "Bonus", "- A statue"
+        "A stunning statue", "A version with LED is also available", "Version Alpha", "Edition size kept small", "A ver. statue only", "Bonus", "- A statue",
+        "e.g. a red base", "E.g. a red base", "i.e. the larger base", "- i.e. the larger base"
       ].each do |line|
         description = cut(line)
         expect(description.label(line)).to be_nil, line
         expect(description.naming("A")).to eq([]), line
         expect(description.naming("B")).to eq([]), line
+        expect(description.naming("E")).to eq([]), line
+        expect(description.naming("I")).to eq([]), line
       end
     end
 
@@ -167,6 +223,14 @@ RSpec.describe Imports::ListingDescription do
       expect(description.naming("Bareleg")).to eq([ 3 ])
       expect(description.naming("Regular")).to eq([ 5 ])
       expect(description.naming("Black pantyhose")).to eq([])
+    end
+
+    it "names a value by its whole words only, never inside another word" do
+      description = cut("A pinkish dress\nRedline armour\nPink: the dress\nThe red-haired figure")
+
+      expect(description.naming("Pink")).to eq([ 3 ])
+      expect(description.naming("Red")).to eq([ 4 ])
+      expect(description.naming("Dark red")).to eq([])
     end
 
     it "names a value with a letter by its label and by its words, never by a bare letter in running text" do

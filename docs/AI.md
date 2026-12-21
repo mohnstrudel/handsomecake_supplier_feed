@@ -593,9 +593,15 @@ whole stored description (`products.description`; the tab
 "Specifications" is stored elsewhere and not sent). Code cuts it
 (`Imports::ListingDescription`), line by line, in this order: a table row
 (the parser flattens tables to "cell | cell"), a line with a money amount
-(`Ai::MoneyAmounts`), a line that names payment, shipping or stock (a closed
-list of words), a "Label: value" line of a price, a deposit, a month of the
-payment plan, an edition size, a scale or a release time, and the
+(`Ai::MoneyAmounts`) or a currency word beside a number ("79 USD", "79usd",
+"RMB 500"), a "Label: value" line of a price, a deposit, a month of the
+payment plan, an edition size, a scale or a release time, a line that
+names a price, a cost, a total, a balance, a deposit, payment, an
+instalment, layaway, PayPal, Klarna, a bank transfer, shipping, an arrival,
+a deadline, stock, "sold out", "units left", a quantity or pieces (a closed
+list of words, matched whole and case ignored, each with an example in the
+spec), or a release beside a time ("Releases in Q3 2027"; "Wind Release:
+Rasenshuriken" names an attack and stays), and the
 supplier's standing lines, which its adapter names
 (`Suppliers::BaseAdapter.description_boilerplate`; FNC's "FNC Select –
 Artistry in every detail…"). Whole lines are kept as they are, in their

@@ -8,21 +8,24 @@ module Imports
   #   description = Imports::ListingDescription.new(product.description, boilerplate: adapter.description_boilerplate)
   #   description.lines          # => ["*Configuration", "- Head sculpt *1 (Sage Mode, serious expression)", …]
   #   description.naming("EX")   # => [19]
-  #   description.worded("A")    # => ["Regular version"]
   #
   # Whole lines in the supplier's order, none rewritten or joined: a line
   # that is cut is evidence the model lacks, never wrong evidence. A line
   # is cut, in this order, where it is
   # 1. a table row (the parser flattens every table to "cell | cell");
-  # 2. a line with a money amount (Ai::MoneyAmounts);
-  # 3. a line that names payment, shipping or stock (PAYMENT_OR_SHIPPING);
-  # 4. a "Label: value" line whose label is a price, a deposit, a month of
+  # 2. a line with a money amount (Ai::MoneyAmounts), or a currency word
+  #    beside a number ("79 USD", "79usd", "RMB 500"; CURRENCY);
+  # 3. a "Label: value" line whose label is a price, a deposit, a month of
   #    the payment plan, an edition size, a scale or a release time
   #    (LABELS);
+  # 4. a line that names a price, payment, shipping, stock, a quantity or
+  #    a release (PAYMENT_OR_SHIPPING; RELEASE only beside a time);
   # 5. a standing line of the supplier (the adapter's
   #    description_boilerplate).
   # The question about the variants is shown no price and no stock
-  # (AGENTS.md, "Changing the model work").
+  # (AGENTS.md, "Changing the model work"). A word is matched whole, case
+  # ignored: a cut only drops evidence, so the lists err on the side of
+  # cutting.
   class ListingDescription
     # The bounds: constants, never a setting.
     MAX_LINES = 60
@@ -30,9 +33,24 @@ module Imports
     LINE_LIMIT = 300
 
     TABLE_ROW = / \| /
-    # A closed list of words: a line with one of them is about payment,
-    # shipping or stock, never about what a version contains.
-    PAYMENT_OR_SHIPPING = /\b(?:shipping|delivery|deposits?|payments?|invoices?|paypal|instal{1,2}ments?|refunds?|stock)\b/i
+    # A closed list of words: a line with one of them is about a price,
+    # payment, shipping, stock or a quantity, never about what a version
+    # contains. Each has an example in the spec.
+    PAYMENT_OR_SHIPPING = /
+      \b(?:
+        shipping | ships | delivery | arrival | eta | deadline |
+        prices? | cost | total | balance | deposits? | payments? | invoices? | refunds? | refundable |
+        monthly | per\smonth | instal{1,2}ments? | layaway | paypal | klarna | bank\stransfer |
+        stock | sold\sout | units\sleft | quantity | pieces
+      )\b
+    /xi
+    # "Release" and "releases" only on a line that also names a time: "Wind
+    # Release: Rasenshuriken" names an attack, "Releases in Q3 2027" a date.
+    RELEASE = /\breleases?\b(?=.*(?:\d|\bq[1-4]\b|\b(?:tba|tbd|date|time|soon|month|year|spring|summer|autumn|fall|winter)\b))/i
+    # A currency word beside a number, glued or not: "79 USD", "79usd",
+    # "USD40", "500 RMB", "40 US dollars".
+    CURRENCY_WORD = /(?:usd|us\s+dollars?|dollars?|euros?|eur|cny|rmb|yuan|gbp|jpy|yen)/i
+    CURRENCY = /\d\s*#{CURRENCY_WORD}\b|\b#{CURRENCY_WORD}\s*\d/i
     # A bullet or a dash before a line's label.
     BULLET = /[\s*•·●▪◆★☆\-–—]*/
     # Labels whose value is a fact of rule 1 or a payment.
@@ -52,7 +70,8 @@ module Imports
     # (each with an example in the spec; a form is added only with one):
     # "A: …", "B. …", "C) …", "D - …", as VariantReading::LETTER reads an
     # option value;
-    LETTER_LABEL = /\A#{BULLET}(?<letter>[A-Za-z])\s*[:.)\-–—](?:\s*(?<rest>\S.*))?\z/
+    # Not "e.g. …" or "i.e. …": an abbreviation, no letter.
+    LETTER_LABEL = /\A#{BULLET}(?!(?:e\.g|i\.e)\.)(?<letter>[A-Za-z])\s*[:.)\-–—](?:\s*(?<rest>\S.*))?\z/i
     # "Version A", "Ver. B: …", "Edition C", the filler words of
     # VariantReading::FILLER before the letter;
     FILLER_LABEL = /\A#{BULLET}#{VariantReading::FILLER}\s*(?<letter>[A-Za-z])(?=[\s:.)\-–—]|\z)\s*[:.)\-–—]?(?:\s*(?<rest>\S.*))?\z/
@@ -102,9 +121,9 @@ module Imports
     # Why a line is cut, or nil where it is kept.
     def cut_reason(line)
       if line.match?(TABLE_ROW) then :table_row
-      elsif Ai::MoneyAmounts.find(line).any? then :money_amount
-      elsif line.match?(PAYMENT_OR_SHIPPING) then :payment_or_shipping
+      elsif Ai::MoneyAmounts.find(line).any? || line.match?(CURRENCY) then :money_amount
       elsif line.match?(LABELS) then :label
+      elsif line.match?(PAYMENT_OR_SHIPPING) || line.match?(RELEASE) then :payment_or_shipping
       elsif @boilerplate.any? { |pattern| line.match?(pattern) } then :boilerplate
       end
     end
@@ -113,8 +132,9 @@ module Imports
 
     # The numbers (from 1) of the lines that name a value: by its letter as
     # a label (LABEL_FORMS), or where the value's own words stand in the
-    # line, in their order. A bare letter is no word: "A" is named only by
-    # a label, never by the article in "A stunning statue".
+    # line, whole and in their order ("Pink" is not named by "Pinkish"). A
+    # bare letter is no word: "A" is named only by a label, never by the
+    # article in "A stunning statue".
     def naming(value)
       letter = self.class.letter_of(value)
       wanted = value_words(value)

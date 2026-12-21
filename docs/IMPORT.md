@@ -659,9 +659,11 @@ the supplier's order. In this order:
    approved photos, spread over the gallery, and the model describes what
    each version contains. **The supplier's description is evidence**
    (owner, 2026-12-21, #96): the lines of the stored description code
-   keeps (`Imports::ListingDescription`: no table row, no money amount, no
-   line about payment, shipping or stock, no label of a price, deposit,
-   month of the plan, edition size, scale or release time, none of the
+   keeps (`Imports::ListingDescription`: no table row, no money amount and
+   no currency word beside a number, no label of a price, deposit, month
+   of the plan, edition size, scale or release time, no line about a
+   price, a cost, a total, a balance, payment, shipping, stock, a quantity,
+   an arrival, a deadline or a release beside a time, none of the
    supplier's standing lines; at most 60 lines and 2,500 characters)
    follow the listing, numbered, as data. The model reads a value with a
    line that names it ("A: red dress"), and describes a version from the
