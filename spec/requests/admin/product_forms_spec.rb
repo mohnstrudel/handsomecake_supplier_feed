@@ -649,4 +649,85 @@ RSpec.describe "The forms of a product's page", type: :request do
       expect(html.at_css("[role='alert']").text.squish).to eq("Nothing can be written from this dry run. #{Admin::ShopController::NOT_RELEASED}")
     end
   end
+
+  # --- What a form carries beyond the names of its controls (review of PR 4b): the value of a hidden field,
+  # the options of a list and what a field requires of what is typed, as main's views wrote them. ---
+
+  PAIR_BEFORE = "gid://shopify/Product/7102".freeze
+
+  # A product the shop had with two variants, both paired by their SKUs, and the stock of both taken over.
+  def two_variants_taken_over
+    store_shop_values(editions: %w[Regular Naughty])
+    listing = supplier_listing(
+      **attributes, studio: "Pair Studio",
+      variants: [
+        { variant_key: "regular", name: "Regular", options: { "Edition" => "Regular" }, full_price: BigDecimal("609.00") },
+        { variant_key: "naughty", name: "Naughty", options: { "Edition" => "Naughty" }, full_price: BigDecimal("709.00") }
+      ]
+    )
+    prepared = prepare(listing).prepared
+    expect(prepared.state).to eq("ready")
+    skus = prepared.variants.order(:id).map(&:sku)
+    expect(skus.uniq.size).to eq(2)
+    in_shop = skus.each_with_index.map do |sku, index|
+      shop_variant("id" => "gid://shopify/ProductVariant/74#{index}1", "sku" => sku, "inventoryItem" => { "id" => "gid://shopify/InventoryItem/75#{index}1", "tracked" => true, "unitCost" => { "amount" => "322.52" } })
+    end
+    shop = shop_with(shop_product(id: PAIR_BEFORE, variants: in_shop))
+    skus.each { |sku| shop.stock!(sku, 5) }
+    Imports::Decisions.new(prepared, by: admin.email).link_shop_product(PAIR_BEFORE, basis: "title")
+    read_shop(listing, maintain: "1")
+    [ listing, prepared.shop_variants.order(:id).to_a ]
+  end
+
+  # What a field requires, as its attributes say it. An attribute a field lacks is nil.
+  def requirements(field) = field.attributes.slice("required", "pattern", "inputmode", "min", "max", "step", "maxlength").transform_values(&:value)
+
+  it "carries in each discount's forms the variant of its own row, and offers in the purchase's list the managed variants by their ids" do
+    released do
+      listing, variants = two_variants_taken_over
+      expect(variants.size).to eq(2)
+
+      # Before the take-over: a field per variant, each named by its own variant, with the time of its own reading.
+      get tab(listing)
+      take_over = html.css("#stock form").find { |form| form["action"] == shop_path(listing, "take_over") }
+      expect(take_over.css("input[type='hidden']").to_h { |field| [ field["name"], field["value"] ] }.except("authenticity_token")).to eq(
+        variants.to_h { |variant| [ "seen[#{variant.id}]", variant.shop_read_at.utc.iso8601(6) ] }
+      )
+      expect(take_over.css("input[type='number']").map { |field| [ field["name"], field["id"], requirements(field) ] }).to eq(
+        variants.map { |variant| [ "units[#{variant.id}]", "units_#{variant.id}", { "required" => "required", "min" => "0", "step" => "1" } ] }
+      )
+      expect(take_over.css("label").map { |label| label["for"] }).to eq(variants.map { |variant| "units_#{variant.id}" })
+
+      post shop_path(listing, "take_over"), params: {
+        units: variants.to_h { |variant| [ variant.id, "1" ] }, seen: variants.to_h { |variant| [ variant.id, variant.shop_read_at.utc.iso8601(6) ] }
+      }
+      variants.each { |variant| expect(variant.reload).to be_managed }
+      post shop_path(listing, "discount"), params: { shop_variant: variants.last.id, amount: "50" }
+
+      get tab(listing)
+
+      # The purchase: the managed variants, each option with its own id and its SKU.
+      purchase = html.css("#stock form").find { |form| form["action"] == shop_path(listing, "purchases") }
+      expect(purchase.css("select[name='shop_variant'] option").map { |option| [ option["value"], option.text ] }).to eq(variants.map { |variant| [ variant.id.to_s, variant.sku ] })
+      expect(purchase.css("input:not([type='hidden']):not([type='submit'])").to_h { |field| [ field["name"], requirements(field) ] }).to eq(
+        "quantity" => { "required" => "required", "min" => "1", "step" => "1" },
+        "purchased_on" => { "required" => "required", "max" => FeedSettings.business_day.iso8601 },
+        "reference" => { "maxlength" => "100" }
+      )
+
+      # The discounts: a row per variant, and every form of a row names that row's variant.
+      rows = variants.map { |variant| html.at_css("##{ActionView::RecordIdentifier.dom_id(variant, :discount)}") }
+      expect(rows).to all(be_present)
+      rows.zip(variants).each do |row, variant|
+        expect(row.at_css(".font-mono").text).to eq(variant.sku)
+        expect(row.css("form").map { |form| form.at_css("input[name='shop_variant']")["value"] }.uniq).to eq([ variant.id.to_s ])
+        save = row.css("form").find { |form| form.at_css("input[type='submit']")&.[]("value") == "Save the discount" }
+        expect(requirements(save.at_css("input[name='amount']"))).to eq("required" => "required", "pattern" => "\\d{1,6}([.,]\\d{1,2})?", "inputmode" => "decimal")
+        expect(requirements(save.at_css("input[name='ends_on']"))).to eq("min" => FeedSettings.business_day.iso8601)
+      end
+      expect(rows.map { |row| row.css("form").size }).to eq([ 1, 2 ])
+      expect(rows.last.at_css("input[name='amount']")["value"]).to eq("50.00")
+      expect(rows.first.at_css("input[name='amount']")["value"]).to be_nil
+    end
+  end
 end

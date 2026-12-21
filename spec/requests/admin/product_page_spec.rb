@@ -28,7 +28,9 @@ RSpec.describe "Admin product page", type: :request do
     sign_in_admin(admin)
   end
 
-  def page = Nokogiri::HTML(response.body)
+  # The document of the answer. The stand-in shop has a helper of the same name for a list as the shop pages it,
+  # which shop_product calls with its nodes: that call is handed on.
+  def page(*nodes, **options) = nodes.empty? ? Nokogiri::HTML(response.body) : ShopifyHelpers.page(*nodes, **options)
   def page_text = page.text.squish
   def tab(product) = admin_product_preparation_path(product)
   def listing(**changes) = supplier_listing(**attributes, **changes)
@@ -428,6 +430,165 @@ RSpec.describe "Admin product page", type: :request do
         expect(section.text.squish).to include(Admin::ShopController::NOT_RELEASED)
       end
     end
+
+    # --- What the review of PR 4b found unguarded: the words of the three links, the conditions of the dry runs
+    # and of "Take back", the way back from the page that confirms, the numbers of the stock, and text as text. ---
+
+    def prepared_of(product) = Imports::Intake.linked(product)
+    def dry_runs = section.css("form").select { |form| form["action"].to_s.include?("/shop/preview") }.to_h { |form| [ form.at_css("button").text.squish, form.at_css("button").key?("disabled") ] }
+
+    def shop_with(*products)
+      shop = WritableShop.new(self, products: products)
+      Shopify::ReferenceSync.call(client: shopify_client)
+      shop
+    end
+
+    def confirm(product, preview)
+      post shop_path(product, "push"), params: { preview_id: preview.id, shop: ShopifyHelpers::SHOP }
+      perform_enqueued_jobs(only: ShopPushJob)
+    end
+
+    # A draft the import created, complete, so that an activation and a maintenance run may be offered for it.
+    # @shop is its stand-in shop, for an example that changes what the shop has afterwards.
+    def created_draft
+      product = ready_listing
+      shop = @shop = shop_with
+      confirm(product, read_shop(product))
+      shop.join_group(shop.product["id"], { "id" => "gid://shopify/SellingPlanGroup/77160218953", "name" => "Partial Payments" })
+      expect(prepared_of(product).shop_product).to be_created
+      product
+    end
+
+    it "names each write by its kind on the link that leads to its confirmation, and leads back from there to the section" do
+      released do
+        product = created_draft
+
+        activation = read_shop(product, activate: "1")
+        expect(activation).to have_attributes(dry_run: true, action: "activate", status: "planned")
+        get tab(product)
+        expect(write_links.map { |link| [ link.text.squish, link["href"] ] }).to eq([ [ "Activate the draft…", confirmation_path(product, activation) ] ])
+
+        post shop_path(product, "discount"), params: { shop_variant: prepared_of(product).shop_variants.sole.id, amount: "50" }
+        maintenance = read_shop(product, maintain: "1")
+        expect(maintenance).to have_attributes(dry_run: true, action: "maintain", status: "planned")
+        get tab(product)
+        expect(write_links.map { |link| [ link.text.squish, link["href"] ] }).to eq([ [ "Write the stock and prices…", confirmation_path(product, maintenance) ] ])
+
+        # The page that confirms leads back to the section it came from, with a link and no form.
+        get confirmation_path(product, maintenance)
+        back = page.css("main a").select { |link| link.text.squish == "Back to the product" }
+        expect(back.map { |link| link["href"] }).to eq([ "#{tab(product)}#shop" ])
+        expect(page.at_css("section#shop")).to be_nil
+      end
+    end
+
+    it "offers the three dry runs of a linked product, and none of them while the shop is not configured" do
+      released do
+        product = created_draft
+        get tab(product)
+        expect(dry_runs).to eq("Read the shop (dry run)" => false, "Check stock and prices (dry run)" => false, "Check the draft for activation (dry run)" => false)
+      end
+
+      get tab(Product.last)
+      expect(section.text.squish).to include("Shopify is not configured: the shop cannot be read from here.")
+      expect(dry_runs).to eq("Read the shop (dry run)" => true, "Check stock and prices (dry run)" => true, "Check the draft for activation (dry run)" => true)
+    end
+
+    it "offers Take back for a product said to be another statue only while this product is not linked" do
+      released do
+        product = ready_listing
+        shop_with(shop_product(title: prepared_of(product).title))
+        expect(read_shop(product).problems).to include(a_hash_including("code" => "title_in_shop"))
+        post shop_path(product, "other_statue"), params: { shop_product: ShopifyHelpers::SHOP_PRODUCT_ID }
+        expect(prepared_of(product).other_statues.size).to eq(1)
+
+        said = -> { section.css("h3").find { |h3| h3.text.squish == "Said to be other statues" }.parent }
+        get tab(product)
+        expect(said.call.css("li").size).to eq(1)
+        expect(said.call.css("form").map { |form| [ form.at_css("button").text.squish, form["action"] ] }).to eq(
+          [ [ "Take back", "#{shop_path(product, 'other_statue')}?shop_product=#{CGI.escape(ShopifyHelpers::SHOP_PRODUCT_ID)}" ] ]
+        )
+
+        # Linked to a product of the shop: what was said stays listed, and can no longer be taken back from here.
+        Imports::Decisions.new(prepared_of(product), by: admin.email).link_shop_product("gid://shopify/Product/7002", basis: "title")
+        get tab(product)
+        expect(said.call.css("li").size).to eq(1)
+        expect(said.call.css("form, button")).to be_empty
+        expect(section.css("button").map { |button| button.text.squish }).not_to include("Take back")
+      end
+    end
+
+    it "stacks the table of what the shop has on a narrow screen, with its roles written out and both buttons in it" do
+      released do
+        product = ready_listing
+        shop_with(shop_product(title: prepared_of(product).title))
+        read_shop(product)
+
+        get tab(product)
+        table = section.css("table").sole
+        expect(table["role"]).to eq("table")
+        expect(table.css("thead, tbody").map { |group| group["role"] }).to eq(%w[rowgroup rowgroup])
+        expect(table.css("tr").map { |row| row["role"] }.uniq).to eq(%w[row])
+        expect(table.css("th").map { |heading| [ heading["role"], heading["scope"], heading.text.squish ] }).to eq(
+          [ "Product of the shop", "Found by", "SKU", "Decided", "Decide" ].map { |name| [ "columnheader", "col", name ] }
+        )
+        cells = table.css("tbody tr > td")
+        expect(cells.map { |cell| cell["role"] }).to eq(%w[cell] * 5)
+        # Below 40rem the table, its rows and its cells are blocks, and nothing of it scrolls sideways: the two
+        # buttons stand under the product, on the screen. The headings stay for a screen reader.
+        expect(([ table, table.at_css("tbody") ] + table.css("tbody tr").to_a + cells.to_a).map { |node| node["class"].split.include?("max-sm:block") }).to all(be(true))
+        expect(table.at_css("thead")["class"].split).to include("max-sm:sr-only")
+        expect(table.ancestors.take_while { |node| node["id"] != "shop" }.flat_map { |node| node["class"].to_s.split }).not_to include("overflow-x-auto")
+        expect(cells.last.css("form button").map { |button| button.text.squish }).to eq([ "This is the product", "Another statue" ])
+        expect(cells[3].text.squish).to eq("stands in the way until you decide")
+        expect_a_plain_page
+      end
+    end
+
+    it "shows what was bought, offered and sold of a variant as the stock's status has it" do
+      released do
+        product = created_draft
+        prepared = prepared_of(product)
+        variant = prepared.shop_variants.sole
+        expect(variant).to be_managed
+        post shop_path(product, "purchases"), params: { shop_variant: variant.id, quantity: "3", purchased_on: FeedSettings.business_day.iso8601, reference: "PO-7" }
+        # One of the two units of the starting stock sold since: the next reading of the shop finds one.
+        @shop.stock!(variant.sku, 1)
+        read_shop(product, maintain: "1")
+
+        row = Stock::Status.rows(prepared.shop_product.shop_variants).sole
+        numbers = [ row.variant.purchased, row.variant.offered, row.decision.sold ]
+        expect(numbers).to eq([ 3, 2, 1 ])
+
+        get tab(product)
+        stock = section.at_css("#stock table")
+        headings = stock.css("thead th").map { |heading| heading.text.squish }
+        cells = stock.at_css("tbody tr##{ActionView::RecordIdentifier.dom_id(row.variant)}").css("td").map { |cell| cell.text.squish }
+        shown = headings.zip(cells).to_h
+        expect(shown.values_at("Bought", "Offered", "Sold")).to eq(%w[3 2 1])
+        expect(shown["Variant"]).to eq(variant.sku)
+        expect(shown["The shop has"]).to start_with("1 ")
+      end
+    end
+
+    it "writes what a step of a dry run says as text, in the section and on the page that confirms" do
+      released do
+        product = ready_listing
+        shop_with
+        preview = read_shop(product)
+        steps = preview.steps.map(&:dup)
+        steps.first.merge!("status" => "failed", "operation" => "<b>Create</b>", "errors" => [ { "message" => "<script>alert('step')</script> & <i>more</i>" } ])
+        ShopPush.where(id: preview.id).update_all(steps: steps)
+
+        [ tab(product), confirmation_path(product, preview) ].each do |path|
+          get path
+          expect(response).to have_http_status(:ok)
+          expect(response.body).not_to include("<script>alert('step')", "<i>more</i>", "<b>Create</b>")
+          expect(page.css("script").map(&:text).join).not_to include("alert(")
+          expect(page_text).to include("<script>alert('step')</script> & <i>more</i>", "<b>Create</b>")
+        end
+      end
+    end
   end
 
   describe "the tab Supplier data" do
@@ -621,6 +782,52 @@ RSpec.describe "Admin product page", type: :request do
       get history_admin_product_path(product)
       expect(kinds).to eq(%w[preparation decision preparation])
       expect(entries.map { |entry| entry.at_css("[data-part='result']").text.squish }).to eq([ "image review succeeded", "note: Waiting.", "eligibility succeeded" ])
+    end
+
+    it "writes what a change, a decision and a step's error say as text" do
+      product, prepared = prepared_listing
+      create(:product_change, product: product, change_type: "variant_added", field_name: "variants.<s>key</s>",
+                              previous_value: nil, new_value: { "name" => "<script>alert('added')</script>" }, detected_at: noon)
+      create(:product_change, product: product, change_type: "source_url_change", field_name: "source_url",
+                              previous_value: "https://example.test/<em>old</em>", new_value: "https://example.test/<script>alert('url')</script>", detected_at: noon + 1.hour)
+      decide(prepared, noon + 2.hours, details: { "<u>note</u>" => "<b>bold</b> & <script>alert('decision')</script>", "fields" => [ "<b>one</b>", "two" ] })
+      finish(prepared, "copy", noon + 3.hours)
+      prepared.steps.find_by!(name: "copy").update_columns(status: "failed", error: { "class" => "<i>Ai::Error</i>", "message" => "<i>boom</i> <script>alert('step')</script>" })
+
+      get history_admin_product_path(product)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to match(/<script>alert\(/)
+      expect(response.body).not_to include("<s>key</s>", "<em>old</em>", "<u>note</u>", "<b>bold</b>", "<b>one</b>", "<i>boom</i>", "<i>Ai::Error</i>")
+      expect(page.css("script").map(&:text).join).not_to include("alert(")
+      expect(entries.map { |entry| entry.at_css("[data-part='result']").text.squish }).to eq(
+        [
+          "copy failed",
+          "fields: <b>one</b>, two · <u>note</u>: <b>bold</b> & <script>alert('decision')</script>",
+          "https://example.test/<em>old</em> → https://example.test/<script>alert('url')</script>",
+          "Added <script>alert('added')</script>"
+        ]
+      )
+      expect(entries.first.css("p.text-error-ink").map { |error| error.text.squish }).to eq([ "copy: <i>Ai::Error</i>: <i>boom</i> <script>alert('step')</script>" ])
+      expect(entries.last.at_css("code").text).to eq("variants.<s>key</s>")
+      # The folded table of the steps writes the same error as text too.
+      expect(folded("Preparation steps").text.squish).to include("<i>boom</i> <script>alert('step')</script>")
+    end
+
+    it "lists the latest hundred changes and the latest hundred decisions, and no older one" do
+      product, prepared = prepared_listing
+      101.times do |index|
+        create(:product_change, product: product, previous_value: { "value" => "old" }, new_value: { "value" => "change #{index}" }, detected_at: noon + index.minutes)
+        decide(prepared, noon + index.minutes + 30.seconds, details: { "note" => "decision #{index}" })
+      end
+
+      get history_admin_product_path(product)
+
+      results = entries.map { |entry| entry.at_css("[data-part='result']").text.squish }
+      expect(kinds.tally).to eq("supplier" => 100, "decision" => 100)
+      expect(results.first(2)).to eq([ "note: decision 100", %("old" → "change 100") ])
+      expect(results.last(2)).to eq([ "note: decision 1", %("old" → "change 1") ])
+      expect(results).not_to include("note: decision 0", %("old" → "change 0"))
     end
 
     it "keeps the first thirty entries in sight and the older ones folded, in the same order" do

@@ -929,6 +929,11 @@ RSpec.describe "Admin products", type: :request do
       create(:product_variant, product: product, name: "<script>alert('variant')</script>")
       create(:product_change, product: product, change_type: "attribute_change", field_name: "<b>field</b>",
                               previous_value: { "value" => "<script>alert('old')</script>" }, new_value: { "value" => "<script>alert('new')</script>" }, detected_at: t0)
+      # Two kinds of change whose summary is the supplier's text as it is, not quoted as JSON.
+      create(:product_change, product: product, change_type: "variant_added", field_name: "variants.<s>key</s>",
+                              previous_value: nil, new_value: { "name" => "<script>alert('added')</script>" }, detected_at: t0 + 1.minute)
+      create(:product_change, product: product, change_type: "source_url_change", field_name: "source_url",
+                              previous_value: "https://example.test/<em>old</em>", new_value: "https://example.test/<script>alert('url')</script>", detected_at: t0 + 2.minutes)
 
       get "/admin/products/#{product.id}"
 
@@ -945,9 +950,10 @@ RSpec.describe "Admin products", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.body).not_to match(/<script>alert\(/)
-      expect(response.body).not_to include("<b>field</b>")
+      expect(response.body).not_to include("<b>field</b>", "<s>key</s>", "<em>old</em>")
       expect(page.css("script").map(&:text).join).not_to include("alert(")
       expect(page_text).to include("<b>field</b>", "alert('old')", "alert('new')")
+      expect(page_text).to include("variants.<s>key</s>", "Added <script>alert('added')</script>", "https://example.test/<em>old</em> → https://example.test/<script>alert('url')</script>")
     end
 
     it "answers 404 for an unknown product" do
