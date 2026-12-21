@@ -1786,13 +1786,26 @@ The page "Prepared data" of a product has a section **Shop**. No request of
 the interface contacts the shop: what the shop has is read in a job, and the
 page shows what the job recorded, with its time.
 
+Since #77, PR 4b the section reads in the order a person acts
+([`design/README.md`](design/README.md), "The product page"): the status
+(the link, the scheduled run's rows, what is being read or written), then
+the action (the link to the page that confirms a write, where the latest
+dry run offers one, and the three dry runs), then the latest push, which
+is what the action rests on, then what the shop has with its two
+decisions, and under that card the stock, the purchases and the discounts
+as cards of their own. Three things are folded: "What the dry runs do"
+(the sentences that explain the three buttons), "What it would send" (the
+steps of a latest dry run, the same list the confirmation page shows) and
+"Earlier pushes" (the four before the latest). The rebuild changed no
+condition, no form and no sentence.
+
 | | |
 | --- | --- |
 | The link | Which product of the shop this one is, how it was found, who said so, and the status it had in the shop when a push last read it (`shop_pushes.product_status`), with the time. A link the shop had can be removed; the link of a product the import created stays. |
 | Other statues | The products of the shop a person said are other statues, with what they were found by and their SKUs. Taken back here while the product has no link. |
 | What the shop has | The products the latest reading found, what each was found by, its SKUs, and what was decided about it: this product, another statue, linked to another prepared product, or nothing yet (then it stands in the way). |
 | Stock | For a linked product, per variant: what the supplier says and when it was read, bought, offered, sold, what the shop has (and when, and how it was learned), the rule's number and why, and who keeps the stock since when (`Stock::Status`). The purchases, with "Record the purchase" and "Void"; for a product the shop had, "Take the stock over". For a closed or gone listing a sentence: the shop offers the owner's own units, otherwise 0, and the next run of keeping the stock writes it; where a successor listing is proposed, that the stock stays until it is decided, with a link to the proposal's panel. No button (see [Stock](#stock)). The discounts, for both origins once variants are paired: per variant the regular price as far as the database knows it and the open discount (amount, the price it leaves, last day, who entered it, its state and whether a run is due), with "Save the discount" and "End the discount", and the latest five closed ones (see [Discounts](#discounts)). |
-| Pushes | The latest five rows of `shop_pushes`, dry runs and writes, with status, time, who (a person's address, or `scheduled run`), the steps and what stood in the way; the notes of the latest. Under a push that creates the product, one line with the product type and Shopify's standard category it gets. |
+| Pushes | The latest five rows of `shop_pushes`, dry runs and writes, with status, time, who (a person's address, or `scheduled run`), the steps and what stood in the way; the notes of the latest. Under a push that creates the product, one line with the product type and Shopify's standard category it gets. The latest is in sight, directly under the action; where it is a dry run with steps, "What it would send" lists each step with its operation and summary (`Shopify::PushReport.summary`); the four before it are under "Earlier pushes". |
 
 The variants' table of the same page offers the shop's entries for scale,
 edition and colour, and its button **"Read the shop's entries again"** reads
