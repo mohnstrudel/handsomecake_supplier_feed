@@ -1597,18 +1597,6 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(step_of(settled).input).not_to have_key("description")
       end
 
-      it "makes nothing due for a record of either earlier shape where nobody waits" do
-        stub_model("Pair", {}, "A" => { "lines" => [ 1 ] }, "B" => in_no_photo([ 2 ]))
-        prepared = run(pair)
-        expect(prepared.state).to eq("ready")
-
-        [ 0, 1 ].each do |index|
-          record_shape(prepared, index)
-          expect(step_of(prepared).fingerprint).not_to eq(step(prepared).input_fingerprint)
-          expect(due(prepared)).to be_nil, "shape #{index}"
-        end
-      end
-
       it "asks a listing again that waits for a person because of its variants and whose description leaves a line, once" do
         stub_model("Pair", {}, "B" => richer.merge("identified_by" => "unclear"))
         prepared = run(pair)
@@ -1686,6 +1674,81 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(prepared.reload.open_review_reasons).to be_empty
 
         expect(step_of(prepared).alternate_fingerprints.size).to eq(2)
+      end
+    end
+  end
+
+  # A deploy over what the code of 08de326 recorded (review of #96): the
+  # step's input in the shape of 2026-12-15, written out here as that code
+  # built it, not rebuilt with the step's own method. Nothing becomes due
+  # but the listings BF asks again.
+  describe "a deploy over the records of 08de326" do
+    let(:recorded_shop) do
+      {
+        "edition" => [ "A", "A+B", "B", "Bikini", "C", "Combo", "Combo (both)", "D", "Deluxe", "E", "Exclusive", "Exclusive A", "Limited", "Naughty", "No LED", "Regular", "Regular A", "Regular B", "With LED" ],
+        "color" => [ "Beige", "Black", "Blue", "Combo (both)", "Dark red", "Gray", "Grey", "Light red", "Multicolor", "Pink", "Purple", "Red", "White" ],
+        "scale" => [ "1:4", "1:6", "1:7", "POP", "S", "S minus", "S plus" ]
+      }
+    end
+
+    def pair(values, name) = listing(studio: "Some Studio", character: "Pair", external_id: "old-#{name}", variants: values.each_with_index.map { |value, index| [ "v#{index}", { "Version" => value } ] })
+
+    # The input as 08de326 recorded it for a listing of two variants of one
+    # option "Version", 1:6, both active and not in the shop, nothing
+    # locked: the photos and "reviewed" only where that code read them.
+    def recorded_08de326(prepared, values, photos:, reviewed:)
+      {
+        "variants" => values.each_with_index.map { |value, index| [ "v#{index}", [ [ "Version", value ] ] ] },
+        "prepared" => values.each_index.map { |index| [ "v#{index}", "active", "1:6", false ] },
+        "locked" => [],
+        "rule" => "2026-12-15.1",
+        "title" => "【PRE-ORDER】Some Studio 1:6 Pair",
+        "shop" => recorded_shop,
+        **(photos ? { "photos" => prepared.images.order(:position).map(&:sha256) } : {}),
+        **(reviewed ? { "reviewed" => true } : {})
+      }
+    end
+
+    def context_of(prepared) = Imports::Context.new(prepared: prepared.reload, product: prepared.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
+
+    # The product as 08de326 left it: its variants with these editions, the
+    # step's record in the old shape, every other step's record taken on
+    # that state.
+    def as_08de326_left_it(prepared, values, editions, photos:, reviewed:)
+      prepared.variants.order(:id).zip(editions).each do |variant, edition|
+        variant.update_columns(edition: edition, color: nil, field_origins: variant.field_origins.merge("edition" => "supplier").except("color"))
+      end
+      context = context_of(prepared)
+      Imports::Pipeline::STEPS.each do |klass|
+        record = prepared.steps.find_by(name: klass.step_name) or next
+        fingerprint = klass.step_name == "variant_values" ? Imports::Fingerprint.digest(recorded_08de326(prepared, values, photos: photos, reviewed: reviewed)) : klass.new(context).fingerprint
+        record.update_columns(input_fingerprint: fingerprint)
+      end
+      prepared.reload
+    end
+
+    def due(prepared) = Imports::Pipeline.new(prepared.reload, ai_blocker: nil).due_step
+
+    # The digests the code of 08de326 recorded for these listings where no
+    # photo enters the input: proof that the hash above is that code's.
+    let(:digests_08de326) do
+      { "a plain listing" => "f3f2f283bc9c9fe78685d1afdd1a7e2343cafa8192fac5c6a6cb6aa6d716f1c1" }
+    end
+
+    {
+      "a plain listing" => [ %w[Regular Deluxe], %w[Regular Deluxe], false, false ]
+    }.each do |name, (values, editions, photos, reviewed)|
+      it "makes nothing due for #{name}, and keeps what it holds when the step runs for another reason" do
+        stub_model("Pair")
+        prepared = as_08de326_left_it(run(pair(values, name)), values, editions, photos: photos, reviewed: reviewed)
+        step = Imports::Steps::ProposeVariantValues.new(context_of(prepared))
+
+        expect(step(prepared).input_fingerprint).to eq(digests_08de326.fetch(name)) if digests_08de326.key?(name)
+        expect(step.fingerprint).not_to eq(step(prepared).input_fingerprint)
+        expect(due(prepared)).to be_nil
+
+        prepare(prepared.reload, force: %w[variant_values])
+        expect(prepared.variants.reload.order(:id).map(&:edition)).to eq(editions)
       end
     end
   end
