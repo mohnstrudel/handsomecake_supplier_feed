@@ -122,6 +122,10 @@ module AiHelpers
     openai_text(body).scan(/^Value (\d+)\.(\d+): (.+)$/).to_h { |option, value, text| [ [ option.to_i, value.to_i ], text ] }
   end
 
+  # The lines of the supplier's description a variant options request
+  # carries: { number => text }.
+  def variant_description_lines(body) = openai_text(body)[%r{<description>\n(.*?)\n</description>}m, 1].to_s.scan(/^Line (\d+): (.*)$/).to_h { |number, text| [ number.to_i, text ] }
+
   # The options whose versions a variant options request asks to compare.
   def variant_options_compared(body) = openai_text(body).scan(/^Compare the versions of option (\d+)\.$/).flatten.map(&:to_i)
 
@@ -129,7 +133,7 @@ module AiHelpers
   # first photo, named there, a plain base and nothing more, sure of it. So
   # the versions of an option are level by default.
   PLAIN_VERSION = {
-    "photos" => [ 1 ], "identified_by" => "label", "base" => "plain", "backdrop" => "no", "extra_figures" => "no", "extra_parts" => "no",
+    "photos" => [ 1 ], "lines" => [], "identified_by" => "label", "base" => "plain", "backdrop" => "no", "extra_figures" => "no", "extra_parts" => "no",
     "lighting" => "no", "exceeds" => [], "certainty" => "high"
   }.freeze
 
