@@ -5,7 +5,7 @@ require "rails_helper"
 # read on the surface it stands on, that no colour is written outside
 # tokens.css, and that the bridge for the pages not yet rebuilt only shrinks.
 RSpec.describe "The design tokens" do
-  VIEWS_THAT_NAME_ZINC = 28
+  VIEWS_THAT_NAME_ZINC = 20
 
   it "holds the ten colours of the brief, exactly" do
     expect(design_tokens).to include(
@@ -135,16 +135,44 @@ RSpec.describe "The design tokens" do
     expect(Admin::ImportsHelper::REASON_TONES.values.join(" ")).not_to match(palette)
   end
 
-  # The product page is rebuilt (#77, PR 4a): its head, the work area of the tab "Prepared data" and the helpers that word them.
+  # The product page is rebuilt (#77, PR 4a and 4b): its head, the work area of the tab "Prepared data" with the section
+  # "Shop", the stock and the successor panels, the page that confirms a write, the tabs "Supplier data" and "History",
+  # the page that imports one product, and the helpers that word them.
   it "finds no colour of Tailwind's own palette in the rebuilt product page" do
     views = %w[products/_header products/_context products/_ai_row preparations/show preparations/_gallery preparations/_image
                preparations/_open_points preparations/_details preparations/_variants preparations/_variant preparations/_descriptions
-               preparations/_savebar preparations/_steps preparations/_step preparations/_menu preparations/_shop_value]
+               preparations/_savebar preparations/_steps preparations/_step preparations/_menu preparations/_shop_value
+               preparations/_shop preparations/_push preparations/_stock preparations/_successors shop/confirm shop/_sends
+               products/show products/history products/_history_entry products/new]
     files = views.map { |view| Rails.root.join("app/views/admin/#{view}.html.erb") } +
-            %w[product_helper imports_helper].map { |helper| Rails.root.join("app/helpers/admin/#{helper}.rb") }
+            %w[product_helper imports_helper stock_helper history_helper].map { |helper| Rails.root.join("app/helpers/admin/#{helper}.rb") }
     palette = /\b(?:zinc|slate|gray|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/
 
     expect(files.select { |file| !file.exist? }).to eq([])
     expect(files.select { |file| file.read.match?(palette) }.map { |file| file.relative_path_from(Rails.root).to_s }).to eq([])
+  end
+
+  # No view under the product's pages is left out of that list: a new partial is rebuilt from its first line.
+  it "lists every view of the product's pages among the rebuilt ones" do
+    palette = /\b(?:zinc|slate|gray|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/
+    views = Rails.root.glob("app/views/admin/{preparations,shop}/*.erb") + Rails.root.glob("app/views/admin/products/{show,history,new,_header,_context,_ai_row,_history_entry}.html.erb")
+
+    expect(views.size).to be >= 26
+    expect(views.select { |file| file.read.match?(palette) }.map { |file| file.relative_path_from(Rails.root).to_s }).to eq([])
+  end
+
+  # A boxed note of the product page (`note`) and the word on a small picture of the supplier's gallery
+  # (`gallery-thumb-flag`): a tone's soft surface with its ink, which is read on it.
+  it "draws a note and the word on a small picture from a tone's soft surface and its ink" do
+    code = stylesheet_code("components.css")
+    rules = { ".note-review" => "review", ".note-error" => "error", ".note-info" => "info", ".gallery-thumb-flag" => "review" }
+
+    rules.each do |selector, tone|
+      rule = code[/^\s*#{Regexp.escape(selector)}\s*\{([^}]*)\}/m, 1]
+      expect(rule).to be_present, selector
+      expect(rule[/background-color:\s*var\(--color-([a-z-]+)\)/, 1]).to eq("#{tone}-soft"), selector
+      expect(rule[/(?<!-)color:\s*var\(--color-([a-z-]+)\)/, 1]).to eq("#{tone}-ink"), selector
+      expect(contrast(token("#{tone}-ink"), token("#{tone}-soft"))).to be >= 4.5
+    end
   end
 end
