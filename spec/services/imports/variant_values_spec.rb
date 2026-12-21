@@ -1430,7 +1430,7 @@ RSpec.describe "Proposing edition and colour of variants" do
       stub_model("Fan", &unsure)
       fan = [ [ "collector", { "Version" => "Collector" } ], [ "fan", { "Version" => "Fan" } ] ]
       without = run(listing(studio: "Some Studio", character: "Fan", external_id: "without", variants: fan))
-      with = run(listing(studio: "Some Studio", character: "Fan", external_id: "with", description: "Collector: limited to 300 pieces worldwide", variants: fan))
+      with = run(listing(studio: "Some Studio", character: "Fan", external_id: "with", description: "Collector: limited to 300 copies worldwide", variants: fan))
 
       expect(review_codes(without)).to eq(%w[variant_values_unconfirmed])
       expect(review_codes(with)).not_to include("variant_values_unconfirmed", "variant_values_missing")
@@ -1679,7 +1679,7 @@ RSpec.describe "Proposing edition and colour of variants" do
 
       it "does not ask a listing again whose doubt a person accepted" do
         stub_model("Pair", { "Collector" => { "edition" => "Limited", "certainty" => "medium" }, "Fan" => { "edition" => "Naughty" } })
-        prepared = run(listing(studio: "Some Studio", character: "Fan", description: "Collector: limited to 300 pieces",
+        prepared = run(listing(studio: "Some Studio", character: "Fan", description: "Collector: limited to 300 copies",
                                variants: [ [ "collector", { "Version" => "Collector" } ], [ "fan", { "Version" => "Fan" } ] ]))
         expect(step_of(prepared).alternate_fingerprints).to eq([])
         Imports::Decisions.new(prepared, by: "owner@example.com").finish_review
