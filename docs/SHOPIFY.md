@@ -487,7 +487,7 @@ the franchise. The name agrees when one of these holds:
 | `contains` | every word of our name is in the shop's whole title | "Reze" | "Chainsaw Man - Bomb Girl Reze \| …" |
 | `contained` | every word of the shop's name is in our name (words like "the", "of" and "statue" aside) | "Leon S. Kennedy & Grace Ashcroft & T-501 Tyrant" | "Resident Evil Requiem - Leon & Grace \| …" |
 | `letters` | both are the same letters without spaces | "HuTao" | "Genshin Impact - Hu Tao \| …" |
-| `written` | our name has no Latin letter, and the title has it as written | "胡桃" | "原神 - 胡桃 \| …" |
+| `written` | our name has no Latin letter or digit, and the title has it as written | "胡桃" | "原神 - 胡桃 \| …" |
 
 Not similar, on purpose: one figure of several ("Luffy & Zoro" and "Luffy &
 Shanks"), a family name alone ("Illumi Zoldyck" and "Killua Zoldyck"), or some

@@ -155,11 +155,12 @@ RSpec.describe Shopify::ExistingProducts do
       expect { described_class.new(client: shopify_client).with_title("Any") }.to raise_error(Shopify::NotReadError, %r{Product/8, gid://shopify/Product/9, which .* are not in the list\. If they were})
     end
 
-    it "is not missed where it is the product's own, is older than an hour, was the shop's before, or is created after the reading began" do
+    it "is not missed where it is the product's own, is older than an hour, was the shop's before, or is created while the list is read" do
       created(8)
+      stub_shop_references("ShopCatalogue" => ->(_) { created(9) && shopify_ok(shop_catalogue([ catalogue_product(1, "Chainsaw Man - Power | by ANE Studio") ])) })
       expect(asked(own: "gid://shopify/Product/8")).to eq([])
-      created(9)
-      expect(asked(own: "gid://shopify/Product/8")).to eq([])
+      expect { asked }.to raise_error(Shopify::NotReadError, %r{: gid://shopify/Product/8, which})
+      shop_with(catalogue_product(1, "Chainsaw Man - Power | by ANE Studio"))
 
       ShopProduct.where(shopify_product_id: %w[gid://shopify/Product/8 gid://shopify/Product/9]).update_all(created_at: 61.minutes.ago)
       created(10, origin: "existing")

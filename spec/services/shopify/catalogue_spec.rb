@@ -46,8 +46,10 @@ RSpec.describe Shopify::Catalogue do
       expect { described_class.new(client: shopify_client).products }.to incomplete("an answer has no list of products")
     end
 
-    stub_shopify(shopify_ok({ "productsCount" => { "count" => 0, "precision" => "EXACT" }, "products" => { "nodes" => [] } }))
-    expect { catalogue.products }.to incomplete("an answer does not say whether there are more")
+    [ {}, { "pageInfo" => nil }, { "pageInfo" => {} }, { "pageInfo" => { "hasNextPage" => nil } }, { "pageInfo" => { "hasNextPage" => "true", "endCursor" => "c" } } ].each do |info|
+      stub_shopify(shopify_ok({ "productsCount" => { "count" => 0, "precision" => "EXACT" }, "products" => { "nodes" => [] }.merge(info) }))
+      expect { described_class.new(client: shopify_client).products }.to incomplete("an answer does not say whether there are more")
+    end
   end
 
   it "raises for a product without an ID, a title, a vendor or a status" do

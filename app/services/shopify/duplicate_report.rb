@@ -33,7 +33,7 @@ module Shopify
     LISTS = {
       "created" => "Created by the import, and the shop has another product like it",
       "existing" => "Linked to a product the shop had, and the shop has another product like it",
-      "unlinked" => "Without a link, and the shop has a product like it: its creation stops until a person decides"
+      "unlinked" => "Without a link, and the shop has a product like it: its creation stops unless a person said that one is another statue"
     }.freeze
 
     # The products it looks at unless it is told which: linked, or ready.

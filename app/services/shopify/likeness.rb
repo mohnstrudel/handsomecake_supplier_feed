@@ -35,8 +35,9 @@ module Shopify
   module Likeness
     # What stands between the studios of a collaboration: "HXHENG × CHENG
     # Studio", "HX & LX Studio", "One More x YQY Studio", "PiJi ft. LouLL
-    # AroLL Studios", "PiJi feat. LouLL Studio".
-    COLLABORATION = /\s*(?:×|&|\bx\b|\bft\.?(?=\s)|\bfeat\.?(?=\s))\s*/i
+    # AroLL Studios", "PiJi feat. LouLL Studio". The letter x only between
+    # spaces: "X-Men Studio" is one name.
+    COLLABORATION = /\s+x\s+|\s*(?:×|&|\bft\.?(?=\s)|\bfeat\.?(?=\s))\s*/i
     # How the last part of a title names its studio: "by X", "von X".
     STUDIO = /\A(?:by|von)\s+(\S.*)\z/i
     # What parts the franchise from the name in a title: a hyphen or a dash

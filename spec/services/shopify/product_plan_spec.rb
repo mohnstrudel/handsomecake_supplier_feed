@@ -635,6 +635,36 @@ RSpec.describe Shopify::ProductPlan do
       end
     end
 
+    describe "beside a link" do
+      def linked(studio, character, listing: character)
+        named(studio, character, "One Piece - #{character} | by #{studio}", listing: listing)
+        Imports::Decisions.new(prepared, by: by).link_shop_product("6", title: "Ours", basis: "manual")
+        prepared.reload
+      end
+
+      it "is a note where the listing's name agrees and the prepared character does not" do
+        plan = plan_for(linked("Dream Studio", "Monkey D. Luffy", listing: "Gear 4"),
+                        existing: existing(catalogue_product(7, "One Piece - Gear 4 Snakeman | 1:4 Resin Statue | by Dream Studio")))
+
+        expect(plan).not_to be_blocked
+        expect(found(plan).sole).to match([ "similar_beside_link", false, a_string_including("every word of the supplier's name \"Gear 4\" is in the shop's title (\"gear\").") ])
+      end
+
+      # What stopped it before #104 still does: that rule compared the vendor
+      # with the shop's entry, not with the studio as the import writes it.
+      it "is a blocker where the shop's spelling of the studio is the vendor" do
+        ours = linked("Hao Bo Studio", "Chun Li")
+        type = ShopReference.find_by!(kind: "entry", name: "Dragon Studio").reference_type
+        Shopify::References.add_entry(type: type, shop_id: "gid://shopify/Metaobject/209", handle: "hao-bo-studio", name: "HaoBo Studio")
+
+        plan = plan_for(ours, existing: existing(catalogue_product(7, "Street Fighter - Chun Li | 1:4 Resin Statue | by HaoBo Studio")))
+
+        expect(plan.product["vendor"]).to eq("HaoBo Studio")
+        expect(plan.blockers.map(&:code)).to include("similar_in_shop")
+        expect(codes_of(plan.notes)).not_to include("similar_beside_link")
+      end
+    end
+
     it "is nothing where it is the linked product itself" do
       named("AstralSpirit Studio", "Yor Forger", "Spy x Family - Yor Forger | by AstralSpirit Studio")
       Imports::Decisions.new(prepared, by: by).link_shop_product("7", title: "Yor", basis: "manual")

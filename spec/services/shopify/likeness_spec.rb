@@ -115,6 +115,19 @@ RSpec.describe Shopify::Likeness do
     expect(described_class.call(shop, studio: "LingYue", character: nil)).to be_nil
   end
 
+  it "compares a name as written only where it has no Latin letter or digit, and whatever the width of its signs" do
+    expect(alike("X Studio", "Rem", "Touhou - Remilia Scarlet | by X Studio")).to be_nil
+    expect(alike("X Studio", "ｷﾞｱ", "ワンピース - ルフィ ギア | by X Studio")).to include("how" => "written", "words" => %w[ギア])
+  end
+
+  # Not the name that agreed: the rule before #104 knew the prepared character alone.
+  it "calls a match whole by the prepared character, not by the listing's name that agrees" do
+    snakeman = "One Piece - Gear 4 Snakeman | 1:4 Resin Statue | by X Studio"
+
+    expect(alike("X Studio", "Monkey D. Luffy", snakeman, listing: "Gear 4")).to include("how" => "contains", "name_from" => "listing", "whole" => false)
+    expect(alike("X Studio", "Gear 4", snakeman)).to include("how" => "contains", "name_from" => "character", "whole" => true)
+  end
+
   it "compares no name of punctuation alone" do
     expect(alike("X Studio", "?", "One Piece - Who? | by X Studio")).to be_nil
   end
@@ -149,7 +162,8 @@ RSpec.describe Shopify::Likeness do
       "X Studio" => %w[x], "Sword & Wing Studio" => %w[swordwing sword wing], "HX & LX Studio" => %w[hxlx hx lx],
       "More Fun Studio×Monkey D. Studio" => %w[morefunstudioxmonkeyd morefun monkeyd], "One More x YQY Studio" => %w[onemorexyqy onemore yqy],
       "PiJi ft. LouLL AroLL Studios" => %w[pijiftloullaroll piji loullaroll], "PiJi feat. LouLL Studio" => %w[pijifeatloull piji loull],
-      "Toys & Studio" => %w[toysstudio], "Max Studio" => %w[max], " " => []
+      "Toys & Studio" => %w[toysstudio], "Max Studio" => %w[max], " " => [],
+      "D & Wing Studio" => %w[dwing wing], "X-Men Studio" => %w[xmen], "Studio 4x4" => %w[4x4], "HX X LX" => %w[hxxlx hx lx]
     }.each { |name, keys| expect(described_class.studio_keys([ name ])).to eq(keys) }
   end
 

@@ -68,9 +68,19 @@ RSpec.describe Shopify::DuplicateReport do
       "new: Agreed: the studio \"AstralSpirit Studio\" (the shop's vendor); every word of the shop's name is in the character \"Yor Forger\" (\"yor\").",
       "its product:  #{reze['id']} (not in the shop any more), linked by #{by} on 2026-12-22",
       "as before: Agreed: the studio \"ANE Studio\"", "#{by} said it is another statue",
-      "Without a link, and the shop has a product like it: its creation stops until a person decides (0):\n  none",
+      "Without a link, and the shop has a product like it: its creation stops unless a person said that one is another statue (0):\n  none",
       "2 prepared products looked at. Pairs: 1 created, 1 existing, 0 unlinked; of these 1 new (only the rule of #104 finds them) and 1 said to be another statue.\nNothing was written."
     )
+  end
+
+  it "takes the vendor from the shop's entry, as a plan does: what the rule before found is not called new" do
+    read_shop_references
+    type = ShopReference.find_by!(kind: "entry", name: "Dragon Studio").reference_type
+    Shopify::References.add_entry(type: type, shop_id: "gid://shopify/Metaobject/209", handle: "hao-bo-studio", name: "HaoBo Studio")
+    ours = prepared("Hao Bo Studio", "Chun Li", "Street Fighter - Chun Li | by Hao Bo Studio")
+    theirs = catalogue_product(7, "Street Fighter - Chun Li | 1:4 Resin Statue | by HaoBo Studio")
+
+    expect(pairs(report(theirs), "unlinked")).to eq([ [ ours.id, theirs["id"], false ] ])
   end
 
   it "names a product with the same title, whatever its studio" do
