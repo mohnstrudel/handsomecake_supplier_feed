@@ -159,6 +159,23 @@ module Imports
     # The letter a line is labelled with, or nil.
     def label(line) = labelled(line)&.[](:letter)&.upcase
 
+    # Whether a line labelled with the value's letter states this colour
+    # right after the label, filler words aside, and no other of the shop's
+    # colours (#96, BD): "A: Red", "A: Red dress", "B - Blue version" do;
+    # "A: Regular statue on a red base" and "A: Red or blue dress" do not.
+    # "Dark red" is one colour, not also "Red". colours: the shop's.
+    def states_colour?(value, colour, colours)
+      letter = self.class.letter_of(value) or return false
+      wanted = colour_words(colour)
+      return false if wanted.empty?
+
+      others = colours.map { |name| colour_words(name) }.reject { |other| other.empty? || other == wanted || contains?(wanted, other) }
+      worded(letter).any? do |rest|
+        said = colour_words(rest.gsub(VariantReading::FILLER, " "))
+        said.first(wanted.size) == wanted && others.none? { |other| contains?(said, other) }
+      end
+    end
+
     private
 
     def labelled(line) = LABEL_FORMS.lazy.filter_map { |form| line.match(form) }.first
@@ -187,6 +204,7 @@ module Imports
     end
 
     def words(text) = Names.slug(text).split("-")
+    def colour_words(text) = words(text).map { |word| word == "grey" ? "gray" : word }
 
     def contains?(haystack, needle) = haystack.each_cons(needle.size).any?(needle)
   end

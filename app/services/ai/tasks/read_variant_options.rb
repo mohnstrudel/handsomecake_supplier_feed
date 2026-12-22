@@ -13,8 +13,10 @@ module Ai
     #    counts as none;
     # 5. the model was sure (SURE, a constant, never a setting);
     # 6. a colour is written in the listing: in the option values, or in a
-    #    line of the supplier's description that names the value and states
-    #    no other colour of the shop (owner, 2026-12-21, #96, BD);
+    #    line of the supplier's description labelled with the value's
+    #    letter that states the colour right after the label and no other
+    #    colour of the shop (owner, 2026-12-21, #96, BD;
+    #    ListingDescription#states_colour?);
     # 13. for an option whose versions were to be compared (owner,
     #    2026-12-15, #79): every value described once and no other, its
     #    photos among those shown, its lines of the supplier's description
@@ -236,18 +238,10 @@ module Ai
         supporting.any? && conflicting.empty?
       end
 
-      # A line of the supplier's description that names the value ("A: red
-      # dress") states the colour and no other colour of the shop: "Dark
-      # red" beside "Red" counts as one, "red or blue" as two (#96, BD).
-      def described?(value, colour, wanted)
-        return false unless @description
-
-        others = @values.names("color").map { |name| words(name) }.reject { |other| other == wanted || contains?(wanted, other) }
-        @description.naming(value.text).any? do |number|
-          line = words(@description.lines[number - 1])
-          contains?(line, wanted) && others.none? { |other| contains?(line, other) }
-        end
-      end
+      # A line of the supplier's description labelled with the value's
+      # letter states the colour right after the label ("A: Red dress"),
+      # and no other colour of the shop (#96, BD).
+      def described?(value, colour, _wanted) = @description ? @description.states_colour?(value.text, colour, @values.names("color")) : false
 
       # The title is evidence for one colour only: a title that names more
       # than one of the shop's colours says nothing about which is whose.

@@ -1281,14 +1281,51 @@ RSpec.describe "Proposing edition and colour of variants" do
       expect(review_codes(prepared)).to be_empty
     end
 
-    it "doubts a colour from a line with two colours, or from a line that names no value" do
-      { "A: Red or blue dress\nB: Blue dress" => "\"A\"", "The dress is red\nB: Blue dress" => "\"A\"" }.each_with_index do |(description, value), index|
+    it "counts the colour right after the label, also behind filler words: \"A: Red\", \"B - Blue version\", \"Version A: Colour red\"" do
+      [ "A: Red\nB - Blue version", "Version A: Colour red\nB) blue" ].each_with_index do |description, index|
+        stub_model("Label #{index}", colours)
+        prepared = run(pair(description, external_id: "label-#{index}", character: "Label #{index}"))
+
+        expect(rows(prepared).map { |row| row.first(2) }).to eq([ %w[Regular Red], %w[Regular Blue] ]), description
+        expect(review_codes(prepared)).to be_empty, description
+      end
+    end
+
+    it "doubts a colour from a line with two colours, from a line that names no value, or from a colour later in the line" do
+      {
+        "A: Red or blue dress\nB: Blue dress" => "\"A\"", "The dress is red\nB: Blue dress" => "\"A\"",
+        "A: Regular statue on a red base\nB: Blue dress" => "\"A\""
+      }.each_with_index do |(description, value), index|
         stub_model("Pair #{index}", colours)
         prepared = run(pair(description, external_id: "doubt-#{index}", character: "Pair #{index}"))
 
         expect(review_codes(prepared)).to eq(%w[variant_values_unconfirmed]), description
         expect(reason(prepared, "variant_values_unconfirmed")["detail"]).to include("The colour Red of #{value} (Version) is not written in the listing."), description
       end
+    end
+
+    # The review of #96 (probe_unletter_spec.rb): colours the photos alone
+    # give do not take the letters away; #101 decides that case.
+    it "keeps the letters where the colours come from the photos alone, or from a base the line names later" do
+      { nil => "photos", "A: Regular statue on a red base\nB: Deluxe statue on a blue base" => "base" }.each do |description, name|
+        stub_model("Photos #{name}", colours)
+        prepared = run(pair(description, external_id: "photos-#{name}", character: "Photos #{name}"))
+
+        expect(rows(prepared).map { |row| row.first(2) }).to eq([ %w[A Red], %w[B Blue] ]), name
+        expect(review_codes(prepared)).to eq(%w[variant_values_unconfirmed]), name
+      end
+    end
+
+    # Four values are no option of versions (review of #96, M18): the
+    # letters of such an option stay, whatever the colours.
+    it "keeps the letters of an option of four values with written colours" do
+      stub_model("Four", "A" => { "colour" => "Red" }, "B" => { "colour" => "Blue" }, "C" => { "colour" => "Black" }, "D: White Tokomaki" => { "colour" => "White" })
+      values = [ "A", "B", "C", "D: White Tokomaki" ]
+      prepared = run(listing(studio: "Some Studio", character: "Four", description: "A: Red\nB: Blue\nC: Black\nD: White",
+                             variants: values.each_with_index.map { |value, index| [ "v#{index}", { "Version" => value } ] }))
+
+      expect(variant_options_compared(variant_requests.sole)).to be_empty
+      expect(rows(prepared).first(3).map { |row| row.first(2) }).to eq([ %w[A Red], %w[B Blue], %w[C Black] ])
     end
 
     it "keeps the letters an option holds, and asks nobody about them again" do

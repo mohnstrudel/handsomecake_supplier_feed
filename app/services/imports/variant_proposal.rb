@@ -427,16 +427,24 @@ module Imports
     # Where the colours tell the versions of an option apart, a bare letter
     # code read is no edition (owner, 2026-12-21, #96, BD): "A" / "B" with
     # the colours red and blue are the regular edition in two colours, as
-    # "A: Red apple" / "B: Blue apple" are. Only for an option not held: a
-    # letter a variant holds stays.
+    # "A: Red apple" / "B: Blue apple" are. Only for an option not held (a
+    # letter a variant holds stays), and only where every colour is written
+    # (check 6): in the option values, or right after the value's label in
+    # the description. Colours from the photos alone keep the letters
+    # (#101 decides that case).
     def unletter(option, plain, used)
       return unless used && pending_options.include?(option) && plain.map(&:color).uniq.size == plain.size
+      return unless plain.all? { |entry| written_colour?(entry) }
 
       plain.each do |entry|
         next unless entry.edition_origin == "supplier" && entry.edition.to_s.match?(LETTER) && letter?(entry.value)
 
         entry.edition = entry.edition_origin = nil
       end
+    end
+
+    def written_colour?(entry)
+      entry.color_origin == "supplier" || (@description.respond_to?(:states_colour?) && @description.states_colour?(entry.text, entry.color, values.names("color")))
     end
 
     # A colour is used only where every value of the option that is no

@@ -257,4 +257,29 @@ RSpec.describe Imports::ListingDescription do
       expect(description.worded("B")).to eq([])
     end
   end
+
+  # A colour written in the description (#96, BD): right after the
+  # value's label, filler words aside, and no other of the shop's colours.
+  describe "#states_colour?" do
+    let(:colours) { [ "Red", "Dark red", "Blue", "Gray", "Black" ] }
+
+    it "reads the colour right after the label: \"A: Red\", \"A: Red dress\", \"B - Blue version\", \"Version C: Colour grey\"" do
+      description = cut("A: Red dress\nB - Blue version\nVersion C: Colour grey\nD: dark red cape")
+
+      expect(description.states_colour?("A", "Red", colours)).to be(true)
+      expect(description.states_colour?("B", "Blue", colours)).to be(true)
+      expect(description.states_colour?("Version C", "Gray", colours)).to be(true)
+      expect(description.states_colour?("D", "Dark red", colours)).to be(true)
+    end
+
+    it "refuses a colour later in the line, a second colour, another letter's line, a part of a colour, and a value without a letter" do
+      description = cut("A: Regular statue on a red base\nB: Red or blue dress\nC: Red\nD: dark red cape")
+
+      expect(description.states_colour?("A", "Red", colours)).to be(false)
+      expect(description.states_colour?("B", "Red", colours)).to be(false)
+      expect(description.states_colour?("E", "Red", colours)).to be(false)
+      expect(description.states_colour?("D", "Red", colours)).to be(false)
+      expect(description.states_colour?("Collector", "Red", colours)).to be(false)
+    end
+  end
 end

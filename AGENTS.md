@@ -486,10 +486,13 @@ Read `docs/IMPORT.md` first.
   * a scale or a letter from a model, or a letter where a named edition or
     a colour tells the variants apart;
   * a colour that is written neither in the option values nor in a line
-    of the description that names the value and states no other colour
-    (owner's basis of 2026-12-21, #96, BD: such a line counts as written,
-    and where the colours tell lettered versions apart the bare letter is
-    no edition), or where a variant of the option has none;
+    of the description labelled with the value's letter that states it
+    right after the label, filler words aside, and no other colour
+    ("A: Red dress", "B - Blue version"; not "A: Regular statue on a red
+    base") (owner's basis of 2026-12-21, #96, BD: such a line counts as
+    written, and where such colours tell lettered versions apart the bare
+    letter is no edition; colours from the photos alone keep the letters),
+    or where a variant of the option has none;
   * a proposal that holds although a check failed or the model was not
     sure, or a threshold as a setting;
   * a proposal that overwrites a person's value, or changes a variant the

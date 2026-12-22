@@ -698,8 +698,9 @@ twice, names an edition or colour the shop lacks ("Ex" counts as
 `Exclusive`), or a combination of fewer than two other values. A
 single-letter edition counts as none: code letters the values itself. A
 value the model was not sure of, or a colour whose words are neither in the
-option values nor in a line of the supplier's description that names the
-value and states no other colour of the shop (#96, BD), is written and
+option values nor right after the value's label in a line of the
+supplier's description, with no other colour of the shop beside it ("A: Red
+dress", "B - Blue version"; #96, BD), is written and
 left to a person (`variant_values_unconfirmed`); a
 proposal holds without a person only where every check passed and the model
 was sure (`SURE = "high"`, a constant). For a value every variant has,
