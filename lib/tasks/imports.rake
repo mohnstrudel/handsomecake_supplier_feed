@@ -109,6 +109,22 @@ namespace :imports do
     puts "Run it again later for those." if result.busy.positive?
   end
 
+  desc "How many listings that wait for a person because of their variants have lines in the supplier's description the variant question carries (#96). " \
+       "PRODUCT=<supplier product ID> prints those lines for one listing. Reads the database only: asks no model, writes nothing."
+  task variant_evidence: :environment do
+    if ENV["PRODUCT"].present?
+      product = Product.find_by(id: ENV["PRODUCT"].to_s[/\A\d+\z/]) or abort "No supplier product #{ENV['PRODUCT'].to_s.truncate(20)}."
+      lines = Imports::VariantEvidence.lines(product)
+      puts(lines.any? ? lines.each_with_index.map { |line, index| "Line #{index + 1}: #{line}" } : "The description leaves no line after the cut.")
+      next
+    end
+
+    counts = Imports::VariantEvidence.new.counts
+    puts "Listings not in the shop that wait for a person because of their variants: #{counts.waiting}."
+    puts "  with a line of the description after the cut: #{counts.with_lines}"
+    puts "  with a line that names one of their option values: #{counts.naming}"
+  end
+
   desc "Where the prepared products stand"
   task status: :environment do
     puts "Prepared products: #{PreparedProduct.count}"

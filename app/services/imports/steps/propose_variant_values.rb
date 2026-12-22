@@ -16,7 +16,9 @@ module Imports
     # in the photos: a model may be shown the listing's approved photos for
     # an option that mixes an edition with another value (owner,
     # 2026-12-14) and for an option of versions (owner, 2026-12-15, #79),
-    # and nothing is asked about a product the review has not passed. What
+    # and nothing is asked about a product the review has not passed. The
+    # question carries the lines of the supplier's description code kept
+    # (owner, 2026-12-21, #96; Imports::ListingDescription). What
     # code settles by itself is written without it, so that a listing whose
     # review waits for model work has the editions the successor rule counts
     # candidates by; an option of versions none of whose variants holds an
@@ -27,6 +29,8 @@ module Imports
       requires "variants"
 
       FIELDS = %w[edition color name].freeze
+      # The reasons of this step that leave a product to a person, by code.
+      WAITING = %w[variant_values_missing variant_values_unconfirmed].freeze
 
       # The supplier's options by name and the variants by position, so
       # that nothing moves with the order a jsonb column keeps. Not part of
@@ -36,14 +40,30 @@ module Imports
       # only where they are read: for a listing with an option of versions,
       # the photos a comparison would be shown and whether the review
       # succeeded, whether or not its variants hold editions already, so
-      # that the input does not move with what the step wrote.
-      def input = shape(VariantProposal::VERSION, scope: true)
+      # that the input does not move with what the step wrote. The lines of
+      # the supplier's description where they are read
+      # (VariantProposal#reads_description?), cut: a new price in the
+      # payment plan or a new shipping table changes nothing, a changed line
+      # about the product asks again.
+      def input = shape(VariantProposal::VERSION, scope: true, description: true)
 
       # The input in the shape of 2026-12-14, before the photos were
-      # compared (#79): a record taken in it holds while what it read is the
-      # same, so that the deploy made nothing due and asked no model again.
-      # Where what it read changed, the step runs with the present rule.
-      def alternate_fingerprints = [ Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_SCOPE, scope: false)) ]
+      # compared (#79), and of 2026-12-15, before the description was
+      # evidence (#96), each with the values read as they were then (a
+      # supplier's letter no filler; #96, BB): a record taken in either
+      # holds while what it read is the same, so that a deploy makes nothing
+      # due and asks no model again. Where what it read changed, the step runs with the present
+      # rule. Not for a product not in the shop that waits for a person
+      # because of its variants and whose description is read and leaves a
+      # line (#96, BF): it is asked once more, with the description.
+      def alternate_fingerprints
+        return [] if asked_again?
+
+        [
+          Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_SCOPE, scope: false, description: false, read: earlier)),
+          Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_DESCRIPTION, scope: true, description: false, read: earlier))
+        ]
+      end
 
       def call
         compare if proposal.pending_options.any?
@@ -63,7 +83,8 @@ module Imports
 
       private
 
-      def shape(rule, scope:)
+      # read: the proposal whose reading the shape names.
+      def shape(rule, scope:, description:, read: proposal)
         data = {
           "variants" => product.variants.map { |variant| [ variant.variant_key, VariantProposal.options_of(variant) ] },
           "prepared" => prepared.variants.map { |variant| [ variant.variant_key, variant.status, variant.scale, variant.shop_variant.present? ] },
@@ -73,20 +94,33 @@ module Imports
           },
           "rule" => rule
         }
-        return data unless proposal.to_read?
+        return data unless read.to_read?
 
-        versions = scope && proposal.version_options.any?
+        versions = scope && read.version_options.any?
         photos = versions ? Ai::Photos.spread(prepared.images, Ai::Prompts::VariantOptions::MAX_PHOTOS) : Ai::Photos.chosen(prepared.images)
         data.merge(
           "title" => product.original_title,
           "shop" => (VariantProposal::KINDS_IN_INPUT.index_with { |kind| values.names(kind) } if values.read?),
-          **(versions || proposal.mixed_by_words? ? { "photos" => photos.map(&:sha256) } : {}),
+          **(versions || read.mixed_by_words? ? { "photos" => photos.map(&:sha256) } : {}),
           # Where a model is to be asked the step waits for the content
           # review: the input moves once the review succeeded, so that the
           # wait is not taken up again before (Pipeline#stays_blocked?).
-          **(versions || proposal.needs_model_by_words? ? { "reviewed" => reviewed? } : {})
+          **(versions || read.needs_model_by_words? ? { "reviewed" => reviewed? } : {}),
+          **(description && described? ? { "description" => description_lines.lines } : {})
         )
       end
+
+      # The lines of the description are read and at least one is left.
+      def described? = proposal.reads_description? && description_lines.any?
+
+      def asked_again?
+        prepared.shop_product.nil? && described? &&
+          prepared.open_review_reasons.any? { |entry| entry["step"] == step_name && WAITING.include?(entry["code"]) }
+      end
+
+      def step_name = self.class.step_name
+
+      def description_lines = @description_lines ||= ListingDescription.for(product)
 
       # The versions of an option none of whose variants holds an edition
       # are compared in the approved photos: after the content review, and
@@ -104,7 +138,9 @@ module Imports
 
       def values = @values ||= ShopValues.new
       def listed = @listed ||= product.variants.to_a
-      def proposal = @proposal ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a)
+      def proposal = @proposal ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, description: description_lines)
+      # The values read as before the supplier's letter was filler (#96, BB).
+      def earlier = @earlier ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, labels: false)
 
       # The content review ran before this step in the same walk: its
       # record says how it ended.
@@ -123,7 +159,7 @@ module Imports
           end
         Ai::Tasks::ReadVariantOptions.new(client: context.client).call(
           product, title: product.original_title, options: proposal.asked_options, values: values, photos: photos, photo_values: proposal.edition_values,
-          compare: compared
+          compare: compared, description: (description_lines if described?)
         )
       end
 
@@ -152,6 +188,7 @@ module Imports
         details = { "asked" => answer.present?, "options" => proposal.options.size }
         details["read_at"] = values.read_at&.utc&.iso8601 if proposal.to_read?
         details["photos"] = answer.photos if answer&.photos&.positive?
+        details["description"] = answer.description if answer&.description&.positive?
         details["compared"] = proposal.compared_options.map(&:name) if proposal.compared_options.any?
         details["versions"] = answer.versions.transform_keys(&:to_s) if answer&.versions&.any?
         details["cached"] = answer.cached if answer

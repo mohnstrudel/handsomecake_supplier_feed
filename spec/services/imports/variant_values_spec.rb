@@ -1200,9 +1200,11 @@ RSpec.describe "Proposing edition and colour of variants" do
         Imports::Steps::ProposeVariantValues.new(context)
       end
 
-      # What the step recorded before the photos were compared: its input in the shape of 2026-12-14.
+      # What the step recorded before the photos were compared: its input in
+      # the shape of 2026-12-14, the first of the earlier shapes (the second
+      # is that of 2026-12-15, before the description was evidence, #96).
       def recorded_before(prepared)
-        before = step_of(prepared).alternate_fingerprints.sole
+        before = step_of(prepared).alternate_fingerprints.first
         step(prepared).update_columns(input_fingerprint: before)
         before
       end
@@ -1247,6 +1249,759 @@ RSpec.describe "Proposing edition and colour of variants" do
 
       check = Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 1))
       expect(check.refusal(prepared.reload, nil)&.code).to eq("variant_values_from_model")
+    end
+  end
+
+  # The owner's basis of 2026-12-21 (#96, BD): a colour written in a line
+  # of the description that names the value counts as written, and where
+  # the colours tell lettered versions apart, the bare letter is no edition.
+  describe "a colour written in the description (owner, 2026-12-21)" do
+    let(:colours) { { "A" => { "colour" => "Red" }, "B" => { "colour" => "Blue" } } }
+
+    def pair(description, external_id: "colours", character: "Pair", **changes)
+      listing(studio: "Some Studio", character: character, external_id: external_id, description: description,
+              variants: [ [ "a", { "Version" => "A" } ], [ "b", { "Version" => "B" } ] ], **changes)
+    end
+
+    it "makes \"A\" / \"B\" with \"A: Red dress\", \"B: Blue dress\" Regular / Red and Regular / Blue, as Rossi, without a doubt" do
+      stub_model("Pair", colours)
+      prepared = run(pair("A: Red dress\nB: Blue dress"))
+
+      expect(rows(prepared)).to eq([ [ "Regular", "Red", "1:6", "some-studio-pair-red" ], [ "Regular", "Blue", "1:6", "some-studio-pair-blue" ] ])
+      expect(origins(prepared)).to eq([ { "edition" => "derived", "color" => "model" } ] * 2)
+      expect(review_codes(prepared)).to be_empty
+      expect(prepared.state).to eq("ready")
+    end
+
+    it "counts \"Dark red\" as one colour, not also Red" do
+      stub_model("Pair", "A" => { "colour" => "Dark red" }, "B" => { "colour" => "Blue" })
+      prepared = run(pair("A: dark red dress\nB: blue dress", external_id: "dark"))
+
+      expect(rows(prepared).map { |row| row.first(2) }).to eq([ [ "Regular", "Dark red" ], %w[Regular Blue] ])
+      expect(review_codes(prepared)).to be_empty
+    end
+
+    it "counts the colour right after the label, also behind filler words: \"A: Red\", \"B - Blue version\", \"Version A: Colour red\"" do
+      [ "A: Red\nB - Blue version", "Version A: Colour red\nB) blue" ].each_with_index do |description, index|
+        stub_model("Label #{index}", colours)
+        prepared = run(pair(description, external_id: "label-#{index}", character: "Label #{index}"))
+
+        expect(rows(prepared).map { |row| row.first(2) }).to eq([ %w[Regular Red], %w[Regular Blue] ]), description
+        expect(review_codes(prepared)).to be_empty, description
+      end
+    end
+
+    it "doubts a colour from a line with two colours, from a line that names no value, or from a colour later in the line" do
+      {
+        "A: Red or blue dress\nB: Blue dress" => "\"A\"", "The dress is red\nB: Blue dress" => "\"A\"",
+        "A: Regular statue on a red base\nB: Blue dress" => "\"A\""
+      }.each_with_index do |(description, value), index|
+        stub_model("Pair #{index}", colours)
+        prepared = run(pair(description, external_id: "doubt-#{index}", character: "Pair #{index}"))
+
+        expect(review_codes(prepared)).to eq(%w[variant_values_unconfirmed]), description
+        expect(reason(prepared, "variant_values_unconfirmed")["detail"]).to include("The colour Red of #{value} (Version) is not written in the listing."), description
+      end
+    end
+
+    # The review of #96 (probe_unletter_spec.rb): colours the photos alone
+    # give do not take the letters away; #101 decides that case.
+    it "keeps the letters where the colours come from the photos alone, or from a base the line names later" do
+      { nil => "photos", "A: Regular statue on a red base\nB: Deluxe statue on a blue base" => "base" }.each do |description, name|
+        stub_model("Photos #{name}", colours)
+        prepared = run(pair(description, external_id: "photos-#{name}", character: "Photos #{name}"))
+
+        expect(rows(prepared).map { |row| row.first(2) }).to eq([ %w[A Red], %w[B Blue] ]), name
+        expect(review_codes(prepared)).to eq(%w[variant_values_unconfirmed]), name
+      end
+    end
+
+    # Four values are no option of versions (review of #96, M18): the
+    # letters of such an option stay, whatever the colours.
+    it "keeps the letters of an option of four values with written colours" do
+      stub_model("Four", "A" => { "colour" => "Red" }, "B" => { "colour" => "Blue" }, "C" => { "colour" => "Black" }, "D: White Tokomaki" => { "colour" => "White" })
+      values = [ "A", "B", "C", "D: White Tokomaki" ]
+      prepared = run(listing(studio: "Some Studio", character: "Four", description: "A: Red\nB: Blue\nC: Black\nD: White",
+                             variants: values.each_with_index.map { |value, index| [ "v#{index}", { "Version" => value } ] }))
+
+      expect(variant_options_compared(variant_requests.sole)).to be_empty
+      expect(rows(prepared).first(3).map { |row| row.first(2) }).to eq([ %w[A Red], %w[B Blue], %w[C Black] ])
+    end
+
+    it "keeps the letters an option holds, and asks nobody about them again" do
+      stub_model("Pair")
+      prepared = run(pair(nil, external_id: "held"))
+      expect(editions = rows(prepared).map(&:first)).to eq(%w[A B])
+
+      prepared.supplier_product.update_columns(description: "A: Red dress\nB: Blue dress")
+      AiResult.delete_all
+      stub_model("Pair", colours)
+      requests = variant_requests.size
+      prepare(prepared.reload, force: %w[variant_values])
+
+      expect(variant_requests.size).to eq(requests)
+      expect(rows(prepared).map(&:first)).to eq(editions)
+    end
+  end
+
+  # The owner, 2026-12-21 (#96): the supplier states versions and details
+  # in the description, under "Products Details", as plain text. The
+  # question carries its lines, cut by code; the model still describes,
+  # code still decides.
+  describe "the supplier's description (owner, 2026-12-21)" do
+    let(:richer) { { "base" => "scenic", "backdrop" => "yes", "exceeds" => [ 1 ] } }
+    let(:payment_plan) { "Payment Plan\nDeposit:79USD/129USD(paid now)\nPrice:239USD/349USD\nFirst month:80USD/110USD" }
+    let(:standing_line) { "FNC Select – Artistry in every detail. Redefine collection with excellence." }
+    let(:contents) { [ standing_line, "A: the statue on a simple stand", "B: with a scenic base and a backdrop", payment_plan ].join("\n") }
+
+    def pair(description: contents, external_id: "pair", values: %w[A B], **changes)
+      listing(studio: "Some Studio", character: "Pair", external_id: external_id, description: description,
+              variants: values.each_with_index.map { |value, index| [ "v#{index}", { "Version" => value } ] }, **changes)
+    end
+
+    def editions(prepared) = rows(prepared).map(&:first)
+    def missing(prepared) = reason(prepared, "variant_values_missing")&.dig("detail")
+    def in_no_photo(lines) = richer.merge("photos" => [], "identified_by" => "unclear", "lines" => lines)
+    def due(prepared) = Imports::Pipeline.new(prepared.reload, ai_blocker: nil).due_step
+
+    it "makes \"A\" / \"B\" Regular and Deluxe where the photos show A and a line that names B says what B contains" do
+      stub_model("Pair", {}, "A" => { "lines" => [ 1 ] }, "B" => in_no_photo([ 2 ]))
+      prepared = run(pair)
+
+      expect(rows(prepared)).to eq([ [ "Regular", nil, "1:6", "some-studio-pair-regular" ], [ "Deluxe", nil, "1:6", "some-studio-pair-deluxe" ] ])
+      expect(origins(prepared)).to eq([ { "edition" => "model" } ] * 2)
+      expect(reason(prepared, "variant_values_proposed")["detail"]).to eq(
+        "Version: \"A\" → edition Regular, \"B\" → edition Deluxe; the photos and the description show \"A\" with a plain base (line 1 of the description), " \
+        "\"B\" with a scenic base and a backdrop (line 2 of the description); versions of increasing scope."
+      )
+      expect(step(prepared).details).to include("description" => 2, "compared" => [ "Version" ])
+      expect(step(prepared).details["versions"]["1"].map { |version| version.slice("lines", "stated") }).to eq([ { "lines" => [ 1 ], "stated" => true }, { "lines" => [ 2 ], "stated" => true } ])
+      expect(prepared.state).to eq("ready")
+    end
+
+    it "lets them wait where the lines the model names do not name the version: its word alone states nothing" do
+      description = [ contents, "Weapon accessories" ].join("\n")
+      stub_model("Pair", {}, "B" => in_no_photo([ 3 ]))
+      prepared = run(pair(description: description))
+
+      expect(editions(prepared)).to eq([ nil, nil ])
+      expect(missing(prepared)).to start_with(
+        "Version: neither the photos nor the description tell what the versions \"A\" and \"B\" contain or which is which " \
+        "(a version is in no photo, and no line of the description that names it says what it contains): a person sets the editions."
+      )
+      expect(step(prepared).details["versions"]["1"].last).to include("lines" => [ 3 ], "stated" => false)
+      expect(prepared.state).to eq("review")
+    end
+
+    it "tells which photo shows which version by the description's words where a line names it" do
+      stub_model("Pair", {}, "A" => { "lines" => [ 1 ], "identified_by" => "description" }, "B" => richer.merge("photos" => [ 2 ], "identified_by" => "description", "lines" => [ 2 ]))
+      prepared = run(pair)
+
+      expect(editions(prepared)).to eq(%w[Regular Deluxe])
+      expect(step(prepared).details["versions"]["1"].map { |version| version["identified_by"] }).to eq(%w[description description])
+    end
+
+    it "takes identified_by description for unclear where no description was sent, or the version names no line that names it" do
+      stub_model("Pair", {}, "B" => richer.merge("photos" => [ 2 ], "identified_by" => "description", "lines" => []))
+      without = run(pair(description: nil, external_id: "without"))
+      with_other = run(pair(external_id: "with"))
+
+      [ without, with_other ].each do |prepared|
+        expect(editions(prepared)).to eq([ nil, nil ])
+        expect(step(prepared).details["versions"]["1"].last["identified_by"]).to eq("unclear")
+      end
+      expect(missing(without)).to include("the photos do not tell what the versions \"A\" and \"B\" contain or which is which (the photos do not say which version is which)")
+      expect(missing(with_other)).to include("(neither the photos nor the description say which version is which)")
+    end
+
+    # Check 13: like a photo that was not shown.
+    it "uses nothing of a description of the versions that names a line that was not shown, or one twice" do
+      [ [ 3 ], [ 0 ], [ 2, 2 ], [ "2" ] ].each_with_index do |lines, index|
+        AiResult.delete_all
+        stub_model("Pair", {}, "B" => in_no_photo(lines))
+        prepared = run(pair(external_id: "lines-#{index}"))
+
+        expect(missing(prepared)).to include("The model's description of \"B\" (Version) names lines of the description that were not shown."), lines.inspect
+        expect(editions(prepared)).to eq([ nil, nil ]), lines.inspect
+      end
+    end
+
+    it "makes three versions told by the description Regular, Deluxe and Exclusive, and lets them all wait where the third adds only lighting" do
+      description = "A: statue only\nB: with a scenic base\nC: with a scenic base, a backdrop and a second figure"
+      trio = { "A" => { "lines" => [ 1 ] }, "B" => in_no_photo([ 2 ]).merge("backdrop" => "no"),
+               "C" => in_no_photo([ 3 ]).merge("extra_figures" => "yes", "exceeds" => [ 1, 2 ]) }
+      stub_model("Trio", {}, trio)
+      told = run(listing(studio: "Some Studio", character: "Trio", external_id: "told", description: description, variants: %w[A B C].map { |letter| [ letter.downcase, { "Version" => letter } ] }))
+      expect(editions(told)).to eq(%w[Regular Deluxe Exclusive])
+
+      stub_model("Trio", {}, trio.merge("C" => in_no_photo([ 3 ]).merge("backdrop" => "no", "lighting" => "yes", "exceeds" => [ 1, 2 ])))
+      lit = run(listing(studio: "Some Studio", character: "Trio", external_id: "lit", description: "A: statue only\nB: with a scenic base\nC: with a scenic base, lit",
+                        variants: %w[A B C].map { |letter| [ letter.downcase, { "Version" => letter } ] }))
+      expect(editions(lit)).to eq([ nil, nil, nil ])
+      expect(missing(lit)).to include("the versions are not of strictly increasing scope")
+    end
+
+    it "lets a version the description states wait where the model was not sure, or a fact is unclear, and writes nothing" do
+      [ { "certainty" => "medium" }, { "backdrop" => "unclear" } ].each_with_index do |doubt, index|
+        stub_model("Pair", {}, "B" => in_no_photo([ 2 ]).merge(doubt))
+        prepared = run(pair(external_id: "doubt-#{index}"))
+
+        expect(editions(prepared)).to eq([ nil, nil ]), doubt.inspect
+        expect(missing(prepared)).to include("neither the photos nor the description tell what the versions"), doubt.inspect
+      end
+    end
+
+    it "gives no Deluxe where the description says only that B lights up" do
+      stub_model("Pair", {}, "B" => in_no_photo([ 2 ]).merge("base" => "plain", "backdrop" => "no", "lighting" => "yes", "exceeds" => []))
+      prepared = run(pair(description: "A: statue only\nB: with LED"))
+
+      expect(editions(prepared)).to eq(%w[A B])
+      expect(editions(prepared)).not_to include("Deluxe")
+    end
+
+    it "takes a value the model is sure of with the description, where it was not sure without" do
+      unsure = lambda do |body|
+        certainty = variant_description_lines(body).any? ? "high" : "medium"
+        openai_variant_options(body, "Collector" => { "edition" => "Limited", "certainty" => certainty }, "Fan" => { "edition" => "Naughty" })
+      end
+      stub_model("Fan", &unsure)
+      fan = [ [ "collector", { "Version" => "Collector" } ], [ "fan", { "Version" => "Fan" } ] ]
+      without = run(listing(studio: "Some Studio", character: "Fan", external_id: "without", variants: fan))
+      with = run(listing(studio: "Some Studio", character: "Fan", external_id: "with", description: "Collector: limited to 300 copies worldwide", variants: fan))
+
+      expect(review_codes(without)).to eq(%w[variant_values_unconfirmed])
+      expect(review_codes(with)).not_to include("variant_values_unconfirmed", "variant_values_missing")
+      expect(note_codes(with)).to include("variant_values_proposed")
+      expect(editions(with)).to eq(%w[Limited Naughty])
+    end
+
+    # AGENTS.md: "Do not show it prices or stock".
+    it "carries Naruto's lines and nothing of Yagami's payment plan, shipping table or standing line" do
+      stored = [ parse_fnc_product("yagami").description, *parse_fnc_product("naruto_in_stock").description.split("\n")[1, 23] ].join("\n")
+      stub_model("Yor", "Black pantyhose" => { "colour" => "Black" })
+      prepared = run(listing(studio: "Night Wings Studio", character: "Yor", external_id: "naruto", description: stored, images: 0,
+                             variants: [ [ "p", { "Version" => "Black pantyhose" } ], [ "b", { "Version" => "Bareleg" } ] ]))
+
+      body = variant_requests.sole
+      text = openai_text(body)
+      expect(variant_description_lines(body).size).to eq(23)
+      expect(variant_description_lines(body)[19]).to eq("EX: extra DLC")
+      expect(text).not_to include("USD", "Deposit", "Paypal", "Shipping", " | ", "FNC Select", "239", "$")
+      expect(body["instructions"]).to include(Ai::Prompts::VariantOptions::DESCRIPTION.strip)
+      expect(body["instructions"]).not_to include("EX: extra DLC", "Rasengan")
+      expect(openai_images(body)).to be_empty
+      expect(step(prepared).details).to include("description" => 23)
+    end
+
+    it "sends no description block where the cut leaves no line, and asks as before" do
+      stub_model("Yor", "Black pantyhose" => { "colour" => "Black" })
+      run(listing(studio: "Night Wings Studio", character: "Yor", external_id: "boiler", description: parse_fnc_product("messmer").description, images: 0,
+                  variants: [ [ "p", { "Version" => "Black pantyhose" } ], [ "b", { "Version" => "Bareleg" } ] ]))
+
+      body = variant_requests.sole
+      expect(openai_text(body)).not_to include("<description>")
+      expect(body["instructions"]).to eq(Ai::Prompts::VariantOptions::INSTRUCTIONS)
+    end
+
+    it "shows no photo with a description where the option is neither mixed nor one of versions" do
+      stub_model("Messmer", "Exclusive Pre-order Edition" => { "edition" => "Exclusive" })
+      prepared = run(listing(studio: "Dragon Studio", character: "Messmer", external_id: "single", description: "Exclusive Pre-order Edition: with a numbered plate",
+                             variants: [ [ "only", { "Version" => "Exclusive Pre-order Edition" } ] ]))
+
+      body = variant_requests.sole
+      expect(variant_description_lines(body)).to eq(1 => "Exclusive Pre-order Edition: with a numbered plate")
+      expect(openai_images(body)).to be_empty
+      expect(prepared.images.select(&:approved?).size).to eq(2)
+      expect(editions(prepared)).to eq(%w[Exclusive])
+    end
+
+    it "keeps a product whose editions a version told by the description gives from the scheduled run's drafts while a model's variants wait" do
+      stub_model("Pair", {}, "A" => { "lines" => [ 1 ] }, "B" => in_no_photo([ 2 ]))
+      prepared = run(pair)
+
+      check = Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 1))
+      expect(check.refusal(prepared.reload, nil)&.code).to eq("variant_values_from_model")
+    end
+
+    it "asks nobody where code settles the listing, whatever the description says" do
+      stub_model("Pair")
+      prepared = run(pair(values: %w[Regular Deluxe], description: "Regular: statue only\nDeluxe: with a backdrop"))
+
+      expect(variant_requests).to be_empty
+      expect(editions(prepared)).to eq(%w[Regular Deluxe])
+    end
+
+    it "compares nothing where the supplier words the scope in the option values, also with a description of the contents" do
+      stub_model("Pair", { "Reg" => { "edition" => "Regular" }, "DX" => { "edition" => "Deluxe" } }, "DX" => richer)
+      prepared = run(pair(values: %w[Reg DX], description: "Reg: statue only\nDX: with a scenic base and a backdrop"))
+
+      expect(variant_options_compared(variant_requests.sole)).to be_empty
+      expect(openai_images(variant_requests.sole)).to be_empty
+      expect(editions(prepared)).to eq(%w[Regular Deluxe])
+    end
+
+    it "lets a model's Deluxe read in the description wait where the versions are level" do
+      stub_model("Fan", { "Fan" => { "edition" => "Deluxe" } }, "Fan" => { "lines" => [ 2 ] })
+      prepared = run(listing(studio: "Some Studio", character: "Fan", description: "Collector: statue only\nFan: the deluxe version",
+                             variants: [ [ "collector", { "Version" => "Collector" } ], [ "fan", { "Version" => "Fan" } ] ]))
+
+      expect(editions(prepared)).to eq([ nil, nil ])
+      expect(missing(prepared)).to start_with("Version: the model reads \"Fan\" as Deluxe, and the photos and the description show versions of the same scope: a person sets the editions.")
+    end
+
+    it "keeps code's reading of a value whatever the model reads in the description" do
+      stub_model("Pair", { "A" => { "edition" => "Deluxe" } })
+      prepared = run(pair(description: "A: the deluxe statue with LED\nB: the regular statue", images: 0))
+
+      expect(editions(prepared)).to eq(%w[A B])
+      expect(origins(prepared).map { |origin| origin["edition"] }).to eq(%w[supplier supplier])
+    end
+
+    it "changes no scale, and writes nothing into the supplier's description" do
+      stub_model("Pair", {}, "A" => { "lines" => [ 1 ] }, "B" => in_no_photo([ 2 ]))
+      product = pair(description: [ contents, "A 1/4 scale version is planned" ].join("\n"))
+      before = product.reload.attributes.slice("description", "scale", "content_changed_at")
+      prepared = run(product)
+
+      expect(rows(prepared).map { |row| row[2] }).to eq(%w[1:6 1:6])
+      expect(product.reload.attributes.slice("description", "scale", "content_changed_at")).to eq(before)
+    end
+
+    it "writes no line of the description into a log" do
+      logged = []
+      allow(EventLog).to receive(:write).and_wrap_original do |original, level, event, context|
+        logged << [ event, context ]
+        original.call(level, event, context)
+      end
+      stub_model("Pair", {}, "A" => { "lines" => [ 1 ] }, "B" => in_no_photo([ 2 ]))
+      run(pair)
+
+      expect(logged.map(&:first)).to include("ai.request")
+      expect(logged.to_s).not_to include("simple stand", "scenic base and a backdrop")
+    end
+
+    it "asks nobody about a product in the shop, whatever its description says of versions" do
+      stub_model("Pair", {}, "B" => richer.merge("identified_by" => "unclear"))
+      in_shop = Imports::Intake.call(pair(external_id: "shop"))
+      run(in_shop)
+      link = in_shop.create_shop_product!(shopify_product_id: "gid://shopify/Product/7003", origin: "created", linked_by: "owner@example.com")
+      in_shop.variants.each_with_index do |variant, index|
+        link.shop_variants.create!(
+          prepared_variant: variant, shopify_variant_id: "gid://shopify/ProductVariant/72#{index}", inventory_item_id: "gid://shopify/InventoryItem/73#{index}", basis: "created",
+          sku: variant.sku
+        )
+      end
+      requests = variant_requests.size
+      AiResult.delete_all
+      stub_model("Pair", {}, "B" => in_no_photo([ 2 ]))
+      prepare(in_shop.reload, force: %w[variant_values])
+
+      expect(variant_requests.size).to eq(requests)
+      expect(editions(in_shop)).to eq([ nil, nil ])
+    end
+
+    describe "the step's input and the deploy" do
+      def step_of(prepared)
+        context = Imports::Context.new(prepared: prepared.reload, product: prepared.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
+        Imports::Steps::ProposeVariantValues.new(context)
+      end
+
+      def record_shape(prepared, index) = step(prepared).update_columns(input_fingerprint: step_of(prepared).alternate_fingerprints.fetch(index))
+
+      it "is not due for a new price in the payment plan, and due for a changed line about the product" do
+        stub_model("Pair", {}, "A" => { "lines" => [ 1 ] }, "B" => in_no_photo([ 2 ]))
+        prepared = run(pair)
+        product = prepared.supplier_product
+
+        recorded = step(prepared).input_fingerprint
+        product.update_columns(description: [ contents.sub("Price:239USD/349USD", "Price:259USD/369USD"), "United States | / | $40/40-65USD" ].join("\n"))
+        expect(step_of(prepared).fingerprint).to eq(recorded)
+
+        product.update_columns(description: contents.sub("simple stand", "plain disc"))
+        expect(step_of(prepared).fingerprint).not_to eq(recorded)
+      end
+
+      it "names the lines, not the stored text, and no description where nothing is read" do
+        stub_model("Pair", {}, "A" => { "lines" => [ 1 ] }, "B" => in_no_photo([ 2 ]))
+        prepared = run(pair)
+        input = step_of(prepared).input
+
+        expect(input["description"]).to eq([ "A: the statue on a simple stand", "B: with a scenic base and a backdrop" ])
+        expect(input.to_s).not_to include("USD", "FNC Select")
+
+        stub_model("Pair")
+        settled = run(pair(values: %w[Regular Deluxe], external_id: "settled"))
+        expect(step_of(settled).input).not_to have_key("description")
+      end
+
+      it "asks a listing again that waits for a person because of its variants and whose description leaves a line, once" do
+        stub_model("Pair", {}, "B" => richer.merge("identified_by" => "unclear"))
+        prepared = run(pair)
+        expect(review_codes(prepared)).to include("variant_values_missing")
+        expect(step_of(prepared).alternate_fingerprints).to eq([])
+
+        # What the step recorded before #96: in the shape of 2026-12-15.
+        stub_model("Pair", {}, "A" => { "lines" => [ 1 ] }, "B" => in_no_photo([ 2 ]))
+        before = Imports::Steps::ProposeVariantValues.new(Imports::Context.new(
+          prepared: prepared, product: prepared.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil
+        )).send(:shape, Imports::VariantProposal::VERSION_BEFORE_DESCRIPTION, scope: true, description: false)
+        step(prepared).update_columns(input_fingerprint: Imports::Fingerprint.digest(before))
+        expect(due(prepared)).to eq("variant_values")
+
+        AiResult.delete_all
+        prepare(prepared.reload)
+        expect(editions(prepared)).to eq(%w[Regular Deluxe])
+        expect(due(prepared)).to be_nil
+      end
+
+      def link(prepared, variants)
+        shop = prepared.shop_product || prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{prepared.id}", origin: "created", linked_by: "owner@example.com")
+        variants.each do |variant|
+          shop.shop_variants.create!(
+            prepared_variant: variant, shopify_variant_id: "gid://shopify/ProductVariant/#{variant.id}", inventory_item_id: "gid://shopify/InventoryItem/#{variant.id}",
+            basis: "created", sku: variant.sku || "sku-#{variant.id}"
+          )
+        end
+      end
+
+      it "keeps a letter code read where the model, shown the photos and the description, names an edition for it" do
+        stub_model("Pair", { "A" => { "edition" => "Deluxe" } })
+        prepared = run(pair(description: "A: the deluxe statue with LED\nB: the regular statue"))
+
+        expect(variant_requests.size).to eq(1)
+        expect(editions(prepared)).to eq(%w[A B])
+        expect(origins(prepared).map { |origin| origin["edition"] }).to eq(%w[supplier supplier])
+      end
+
+      it "names no description in the input of a product whose variants are all the shop's" do
+        stub_model("Pair", {}, "B" => richer.merge("identified_by" => "unclear"))
+        prepared = run(pair)
+        link(prepared, prepared.variants)
+
+        expect(Imports::ListingDescription.for(prepared.supplier_product)).to be_any
+        expect(step_of(prepared).input).not_to have_key("description")
+        expect(step_of(prepared).alternate_fingerprints.size).to eq(2)
+      end
+
+      it "does not ask a product in the shop again, also where a variant of it waits" do
+        stub_model("Pair", {}, "B" => richer.merge("identified_by" => "unclear"))
+        prepared = run(pair)
+        expect(review_codes(prepared)).to include("variant_values_missing")
+        link(prepared, [ prepared.variants.first ])
+
+        expect(step_of(prepared).input).to have_key("description")
+        expect(step_of(prepared).alternate_fingerprints.size).to eq(2)
+      end
+
+      it "does not ask a waiting listing again whose description leaves no line, or that is in the shop" do
+        stub_model("Pair", {}, "B" => richer.merge("identified_by" => "unclear"))
+        prepared = run(pair(description: parse_fnc_product("ruri").description))
+        expect(review_codes(prepared)).to include("variant_values_missing")
+
+        record_shape(prepared, 1)
+        expect(due(prepared)).to be_nil
+      end
+
+      it "does not ask a listing again whose doubt a person accepted" do
+        stub_model("Pair", { "Collector" => { "edition" => "Limited", "certainty" => "medium" }, "Fan" => { "edition" => "Naughty" } })
+        prepared = run(listing(studio: "Some Studio", character: "Fan", description: "Collector: limited to 300 copies",
+                               variants: [ [ "collector", { "Version" => "Collector" } ], [ "fan", { "Version" => "Fan" } ] ]))
+        expect(step_of(prepared).alternate_fingerprints).to eq([])
+        Imports::Decisions.new(prepared, by: "owner@example.com").finish_review
+        expect(prepared.reload.open_review_reasons).to be_empty
+
+        expect(step_of(prepared).alternate_fingerprints.size).to eq(2)
+      end
+    end
+  end
+
+  # A deploy over what the code of 08de326 recorded (review of #96): the
+  # step's input in the shape of 2026-12-15, written out here as that code
+  # built it, not rebuilt with the step's own method. Nothing becomes due
+  # but the listings BF asks again.
+  describe "a deploy over the records of 08de326" do
+    let(:recorded_shop) do
+      {
+        "edition" => [ "A", "A+B", "B", "Bikini", "C", "Combo", "Combo (both)", "D", "Deluxe", "E", "Exclusive", "Exclusive A", "Limited", "Naughty", "No LED", "Regular", "Regular A", "Regular B", "With LED" ],
+        "color" => [ "Beige", "Black", "Blue", "Combo (both)", "Dark red", "Gray", "Grey", "Light red", "Multicolor", "Pink", "Purple", "Red", "White" ],
+        "scale" => [ "1:4", "1:6", "1:7", "POP", "S", "S minus", "S plus" ]
+      }
+    end
+
+    # The description has lines the cut keeps: 08de326 read none, and the
+    # earlier shapes name none (review of #96, M34).
+    def pair(values, name, images: 2, description: "A: the statue on a simple stand\nB: with a scenic base and a backdrop")
+      listing(studio: "Some Studio", character: "Pair", external_id: "old-#{name}", description: description, images: images,
+              variants: values.each_with_index.map { |value, index| [ "v#{index}", { "Version" => value } ] })
+    end
+
+    # The input as 08de326 recorded it for a listing of two variants of one
+    # option "Version", 1:6, both active and not in the shop, nothing
+    # locked: the photos and "reviewed" only where that code read them.
+    def recorded_08de326(prepared, values, photos:, reviewed:, shop: recorded_shop)
+      {
+        "variants" => values.each_with_index.map { |value, index| [ "v#{index}", [ [ "Version", value ] ] ] },
+        "prepared" => values.each_index.map { |index| [ "v#{index}", "active", "1:6", false ] },
+        "locked" => [],
+        "rule" => "2026-12-15.1",
+        "title" => "【PRE-ORDER】Some Studio 1:6 Pair",
+        "shop" => shop,
+        **(photos ? { "photos" => prepared.images.order(:position).map(&:sha256) } : {}),
+        **(reviewed ? { "reviewed" => true } : {})
+      }
+    end
+
+    def context_of(prepared) = Imports::Context.new(prepared: prepared.reload, product: prepared.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
+
+    # The product as 08de326 left it: its variants with these editions, the
+    # step's record in the old shape, every other step's record taken on
+    # that state.
+    def as_08de326_left_it(prepared, values, editions, photos:, reviewed:, shop: recorded_shop)
+      prepared.variants.order(:id).zip(editions).each do |variant, edition|
+        origins = variant.field_origins.except("color", "edition").merge(edition ? { "edition" => "supplier" } : {})
+        variant.update_columns(edition: edition, color: nil, field_origins: origins)
+      end
+      context = context_of(prepared)
+      Imports::Pipeline::STEPS.each do |klass|
+        record = prepared.steps.find_by(name: klass.step_name) or next
+        fingerprint = klass.step_name == "variant_values" ? Imports::Fingerprint.digest(recorded_08de326(prepared, values, photos: photos, reviewed: reviewed, shop: shop)) : klass.new(context).fingerprint
+        record.update_columns(input_fingerprint: fingerprint)
+      end
+      prepared.reload
+    end
+
+    def due(prepared) = Imports::Pipeline.new(prepared.reload, ai_blocker: nil).due_step
+
+    # The digests the code of 08de326 recorded for these listings where no
+    # photo enters the input: proof that the hash above is that code's.
+    let(:digests_08de326) do
+      {
+        "a plain listing" => "f3f2f283bc9c9fe78685d1afdd1a7e2343cafa8192fac5c6a6cb6aa6d716f1c1",
+        "an \"A: Regular\" / \"B: Deluxe\" listing" => "3f0a3e97d47f76d510ba2462b8cb58cfe61ebeb464b9aac3cf090ed86af1a303"
+      }
+    end
+
+    # name => [ values, the editions 08de326 left, whether its input had
+    # the photos and "reviewed", the editions after the step ran for
+    # another reason ]
+    {
+      "a plain listing" => [ %w[Regular Deluxe], %w[Regular Deluxe], false, false, %w[Regular Deluxe] ],
+      # 08de326 gave these the supplier's letters; a supplier's letter is
+      # filler since (#96, BB), and what the variants hold stays.
+      "an \"A: Regular\" / \"B: Deluxe\" listing" => [ [ "A: Regular", "B: Deluxe" ], %w[A B], false, true, %w[A B] ],
+      "an \"A: Pink\" / \"B: Blue\" listing" => [ [ "A: Pink", "B: Blue" ], %w[A B], true, true, %w[A B] ],
+      # Holding nothing, it gets the labels once the step runs; the deploy
+      # does not make it due (the earlier shapes read as 08de326 read).
+      "an \"A: Regular\" / \"B: Deluxe\" listing that holds no edition" => [ [ "A: Regular", "B: Deluxe" ], [ nil, nil ], false, true, %w[Regular Deluxe] ]
+    }.each do |name, (values, editions, photos, reviewed, after)|
+      it "makes nothing due for #{name}, and keeps what it holds when the step runs for another reason" do
+        stub_model("Pair")
+        prepared = as_08de326_left_it(run(pair(values, name)), values, editions, photos: photos, reviewed: reviewed)
+        step = Imports::Steps::ProposeVariantValues.new(context_of(prepared))
+
+        expect(step(prepared).input_fingerprint).to eq(digests_08de326.fetch(name)) if digests_08de326.key?(name)
+        expect(step.fingerprint).not_to eq(step(prepared).input_fingerprint)
+        expect(due(prepared)).to be_nil
+
+        prepare(prepared.reload, force: %w[variant_values])
+        expect(prepared.variants.reload.order(:id).map(&:edition)).to eq(after)
+      end
+    end
+
+    # The real shop's colour "S-Black" reads like a supplier's letter: 08de326
+    # compared "S-Black" / "Naughty" in all eight photos, and its record
+    # holds (the earlier shapes keep that code's rule of options of versions).
+    # It waits for a person; without a line of the description, BF does not
+    # ask it again.
+    it "makes nothing due for an option 08de326 took for versions by a value like a letter" do
+      store_shop_values(editions: shop_editions, colours: [ *shop_colours, "S-Black" ], scales: shop_scales)
+      shop = recorded_shop.merge("color" => [ "Beige", "Black", "Blue", "Combo (both)", "Dark red", "Gray", "Grey", "Light red", "Multicolor", "Pink", "Purple", "Red", "S-Black", "White" ])
+      stub_model("Pair")
+      values = %w[S-Black Naughty]
+      prepared = as_08de326_left_it(run(pair(values, "sblack8", images: 8, description: nil)), values, [ nil, "Naughty" ], photos: true, reviewed: true, shop: shop)
+
+      expect(prepared.images.count).to eq(8)
+      expect(Imports::Steps::ProposeVariantValues.new(context_of(prepared)).fingerprint).not_to eq(step(prepared).input_fingerprint)
+      expect(due(prepared)).to be_nil
+    end
+  end
+
+  # The owner, 2026-12-21 (#96, BB, and on it: "bei 'A: regular' und 'B:
+  # deluxe' will ich bei uns schon regular/deluxe sehen. Aber wenn da jetzt
+  # A:Tokomaki, B:Sufolaki ist, dann soll er stattdessen nur A/B
+  # verwenden"): the supplier's own wording stands, read by code, in the
+  # option values after a letter and in the description's labelled lines.
+  describe "the supplier's own wording after a letter (owner, 2026-12-21)" do
+    let(:richer) { { "base" => "scenic", "backdrop" => "yes", "exceeds" => [ 1 ] } }
+
+    def pair(values, description: nil, external_id: values.join("-").parameterize, **changes)
+      listing(studio: "Some Studio", character: "Pair", external_id: external_id, description: description,
+              variants: values.each_with_index.map { |value, index| [ "v#{index}", { "Version" => value } ] }, **changes)
+    end
+
+    def editions(prepared) = rows(prepared).map(&:first)
+    def edition_origins(prepared) = origins(prepared).map { |origin| origin["edition"] }
+    def draft_refusal(prepared) = Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 1)).refusal(prepared.reload, nil)&.code
+
+    describe "in the option values" do
+      it "reads \"A: Regular\" / \"B: Deluxe\" as Regular and Deluxe, the supplier's, and asks nobody" do
+        stub_model("Pair", {}, "B: Deluxe" => richer)
+        prepared = run(pair([ "A: Regular", "B. Deluxe ver." ]))
+
+        expect(variant_requests).to be_empty
+        expect(editions(prepared)).to eq(%w[Regular Deluxe])
+        expect(edition_origins(prepared)).to eq(%w[supplier supplier])
+        expect(prepared.state).to eq("ready")
+        expect(draft_refusal(prepared)).not_to eq("variant_values_from_model")
+      end
+
+      it "reads \"A: Regular\" beside \"B: Pink\" as a mixed option, as \"Regular\" beside \"Pink\"" do
+        stub_model("Ruri & Hiyoko", "A: Regular" => { "colour" => "White" })
+        prepared = run(listing(studio: "WeArtDoing Studio", character: "Ruri & Hiyoko", variants: [ [ "regular", { "Version" => "A: Regular" } ], [ "pink", { "Version" => "B: Pink" } ] ]))
+
+        expect(rows(prepared).map { |row| row.first(2) }).to eq([ %w[Regular White], %w[Regular Pink] ])
+        expect(origins(prepared)).to eq([ { "edition" => "supplier", "color" => "model" }, { "edition" => "derived", "color" => "supplier" } ])
+        expect(openai_images(variant_requests.sole).size).to eq(2)
+        expect(variant_options_compared(variant_requests.sole)).to be_empty
+      end
+
+      it "reads \"A: With LED\" / \"B: No LED\" as the shop's With LED and No LED: no option of versions, asked about nothing" do
+        stub_model("Pair")
+        prepared = run(pair([ "A: With LED", "B: No LED" ]))
+
+        expect(variant_requests).to be_empty
+        expect(editions(prepared)).to eq([ "With LED", "No LED" ])
+        expect(edition_origins(prepared)).to eq(%w[supplier supplier])
+      end
+
+      # A first proposal only (review of #96, BB): what a variant holds
+      # stays, whenever the step runs.
+      it "reads again what it read, asking nobody, where the variants hold what the labels read" do
+        stub_model("Pair")
+        prepared = run(pair([ "A: Regular", "B: Deluxe" ]))
+        requests = variant_requests.size
+        prepare(prepared.reload, force: %w[variant_values])
+
+        expect(variant_requests.size).to eq(requests)
+        expect(editions(prepared)).to eq(%w[Regular Deluxe])
+        expect(edition_origins(prepared)).to eq(%w[supplier supplier])
+      end
+
+      it "keeps the letters the variants hold, as before the labels were filler" do
+        stub_model("Pair")
+        prepared = run(pair([ "A: Regular", "B: Deluxe" ], external_id: "held-letters"))
+        prepared.variants.order(:id).zip(%w[A B]).each { |variant, letter| variant.update_columns(edition: letter) }
+        prepare(prepared.reload, force: %w[variant_values])
+
+        expect(editions(prepared)).to eq(%w[A B])
+        expect(edition_origins(prepared)).to eq(%w[supplier supplier])
+      end
+
+      it "keeps a colour a variant holds where the label reads another" do
+        stub_model("Pair", "A: Pink" => { "colour" => "Red" }, "B: Blue" => { "colour" => "Blue" })
+        prepared = run(pair([ "A: Pink", "B: Blue" ], external_id: "held-colour"))
+        expect(rows(prepared).map { |row| row[1] }).to eq(%w[Pink Blue])
+
+        prepared.variants.order(:id).first.update_columns(color: "Red")
+        AiResult.delete_all
+        prepare(prepared.reload, force: %w[variant_values])
+        expect(rows(prepared).map { |row| row[1] }).to eq(%w[Red Blue])
+      end
+
+      it "keeps the other variant's edition where a person set one, and leaves the shop's variant alone" do
+        stub_model("Pair")
+        prepared = run(pair([ "A: Regular", "B: Deluxe" ], external_id: "person"))
+        Imports::Decisions.new(prepared, by: "owner@example.com").correct_variant(prepared.variants.order(:id).first, "edition" => "Limited")
+        prepare(prepared.reload, force: %w[variant_values])
+        expect(editions(prepared)).to eq(%w[Limited Deluxe])
+
+        in_shop = run(pair([ "A: Regular", "B: Deluxe" ], external_id: "in-shop"))
+        first = in_shop.variants.order(:id).first
+        first.update_columns(edition: "A")
+        shop = in_shop.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{in_shop.id}", origin: "created", linked_by: "owner@example.com")
+        shop.shop_variants.create!(prepared_variant: first, shopify_variant_id: "gid://shopify/ProductVariant/1", inventory_item_id: "gid://shopify/InventoryItem/1", basis: "created", sku: "x-1")
+        prepare(in_shop.reload, force: %w[variant_values])
+        expect(editions(in_shop)).to eq(%w[A Deluxe])
+      end
+
+      it "keeps \"A: Tokomaki\" / \"B: Sufolaki\" as before: not read, compared, and lettered as the supplier wrote them where the photos show the same scope" do
+        stub_model("Pair")
+        prepared = run(pair([ "A: Tokomaki", "B: Sufolaki" ]))
+
+        expect(variant_options_compared(variant_requests.sole)).to eq([ 1 ])
+        expect(editions(prepared)).to eq(%w[A B])
+        expect(edition_origins(prepared)).to eq(%w[supplier supplier])
+      end
+    end
+
+    describe "in the description" do
+      let(:worded) { "FNC Select – Artistry in every detail.\nA: Regular version\nB: Deluxe version\nPrice:239USD/349USD" }
+
+      it "makes \"A\" / \"B\" Regular and Deluxe where every version is worded so, the supplier's, with no question and no comparison" do
+        stub_model("Pair", {}, "A" => richer)
+        prepared = run(pair(%w[A B], description: worded))
+
+        expect(variant_requests).to be_empty
+        expect(editions(prepared)).to eq(%w[Regular Deluxe])
+        expect(edition_origins(prepared)).to eq(%w[supplier supplier])
+        expect(reason(prepared, "variant_values_proposed")["detail"]).to eq("Version: \"A\" → edition Regular, \"B\" → edition Deluxe; as the description words them (lines 1, 2).")
+        expect(prepared.state).to eq("ready")
+        expect(draft_refusal(prepared)).not_to eq("variant_values_from_model")
+      end
+
+      it "reads each label form, and a value with a letter before a parenthesis" do
+        {
+          "Version A: Regular\nVersion B: Exclusive" => %w[Regular Exclusive], "A ver.: Regular\nB ver.: Deluxe edition" => %w[Regular Deluxe],
+          "- A) Regular\n- B) EX" => %w[Regular Exclusive]
+        }.each_with_index do |(description, wanted), index|
+          stub_model("Pair")
+          prepared = run(pair([ "A", "B (with LED)" ], description: description, external_id: "form-#{index}"))
+
+          expect(variant_requests).to be_empty, description
+          expect(editions(prepared)).to eq(wanted), description
+        end
+      end
+
+      it "reads nothing where a line has more words, a version is not worded, two are the same, a letter is worded twice apart, or the words are no entry" do
+        [
+          "A: Regular version\nB: Deluxe version with LED base", "A: Regular version", "A: Regular\nB: Regular",
+          "A: Regular\nA: Deluxe\nB: Exclusive", "A: Tokomaki version\nB: Sufolaki version", "A: Regular\nB: B", "A: Regular\nB: Combo"
+        ].each_with_index do |description, index|
+          AiResult.delete_all
+          stub_model("Pair", {}, "B" => richer)
+          prepared = run(pair(%w[A B], description: description, external_id: "refused-#{index}"))
+
+          expect(variant_options_compared(variant_requests.last)).to eq([ 1 ]), description
+          expect(editions(prepared)).to eq(%w[Regular Deluxe]), description
+          expect(edition_origins(prepared)).to eq(%w[model model]), description
+        end
+      end
+
+      it "leaves an option alone one of whose variants holds a letter, a person's edition, or is the shop's" do
+        stub_model("Pair")
+        lettered = run(pair(%w[A B], external_id: "lettered"))
+        expect(editions(lettered)).to eq(%w[A B])
+
+        lettered.supplier_product.update_columns(description: worded)
+        prepare(lettered.reload, force: %w[variant_values])
+        expect(editions(lettered)).to eq(%w[A B])
+
+        stub_model("Pair", {}, "B" => richer.merge("identified_by" => "unclear"))
+        by_person = run(pair(%w[A B], external_id: "person"))
+        Imports::Decisions.new(by_person, by: "owner@example.com").correct_variant(by_person.variants.first, "edition" => "Limited")
+        by_person.supplier_product.update_columns(description: worded)
+        prepare(by_person.reload, force: %w[variant_values])
+        expect(editions(by_person)).to eq(%w[Limited B])
+      end
+
+      it "gives a set beside worded versions the edition Combo from the model, and the versions the supplier's words" do
+        stub_model("Trio", "A+B set" => { "edition" => "Combo", "combines" => [ 1, 2 ] })
+        prepared = run(pair([ "A", "B", "A+B set" ], description: worded))
+
+        expect(variant_options_compared(variant_requests.sole)).to be_empty
+        expect(editions(prepared)).to eq(%w[Regular Deluxe Combo])
+        expect(edition_origins(prepared)).to eq(%w[supplier supplier model])
+      end
     end
   end
 

@@ -28,6 +28,13 @@ module Suppliers
       # slash, dot or backslash cannot be smuggled into the single path segment.
       SLUG = /\A[a-z0-9](?:[a-z0-9\-_]|%[89a-f][0-9a-f])*\z/i
 
+      # FNC's standing first line of every description, as the four
+      # recorded pages show it: "FNC Select – Artistry in every detail.
+      # Redefine collection with excellence."
+      DESCRIPTION_BOILERPLATE = [ /\AFNC Select\b.*\bArtistry in every detail\b/i ].freeze
+
+      def self.description_boilerplate = DESCRIPTION_BOILERPLATE
+
       def self.canonical_product_url(supplier, url)
         uri = URI.parse(url.to_s.strip)
         return nil unless uri.is_a?(URI::HTTPS) && uri.userinfo.nil? && uri.port == 443
