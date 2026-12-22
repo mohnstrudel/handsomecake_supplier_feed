@@ -1261,10 +1261,10 @@ Read `docs/SHOPIFY.md` first.
   * a warehouse that counts without a saved decision, or a built-in list of
     warehouses beyond the owner's two (`StoremateWarehouse::LEFT_OUT`),
     which only preselects;
-  * a match by title, by a SKU two variants have, or of a deactivated
-    variant;
-  * units sold without a variant subtracted by code, or a proposal where a
-    warehouse has no decision;
+  * a match by title, by a SKU two variants have or one of another product
+    of the shop than the row names, or of a deactivated variant;
+  * units sold without a variant subtracted by code, without the owner's
+    word, or a proposal where a warehouse has no decision;
   * a purchase, a take-over, a stock entry, a push, a job, a run or a
     request from an upload or its confirmation;
   * an upload on a schedule, or a reading of StoreMate by itself (#21).

@@ -17,6 +17,50 @@ RSpec.describe Stock::Storemate::UnlinkedSales do
     expect(sales.exported_at).to eq(Time.utc(2026, 12, 22, 9))
   end
 
+  # The console script a person runs in StoreMate (docs/SHOPIFY.md), with
+  # stand-ins for StoreMate's classes: what the database sums is a decimal.
+  describe "the script of the documentation" do
+    let(:script) { Rails.root.join("docs/SHOPIFY.md").read[/^```ruby\n(require "csv"\n.*?)^```$/m, 1] }
+
+    def printed(sums)
+      relation = double("sale items")
+      %i[non_installment joins group].each { |name| allow(relation).to receive(name).and_return(relation) }
+      allow(relation).to receive(:where) { |*given| (@conditions ||= []).concat(given) && relation }
+      allow(relation).to receive(:sum).and_return(sums)
+      stub_const("SaleItem", relation)
+      stub_const("Sale", Module.new).const_set(:ACTIVE_STATUSES, %w[processing pre-ordered])
+      allow(ActiveRecord::Base.connection).to receive(:execute) { |statement| (@statements ||= []) << statement }
+      output = StringIO.new
+      allow(self).to receive(:puts) { |text| output.puts(text) }
+      instance_eval(script)
+      output.string
+    end
+
+    it "prints whole numbers, an empty variant and an ISO time, as the import takes them" do
+      freeze_time do
+        text = printed({ [ 41, 65 ] => BigDecimal("3"), [ 40, 60 ] => BigDecimal("4"), [ 40, nil ] => BigDecimal("1") })
+        at = Time.current.utc.iso8601
+
+        expect(text).to eq("product_id,variant_id,sold_not_linked,exported_at\n40,,1,#{at}\n40,60,4,#{at}\n41,65,3,#{at}\n")
+        expect(read(text)).to have_attributes(units: { "40" => { "60" => 4, "0" => 1 }, "41" => { "65" => 3 } }, exported_at: Time.current)
+      end
+    end
+
+    it "only reads, and asks for the active sales and the three states that list lacks" do
+      printed({})
+
+      expect(@statements).to eq([ "SET TRANSACTION READ ONLY" ])
+      expect(@conditions).to include({ sales: { status: %w[processing pre-ordered on-hold pending partial-shipped] }, products: { non_catalog: false } })
+    end
+  end
+
+  it "takes the lines as the script prints them, and no decimal" do
+    lines = "product_id,variant_id,sold_not_linked,exported_at\n40,,1,2026-12-22T09:00:00Z\n40,60,4,2026-12-22T09:00:00Z\n"
+
+    expect(read(lines)).to have_attributes(units: { "40" => { "0" => 1, "60" => 4 } }, exported_at: Time.utc(2026, 12, 22, 9))
+    expect(refusal(lines.sub(",4,", ",4.0,"))).to eq("The sales file has a value that cannot be read: line 3.")
+  end
+
   it "says that nothing is open where the file has its header alone" do
     expect(read(unlinked_sales_csv([]))).to have_attributes(units: {}, exported_at: nil)
   end

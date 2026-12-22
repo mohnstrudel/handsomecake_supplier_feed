@@ -686,7 +686,7 @@ Read on 2026-12-08, with queries only.
 | A listing shown as closed whose last reading failed? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 7) | Unknown until it is read again, like every listing that could not be read (`Stock::Supply#listing`). |
 | StoreMate's export: units sold and not linked yet where the sale names no variant, or another one? ([#107](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/107), FD) | Shown beside the proposal, never subtracted (`Stock::Storemate::Holdings`). |
 | StoreMate's export: a purchase without a unit, a unit with a cancelled or refunded sale, a purchase of a deactivated variant or of none? (#107, FE) | Not counted as free, and listed. |
-| StoreMate's export: which sales are "sold and not linked yet"? (#107, FF) | Those of the console script under [StoreMate's export](#storemates-export): the sales StoreMate itself would give the next unit to. |
+| StoreMate's export: which sales are "sold and not linked yet"? (#107, FF) | Those of the console script under [StoreMate's export](#storemates-export): the active sales of StoreMate, and the ones on hold, pending or shipped in part. |
 | StoreMate's export: who may upload and confirm? (#107, FG) | Every administrator, as for a purchase. |
 
 Decided by the owner on 2026-12-08:
@@ -1338,16 +1338,23 @@ would record the whole amounts.
    export, and "sold and not linked yet" (below; optional).
 2. Uploads them. The page of the upload shows the numbers and the lists.
    Nothing counts yet.
-3. Says for each warehouse whether it counts, once per name.
+3. Says for each warehouse whether it counts, once per name. What is saved
+   holds at once and for every upload, the one in use as well.
 4. Presses "Use this export". It replaces the one in use.
 5. Takes the stock over on a product's page, where the field has the
    proposal. The number stated there is the person's.
 
+**An export gets old.** What was sold after it was made is not in it. The
+pages and the line at "Take the stock over" say so with its day, and after
+24 hours as a warning; they count from the older of the two files. Where the
+two are more than a day apart, the upload's page says that too. Neither stops
+anything.
+
 **What is free** (owner, 2026-12-22): a unit no sale is linked to, in a
 warehouse that counts. The warehouse for goods sent to customers and
 "Waiting for Payment" do not count. The page preselects "left out" for these
-two and, while nobody has decided about any warehouse, "counts" for every
-other; a decision is saved by a person all the same
+two, compared by their letters alone, and, while nobody has decided about any
+warehouse, "counts" for every other; a decision is saved by a person all the same
 (`storemate_warehouses`), and a name without one counts nothing and stops
 the confirmation. A warehouse renamed in StoreMate is a new name.
 
@@ -1371,10 +1378,13 @@ them), and while a warehouse has no decision.
 deactivated in StoreMate, or none, matches nothing; the shop's number of the
 variant (`shopify_variant_id`), where the import knows that variant; without
 such a number the SKU, only where one of StoreMate's variants in the file and
-one of the shop's have it and no purchase names that variant of the shop by
-its number for another of StoreMate's. A title never matches. The match is
-made when a page is shown, so that a product linked later is found in the
-same upload.
+one variant the import knows have it, the row names no other product of the
+shop (`shopify_product_id`), and no purchase names that variant of the shop by
+its number for another of StoreMate's. A title never matches. A proposal that
+rests on a SKU says so. A row that did not read may name any SKU: where there
+are such rows, the upload's page and the line at the take-over say how many.
+The match is made when a page is shown, so that a product linked later is
+found in the same upload.
 
 **What is kept** (tables `storemate_uploads`, `storemate_purchases`): per
 purchase its number, StoreMate's and the shop's numbers of the product and
@@ -1388,10 +1398,13 @@ stays with its counts.
 
 **What is refused.** A file above 20 MB, one that is not UTF-8 or not a
 readable CSV, one without the columns the import reads or without a purchase,
-one that names a purchase twice, and one with more than 20,000 purchases. A
+one with such a column twice, one that names a purchase twice, one with more
+than 20,000 purchases or 50,000 lines, and one with a row of more than 200
+columns or 1 MB; the rows are measured before the parser builds one. A
 row that does not read, or whose units do not agree with the export's own two
-counts (`units_count`, `units_linked_to_sales`), is left out and listed with
-its line. A wrong value in the second file refuses the upload: a sale that is
+counts (`units_count`, `units_linked_to_sales`), or with a unit that names a
+sale in a form the import does not know, is left out and listed with its
+line. An upload without one purchase that was read cannot be put in use. A wrong value in the second file refuses the upload: a sale that is
 left out would make a unit look free.
 
 **The second file**, `unlinked_sales.csv`: what StoreMate sold and has not
@@ -1402,24 +1415,29 @@ Paste it and save the printed lines:
 require "csv"
 ActiveRecord::Base.transaction do
   ActiveRecord::Base.connection.execute("SET TRANSACTION READ ONLY")
+  statuses = Sale::ACTIVE_STATUSES + %w[on-hold pending partial-shipped]
   linked = "(SELECT COUNT(*) FROM purchase_items WHERE purchase_items.sale_item_id = sale_items.id)"
-  open = SaleItem.non_installment.active.joins(:product)
-    .where(products: { non_catalog: false })
+  open = SaleItem.non_installment.joins(:sale, :product)
+    .where(sales: { status: statuses }, products: { non_catalog: false })
     .where("COALESCE(sale_items.qty, 0) > #{linked}")
   sums = open.group("sale_items.product_id", "sale_items.variant_id").sum(Arel.sql("COALESCE(sale_items.qty, 0) - #{linked}"))
   at = Time.current.utc.iso8601
   puts CSV.generate { |csv|
     csv << %w[product_id variant_id sold_not_linked exported_at]
     sums.sort_by { |(product_id, variant_id), _| [ product_id, variant_id.to_i ] }.each do |(product_id, variant_id), units|
-      csv << [ product_id, variant_id, units, at ]
+      csv << [ product_id, variant_id, units.to_i, at ]
     end
   }
 end
 ```
 
-It names no customer, no order and no price. It counts the lines of
-StoreMate's active sales, without instalment follow-ups and without shipping
-or payment lines. It has not been run yet.
+It names no customer, no order and no price, and it writes whole numbers:
+the import refuses any other. As built, it counts the lines of the sales in
+StoreMate's active states (`Sale::ACTIVE_STATUSES`) and in `on-hold`,
+`pending` and `partial-shipped`, which that list lacks: a unit that waits for
+its payment is the customer's already. Completed, cancelled, failed,
+refunded, draft and trashed sales stay out, and so do instalment follow-ups
+and shipping or payment lines. It has not been run yet.
 
 ### Taking the stock over
 
