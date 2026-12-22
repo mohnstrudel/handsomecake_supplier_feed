@@ -171,6 +171,7 @@ RSpec.describe Imports::Automation::Activations do
       expect(run.counts).to include("activations_done" => 0, "activations_left" => 2)
       expect(codes(run)).to include("shop_not_read")
       expect(shopify_operations.count("ShopCatalogue")).to eq(1)
+      expect(activations.count).to eq(1)
       expect(attempts).to be_empty
       expect(operations).to be_empty
 

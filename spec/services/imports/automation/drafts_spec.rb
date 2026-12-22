@@ -798,10 +798,13 @@ RSpec.describe Imports::Automation::Drafts do
           open_shop
           dry_runs_an_hour_ago(1, 2)
           shop.uncounted = 1
+          dry_runs = scheduled.count
 
           run = automate
 
           expect(run).to have_attributes(status: "done", shop_stop: nil, write_stop: nil)
+          # The first found it out; the second would only say so again.
+          expect(scheduled.count).to eq(dry_runs + 1)
           expect(run.counts).to include("drafts_created" => 0, "drafts_left" => 2)
           expect(codes(run)).to eq(%w[shop_not_read])
           expect(attempts).to be_empty
