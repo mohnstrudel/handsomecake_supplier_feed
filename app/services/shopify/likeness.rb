@@ -55,7 +55,7 @@ module Shopify
     def call(product, studio:, character:, studios: [], names: [])
       from = studio_from(product, studio, studios) or return nil
 
-      [ [ character, "character" ], *names ].reject { |name, _| name.blank? }.uniq(&:first).each do |name, name_from|
+      [ [ character, "character" ], *names ].select { |name, _| name?(name) }.uniq(&:first).each do |name, name_from|
         how, agreed = name_agrees(name, product.title)
         next unless how
 
@@ -66,6 +66,9 @@ module Shopify
       end
       nil
     end
+
+    # Whether there is a name to compare: a letter or a digit of any script.
+    def name?(name) = name.to_s.match?(/[\p{L}\p{N}]/)
 
     # What agreed, in words: for the plan's problems, the admin interface
     # and the tasks.
@@ -119,7 +122,7 @@ module Shopify
       if mine.any? && (mine - words(title)).empty? then [ "contains", mine.uniq ]
       elsif shop_words.any? && (shop_words - words(name)).empty? then [ "contained", shop_words.uniq ]
       elsif letters.present? && letters == Imports::Names.compact(shop_name) then [ "letters", [ letters ] ]
-      elsif letters.empty? && written(name).present? && written(title).include?(written(name)) then [ "written", [ written(name) ] ]
+      elsif letters.empty? && written(title).include?(written(name)) then [ "written", [ written(name) ] ]
       end
     end
 

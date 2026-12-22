@@ -294,14 +294,15 @@ module Shopify
     # completion because the link may point at the wrong one of the two.
     # Only a person's word that it is another statue lifts that (owner,
     # 2026-12-09): no theme, no numbered SKU and no model answer does.
+    # A match only the wider rule of #104 finds (Match#wider?) stops a new
+    # product. Beside a link it is a note (owner, 2026-12-22): the second
+    # product, if it is one, exists already, and stopping the refill and
+    # the price of the linked one would not undo that. A person looks at it
+    # either way.
     def check_shop(variants)
       return unless @existing
 
-      found = @existing.matches(
-        skus: variants.filter_map { |variant| variant["sku"] }, title: @prepared.title,
-        # The studio as the shop writes it, when it has it.
-        studio: studio_entry&.name || @prepared.studio, character: @prepared.character
-      )
+      found = @existing.matches(**ExistingProducts.asked(@prepared, skus: variants.filter_map { |variant| variant["sku"] }, vendor: studio_entry&.name))
       @matches = found.map { |match| match.to_h.stringify_keys }
       others = @prepared.other_statues.index_by(&:shopify_product_id)
       found.reject { |match| match.product_id == @prepared.shop_product&.shopify_product_id }.each do |match|
@@ -311,8 +312,20 @@ module Shopify
         case match.basis
         when "sku" then blocker("sku_in_shop", "The shop already has the SKU #{match.sku}: \"#{match.title}\" #{place}.")
         when "title" then blocker("title_in_shop", "The shop already has a product with this title #{place}.")
-        else blocker("similar_in_shop", "The shop has a product of this studio that names the character: \"#{match.title}\" #{place}.")
+        else similar(match, place)
         end
+      end
+    end
+
+    # A product of the shop whose studio and name agree with ours, and what agreed.
+    def similar(match, place)
+      found = "\"#{match.title}\" #{place}. #{Likeness.sentence(match.agreed)}"
+      if match.wider? && @prepared.shop_product
+        note("similar_beside_link", "The shop has another product of this studio that may be this statue: #{found} This product keeps its link; say whether that one is another statue.")
+      elsif match.wider?
+        blocker("similar_in_shop", "The shop has a product of this studio that may be this statue: #{found}")
+      else
+        blocker("similar_in_shop", "The shop has a product of this studio that names the character: #{found}")
       end
     end
 

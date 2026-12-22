@@ -115,6 +115,10 @@ RSpec.describe Shopify::Likeness do
     expect(described_class.call(shop, studio: "LingYue", character: nil)).to be_nil
   end
 
+  it "compares no name of punctuation alone" do
+    expect(alike("X Studio", "?", "One Piece - Who? | by X Studio")).to be_nil
+  end
+
   it "leaves glue words out of the shop's name, unless there is nothing else" do
     expect(alike("X Studio", "Son Goku", "Dragon Ball - The Statue of Goku | by X Studio")).to include("how" => "contained", "words" => %w[goku])
     expect(alike("X Studio", "Goku", "The Edition | by X Studio")).to be_nil

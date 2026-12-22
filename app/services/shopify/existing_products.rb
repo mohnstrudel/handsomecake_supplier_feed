@@ -1,30 +1,36 @@
 module Shopify
   # Whether the shop already has what a plan would create: a variant with
   # one of the SKUs, drafts included, a product with the same title, or a
-  # product of the same studio that names the same character. Queries only.
+  # product whose studio and name agree with ours (Shopify::Likeness).
+  # Queries only.
+  #
+  # The SKUs are searched for, which is exact. The title and the similar
+  # products are looked for in code, in one complete reading of the shop's
+  # products (Shopify::Catalogue), which one object makes once. Where the
+  # shop could not be read completely, that is a Shopify::Error and never
+  # an empty answer (docs/SHOPIFY.md, "How the shop is asked").
   class ExistingProducts
     BY_SKU = <<~GRAPHQL.freeze
       query ExistingVariants($query: String!) {
-        productVariants(first: 50, query: $query) { nodes { id sku product { id title status } } }
-      }
-    GRAPHQL
-    BY_TITLE = <<~GRAPHQL.freeze
-      query ExistingProducts($query: String!) {
-        products(first: 10, query: $query) { nodes { id title status } }
+        productVariants(first: 50, query: $query) { pageInfo { hasNextPage } nodes { id sku product { id title status } } }
       }
     GRAPHQL
 
     # A product of the shop that could be the one a plan describes, and why:
     # "sku" (a variant has one of the SKUs), "title" (the same title) or
-    # "similar" (the same studio names the same character). `basis` is the
-    # strongest of the reasons it was found for, `bases` all of them. `skus`
-    # are the plan's SKUs the product has (`sku` is the first of them).
-    Match = Data.define(:product_id, :title, :status, :basis, :sku, :bases, :skus) do
+    # "similar" (the studio and a name agree). `basis` is the strongest of
+    # the reasons it was found for, `bases` all of them. `skus` are the
+    # plan's SKUs the product has (`sku` is the first of them). `agreed` is
+    # what agreed of a similar product (Likeness.call), nil for another and
+    # for one recorded before #104.
+    Match = Data.define(:product_id, :title, :status, :basis, :sku, :bases, :skus, :agreed) do
+      def initialize(agreed: nil, **rest) = super
+
       # A match as a push recorded it (shop_pushes.matches).
       def self.recorded(row)
         new(
           product_id: row["product_id"], title: row["title"], status: row["status"], basis: row["basis"], sku: row["sku"],
-          bases: Array(row["bases"]), skus: Array(row["skus"])
+          bases: Array(row["bases"]), skus: Array(row["skus"]), agreed: row["agreed"]
         )
       end
 
@@ -33,14 +39,35 @@ module Shopify
       # character (owner, 2026-12-09). A name can as well.
       def titled? = bases.include?("title")
       def sku? = bases.include?("sku")
+      # Whether the rule before #104 found it too: the vendor as written and
+      # every word of the character in the title. That rule is all a row
+      # recorded before knows.
+      def whole? = agreed.nil? || agreed["whole"] != false
+      # Similar, and only by what #104 added: it stops a creation, and
+      # beside a link it is a note (ProductPlan#check_shop).
+      def wider? = basis == "similar" && !whole?
     end
 
     BY_ID = <<~GRAPHQL.freeze
       query ExistingProduct($id: ID!) { product(id: $id) { id title status } }
     GRAPHQL
 
-    def initialize(client: Client.new)
+    # What #matches is asked for a prepared product: one place for it, so
+    # that the plan and the links cannot ask differently. vendor: the studio
+    # as the shop writes it, where it has it. The listings' studio and
+    # character count beside ours: a model may have named the prepared
+    # character, and the shop may have the supplier's name.
+    def self.asked(prepared, skus:, vendor:)
+      listings = prepared.supplier_products
+      {
+        skus: skus, title: prepared.title, studio: vendor.presence || prepared.studio, character: prepared.character,
+        studios: [ prepared.studio, *listings.map(&:studio) ], names: listings.map { |listing| [ listing.character, "listing" ] }
+      }
+    end
+
+    def initialize(client: Client.new, catalogue: Catalogue.new(client: client))
       @client = client
+      @catalogue = catalogue
     end
 
     # { "product_id", "title", "status" } of one product, or nil when the shop has none with this ID.
@@ -51,13 +78,18 @@ module Shopify
     end
 
     # One row per product, with the strongest reason it was found for.
-    def matches(skus:, title:, studio:, character:)
+    # studios, names: what Likeness.call takes beside the plan's studio and
+    # the prepared character.
+    def matches(skus:, title:, studio:, character:, studios: [], names: [])
       found = with_skus(skus).map { |row| [ row, "sku" ] } + with_title(title).map { |row| [ row, "title" ] } +
-              of_studio_with(studio: studio, character: character).map { |row| [ row, "similar" ] }
+              alike(studio: studio, character: character, studios: studios, names: names).map { |row| [ row, "similar" ] }
       found.group_by { |row, _basis| row["product_id"] }.values.map do |rows|
         row, basis = rows.first
         skus = rows.filter_map { |found_row, _| found_row["sku"] }.uniq
-        Match.new(product_id: row["product_id"], title: row["title"], status: row["status"], basis: basis, sku: row["sku"], bases: rows.map(&:last).uniq, skus: skus)
+        Match.new(
+          product_id: row["product_id"], title: row["title"], status: row["status"], basis: basis, sku: row["sku"], bases: rows.map(&:last).uniq,
+          skus: skus, agreed: rows.filter_map { |found_row, _| found_row["agreed"] }.first
+        )
       end
     end
 
@@ -66,37 +98,42 @@ module Shopify
       skus = skus.filter_map { |sku| sku.to_s.strip.presence }.uniq
       return [] if skus.empty?
 
-      nodes = @client.query(BY_SKU, { "query" => skus.map { |sku| "sku:#{quote(sku)}" }.join(" OR ") }).data.dig("productVariants", "nodes")
+      found = @client.query(BY_SKU, { "query" => skus.map { |sku| "sku:#{quote(sku)}" }.join(" OR ") }).data["productVariants"]
+      nodes = found["nodes"] if found.is_a?(Hash)
+      if !nodes.is_a?(Array) || found.dig("pageInfo", "hasNextPage")
+        raise Error, "The shop has more variants with these SKUs than one answer holds: they were not read."
+      end
+
       # The search matches loosely; only the same SKU counts.
-      Array(nodes).select { |node| skus.any? { |sku| sku.casecmp?(node["sku"].to_s) } }.map do |node|
+      nodes.select { |node| skus.any? { |sku| sku.casecmp?(node["sku"].to_s) } }.map do |node|
         { "sku" => node["sku"], "product_id" => node.dig("product", "id"), "title" => node.dig("product", "title"), "status" => node.dig("product", "status") }
       end
     end
 
+    # The products of the shop with exactly this title, whatever its case.
     def with_title(title)
       title = title.to_s.squish
       return [] if title.empty?
 
-      nodes = @client.query(BY_TITLE, { "query" => "title:#{quote(title)}" }).data.dig("products", "nodes")
-      Array(nodes).select { |node| node["title"].to_s.squish.casecmp?(title) }.map do |node|
-        { "product_id" => node["id"], "title" => node["title"], "status" => node["status"] }
-      end
+      @catalogue.products.select { |product| product.title.squish.casecmp?(title) }.map { |product| row(product) }
     end
 
-    # Products of the same studio that name the same character: what a
+    # The products of the shop whose studio and name agree with ours: what a
     # person would call "we have that one already", whatever its title is.
-    def of_studio_with(studio:, character:)
-      words = Imports::Names.slug(character).split("-").reject { |word| word.size < 2 }
-      return [] if studio.blank? || words.empty?
+    # Without a studio or without a name nothing can agree, and nothing is
+    # asked.
+    def alike(studio:, character:, studios: [], names: [])
+      return [] if [ studio, *studios ].all?(&:blank?) || [ character, *names.map(&:first) ].none? { |name| Likeness.name?(name) }
 
-      nodes = @client.query(BY_TITLE.sub("first: 10", "first: 50"), { "query" => "vendor:#{quote(studio.to_s.squish)} AND #{quote(words.max_by(&:size))}" }).data.dig("products", "nodes")
-      Array(nodes).select { |node| (words - Imports::Names.slug(node["title"]).split("-")).empty? }.map do |node|
-        { "product_id" => node["id"], "title" => node["title"], "status" => node["status"] }
+      @catalogue.products.filter_map do |product|
+        agreed = Likeness.call(product, studio: studio, character: character, studios: studios, names: names)
+        row(product).merge("agreed" => agreed) if agreed
       end
     end
 
     private
 
+    def row(product) = { "product_id" => product.id, "title" => product.title, "status" => product.status }
     def quote(text) = "\"#{text.to_s.gsub(/["\\]/) { |character| "\\#{character}" }}\""
   end
 end

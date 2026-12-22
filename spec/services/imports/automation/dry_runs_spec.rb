@@ -64,9 +64,9 @@ RSpec.describe Imports::Automation::DryRuns do
       expect(scheduled.pluck(:status, :action, :dry_run, :started_by).uniq).to eq([ [ "planned", "create", true, "scheduled run" ] ])
       expect(scheduled.map(&:prepared_product_id)).to match_array(PreparedProduct.ids)
       # What the dry runs cost the shop: one query to see whether it answers, then per
-      # new product the scopes, its SKUs, its title, its studio and character, and the
+      # new product the scopes, its SKUs, the shop's products (one page here), and the
       # definition of the entry it would create (its studio, which the shop lacks).
-      expect(shopify_operations.tally).to eq("PushScopes" => 3, "ExistingVariants" => 2, "ExistingProducts" => 4, "PushEntryType" => 2)
+      expect(shopify_operations.tally).to eq("PushScopes" => 3, "ExistingVariants" => 2, "ShopCatalogue" => 2, "PushEntryType" => 2)
       expect(sent_kinds).to eq(%w[query])
       expect(shop.mutations).to be_empty
       expect(ShopProduct.count).to eq(0)

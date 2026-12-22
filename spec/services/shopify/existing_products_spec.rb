@@ -7,8 +7,8 @@ RSpec.describe Shopify::ExistingProducts do
   subject(:existing) { described_class.new(client: shopify_client) }
 
   def queries = shopify_requests.map { |body| body.dig("variables", "query") }
+  def shop_with(*products) = stub_shop_references("ShopCatalogue" => shopify_ok(shop_catalogue(products)))
   def variant(sku, id: 1, status: "ACTIVE") = { "id" => "gid://shopify/ProductVariant/#{id}", "sku" => sku, "product" => { "id" => "gid://shopify/Product/#{id}", "title" => "Product #{id}", "status" => status } }
-  def product(id, title, status: "ACTIVE") = { "id" => "gid://shopify/Product/#{id}", "title" => title, "status" => status }
 
   it "asks for all SKUs at once and counts only the same SKU, whatever its case" do
     stub_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => [ variant("A-B-regular", id: 1, status: "DRAFT"), variant("a-b-regular-1-to-6", id: 2), variant(nil, id: 3) ] } }))
@@ -24,13 +24,13 @@ RSpec.describe Shopify::ExistingProducts do
 
     expect(existing.with_skus([ nil, "" ])).to eq([])
     expect(existing.with_title(" ")).to eq([])
-    expect(existing.of_studio_with(studio: nil, character: "Messmer")).to eq([])
-    expect(existing.of_studio_with(studio: "Dragon Studio", character: "?")).to eq([])
+    expect(existing.alike(studio: nil, character: "Messmer")).to eq([])
+    expect(existing.alike(studio: "Dragon Studio", character: "?")).to eq([])
     expect(shopify_requests).to be_empty
   end
 
   it "finds a product with the same title only" do
-    stub_shop_references("ExistingProducts" => shopify_ok({ "products" => { "nodes" => [ product(1, "Re:Zero - Rem  | 1:6 resin statue"), product(2, "Re:Zero - Rem | 1:6 Resin Statue | by X") ] } }))
+    shop_with(catalogue_product(1, "Re:Zero - Rem  | 1:6 resin statue"), catalogue_product(2, "Re:Zero - Rem | 1:6 Resin Statue | by X"))
 
     expect(existing.with_title("Re:Zero - Rem | 1:6 Resin Statue").map { |found| found["product_id"] }).to eq([ "gid://shopify/Product/1" ])
   end
@@ -38,29 +38,103 @@ RSpec.describe Shopify::ExistingProducts do
   it "quotes what it searches for" do
     stub_shop_references
 
-    existing.with_title(%(The "Best" \\ Statue))
+    existing.with_skus([ %(the-"best"-\\-statue) ])
 
-    expect(queries).to eq([ %(title:"The \\"Best\\" \\\\ Statue") ])
+    expect(queries).to eq([ %(sku:"the-\\"best\\"-\\\\-statue") ])
   end
 
   it "finds the products of a studio whose title has every word of the character's name" do
-    stub_shop_references("ExistingProducts" => shopify_ok({ "products" => { "nodes" => [
-      product(1, "Chainsaw Man - Bomb Girl Reze | Resin Statue | by ANE Studio"), product(2, "Chainsaw Man - Power | 1:6 Resin Statue | by ANE Studio"),
-      product(3, "Smoking Behind the Supermarket with You - Sasaki & Tayama (Chibi) | by ANE Studio", status: "DRAFT"), product(4, "Sasaki alone | by ANE Studio")
-    ] } }))
+    shop_with(
+      catalogue_product(1, "Chainsaw Man - Bomb Girl Reze | Resin Statue | by ANE Studio"), catalogue_product(2, "Chainsaw Man - Power | 1:6 Resin Statue | by ANE Studio"),
+      catalogue_product(3, "Smoking Behind the Supermarket with You - Sasaki & Tayama (Chibi) | by ANE Studio", status: "DRAFT"), catalogue_product(4, "Sasaki alone | by ANE Studio")
+    )
 
-    expect(existing.of_studio_with(studio: "ANE Studio", character: "Reze").map { |found| found["product_id"] }).to eq([ "gid://shopify/Product/1" ])
-    expect(existing.of_studio_with(studio: "ANE Studio", character: "Sasaki & Tayama")).to eq([
-      { "product_id" => "gid://shopify/Product/3", "title" => "Smoking Behind the Supermarket with You - Sasaki & Tayama (Chibi) | by ANE Studio", "status" => "DRAFT" }
+    expect(existing.alike(studio: "ANE Studio", character: "Reze").map { |found| found["product_id"] }).to eq([ "gid://shopify/Product/1" ])
+    expect(existing.alike(studio: "ANE Studio", character: "Sasaki & Tayama").sole).to include(
+      "product_id" => "gid://shopify/Product/3", "title" => "Smoking Behind the Supermarket with You - Sasaki & Tayama (Chibi) | by ANE Studio", "status" => "DRAFT",
+      "agreed" => a_hash_including("how" => "contains", "words" => %w[sasaki tayama], "whole" => true)
+    )
+    expect(shopify_requests.map { |body| body["variables"] }).to eq([ { "after" => nil } ])
+  end
+
+  # The search before #104 answered with its first ten.
+  it "finds every product with the title, however many there are" do
+    shop_with(*(1..12).map { |id| catalogue_product(id, "Re:Zero - Rem | 1:6 Resin Statue | by X") })
+
+    expect(existing.with_title("RE:ZERO - Rem | 1:6  Resin Statue | by X").size).to eq(12)
+  end
+
+  it "finds a similar product on the second page of the shop's products" do
+    pages = {
+      nil => shop_catalogue([ catalogue_product(1, "Chainsaw Man - Power | by ANE Studio") ], more: true, cursor: "c1", count: 2),
+      "c1" => shop_catalogue([ catalogue_product(2, "Chainsaw Man - Reze | by ANE Studio") ], count: 2)
+    }
+    stub_shop_references("ShopCatalogue" => ->(variables) { shopify_ok(pages.fetch(variables["after"])) })
+
+    expect(existing.alike(studio: "ANE Studio", character: "Reze").map { |found| found["product_id"] }).to eq([ "gid://shopify/Product/2" ])
+  end
+
+  it "gives a product found by its title and as similar once, with both reasons and what agreed, from one reading" do
+    shop_with(catalogue_product(1, "Chainsaw Man - Reze | by ANE Studio"), catalogue_product(2, "Chainsaw Man - Bomb Girl Reze | by ANE Studio"))
+
+    found = existing.matches(skus: %w[ane-studio-reze], title: "Chainsaw Man - Reze | by ANE Studio", studio: "ANE Studio", character: "Reze")
+
+    expect(found.map { |match| [ match.product_id, match.basis, match.bases, match.whole?, match.wider? ] }).to eq([
+      [ "gid://shopify/Product/1", "title", %w[title similar], true, false ], [ "gid://shopify/Product/2", "similar", %w[similar], true, false ]
     ])
-    expect(queries).to eq([ "vendor:\"ANE Studio\" AND \"reze\"", "vendor:\"ANE Studio\" AND \"sasaki\"" ])
+    expect(found.map(&:agreed)).to all(include("studio" => "ANE Studio", "words" => %w[reze]))
+    expect(shopify_operations).to eq(%w[ExistingVariants ShopCatalogue])
+  end
+
+  it "marks what only the wider rule finds" do
+    shop_with(catalogue_product(1, "Spy x Family - Yor | 1:4 Resin Statue | by AstralSpirit Studio"))
+
+    found = existing.matches(skus: [], title: "Spy x Family - Yor Forger", studio: "AstralSpirit Studio", character: "Yor Forger").sole
+
+    expect(found).to have_attributes(basis: "similar", whole?: false, wider?: true, titled?: false)
+  end
+
+  it "raises where the shop has more variants with the SKUs than one answer holds, or answers with no list" do
+    more = raise_error(Shopify::Error, "The shop has more variants with these SKUs than one answer holds: they were not read.")
+
+    stub_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => page([ variant("a") ], more: true, cursor: "c") }))
+    expect { existing.with_skus([ "a" ]) }.to more
+    stub_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => nil }))
+    expect { existing.with_skus([ "a" ]) }.to more
+  end
+
+  it "raises where the shop's products were not read completely: never an empty answer" do
+    stub_shop_references("ShopCatalogue" => shopify_ok(shop_catalogue([ catalogue_product(1, "Chainsaw Man - Power | by ANE Studio") ], count: 2)))
+
+    expect { existing.with_title("Any") }.to raise_error(Shopify::Error, /not read completely/)
+    expect { existing.alike(studio: "ANE Studio", character: "Reze") }.to raise_error(Shopify::Error, /not read completely/)
+  end
+
+  it "asks with the studio and the character of the listings beside the prepared ones" do
+    listing = create(:product, studio: "LingYue Studio", character: "Gear 4 Tankman Luffy")
+    prepared = create(:prepared_product, title: "One Piece - Monkey D. Luffy", studio: "LingYue", character: "Monkey D. Luffy", supplier_product: listing)
+
+    asked = described_class.asked(prepared.reload, skus: %w[a], vendor: "Ling Yue Studio")
+    expect(asked).to eq(
+      skus: %w[a], title: "One Piece - Monkey D. Luffy", studio: "Ling Yue Studio", character: "Monkey D. Luffy",
+      studios: [ "LingYue", "LingYue Studio" ], names: [ [ "Gear 4 Tankman Luffy", "listing" ] ]
+    )
+    expect(described_class.asked(prepared, skus: [], vendor: nil)).to include(studio: "LingYue")
+  end
+
+  it "reads a match recorded before #104 as one the rule of then found" do
+    row = { "product_id" => "gid://shopify/Product/1", "title" => "A", "status" => "ACTIVE", "basis" => "similar", "sku" => nil, "bases" => %w[similar], "skus" => [] }
+
+    expect(described_class::Match.recorded(row)).to have_attributes(agreed: nil, whole?: true, wider?: false)
+    expect(described_class::Match.recorded(row.merge("agreed" => { "whole" => false }))).to have_attributes(whole?: false, wider?: true)
+    expect(described_class::Match.recorded(row.merge("basis" => "title", "agreed" => { "whole" => false }))).to have_attributes(wider?: false)
   end
 
   it "only reads" do
     stub_shop_references
     existing.with_skus([ "a" ])
     existing.with_title("A")
-    existing.of_studio_with(studio: "S", character: "Rem Ram")
+    existing.alike(studio: "S", character: "Rem Ram")
 
     expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])
   end

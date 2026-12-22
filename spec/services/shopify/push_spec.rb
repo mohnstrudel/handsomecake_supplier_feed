@@ -135,7 +135,10 @@ RSpec.describe Shopify::Push do
 
       expect(push.status).to eq("blocked")
       expect(push.matches).to eq([ {
-        "product_id" => "gid://shopify/Product/7001", "title" => title, "status" => "ACTIVE", "basis" => "title", "sku" => nil, "bases" => %w[title similar], "skus" => []
+        "product_id" => "gid://shopify/Product/7001", "title" => title, "status" => "ACTIVE", "basis" => "title", "sku" => nil, "bases" => %w[title similar], "skus" => [],
+        "agreed" => {
+          "studio" => "Dragon Studio", "studio_from" => "vendor", "name" => "Messmer", "name_from" => "character", "how" => "contains", "words" => %w[messmer], "whole" => true
+        }
       } ])
       expect(push.plan_digest).to eq(Shopify::ProductPlan.call(prepared.reload).digest)
     end

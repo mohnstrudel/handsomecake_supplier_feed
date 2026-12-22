@@ -736,7 +736,7 @@ RSpec.describe Imports::Automation::Drafts do
         it "of the shop, met by a dry run of the drafts, ends the writes before the next product" do
           open_shop
           dry_runs_an_hour_ago(1, 2, 3)
-          shop.on("ExistingProducts") { raise Faraday::ConnectionFailed, "reset" }
+          shop.on("ShopCatalogue") { raise Faraday::ConnectionFailed, "reset" }
 
           run = automate
 

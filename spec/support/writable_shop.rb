@@ -91,10 +91,11 @@ class WritableShop
   end
 
   def existing_variants(_)
-    { "productVariants" => { "nodes" => products.values.flat_map { |found| found["variants"]["nodes"].map { |variant| variant.slice("id", "sku").merge("product" => found.slice("id", "title", "status")) } } } }
+    { "productVariants" => page(products.values.flat_map { |found| found["variants"]["nodes"].map { |variant| variant.slice("id", "sku").merge("product" => found.slice("id", "title", "status")) } }) }
   end
 
-  def existing_products(_) = { "products" => { "nodes" => products.values.map { |found| found.slice("id", "title", "status") } } }
+  # Answers ShopCatalogue: every product, on one page.
+  def shop_catalogue(_) = super(products.values.map { |found| found.slice("id", "title", "vendor", "status") })
   def existing_product(variables) = { "product" => products[variables["id"]]&.slice("id", "title", "status") }
   def product_state(variables) = { "product" => products[variables["id"]]&.then { |found| shop_state_node(found) } }
 
