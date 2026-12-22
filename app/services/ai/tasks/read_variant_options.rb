@@ -45,9 +45,10 @@ module Ai
       # "backdrop", "extra_figures", "extra_parts", "lighting", "exceeds",
       # "certainty", "lines", "stated" } ] } for the options compared; empty
       # without. description: how many lines of the supplier's description
-      # were shown.
-      Result = Data.define(:values, :faults, :doubts, :cached, :photos, :versions, :description) do
-        def initialize(values:, faults:, doubts:, cached:, photos:, versions: {}, description: 0) = super
+      # were shown. described_colours: [option, value] whose colour code
+      # found right after the value's label in the description (#96, BD).
+      Result = Data.define(:values, :faults, :doubts, :cached, :photos, :versions, :description, :described_colours) do
+        def initialize(values:, faults:, doubts:, cached:, photos:, versions: {}, description: 0, described_colours: []) = super
       end
       VERSION_FIELDS = %w[identified_by base backdrop extra_figures extra_parts lighting certainty].freeze
 
@@ -108,7 +109,8 @@ module Ai
         versions = versions(output, faults, photos)
         return Result.new(values: nil, faults: faults, doubts: [], cached: cached, photos: photos, description: @lines_shown) if faults.any?
 
-        Result.new(values: values, faults: [], doubts: doubts(values), cached: cached, photos: photos, versions: versions, description: @lines_shown)
+        Result.new(values: values, faults: [], doubts: doubts(values), cached: cached, photos: photos, versions: versions, description: @lines_shown,
+                   described_colours: described_colours(values))
       end
 
       # The description of the versions (check 13): every value of a
@@ -208,6 +210,17 @@ module Ai
             list << doubt("colour", option, value, "The colour #{colour} of #{named([ [ option, value ] ])} is not written in the listing.")
           end
           list
+        end
+      end
+
+      # The values whose colour a line of the description states right after
+      # their label (#96, BD): what VariantProposal#unletter rests on.
+      def described_colours(values)
+        values.filter_map do |(option_number, value_number), answer|
+          colour = answer["colour"] or next
+          option = @options.detect { |candidate| candidate.number == option_number } or next
+          value = option.value(value_number) or next
+          [ option_number, value_number ] if described?(value, colour, nil)
         end
       end
 

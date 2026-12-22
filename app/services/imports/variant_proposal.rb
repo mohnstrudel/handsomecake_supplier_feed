@@ -213,6 +213,7 @@ module Imports
       # Whether the question carried lines of the supplier's description:
       # the sentences then name both sources.
       @described = answer.respond_to?(:description) && answer.description.to_i.positive?
+      @described_colours = answer.respond_to?(:described_colours) ? answer.described_colours : []
       usable = answer && answer.faults.empty?
       @gaps.concat(answer.faults) if answer && !usable
       no_reading = !values.read? && options.any? { |option| option.values.any? { |value| open_rows(option, value).any? } }
@@ -443,8 +444,11 @@ module Imports
       end
     end
 
+    # Check 6 found the colour in the option values, or right after the
+    # value's label in the description (Ai::Tasks::ReadVariantOptions, its
+    # described_colours).
     def written_colour?(entry)
-      entry.color_origin == "supplier" || (@description.respond_to?(:states_colour?) && @description.states_colour?(entry.text, entry.color, values.names("color")))
+      entry.color_origin == "supplier" || @described_colours.to_a.include?([ entry.option.number, entry.value.number ])
     end
 
     # A colour is used only where every value of the option that is no
