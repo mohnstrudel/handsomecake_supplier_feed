@@ -166,8 +166,16 @@ RSpec.describe Stock::Storemate::Holdings do
       expect(reasons(result)).to eq([ [ 2, :sku_taken ] ])
     end
 
+    it "is none where the row names another product of the shop than the one whose variant has the SKU" do
+      result = holdings(by_sku(1, "made-up-regular", variant: 60, shopify_product_id: "999"), by_sku(2, "made-up-deluxe", variant: 61, shopify_product_id: prepared.shop_product.shopify_product_id[/\d+\z/]))
+
+      expect(reasons(result)).to eq([ [ 1, :sku_other_product ] ])
+      expect(result.for(regular)).to be_nil
+      expect(result.for(deluxe)).to have_attributes(by_sku: true, proposal: 1)
+    end
+
     it "has words for every reason" do
-      expect(described_class::REASONS.keys).to include(:deactivated, :no_variant, :no_sku, :sku_unknown, :sku_twice_in_export, :sku_twice_in_shop, :sku_taken)
+      expect(described_class::REASONS.keys).to include(:deactivated, :no_variant, :no_sku, :sku_unknown, :sku_twice_in_export, :sku_twice_in_shop, :sku_other_product, :sku_taken)
     end
   end
 
@@ -190,6 +198,23 @@ RSpec.describe Stock::Storemate::Holdings do
       expect(result.list("unreadable")).to eq([ { "line" => 10, "reason" => "amount" } ])
       expect(result.totals.to_h).to eq(purchases: 8, units: 18, free: 17, linked: 0, left_out: 1, undecided: 0)
     end
+  end
+
+  it "lists a variant the import created and does not keep yet as kept by the import, never as proposed" do
+    created = stocked_product(skus: %w[made-by-import], origin: "created").shop_variants.sole
+    result = holdings(storemate_row_for(created, 1, units: storemate_units(free: 1)))
+
+    expect(result.list("proposed")).to be_empty
+    expect(result.list("kept").sole).to have_attributes(shop_variant: created, own: nil)
+  end
+
+  it "takes a variant's title from its newest purchase" do
+    result = holdings(
+      storemate_row_for(regular, 1, purchase_date: "2025-01-01", product_full_title: "Old name", variant: "Old"), storemate_row_for(regular, 2, purchase_date: "2026-05-01", product_full_title: "New name", variant: "New"),
+      storemate_row_for(regular, 3, purchase_date: "2026-01-01", product_full_title: "Middle name", variant: "Middle")
+    )
+
+    expect(result.for(regular)).to have_attributes(title: "New name", variant_title: "New")
   end
 
   it "is of the upload in use, once there is one" do

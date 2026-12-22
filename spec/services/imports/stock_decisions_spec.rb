@@ -138,6 +138,8 @@ RSpec.describe Imports::Decisions do
       upload = Stock::Storemate::Intake.new(by: by).call(purchases: storemate_file(storemate_csv([ storemate_row_for(variants.first, 1, units: storemate_units(free: 4, linked: 1)) ])),
                                                          sales: storemate_file(unlinked_sales_csv([ [ 40, 60, 1 ] ])))
       upload.use!(by: by)
+      # A newer one that only waits says something else, and is not asked.
+      Stock::Storemate::Intake.new(by: by).call(purchases: storemate_file(storemate_csv([ storemate_row_for(variants.last, 1, units: storemate_units(free: 9)) ])))
 
       decisions(prepared).take_over_stock({ variants.first.id => 2, variants.last.id => 0 }, seen: seen)
 

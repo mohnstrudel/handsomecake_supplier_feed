@@ -50,6 +50,36 @@ RSpec.describe StoremateUpload do
     expect(used.purchases.count).to eq(2)
   end
 
+  it "is taken into use as a whole: where that fails, the one before stays with its rows" do
+    first = upload.tap { |created| created.use!(by: "anna@example.com") }
+    second = upload
+    allow(second).to receive(:update!).and_raise(ActiveRecord::StatementInvalid, "gone")
+
+    expect { second.use!(by: "bert@example.com") }.to raise_error(ActiveRecord::StatementInvalid)
+    expect(first.reload).to be_in_use
+    expect(first.purchases.count).to eq(2)
+  end
+
+  it "is not taken into use without one purchase that was read" do
+    empty = upload(rows: 0, unreadable_count: 3)
+
+    expect(empty).not_to be_usable
+    expect { empty.use!(by: "owner@example.com") }.to raise_error(ActiveRecord::ReadOnlyRecord)
+    expect(empty.reload).to be_read
+  end
+
+  it "is as old as the older of its two files, and old after 24 hours" do
+    now = Time.current.change(usec: 0)
+    alone = described_class.new(created_at: now)
+    expect([ alone.as_of, alone.old?(now + 24.hours), alone.old?(now + 24.hours + 1.second), alone.files_apart? ]).to eq([ now, false, true, false ])
+
+    older = described_class.new(created_at: now, sales_exported_at: now - 25.hours)
+    expect([ older.as_of, older.old?(now), older.files_apart? ]).to eq([ now - 25.hours, true, true ])
+    later = described_class.new(created_at: now, sales_exported_at: now + 25.hours)
+    expect([ later.as_of, later.old?(now), later.files_apart? ]).to eq([ now, false, true ])
+    expect(described_class.new(created_at: now, sales_exported_at: now - 24.hours)).not_to be_files_apart
+  end
+
   it "keeps a row as it was written, and once per upload" do
     row = upload.purchases.first
 
@@ -66,6 +96,12 @@ RSpec.describe StoremateUpload do
   end
 
   describe StoremateWarehouse do
+    it "preselects the owner's two names by their letters alone, and any other only while nobody has decided" do
+      left_out = [ "An Kunden verschickt & archiviert", "An Kunden verschickt &amp; archiviert", "an kunden  verschickt archiviert", "AN KUNDEN VERSCHICKT &AMP; ARCHIVIERT", "Waiting for Payment", "waiting for payment " ]
+      left_out.each { |name| expect([ true, false ].map { |first| described_class.preselected(name, first: first) }).to eq([ false, false ]), name }
+      [ "Shelf N", "Payment", "An Kunden verschickt", "&" ].each { |name| expect([ true, false ].map { |first| described_class.preselected(name, first: first) }).to eq([ true, nil ]), name }
+    end
+
     it "is one decision per name, by someone, and says whether the warehouse counts" do
       described_class.create!(name: "Shelf A", counts: true, decided_by: "owner@example.com")
       described_class.create!(name: "Sent", counts: false, decided_by: "owner@example.com")

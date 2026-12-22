@@ -10,6 +10,10 @@ class StoremateWarehouse < ApplicationRecord
   # is needed for them all the same.
   LEFT_OUT = [ "An Kunden verschickt & archiviert", "Waiting for Payment" ].freeze
 
+  # A name by its letters alone: "&" may arrive as "&amp;", and spaces and
+  # capitals differ. For the preselection only; what is saved is exact.
+  def self.letters(name) = name.gsub(/&amp;/i, "").gsub(/[^\p{L}]/, "").downcase
+
   validates :name, presence: true, uniqueness: true, length: { maximum: NAME_LIMIT }
   validates :counts, inclusion: { in: [ true, false ] }
   validates :decided_by, presence: true
@@ -44,7 +48,7 @@ class StoremateWarehouse < ApplicationRecord
   # preselects nothing. first: nobody decided about any warehouse yet; then
   # every other one is one the owner knew when he said what counts.
   def self.preselected(name, first:)
-    return false if LEFT_OUT.include?(name)
+    return false if LEFT_OUT.any? { |left_out| letters(left_out) == letters(name) }
 
     first ? true : nil
   end

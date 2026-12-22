@@ -20,7 +20,8 @@ module Stock
         no_sku: "neither the shop's number nor a SKU",
         sku_unknown: "no variant the import knows has the SKU",
         sku_twice_in_export: "two of StoreMate's variants have the SKU",
-        sku_twice_in_shop: "two of the shop's variants have the SKU",
+        sku_twice_in_shop: "two variants the import knows have the SKU",
+        sku_other_product: "the export names another product of the shop than the one whose variant has the SKU",
         sku_taken: "another of StoreMate's variants names the shop's variant with this SKU"
       }.freeze
 
@@ -176,14 +177,16 @@ module Stock
         by_sku(purchase)
       end
 
-      # Only where the SKU says one variant on either side, and no purchase
-      # names the shop's variant by its number for another one of StoreMate's.
+      # Only where the SKU says one variant on either side, of the product of
+      # the shop the row names, where it names one, and no purchase names the
+      # shop's variant by its number for another one of StoreMate's.
       def by_sku(purchase)
         sku = purchase.sku&.downcase or return Match.new(reason: :no_sku)
         return Match.new(reason: :sku_twice_in_export) if variants_with_sku[sku].many?
 
         found = shop_variants_with_sku[sku]
         return Match.new(reason: found.nil? ? :sku_unknown : :sku_twice_in_shop) unless found&.one?
+        return Match.new(reason: :sku_other_product) unless purchase.shopify_product_id.in?([ nil, found.first.shop_product.shopify_product_id ])
         return Match.new(reason: :sku_taken) if (variants_with_id[found.first.shopify_variant_id].to_a - [ purchase.storemate_variant_id ]).any?
 
         Match.new(shop_variant: found.first, by_sku: true)

@@ -19,8 +19,8 @@ RSpec.describe "Admin purchases from StoreMate", type: :request do
   def text(selector = "main") = html.at_css(selector).text.squish
   def flash_text = html.at_css(".flash [role]")&.text&.squish
 
-  def upload(list = rows, sales: nil)
-    post admin_storemate_uploads_path, params: { purchases_file: storemate_file(storemate_csv(list)), sales_file: sales && storemate_file(unlinked_sales_csv(sales)) }.compact
+  def upload(list = rows, sales: nil, at: Time.current.utc.iso8601)
+    post admin_storemate_uploads_path, params: { purchases_file: storemate_file(storemate_csv(list)), sales_file: sales && storemate_file(unlinked_sales_csv(sales, at: at)) }.compact
     StoremateUpload.order(:id).last
   end
 
@@ -58,7 +58,7 @@ RSpec.describe "Admin purchases from StoreMate", type: :request do
     expect(html.css("#figures dl > div").to_h { |figure| [ figure.at_css("dt").text, figure.at_css("dd").text ] }).to eq(
       "purchases" => "1", "units" => "8", "free" => "0", "linked to a sale" => "4", "left out without a sale" => "0", "in a warehouse without a decision" => "4", "rows not readable" => "1"
     )
-    expect(text("#figures")).to include("Sold and not linked yet: 1 unit of 1 product, exported 2026-12-22 09:00 UTC.", "Newest purchase: 15 Oct 2026.")
+    expect(text("#figures")).to include("Sold and not linked yet: 1 unit of 1 product, exported #{record.sales_exported_at.strftime('%Y-%m-%d %H:%M UTC')}.", "Newest purchase: 15 Oct 2026.")
     expect(text("#warehouses")).to include("2 warehouses have no decision. Nothing is counted before.")
     expect(html.at_css("#confirmation")).to be_nil
     # The owner's two names are left out, every other counts while nobody has decided yet.
@@ -136,11 +136,85 @@ RSpec.describe "Admin purchases from StoreMate", type: :request do
       expect(record.reload.state).to eq("read")
     end
 
-    confirm(record, basis: basis)
-    confirm(record, basis: basis)
+    open_page(record)
+    shown = basis
+    expect(shown).to be_present
+    confirm(record, basis: shown)
+    expect(record.reload.state).to eq("in_use")
+    confirmed_at = record.confirmed_at
+    # The same page sent again: its basis still holds, the upload is in use.
+    expect(Stock::Storemate::Holdings.new(record).basis).to eq(shown)
+    confirm(record, basis: shown)
+    expect(response).to redirect_to(admin_storemate_upload_path(record))
     follow_redirect!
     expect(flash_text).to eq("The page was out of date. Look again.")
-    expect(record.reload.state).to eq("in_use")
+    expect(record.reload).to have_attributes(state: "in_use", confirmed_at: confirmed_at)
+  end
+
+  it "does not put an export in use that has no purchase that could be read, and says so" do
+    record = upload([ storemate_row(1, amount: "x"), storemate_row(2, purchase_date: nil) ])
+    open_page(record)
+    expect(html.at_css("#confirmation")).to be_nil
+    expect(text("#figures")).to include("2 rows could not be read.", "No purchase could be read. This export cannot be put in use.")
+
+    confirm(record, basis: Stock::Storemate::Holdings.new(record).basis)
+    follow_redirect!
+    expect(flash_text).to eq("The export has no purchase that could be read. It cannot be put in use.")
+    expect(record.reload.state).to eq("read")
+  end
+
+  it "says from when it is, warns after a day, and where the two files are more than a day apart; it stops nothing" do
+    decide_warehouses
+    warnings = -> { html.css("#figures .note-review").map { |note| note.text.squish } }
+    stamp = ->(time) { time.utc.strftime("%Y-%m-%d %H:%M UTC") }
+    record = upload(rows.first(1), sales: [ [ 40, 60, 1 ] ])
+    open_page(record)
+    expect(text("#figures")).to include("Sales since #{stamp.call(record.as_of)} are not in it.")
+    expect(warnings.call).to be_empty
+
+    travel 25.hours
+    open_page(record)
+    expect(warnings.call).to eq([ "This export is more than a day old. What was sold since then is not subtracted: upload a new one before you take a stock over." ])
+    confirm(record)
+    expect(record.reload).to be_in_use
+    get admin_storemate_uploads_path
+    expect(text("#in-use .note-review")).to eq("It is more than a day old: sales since #{stamp.call(record.as_of)} are not in it.")
+
+    apart = upload(rows.first(1), sales: [ [ 40, 60, 1 ] ], at: 26.hours.ago.utc.iso8601)
+    open_page(apart)
+    expect(warnings.call.last).to eq("The two files are more than a day apart: the sales file was made #{stamp.call(apart.sales_exported_at)}, the export was uploaded #{stamp.call(apart.created_at)}. Make both right before you upload.")
+    expect(html.at_css("#confirmation")).to be_present
+  end
+
+  it "says what it does not know where rows did not read, what it keeps, and that a warehouse decision holds at once" do
+    record = upload
+    open_page(record)
+    expect(text("#figures")).to include("1 row could not be read. Their units are in no number here, and whether one of them has the SKU of another purchase is not known.")
+    expect(text("#warehouses")).to include("holds at once and for every upload: the proposals of the export in use change with it")
+
+    get admin_storemate_uploads_path
+    expect(text("#upload")).to include("its number, StoreMate's and the shop's numbers of the product and the variant, their titles, the SKU, the date, the order reference, the amount")
+    expect(text).to include("A decision about a warehouse holds at once.", "holds at once, for the export in use too")
+  end
+
+  it "offers Discard for the preview alone" do
+    decide_warehouses
+    discard = -> { html.css("main form input[name='_method'][value='delete']").map { |field| field.ancestors("form").first["action"] } }
+    used = upload
+    open_page(used)
+    expect(discard.call).to eq([ admin_storemate_upload_path(used) ])
+    confirm(used)
+    open_page(used)
+    expect(discard.call).to be_empty
+    waiting = upload
+    get admin_storemate_uploads_path
+    expect(discard.call).to eq([ admin_storemate_upload_path(waiting) ])
+  end
+
+  it "says in the list where a variant was found by its SKU alone" do
+    decide_warehouses
+    open_page(upload([ storemate_row(1, units: units, variant_sku: regular.sku) ]))
+    expect(text("#lists tbody")).to include("matched by SKU")
   end
 
   it "is not confirmed while a warehouse has no decision" do

@@ -5,7 +5,7 @@ RSpec.describe Stock::Storemate::Intake do
   let(:rows) { [ storemate_row(1, units: storemate_units(free: 2, linked: 1)), storemate_row(2, purchase_date: "2026-11-30"), storemate_row(3, amount: "x") ] }
 
   def intake(purchases, sales = nil) = described_class.new(by: "owner@example.com").call(purchases: purchases, sales: sales)
-  def upload(list = rows, sales: nil) = intake(storemate_file(storemate_csv(list)), sales && storemate_file(unlinked_sales_csv(sales)))
+  def upload(list = rows, sales: nil, at: "2026-12-22T09:00:00Z") = intake(storemate_file(storemate_csv(list)), sales && storemate_file(unlinked_sales_csv(sales, at: at)))
 
   def other_session
     config = ActiveRecord::Base.connection_db_config.configuration_hash
@@ -56,6 +56,15 @@ RSpec.describe Stock::Storemate::Intake do
       expect { intake(*files) }.to raise_error(Stock::Storemate::Refused, message)
     end
     expect(StoremateUpload.pluck(:id, :state)).to eq([ [ preview.id, "read" ] ])
+  end
+
+  it "keeps everything or nothing: an error between the rows leaves the preview before it as it was" do
+    preview = upload
+    allow(StorematePurchase).to receive(:insert_all!).and_raise(ActiveRecord::StatementInvalid, "gone")
+
+    expect { upload }.to raise_error(ActiveRecord::StatementInvalid)
+    expect(StoremateUpload.pluck(:id, :state)).to eq([ [ preview.id, "read" ] ])
+    expect(preview.purchases.count).to eq(2)
   end
 
   it "refuses a file by the class of an error nobody foresaw" do

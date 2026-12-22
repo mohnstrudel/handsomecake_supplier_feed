@@ -40,6 +40,7 @@ module Admin
       changed do |upload|
         holdings = Stock::Storemate::Holdings.new(upload)
         next redirect_to admin_storemate_upload_path(upload), alert: OUT_OF_DATE unless upload.read? && holdings.basis == text_param(:basis)
+        next redirect_to admin_storemate_upload_path(upload), alert: "The export has no purchase that could be read. It cannot be put in use." unless upload.usable?
         next redirect_to admin_storemate_upload_path(upload), alert: "A warehouse has no decision. Nothing is counted before." unless holdings.decided?
 
         upload.use!(by: current_admin.email)

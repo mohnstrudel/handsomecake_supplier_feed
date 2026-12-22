@@ -63,21 +63,33 @@ module Admin
       ].compact
     end
 
-    # At "Take the stock over": where the proposed number comes from. export:
-    # the Holdings of the upload in use; holding: what they say about the
-    # variant, nil where no purchase names it.
+    # What an upload cannot know, in sentences: the sales since it was made,
+    # and the rows that did not read, which may name any variant or SKU.
+    def storemate_limits(upload)
+      since = "#{upload.old? ? 'It is more than a day old: sales' : 'Sales'} since #{calendar_day(FeedSettings.business_day(upload.as_of))} are not in it."
+      unreadable = "#{pluralize(number_with_delimiter(upload.unreadable_count), 'row')} could not be read and may name this variant or its SKU." if upload.unreadable_count.positive?
+      [ since, unreadable ].compact.join(" ")
+    end
+
+    # At "Take the stock over": where the proposed number comes from, and
+    # what the export cannot know. export: the Holdings of the upload in use;
+    # holding: what they say about the variant, nil where no purchase names it.
     def take_over_export_text(holding, export)
-      day = calendar_day(export.upload.day)
-      return "StoreMate's export of #{day}: a warehouse of the export has no decision yet, so nothing is proposed." unless export.decided?
-      return "StoreMate's export of #{day}: the export names no purchase of this variant." if holding.nil?
-      return "StoreMate's export of #{day}: #{pluralize(holding.without_units, 'purchase')} of this variant, none with a unit in StoreMate: nothing is proposed." if holding.units.zero?
+      "StoreMate's export of #{calendar_day(export.upload.day)}: #{take_over_export_result(holding, export)}. #{storemate_limits(export.upload)}"
+    end
+
+    def take_over_export_result(holding, export)
+      return "a warehouse of the export has no decision yet, so nothing is proposed" unless export.decided?
+      return "the export names no purchase of this variant" if holding.nil?
+      return "#{pluralize(holding.without_units, 'purchase')} of this variant, none with a unit in StoreMate: nothing is proposed" if holding.units.zero?
 
       left_out = holding.left_out.values.sum
       units = "#{pluralize(holding.units, 'unit')}, #{holding.free} free (#{holding.linked} with a sale, #{left_out} left out)"
       sales = holding.unlinked_sales.nil? ? "sales not linked yet are not known" : "#{holding.unlinked_sales} sold and not linked yet"
       result = [ "#{holding.proposal} proposed", ("#{holding.owed} owed" if holding.owed.positive?) ].compact.join(", ")
       apart = ("; #{pluralize(holding.without_units, 'purchase')} without a unit not counted" if holding.without_units.positive?)
-      "StoreMate's export of #{day}: #{units}, #{sales}: #{result}#{apart}."
+      matched = "; matched by its SKU, not by the shop's number" if holding.by_sku
+      "#{units}, #{sales}: #{result}#{apart}#{matched}"
     end
 
     # Sales the export cannot tell the variant of: never subtracted by the import (#107, FD).

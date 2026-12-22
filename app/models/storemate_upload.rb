@@ -13,6 +13,8 @@ class StoremateUpload < ApplicationRecord
   STATES = %w[read in_use replaced discarded].freeze
   # How many unreadable rows are listed; the count names them all.
   UNREADABLE_LISTED = 100
+  # After it, the pages warn that sales since then are missing.
+  OLD_AFTER = 24.hours
 
   has_many :purchases, -> { order(:line) }, class_name: "StorematePurchase", inverse_of: :upload
 
@@ -34,6 +36,16 @@ class StoremateUpload < ApplicationRecord
   # The owner's day it was uploaded on. The export does not say when it was made.
   def day = FeedSettings.business_day(created_at)
 
+  # The time a sale after which is certainly not in it: that of the older of
+  # the two files, the export taken as made when it was uploaded.
+  def as_of = [ created_at, sales_exported_at ].compact.min
+  def old?(now = Time.current) = as_of < now - OLD_AFTER
+  # The two files do not tell of the same time.
+  def files_apart? = sales_exported_at.present? && (created_at - sales_exported_at).abs > OLD_AFTER
+
+  # Whether it can be taken into use: a preview with at least one purchase that was read.
+  def usable? = read? && purchases_count.positive?
+
   def discard!
     raise ActiveRecord::ReadOnlyRecord, "Only a preview is discarded." unless read?
 
@@ -46,7 +58,7 @@ class StoremateUpload < ApplicationRecord
   # Makes the preview the upload in use, and the one before it a replaced
   # one without its purchases: both or neither.
   def use!(by:, now: Time.current)
-    raise ActiveRecord::ReadOnlyRecord, "Only a preview is taken into use." unless read?
+    raise ActiveRecord::ReadOnlyRecord, "Only a preview with a purchase is taken into use." unless usable?
 
     transaction do
       if (before = self.class.current)
@@ -56,6 +68,7 @@ class StoremateUpload < ApplicationRecord
       update!(state: "in_use", confirmed_by: by, confirmed_at: now)
     end
   end
+
   protected
 
   # A statement of its own: delete_all of the association would try to

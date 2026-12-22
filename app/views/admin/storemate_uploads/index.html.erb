@@ -7,7 +7,7 @@
 
 <%= render layout: "admin/shared/page_header", locals: {
       title: "Purchases from StoreMate",
-      note: "Upload StoreMate's purchases export. The page shows first what it would do; nothing counts before you confirm. It writes no stock and sends nothing to the shop."
+      note: "Upload StoreMate's purchases export. The page shows first what it would do; a new export counts only once you confirm it. A decision about a warehouse holds at once. The page writes no stock and sends nothing to the shop."
     } do %><% end %>
 
 <section class="card mt-5" id="upload">
@@ -20,7 +20,7 @@
         <%= file_field_tag :sales_file, accept: ".csv,text/csv", class: "field mt-1 block w-full max-w-sm font-normal" %></label>
       <%= form.submit "Read the files", class: "btn btn-primary" %>
     </div>
-    <p class="max-w-3xl text-xs text-muted">At most 20 MB. Kept of each purchase: its number, the variant, the date, the amount, and per warehouse how many units have a sale. Customers, sales, tracking numbers and the file itself are not kept. Make both exports right before you upload.</p>
+    <p class="max-w-3xl text-xs text-muted">At most 20 MB. Kept of each purchase: its number, StoreMate's and the shop's numbers of the product and the variant, their titles, the SKU, the date, the order reference, the amount, and per warehouse how many units have a sale. Customers, sales, tracking numbers and the file itself are not kept. Make both exports right before you upload.</p>
   <% end %>
 </section>
 
@@ -32,6 +32,7 @@
         <% upload = @current.upload %>
         <p>Uploaded <%= timestamp(upload.created_at) %>, confirmed by <%= upload.confirmed_by %> <%= timestamp(upload.confirmed_at) %>.</p>
         <p class="mt-1 text-muted"><%= pluralize(number_with_delimiter(upload.purchases_count), "purchase") %>, <%= number_with_delimiter(@current.totals.units) %> units, <span class="font-semibold text-ink"><%= number_with_delimiter(@current.totals.free) %> free</span></p>
+        <p class="mt-1 <%= upload.old? ? "note note-review" : "text-muted" %>"><%= upload.old? ? "It is more than a day old: sales" : "Sales" %> since <%= timestamp(upload.as_of) %> are not in it.</p>
         <p class="mt-3"><%= link_to "Show", admin_storemate_upload_path(upload), class: "btn btn-secondary btn-sm" %></p>
       <% else %>
         <p class="text-muted">No export is in use.</p>
@@ -59,7 +60,7 @@
 
 <section class="card mt-5" id="warehouses">
   <h2 class="card-title">Warehouses</h2>
-  <p class="card-subtitle">(whether a unit without a sale counts as the owner's stock there; changed on an upload's page)</p>
+  <p class="card-subtitle">(whether a unit without a sale counts as the owner's stock there; changed on an upload's page, and holds at once, for the export in use too)</p>
   <% if @warehouses.any? %>
     <ul class="divide-y divide-line border-t border-line text-sm text-ink">
       <% @warehouses.each do |warehouse| %>

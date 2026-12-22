@@ -883,8 +883,9 @@ RSpec.describe "Admin shop section", type: :request do
           upload.use!(by: "anna@example.com")
           get tab(prepared)
           expect(words.call).to start_with("StoreMate's export of #{upload.day.strftime(day)}: ")
+          expect(words.call).to end_with(" Sales since #{upload.day.strftime(day)} are not in it.")
           @shown = [ field.call, words.call ]
-          [ field.call, words.call.split(": ", 2).last ]
+          [ field.call, words.call.split(": ", 2).last.delete_suffix(" Sales since #{upload.day.strftime(day)} are not in it.") ]
         end
         decide_warehouses
         units = storemate_units(free: 2, others: { StoremateHelpers::SENT => [ 2, 4 ] })
@@ -905,6 +906,34 @@ RSpec.describe "Admin shop section", type: :request do
         post shop_path(prepared, "take_over"), params: { units: { variant.id => "5" }, seen: { variant.id => variant.shop_read_at.utc.iso8601(6) } }
         expect(variant.reload.purchased).to eq(5)
         expect(shop.mutations).to be_empty
+      end
+
+      it "says beside the proposal what the export cannot know: a match by SKU, rows that did not read, its age" do
+        prepared = linked
+        check_stock(prepared)
+        variant = ShopVariant.sole
+        decide_warehouses
+        use = lambda do |*rows|
+          upload = Stock::Storemate::Intake.new(by: "anna@example.com").call(purchases: storemate_file(storemate_csv(rows)))
+          upload.use!(by: "anna@example.com")
+          get tab(prepared)
+          upload
+        end
+        line = -> { html.at_css("#export_#{variant.id}") }
+        broken = storemate_row(8, amount: "x")
+
+        use.call(storemate_row(1, units: storemate_units(free: 2), variant_sku: variant.sku), broken)
+        expect(line.call.text).to include("2 proposed; matched by its SKU, not by the shop's number. Sales since ", "1 row could not be read and may name this variant or its SKU.")
+        expect(line.call["class"]).not_to include("note")
+
+        upload = use.call(storemate_row(9, units: storemate_units(free: 1)), broken)
+        expect(line.call.text).to include("the export names no purchase of this variant. Sales since ", "1 row could not be read and may name this variant or its SKU.")
+
+        upload.update_columns(created_at: 25.hours.ago)
+        get tab(prepared)
+        expect(line.call.text).to include("It is more than a day old: sales since #{upload.reload.day.strftime(Admin::UiHelper::DAY)} are not in it.")
+        expect(line.call["class"]).to include("note note-review")
+        expect(take_over_form(prepared).at_css("input[type='submit']")).to be_present
       end
 
       it "is not taken over on a reading the person did not see" do

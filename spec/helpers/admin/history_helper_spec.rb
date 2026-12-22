@@ -70,4 +70,18 @@ RSpec.describe Admin::HistoryHelper, type: :helper do
     expect(helper.decision_details_text(details.new({ "note" => "x" * 400 })).size).to eq(300)
     expect(helper.decision_details_text(details.new({}))).to eq("")
   end
+
+  # #107: what StoreMate's export proposed stands beside each variant in the log, and must not push a number out.
+  it "writes every variant's stated units of a take-over first and in full, and the proposals behind them" do
+    variants = (1..8).map { |n| { "shop_variant" => "gid://shopify/ProductVariant/4900000000000#{n}", "shop_had" => 5, "own_units" => n, "export" => { "upload" => 3, "free" => 4, "unlinked_sales" => 1, "proposed" => 3 } } }
+    variants[7] = variants[7].except("export")
+    variants[6]["export"].merge!("unlinked_sales" => nil, "proposed" => nil)
+
+    text = helper.decision_details_text(Struct.new(:details).new({ "location" => "gid://shopify/Location/11", "variants" => variants }))
+
+    stated, proposed, location = text.split(" · ")
+    expect(stated).to eq("the owner's own units: #{(1..8).map { |n| "4900000000000#{n}: #{n} (the shop had 5)" }.join(', ')}")
+    expect(proposed).to start_with("proposed by StoreMate's export: 49000000000001: 3 (4 free, 1 sold and not linked), ").and end_with("49000000000007: nothing (4 free, not known how many sold and not linked)")
+    expect(location).to eq("location: gid://shopify/Location/11")
+  end
 end

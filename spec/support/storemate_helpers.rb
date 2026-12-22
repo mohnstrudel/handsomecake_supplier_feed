@@ -57,8 +57,8 @@ module StoremateHelpers
     end
   end
 
-  # The second file. sales: [ [ product, variant or nil, units ] ].
-  def unlinked_sales_csv(sales, at: "2026-12-22T09:00:00Z")
+  # The second file, made now unless at says otherwise. sales: [ [ product, variant or nil, units ] ].
+  def unlinked_sales_csv(sales, at: Time.current.utc.iso8601)
     CSV.generate do |csv|
       csv << Stock::Storemate::UnlinkedSales::COLUMNS
       sales.each { |product, variant, units| csv << [ product, variant, units, at ] }
