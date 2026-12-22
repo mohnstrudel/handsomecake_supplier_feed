@@ -91,6 +91,18 @@ module ShopifyHelpers
   def page(nodes, more: false, cursor: nil) = { "nodes" => nodes, "pageInfo" => { "hasNextPage" => more, "endCursor" => cursor } }
   module_function :page
 
+  # One page of the shop's products as Shopify::Catalogue reads them: nodes
+  # from catalogue_product. count: what the shop says it has in all.
+  def shop_catalogue(nodes, more: false, cursor: nil, count: nodes.size, precision: "EXACT")
+    { "productsCount" => { "count" => count, "precision" => precision }, "products" => page(nodes, more: more, cursor: cursor) }
+  end
+  module_function :shop_catalogue
+
+  # vendor: the studio the title names, unless an example says another.
+  def catalogue_product(id, title, vendor: Shopify::Likeness.title_studio(title).to_s, status: "ACTIVE")
+    { "id" => "gid://shopify/Product/#{id}", "title" => title, "vendor" => vendor, "status" => status }
+  end
+
   FRANCHISE_ENTRIES = [
     { "id" => "gid://shopify/Metaobject/1", "handle" => "elden-ring", "displayName" => "Elden Ring", "updatedAt" => "2026-11-01T10:00:00Z",
       "fields" => [ { "key" => "name", "value" => "Elden Ring" }, { "key" => "full_name", "value" => nil } ] },
