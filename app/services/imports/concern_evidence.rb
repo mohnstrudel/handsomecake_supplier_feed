@@ -64,12 +64,14 @@ module Imports
     # Whether the present version is still to answer for a listing it has not
     # answered for. A second question that waits or failed leaves the step's
     # record without its reasons, so the concern is no longer among the
-    # product's: the record's state says it.
+    # product's: the record's state says it. That holds for a product of the
+    # shop too, whose analysis was due for another reason.
     def to_answer?(id)
       prepared_of(id).any? do |prepared|
-        next false if prepared.held? || prepared.excluded? || prepared.shop_product
+        next false if prepared.held? || prepared.excluded?
 
-        Steps::Analyze.waits_for_concern?(prepared) || refused.include?(id) || !prepared.step(Steps::Analyze.step_name)&.succeeded?
+        record = prepared.step(Steps::Analyze.step_name)
+        Steps::Analyze.waits_for_concern?(prepared) || refused.include?(id) || !(record&.succeeded? || record&.skipped?)
       end
     end
 

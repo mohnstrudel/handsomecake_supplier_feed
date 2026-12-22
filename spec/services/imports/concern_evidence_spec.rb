@@ -65,6 +65,17 @@ RSpec.describe Imports::ConcernEvidence do
     expect(counts.lost + counts.kept + counts.unanswered + counts.left).to eq(counts.earlier)
   end
 
+  # The state of the step's record decides only where the import would ask: not for a held or an excluded product.
+  it "counts by the record of the step where the second question got no answer" do
+    record = ->(title) { PreparedProduct.joins(:supplier_product).find_by!(products: { original_title: title }).steps.find_by!(name: "analysis") }
+    [ "Held", "Excluded" ].each { |title| record.call(title).update!(status: "blocked") }
+    record.call("Accepted").update!(status: "skipped")
+    expect(described_class.new.counts).to have_attributes(earlier: 9, unanswered: 1, left: 6)
+
+    record.call("In the shop").update!(status: "blocked")
+    expect(described_class.new.counts).to have_attributes(earlier: 9, unanswered: 2, left: 5)
+  end
+
   it "counts a reason a person accepted among no product's other open reasons" do
     unasked.update_columns(review_reasons: [ concern, { "code" => "copy_length", "step" => "copy", "acknowledged" => true } ])
 
