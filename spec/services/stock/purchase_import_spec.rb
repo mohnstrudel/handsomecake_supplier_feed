@@ -81,6 +81,16 @@ RSpec.describe Stock::PurchaseImport do
     expect { described_class.new(JSON.generate({ "a" => 1 }), format: "json") }.to raise_error(ArgumentError, /no list/)
   end
 
+  # #107: that export is counted unit by unit on the page "Purchases". Its
+  # header is enough, so that a parser's message never quotes a customer.
+  it "refuses StoreMate's own export, also one that is not a readable CSV, and points to the page" do
+    export = storemate_csv([ storemate_row_for(regular, 1, units: storemate_units(free: 1)) ])
+
+    [ export, "\uFEFF#{export}", storemate_csv([], col_sep: ";"), "#{export}\"#{StoremateHelpers::CANARIES[:sale]}\" x," ].each do |text|
+      expect { described_class.new(text) }.to raise_error(ArgumentError, "This is StoreMate's export. Upload it under Synchronisation → Purchases: it is counted unit by unit there.")
+    end
+  end
+
   it "writes nothing unless told to, and then records every new row as a decision" do
     import = csv("#{regular.number},,3,#{today},SM-1", ",unknown,1,#{today},SM-2")
     import.rows

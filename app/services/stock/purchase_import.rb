@@ -19,6 +19,9 @@ module Stock
   #
   # Nothing is guessed: a row whose variant is not known, or not known
   # unambiguously, is reported and left out.
+  #
+  # StoreMate's own purchases export is not for this: it is counted unit by
+  # unit, on the page "Purchases" (Stock::Storemate), and refused here.
   class PurchaseImport
     Row = Data.define(:line, :shop_variant, :quantity, :purchased_on, :reference, :status, :detail) do
       def new? = status == "new"
@@ -40,6 +43,8 @@ module Stock
       "written" => "recorded",
       "failed" => "not recorded"
     }.freeze
+
+    STOREMATE_EXPORT = "This is StoreMate's export. Upload it under Synchronisation → Purchases: it is counted unit by unit there.".freeze
 
     def self.read(path) = new(File.read(path), format: File.extname(path).delete_prefix(".").downcase)
 
@@ -77,12 +82,21 @@ module Stock
     private
 
     def parse(text, format)
+      raise ArgumentError, STOREMATE_EXPORT if format != "json" && storemate_export?(text)
+
       records = format == "json" ? JSON.parse(text) : CSV.parse(text.to_s.delete_prefix("﻿"), headers: true).map(&:to_h)
       raise ArgumentError, "The file holds no list of purchases." unless records.is_a?(Array) && records.all?(Hash)
 
       records.map { |record| record.transform_keys { |key| key.to_s.strip.downcase } }
     rescue JSON::ParserError, CSV::MalformedCSVError => e
       raise ArgumentError, "The file cannot be read: #{e.message.truncate(120)}"
+    end
+
+    # By the header row alone, before the file is parsed: a parser's message
+    # may quote a cell, and that export holds customers' data.
+    def storemate_export?(text)
+      header = text.to_s.b.delete_prefix("\uFEFF".b).each_line.first.to_s.downcase
+      (%w[purchase_id units] - header.split(/[,;]/).map { |name| name.delete('"').strip }).empty?
     end
 
     def value(record, kind) = COLUMNS.fetch(kind).filter_map { |name| record[name].to_s.strip.presence }.first
