@@ -38,12 +38,16 @@ RSpec.describe Ai::Prompts::ProductAnalysis do
       "a doubt about the product type;",
       "several different products in one listing that its options do not offer as versions or as a set;",
       "photos that show another character or another product than the listing names;",
-      "photos that show more visibly different statues than the listing offers versions;",
+      "photos that show more visibly different statues than the listing offers versions (the same statue with other exchangeable heads, hands or parts, " \
+      "or with its light on and off, is one statue);",
       "something the listing says of the product in every version, such as a part its title names, while the photos show the whole statue without it;",
-      "anything else that makes you doubt that the photos and the listing are of the same product."
+      "anything else that makes you doubt that the photos and the listing are of the same product;",
+      # The list is open: what version 2 asked for ("anything a person should check") still reaches a person.
+      "and anything else a person must check before the product goes on sale, such as a scale or a size in a photo that contradicts the listing, " \
+      "or photos that show only an unpainted prototype."
     ].each do |phrase|
       it "name as a concern: #{phrase}" do
-        concerns, none = instructions[/^- concerns: .*$/].split("Not a concern")
+        concerns, none = instructions[/^- concerns: .*$/].split("Never a concern")
         expect(concerns).to include(phrase)
         expect(none).not_to include(phrase)
       end
@@ -56,7 +60,7 @@ RSpec.describe Ai::Prompts::ProductAnalysis do
       "that something may be in a later photo of the gallery."
     ].each do |phrase|
       it "name as no concern: #{phrase}" do
-        expect(instructions[/^- concerns: .*$/].split("Not a concern, to be said in \"versions_seen\" or not at all: ").last).to include(phrase)
+        expect(instructions[/^- concerns: .*$/].split("Never a concern, not even as something to check, and to be said in \"versions_seen\" or not at all: ").last).to include(phrase)
       end
     end
 
@@ -84,18 +88,21 @@ RSpec.describe Ai::Prompts::ProductAnalysis do
   end
 
   describe "the listing" do
-    it "names an option with its values, in place of the variants' names" do
-      expect(described_class.listing(listed(franchise: "Elden Ring", character: "Messmer", scale: "1/6", features: [ "LED flame" ]))).to eq(<<~TEXT.chomp)
+    it "names every field the listing states, and an option with its values in place of the variants' names" do
+      fields = { franchise: "Elden Ring", character: "Messmer", product_type: "Statue", material: "Resin", scale: "1/6", features: [ "LED flame", "Two heads" ] }
+      expect(described_class.listing(listed(**fields))).to eq(<<~TEXT.chomp)
         <supplier_listing>
         Title: Dragon Studio Messmer
         Studio: Dragon Studio
         Franchise as listed: Elden Ring
         Character as listed: Messmer
+        Product type as listed: Statue
+        Material as listed: Resin
         Scale as listed: 1/6
         Option 1: Version
         Value 1.1: Regular
         Value 1.2: EX
-        Features as listed: LED flame
+        Features as listed: LED flame; Two heads
         </supplier_listing>
       TEXT
     end

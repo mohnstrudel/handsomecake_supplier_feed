@@ -508,6 +508,7 @@ RSpec.describe "Preparing a product for the shop" do
         "more statues than the listing offers versions" => [ "The photos show three visibly different statues, the listing offers two versions.", :letters ],
         "contents no photo matches, said of every version" => [ "The title names an LED flame; the photos show the whole statue without one.", {} ],
         "several products the options do not offer" => [ "The listing sells a statue and a separate display case.", {} ],
+        "anything else to check" => [ "A size chart in photo 4 says 1/4, the listing says 1/6.", {} ],
         "a doubt about the product type" => [ "The joints in photo 2 may belong to an action figure.", {} ],
         # A concern that names versions, a photo or an edition is passed on like any other: no code reads its text.
         "a sentence about versions all the same" => [ "The listing offers Regular and Ex variants, but the photos show another character.", {} ]

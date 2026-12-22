@@ -94,7 +94,7 @@ RSpec.describe Ai::Tasks::AnalyzeProduct do
 
     expect(AiRequest.sole.prompt_version).to eq("3")
     expect(AiRequest.sole.fingerprint).not_to eq("1b6fd4a2159a68dcefba762caca286d389833221eb981c9f917f065bbda963d3")
-    expect(AiRequest.sole.fingerprint).to eq("dfa9b613d6b5d36c3ce64b1fc24be9e6d1c659a496660830226e77e22e1be24d")
+    expect(AiRequest.sole.fingerprint).to eq("c62e6f25698ea90f647ee2ab3be820f2748e653ed154a8c09886b8975f59d422")
     expect(openai_images(openai_requests.sole).size).to eq(5)
   end
 
