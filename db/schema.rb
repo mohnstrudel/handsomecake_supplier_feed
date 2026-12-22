@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_17_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_22_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -1124,6 +1124,60 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_100000) do
     t.check_constraint "outcome IS NULL OR (outcome::text = ANY (ARRAY['recorded'::character varying, 'older'::character varying, 'unknown_item'::character varying, 'other_location'::character varying]::text[]))", name: "stock_webhook_events_outcome_known"
   end
 
+  create_table "storemate_purchases", force: :cascade do |t|
+    t.bigint "storemate_upload_id", null: false
+    t.integer "line", null: false
+    t.bigint "storemate_purchase_id", null: false
+    t.bigint "storemate_product_id", null: false
+    t.bigint "storemate_variant_id"
+    t.string "shopify_product_id"
+    t.string "shopify_variant_id"
+    t.string "sku"
+    t.string "title", limit: 200
+    t.string "variant_title", limit: 100
+    t.boolean "deactivated", default: false, null: false
+    t.date "purchased_on", null: false
+    t.string "order_reference", limit: 100
+    t.integer "amount", null: false
+    t.integer "units_count", null: false
+    t.jsonb "units", default: [], null: false
+    t.index ["storemate_upload_id", "shopify_variant_id"], name: "index_storemate_purchases_on_upload_and_shop_variant"
+    t.index ["storemate_upload_id", "storemate_purchase_id"], name: "index_storemate_purchases_once_per_upload", unique: true
+    t.check_constraint "amount >= 0 AND units_count >= 0", name: "storemate_purchases_counts_not_negative"
+    t.check_constraint "shopify_product_id IS NULL OR shopify_product_id::text ~ '^gid://shopify/Product/[0-9]+$'::text", name: "storemate_purchases_product_is_a_product"
+    t.check_constraint "shopify_variant_id IS NULL OR shopify_variant_id::text ~ '^gid://shopify/ProductVariant/[0-9]+$'::text", name: "storemate_purchases_variant_is_a_variant"
+  end
+
+  create_table "storemate_uploads", force: :cascade do |t|
+    t.string "uploaded_by", null: false
+    t.string "state", default: "read", null: false
+    t.integer "purchases_count", default: 0, null: false
+    t.integer "unreadable_count", default: 0, null: false
+    t.jsonb "unreadable", default: [], null: false
+    t.boolean "sales_given", default: false, null: false
+    t.jsonb "unlinked_sales", default: {}, null: false
+    t.datetime "sales_exported_at"
+    t.date "newest_purchase_on"
+    t.string "confirmed_by"
+    t.datetime "confirmed_at"
+    t.jsonb "summary", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["state"], name: "index_storemate_uploads_one_preview_one_in_use", unique: true, where: "((state)::text = ANY ((ARRAY['read'::character varying, 'in_use'::character varying])::text[]))"
+    t.check_constraint "(confirmed_at IS NULL) = (confirmed_by IS NULL)", name: "storemate_uploads_confirmed_says_who"
+    t.check_constraint "(state::text = ANY (ARRAY['in_use'::character varying, 'replaced'::character varying]::text[])) = (confirmed_at IS NOT NULL)", name: "storemate_uploads_in_use_was_confirmed"
+    t.check_constraint "state::text = ANY (ARRAY['read'::character varying, 'in_use'::character varying, 'replaced'::character varying, 'discarded'::character varying]::text[])", name: "storemate_uploads_state_known"
+  end
+
+  create_table "storemate_warehouses", force: :cascade do |t|
+    t.string "name", limit: 100, null: false
+    t.boolean "counts", null: false
+    t.string "decided_by", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["name"], name: "index_storemate_warehouses_on_name", unique: true
+  end
+
   create_table "successor_candidates", force: :cascade do |t|
     t.bigint "prepared_product_id", null: false
     t.bigint "successor_id", null: false
@@ -1267,6 +1321,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_100000) do
   add_foreign_key "solid_queue_recurring_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_scheduled_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "stock_entries", "shop_variants", on_delete: :restrict
+  add_foreign_key "storemate_purchases", "storemate_uploads", on_delete: :cascade
   add_foreign_key "successor_candidates", "prepared_products", column: "successor_id", on_delete: :cascade
   add_foreign_key "successor_candidates", "prepared_products", on_delete: :cascade
   add_foreign_key "successor_candidates", "products", column: "former_product_id", on_delete: :nullify
