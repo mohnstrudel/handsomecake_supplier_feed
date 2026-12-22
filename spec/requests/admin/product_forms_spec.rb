@@ -684,6 +684,25 @@ RSpec.describe "The forms of a product's page", type: :request do
   # What a field requires, as its attributes say it. An attribute a field lacks is nil.
   def requirements(field) = field.attributes.slice("required", "pattern", "inputmode", "min", "max", "step", "maxlength").transform_values(&:value)
 
+  # #107: StoreMate's export in use proposes a number. The form is the one it was: a value is added, no field.
+  it "is the same take-over form with StoreMate's export in use, with the proposal as the value" do
+    released do
+      listing, variants = two_variants_taken_over
+      get tab(listing)
+      form = -> { html.css("#stock form").find { |candidate| candidate["action"] == shop_path(listing, "take_over") } }
+      controls = -> { form.call.css("input").map { |field| [ field["type"], field["name"], field["id"], (field["value"] if field["type"] == "hidden" && field["name"] != "authenticity_token"), requirements(field) ] } }
+      before = controls.call
+      expect(form.call.css("input[type='number']").map { |field| field["value"] }).to eq([ nil, nil ])
+
+      decide_warehouses
+      Stock::Storemate::Intake.new(by: admin.email).call(purchases: storemate_file(storemate_csv([ storemate_row_for(variants.first, 1, units: storemate_units(free: 3, linked: 1)) ]))).use!(by: admin.email)
+      get tab(listing)
+
+      expect(controls.call).to eq(before)
+      expect(form.call.css("input[type='number']").map { |field| field["value"] }).to eq([ "3", nil ])
+    end
+  end
+
   it "carries in each discount's forms the variant of its own row, and offers in the purchase's list the managed variants by their ids" do
     released do
       listing, variants = two_variants_taken_over

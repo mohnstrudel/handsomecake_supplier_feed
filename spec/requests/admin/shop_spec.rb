@@ -867,6 +867,46 @@ RSpec.describe "Admin shop section", type: :request do
         expect(shop.mutations).to be_empty
       end
 
+      # StoreMate's export in use (#107) fills the field and says where the number comes from; an upload that
+      # only waits says nothing. Only the button takes over, with the number the person left or typed.
+      it "proposes the free units of StoreMate's export in use, in words, and leaves the number to the person" do
+        prepared = linked
+        check_stock(prepared)
+        variant = ShopVariant.sole
+        field = -> { take_over_form(prepared).at_css("input[name='units[#{variant.id}]']")["value"] }
+        words = -> { html.at_css("#export_#{variant.id}")&.text }
+        day = Admin::UiHelper::DAY
+        use = lambda do |rows, sales = nil|
+          upload = Stock::Storemate::Intake.new(by: "anna@example.com").call(purchases: storemate_file(storemate_csv(rows)), sales: sales && storemate_file(unlinked_sales_csv(sales)))
+          get tab(prepared)
+          expect([ field.call, words.call ]).to eq(@shown || [ nil, nil ]) # The preview proposes nothing.
+          upload.use!(by: "anna@example.com")
+          get tab(prepared)
+          expect(words.call).to start_with("StoreMate's export of #{upload.day.strftime(day)}: ")
+          @shown = [ field.call, words.call ]
+          [ field.call, words.call.split(": ", 2).last ]
+        end
+        decide_warehouses
+        units = storemate_units(free: 2, others: { StoremateHelpers::SENT => [ 2, 4 ] })
+
+        expect(use.call([ storemate_row_for(variant, 1, units: units) ], [])).to eq([ "2", "8 units, 2 free (4 with a sale, 2 left out), 0 sold and not linked yet: 2 proposed." ])
+        expect(take_over_form(prepared).at_css(".note")).to be_nil
+        expect(use.call([ storemate_row_for(variant, 1, units: units) ], [ [ 40, 60, 3 ], [ 40, nil, 1 ] ])).to eq([ "0", "8 units, 2 free (4 with a sale, 2 left out), 3 sold and not linked yet: 0 proposed, 1 owed." ])
+        expect(take_over_form(prepared).at_css(".note-review").text).to eq("1 unit of this product is sold without a variant in StoreMate: it may be one of these.")
+        expect(use.call([ storemate_row_for(variant, 1, units: units), storemate_row_for(variant, 2, amount: 4) ])).to eq(
+          [ "2", "8 units, 2 free (4 with a sale, 2 left out), sales not linked yet are not known: 2 proposed; 1 purchase without a unit not counted." ]
+        )
+        expect(use.call([ storemate_row_for(variant, 2, amount: 4) ])).to eq([ nil, "1 purchase of this variant, none with a unit in StoreMate: nothing is proposed." ])
+        expect(use.call([ storemate_row(9, units: units) ])).to eq([ nil, "the export names no purchase of this variant." ])
+        expect(use.call([ storemate_row_for(variant, 1, units: storemate_units(free: 1, others: { "New shelf" => [ 1, 0 ] })) ])).to eq([ nil, "a warehouse of the export has no decision yet, so nothing is proposed." ])
+
+        expect(variant.reload).not_to be_managed
+        expect([ Purchase.count, StockEntry.count ]).to eq([ 0, 0 ])
+        post shop_path(prepared, "take_over"), params: { units: { variant.id => "5" }, seen: { variant.id => variant.shop_read_at.utc.iso8601(6) } }
+        expect(variant.reload.purchased).to eq(5)
+        expect(shop.mutations).to be_empty
+      end
+
       it "is not taken over on a reading the person did not see" do
         prepared = linked
         check_stock(prepared)

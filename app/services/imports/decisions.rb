@@ -309,6 +309,9 @@ module Imports
     # minutes, and on exactly the reading the person saw: what the shop had
     # then counts as offered, the units as bought. Purchases dated before
     # tomorrow are in that number already and do not count again.
+    #
+    # Where StoreMate's export in use names a variant (#107), the log says
+    # what it proposed beside what the person stated. It decides nothing.
     def take_over_stock(units, seen:, now: Time.current)
       units = units.to_h.transform_keys(&:to_i)
       seen = seen.to_h.transform_keys(&:to_i)
@@ -322,6 +325,7 @@ module Imports
         location = Shopify::References.new.stock_location&.shop_id or raise Error, "The shop has no single location for the stock: nothing is taken over."
         observed.each { |variant| check_reading!(variant, units, seen, location, now) }
         today = FeedSettings.business_day(now)
+        export = Stock::Storemate::Holdings.current
         taken = observed.map do |variant|
           own = whole(units[variant.id], "Say how many units the owner has of #{variant.sku || variant.shopify_variant_id}: a whole number, 0 or more.")
           variant.update!(managed_since: now, managed_by: @by, purchases_count_from: today + 1, location_id: location)
@@ -330,7 +334,7 @@ module Imports
             recorded_by: @by, details: { "read_at" => variant.shop_read_at.utc.iso8601(6) }, created_at: now
           )
           variant.purchases.create!(quantity: own, purchased_on: today, source: "take_over", entered_by: @by) if own.positive?
-          { "shop_variant" => variant.shopify_variant_id, "shop_had" => variant.shop_available, "own_units" => own }
+          { "shop_variant" => variant.shopify_variant_id, "shop_had" => variant.shop_available, "own_units" => own, "export" => proposed_by(export, variant) }.compact
         end
         { "location" => location, "variants" => taken }
       end
@@ -595,6 +599,13 @@ module Imports
       return if amount.nil?
       raise Error, "Shipping cost: an amount in EUR, 0 or more." if amount.negative?
       raise Error, "Shipping cost: an amount in EUR with at most two decimals." unless (amount.to_r * 100).denominator == 1
+    end
+
+    # What StoreMate's export in use proposed for the variant, for the log;
+    # nil without one, or where it names no purchase of the variant.
+    def proposed_by(export, variant)
+      holding = export&.for(variant) or return
+      { "upload" => export.upload.id, "free" => holding.free, "unlinked_sales" => holding.unlinked_sales, "proposed" => holding.proposal }
     end
 
     def check_reading!(variant, units, seen, location, now)

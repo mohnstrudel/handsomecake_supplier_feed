@@ -63,6 +63,31 @@ module Admin
       ].compact
     end
 
+    # At "Take the stock over": where the proposed number comes from. export:
+    # the Holdings of the upload in use; holding: what they say about the
+    # variant, nil where no purchase names it.
+    def take_over_export_text(holding, export)
+      day = calendar_day(export.upload.day)
+      return "StoreMate's export of #{day}: a warehouse of the export has no decision yet, so nothing is proposed." unless export.decided?
+      return "StoreMate's export of #{day}: the export names no purchase of this variant." if holding.nil?
+      return "StoreMate's export of #{day}: #{pluralize(holding.without_units, 'purchase')} of this variant, none with a unit in StoreMate: nothing is proposed." if holding.units.zero?
+
+      left_out = holding.left_out.values.sum
+      units = "#{pluralize(holding.units, 'unit')}, #{holding.free} free (#{holding.linked} with a sale, #{left_out} left out)"
+      sales = holding.unlinked_sales.nil? ? "sales not linked yet are not known" : "#{holding.unlinked_sales} sold and not linked yet"
+      result = [ "#{holding.proposal} proposed", ("#{holding.owed} owed" if holding.owed.positive?) ].compact.join(", ")
+      apart = ("; #{pluralize(holding.without_units, 'purchase')} without a unit not counted" if holding.without_units.positive?)
+      "StoreMate's export of #{day}: #{units}, #{sales}: #{result}#{apart}."
+    end
+
+    # Sales the export cannot tell the variant of: never subtracted by the import (#107, FD).
+    def take_over_export_warning(holding)
+      sold = holding&.sold_without_variant.to_i
+      return unless sold.positive?
+
+      "#{pluralize(sold, 'unit')} of this product #{sold == 1 ? 'is' : 'are'} sold without a variant in StoreMate: #{sold == 1 ? 'it may be one' : 'they may be some'} of these."
+    end
+
     # Why a row was left out, in words; an unforeseen error by its class.
     def storemate_unreadable_text(entry)
       [ Stock::Storemate::Export::REASONS.fetch(entry["reason"], entry["reason"]), entry["error"] ].compact.join(": ")
