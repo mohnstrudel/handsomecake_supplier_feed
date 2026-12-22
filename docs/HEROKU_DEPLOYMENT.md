@@ -481,7 +481,10 @@ off after the merge. Every step is the owner's.
    `IMPORT_AUTOMATION_SHOP` names the shop, or what is missing.
 2. **Enter the purchases** in the admin interface (or `bin/rails
    stock:purchases`), and take over the stock of the products the shop had
-   that the import is to keep. Own units are what was bought less what was
+   that the import is to keep. Upload StoreMate's export before the
+   take-overs (Synchronisation → Purchases; `docs/SHOPIFY.md`, "StoreMate's
+   export"): each then proposes the free units. It records no purchase for
+   the variants the import keeps already. Own units are what was bought less what was
    sold: with the switch on, a closed or gone listing goes to 0 within the
    hour unless its own units are recorded.
 3. **Read "What the scheduled run would write of the stock now"** on
