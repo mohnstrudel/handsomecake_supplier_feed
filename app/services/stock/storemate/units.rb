@@ -12,7 +12,11 @@ module Stock
     # whether it is closed.
     module Units
       SPLIT = /; (?=#\d+ \| warehouse: )/
-      UNIT = /\A#\d+ \| warehouse: (?<warehouse>.+?) \| arrived: \d{4}-\d{2}-\d{2}(?: \| .*?)??(?<sale> \| sale: .+ \| sale status: (?<status>[a-z_-]+) \| sale price: ?[0-9.]*)?\z/m
+      UNIT = /\A#\d+ \| warehouse: (?<warehouse>.+?) \| arrived: \d{4}-\d{2}-\d{2}(?<rest>(?: \| .*?)??)(?<sale> \| sale: .+ \| sale status: (?<status>[a-z_-]+) \| sale price: ?[0-9.]*)?\z/m
+      # What names a sale behind the arrival, in whatever form. Where the
+      # pattern above did not read it as one, the unit does not read: taken
+      # for a unit without a sale, it would look free.
+      NAMES_SALE = /(?:\A|[|;,])\s*sales?\b/i
       # StoreMate's Sale::CLOSED_STATUSES.
       CLOSED = %w[cancelled failed charged-back refunded trash].freeze
 
@@ -23,6 +27,8 @@ module Stock
       def read(text)
         states = text.to_s.strip.split(SPLIT).map do |unit|
           match = UNIT.match(unit) or return nil
+          return nil if match[:sale].nil? && match[:rest].match?(NAMES_SALE)
+
           warehouse = match[:warehouse].squish
           return nil if warehouse.empty? || warehouse.length > StoremateWarehouse::NAME_LIMIT
 

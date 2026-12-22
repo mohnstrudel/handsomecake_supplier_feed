@@ -91,6 +91,14 @@ RSpec.describe Stock::PurchaseImport do
     end
   end
 
+  it "knows that export by quoted names too, and reads a hand-made file that has a column of its own called units" do
+    quoted = CSV.generate(force_quotes: true) { |csv| csv << StoremateHelpers::STOREMATE_COLUMNS }
+    expect { described_class.new(quoted) }.to raise_error(ArgumentError, described_class::STOREMATE_EXPORT)
+
+    by_hand = "shopify_variant_id,quantity,purchased_on,reference,units\n#{regular.number},3,#{today},SM-1,boxes\n"
+    expect(described_class.new(by_hand).rows.map { |row| [ row.status, row.quantity ] }).to eq([ [ "new", 3 ] ])
+  end
+
   it "writes nothing unless told to, and then records every new row as a decision" do
     import = csv("#{regular.number},,3,#{today},SM-1", ",unknown,1,#{today},SM-2")
     import.rows

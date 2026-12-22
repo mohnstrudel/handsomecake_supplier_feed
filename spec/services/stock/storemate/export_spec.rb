@@ -54,6 +54,8 @@ RSpec.describe Stock::Storemate::Export do
     text = storemate_csv([ storemate_row(1, "sales" => "one\ntwo"), storemate_row(2) ]).sub(/\n2,/, "\n\n2,")
 
     expect(read(text).rows.map { |kept| kept[:line] }).to eq([ 2, 4 ])
+    expect(read(text)).to have_attributes(unreadable: [])
+    expect(read("#{text}\n\n")).to have_attributes(unreadable: [], rows: have_attributes(size: 2))
   end
 
   {
@@ -103,6 +105,50 @@ RSpec.describe Stock::Storemate::Export do
     stub_const("#{described_class}::MAX_PURCHASES", 2)
     expect(refusal(storemate_csv([ storemate_row(1), storemate_row(2) ]))).to be_nil
     expect(refusal(storemate_csv([ storemate_row(1), storemate_row(2), storemate_row(3) ]))).to eq([ "too_many", "The file has more than 2 purchases." ])
+  end
+
+  it "refuses a file that has a column it reads twice, and takes one with another column twice" do
+    twice = storemate_csv([ row ], columns: StoremateHelpers::STOREMATE_COLUMNS + [ "units" ])
+    expect(refusal(twice)).to eq([ "columns", "These columns stand more than once: units. The export may have changed." ])
+    expect(refusal(twice.sub(/units$/, " UNITS "))&.first).to eq("columns")
+    expect(rows(row, columns: StoremateHelpers::STOREMATE_COLUMNS + [ "sales" ]).size).to eq(1)
+  end
+
+  # The parser builds a row whole: 20 MB of commas would be 20 million cells.
+  it "refuses a row that is too wide or too long and a file of too many lines before the parser builds one" do
+    header = "#{described_class::COLUMNS.join(',')}\n"
+    wide = "The file cannot be read: line %d has more than 200 columns."
+    long = "The file cannot be read: line %d is longer than 1 MB."
+    allow_any_instance_of(CSV).to receive(:shift).and_wrap_original do |original|
+      cells = original.call
+      raise "a row of #{cells.size} cells was built" if cells && cells.size > 200
+
+      cells
+    end
+
+    {
+      "," * 300 => format(wide, 1), ";" * 300 => format(wide, 1), "," * 2.megabytes => format(long, 1), "#{header}#{',' * 200}\n" => format(wide, 2), "#{header}\n#{',' * 2.megabytes}" => format(long, 3),
+      "#{header}#{"\"a\nb\"," * 201}\n" => format(wide, 2), "#{header}\"#{"\n" * 2.megabytes}" => format(long, 2),
+      "#{header}#{"\n" * 2.megabytes}" => "The file has more than 50,000 lines.", "\n" * 2.megabytes => "The file has more than 50,000 lines."
+    }.each do |text, sentence|
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      expect(refusal(text)&.last).to eq(sentence)
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 2
+    end
+  end
+
+  it "counts no separator inside a cell, and takes 200 columns and 50,000 lines" do
+    many = row.merge("product_full_title" => "a, b; \"c\", " * 15, "sales" => "x,y;\n" * 500)
+    expect(rows(many).size).to eq(1)
+    expect(rows(many, col_sep: ";").size).to eq(1)
+
+    extra = Array.new(200 - StoremateHelpers::STOREMATE_COLUMNS.size) { |index| "more_#{index}" }
+    expect(rows(row, columns: StoremateHelpers::STOREMATE_COLUMNS + extra).size).to eq(1)
+    expect(refusal(storemate_csv([ row ], columns: StoremateHelpers::STOREMATE_COLUMNS + extra + [ "one_more" ]))&.first).to eq("too_wide")
+
+    stub_const("Stock::Storemate::Table::MAX_ROWS", 3)
+    expect(rows(storemate_row(1), storemate_row(2)).size).to eq(2)
+    expect(refusal(storemate_csv([ storemate_row(1), storemate_row(2), storemate_row(3) ]))&.first).to eq("too_many")
   end
 
   # The parser and the conversions quote what they could not read.

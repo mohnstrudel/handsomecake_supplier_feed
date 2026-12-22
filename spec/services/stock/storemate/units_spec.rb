@@ -44,6 +44,18 @@ RSpec.describe Stock::Storemate::Units do
     end
   end
 
+  it "does not read a unit that names a sale in a form it does not know: it would look free" do
+    unit = "#7 | warehouse: Shelf N | arrived: 2026-11-01"
+    [ " | sale: X", " | sale: X | sale status: On hold | sale price: 5", " | sale: X | sale price: 5", " | sale: X | sale status: processing", " | Sale: X | Sale status: processing | Sale price: 5",
+      " | shipped: 2026-11-20 | sale status: processing", " | expenses: 3.00 |sale X", " | expenses: 3.00; sale: X", " | sales: X, Y", " | sale: X | sale status: processing | sale price: 5 | note: z" ].each do |rest|
+      expect(described_class.read("#{unit}#{rest}")).to be_nil, rest
+      expect(described_class.read("#{unit}; #{unit}#{rest}")).to be_nil, rest
+    end
+    # A word that only holds the letters names none, and neither does a warehouse.
+    expect(described_class.read("#{unit} | carrier: Wholesale | tracking: SALE1")).to eq([ tally("Shelf N", 1) ])
+    expect(described_class.read(units_text([ { warehouse: "Sale | sale shelf" } ]))).to eq([ tally("Sale | sale shelf", 1) ])
+  end
+
   it "keeps nothing of a sale or a parcel" do
     expect_no_canary(described_class.read(units_text([ { sale: "processing", shipped: true } ])).to_s, "a tally")
   end
