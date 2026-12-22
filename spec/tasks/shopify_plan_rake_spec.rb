@@ -234,7 +234,8 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
       expect(output).to include(
         "Prepared product #{prepared.id} (supplier product #{prepared.supplier_product.id}): #{title}",
         "title    gid://shopify/Product/7 (active) \"#{title}\": certain",
-        "similar  gid://shopify/Product/8 (draft) \"Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio\": for a person to decide",
+        "similar  gid://shopify/Product/8 (draft) \"Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio\": for a person to decide\n" \
+        "           Agreed: the studio \"Dragon Studio\" (the shop's vendor); every word of the character \"Messmer\" is in the shop's title (\"messmer\").",
         "1 of 1 have exactly one product in the shop with the whole title.", "Nothing was linked. Link them with CONFIRM=yes BY=<your name>."
       )
       expect(ShopProduct.count).to eq(0)

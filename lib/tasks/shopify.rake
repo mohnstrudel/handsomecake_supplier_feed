@@ -167,6 +167,7 @@ namespace :shopify do
           else "for a person to decide"
           end
           puts "  #{match.basis.ljust(8)} #{match.product_id} (#{match.status.to_s.downcase}) \"#{match.title}\": #{mark}"
+          puts "           #{Shopify::Likeness.sentence(match.agreed)}" if match.agreed
         end
         next unless proposal.certain
 

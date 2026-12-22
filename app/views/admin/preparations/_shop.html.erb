@@ -176,7 +176,7 @@
         <% if reading.nil? %>
           <p class="mt-1 text-muted">The shop has not been read for this product yet.</p>
         <% elsif shop.matches.empty? %>
-          <p class="mt-1 text-muted">The shop had nothing like this product: no SKU, no title, no product of the studio that names the character.</p>
+          <p class="mt-1 text-muted">The shop had nothing like this product: no SKU, no title, no product of the studio whose name agrees with this one's.</p>
         <% else %>
           <%# One table, laid out as a table from 40rem and stacked below it: a product, what it was found by, its SKU, what was decided and the two buttons under one another, so that no button is off the screen. Its roles are written out, because a table laid out as blocks loses them. %>
           <div class="mt-1 sm:overflow-x-auto">
@@ -192,12 +192,13 @@
                       <%= match.title %> <span class="text-xs text-muted">(<%= match.status.to_s.downcase %>)</span><br>
                       <%= external_link match.product_id, shop.admin_url(match.product_id), class: "font-mono text-xs font-medium text-primary hover:underline" %>
                     </td>
-                    <td role="cell" class="px-2 py-2 max-sm:block max-sm:p-0 max-sm:pt-1 max-sm:text-xs"><span class="text-muted sm:hidden" aria-hidden="true">found by </span><%= match.bases.join(", ") %></td>
+                    <td role="cell" class="px-2 py-2 max-sm:block max-sm:p-0 max-sm:pt-1 max-sm:text-xs"><span class="text-muted sm:hidden" aria-hidden="true">found by </span><%= match.bases.join(", ") %><% if match.agreed %> <span class="block text-xs text-muted"><%= Shopify::Likeness.sentence(match.agreed) %></span><% end %></td>
                     <td role="cell" class="px-2 py-2 font-mono text-xs max-sm:block max-sm:p-0 max-sm:pt-1"><span class="font-sans text-muted sm:hidden" aria-hidden="true">SKU </span><%= match.skus.join(", ").presence || "—" %></td>
                     <td role="cell" class="px-2 py-2 text-xs max-sm:block max-sm:p-0 max-sm:pt-1">
                       <% if shop.linked?(match) %><%= badge "this product", :good %>
                       <% elsif other %><%= badge "another statue", :info %> <span class="text-muted">said by <%= other.decided_by %></span>
                       <% elsif shop.taken.key?(match.product_id) %><span class="text-muted">linked to prepared product <%= shop.taken[match.product_id] %></span>
+                      <% elsif link && match.wider? %><span class="font-medium text-review-ink">may be this statue too: decide</span>
                       <% else %><span class="font-medium text-review-ink">stands in the way until you decide</span>
                       <% end %>
                     </td>

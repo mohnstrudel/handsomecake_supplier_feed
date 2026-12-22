@@ -225,6 +225,29 @@ RSpec.describe "Admin shop section", type: :request do
       expect(html.at_css("form[action='#{shop_path(prepared, 'other_statue')}?shop_product=#{CGI.escape(ShopifyHelpers::SHOP_PRODUCT_ID)}']")).to be_present
     end
 
+    # #104: what agreed is said, so that a person can decide quickly.
+    it "says what agreed of a product with a similar name, which stands in the way of a new product and is a question beside a link" do
+      impaler = shop_product("id" => "gid://shopify/Product/7009", "title" => "Elden Ring - Impaler | Resin Statue | by Dragon Studio")
+      agreed = "Agreed: the studio \"Dragon Studio\" (the shop's vendor); every word of the shop's name is in the supplier's name \"Messmer the Impaler\" (\"impaler\")."
+      decided = -> { html.css("#shop table").first.css("tbody tr").to_h { |row| [ row.at_css("a").text[/\d+/], row.css("td")[3].text.squish ] } }
+      prepared = prepared_in(products: [ impaler ])
+      preview(prepared)
+
+      expect(html.at_css("#shop table tbody td:nth-child(2)").text.squish).to eq("found by similar #{agreed}")
+      expect(decided.call).to eq("7009" => "stands in the way until you decide")
+
+      Imports::Decisions.new(prepared, by: "anna@example.com").link_shop_product(ShopifyHelpers::SHOP_PRODUCT_ID, basis: "title")
+      shop.products[ShopifyHelpers::SHOP_PRODUCT_ID] = shop_product
+      preview(prepared)
+
+      expect(ShopPush.recent.first.problems).to include(a_hash_including("code" => "similar_beside_link", "blocks" => false, "detail" => a_string_including(agreed)))
+      expect(decided.call).to eq("7001" => "this product", "7009" => "may be this statue too: decide")
+      expect(html.at_css("form[action='#{shop_path(prepared, 'other_statue')}?shop_product=#{CGI.escape(impaler['id'])}']")).to be_present
+
+      post shop_path(prepared, "other_statue"), params: { shop_product: impaler["id"] }
+      expect(prepared.reload.other_statues.sole).to have_attributes(shopify_product_id: impaler["id"], basis: "similar")
+    end
+
     it "is linked by a person's word, from what the reading found, without asking the shop" do
       prepared = prepared_in(products: [ shop_product ])
       preview(prepared)
