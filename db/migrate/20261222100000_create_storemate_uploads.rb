@@ -38,7 +38,7 @@ class CreateStoremateUploads < ActiveRecord::Migration[8.1]
 
     create_table :storemate_purchases do |t|
       t.references :storemate_upload, null: false, index: false, foreign_key: { on_delete: :cascade }
-      # The line of the file the row began at.
+      # The row's line in the file.
       t.integer :line, null: false
       t.bigint :storemate_purchase_id, null: false
       t.bigint :storemate_product_id, null: false
