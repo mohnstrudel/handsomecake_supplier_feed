@@ -352,7 +352,7 @@ write is made.
 Per-invocation options of `shopify:inspect`: `PRODUCTS`, `SAMPLE_QUERY`,
 `SCAN`, `SELLING_PLAN_GROUP`, `FIND`; of `shopify:plan`: `PRODUCTS`, `LIMIT`,
 `CHECK`; of `shopify:link`: `PRODUCT`, `SHOP_PRODUCT`, `CONFIRM`, `UNLINK`,
-`BY`; of `shopify:push`: `PRODUCTS`, `LIMIT`, `BY`, `REPLACE_OWN_SKUS`,
+`BY`; of `shopify:duplicates`: `PRODUCTS`; of `shopify:push`: `PRODUCTS`, `LIMIT`, `BY`, `REPLACE_OWN_SKUS`,
 `ACTIVATE`, `MAINTAIN`, and for a write `WRITE=yes` with
 `CONFIRM=<the shop's domain>` (see [`SHOPIFY.md`](SHOPIFY.md), "The push"
 and "Stock"); of `stock:purchases`: `FILE`, `WRITE`, `BY`. None of these is a

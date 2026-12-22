@@ -1617,7 +1617,8 @@ daily report lists an open proposal under "Waiting" every day.
 **A known limit:** a pre-order rebuilt as a pre-order, and any pair whose
 new listing is not in stock, gets no proposal: its product goes to the
 owner's own units, otherwise 0, and the new listing stops as a possible
-duplicate (`possible_duplicate`, `sku_in_shop`, `title_in_shop`). Nothing
+duplicate (`possible_duplicate`, `sku_in_shop`, `title_in_shop`,
+`similar_in_shop`). Nothing
 joins the two (joining any two listings is #25). A proposal nobody decides
 stays open and holds the stock, with no time limit (owner, 2026-12-14),
 and the daily report lists it every day. A new listing whose earlier step
@@ -1920,7 +1921,7 @@ a person:
 | `successor_open` | A successor listing is proposed for it, on either side. |
 | `variant_values_from_model` | A model named an edition or a colour of an active variant, and `IMPORT_AUTOMATION_MODEL_VARIANTS` is off (decision B). A value a person set passes. |
 | `no_dry_run` | Its latest push is no dry run. |
-| `dry_run_blocked` | Its dry run found something in the way (`sku_in_shop`, `title_in_shop`, `similar_in_shop`, `stock_undecided`, `preparation_due`, an entry the shop lacks, …). |
+| `dry_run_blocked` | Its dry run found something in the way (`sku_in_shop`, `title_in_shop`, `similar_in_shop`, also where the shop has the statue under a shorter or differently written name, #104; `stock_undecided`, `preparation_due`, an entry the shop lacks, …). |
 | `not_a_creation` | Its dry run would not create it. |
 | `step_not_planned` | A step of its dry run could not be planned: Seal without exactly one rule of the name, a group this app cannot fill, or Seal could not be asked. |
 | `draft_would_lack` | Its dry run noted something other than `selling_plan_through_seal` and `other_statue_in_shop` (`DraftCheck::NOTES_THAT_PASS`, an allow-list): a missing translation, metafield, type or warehouse location, an instalment plan a person adds, a missing scope, a studio the shop lacks (decision E), a new listing that is sold out, or any note added later. |
@@ -1985,7 +1986,10 @@ the push records what it had sent as `failed`; the next run closes the row
 as `unknown`, notes `draft_unknown`, ends as `blocked`, and creates no draft
 that business day. A draft that was created and not linked (the answer
 never came) stands in the way of its product's next dry run (`sku_in_shop`,
-`title_in_shop`): a person looks in the shop and links it. A draft the run
+`title_in_shop`): a person looks in the shop and links it. Each write reads
+the shop's products itself (docs/SHOPIFY.md, "How the shop is asked"), so of
+two new products for one statue the second finds the draft of the first
+(`similar_in_shop`) and is not created. A draft the run
 created and left unfinished (Seal failed after the creation, an image that
 failed) is linked, so every later push of it is a completion: a person's
 (decision D).
@@ -2048,7 +2052,9 @@ scheduled run's, `planned`, sending something, its one step after the
 readings the planned step `activate`, and noting nothing but what
 `ActivationCheck::NOTES_THAT_PASS` names (`selling_plan_through_seal`,
 `other_statue_in_shop`, the two the drafts pass). Every other note of a
-plan, a completion or a push waits (`NOTES_THAT_WAIT`). What the
+plan, a completion or a push waits (`NOTES_THAT_WAIT`), among them
+`similar_beside_link`: the shop has another product that may be the same
+statue, and a person says whether it is (`notes_wait`; #104). What the
 activation itself refuses stays in `Shopify::Push` and reaches the run as
 a blocked dry run (`nothing_to_activate`, `not_created_by_import`,
 `shop_product_missing`, `not_a_draft`, `draft_incomplete`, `draft_differs`,

@@ -103,7 +103,7 @@ it works.
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
 | `app/services/shopify/push.rb`, `maintenance.rb`, `listing_reading.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, the discounts, and for a product the import created its price, cost and warehouse location), `ListingReading` (the supplier's listings a run that would create reads again for the starting stock), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
 | `app/services/stock/`, `app/services/discounts/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `discount.rb`, `stock_webhook_event.rb`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), discounts (table `discounts`, `Discounts::Policy`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`). |
-| `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, `ReferenceReading`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
+| `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, `ReferenceReading`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); how the shop is asked for a product it has (`Catalogue`: every product, read completely; `Likeness`: when a studio and a name agree; `DuplicateReport`, `bin/rails shopify:duplicates`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
 | `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. |
 | `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
@@ -1074,6 +1074,35 @@ Read `docs/SHOPIFY.md` first.
   discounts): its end is written also while the plan is blocked, and a
   discount of a product the shop had starts, follows and ends whatever
   blocks its plan (`Shopify::Maintenance#discount_moves?`).
+* **Whether the shop has a product is asked of a complete reading, by code**
+  (owner, 2026-12-22, #104; docs/SHOPIFY.md, "How the shop is asked").
+  `Shopify::ExistingProducts` reads every product of the shop once per push
+  (`Shopify::Catalogue`: ID, title, vendor, status, to the last page) and
+  compares in code. A product is `similar` where the studio and a name agree
+  (`Shopify::Likeness`): the studio by `Imports::Names.studio_key`, ours (the
+  vendor the plan would write, the prepared studio, the listings') against
+  the shop's vendor or the studio its title names, and by the parts of a
+  collaboration; a name where every word of ours is in the shop's title,
+  every word of the shop's name is in ours, or both are the same letters,
+  ours being the prepared character and the listings'. Such a match stops a
+  creation (`similar_in_shop`). For a product that is linked, a match only
+  this rule finds is a note (`similar_beside_link`), which no
+  `NOTES_THAT_PASS` names; what stopped a linked product before still does
+  (`Match#whole?`). Do not add
+  * a model, a score, a share of words or a threshold that says two products
+    are alike, or any of them as a setting;
+  * a match on one figure of several, or on fewer than all words of one side;
+  * a link, an "another statue" or a lift of a match by code: only the one
+    product with the whole title is linked without a person;
+  * a search (`query:`) for the title or for similar products, a reading that
+    stops before the last page, or an empty answer where the shop could not
+    be read;
+  * a write that rests on a reading it did not make itself, or a reading kept
+    in a table or a cache;
+  * `similar_beside_link` in a `NOTES_THAT_PASS`, or a blocker for it,
+    without the owner's word;
+  * a sign in `Likeness::COLLABORATION`, a word in `Likeness::STUDIO` or in
+    the glue words without an example in the spec.
 * **A product the shop has is completed, never replaced.**
   `Shopify::Completion` adds what is missing and leaves every value the shop
   has, also where the plan says something else. A push does not touch title,

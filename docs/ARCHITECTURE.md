@@ -502,6 +502,13 @@ the supplier replaced with a new one).
   everything that would be written, and what stands in the way
   (`bin/rails shopify:plan`). `Shopify::ExistingProducts` asks the shop
   whether it has the product already. Both only read.
+* `Shopify::ExistingProducts` searches for the SKUs, and for the title and a
+  similar product it reads every product of the shop (`Shopify::Catalogue`)
+  and compares in code (`Shopify::Likeness`). It is a reading per push and
+  not a table, unlike the references: a write must see what the shop has
+  now, a product the run before it created included, and a reading is a
+  dozen requests. One that is not complete is an error, because what it did
+  not read would look like "the shop has none".
 * A product the shop has is linked, not created: `shop_products` says which
   product of the shop a prepared product is (`Shopify::ProductLinks`, a
   person's decision). `Shopify::ProductState` reads that product and
