@@ -91,7 +91,7 @@ RSpec.describe Imports::Steps::Analyze do
 
   describe "its input" do
     it "is the listing as the model reads it, both blocks, and the photos it is shown" do
-      prepared = run(listing)
+      prepared = run(listing(product_type: "Statue"))
 
       expect(step(prepared).input).to eq(
         "listing" => <<~TEXT.chomp, "images" => Array.new(5) { |index| Digest::SHA256.hexdigest("pinned file #{index}") }
@@ -100,6 +100,7 @@ RSpec.describe Imports::Steps::Analyze do
           Studio: Singularity Studio
           Franchise as listed: Elden Ring
           Character as listed: Messmer
+          Product type as listed: Statue
           Material as listed: PU+Resin
           Scale as listed: 1:4, 1:6
           Option 1: Scale
@@ -118,6 +119,9 @@ RSpec.describe Imports::Steps::Analyze do
       )
       expect(openai_requests.map { |body| openai_text(body) }.join).to include(step(prepared).input["listing"])
       expect(record(prepared).input_fingerprint).to eq(step(prepared).fingerprint)
+      # Written down: another digest here, from the cut of the description or the shape of the listing, makes the
+      # analyses of version 3 due again, products of the shop included (AGENTS.md, "Changing the model work").
+      expect(step(prepared).fingerprint).to eq("865cf546fa9b36206359e6a6d57f38d380ce6c591bb071125c7df163415cd83f")
     end
 
     it "names nothing the step writes: a concern, its acceptance and the note move no digest" do
@@ -167,6 +171,7 @@ RSpec.describe Imports::Steps::Analyze do
       {
         "no options" => "2b1f8f5ecabdd4a089235786bf063801dd66f935e5a922f9ac12636cbdbc9802",
         "two options and a payment plan of more than 2,500 characters" => "43eb2e0b8416f63fe45f9b65330c0465ac57b3a6965b99208eb076ccd026ac76",
+        "every field version 2 could name" => "dc5bf0a8e7e159844dc88db6aeeb9d06c3925863b22c5b14a0cb5e57649cc1f6",
         "no variant" => "75a0c858d81ce1d025e7da08dd504586011b534cf6168a872a9decec47f3fb0f"
       }
     end
@@ -190,6 +195,8 @@ RSpec.describe Imports::Steps::Analyze do
     {
       "no options" => { variants: [ { variant_key: "v0", name: "Deluxe" } ], description: "Messmer the Impaler <b>with</b> LED flame." },
       "two options and a payment plan of more than 2,500 characters" => {},
+      # The one pin that has each line of version 2's block: without a product type, dropping its line would go unseen.
+      "every field version 2 could name" => { product_type: "Statue" },
       "no variant" => { variants: [], description: nil }
     }.each do |name, attributes|
       it "makes nothing due for a listing with #{name}" do
@@ -213,6 +220,15 @@ RSpec.describe Imports::Steps::Analyze do
       bare = as_version_2_left_it(run(listing(variants: [], description: nil, external_id: "bare", studio: "Singularity Studio")), recorded.fetch("no variant"))
       expect(step(bare).fingerprint).to eq(recorded.fetch("no variant"))
       expect(due(bare)).to be_nil
+    end
+
+    it "pins every line of version 2's listing" do
+      labels = Ai::Prompts::ProductAnalysis.listing_v2(listing(product_type: "Statue")).lines[1..-2].map { |line| line[/\A[^:]+/] }
+
+      expect(labels).to eq([
+        "Title", "Studio", "Franchise as listed", "Character as listed", "Product type as listed", "Material as listed", "Scale as listed", "Variants", "Features as listed",
+        "Description"
+      ])
     end
 
     it "asks a product once more that waits for a person because of a concern and is not in the shop" do
@@ -281,6 +297,56 @@ RSpec.describe Imports::Steps::Analyze do
       held = as_version_2_left_it(run(listing(external_id: "held", studio: "Other Studio")), "0" * 64)
       Imports::Decisions.new(held, by: admin).pause
       expect(due(held)).to be_nil
+    end
+
+    # Whatever keeps the product back besides: the concern is what a person would have to read.
+    { "failed" => { status: "failed", attempts: 99 }, "waiting" => { status: "blocked", blocked_reason: "ai_budget" } }.each do |state, stopped|
+      it "asks a product once more that is #{state} and has an open concern" do
+        prepared = waiting
+        prepared.steps.find_by!(name: "translation").update!(stopped)
+        Imports::State.refresh!(prepared)
+
+        expect(prepared).to have_attributes(state: state)
+        expect(codes(prepared.open_review_reasons)).to eq(%w[model_concerns])
+        expect(due(prepared)).to eq("analysis")
+      end
+    end
+
+    it "asks a paused product with an open concern once a person released it" do
+      prepared = waiting
+      decisions = Imports::Decisions.new(prepared, by: admin)
+      decisions.pause
+      expect(due(prepared)).to be_nil
+
+      decisions.release
+      expect(due(prepared)).to eq("analysis")
+      run(prepared)
+      expect(analyses).to eq(1)
+      expect(due(prepared)).to be_nil
+    end
+
+    it "asks nothing again about a product whose analysis the model refused" do
+      stub_openai_pipeline("product_analysis" => openai_http(openai_refusal))
+      prepared = run(listing)
+      record(prepared).update_columns(input_fingerprint: old)
+      openai_requests.clear
+
+      expect(codes(prepared.open_review_reasons)).to include("analysis_refused")
+      expect(described_class.waits_for_concern?(prepared)).to be(false)
+      expect(due(prepared)).to be_nil
+    end
+
+    it "asks a product of the shop with the present question once its listing changed, as it was asked before" do
+      product = listing
+      prepared = as_version_2_left_it(run(product))
+      prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7101", origin: "created", linked_by: admin)
+      run(prepared)
+      expect(openai_requests).to be_empty
+
+      product.update!(description: payment_plan.sub("a second head", "a third head"))
+      run(prepared.reload)
+      expect(analyses).to eq(1)
+      expect(AiRequest.where(purpose: "product_analysis").order(:id).last.prompt_version).to eq("3")
     end
 
     it "leaves a product alone that waits for another reason than a concern of the analysis" do

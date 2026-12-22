@@ -7,7 +7,7 @@ module Imports
     # Every concern the model names is passed on as it stands
     # (model_concerns): what is none is said in the instructions, and no code
     # drops one by its text. What the model saw of the listing's versions is
-    # a note (versions_in_photos), which nothing reads (#98).
+    # a note (versions_in_photos), from which nothing follows (#98).
     class Analyze < Base
       step "analysis"
       requires "image_review", "successor"
