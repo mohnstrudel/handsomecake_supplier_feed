@@ -398,6 +398,53 @@ RSpec.describe Shopify::Push do
     end
   end
 
+  # #104: one complete reading of the shop's products for one run.
+  describe "the reading of the shop's products" do
+    def catalogue_reads = shopify_operations.count("ShopCatalogue")
+
+    it "is made once by a write that creates, whose plans share it, and anew by the next run of the same push" do
+      prepared = prepared_for
+      push = described_class.new(by: by, client: writer, seal: no_seal, write: true)
+
+      expect(push.call(prepared).action).to eq("create")
+      expect(catalogue_reads).to eq(1)
+
+      # The product another one of the shop is now: the second run sees it.
+      shop.products["gid://shopify/Product/7001"] = shop_product
+      expect(push.call(prepared.reload)).to have_attributes(status: "blocked", action: "complete")
+      expect(catalogue_reads).to eq(2)
+      expect(codes(ShopPush.last)).to include("title_in_shop")
+    end
+
+    it "is not that of the dry run a write confirms: a product that came in between stops the write" do
+      prepared = prepared_for
+      preview = dry_run(prepared)
+      shop.products["gid://shopify/Product/7001"] = shop_product("title" => "Elden Ring - Impaler | Resin Statue | by Dragon Studio")
+
+      push = described_class.new(by: by, client: writer, seal: no_seal, write: true).call(prepared, confirms: preview)
+
+      expect(preview.status).to eq("planned")
+      expect(push.status).to eq("blocked")
+      expect(push.problems.select { |problem| problem["blocks"] }.sole).to include("code" => "similar_in_shop", "detail" => a_string_including("the supplier's name \"Messmer the Impaler\" (\"impaler\")"))
+      expect(shop.mutations).to be_empty
+    end
+
+    it "ends the run where it is not complete: the step is recorded, a dry run is blocked, a write failed, and nothing is sent" do
+      prepared = prepared_for
+      allow(shop).to receive(:shop_catalogue).and_return(ShopifyHelpers.shop_catalogue([], count: 1))
+
+      { "blocked" => dry_run(prepared), "failed" => write(prepared) }.each do |status, push|
+        expect(push.status).to eq(status)
+        expect(push.steps.sole).to include(
+          "name" => "shop", "status" => "failed",
+          "errors" => [ { "message" => "The shop's products were not read completely: the shop counts 1, and 0 were read." } ]
+        )
+      end
+      expect(shop.mutations).to be_empty
+      expect(ShopProduct.count).to eq(0)
+    end
+  end
+
   describe "what breaks on the way" do
     it "does not lose the steps that were sent before it: they are recorded, and the error is not swallowed" do
       prepared = prepared_for

@@ -239,6 +239,16 @@ RSpec.describe Imports::Automation::ActivationCheck do
     end
   end
 
+  # #104: the shop has another product beside the draft that may be the same statue.
+  it "leaves a draft to a person beside which the shop has a product whose name agrees" do
+    prepared = draft("beside")
+    allow(check).to receive(:refusal).and_return(nil)
+
+    refused = check.write_refusal(prepared, dry_run(prepared, problems: [ note("similar_beside_link") ]), since: now - 1.hour)
+    expect(refused).to have_attributes(code: "notes_wait", detail: "Its dry run notes similar_beside_link: a person looks first.")
+    expect(check.write_refusal(prepared, dry_run(prepared, problems: [ note("other_statue_in_shop") ]), since: now - 1.hour)).to be_nil
+  end
+
   # A note a later change adds must be decided about: it is in one of the
   # two lists, or this fails.
   it "knows every note a dry run can carry" do

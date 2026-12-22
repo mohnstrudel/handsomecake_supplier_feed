@@ -136,6 +136,21 @@ RSpec.describe Shopify::Push, "maintaining a product" do
       expect(codes(push)).to include("plan_blocked", "refill_waits")
       expect(reads).to eq([])
     end
+
+    # Owner, 2026-12-22 (#104): beside a link, what only the wider rule
+    # finds is a note of the plan and stops nothing.
+    it "does not wait for a person's word on another product whose name agrees only by the wider rule" do
+      prepared = created_product
+      other = shop_product("id" => "gid://shopify/Product/7009", "title" => "Elden Ring - Impaler | Resin Statue | by Dragon Studio")
+      shop.products[other["id"]] = other
+      shop.sell(sku, 2)
+
+      push = maintain(prepared)
+
+      expect(push.matches.detect { |match| match["product_id"] == other["id"] }).to include("basis" => "similar", "agreed" => a_hash_including("whole" => false))
+      expect(planned(push)).to eq([ [ "stock", "planned", { "sku" => sku, "rule" => "refill", "from" => 0, "to" => 2 } ] ])
+      expect(codes(push)).not_to include("plan_blocked", "refill_waits")
+    end
   end
 
   describe "lowering" do

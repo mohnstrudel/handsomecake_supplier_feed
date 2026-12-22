@@ -235,6 +235,38 @@ RSpec.describe Imports::Automation::Drafts do
           expect(Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 10)).summary["waiting"]).to include("step_not_planned" => 1)
         end
 
+        # #104: the shop has it under a shorter name.
+        it "is a product of the shop whose shorter name agrees: its dry run is blocked, and nothing is attempted" do
+          stub_const("CHARACTERS", [ nil, "Malenia Blade of Miquella" ])
+          prepared = ready(1)
+          open_shop(products: [ shop_product(title: "Elden Ring - Malenia | 1:4 Resin Statue | by Studio 1", vendor: "Studio 1") ])
+
+          run = automate
+
+          expect(run.counts).to include("dry_runs_blocked" => 1, "drafts_created" => 0)
+          blocked = scheduled.where(prepared_product: prepared).last
+          expect(blocked.problems.select { |problem| problem["blocks"] }.sole).to include("code" => "similar_in_shop", "detail" => a_string_including("may be this statue"))
+          expect(Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 10)).refusal(prepared.reload, blocked).code).to eq("dry_run_blocked")
+          expect(shop.mutations).to be_empty
+          expect(attempts).to be_empty
+        end
+
+        it "is the draft the run created a moment before for the same statue: the second write reads the shop itself" do
+          stub_const("CHARACTERS", [ nil, "Malenia", "Malenia Blade of Miquella" ])
+          open_shop
+          listing(1, studio: "Studio 1")
+          listing(2, studio: "Studio 1")
+
+          run = automate
+
+          expect(run.counts).to include("dry_runs_create" => 2, "drafts_created" => 1)
+          expect(created).to eq(1)
+          expect(shop.products.size).to eq(1)
+          second = writes.last
+          expect(writes.map(&:status)).to eq(%w[done blocked])
+          expect(second.problems.select { |problem| problem["blocks"] }.sole).to include("code" => "similar_in_shop", "detail" => a_string_including(shop.product["id"]))
+        end
+
         it "is a pre-order without Seal: it gets no dry run, so no draft" do
           open_shop
           listing(1, availability: "preorder")
