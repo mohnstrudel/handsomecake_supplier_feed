@@ -174,11 +174,11 @@ RSpec.describe "Admin purchases from StoreMate", type: :request do
 
     travel 25.hours
     open_page(record)
-    expect(warnings.call).to eq([ "This export is more than a day old. What was sold since then is not subtracted: upload a new one before you take a stock over." ])
+    expect(warnings.call).to eq([ "These figures are more than a day old. What was sold since then is not subtracted: upload a new one before you take a stock over." ])
     confirm(record)
     expect(record.reload).to be_in_use
     get admin_storemate_uploads_path
-    expect(text("#in-use .note-review")).to eq("It is more than a day old: sales since #{stamp.call(record.as_of)} are not in it.")
+    expect(text("#in-use .note-review")).to eq("Its figures are more than a day old: sales since #{stamp.call(record.as_of)} are not in it.")
 
     apart = upload(rows.first(1), sales: [ [ 40, 60, 1 ] ], at: 26.hours.ago.utc.iso8601)
     open_page(apart)
@@ -189,7 +189,7 @@ RSpec.describe "Admin purchases from StoreMate", type: :request do
   it "says what it does not know where rows did not read, what it keeps, and that a warehouse decision holds at once" do
     record = upload
     open_page(record)
-    expect(text("#figures")).to include("1 row could not be read. Their units are in no number here, and whether one of them has the SKU of another purchase is not known.")
+    expect(text("#figures")).to include("1 row could not be read. The units of such a row are in no number here, and whether it has the SKU of another purchase is not known.")
     expect(text("#warehouses")).to include("holds at once and for every upload: the proposals of the export in use change with it")
 
     get admin_storemate_uploads_path

@@ -5,7 +5,7 @@ require "csv"
 # inside `units`: a spec proves that none of them is kept, logged or shown.
 module StoremateHelpers
   # The columns the application reads, and the ones it must not.
-  STOREMATE_COLUMNS = (Stock::Storemate::Export::COLUMNS + %w[sales sale_links tracking_numbers shipping_companies payments]).freeze
+  STOREMATE_COLUMNS = (Stock::Storemate::Export::COLUMNS + %w[sales sale_links tracking_numbers shipping_companies payments]).uniq.freeze
   CANARIES = {
     sale: "CanarySale Petra Muster", email: "canary.petra@example.test", link: "https://storemate.example.test/sales/canary-link", tracking: "CANARY-TRACK-4711",
     carrier: "CanaryCarrier", payment: "CanaryPayment 987.65", price: "7654.32", file: "canary-file-name-petra"

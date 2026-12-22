@@ -29,9 +29,9 @@
     <% if @holdings %><li>Sales since <%= timestamp(@upload.as_of) %> are not in it.</li><% else %><li>Its rows are gone.</li><% end %>
   </ul>
   <% if @holdings %>
-    <% if @upload.old? %><p class="note note-review mx-4 mb-3">This export is more than a day old. What was sold since then is not subtracted: upload a new one before you take a stock over.</p><% end %>
+    <% if @upload.old? %><p class="note note-review mx-4 mb-3">These figures are more than a day old. What was sold since then is not subtracted: upload a new one before you take a stock over.</p><% end %>
     <% if @upload.files_apart? %><p class="note note-review mx-4 mb-3">The two files are more than a day apart: the sales file was made <%= timestamp(@upload.sales_exported_at) %>, the export was uploaded <%= timestamp(@upload.created_at) %>. Make both right before you upload.</p><% end %>
-    <% if @upload.unreadable_count.positive? %><p class="note note-review mx-4 mb-3"><%= pluralize(number_with_delimiter(@upload.unreadable_count), "row") %> could not be read. Their units are in no number here, and whether one of them has the SKU of another purchase is not known.</p><% end %>
+    <% if @upload.unreadable_count.positive? %><p class="note note-review mx-4 mb-3"><%= pluralize(number_with_delimiter(@upload.unreadable_count), "row") %> could not be read. The units of such a row are in no number here, and whether it has the SKU of another purchase is not known.</p><% end %>
     <% if @upload.read? && !@upload.usable? %><p class="note note-review mx-4 mb-3">No purchase could be read. This export cannot be put in use.</p><% end %>
   <% end %>
 </section>

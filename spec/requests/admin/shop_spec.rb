@@ -931,7 +931,7 @@ RSpec.describe "Admin shop section", type: :request do
 
         upload.update_columns(created_at: 25.hours.ago)
         get tab(prepared)
-        expect(line.call.text).to include("It is more than a day old: sales since #{upload.reload.day.strftime(Admin::UiHelper::DAY)} are not in it.")
+        expect(line.call.text).to include("Its figures are more than a day old: sales since #{upload.reload.day.strftime(Admin::UiHelper::DAY)} are not in it.")
         expect(line.call["class"]).to include("note note-review")
         expect(take_over_form(prepared).at_css("input[type='submit']")).to be_present
       end

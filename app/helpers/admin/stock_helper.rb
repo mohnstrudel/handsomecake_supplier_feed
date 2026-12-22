@@ -66,7 +66,7 @@ module Admin
     # What an upload cannot know, in sentences: the sales since it was made,
     # and the rows that did not read, which may name any variant or SKU.
     def storemate_limits(upload)
-      since = "#{upload.old? ? 'It is more than a day old: sales' : 'Sales'} since #{calendar_day(FeedSettings.business_day(upload.as_of))} are not in it."
+      since = "#{upload.old? ? 'Its figures are more than a day old: sales' : 'Sales'} since #{calendar_day(FeedSettings.business_day(upload.as_of))} are not in it."
       unreadable = "#{pluralize(number_with_delimiter(upload.unreadable_count), 'row')} could not be read and may name this variant or its SKU." if upload.unreadable_count.positive?
       [ since, unreadable ].compact.join(" ")
     end

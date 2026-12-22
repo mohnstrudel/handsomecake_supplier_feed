@@ -32,7 +32,7 @@
         <% upload = @current.upload %>
         <p>Uploaded <%= timestamp(upload.created_at) %>, confirmed by <%= upload.confirmed_by %> <%= timestamp(upload.confirmed_at) %>.</p>
         <p class="mt-1 text-muted"><%= pluralize(number_with_delimiter(upload.purchases_count), "purchase") %>, <%= number_with_delimiter(@current.totals.units) %> units, <span class="font-semibold text-ink"><%= number_with_delimiter(@current.totals.free) %> free</span></p>
-        <p class="mt-1 <%= upload.old? ? "note note-review" : "text-muted" %>"><%= upload.old? ? "It is more than a day old: sales" : "Sales" %> since <%= timestamp(upload.as_of) %> are not in it.</p>
+        <p class="mt-1 <%= upload.old? ? "note note-review" : "text-muted" %>"><%= upload.old? ? "Its figures are more than a day old: sales" : "Sales" %> since <%= timestamp(upload.as_of) %> are not in it.</p>
         <p class="mt-3"><%= link_to "Show", admin_storemate_upload_path(upload), class: "btn btn-secondary btn-sm" %></p>
       <% else %>
         <p class="text-muted">No export is in use.</p>
