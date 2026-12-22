@@ -625,7 +625,9 @@ stattdessen nur A/B verwenden"). A letter before an option value is
 filler: "A: Regular", "B. Deluxe ver." and "C) EX" are read as `Regular`,
 `Deluxe` and `Exclusive` (`Imports::VariantReading`), the supplier's, and
 "A: Pink" as the colour; "A: Tokomaki" and "A: Red apple" are not read and
-go on as before. Where the description labels every version of an option
+go on as before. A first proposal: where a variant of the option holds
+another edition or colour (a letter given before, the shop's, a person's),
+the option is read as before and nothing moves. Where the description labels every version of an option
 of versions with its letter ("A: Regular version", "Version B: Deluxe",
 "C ver.: EX") and the rest of each line is exactly an edition of the
 shop, no letter and no combination, each a different one, those are the

@@ -1691,19 +1691,24 @@ RSpec.describe "Proposing edition and colour of variants" do
       }
     end
 
-    def pair(values, name) = listing(studio: "Some Studio", character: "Pair", external_id: "old-#{name}", variants: values.each_with_index.map { |value, index| [ "v#{index}", { "Version" => value } ] })
+    # The description has lines the cut keeps: 08de326 read none, and the
+    # earlier shapes name none (review of #96, M34).
+    def pair(values, name, images: 2, description: "A: the statue on a simple stand\nB: with a scenic base and a backdrop")
+      listing(studio: "Some Studio", character: "Pair", external_id: "old-#{name}", description: description, images: images,
+              variants: values.each_with_index.map { |value, index| [ "v#{index}", { "Version" => value } ] })
+    end
 
     # The input as 08de326 recorded it for a listing of two variants of one
     # option "Version", 1:6, both active and not in the shop, nothing
     # locked: the photos and "reviewed" only where that code read them.
-    def recorded_08de326(prepared, values, photos:, reviewed:)
+    def recorded_08de326(prepared, values, photos:, reviewed:, shop: recorded_shop)
       {
         "variants" => values.each_with_index.map { |value, index| [ "v#{index}", [ [ "Version", value ] ] ] },
         "prepared" => values.each_index.map { |index| [ "v#{index}", "active", "1:6", false ] },
         "locked" => [],
         "rule" => "2026-12-15.1",
         "title" => "【PRE-ORDER】Some Studio 1:6 Pair",
-        "shop" => recorded_shop,
+        "shop" => shop,
         **(photos ? { "photos" => prepared.images.order(:position).map(&:sha256) } : {}),
         **(reviewed ? { "reviewed" => true } : {})
       }
@@ -1714,14 +1719,15 @@ RSpec.describe "Proposing edition and colour of variants" do
     # The product as 08de326 left it: its variants with these editions, the
     # step's record in the old shape, every other step's record taken on
     # that state.
-    def as_08de326_left_it(prepared, values, editions, photos:, reviewed:)
+    def as_08de326_left_it(prepared, values, editions, photos:, reviewed:, shop: recorded_shop)
       prepared.variants.order(:id).zip(editions).each do |variant, edition|
-        variant.update_columns(edition: edition, color: nil, field_origins: variant.field_origins.merge("edition" => "supplier").except("color"))
+        origins = variant.field_origins.except("color", "edition").merge(edition ? { "edition" => "supplier" } : {})
+        variant.update_columns(edition: edition, color: nil, field_origins: origins)
       end
       context = context_of(prepared)
       Imports::Pipeline::STEPS.each do |klass|
         record = prepared.steps.find_by(name: klass.step_name) or next
-        fingerprint = klass.step_name == "variant_values" ? Imports::Fingerprint.digest(recorded_08de326(prepared, values, photos: photos, reviewed: reviewed)) : klass.new(context).fingerprint
+        fingerprint = klass.step_name == "variant_values" ? Imports::Fingerprint.digest(recorded_08de326(prepared, values, photos: photos, reviewed: reviewed, shop: shop)) : klass.new(context).fingerprint
         record.update_columns(input_fingerprint: fingerprint)
       end
       prepared.reload
@@ -1732,12 +1738,25 @@ RSpec.describe "Proposing edition and colour of variants" do
     # The digests the code of 08de326 recorded for these listings where no
     # photo enters the input: proof that the hash above is that code's.
     let(:digests_08de326) do
-      { "a plain listing" => "f3f2f283bc9c9fe78685d1afdd1a7e2343cafa8192fac5c6a6cb6aa6d716f1c1" }
+      {
+        "a plain listing" => "f3f2f283bc9c9fe78685d1afdd1a7e2343cafa8192fac5c6a6cb6aa6d716f1c1",
+        "an \"A: Regular\" / \"B: Deluxe\" listing" => "3f0a3e97d47f76d510ba2462b8cb58cfe61ebeb464b9aac3cf090ed86af1a303"
+      }
     end
 
+    # name => [ values, the editions 08de326 left, whether its input had
+    # the photos and "reviewed", the editions after the step ran for
+    # another reason ]
     {
-      "a plain listing" => [ %w[Regular Deluxe], %w[Regular Deluxe], false, false ]
-    }.each do |name, (values, editions, photos, reviewed)|
+      "a plain listing" => [ %w[Regular Deluxe], %w[Regular Deluxe], false, false, %w[Regular Deluxe] ],
+      # 08de326 gave these the supplier's letters; a supplier's letter is
+      # filler since (#96, BB), and what the variants hold stays.
+      "an \"A: Regular\" / \"B: Deluxe\" listing" => [ [ "A: Regular", "B: Deluxe" ], %w[A B], false, true, %w[A B] ],
+      "an \"A: Pink\" / \"B: Blue\" listing" => [ [ "A: Pink", "B: Blue" ], %w[A B], true, true, %w[A B] ],
+      # Holding nothing, it gets the labels once the step runs; the deploy
+      # does not make it due (the earlier shapes read as 08de326 read).
+      "an \"A: Regular\" / \"B: Deluxe\" listing that holds no edition" => [ [ "A: Regular", "B: Deluxe" ], [ nil, nil ], false, true, %w[Regular Deluxe] ]
+    }.each do |name, (values, editions, photos, reviewed, after)|
       it "makes nothing due for #{name}, and keeps what it holds when the step runs for another reason" do
         stub_model("Pair")
         prepared = as_08de326_left_it(run(pair(values, name)), values, editions, photos: photos, reviewed: reviewed)
@@ -1748,8 +1767,25 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(due(prepared)).to be_nil
 
         prepare(prepared.reload, force: %w[variant_values])
-        expect(prepared.variants.reload.order(:id).map(&:edition)).to eq(editions)
+        expect(prepared.variants.reload.order(:id).map(&:edition)).to eq(after)
       end
+    end
+
+    # The real shop's colour "S-Black" reads like a supplier's letter: 08de326
+    # compared "S-Black" / "Naughty" in all eight photos, and its record
+    # holds (the earlier shapes keep that code's rule of options of versions).
+    # It waits for a person; without a line of the description, BF does not
+    # ask it again.
+    it "makes nothing due for an option 08de326 took for versions by a value like a letter" do
+      store_shop_values(editions: shop_editions, colours: [ *shop_colours, "S-Black" ], scales: shop_scales)
+      shop = recorded_shop.merge("color" => [ "Beige", "Black", "Blue", "Combo (both)", "Dark red", "Gray", "Grey", "Light red", "Multicolor", "Pink", "Purple", "Red", "S-Black", "White" ])
+      stub_model("Pair")
+      values = %w[S-Black Naughty]
+      prepared = as_08de326_left_it(run(pair(values, "sblack8", images: 8, description: nil)), values, [ nil, "Naughty" ], photos: true, reviewed: true, shop: shop)
+
+      expect(prepared.images.count).to eq(8)
+      expect(Imports::Steps::ProposeVariantValues.new(context_of(prepared)).fingerprint).not_to eq(step(prepared).input_fingerprint)
+      expect(due(prepared)).to be_nil
     end
   end
 
@@ -1799,6 +1835,56 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(variant_requests).to be_empty
         expect(editions(prepared)).to eq([ "With LED", "No LED" ])
         expect(edition_origins(prepared)).to eq(%w[supplier supplier])
+      end
+
+      # A first proposal only (review of #96, BB): what a variant holds
+      # stays, whenever the step runs.
+      it "reads again what it read, asking nobody, where the variants hold what the labels read" do
+        stub_model("Pair")
+        prepared = run(pair([ "A: Regular", "B: Deluxe" ]))
+        requests = variant_requests.size
+        prepare(prepared.reload, force: %w[variant_values])
+
+        expect(variant_requests.size).to eq(requests)
+        expect(editions(prepared)).to eq(%w[Regular Deluxe])
+        expect(edition_origins(prepared)).to eq(%w[supplier supplier])
+      end
+
+      it "keeps the letters the variants hold, as before the labels were filler" do
+        stub_model("Pair")
+        prepared = run(pair([ "A: Regular", "B: Deluxe" ], external_id: "held-letters"))
+        prepared.variants.order(:id).zip(%w[A B]).each { |variant, letter| variant.update_columns(edition: letter) }
+        prepare(prepared.reload, force: %w[variant_values])
+
+        expect(editions(prepared)).to eq(%w[A B])
+        expect(edition_origins(prepared)).to eq(%w[supplier supplier])
+      end
+
+      it "keeps a colour a variant holds where the label reads another" do
+        stub_model("Pair", "A: Pink" => { "colour" => "Red" }, "B: Blue" => { "colour" => "Blue" })
+        prepared = run(pair([ "A: Pink", "B: Blue" ], external_id: "held-colour"))
+        expect(rows(prepared).map { |row| row[1] }).to eq(%w[Pink Blue])
+
+        prepared.variants.order(:id).first.update_columns(color: "Red")
+        AiResult.delete_all
+        prepare(prepared.reload, force: %w[variant_values])
+        expect(rows(prepared).map { |row| row[1] }).to eq(%w[Red Blue])
+      end
+
+      it "keeps the other variant's edition where a person set one, and leaves the shop's variant alone" do
+        stub_model("Pair")
+        prepared = run(pair([ "A: Regular", "B: Deluxe" ], external_id: "person"))
+        Imports::Decisions.new(prepared, by: "owner@example.com").correct_variant(prepared.variants.order(:id).first, "edition" => "Limited")
+        prepare(prepared.reload, force: %w[variant_values])
+        expect(editions(prepared)).to eq(%w[Limited Deluxe])
+
+        in_shop = run(pair([ "A: Regular", "B: Deluxe" ], external_id: "in-shop"))
+        first = in_shop.variants.order(:id).first
+        first.update_columns(edition: "A")
+        shop = in_shop.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{in_shop.id}", origin: "created", linked_by: "owner@example.com")
+        shop.shop_variants.create!(prepared_variant: first, shopify_variant_id: "gid://shopify/ProductVariant/1", inventory_item_id: "gid://shopify/InventoryItem/1", basis: "created", sku: "x-1")
+        prepare(in_shop.reload, force: %w[variant_values])
+        expect(editions(in_shop)).to eq(%w[A Deluxe])
       end
 
       it "keeps \"A: Tokomaki\" / \"B: Sufolaki\" as before: not read, compared, and lettered as the supplier wrote them where the photos show the same scope" do

@@ -618,7 +618,13 @@ the supplier's order. In this order:
    A:Tokomaki, B:Sufolaki ist, dann soll er stattdessen nur A/B
    verwenden"): "A: Regular" is `Regular`, "B. Deluxe ver." `Deluxe`,
    "C) EX" `Exclusive`, "A: Pink" the colour, each the supplier's; "A:
-   Tokomaki" and "A: Red apple" are not read. **The supplier's wording in
+   Tokomaki" and "A: Red apple" are not read. That reading is a first
+   proposal: where a variant of the option holds another edition or
+   colour (a letter given before, the shop's variant, a person's value),
+   the option is read as before and every variant keeps what it holds,
+   whenever the step runs; the step's earlier shapes read the values as
+   before, so that a deploy makes nothing due but the listings BF asks
+   again. **The supplier's wording in
    the description** (#96, BB): where every version of an option of
    versions (below) is labelled with its letter in a line of the
    description ("A: Regular version", "Version B: Deluxe", "C ver.: EX",

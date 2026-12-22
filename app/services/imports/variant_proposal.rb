@@ -99,9 +99,12 @@ module Imports
     # prepared variants of the product, withdrawn ones included.
     # description: the supplier's description as code cut it
     # (Imports::ListingDescription), for the supplier's own wording of its
-    # versions (owner, 2026-12-21, #96); nil where there is none.
-    def initialize(values:, listed:, prepared:, description: nil)
+    # versions (owner, 2026-12-21, #96); nil where there is none. labels:
+    # whether a supplier's letter before a value is filler (#96, BB); false
+    # reads the values as before, for the step's earlier shapes.
+    def initialize(values:, listed:, prepared:, description: nil, labels: true)
       @description = description
+      @labels = labels
       @values = values
       @listed = listed
       @prepared = prepared.index_by(&:variant_key)
@@ -257,16 +260,48 @@ module Imports
           (@rows[variant.variant_key] ||= {})[name] = rest
         end
       end
-      reader = VariantReading.new(values)
+      reader = VariantReading.new(values, labels: @labels)
+      earlier = VariantReading.new(values, labels: false)
+      @unlabelled = []
       texts.keys.sort.each_with_index do |name, index|
-        list = texts[name].each_with_index.map do |text, position|
-          reading = values.read? ? reader.call(text) : VariantReading::Value.new(edition: nil, color: nil, letter: text[VariantReading::LETTER, 1]&.upcase)
-          Value.new(number: position + 1, text: text, reading: reading)
+        option = Option.new(number: index + 1, name: name, values: read(texts[name], reader))
+        if @labels && values.read?
+          before = read(texts[name], earlier)
+          if before.map(&:reading) != option.values.map(&:reading) && holds_otherwise?(option)
+            option = Option.new(number: option.number, name: name, values: before)
+            @unlabelled << option.number
+          end
         end
-        @options << Option.new(number: index + 1, name: name, values: list)
+        @options << option
       end
       @by_name = @options.index_by(&:name)
     end
+
+    def read(texts, reader)
+      texts.each_with_index.map do |text, position|
+        reading = values.read? ? reader.call(text) : VariantReading::Value.new(edition: nil, color: nil, letter: text[VariantReading::LETTER, 1]&.upcase)
+        Value.new(number: position + 1, text: text, reading: reading)
+      end
+    end
+
+    # The supplier's letter as filler is a first proposal (review of #96,
+    # BB; AGENTS.md: a letter once given does not move, and the edition an
+    # option of versions holds stays): where a variant of the option holds
+    # an edition or a colour other than the labels read, be it a letter,
+    # the shop's or a person's value, the option is read as before and
+    # every variant keeps what it holds. Where what it holds is what the
+    # labels read, nothing would move either way, and the labels stay.
+    def holds_otherwise?(option)
+      holders(option).any? do |text, prepared|
+        next false unless prepared
+
+        reading = option.values.detect { |value| value.text == text }.reading
+        (holds_edition?(prepared) && prepared.edition != reading.edition) || (reading.color.present? && prepared.color.present? && prepared.color != reading.color)
+      end
+    end
+
+    # Read as before because its variants hold what the labels would change.
+    def unlabelled?(option) = !@labels || @unlabelled.include?(option.number)
 
     def open?(option) = option.values.any? { |value| open_rows(option, value).any? }
 
@@ -274,7 +309,7 @@ module Imports
       list = option.values
       sets = list.count { |value| set?(value) }
       VERSION_VALUES.cover?(list.size - sets) && sets <= 1 &&
-        list.any? { |value| letter?(value) || !value.reading.read? } &&
+        list.any? { |value| letter?(value) || (unlabelled?(option) && value.reading.letter) || !value.reading.read? } &&
         list.none? { |value| SCOPE_WORDS.intersect?(Names.slug(value.text).split("-")) } &&
         !list.all? { |value| value.reading.color }
     end
@@ -382,7 +417,7 @@ module Imports
       combinations(option, combos, used)
       plainer(plain, used)
       unletter(option, plain, used)
-      keep(option, plain) if version_options.include?(option) && !pending_options.include?(option)
+      keep(option, plain) if (version_options.include?(option) && !pending_options.include?(option)) || (@labels && unlabelled?(option))
       decided = described && scope(option, plain, used, described)
       editions(option, plain, used) unless decided
       entries.each { |entry| entry.unresolved = true unless entry.answered }

@@ -49,9 +49,10 @@ module Imports
 
       # The input in the shape of 2026-12-14, before the photos were
       # compared (#79), and of 2026-12-15, before the description was
-      # evidence (#96): a record taken in either holds while what it read is
-      # the same, so that a deploy makes nothing due and asks no model
-      # again. Where what it read changed, the step runs with the present
+      # evidence (#96), each with the values read as they were then (a
+      # supplier's letter no filler; #96, BB): a record taken in either
+      # holds while what it read is the same, so that a deploy makes nothing
+      # due and asks no model again. Where what it read changed, the step runs with the present
       # rule. Not for a product not in the shop that waits for a person
       # because of its variants and whose description is read and leaves a
       # line (#96, BF): it is asked once more, with the description.
@@ -59,8 +60,8 @@ module Imports
         return [] if asked_again?
 
         [
-          Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_SCOPE, scope: false, description: false)),
-          Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_DESCRIPTION, scope: true, description: false))
+          Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_SCOPE, scope: false, description: false, read: earlier)),
+          Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_DESCRIPTION, scope: true, description: false, read: earlier))
         ]
       end
 
@@ -82,7 +83,8 @@ module Imports
 
       private
 
-      def shape(rule, scope:, description:)
+      # read: the proposal whose reading the shape names.
+      def shape(rule, scope:, description:, read: proposal)
         data = {
           "variants" => product.variants.map { |variant| [ variant.variant_key, VariantProposal.options_of(variant) ] },
           "prepared" => prepared.variants.map { |variant| [ variant.variant_key, variant.status, variant.scale, variant.shop_variant.present? ] },
@@ -92,18 +94,18 @@ module Imports
           },
           "rule" => rule
         }
-        return data unless proposal.to_read?
+        return data unless read.to_read?
 
-        versions = scope && proposal.version_options.any?
+        versions = scope && read.version_options.any?
         photos = versions ? Ai::Photos.spread(prepared.images, Ai::Prompts::VariantOptions::MAX_PHOTOS) : Ai::Photos.chosen(prepared.images)
         data.merge(
           "title" => product.original_title,
           "shop" => (VariantProposal::KINDS_IN_INPUT.index_with { |kind| values.names(kind) } if values.read?),
-          **(versions || proposal.mixed_by_words? ? { "photos" => photos.map(&:sha256) } : {}),
+          **(versions || read.mixed_by_words? ? { "photos" => photos.map(&:sha256) } : {}),
           # Where a model is to be asked the step waits for the content
           # review: the input moves once the review succeeded, so that the
           # wait is not taken up again before (Pipeline#stays_blocked?).
-          **(versions || proposal.needs_model_by_words? ? { "reviewed" => reviewed? } : {}),
+          **(versions || read.needs_model_by_words? ? { "reviewed" => reviewed? } : {}),
           **(description && described? ? { "description" => description_lines.lines } : {})
         )
       end
@@ -137,6 +139,8 @@ module Imports
       def values = @values ||= ShopValues.new
       def listed = @listed ||= product.variants.to_a
       def proposal = @proposal ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, description: description_lines)
+      # The values read as before the supplier's letter was filler (#96, BB).
+      def earlier = @earlier ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, labels: false)
 
       # The content review ran before this step in the same walk: its
       # record says how it ended.

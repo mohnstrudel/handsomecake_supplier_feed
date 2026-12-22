@@ -516,13 +516,17 @@ Read `docs/IMPORT.md` first.
   * an edition from the photos for an option one of whose variants holds
     an edition, is the shop's or has a person's value;
   * a fact, a rank or a number of versions as a setting;
-  * a line of the description read by code as an edition that does not
-    begin with the value's label, or whose rest is not exactly an entry
-    of the latest reading after the filler words; a form of label without
-    an example in the spec; the description's wording for an option one
-    of whose variants holds an edition, is the shop's or has a person's
-    value; an option value read after a letter whose rest is not exactly
-    an entry ("A: Tokomaki" keeps its letter).
+  * a line of the description read by code as an edition or a colour
+    that does not begin with the value's label, or whose rest is not
+    exactly an entry of the latest reading after the filler words; a form
+    of label without an example in the spec; the description's wording
+    for an option one of whose variants holds an edition, is the shop's or
+    has a person's value; an option value read after a letter whose rest
+    is not exactly an entry ("A: Tokomaki" is not read by code); the
+    reading after a letter for an option a variant of which holds another
+    edition or colour, be it a letter, the shop's or a person's value (a
+    first proposal: what the variants hold stays), or in the step's
+    earlier shapes, which read the values as before.
 * **The first two images of a new product are chosen among the
   supplier's, and nothing else is reordered** (owner, 2026-12-15, #80: new
   products only; a person sets the order with two buttons; without a

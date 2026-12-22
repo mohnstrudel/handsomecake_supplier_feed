@@ -53,8 +53,14 @@ module Imports
       named && !ShopValues.ratio?(named) ? [ named, "" ] : [ nil, text ]
     end
 
-    def initialize(values)
+    # labels: whether a supplier's letter before a value is filler (#96,
+    # BB). false reads a value as before it was: for the step's earlier
+    # shapes (Steps::ProposeVariantValues#alternate_fingerprints) and for an
+    # option whose variants hold what the labels would change
+    # (VariantProposal: a first proposal only).
+    def initialize(values, labels: true)
       @values = values
+      @labels = labels
     end
 
     # text: the value without its scale (VariantReading.scale).
@@ -62,7 +68,7 @@ module Imports
       text = text.to_s.squish
       letter = text[LETTER, 1]&.upcase
       forms = [ text, text.gsub(FILLER, " ").squish ]
-      forms.concat(labelled(text)) if letter
+      forms.concat(labelled(text)) if letter && @labels
       edition = forms.lazy.filter_map { |form| @values.name("edition", form) }.first
       color = forms.lazy.filter_map { |form| @values.name("color", form) }.first unless edition
       Value.new(edition: edition, color: color, letter: letter)
