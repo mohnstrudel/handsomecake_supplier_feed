@@ -29,7 +29,8 @@ module Admin
         label: "Synchronisation", icon: "refresh-cw", route: :admin_sync_runs_path,
         children: [
           Entry.new(label: "Supplier syncs", route: :admin_sync_runs_path, marks: %w[sync_runs]),
-          Entry.new(label: "Scheduled runs", route: :admin_import_runs_path, marks: %w[import_runs])
+          Entry.new(label: "Scheduled runs", route: :admin_import_runs_path, marks: %w[import_runs]),
+          Entry.new(label: "Purchases", route: :admin_storemate_uploads_path, marks: %w[storemate_uploads])
         ]
       ),
       Entry.new(label: "Connected apps", icon: "layout-grid", route: :admin_connected_apps_path, marks: %w[connected_apps]),

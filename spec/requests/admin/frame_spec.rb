@@ -14,7 +14,7 @@ RSpec.describe "The frame of the admin interface", type: :request do
   LINKS = [
     [ "Dashboard", "/admin" ],
     [ "Products", "/admin/imports" ], [ "Shop import", "/admin/imports" ], [ "Supplier catalog", "/admin/products" ],
-    [ "Synchronisation", "/admin/sync_runs" ], [ "Supplier syncs", "/admin/sync_runs" ], [ "Scheduled runs", "/admin/import_runs" ],
+    [ "Synchronisation", "/admin/sync_runs" ], [ "Supplier syncs", "/admin/sync_runs" ], [ "Scheduled runs", "/admin/import_runs" ], [ "Purchases", "/admin/storemate_uploads" ],
     [ "Connected apps", "/admin/connected_apps" ],
     [ "Settings", "/admin/settings" ]
   ].freeze
@@ -43,6 +43,8 @@ RSpec.describe "The frame of the admin interface", type: :request do
     "admin/sync_runs#index" => "Supplier syncs",
     "admin/sync_runs#show" => "Supplier syncs",
     "admin/import_runs#index" => "Scheduled runs",
+    "admin/storemate_uploads#index" => "Purchases",
+    "admin/storemate_uploads#show" => "Purchases",
     "admin/connected_apps#index" => "Connected apps",
     "admin/connected_apps#new" => "Connected apps",
     "admin/connected_apps#edit" => "Connected apps",
@@ -92,6 +94,7 @@ RSpec.describe "The frame of the admin interface", type: :request do
     listing, _prepared, dry_run = prepared_with_dry_run
     run = create(:sync_run, supplier: supplier)
     app = create(:oauth_application)
+    upload = Stock::Storemate::Intake.new(by: "owner@example.com").call(purchases: storemate_file(storemate_csv([ storemate_row(1, units: storemate_units(free: 1)) ])))
     {
       "admin/dashboard#show" => admin_root_path,
       "admin/imports#index" => admin_imports_path,
@@ -106,6 +109,8 @@ RSpec.describe "The frame of the admin interface", type: :request do
       "admin/sync_runs#index" => admin_sync_runs_path,
       "admin/sync_runs#show" => admin_sync_run_path(run),
       "admin/import_runs#index" => admin_import_runs_path,
+      "admin/storemate_uploads#index" => admin_storemate_uploads_path,
+      "admin/storemate_uploads#show" => admin_storemate_upload_path(upload),
       "admin/connected_apps#index" => admin_connected_apps_path,
       "admin/connected_apps#new" => new_admin_connected_app_path,
       "admin/connected_apps#edit" => edit_admin_connected_app_path(app),

@@ -16,4 +16,36 @@ class StoremateWarehouse < ApplicationRecord
 
   # { name => whether it counts }
   def self.decisions = pluck(:name, :counts).to_h
+
+  # The names a decision can be about: those of the uploads that are kept,
+  # and those decided before.
+  def self.known_names
+    pluck(:name) | StorematePurchase.joins("CROSS JOIN LATERAL jsonb_array_elements(units) AS entry").distinct.pluck(Arel.sql("entry->>'warehouse'"))
+  end
+
+  # Saves what a person chose ({ name => "true" or "false" }). Returns the
+  # decisions that are new or changed; a name no upload has, and a name
+  # without a choice, are left out.
+  def self.decide!(choices, by:)
+    chosen = choices.slice(*known_names).select { |_, counts| %w[true false].include?(counts) }
+    transaction do
+      chosen.filter_map do |name, counts|
+        warehouse = find_or_initialize_by(name: name)
+        warehouse.counts = counts == "true"
+        next unless warehouse.changed?
+
+        warehouse.update!(decided_by: by)
+        warehouse
+      end
+    end
+  end
+
+  # What the page preselects for a name without a decision, or nil where it
+  # preselects nothing. first: nobody decided about any warehouse yet; then
+  # every other one is one the owner knew when he said what counts.
+  def self.preselected(name, first:)
+    return false if LEFT_OUT.include?(name)
+
+    first ? true : nil
+  end
 end

@@ -38,5 +38,34 @@ module Admin
       end
       safe_join([ what, why ])
     end
+
+    # --- StoreMate's export (docs/SHOPIFY.md, "StoreMate's export") ---
+
+    STOREMATE_STATES = {
+      "read" => [ "waits for your confirmation", :info ], "in_use" => [ "in use", :good ], "replaced" => [ "replaced", :neutral ], "discarded" => [ "discarded", :neutral ]
+    }.freeze
+    STOREMATE_LISTS = {
+      "proposed" => "Proposed at a take-over", "kept" => "Kept by the import", "not_linked" => "Not linked yet", "no_variant" => "No variant of the shop",
+      "no_units" => "No units", "unreadable" => "Not readable"
+    }.freeze
+
+    def storemate_state(upload) = badge(*STOREMATE_STATES.fetch(upload.state))
+
+    # What does not enter a variant's numbers and a person may want to know:
+    # sales of the product on no variant or on another one, purchases without a unit.
+    def storemate_remarks(holding)
+      [
+        ("#{holding.closed} linked to a cancelled or refunded sale" if holding.closed.positive?),
+        ("#{pluralize(holding.sold_without_variant, 'unit')} of this product sold without a variant" if holding.sold_without_variant.positive?),
+        ("#{pluralize(holding.sold_elsewhere, 'unit')} of this product sold on variants without a purchase here" if holding.sold_elsewhere.positive?),
+        ("#{pluralize(holding.without_units, 'purchase')} without a unit" if holding.without_units.positive?),
+        ("matched by SKU" if holding.by_sku)
+      ].compact
+    end
+
+    # Why a row was left out, in words; an unforeseen error by its class.
+    def storemate_unreadable_text(entry)
+      [ Stock::Storemate::Export::REASONS.fetch(entry["reason"], entry["reason"]), entry["error"] ].compact.join(": ")
+    end
   end
 end

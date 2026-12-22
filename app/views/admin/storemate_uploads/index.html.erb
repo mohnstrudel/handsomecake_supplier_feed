@@ -1,0 +1,99 @@
+<% content_for :title, "Purchases from StoreMate" %>
+<%# The page "Purchases" (#107; docs/SHOPIFY.md, "StoreMate's export"): the upload, the export in use, the one that waits, the decisions about the warehouses and what was uploaded before. It reads the database only, and nothing here records a purchase or writes stock. %>
+<%
+  th = "px-2 py-2 font-medium first:pl-4 last:pr-4"
+  td = "px-2 py-2 first:pl-4 last:pr-4"
+%>
+
+<%= render layout: "admin/shared/page_header", locals: {
+      title: "Purchases from StoreMate",
+      note: "Upload StoreMate's purchases export. The page shows first what it would do; nothing counts before you confirm. It writes no stock and sends nothing to the shop."
+    } do %><% end %>
+
+<section class="card mt-5" id="upload">
+  <h2 class="card-title">Upload an export</h2>
+  <%= form_with url: admin_storemate_uploads_path, method: :post, multipart: true, class: "space-y-3 px-4 pb-4" do |form| %>
+    <div class="flex flex-wrap items-end gap-x-6 gap-y-3">
+      <label class="field-label">Purchases export (CSV)
+        <%= file_field_tag :purchases_file, accept: ".csv,text/csv", required: true, class: "field mt-1 block w-full max-w-sm font-normal" %></label>
+      <label class="field-label">Sold and not linked yet (CSV, optional)
+        <%= file_field_tag :sales_file, accept: ".csv,text/csv", class: "field mt-1 block w-full max-w-sm font-normal" %></label>
+      <%= form.submit "Read the files", class: "btn btn-primary" %>
+    </div>
+    <p class="max-w-3xl text-xs text-muted">At most 20 MB. Kept of each purchase: its number, the variant, the date, the amount, and per warehouse how many units have a sale. Customers, sales, tracking numbers and the file itself are not kept. Make both exports right before you upload.</p>
+  <% end %>
+</section>
+
+<div class="mt-5 grid gap-5 lg:grid-cols-2">
+  <section class="card" id="in-use">
+    <h2 class="card-title">In use</h2>
+    <div class="px-4 pb-4 text-sm text-ink">
+      <% if @current %>
+        <% upload = @current.upload %>
+        <p>Uploaded <%= timestamp(upload.created_at) %>, confirmed by <%= upload.confirmed_by %> <%= timestamp(upload.confirmed_at) %>.</p>
+        <p class="mt-1 text-muted"><%= pluralize(number_with_delimiter(upload.purchases_count), "purchase") %>, <%= number_with_delimiter(@current.totals.units) %> units, <span class="font-semibold text-ink"><%= number_with_delimiter(@current.totals.free) %> free</span></p>
+        <p class="mt-3"><%= link_to "Show", admin_storemate_upload_path(upload), class: "btn btn-secondary btn-sm" %></p>
+      <% else %>
+        <p class="text-muted">No export is in use.</p>
+      <% end %>
+    </div>
+  </section>
+
+  <section class="card" id="waiting">
+    <h2 class="card-title">Waits for your confirmation</h2>
+    <div class="px-4 pb-4 text-sm text-ink">
+      <% if @preview %>
+        <% upload = @preview.upload %>
+        <p>Uploaded by <%= upload.uploaded_by %> <%= timestamp(upload.created_at) %>.</p>
+        <p class="mt-1 text-muted"><%= pluralize(number_with_delimiter(upload.purchases_count), "purchase") %>, <%= number_with_delimiter(@preview.totals.units) %> units<% if @preview.decided? %>, <span class="font-semibold text-ink"><%= number_with_delimiter(@preview.totals.free) %> free</span><% else %>. A warehouse has no decision yet: nothing is counted before.<% end %></p>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <%= link_to "Show", admin_storemate_upload_path(upload), class: "btn btn-secondary btn-sm" %>
+          <%= button_to "Discard", admin_storemate_upload_path(upload), method: :delete, class: "btn btn-secondary btn-sm" %>
+        </div>
+      <% else %>
+        <p class="text-muted">Nothing waits.</p>
+      <% end %>
+    </div>
+  </section>
+</div>
+
+<section class="card mt-5" id="warehouses">
+  <h2 class="card-title">Warehouses</h2>
+  <p class="card-subtitle">(whether a unit without a sale counts as the owner's stock there; changed on an upload's page)</p>
+  <% if @warehouses.any? %>
+    <ul class="divide-y divide-line border-t border-line text-sm text-ink">
+      <% @warehouses.each do |warehouse| %>
+        <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+          <span class="min-w-0 break-words sm:w-72"><%= warehouse.name %></span>
+          <%= badge(*(warehouse.counts ? [ "counts", :good ] : [ "left out", :neutral ])) %>
+          <span class="text-xs text-muted">by <%= warehouse.decided_by %></span>
+        </li>
+      <% end %>
+    </ul>
+  <% else %>
+    <p class="px-4 pb-4 text-sm text-muted">Nobody has decided about a warehouse yet.</p>
+  <% end %>
+</section>
+
+<section class="card mt-5" id="earlier">
+  <h2 class="card-title">Earlier uploads</h2>
+  <div class="overflow-x-auto">
+    <table class="min-w-full text-sm">
+      <thead class="text-left text-xs uppercase tracking-wide text-muted">
+        <tr><th class="<%= th %>">Uploaded</th><th class="<%= th %>">By</th><th class="<%= th %> text-right">Purchases</th><th class="<%= th %>">State</th></tr>
+      </thead>
+      <tbody class="divide-y divide-line border-t border-line text-ink">
+        <% @earlier.each do |upload| %>
+          <tr>
+            <td class="<%= td %>"><%= link_to admin_storemate_upload_path(upload), class: "underline" do %><%= timestamp(upload.created_at) %><% end %></td>
+            <td class="<%= td %>"><%= upload.uploaded_by %></td>
+            <td class="<%= td %> text-right tabular-nums"><%= number_with_delimiter(upload.purchases_count) %></td>
+            <td class="<%= td %>"><%= storemate_state(upload) %></td>
+          </tr>
+        <% end %>
+        <% if @earlier.empty? %><tr><td colspan="4" class="px-4 py-6 text-center text-muted">No earlier upload.</td></tr><% end %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<%= render "admin/shared/pagination" if @pagination[:pages] > 1 %>

@@ -1,0 +1,50 @@
+<% title = "Purchases export of #{calendar_day(@upload.day)}" %>
+<% content_for :title, title %>
+<%# One uploaded export (#107; docs/SHOPIFY.md, "StoreMate's export"): what it says, which warehouses count, and, while it waits, its confirmation. Every number and list is Stock::Storemate::Holdings'. %>
+
+<div class="mb-3 text-sm"><%= link_to "← Purchases from StoreMate", admin_storemate_uploads_path, class: "text-muted underline" %></div>
+<%= render layout: "admin/shared/page_header", locals: { title: title, beside: storemate_state(@upload) } do %>
+  <% if @upload.read? %><%= button_to "Discard", admin_storemate_upload_path(@upload), method: :delete, class: "btn btn-secondary" %><% end %>
+<% end %>
+<p class="mt-1 text-sm text-muted">Uploaded by <%= @upload.uploaded_by %> <%= timestamp(@upload.created_at) %><% if @upload.confirmed_at %>, confirmed by <%= @upload.confirmed_by %> <%= timestamp(@upload.confirmed_at) %><% end %>.</p>
+
+<section class="card mt-5" id="figures">
+  <h2 class="card-title">What the export says</h2>
+  <% totals = @holdings&.totals %>
+  <dl class="flex flex-wrap gap-x-8 gap-y-3 px-4 pb-3 text-sm">
+    <% [ [ "purchases", @upload.purchases_count ], [ "units", totals&.units ], [ "free", totals&.free ], [ "linked to a sale", totals&.linked ], [ "left out without a sale", totals&.left_out ],
+         [ "in a warehouse without a decision", (totals.undecided if totals&.undecided&.positive?) ], [ "rows not readable", @upload.unreadable_count ] ].each do |label, value| %>
+      <% next if value.nil? %>
+      <div class="flex flex-col-reverse"><dt class="text-xs text-muted"><%= label %></dt><dd class="text-lg font-bold tabular-nums text-ink"><%= number_with_delimiter(value) %></dd></div>
+    <% end %>
+  </dl>
+  <ul class="space-y-1 px-4 pb-4 text-sm text-muted">
+    <% if @holdings && @upload.sales_given %>
+      <% units, products = @holdings.unlinked_sales %>
+      <li>Sold and not linked yet: <%= pluralize(number_with_delimiter(units), "unit") %> of <%= pluralize(number_with_delimiter(products), "product") %><% if @upload.sales_exported_at %>, exported <%= timestamp(@upload.sales_exported_at) %><% end %>.</li>
+    <% elsif @holdings %>
+      <li>Sold and not linked yet: not uploaded. The free units are not reduced by sales that have no unit yet.</li>
+    <% end %>
+    <% if @upload.newest_purchase_on %><li>Newest purchase: <%= calendar_day(@upload.newest_purchase_on) %>.</li><% end %>
+    <% unless @holdings %><li>Its rows are gone.</li><% end %>
+  </ul>
+</section>
+
+<% if @holdings %>
+  <%= render "admin/storemate_uploads/warehouses", holdings: @holdings %>
+
+  <% if @upload.read? && @holdings.decided? %>
+    <section class="card mt-5" id="confirmation">
+      <h2 class="card-title">Use this export</h2>
+      <div class="flex flex-wrap items-center justify-between gap-4 px-4 pb-4">
+        <p class="max-w-3xl text-sm text-muted">Then "Take the stock over" on a product's page proposes its free units, and a person still states the number. It replaces the export in use. It records no purchase and writes no stock.</p>
+        <%= form_with url: confirmation_admin_storemate_upload_path(@upload), method: :post, data: { turbo_confirm: "Use this export for the proposals at a take-over?" } do |form| %>
+          <%= hidden_field_tag :basis, @holdings.basis, id: nil %>
+          <%= form.submit "Use this export", class: "btn btn-primary" %>
+        <% end %>
+      </div>
+    </section>
+  <% end %>
+
+  <%= render "admin/storemate_uploads/list", holdings: @holdings, list: @list, entries: @entries %>
+<% end %>
