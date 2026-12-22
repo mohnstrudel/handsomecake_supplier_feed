@@ -54,7 +54,7 @@ RSpec.describe "Model tasks with real image files" do
 
     analysis = Images::Workspace.open(supplier) do |workspace|
       review = Ai::Tasks::ReviewGallery.new(client: client, workspace: workspace, model: "gpt-6-luna").call(product)
-      Ai::Tasks::AnalyzeProduct.new(client: client, workspace: workspace, model: "gpt-6-luna").call(product, verdicts: review.verdicts)
+      Ai::Tasks::AnalyzeProduct.new(client: client, workspace: workspace, model: "gpt-6-luna").call(product, verdicts: review.verdicts, description: [])
     end
 
     pictures = sent_pictures(openai_requests.last)

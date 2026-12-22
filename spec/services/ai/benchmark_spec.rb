@@ -188,6 +188,20 @@ RSpec.describe Ai::Benchmark do
     end
 
     # Owner, 2026-12-11 (#44).
+    it "asks the analysis what the import asks: the description as code cuts it, in the plan and in the run" do
+      stub_openai_pipeline
+      described = product_with_images(1, original_title: "Messmer", description: "EX: extra ship parts\nDeposit:79USD(paid now)")
+      requests = []
+      allow(Ai::Prompts::ProductAnalysis).to receive(:request).and_wrap_original { |original, *args, **options| original.call(*args, **options).tap { |request| requests << request } }
+
+      benchmark([ described ]).plan
+      benchmark([ described ]).run
+
+      expect(requests.map { |request| request.texts.sole.text }).to all(include("Line 1: EX: extra ship parts\n</supplier_description>"))
+      expect(requests.map { |request| request.texts.sole.text }).not_to include(a_string_matching(/79USD|Deposit/))
+      expect(requests.size).to eq(3)
+    end
+
     it "shows the description the approved photos where the text in use says so: the analysis' photos, fetched once" do
       stub_openai_pipeline("content_review" => openai_review(1 => "approved", 2 => [ "excluded", "exposed_genitals" ], 3 => "approved"))
       DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(photos_in_data: true, action: "saved", saved_by: "owner@example.com"))

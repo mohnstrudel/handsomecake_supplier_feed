@@ -11,7 +11,7 @@ module Imports
 
       def input
         {
-          "listing" => Ai::Prompts::ProductAnalysis.listing(product),
+          "listing" => Ai::Prompts::ProductAnalysis.listing_v2(product),
           "images" => Ai::Photos.chosen(prepared.images).map(&:sha256)
         }
       end
@@ -24,7 +24,8 @@ module Imports
         end
 
         context.require_model!
-        analysis = Ai::Tasks::AnalyzeProduct.new(client: context.client, workspace: context.workspace).call(product, verdicts: prepared.images.map(&:verdict))
+        analysis = Ai::Tasks::AnalyzeProduct.new(client: context.client, workspace: context.workspace)
+                                            .call(product, verdicts: prepared.images.map(&:verdict), description: description)
         if analysis.refused?
           prepared.update!(analysis: nil)
           return outcome(details: { "analysed" => false }, review: [ reason("analysis_refused", analysis.refusal.to_s.truncate(200)) ])
@@ -37,6 +38,10 @@ module Imports
       private
 
       def approved = prepared.images.select(&:approved?)
+
+      # The lines of the supplier's description code kept: no payment plan,
+      # no shipping table (#100).
+      def description = @description ||= ListingDescription.for(product).lines
 
       def judge(output)
         type = output["product_type"]

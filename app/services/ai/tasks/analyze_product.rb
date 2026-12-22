@@ -21,13 +21,16 @@ module Ai
         @model = model
       end
 
-      # verdicts: Ai::Tasks::ReviewGallery::Verdict. Returns nil when no
-      # image may be shown: there is nothing to look at then.
-      def call(product, verdicts:)
+      # verdicts: Ai::Tasks::ReviewGallery::Verdict. description: the lines
+      # of the supplier's description code kept
+      # (Imports::ListingDescription#lines). Returns nil when no image may be
+      # shown: there is nothing to look at then.
+      def call(product, verdicts:, description:)
         chosen = Photos.chosen(verdicts)
         return nil if chosen.empty?
 
-        request = Prompts::ProductAnalysis.request(product, images: chosen.map { |verdict| Photos.part(verdict, workspace: @workspace) }, model: @model)
+        images = chosen.map { |verdict| Photos.part(verdict, workspace: @workspace) }
+        request = Prompts::ProductAnalysis.request(product, images: images, model: @model, description: description)
         result = @client.call(request, product: product)
         Result.new(output: result.output && tidy(result.output), refusal: result.refusal, images: chosen.map(&:image), cached: result.cached?)
       end
@@ -42,6 +45,7 @@ module Ai
           "characters" => Array(output["characters"]).grep(Hash).select { |character| character["name"].to_s.strip.present? }
                                                    .map { |character| character.merge("name" => character["name"].to_s.squish) },
           "features" => Array(output["features"]).filter_map { |feature| feature.to_s.squish.presence }.first(6),
+          "versions_seen" => output["versions_seen"].to_s.squish.presence,
           "concerns" => Array(output["concerns"]).filter_map { |concern| concern.to_s.squish.presence }
         )
       end

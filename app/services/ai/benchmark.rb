@@ -136,7 +136,7 @@ module Ai
       facts["Material"] = material(product) if @wording.material_in_data
       facts.merge!("What the photos show" => "x" * 260, "Features" => Array.new(3) { "x" * 45 })
 
-      requests << [ Prompts::ProductAnalysis.request(product, images: shown, model: @models.vision), ASSUMED_OUTPUT_TOKENS["product_analysis"] ]
+      requests << [ Prompts::ProductAnalysis.request(product, images: shown, model: @models.vision, description: description(product)), ASSUMED_OUTPUT_TOKENS["product_analysis"] ]
       if @known_franchises.any?
         franchise = Prompts::FranchiseResolution.request(candidate: "x" * 20, known: @known_franchises, title: product.original_title, characters: [ "x" * 30 ], model: @models.classification)
         requests << [ franchise, ASSUMED_OUTPUT_TOKENS["franchise_resolution"] ]
@@ -224,7 +224,8 @@ module Ai
       review = Tasks::ReviewGallery.new(client: @client, workspace: workspace, model: @models.vision, fallback_model: @models.fallback).call(product)
       result = { "review" => review.counts, "images_reviewed" => review.verdicts.map { |verdict| image_row(verdict) } }
 
-      analysis = Tasks::AnalyzeProduct.new(client: @client, workspace: workspace, model: @models.vision).call(product, verdicts: review.verdicts)
+      analysis = Tasks::AnalyzeProduct.new(client: @client, workspace: workspace, model: @models.vision)
+                                      .call(product, verdicts: review.verdicts, description: description(product))
       return result.merge("note" => "No image passed the content review; nothing was analysed.") unless analysis
       return result.merge("analysis_refused" => analysis.refusal) if analysis.refused?
 
@@ -246,6 +247,9 @@ module Ai
     # The material the preparation would name (Imports::Material), for a
     # text in use that sends it; the benchmark prepares no product.
     def material(product) = Imports::Material.call(product).name
+
+    # The lines of the supplier's description the import's analysis is given.
+    def description(product) = Imports::ListingDescription.for(product).lines
 
     def image_row(verdict)
       {

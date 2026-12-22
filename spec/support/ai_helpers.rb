@@ -81,7 +81,7 @@ module AiHelpers
   SAMPLE_ANALYSIS = {
     "product_type" => "statue", "product_type_confidence" => "high", "franchise" => "Elden Ring", "franchise_confidence" => "high",
     "characters" => [ { "name" => "Messmer", "confidence" => "high" } ], "theme" => nil, "material_stated" => nil,
-    "visual_summary" => "A tall figure with a spear stands on a rocky base.", "features" => [ "LED flame" ], "concerns" => []
+    "visual_summary" => "A tall figure with a spear stands on a rocky base.", "features" => [ "LED flame" ], "versions_seen" => nil, "concerns" => []
   }.freeze
   SAMPLE_COPY = { "heading" => "Messmer the Impaler", "paragraph" => Array.new(60, "word").join(" "), "features" => [ "LED flame" ] }.freeze
   # The same statue, sure of it, no difference: what clears every hurdle of
