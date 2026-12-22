@@ -185,6 +185,23 @@ namespace :shopify do
     end
   end
 
+  desc "Which of the import's products the shop may have twice: created, linked and ready ones another product of the shop is like, and what agreed. " \
+       "Sends queries only and writes nothing. Options: PRODUCTS=12,15 (supplier product IDs; default: every product that is linked or ready)"
+  task duplicates: :environment do
+    client = Shopify::Client.new
+    abort "Shopify is not configured. Nothing was sent. See docs/SHOPIFY.md." unless client.configured?
+
+    ids = ENV["PRODUCTS"].to_s.split(",").filter_map { |id| id.strip[/\A\d+\z/]&.to_i }
+    scope = ids.any? ? PreparedProduct.where(id: PreparedProductSource.where(product_id: ids).select(:prepared_product_id)) : Shopify::DuplicateReport.scope
+    abort "No prepared product #{ids.any? ? 'was found for these IDs' : 'is linked or ready'}. Nothing was sent." if scope.none?
+
+    begin
+      puts Shopify::DuplicateReport.text(Shopify::DuplicateReport.new(client: client).call(scope))
+    rescue Shopify::Error => e
+      abort "The shop could not be asked: #{e.message}"
+    end
+  end
+
   desc "Bring prepared products into the shop: create a draft, or add what a linked product lacks. A DRY RUN unless WRITE=yes: " \
        "it says what would be sent and sends queries only. For a product it would create, it first reads the supplier's listing again " \
        "where its last reading is too old for the starting stock (STOCK_SUPPLIER_MAX_AGE_HOURS). Options: PRODUCTS=12,15 (supplier product IDs; default for a dry run: " \
