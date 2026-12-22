@@ -70,8 +70,10 @@ A request contains the instructions, the JSON schema, and the material:
 
 * for the content review: a contact sheet or one scaled image, and the image
   numbers. Nothing about the product;
-* for the product analysis: up to five scaled images and the supplier's listing
-  (title, studio, names, material, scale, variant names, description);
+* for the product analysis: up to five scaled images, the supplier's listing
+  (title, studio, names, material, scale, features, the options with their
+  values) and its description as code cuts it, without prices, payment or
+  shipping (#98, #100; [Stage B](#stage-b-product-analysis));
 * for the description: text, and where the text in use says so the photos the
   analysis is shown, approved images only
   ([The description prompt](#the-description-prompt));
@@ -90,7 +92,9 @@ A request contains the instructions, the JSON schema, and the material:
 * for translation and franchise name: text only.
 
 It never contains prices, deposits, stock figures, dates, tokens, e-mail
-addresses or anything about customers. Images are sent as file content, so
+addresses or anything about customers, with one exception that is still
+open: the description prompt is given the supplier's stored description
+whole, in which FNC writes its payment plan (#100). Images are sent as file content, so
 OpenAI does not fetch anything from the supplier.
 
 Every request sets `"store": false` (the response is not kept for later
@@ -356,7 +360,8 @@ images (scaled to 768 px) together with the supplier's listing and asks: product
 type, franchise, characters, the theme (what the statue shows the character
 as, such as "Train Conductor"; null when there is none), a material the
 listing names in so many words, a neutral description of what the photos show,
-features, and anything a person should check. Each recognition carries a
+features, what the photos show of the listing's versions, and what a person
+has to check. Each recognition carries a
 confidence; a name the model was not sure of is not used for the description.
 
 If no image was approved there is nothing to analyse, and the product is a case
@@ -374,6 +379,52 @@ well, and in one run the files are fetched and scaled once for both.
 `Ai::Photos.sheets` builds the numbered contact sheets of the image framing
 from the same approved images, with the same check of each file
 ([The image framing](#the-image-framing)).
+
+**What it is told of the listing** (version 3, #98). The options with their
+values, each value once ("Option 1: Version", "Value 1.1: Regular", "Value
+1.2: EX"), at most 24 values; the variants' names where no variant carries
+an option. The description as `Imports::ListingDescription` cuts it, one
+numbered line each in a data block of its own: no shipping table, no payment
+plan, no price ([The variant options](#the-variant-options) has the same
+lines). And that the photos are the first few of a gallery that may hold
+more: a part of the EX version that is not among them is not missing.
+
+**Versions are no concern.** The owner, 2026-12-21 (#98): photos that show
+two visibly different versions without a label should be no case for a
+person, and a version without a photo of its own is "auch nicht schlimm"
+where FNC's options name the versions. As the plan of #98 recommends, this
+holds for every kind of version (editions, "with LED", letters, colours, the
+figures of a set), and also for what the listing says a version adds and no
+photo shows. The model says what it saw in a field of its own,
+`versions_seen`, which the step writes as the note `versions_in_photos`.
+Nothing else reads it. It names no edition and does not say which value a
+photo shows: that stays with [the variant options](#the-variant-options).
+
+**What is a concern** the instructions list: a doubt about the product type;
+several products in one listing that its options do not offer; another
+character or product than the listing names; more visibly different statues
+than the listing offers versions; something the listing says of the product
+in every version while the photos show the whole statue without it; and
+anything else that makes the model doubt that photos and listing are of one
+product. **Code filters nothing**: every sentence in `concerns` becomes part
+of the review reason `model_concerns`, whatever it says. A filter over free
+text would sooner or later hide a real concern; a wording that turns out
+wrong is changed in the instructions, with a new `VERSION`.
+
+**Who was asked again.** A record of the step `analysis` taken with version
+2 holds ([`IMPORT.md`](IMPORT.md), "What makes a run repeatable"), so the
+deploy of version 3 asks nobody by itself, except the products not in the
+shop that wait for a person because of a concern nobody accepted: once each.
+`bin/rails imports:concerns` counts them, and afterwards how many lost their
+concern; `LIST=yes` prints the concerns of both versions side by side with
+what was said of the versions. It asks no model and writes nothing.
+
+**What it costs** at `gpt-6-luna`, estimated: about 5,600 to 5,900 input
+tokens (five photos are 3,460 of them) and 750 output tokens, 0.09 to 0.10
+cent; the reservation before the call is 0.22 cent. A listing that is asked
+again usually gets its description and translations written again too, since
+the photos are described in other words: together about 0.2 to 0.25 cent, or
+1.0 to 1.4 cents where the descriptions are written by `gpt-6.1-terra`.
 
 ### The image framing
 
@@ -1087,7 +1138,7 @@ and a `VERSION`.
 | Prompt | Purpose in `ai_requests` | Version |
 | --- | --- | --- |
 | `ContentReview` | `content_review` | 1 |
-| `ProductAnalysis` | `product_analysis` | 2 |
+| `ProductAnalysis` | `product_analysis` | 3 |
 | `ProductCopy` | `product_copy` | 1; `1+<digest>` for a text a person saved ([The description prompt](#the-description-prompt)) |
 | `Translation` | `translation` | 1 |
 | `FranchiseResolution` | `franchise_resolution` | 1 |
@@ -1190,6 +1241,13 @@ says how long it took and the memory it needed
 scheduled run", step 4).
 
 The scheduled run has asked only the stand-in model of the test suite.
+
+Version 3 of the product analysis (#98) has met no real listing. A spec can
+show what is asked and that every concern reaches a person, not what a model
+answers: it may still call a version a concern, or say under `versions_seen`
+what is one. `bin/rails imports:concerns LIST=yes` shows the answers of both
+versions for the listings that were asked again; for a new listing there is
+no earlier answer to compare with.
 
 The variant options have been asked since stage 1 of the scheduled run
 (2026-12-13), but the specs still build the owner's three examples and

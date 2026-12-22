@@ -127,7 +127,7 @@ empty a field and it stays empty.
 | `image_review` | `ReviewImages` | yes | Content review of the whole gallery; the verdict per image, and the visual fingerprint of every file it fetched. |
 | `variant_values` | `ProposeVariantValues` | sometimes | Edition and colour of every variant, from the supplier's option values and the shop's entries: code first, one question per listing to a model where code does not settle the options, then code's checks (see "Variants"). |
 | `successor` | `CompareSuccessor` | sometimes | Whether the new listing is the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued: the rule, the title, the photos' fingerprints, and a model only where they do not carry. Joins by itself where everything agrees and the owner switched it on, else stops for a person (see "A successor listing"). For a listing without a candidate it reads nothing and costs nothing. |
-| `analysis` | `Analyze` | yes | What the approved images and the listing show: product type (what the object is: statue, bust, action figure; not the shop's product type, which the plan takes from the franchise's category), franchise, characters, theme, features. |
+| `analysis` | `Analyze` | yes | What the approved images and the listing show: product type (what the object is: statue, bust, action figure; not the shop's product type, which the plan takes from the franchise's category), franchise, characters, theme, features, and as a note what the photos show of the listing's versions. It reads the listing with its options and their values, and the description as code cuts it (`Imports::ListingDescription`). |
 | `franchise` | `FindFranchise` | sometimes | Which franchise of the shop it is. A model is asked only about a name the directory does not know. |
 | `identity` | `BuildIdentity` | no | Character, theme, studio, material, title, SKUs, release date, where the goods are, measurements. |
 | `copy` | `WriteDescription` | yes | The English description, with the instructions and the model in use and, where the text in use says so, the photos the analysis is shown (`AI.md`, "The description prompt"); its details name the version of the instructions (`instructions`) and how many photos were shown (`photos`). Code looks for a money amount in it (`copy_money_amount`). |
@@ -174,6 +174,21 @@ analysis excluded as no statue.
   the photos on or off makes no step due, and a later change of the material
   or of the approved photos makes `copy` due only where the description was
   written with it. A run records the input in its present shape.
+* **A record from before the analysis' third version** (#98). The step
+  `analysis` reads the listing as version 3 of its question shows it: the
+  options with their values and the cut description. It names the digest of
+  the shape version 2 read (the variants' names and the stored description)
+  among its alternate fingerprints, so a record taken in it holds while what
+  it read is the same, and the deploy makes nothing due: not what is
+  `ready`, accepted, excluded or in the shop. The exception is a product not
+  in the shop that waits for a person because of a concern nobody accepted
+  (`Steps::Analyze.waits_for_concern?`): its record of version 2 does not
+  hold, the step runs once with version 3, and a concern that stays is not
+  asked about a third time. (A listing with neither an option nor a
+  description reads the same in both shapes and is not asked again.) Once a
+  record is of version 3, a new price or shipping table in the description
+  makes the analysis due no longer, a changed line about the product does;
+  a record of version 2 still ends with any change of the description.
 * **A record from before a step existed.** A record a migration wrote for a
   product prepared before a step existed carries a marker in place of a
   digest (`Steps::OrderImages::BEFORE`), which the step names among its
@@ -295,7 +310,7 @@ Three kinds of findings are kept apart, each as a list of
 | `images_need_review` | image_review | A model could not decide about an image, and no person has yet. |
 | `analysis_refused` | analysis | The model refused to answer. |
 | `product_type_unclear` | analysis | The model is unsure, or sees a bust. |
-| `model_concerns` | analysis | The model named something a person should check. |
+| `model_concerns` | analysis | The model named something a person should check: a doubt about the product type, several products the options do not offer, another character or product, more statues than versions, something the listing says of every version that the photos lack, or another doubt that photos and listing are of one product. The detail has every sentence as the model wrote it. Not that the photos show the listing's versions without a label, or lack one or what it adds (#98; `AI.md`, "Stage B: product analysis"): that is the note `versions_in_photos`. |
 | `franchise_conflict` | franchise | The listing names one franchise of the shop, the model recognised another. The supplier's is used. |
 | `franchise_uncertain` | franchise | A model found a possible match but is unsure. |
 | `franchise_unknown` | franchise | No franchise could be determined. |
@@ -327,6 +342,8 @@ and it was sure; the detail names each value and what it became and,
 where the photos decided, what each version shows and which named edition
 was not used, and, where the description told a version, which of its
 lines, by number),
+`versions_in_photos` (what the model saw of the listing's versions in the
+first five approved photos, in its own words; nothing follows from it),
 `variants_below_minimum`, `price_kept`, `manual_shipping_unused` (the
 supplier's price fell under 1000 USD: a tier names the shipping again, and
 the shipping a person entered is kept but does not count; see "Prices"),
@@ -2551,6 +2568,7 @@ bin/rails imports:prepare LIMIT=50
 bin/rails imports:prepare PRODUCTS=12,15   # by product id
 bin/rails imports:status                   # states, waiting steps, reasons
 bin/rails imports:variant_evidence         # listings waiting for the variants, with lines of the description after the cut (PRODUCT=<id>: those lines)
+bin/rails imports:concerns                 # listings waiting because of a concern of the analysis, and how those asked again came out (LIST=yes: both answers)
 bin/rails imports:fingerprints             # visual fingerprints of photos reviewed before they existed (see "A successor listing")
 bin/rails imports:lapse_proposals          # once after the deploy of #71: lapse open proposals that no longer stand (see "When a proposal lapses")
 bin/rails pricing:rates                    # read and store the ECB rate
@@ -2653,6 +2671,10 @@ in the code and has tests; a different decision is a small change.
   "Specifications" is not sent. A listing prepared before #96 whose
   proposal holds is not read again; `bin/rails imports:variant_evidence`
   counts the waiting listings with lines before and after the deploy.
+* The analysis sees the first five approved photos only: a version, a part or
+  another product shown further back in the gallery is not seen. A concern
+  the model does not raise is seen by nobody; `bin/rails imports:concerns
+  LIST=yes` shows what version 2 raised and version 3 did not.
 * An addon is attached by creating a `prepared_variant_sources` row with role
   `addon`; there is no screen for it yet. If the supplier removes the addon's
   variant, the link goes with it and the basis is the variant's own price

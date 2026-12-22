@@ -337,7 +337,8 @@ and can be removed (`heroku config:unset IMPORT_EDITIONS`).
 
 Per-invocation options of `imports:prepare`: `LIMIT`, `PRODUCTS`; of
 `imports:fingerprints`: `LIMIT` (100, at most 500), `AFTER` (a prepared
-image ID); of `pricing:quote`: `USD`, `RATE`. `imports:automate` takes none.
+image ID); of `imports:concerns`: `LIST=yes`; of `pricing:quote`: `USD`,
+`RATE`. `imports:automate` takes none.
 
 The application requests `www.ecb.europa.eu` for the reference rate. No key is
 needed.
