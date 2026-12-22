@@ -321,12 +321,14 @@ Read `docs/AI.md` first.
   first approved photos through `Ai::Photos`. That the photos show the
   listing's versions without a label, show only one of them, or lack what
   the listing says one version adds is no concern: the model says it in
-  `versions_seen`, which the step writes as a note and nothing reads. A
-  concern (`model_concerns`) is what the instructions list: a doubt about
-  the product type, several products the options do not offer, another
-  character or product, more statues than versions, something the listing
-  says of every version that the photos show the statue without, or
-  another doubt that photos and listing are of one product. Which edition,
+  `versions_seen`, which the step writes as a note; nothing decides from
+  it. A concern (`model_concerns`) is a doubt about the product type,
+  several products the options do not offer, another character or product,
+  more statues than versions (one statue with other exchangeable parts, or
+  with its light off, is one), something the listing says of every version
+  that the photos show the statue without, another doubt that photos and
+  listing are of one product, or anything else a person must check: the
+  list is open, the list of what is no concern is closed. Which edition,
   colour or letter a variant gets stays the code's and the variant
   question's. Do not add
   * code that drops, rewords or sorts a concern by its text: what is no
@@ -340,7 +342,14 @@ Read `docs/AI.md` first.
   * `model_concerns` accepted by code, or taken out of the reasons a
     person reads;
   * a change of `Ai::Prompts::ProductAnalysis.listing_v2`: records of
-    version 2 hold by its digest, products of the shop included.
+    version 2 hold by its digest, products of the shop included;
+  * a change of the cut (`Imports::ListingDescription` and an adapter's
+    `description_boilerplate`) or of the shape of
+    `ProductAnalysis.listing` that lets the digest of the shape before it
+    go: every analysis of version 3 whose text changes becomes due again,
+    products of the shop included. Keep the earlier shape among the step's
+    alternate fingerprints (`Steps::Analyze#alternate_fingerprints`), as
+    `listing_v2` is kept.
 * **The listing comparison is the fallback** (owner, 2026-12-13, both
   decisions; `docs/AI.md`, "The listing comparison"). A model compares two
   listings only for a pair the rule found, whose rule's fields agree

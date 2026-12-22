@@ -184,7 +184,9 @@ analysis excluded as no statue.
   in the shop that waits for a person because of a concern nobody accepted
   (`Steps::Analyze.waits_for_concern?`): its record of version 2 does not
   hold, the step runs once with version 3, and a concern that stays is not
-  asked about a third time. (A listing with neither an option nor a
+  asked about a third time. A paused one is asked once after its release. A
+  product that is `ready` or in the shop is not asked by the deploy, but
+  with version 3 when its analysis is due for another reason. (A listing with neither an option nor a
   description reads the same in both shapes and is not asked again.) Once a
   record is of version 3, a new price or shipping table in the description
   makes the analysis due no longer, a changed line about the product does;
@@ -310,7 +312,7 @@ Three kinds of findings are kept apart, each as a list of
 | `images_need_review` | image_review | A model could not decide about an image, and no person has yet. |
 | `analysis_refused` | analysis | The model refused to answer. |
 | `product_type_unclear` | analysis | The model is unsure, or sees a bust. |
-| `model_concerns` | analysis | The model named something a person should check: a doubt about the product type, several products the options do not offer, another character or product, more statues than versions, something the listing says of every version that the photos lack, or another doubt that photos and listing are of one product. The detail has every sentence as the model wrote it. Not that the photos show the listing's versions without a label, or lack one or what it adds (#98; `AI.md`, "Stage B: product analysis"): that is the note `versions_in_photos`. |
+| `model_concerns` | analysis | The model named something a person should check: a doubt about the product type, several products the options do not offer, another character or product, more statues than versions, something the listing says of every version that the photos lack, another doubt that photos and listing are of one product, or anything else to check, such as a size chart that contradicts the scale. The detail has the sentences as the model wrote them, joined by " \| " and cut at 600 characters. Not that the photos show the listing's versions without a label, or lack one or what it adds (#98; `AI.md`, "Stage B: product analysis"): that is the note `versions_in_photos`. |
 | `franchise_conflict` | franchise | The listing names one franchise of the shop, the model recognised another. The supplier's is used. |
 | `franchise_uncertain` | franchise | A model found a possible match but is unsure. |
 | `franchise_unknown` | franchise | No franchise could be determined. |
@@ -343,7 +345,8 @@ where the photos decided, what each version shows and which named edition
 was not used, and, where the description told a version, which of its
 lines, by number),
 `versions_in_photos` (what the model saw of the listing's versions in the
-first five approved photos, in its own words; nothing follows from it),
+first five approved photos, in its own words, cut at 300 characters;
+nothing follows from it),
 `variants_below_minimum`, `price_kept`, `manual_shipping_unused` (the
 supplier's price fell under 1000 USD: a tier names the shipping again, and
 the shipping a person entered is kept but does not count; see "Prices"),
@@ -2568,7 +2571,7 @@ bin/rails imports:prepare LIMIT=50
 bin/rails imports:prepare PRODUCTS=12,15   # by product id
 bin/rails imports:status                   # states, waiting steps, reasons
 bin/rails imports:variant_evidence         # listings waiting for the variants, with lines of the description after the cut (PRODUCT=<id>: those lines)
-bin/rails imports:concerns                 # listings waiting because of a concern of the analysis, and how those asked again came out (LIST=yes: both answers)
+bin/rails imports:concerns                 # listings waiting because of a concern of the analysis, and where each with a concern of version 2 stands (LIST=yes: both answers)
 bin/rails imports:fingerprints             # visual fingerprints of photos reviewed before they existed (see "A successor listing")
 bin/rails imports:lapse_proposals          # once after the deploy of #71: lapse open proposals that no longer stand (see "When a proposal lapses")
 bin/rails pricing:rates                    # read and store the ECB rate

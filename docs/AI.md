@@ -91,9 +91,13 @@ A request contains the instructions, the JSON schema, and the material:
   ([The image framing](#the-image-framing));
 * for translation and franchise name: text only.
 
-It never contains prices, deposits, stock figures, dates, tokens, e-mail
-addresses or anything about customers, with one exception that is still
-open: the description prompt is given the supplier's stored description
+It never contains the listing's price, deposit, stock or date fields, tokens,
+e-mail addresses or anything about customers. The supplier's own texts are
+another matter: a title or an option value is sent as it is written, and of
+the description the product analysis and the variant options get what the cut
+leaves (`Imports::ListingDescription`), which removes the lines it recognises
+as a price, a payment, shipping, stock or a release, and promises no more
+than that. The description prompt is still given the stored description
 whole, in which FNC writes its payment plan (#100). Images are sent as file content, so
 OpenAI does not fetch anything from the supplier.
 
@@ -397,16 +401,21 @@ holds for every kind of version (editions, "with LED", letters, colours, the
 figures of a set), and also for what the listing says a version adds and no
 photo shows. The model says what it saw in a field of its own,
 `versions_seen`, which the step writes as the note `versions_in_photos`.
-Nothing else reads it. It names no edition and does not say which value a
-photo shows: that stays with [the variant options](#the-variant-options).
+Nothing decides from it: the product's page shows the note, and
+`bin/rails imports:concerns` prints it. It names no edition and does not say
+which value a photo shows: that stays with [the variant options](#the-variant-options).
 
 **What is a concern** the instructions list: a doubt about the product type;
 several products in one listing that its options do not offer; another
 character or product than the listing names; more visibly different statues
-than the listing offers versions; something the listing says of the product
-in every version while the photos show the whole statue without it; and
-anything else that makes the model doubt that photos and listing are of one
-product. **Code filters nothing**: every sentence in `concerns` becomes part
+than the listing offers versions, where the same statue with other
+exchangeable heads, hands or parts, or with its light on and off, is one
+statue; something the listing says of the product in every version while the
+photos show the whole statue without it; anything else that makes the model
+doubt that photos and listing are of one product; and anything else a person
+must check, such as a size chart that contradicts the listing's scale, or
+photos of an unpainted prototype only. That list is open; what is listed as
+no concern stays none. **Code filters nothing**: every sentence in `concerns` becomes part
 of the review reason `model_concerns`, whatever it says. A filter over free
 text would sooner or later hide a real concern; a wording that turns out
 wrong is changed in the instructions, with a new `VERSION`.
@@ -414,10 +423,17 @@ wrong is changed in the instructions, with a new `VERSION`.
 **Who was asked again.** A record of the step `analysis` taken with version
 2 holds ([`IMPORT.md`](IMPORT.md), "What makes a run repeatable"), so the
 deploy of version 3 asks nobody by itself, except the products not in the
-shop that wait for a person because of a concern nobody accepted: once each.
-`bin/rails imports:concerns` counts them, and afterwards how many lost their
-concern; `LIST=yes` prints the concerns of both versions side by side with
-what was said of the versions. It asks no model and writes nothing.
+shop that wait for a person because of a concern nobody accepted: once each,
+a paused one after its release. A product that is `ready` or in the shop is
+not asked by the deploy, but it is asked with version 3 when its analysis is
+due for another reason, such as another photo or any change of the stored
+description its record of version 2 read.
+`bin/rails imports:concerns` says where each listing with a concern of
+version 2 stands: answered by version 3 without a concern or with one, not
+answered yet (also where the second question waits, failed or was refused),
+or not asked again by itself. `LIST=yes` prints the concerns of both versions
+side by side with what was said of the versions. It asks no model and writes
+nothing.
 
 **What it costs** at `gpt-6-luna`, estimated: about 5,600 to 5,900 input
 tokens (five photos are 3,460 of them) and 750 output tokens, 0.09 to 0.10
