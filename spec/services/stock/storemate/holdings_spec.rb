@@ -132,7 +132,10 @@ RSpec.describe Stock::Storemate::Holdings do
     it "is never found by a title" do
       regular.prepared_variant.prepared_product.update_columns(title: "Made-up Statue")
 
-      expect(reasons(holdings(storemate_row(1, units: units, product_full_title: "Made-up Statue")))).to eq([ [ 1, :no_sku ] ])
+      result = holdings(storemate_row(1, units: units, product_full_title: "Made-up Statue"))
+
+      expect(reasons(result)).to eq([ [ 1, :no_sku ] ])
+      expect([ result.for(regular), result.for(deluxe) ]).to eq([ nil, nil ])
     end
 
     it "is none where the variant is deactivated or missing in StoreMate" do

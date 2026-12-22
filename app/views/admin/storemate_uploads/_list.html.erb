@@ -45,7 +45,7 @@
             <% entries.each do |holding| %>
               <% path = prepared_product_path(holding.shop_variant.shop_product.prepared_product) %>
               <tr class="align-top">
-                <td class="<%= td %>">
+                <td class="<%= td %> min-w-56">
                   <%= path ? link_to(holding.title || holding.sku, "#{path}#shop", class: "font-medium underline") : tag.span(holding.title || holding.sku, class: "font-medium") %>
                   <span class="block text-xs text-muted"><span class="font-mono"><%= holding.sku %></span><%= ", #{holding.variant_title}" if holding.variant_title %></span>
                   <% if (remarks = storemate_remarks(holding)).any? %><span class="block text-xs text-review-ink"><%= remarks.join("; ") %></span><% end %>
@@ -77,7 +77,7 @@
               <% in_shop = Shopify::Overview.admin_url(group.shopify_product_id) %>
               <% path = prepared_product_path(group.shop_product.prepared_product) if group.shop_product %>
               <tr class="align-top">
-                <td class="<%= td %> font-medium"><%= in_shop ? external_link(group.title || "without a title", in_shop, class: "underline") : (group.title || "without a title") %></td>
+                <td class="<%= td %> min-w-56 font-medium"><%= in_shop ? external_link(group.title || "without a title", in_shop, class: "underline") : (group.title || "without a title") %></td>
                 <td class="<%= number %>"><%= group.variants %></td>
                 <td class="<%= number %>"><%= group.units %></td>
                 <td class="<%= number %> font-semibold"><%= group.free %></td>
@@ -99,7 +99,7 @@
               <tr class="align-top">
                 <td class="<%= td %> tabular-nums"><%= purchase.storemate_purchase_id %><% if purchase.order_reference %><span class="block text-xs text-muted"><%= purchase.order_reference %></span><% end %></td>
                 <td class="<%= td %> whitespace-nowrap"><%= calendar_day(purchase.purchased_on) %></td>
-                <td class="<%= td %>"><%= purchase.title || "—" %><% if purchase.variant_title %><span class="block text-xs text-muted"><%= purchase.variant_title %></span><% end %></td>
+                <td class="<%= td %> min-w-56"><%= purchase.title || "—" %><% if purchase.variant_title %><span class="block text-xs text-muted"><%= purchase.variant_title %></span><% end %></td>
                 <td class="<%= td %> font-mono text-xs"><%= purchase.sku || "—" %></td>
                 <td class="<%= number %>"><%= purchase.amount %></td>
                 <% if list == "no_variant" %>

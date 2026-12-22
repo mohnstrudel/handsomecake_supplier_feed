@@ -125,6 +125,11 @@ RSpec.describe Stock::Storemate::Export do
       # A logger that writes the cause would write the parser's own message.
       expect(e.cause).to be_nil
     end
+
+    # What a version of the parser that quotes a cell would do.
+    good = Stock::Storemate::Table.new(storemate_csv([ row ]), columns: described_class::COLUMNS)
+    allow_any_instance_of(CSV).to receive(:shift).and_raise(CSV::MalformedCSVError.new("Illegal quoting: #{canary}", 3))
+    expect { described_class.new(good) }.to raise_error(Stock::Storemate::Refused, "The file is not a readable CSV: line 3.")
   end
 
   it "keeps nothing of a customer" do
