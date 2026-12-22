@@ -136,6 +136,21 @@ RSpec.describe Shopify::Push, "maintaining a product" do
       expect(codes(push)).to include("plan_blocked", "refill_waits")
       expect(reads).to eq([])
     end
+
+    # Owner, 2026-12-22 (#104): beside a link, what only the wider rule
+    # finds is a note of the plan and stops nothing.
+    it "does not wait for a person's word on another product whose name agrees only by the wider rule" do
+      prepared = created_product
+      other = shop_product("id" => "gid://shopify/Product/7009", "title" => "Elden Ring - Impaler | Resin Statue | by Dragon Studio")
+      shop.products[other["id"]] = other
+      shop.sell(sku, 2)
+
+      push = maintain(prepared)
+
+      expect(push.matches.detect { |match| match["product_id"] == other["id"] }).to include("basis" => "similar", "agreed" => a_hash_including("whole" => false))
+      expect(planned(push)).to eq([ [ "stock", "planned", { "sku" => sku, "rule" => "refill", "from" => 0, "to" => 2 } ] ])
+      expect(codes(push)).not_to include("plan_blocked", "refill_waits")
+    end
   end
 
   describe "lowering" do
@@ -249,6 +264,103 @@ RSpec.describe Shopify::Push, "maintaining a product" do
     expect(push.status).to eq("done")
     expect(shop.stock_of(sku)).to eq(2)
     expect(variant.stock_entries.last).to have_attributes(reason: "own_goods", quantity_before: 1, quantity_after: 2)
+  end
+
+  # #104: whether the shop has a second product like it is no reason to go
+  # on selling what the supplier no longer delivers.
+  describe "while the shop's products are not read completely" do
+    def note(push) = push.notes.detect { |problem| problem["code"] == "plan_blocked" }
+
+    it "takes the offer to 0 when the supplier sold out, and says what was not read" do
+      prepared = created_product
+      listing(prepared).update_columns(availability: "out_of_stock", last_scraped_at: Time.current)
+      shop.uncounted = 1
+
+      preview, push = maintained(prepared)
+
+      expect(preview).to have_attributes(status: "planned", shop_not_read?: true, matches: nil)
+      expect(preview.steps_after_readings.map { |step| step["name"] }).to eq(%w[stock])
+      expect(note(preview)["detail"]).to include("Something blocks the plan (shop_not_read): there is no refill", "were not read completely: the shop counts 2, and 1 were read.")
+      expect(push.status).to eq("done")
+      expect(shop.stock_of(sku)).to eq(0)
+    end
+
+    it "does so also where the request for them failed" do
+      prepared = created_product
+      listing(prepared).update_columns(availability: "out_of_stock", last_scraped_at: Time.current)
+      shop.on("ShopCatalogue") { raise Faraday::ConnectionFailed, "reset" }
+
+      expect(maintained(prepared).last.status).to eq("done")
+      expect(shop.stock_of(sku)).to eq(0)
+    end
+
+    it "does so also where the shop has more variants with its SKUs than one answer holds" do
+      prepared = created_product
+      listing(prepared).update_columns(availability: "out_of_stock", last_scraped_at: Time.current)
+      allow(shop).to receive(:existing_variants).and_return("productVariants" => page([], more: true, cursor: "c"))
+
+      preview, push = maintained(prepared)
+
+      expect(note(preview)["detail"]).to include("(skus_not_read)", "more variants with these SKUs than one answer holds")
+      expect(preview).not_to be_shop_not_read
+      expect(push.status).to eq("done")
+      expect(shop.stock_of(sku)).to eq(0)
+    end
+
+    it "does so also where the list lacks another product the import just created" do
+      prepared = created_product
+      create(:prepared_product).create_shop_product!(shopify_product_id: "gid://shopify/Product/7009", origin: "created", linked_by: by)
+      listing(prepared).update_columns(availability: "out_of_stock", last_scraped_at: Time.current)
+
+      preview, push = maintained(prepared)
+
+      expect(note(preview)["detail"]).to include("(shop_not_read)", "gid://shopify/Product/7009, which the import created within the last hour")
+      expect(push.status).to eq("done")
+      expect(shop.stock_of(sku)).to eq(0)
+    end
+
+    it "offers the owner's own units" do
+      prepared = created_product
+      Imports::Decisions.new(prepared, by: by).record_purchase(variant, quantity: 3, purchased_on: Date.current, reference: "PO-1")
+      shop.uncounted = 1
+
+      expect(maintained(prepared).last.status).to eq("done")
+      expect(shop.stock_of(sku)).to eq(3)
+    end
+
+    it "ends a discount, and starts none" do
+      prepared = created_product
+      decisions = Imports::Decisions.new(prepared, by: by)
+      decisions.set_discount(variant, amount: 50)
+      shop.uncounted = 1
+      expect(maintain(prepared).steps_after_readings).to eq([])
+
+      shop.uncounted = 0
+      maintained(prepared)
+      decisions.end_discount(variant)
+      shop.uncounted = 1
+      preview, push = maintained(prepared)
+
+      expect(preview.steps_after_readings.sole["variables"]["variants"].sole).to include("compareAtPrice" => nil)
+      expect(push.status).to eq("done")
+    end
+
+    it "refills nothing and writes no higher price" do
+      prepared = created_product
+      shop.sell(sku, 2)
+      node = shop.product["variants"]["nodes"].sole
+      node["price"] = "1.00"
+      shop.uncounted = 1
+
+      push = maintain(prepared)
+
+      expect(push.steps_after_readings).to eq([])
+      expect(codes(push)).to include("plan_blocked", "refill_waits")
+      expect(reads).to eq([])
+
+      shop.uncounted = 0
+      expect(maintain(prepared).steps.map { |step| step["name"] }).to match_array(%w[stock prices])
+    end
   end
 
   describe "a sale while the run works" do

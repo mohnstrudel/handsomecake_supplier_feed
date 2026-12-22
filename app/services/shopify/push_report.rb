@@ -72,6 +72,7 @@ module Shopify
         listings = Array(entry.dig("about", "listings"))
         "#{listings.count { |listing| listing['outcome'] == 'read' }} of #{listings.size} read again (listing #{listings.map { |listing| listing['id'] }.join(', ')})"
       when ReferenceReading::STEP then reference_reading(entry["about"].to_h)
+      when Catalogue::STEP then "not read completely"
       when "create_entry" then "#{variables.dig('metaobject', 'type')} \"#{variables.dig('metaobject', 'fields', 0, 'value')}\""
       when "create_product"
         input = variables["input"].to_h

@@ -38,13 +38,14 @@ module Imports
       # Shopify::Push know of: the draft would lack something, it would not
       # get its instalment plan by itself, a write would be refused, an entry
       # of the shop would be created (decision E), a new listing is sold
-      # out, or a note only a write or a run of another kind makes. Each
-      # holds the product back for a person.
+      # out, the shop has another product beside the linked one that may be
+      # this statue (similar_beside_link, #104), or a note only a write or a
+      # run of another kind makes. Each holds the product back for a person.
       NOTES_THAT_WAIT = %w[
         translation_missing metafield_undefined metafield_type metafield_choice product_type_open warehouse_location_open
         selling_plan_group_missing selling_plan_by_hand scopes_missing studio_to_create starting_stock_zero
         variant_not_in_shop own_sku_replaced assumption_not_added image_failed images_processing
-        still_missing differs_after_write stock_not_recorded already_active channels_pending
+        still_missing differs_after_write stock_not_recorded already_active channels_pending similar_beside_link
       ].freeze
 
       # now: a time, or what tells it (the run's clock: a run takes minutes).

@@ -19,12 +19,20 @@ class WritableShop
   # When a stock level the stand-in was given without a time last changed.
   STOCK_SINCE = "2026-12-01T09:00:00Z".freeze
 
+  # uncounted: how many more products the shop counts than its list gives,
+  # so that no reading of its products is complete.
+  attr_accessor :uncounted
+  # unlisted: the IDs of products the shop has and its list lacks, as if a
+  # product were listed some time after its creation.
+  attr_reader :unlisted
   attr_reader :products, :entries, :mutations, :translations, :scopes
 
   def initialize(example, scopes: Shopify::Scopes::INSPECTION + Shopify::Scopes::WRITING + Shopify::Scopes::OPTIONAL, products: [])
     @example = example
     @scopes = scopes
     @products = products.to_h { |product| [ product["id"], product ] }
+    @uncounted = 0
+    @unlisted = []
     @entries = []
     @mutations = []
     @translations = Hash.new { |hash, resource| hash[resource] = Hash.new { |inner, locale| inner[locale] = {} } }
@@ -91,10 +99,14 @@ class WritableShop
   end
 
   def existing_variants(_)
-    { "productVariants" => { "nodes" => products.values.flat_map { |found| found["variants"]["nodes"].map { |variant| variant.slice("id", "sku").merge("product" => found.slice("id", "title", "status")) } } } }
+    { "productVariants" => page(products.values.flat_map { |found| found["variants"]["nodes"].map { |variant| variant.slice("id", "sku").merge("product" => found.slice("id", "title", "status")) } }) }
   end
 
-  def existing_products(_) = { "products" => { "nodes" => products.values.map { |found| found.slice("id", "title", "status") } } }
+  # Answers ShopCatalogue: every listed product, on one page.
+  def shop_catalogue(_)
+    listed = products.except(*unlisted).values.map { |found| found.slice("id", "title", "vendor", "status") }
+    super(listed, count: listed.size + uncounted)
+  end
   def existing_product(variables) = { "product" => products[variables["id"]]&.slice("id", "title", "status") }
   def product_state(variables) = { "product" => products[variables["id"]]&.then { |found| shop_state_node(found) } }
 

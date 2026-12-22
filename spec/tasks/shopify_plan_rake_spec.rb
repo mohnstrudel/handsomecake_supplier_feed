@@ -112,7 +112,7 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
           "prepared_id" => prepared.id, "action" => "create", "completion" => nil, "stock_location" => { "id" => "gid://shopify/Location/11", "name" => "Main Warehouse" }
         )
       end
-      expect(shopify_operations.uniq).to eq(%w[ExistingVariants ExistingProducts])
+      expect(shopify_operations.uniq).to eq(%w[ExistingVariants ShopCatalogue])
       expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])
     end
 
@@ -131,9 +131,9 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
 
     it "says what stands in the way" do
       ready_product
-      read_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => [
+      read_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => page([
         { "id" => "gid://shopify/ProductVariant/1", "sku" => "dragon-studio-messmer", "product" => { "id" => "gid://shopify/Product/7", "title" => "Old Messmer", "status" => "DRAFT" } }
-      ] } }))
+      ]) }))
 
       in_directory do
         output = invoke("shopify:plan", configured)
@@ -168,7 +168,7 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
         expect(completion).to include("action" => "complete")
         expect(completion["completion"]).to include("shop_product_id" => ShopifyHelpers::SHOP_PRODUCT_ID, "variants" => { prepared.variants.first.variant_key => "gid://shopify/ProductVariant/7201" })
       end
-      expect(shopify_operations.uniq).to eq(%w[ExistingVariants ExistingProducts ProductState ProductStateMedia ProductStateTranslations])
+      expect(shopify_operations.uniq).to eq(%w[ExistingVariants ShopCatalogue ProductState ProductStateMedia ProductStateTranslations])
       expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])
     end
 
@@ -202,13 +202,13 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
 
   describe "shopify:link" do
     let(:title) { "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio" }
-    let(:same) { { "id" => "gid://shopify/Product/7", "title" => title, "status" => "ACTIVE" } }
-    let(:similar) { { "id" => "gid://shopify/Product/8", "title" => "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio", "status" => "DRAFT" } }
+    let(:same) { catalogue_product(7, title) }
+    let(:similar) { catalogue_product(8, "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio", status: "DRAFT") }
 
     # A shop that has the product under its title and a second one that names the character.
     def shop_with_both(one: nil)
       stub_shop_references(
-        "ExistingProducts" => ->(variables) { shopify_ok({ "products" => { "nodes" => variables["query"].start_with?("title:") ? [ same ] : [ same, similar ] } }) },
+        "ShopCatalogue" => shopify_ok(shop_catalogue([ same, similar ])),
         "ExistingProduct" => shopify_ok({ "product" => one })
       )
       shopify_requests.clear
@@ -234,7 +234,8 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
       expect(output).to include(
         "Prepared product #{prepared.id} (supplier product #{prepared.supplier_product.id}): #{title}",
         "title    gid://shopify/Product/7 (active) \"#{title}\": certain",
-        "similar  gid://shopify/Product/8 (draft) \"Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio\": for a person to decide",
+        "similar  gid://shopify/Product/8 (draft) \"Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio\": for a person to decide\n" \
+        "           Agreed: the studio \"Dragon Studio\" (the shop's vendor); every word of the character \"Messmer\" is in the shop's title (\"messmer\").",
         "1 of 1 have exactly one product in the shop with the whole title.", "Nothing was linked. Link them with CONFIRM=yes BY=<your name>."
       )
       expect(ShopProduct.count).to eq(0)
@@ -310,9 +311,9 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
 
     it "says when the shop's product has the SKU, and how the product gets a numbered one" do
       prepared = linked_product
-      stub_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => [
+      stub_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => page([
         { "id" => "gid://shopify/ProductVariant/1", "sku" => "dragon-studio-messmer", "product" => { "id" => "gid://shopify/Product/5", "title" => "Old Messmer", "status" => "DRAFT" } }
-      ] } }))
+      ]) }))
       id = prepared.supplier_product.id
 
       output = invoke("shopify:link", configured.merge("PRODUCT" => id.to_s, "SHOP_PRODUCT" => "5", "ANOTHER_STATUE" => "yes", "BY" => "Anton"))

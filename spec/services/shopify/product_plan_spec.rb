@@ -505,15 +505,15 @@ RSpec.describe Shopify::ProductPlan do
       plan = plan_for(prepared, existing: existing({}))
 
       expect(plan).not_to be_blocked
-      expect(shopify_operations).to eq(%w[ExistingVariants ExistingProducts ExistingProducts])
+      expect(shopify_operations).to eq(%w[ExistingVariants ShopCatalogue])
       expect(shopify_requests.map { |body| Shopify::Document.operations(body["query"]) }.flatten.uniq).to eq(%w[query])
     end
 
     it "stops a product whose SKU is taken, also by a draft" do
-      taken = { "ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => [
+      taken = { "ExistingVariants" => shopify_ok({ "productVariants" => page([
         { "id" => "gid://shopify/ProductVariant/1", "sku" => "Dragon-Studio-Messmer", "product" => { "id" => "gid://shopify/Product/7", "title" => "Old Messmer", "status" => "DRAFT" } },
         { "id" => "gid://shopify/ProductVariant/2", "sku" => "dragon-studio-messmer-2", "product" => { "id" => "gid://shopify/Product/8", "title" => "Another", "status" => "ACTIVE" } }
-      ] } }) }
+      ]) }) }
       plan = plan_for(prepared, existing: existing(taken))
 
       expect(plan.blockers.map { |problem| [ problem.code, problem.detail ] }).to eq([
@@ -522,24 +522,21 @@ RSpec.describe Shopify::ProductPlan do
     end
 
     it "stops a product the shop has under the same title or from the same studio with the same character" do
-      found = { "ExistingProducts" => lambda { |variables|
-        nodes = [
-          { "id" => "gid://shopify/Product/7", "title" => "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio", "status" => "ACTIVE" },
-          { "id" => "gid://shopify/Product/9", "title" => "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio", "status" => "ACTIVE" },
-          { "id" => "gid://shopify/Product/10", "title" => "Elden Ring - Malenia | 1:6 Resin Statue | by Dragon Studio", "status" => "ACTIVE" }
-        ]
-        shopify_ok({ "products" => { "nodes" => variables["query"].start_with?("title:") ? nodes.first(1) : nodes } })
-      } }
+      found = { "ShopCatalogue" => shopify_ok(shop_catalogue([
+        catalogue_product(7, "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio"),
+        catalogue_product(9, "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio"),
+        catalogue_product(10, "Elden Ring - Malenia | 1:6 Resin Statue | by Dragon Studio")
+      ])) }
       plan = plan_for(prepared, existing: existing(found))
 
       expect(plan.blockers.map { |problem| [ problem.code, problem.detail[/gid\S+\d/] ] }).to eq([
         [ "title_in_shop", "gid://shopify/Product/7" ], [ "similar_in_shop", "gid://shopify/Product/9" ]
       ])
-      expect(shopify_requests.map { |body| body.dig("variables", "query") }).to eq([
-        "sku:\"dragon-studio-messmer\"",
-        "title:\"Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio\"",
-        "vendor:\"Dragon Studio\" AND \"messmer\""
-      ])
+      expect(plan.blockers.last.detail).to eq(
+        "The shop has a product of this studio that names the character: \"Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio\" (active, gid://shopify/Product/9). " \
+        "Agreed: the studio \"Dragon Studio\" (the shop's vendor); every word of the character \"Messmer\" is in the shop's title (\"messmer\")."
+      )
+      expect(shopify_requests.map { |body| body["variables"] }).to eq([ { "query" => "sku:\"dragon-studio-messmer\"" }, { "after" => nil } ])
       expect(plan.matches.map { |match| match.values_at("product_id", "basis", "bases") }).to eq([
         [ "gid://shopify/Product/7", "title", %w[title similar] ], [ "gid://shopify/Product/9", "similar", %w[similar] ]
       ])
@@ -547,6 +544,134 @@ RSpec.describe Shopify::ProductPlan do
 
     it "is not known when the shop was not asked" do
       expect(plan_for(prepared).matches).to be_nil
+    end
+  end
+
+  # #104: the shop's product under a shorter or differently written name.
+  describe "a product of the shop whose name agrees only by the wider rule" do
+    let(:prepared) { prepared_product }
+    let(:by) { "owner@example.com" }
+
+    def existing(*products) = Shopify::ExistingProducts.new(client: (stub_shop_references("ShopCatalogue" => shopify_ok(shop_catalogue(products))) && shopify_client))
+    def found(plan) = plan.problems.select { |problem| problem.detail.include?("Agreed: ") }.map { |problem| [ problem.code, problem.blocks, problem.detail ] }
+
+    # The prepared product as another statue: its names, and its listing's.
+    def named(studio, character, title, listing: character)
+      prepared.supplier_product.update_columns(studio: studio, character: listing)
+      prepared.update_columns(studio: studio, character: character, title: title)
+      prepared.reload
+    end
+
+    it "stops prepared product 652: the model's long name has every word of the shop's" do
+      named("Aries Force Studio", "Leon S. Kennedy & Grace Ashcroft & T-501 Tyrant", "Resident Evil - Leon S. Kennedy & Grace Ashcroft & T-501 Tyrant | by Aries Force Studio")
+      plan = plan_for(prepared, existing: existing(
+        catalogue_product(7, "Resident Evil Requiem - Leon & Grace | 1:4 Resin Statue | by Aries Force Studio"),
+        catalogue_product(8, "Resident Evil Requiem - Leon & Grace | 1:4 Resin Statue | by HP Studio")
+      ))
+
+      expect(plan).to be_blocked
+      expect(found(plan)).to eq([ [
+        "similar_in_shop", true,
+        "The shop has a product of this studio that may be this statue: \"Resident Evil Requiem - Leon & Grace | 1:4 Resin Statue | by Aries Force Studio\" " \
+        "(active, gid://shopify/Product/7). Agreed: the studio \"Aries Force Studio\" (the shop's vendor); every word of the shop's name is in the character " \
+        "\"Leon S. Kennedy & Grace Ashcroft & T-501 Tyrant\" (\"leon\", \"grace\")."
+      ] ])
+      expect(plan.matches.sole).to include("basis" => "similar", "agreed" => a_hash_including("how" => "contained", "whole" => false))
+    end
+
+    it "is found by the name the supplier gives, where the prepared character is another" do
+      named("Dream Studio", "Monkey D. Luffy", "One Piece - Monkey D. Luffy | by Dream Studio", listing: "Gear 4 Tankman Luffy")
+      plan = plan_for(prepared, existing: existing(catalogue_product(7, "One Piece - Gear 4 Tankman | by Dream Studio")))
+
+      expect(found(plan).sole).to match([ "similar_in_shop", true, a_string_ending_with("the supplier's name \"Gear 4 Tankman Luffy\" (\"gear\", \"tankman\").") ])
+    end
+
+    # The owner, 2026-12-22: the shop's draft 10621512515913 and its active
+    # product 10220666159433 are the same article.
+    describe "the shop's two Yor Forgers" do
+      let(:draft) { catalogue_product(10_621_512_515_913, "Spy x Family - Yor Forger | 1:4 Resin Statue | by AstralSpirit Studio", status: "DRAFT") }
+      let(:active) { catalogue_product(10_220_666_159_433, "Spy x Family - Yor | 1:4 Resin Statue | by AstralSpirit Studio") }
+
+      it "stops ours as \"Yor Forger\" beside the shop's \"Yor\"" do
+        plan = plan_for(named("AstralSpirit Studio", "Yor Forger", draft["title"]), existing: existing(active))
+
+        expect(found(plan).sole).to match([ "similar_in_shop", true, a_string_including("may be this statue: \"#{active['title']}\" (active, #{active['id']})", "(\"yor\").") ])
+      end
+
+      it "stops ours as \"Yor\" beside the shop's \"Yor Forger\", as before" do
+        plan = plan_for(named("AstralSpirit Studio", "Yor", active["title"]), existing: existing(draft))
+
+        expect(found(plan).sole).to match([ "similar_in_shop", true, a_string_including("that names the character: \"#{draft['title']}\" (draft, #{draft['id']})") ])
+      end
+
+      it "notes the active one where ours is linked to the draft, and stops nothing" do
+        named("AstralSpirit Studio", "Yor Forger", draft["title"])
+        Imports::Decisions.new(prepared, by: by).link_shop_product(draft["id"], title: draft["title"], basis: "title")
+        plan = plan_for(prepared.reload, existing: existing(draft, active))
+
+        expect(plan).not_to be_blocked
+        expect(found(plan)).to eq([ [
+          "similar_beside_link", false,
+          "The shop has another product of this studio that may be this statue: \"#{active['title']}\" (active, #{active['id']}). " \
+          "Agreed: the studio \"AstralSpirit Studio\" (the shop's vendor); every word of the shop's name is in the character \"Yor Forger\" (\"yor\"). " \
+          "This product keeps its link; say whether that one is another statue."
+        ] ])
+        expect(plan.matches.map { |match| match["product_id"] }).to contain_exactly(draft["id"], active["id"])
+      end
+
+      it "is settled by a person's word that the active one is another statue" do
+        named("AstralSpirit Studio", "Yor Forger", draft["title"])
+        Imports::Decisions.new(prepared, by: by).declare_other_statue(active["id"], title: active["title"], basis: "similar")
+
+        fresh = plan_for(prepared.reload, existing: existing(active))
+        expect(fresh).not_to be_blocked
+        expect(codes_of(fresh.notes)).to include("other_statue_in_shop")
+
+        Imports::Decisions.new(prepared, by: by).link_shop_product(draft["id"], title: draft["title"], basis: "title")
+        linked = plan_for(prepared.reload, existing: existing(draft, active))
+        expect(linked).not_to be_blocked
+        expect(codes_of(linked.notes)).to include("other_statue_in_shop")
+        expect(codes_of(linked.notes)).not_to include("similar_beside_link")
+      end
+    end
+
+    describe "beside a link" do
+      def linked(studio, character, listing: character)
+        named(studio, character, "One Piece - #{character} | by #{studio}", listing: listing)
+        Imports::Decisions.new(prepared, by: by).link_shop_product("6", title: "Ours", basis: "manual")
+        prepared.reload
+      end
+
+      it "is a note where the listing's name agrees and the prepared character does not" do
+        plan = plan_for(linked("Dream Studio", "Monkey D. Luffy", listing: "Gear 4"),
+                        existing: existing(catalogue_product(7, "One Piece - Gear 4 Snakeman | 1:4 Resin Statue | by Dream Studio")))
+
+        expect(plan).not_to be_blocked
+        expect(found(plan).sole).to match([ "similar_beside_link", false, a_string_including("every word of the supplier's name \"Gear 4\" is in the shop's title (\"gear\").") ])
+      end
+
+      # What stopped it before #104 still does: that rule compared the vendor
+      # with the shop's entry, not with the studio as the import writes it.
+      it "is a blocker where the shop's spelling of the studio is the vendor" do
+        ours = linked("Hao Bo Studio", "Chun Li")
+        type = ShopReference.find_by!(kind: "entry", name: "Dragon Studio").reference_type
+        Shopify::References.add_entry(type: type, shop_id: "gid://shopify/Metaobject/209", handle: "hao-bo-studio", name: "HaoBo Studio")
+
+        plan = plan_for(ours, existing: existing(catalogue_product(7, "Street Fighter - Chun Li | 1:4 Resin Statue | by HaoBo Studio")))
+
+        expect(plan.product["vendor"]).to eq("HaoBo Studio")
+        expect(plan.blockers.map(&:code)).to include("similar_in_shop")
+        expect(codes_of(plan.notes)).not_to include("similar_beside_link")
+      end
+    end
+
+    it "is nothing where it is the linked product itself" do
+      named("AstralSpirit Studio", "Yor Forger", "Spy x Family - Yor Forger | by AstralSpirit Studio")
+      Imports::Decisions.new(prepared, by: by).link_shop_product("7", title: "Yor", basis: "manual")
+      plan = plan_for(prepared.reload, existing: existing(catalogue_product(7, "Spy x Family - Yor | by AstralSpirit Studio")))
+
+      expect(plan).not_to be_blocked
+      expect(found(plan)).to eq([])
     end
   end
 
@@ -583,15 +708,11 @@ RSpec.describe Shopify::ProductPlan do
 
   describe "a product that is linked to one of the shop" do
     let(:prepared) { prepared_product }
-    let(:found) do
-      { "ExistingProducts" => lambda { |variables|
-        nodes = [
-          { "id" => ShopifyHelpers::SHOP_PRODUCT_ID, "title" => "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio", "status" => "ACTIVE" },
-          { "id" => "gid://shopify/Product/9", "title" => "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio", "status" => "DRAFT" }
-        ]
-        shopify_ok({ "products" => { "nodes" => variables["query"].start_with?("title:") ? nodes.first(1) : nodes } })
-      } }
-    end
+    let(:linked) { catalogue_product(ShopifyHelpers::SHOP_PRODUCT_ID[/\d+\z/], "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio") }
+    let(:second) { catalogue_product(9, "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio", status: "DRAFT") }
+    let(:found) { shop_with(linked, second) }
+
+    def shop_with(*products) = { "ShopCatalogue" => shopify_ok(shop_catalogue(products)) }
 
     def existing(overrides) = Shopify::ExistingProducts.new(client: (stub_shop_references(overrides) && shopify_client))
 
@@ -601,9 +722,7 @@ RSpec.describe Shopify::ProductPlan do
 
     it "is to be completed, and the linked product does not stand in the way" do
       Imports::Decisions.new(prepared, by: "owner@example.com").link_shop_product(ShopifyHelpers::SHOP_PRODUCT_ID, title: "Messmer in the shop", basis: "title")
-      plan = plan_for(prepared.reload, existing: existing(found.merge("ExistingProducts" => lambda { |variables|
-        found["ExistingProducts"].call(variables.merge("query" => "title:"))
-      })))
+      plan = plan_for(prepared.reload, existing: existing(shop_with(linked)))
 
       expect(plan).to have_attributes(action: "complete", target: { "id" => ShopifyHelpers::SHOP_PRODUCT_ID, "origin" => "existing", "basis" => "title", "title" => "Messmer in the shop" })
       expect(plan).not_to be_blocked
@@ -633,20 +752,20 @@ RSpec.describe Shopify::ProductPlan do
   describe "a product of the shop a person said is another statue" do
     let(:prepared) { prepared_product }
     let(:title) { "Elden Ring - Messmer | 1:6 Resin Statue | by Dragon Studio" }
-    let(:similar) { { "id" => "gid://shopify/Product/9", "title" => "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio", "status" => "ACTIVE" } }
+    let(:similar) { catalogue_product(9, "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio") }
 
     def existing(overrides) = Shopify::ExistingProducts.new(client: (stub_shop_references(overrides) && shopify_client))
     def declare(id, **options) = Imports::Decisions.new(prepared, by: "owner@example.com").declare_other_statue(id, **options)
 
     def shop(titled: [], of_studio: [], variants: [])
       existing(
-        "ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => variants } }),
-        "ExistingProducts" => ->(variables) { shopify_ok({ "products" => { "nodes" => variables["query"].start_with?("title:") ? titled : of_studio } }) }
+        "ExistingVariants" => shopify_ok({ "productVariants" => page(variants) }),
+        "ShopCatalogue" => shopify_ok(shop_catalogue((titled + of_studio).uniq))
       )
     end
 
     it "no longer stands in the way and is a note, while every other product of the shop still does" do
-      titled = { "id" => "gid://shopify/Product/7", "title" => title, "status" => "DRAFT" }
+      titled = catalogue_product(7, title, status: "DRAFT")
       declare("9", title: similar["title"], basis: "similar")
 
       plan = plan_for(prepared.reload, existing: shop(titled: [ titled ], of_studio: [ titled, similar ]))
@@ -691,7 +810,7 @@ RSpec.describe Shopify::ProductPlan do
     # other statue stands in the way as its SKU does.
     it "stands in the way while the product has its title: it is prepared again first, and is the 2.0" do
       prepared
-      titled = { "id" => "gid://shopify/Product/7", "title" => title, "status" => "ACTIVE" }
+      titled = catalogue_product(7, title)
       in_shop = -> { shop(titled: [ titled ], of_studio: [ titled ]) }
       declare("7", title: title, basis: "title")
 
@@ -715,7 +834,7 @@ RSpec.describe Shopify::ProductPlan do
 
     it "is created beside a product with its title and its SKU, once it was prepared again: the second statue is the 2.0" do
       prepared
-      first = { "id" => "gid://shopify/Product/7", "title" => title, "status" => "ACTIVE" }
+      first = catalogue_product(7, title)
       variant = { "id" => "gid://shopify/ProductVariant/1", "sku" => "dragon-studio-messmer", "product" => first }
       in_shop = -> { shop(variants: [ variant ], titled: [ first ]) }
       expect(codes_of(plan_for(prepared, existing: in_shop.call).blockers)).to eq(%w[sku_in_shop])

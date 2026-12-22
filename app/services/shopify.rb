@@ -34,6 +34,19 @@ module Shopify
     end
   end
 
+  # What the shop has was asked for and not read completely: an answer that
+  # says less than the question, or a request for the list of products that
+  # failed. Never "the shop has none". code: the blocker a plan names it by
+  # (Shopify::ProductPlan).
+  class NotReadError < Error
+    attr_reader :code
+
+    def initialize(message = nil, code: "shop_not_read")
+      super(message)
+      @code = code
+    end
+  end
+
   # The API answered with errors for the query itself.
   class GraphqlError < Error
     attr_reader :codes

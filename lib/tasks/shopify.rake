@@ -167,6 +167,7 @@ namespace :shopify do
           else "for a person to decide"
           end
           puts "  #{match.basis.ljust(8)} #{match.product_id} (#{match.status.to_s.downcase}) \"#{match.title}\": #{mark}"
+          puts "           #{Shopify::Likeness.sentence(match.agreed)}" if match.agreed
         end
         next unless proposal.certain
 
@@ -181,6 +182,23 @@ namespace :shopify do
       abort "The shop could not be asked: #{e.message}"
     rescue Imports::Error => e
       abort "#{another ? 'Nothing was decided' : 'Not linked'}: #{e.message}"
+    end
+  end
+
+  desc "Which of the import's products the shop may have twice: created, linked and ready ones another product of the shop is like, and what agreed. " \
+       "Sends queries only and writes nothing. Options: PRODUCTS=12,15 (supplier product IDs; default: every product that is linked or ready)"
+  task duplicates: :environment do
+    client = Shopify::Client.new
+    abort "Shopify is not configured. Nothing was sent. See docs/SHOPIFY.md." unless client.configured?
+
+    ids = ENV["PRODUCTS"].to_s.split(",").filter_map { |id| id.strip[/\A\d+\z/]&.to_i }
+    scope = ids.any? ? PreparedProduct.where(id: PreparedProductSource.where(product_id: ids).select(:prepared_product_id)) : Shopify::DuplicateReport.scope
+    abort "No prepared product #{ids.any? ? 'was found for these IDs' : 'is linked or ready'}. Nothing was sent." if scope.none?
+
+    begin
+      puts Shopify::DuplicateReport.text(Shopify::DuplicateReport.new(client: client).call(scope))
+    rescue Shopify::Error => e
+      abort "The shop could not be asked: #{e.message}"
     end
   end
 

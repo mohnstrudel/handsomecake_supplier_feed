@@ -418,7 +418,9 @@ A problem either blocks or is a note:
 | `stock_undecided` | yes | The supplier's listing of a variant is unknown or closed: no starting stock can be given. A listing that is unknown only because its last reading is too old is read again by the push itself before the plan is built (see [The starting stock](#the-starting-stock)); the detail says what became of that reading and what a person can do ("Re-fetch details" on the listing's page). |
 | `preparation_due` | yes | Raised by the push, not the plan: it read a listing again for the starting stock, and the preparation is due again for it (`Imports::Pipeline#due_step`). Nothing is created; a person prepares the product again and reads the shop again. |
 | `starting_stock_zero` | no | The supplier sold out the variant: it is created with 0. |
-| `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a product of the same studio whose title has every word of the character's name (`Shopify::ExistingProducts`). The product the prepared one is linked to does not count; any other one does, also for a linked product, unless a person said it is another statue (see [Another statue](#another-statue)). |
+| `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a similar one: a product whose studio and name agree with ours (`Shopify::ExistingProducts`; see [How the shop is asked](#how-the-shop-is-asked)). The product the prepared one is linked to does not count; any other one does, also for a linked product, unless a person said it is another statue (see [Another statue](#another-statue)). A similar product only the wider rule of #104 finds stops a new product; beside a link it is the note `similar_beside_link`. The detail names what agreed. |
+| `shop_not_read`, `skus_not_read` | yes | The shop's products, or its variants with the planned SKUs, were not read completely (see [How the shop is asked](#how-the-shop-is-asked)): whether the shop has the product is not known. The next push reads them again. |
+| `similar_beside_link` | no | The product is linked, and the shop has another product that only the wider rule finds as similar. Nothing stops: a refill, a price, a cost, a discount and a completion go on. A person says whether that product is another statue; until then the scheduled run does not activate such a draft. |
 | `other_statue_in_shop` | no | The shop has a product a person said is another statue. |
 | `sku_of_other_statue` | yes | That product has one of the planned SKUs: the prepared product is numbered on its next preparation, or a person changes the SKU they set. |
 | `title_of_other_statue` | yes | That product has the whole title, and the product would be created: the prepared product is numbered on its next preparation, or a person changes the title they set. |
@@ -433,6 +435,88 @@ The earlier import created products that the supplier still lists, so the
 import meets products the shop has. Such a product is never created a second
 time. It is **linked**, and then **completed**: what it lacks is added, and
 nothing it has is replaced (owner, 2026-12-08).
+
+### How the shop is asked
+
+Whether the shop has a product already is asked of a complete reading of its
+products, and compared by code (#104). `Shopify::Catalogue` reads the ID, the
+title, the vendor and the status of every product, 250 a request, to the last
+page: drafts and unlisted products are in it. On 2026-12-22 the shop had 2,510
+products, and a reading took 11 requests, 4 seconds and 243 cost points. Only
+the SKUs are searched for, because that search is exact. A search for a title
+or a character lags behind a write, matches a vendor only as it is written and
+answers with a first few.
+
+One run of a push makes one reading, and its plans share it. The next run
+makes its own, so a write never rests on the reading of its dry run. No reading
+is kept in a table or a cache.
+
+A reading is complete or an error (`Shopify::NotReadError`), never "the shop
+has none": where a page is missing or its request failed, a product lacks its
+title, the shop counts more products than were read, or the list lacks a
+product the import created within the last hour (`ExistingProducts::RECENT`).
+The last one is a guard: that the shop lists a new product at once is assumed,
+not checked against the live shop. The product a plan is linked to is not
+looked for this way, and a product deleted in the shop right after its
+creation stands in the way until that hour is over. The plan is then blocked
+(`shop_not_read`), and the push records the step `shop_products` as `skipped`.
+Nothing is created, completed or activated. A maintenance run goes on as with
+any blocked plan: it lowers, offers the owner's own units and ends a discount,
+while a refill, a price and the start of a discount of a product the import
+created wait. A search for SKUs that has more variants than one answer holds,
+or an answer that does not say so, blocks alike (`skus_not_read`). Where the
+shop refuses the app, or throttles it for longer than the client waits, the
+run ends as with any other request: the step `shop` is `failed`.
+
+A product of the shop is **similar** when its studio agrees and one name
+agrees (`Shopify::Likeness`).
+
+**The studio** agrees when the shop's vendor is ours as written, or by its key
+(`Imports::Names.studio_key`: without "Studio" and "Toys", spaces, hyphens,
+case and accents). Ours is the vendor the plan would write, the prepared
+studio, or the studio of a listing. The shop's is the vendor, or the studio
+the title names after "by" or "von". A collaboration ("HX & LX Studio") has the
+key of each of its parts as well.
+
+**A name** of ours is the prepared character, or the character a listing
+states. The shop's name is what its title has before the first `|` and after
+the franchise. The name agrees when one of these holds:
+
+| Agrees | When | Ours | The shop's title |
+| --- | --- | --- | --- |
+| `contains` | every word of our name is in the shop's whole title | "Reze" | "Chainsaw Man - Bomb Girl Reze \| …" |
+| `contained` | every word of the shop's name is in our name (words like "the", "of" and "statue" aside) | "Leon S. Kennedy & Grace Ashcroft & T-501 Tyrant" | "Resident Evil Requiem - Leon & Grace \| …" |
+| `letters` | both are the same letters without spaces | "HuTao" | "Genshin Impact - Hu Tao \| …" |
+| `written` | our name has no Latin letter or digit, and the title has it as written | "胡桃" | "原神 - 胡桃 \| …" |
+
+Not similar, on purpose: one figure of several ("Luffy & Zoro" and "Luffy &
+Shanks"), a family name alone ("Illumi Zoldyck" and "Killua Zoldyck"), or some
+of the words. No score, no model and no photo plays a part.
+
+Before #104 only `contains` counted, with the vendor as written and the
+prepared character alone. A match keeps what agreed (`agreed` in
+`shop_pushes.matches`), and `whole` in it says whether that rule found it too.
+What only the wider rule finds stops a new product, and is a note beside a
+link (owner, 2026-12-22).
+
+Measured on 2026-12-22, with each of the shop's products taken as ours against
+all the others: the rule before flagged 124 of 2,507 products (4.9 %), this one
+flags 212 (8.5 %); of the 155 products since 2026-12-01, 7 and 13. Real second
+statues of a character are among them.
+
+`bin/rails shopify:duplicates` prints which of the import's products the shop
+may have twice. It reads the shop's products once and writes nothing:
+
+```bash
+bin/rails shopify:duplicates                  # every product that is linked or ready
+bin/rails shopify:duplicates PRODUCTS=13,15   # these supplier product IDs
+```
+
+It has three lists: products the import created, products linked to one the
+shop had, and products without a link. Each pair says what agreed, whether it
+is `new` (only the wider rule finds it) or `as before`, and whether a person
+said that it is another statue. Duplicates among products the import does not
+know are not in it (#51).
 
 ### The link
 
@@ -460,7 +544,7 @@ this application only.
 | --- | --- | --- |
 | `title` | A product of the shop has exactly the title. | By `CONFIRM=yes`, when it is the only one. |
 | `sku` | A variant of the shop has one of the product's SKUs. | Only by a person's word, unless the product has the whole title as well. |
-| `similar` | A product of the same studio names the same character. | Only by a person's word. |
+| `similar` | A product of the same studio whose name agrees with this one's (see [How the shop is asked](#how-the-shop-is-asked)). The task prints what agreed. | Only by a person's word. |
 
 A SKU alone is not certain (owner, 2026-12-09): it names studio and
 character, as many SKUs of the shop's older products do, and a studio makes
@@ -481,7 +565,8 @@ product that is found for a prepared one (by a SKU, the title, or as similar)
 and is not the same statue. Such a product stops the prepared one
 (`sku_in_shop`, `title_in_shop`, `similar_in_shop`) until a person says what
 it is: the same product (a link), or another statue (owner, 2026-12-09).
-Nothing else lifts that: no theme, no numbered SKU, no model.
+Nothing else lifts that: no theme, no numbered SKU, no model. The same word
+settles the note `similar_beside_link` of a product that is linked.
 
 The second is a decision of its own (`Imports::Decisions#declare_other_statue`,
 `#withdraw_other_statue`, table `other_statues`). It concerns one pair, a
@@ -1312,7 +1397,7 @@ location, are read back afterwards (`differs_after_write`).
 | `stock_location_unclear` | yes | The shop has not exactly one active location of its own. |
 | `shop_product_missing` | yes | The shop no longer has the linked product. Nothing is created again. |
 | `preview_outdated` | yes | What the run would send is not what the confirmed dry run showed. |
-| `plan_blocked` | no | Something blocks the plan: no refill, no price, cost or warehouse location, and for a product the import created no discount is started or followed. The end of a discount is written all the same, and a discount of a product the shop had does not wait (owner, 2026-12-13). |
+| `plan_blocked` | no | Something blocks the plan (also `shop_not_read`: the shop's products were not read completely, and the detail says why): no refill, no price, cost or warehouse location, and for a product the import created no discount is started or followed. The end of a discount is written all the same, and a discount of a product the shop had does not wait (owner, 2026-12-13). |
 | `stock_not_taken_over` | no | The shop had the product, and no person took its stock over. |
 | `stock_not_recorded` | no | A variant the import created whose starting stock is not known: it is not kept. |
 | `stock_location_changed` | no | The import keeps the variant's stock at another location than the shop's one location now. |

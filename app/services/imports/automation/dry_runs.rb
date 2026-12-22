@@ -45,6 +45,13 @@ module Imports
     # lock, the run reads no further listing; the dry runs go on, and say
     # why the stock of the rest is undecided. A refill of the scheduled
     # stock run reads its listing within the same limit (read_for_refill).
+    #
+    # The shop's products are read by every dry run anew. Once such a reading
+    # was not complete (ShopPush#shop_not_read?), the run notes it and reads
+    # them no further (NOT_READ_AGAIN): it makes no further dry run of a
+    # creation, a completion or an activation, which would all be blocked,
+    # and they are due at the next run. The stock goes on: a maintenance run
+    # lowers without that reading (#104).
     class DryRuns
       # refused: the supplier refused a reading of a listing.
       Result = Data.define(:stop, :out_of_time, :refused) do
@@ -53,7 +60,10 @@ module Imports
       end
       STOPS_THAT_BLOCK = %w[shop_refused shop_throttled shop_unreadable seal_failed].freeze
       # A dry run blocked for one of these did not read the shop's product.
-      NOT_READ = %w[product_busy references_missing references_outdated].freeze
+      NOT_READ = %w[product_busy references_missing references_outdated shop_not_read].freeze
+      # What a dry run says of the shop's products after a reading of the
+      # run that was not complete.
+      NOT_READ_AGAIN = "The shop's products were not read completely earlier in this run, and a run reads them no further after that: the next run does.".freeze
       # What a dry run says where the run read no further listing for it.
       NO_FURTHER_READING = {
         "reading_refused" => "The scheduled run reads no further listing in this run: the supplier refused a reading.",
@@ -69,14 +79,32 @@ module Imports
 
       # The client that is handed to the push: it notes the first error a
       # request of the run's ended in, which is how a refusal of the shop is
-      # told from a problem of one product.
+      # told from a problem of one product. An error of the list of the shop's
+      # products alone (Shopify::Catalogue::FAILURES) is kept apart: the
+      # stock goes on without that list. unread: the run knows already that
+      # it is not read completely, and it is not asked for again.
       class Watch < SimpleDelegator
-        attr_reader :error
+        attr_reader :error, :products_error
+        attr_accessor :unread
 
-        def query(...)
-          __getobj__.query(...)
+        def initialize(client, unread: false)
+          super(client)
+          @unread = unread
+        end
+
+        def query(document, *rest)
+          products = document == Shopify::Catalogue::QUERY
+          raise Shopify::NotReadError, NOT_READ_AGAIN if products && unread
+
+          __getobj__.query(document, *rest)
+        rescue Shopify::NotReadError
+          raise
         rescue Shopify::Error => e
-          @error ||= e
+          if products && Shopify::Catalogue::FAILURES.any? { |failure| e.is_a?(failure) }
+            @products_error ||= e
+          else
+            @error ||= e
+          end
           raise
         end
       end
@@ -103,7 +131,7 @@ module Imports
         return Result.new(stop: nil, out_of_time: false, refused: false) if due.empty?
 
         # A refusal the stock run met already (shop_failed) ends them before the first.
-        work(due.first(@run.batch_limit)) if ready? && !@stop
+        work(due.first(@run.batch_limit)) if ready? && !@stop && !products_unread?
         @run.bump(:dry_runs_waiting, due.size - @handled)
         Result.new(stop: @stop, out_of_time: @out_of_time == true, refused: @reading_stop == "reading_refused")
       end
@@ -139,7 +167,7 @@ module Imports
       # within the run's limit; it is no part of the due list. Returns the
       # ShopPush, or nil where none was made.
       def make_for(prepared)
-        return nil if @stop || !ready?
+        return nil if @stop || products_unread? || !ready?
 
         made = dry_run(prepared)
         made if made.is_a?(ShopPush)
@@ -170,9 +198,9 @@ module Imports
         push = Shopify::Push.new(by: BY, client: @watch, seal: @seal, now: @now, maintain: true, values: false,
                                  supplier_reader: reading ? method(:read_for_refill) : Writer::NO_LISTING,
                                  may_read_references: -> { NO_REFERENCE_READING }).call(prepared)
-        if (error = @watch.error)
-          stop_dry_runs(code_of(error), "The dry runs stopped: #{SHOP_STOPS[code_of(error)]} (#{error.class.name}). The rest wait for the next run.", error)
-        end
+        # What failed of the list of the shop's products alone does not end the stock.
+        stop_at(@watch.error) if @watch.error
+        products_read(push)
         push
       rescue Imports::Busy
         nil
@@ -184,13 +212,13 @@ module Imports
       # product's lock and has checked that it waits for nothing
       # (ActivationCheck). Returns the ShopPush, or nil where none was made.
       def activation_for(prepared)
-        return nil if @stop || !ready?
+        return nil if @stop || products_unread? || !ready?
 
         push = Shopify::Push.new(by: BY, client: @watch, seal: @seal, now: @now, activate: true, supplier_reader: Writer::NO_LISTING,
                                  may_read: ->(_ids) { Writer::NO_READING }, may_read_references: -> { NO_REFERENCE_READING }).call(prepared)
-        if (error = @watch.error)
-          stop_dry_runs(code_of(error), "The dry runs stopped: #{SHOP_STOPS[code_of(error)]} (#{error.class.name}). The rest wait for the next run.", error)
-        end
+        error = @watch.error || @watch.products_error
+        stop_at(error) if error
+        products_read(push)
         push
       rescue Imports::Busy
         nil
@@ -256,7 +284,7 @@ module Imports
           end
           make(prepared)
           @run.save!
-          break if @stop
+          break if @stop || products_unread?
         end
       end
 
@@ -313,11 +341,29 @@ module Imports
       def count(push)
         @run.bump(outcome(push))
         listings_read(push)
-        if (error = @watch.error)
-          stop_dry_runs(code_of(error), "The dry runs stopped: #{SHOP_STOPS[code_of(error)]} (#{error.class.name}). The rest wait for the next run.", error)
+        if (error = @watch.error || @watch.products_error)
+          stop_at(error)
         elsif push.steps.any? { |step| step["name"] == "selling_plan" && step["status"] == "failed" }
           stop_dry_runs("seal_failed", "The dry runs stopped: #{SHOP_STOPS['seal_failed']}. The rest wait for the next run.")
         end
+        products_read(push)
+      end
+
+      # --- the shop's products ------------------------------------------------------
+
+      # Whether a dry run of this run did not read the shop's products completely.
+      def products_unread? = @watch&.unread == true
+
+      # Notes, once, that a dry run did not read them completely, and keeps
+      # the run from reading them again.
+      def products_read(push)
+        return if products_unread? || !push.shop_not_read?
+
+        @watch.unread = true
+        why = push.steps.detect { |step| step["name"] == Shopify::Catalogue::STEP }.dig("errors", 0, "message")
+        @run.note("shop_not_read", "#{why} The run read them no further: what that keeps from being created, completed or activated waits for the " \
+                                   "next run, and of the stock only the refills do.")
+        EventLog.warn("import.automation_shop_not_read", run: @run.id, prepared_product: push.prepared_product_id)
       end
 
       # --- the supplier's listings --------------------------------------------------
@@ -399,6 +445,10 @@ module Imports
         code = code_of(reading.error)
         stop_dry_runs(code, "No dry run was made: the shop's references could not be read, #{SHOP_STOPS[code]} (#{reading.error.class.name}). What was stored is unchanged.", reading.error)
         false
+      end
+
+      def stop_at(error)
+        stop_dry_runs(code_of(error), "The dry runs stopped: #{SHOP_STOPS[code_of(error)]} (#{error.class.name}). The rest wait for the next run.", error)
       end
 
       def stop_dry_runs(code, detail, error = nil)

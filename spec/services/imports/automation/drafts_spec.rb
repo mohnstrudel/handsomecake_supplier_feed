@@ -235,6 +235,53 @@ RSpec.describe Imports::Automation::Drafts do
           expect(Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 10)).summary["waiting"]).to include("step_not_planned" => 1)
         end
 
+        # #104: the shop has it under a shorter name.
+        it "is a product of the shop whose shorter name agrees: its dry run is blocked, and nothing is attempted" do
+          stub_const("CHARACTERS", [ nil, "Malenia Blade of Miquella" ])
+          prepared = ready(1)
+          open_shop(products: [ shop_product(title: "Elden Ring - Malenia | 1:4 Resin Statue | by Studio 1", vendor: "Studio 1") ])
+
+          run = automate
+
+          expect(run.counts).to include("dry_runs_blocked" => 1, "drafts_created" => 0)
+          blocked = scheduled.where(prepared_product: prepared).last
+          expect(blocked.problems.select { |problem| problem["blocks"] }.sole).to include("code" => "similar_in_shop", "detail" => a_string_including("may be this statue"))
+          expect(Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 10)).refusal(prepared.reload, blocked).code).to eq("dry_run_blocked")
+          expect(shop.mutations).to be_empty
+          expect(attempts).to be_empty
+        end
+
+        it "is the draft the run created a moment before for the same statue: the second write reads the shop itself" do
+          stub_const("CHARACTERS", [ nil, "Malenia", "Malenia Blade of Miquella" ])
+          open_shop
+          listing(1, studio: "Studio 1")
+          listing(2, studio: "Studio 1")
+
+          run = automate
+
+          expect(run.counts).to include("dry_runs_create" => 2, "drafts_created" => 1)
+          expect(created).to eq(1)
+          expect(shop.products.size).to eq(1)
+          second = writes.last
+          expect(writes.map(&:status)).to eq(%w[done blocked])
+          expect(second.problems.select { |problem| problem["blocks"] }.sole).to include("code" => "similar_in_shop", "detail" => a_string_including(shop.product["id"]))
+        end
+
+        # That a new product is listed at once is assumed (Shopify::ExistingProducts::RECENT).
+        it "is any other product while the shop's list lacks the draft the run created a moment before" do
+          open_shop
+          listing(1)
+          listing(2)
+          shop.on("CreateProduct") { shop.unlisted.replace(shop.products.keys) }
+
+          run = automate
+
+          expect(run.counts).to include("dry_runs_create" => 2, "drafts_created" => 1, "drafts_blocked" => 1)
+          expect(run).to have_attributes(status: "done", write_stop: "write_blocked")
+          expect(created).to eq(1)
+          expect(writes.last.blockers.sole).to include("code" => "shop_not_read", "detail" => a_string_including("#{shop.product['id']}, which the import created"))
+        end
+
         it "is a pre-order without Seal: it gets no dry run, so no draft" do
           open_shop
           listing(1, availability: "preorder")
@@ -736,7 +783,7 @@ RSpec.describe Imports::Automation::Drafts do
         it "of the shop, met by a dry run of the drafts, ends the writes before the next product" do
           open_shop
           dry_runs_an_hour_ago(1, 2, 3)
-          shop.on("ExistingProducts") { raise Faraday::ConnectionFailed, "reset" }
+          shop.on("ShopCatalogue") { raise Faraday::ConnectionFailed, "reset" }
 
           run = automate
 
@@ -744,6 +791,27 @@ RSpec.describe Imports::Automation::Drafts do
           expect(attempts).to be_empty
           expect(run).to have_attributes(status: "blocked", shop_stop: "shop_unreadable", write_stop: "shop_stopped")
           expect(run.counts).to include("drafts_left" => 1)
+        end
+
+        # #104
+        it "to give the shop's products completely creates nothing, and is no doubt: the next run creates" do
+          open_shop
+          dry_runs_an_hour_ago(1, 2)
+          shop.uncounted = 1
+          dry_runs = scheduled.count
+
+          run = automate
+
+          expect(run).to have_attributes(status: "done", shop_stop: nil, write_stop: nil)
+          # The first found it out; the second would only say so again.
+          expect(scheduled.count).to eq(dry_runs + 1)
+          expect(run.counts).to include("drafts_created" => 0, "drafts_left" => 2)
+          expect(codes(run)).to eq(%w[shop_not_read])
+          expect(attempts).to be_empty
+          expect(shop.mutations).to be_empty
+
+          shop.uncounted = 0
+          expect(travel(1.hour) { automate }.counts["drafts_created"]).to be_positive
         end
 
         it "of the shop's dry runs means no draft at all" do

@@ -26,13 +26,13 @@ RSpec.describe Shopify::ProductLinks do
     prepared.reload
   end
 
-  def product(id, name = title, status: "ACTIVE") = { "id" => "gid://shopify/Product/#{id}", "title" => name, "status" => status }
+  def product(id, name = title, status: "ACTIVE") = catalogue_product(id, name, vendor: "Dragon Studio", status: status)
 
   # A shop with these products under the title, and these of the studio.
   def links(same: [], of_studio: same, skus: [], one: nil)
     stub_shop_references(
-      "ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => skus } }),
-      "ExistingProducts" => ->(variables) { shopify_ok({ "products" => { "nodes" => variables["query"].start_with?("title:") ? same : of_studio } }) },
+      "ExistingVariants" => shopify_ok({ "productVariants" => page(skus) }),
+      "ShopCatalogue" => shopify_ok(shop_catalogue((same + of_studio).uniq)),
       "ExistingProduct" => shopify_ok({ "product" => one })
     )
     shopify_requests.clear
@@ -87,6 +87,15 @@ RSpec.describe Shopify::ProductLinks do
       proposal = links(of_studio: [ product(8, "Elden Ring - Messmer the Impaler | Resin Statue | by Dragon Studio") ]).proposal(prepared)
 
       expect(proposal.matches.sole).to have_attributes(basis: "similar", titled?: false)
+      expect(proposal.certain).to be_nil
+    end
+
+    # #104: only the wider rule finds it.
+    it "is never certain for a product whose shorter or longer name agrees: a person decides" do
+      prepared.update_columns(character: "Messmer the Impaler of the Shadow")
+      proposal = links(of_studio: [ product(8, "Elden Ring - Messmer | Resin Bust | by Dragon Studio") ]).proposal(prepared.reload)
+
+      expect(proposal.matches.sole).to have_attributes(basis: "similar", wider?: true, titled?: false)
       expect(proposal.certain).to be_nil
     end
 

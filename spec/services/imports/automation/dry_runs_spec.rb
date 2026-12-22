@@ -64,9 +64,9 @@ RSpec.describe Imports::Automation::DryRuns do
       expect(scheduled.pluck(:status, :action, :dry_run, :started_by).uniq).to eq([ [ "planned", "create", true, "scheduled run" ] ])
       expect(scheduled.map(&:prepared_product_id)).to match_array(PreparedProduct.ids)
       # What the dry runs cost the shop: one query to see whether it answers, then per
-      # new product the scopes, its SKUs, its title, its studio and character, and the
+      # new product the scopes, its SKUs, the shop's products (one page here), and the
       # definition of the entry it would create (its studio, which the shop lacks).
-      expect(shopify_operations.tally).to eq("PushScopes" => 3, "ExistingVariants" => 2, "ExistingProducts" => 4, "PushEntryType" => 2)
+      expect(shopify_operations.tally).to eq("PushScopes" => 3, "ExistingVariants" => 2, "ShopCatalogue" => 2, "PushEntryType" => 2)
       expect(sent_kinds).to eq(%w[query])
       expect(shop.mutations).to be_empty
       expect(ShopProduct.count).to eq(0)
@@ -358,6 +358,26 @@ RSpec.describe Imports::Automation::DryRuns do
       expect(run.counts).to include("dry_runs_create" => 1, "dry_runs_blocked" => 1, "dry_runs_waiting" => 1)
       expect(scheduled.last.steps.sole).to include("name" => "shop", "status" => "failed")
       expect(codes(run)).to eq(%w[shop_unreadable])
+    end
+
+    # #104: what one reading of the shop's products lacks, every product of the run would.
+    it "makes no further dry run where the shop's products were not read completely, notes it, and makes them all at the next run" do
+      open_shop
+      (1..3).each { |number| ready(number) }
+      shop.uncounted = 1
+
+      run = automate
+
+      expect(run).to have_attributes(status: "done", shop_stop: nil)
+      expect(codes(run)).to eq(%w[shop_not_read])
+      expect(run.counts).to include("dry_runs_create" => 0, "dry_runs_blocked" => 1, "dry_runs_waiting" => 2)
+      expect(scheduled.sole.blockers.map { |problem| problem["code"] }).to eq(%w[shop_not_read])
+      expect(shopify_operations.count("ShopCatalogue")).to eq(1)
+
+      shop.uncounted = 0
+      run = travel(1.hour) { automate }
+      expect(run.counts).to include("dry_runs_create" => 3, "dry_runs_blocked" => 0, "dry_runs_waiting" => 0)
+      expect(codes(run)).to eq([])
     end
 
     it "has its references read again before a plan would refuse them as too old, by queries" do

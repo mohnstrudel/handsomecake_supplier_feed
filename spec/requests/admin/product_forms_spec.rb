@@ -224,8 +224,10 @@ RSpec.describe "The forms of a product's page", type: :request do
     listing
   end
 
-  # The stand-in shop with these products, its references read. A new one takes the requests from then on.
+  # The stand-in shop with these products, its references read. A new one takes the requests from then on. It lacks what
+  # the import created in the one before, so that was not a moment ago (Shopify::ExistingProducts::RECENT).
   def shop_with(*products)
+    ShopProduct.update_all(created_at: 2.hours.ago)
     shop = WritableShop.new(self, products: products)
     Shopify::ReferenceSync.call(client: shopify_client)
     shop

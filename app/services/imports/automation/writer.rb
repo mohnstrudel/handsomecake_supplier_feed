@@ -64,7 +64,8 @@ module Imports
         confirmed = RELEASES.fetch(kind).call && confirmation.confirmed?
         return unconfirmed(prepared, confirmation) unless confirmed
 
-        @client = DryRuns::Watch.new(Shopify::Client.new(allow_mutations: confirmed))
+        # A stock write whose dry run went without the shop's products goes without them too: it writes what the dry run showed.
+        @client = DryRuns::Watch.new(Shopify::Client.new(allow_mutations: confirmed), unread: preview.shop_not_read?)
         seal = kind == :draft ? Seal::Client.new(allow_writes: confirmed) : Seal::Client.new
         Shopify::Push.new(by: BY, client: @client, seal: seal, write: confirmed, maintain: kind == :stock, activate: kind == :activation, values: false, now: @now,
                           supplier_reader: NO_LISTING,

@@ -1617,7 +1617,8 @@ daily report lists an open proposal under "Waiting" every day.
 **A known limit:** a pre-order rebuilt as a pre-order, and any pair whose
 new listing is not in stock, gets no proposal: its product goes to the
 owner's own units, otherwise 0, and the new listing stops as a possible
-duplicate (`possible_duplicate`, `sku_in_shop`, `title_in_shop`). Nothing
+duplicate (`possible_duplicate`, `sku_in_shop`, `title_in_shop`,
+`similar_in_shop`). Nothing
 joins the two (joining any two listings is #25). A proposal nobody decides
 stays open and holds the stock, with no time limit (owner, 2026-12-14),
 and the daily report lists it every day. A new listing whose earlier step
@@ -1808,7 +1809,8 @@ product nobody holds whose dry run is due: the product's latest push is not a
 dry run, is older than `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` (24), is older
 than the product's last preparation, change or decision, or was blocked
 before it read the product (`product_busy`, `references_missing`,
-`references_outdated`). Products without a dry run first, then the oldest;
+`references_outdated`) or because the shop's products were not read completely
+(`shop_not_read`). Products without a dry run first, then the oldest;
 at most `IMPORT_AUTOMATION_LIMIT` a run.
 
 A dry run is the path of a person's preview: `Shopify::Push` without a
@@ -1853,6 +1855,13 @@ in the way, recorded with the reason), or nothing to send.
   shop's message, and counts as the product's reading: it is made again
   after `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` or after a change, not every
   hour.
+* **Where the shop's products were not read completely** (`shop_not_read`;
+  [`SHOPIFY.md`](SHOPIFY.md), "How the shop is asked"), the run notes it and
+  reads them no further: it makes no further dry run of a product to create,
+  complete or activate, and all of them are due at the next run. That is no
+  stop and does not make the run `blocked`. The stock run goes on without that
+  reading: it cuts to 0 and lowers, and refills wait. Its write takes over
+  that its dry run went without it.
 * **The supplier's listing is read again** where a dry run of a product it
   would create needs it for the starting stock, as a person's dry run does
   ([`SHOPIFY.md`](SHOPIFY.md), "The starting stock"; owner, 2026-12-11):
@@ -1920,7 +1929,7 @@ a person:
 | `successor_open` | A successor listing is proposed for it, on either side. |
 | `variant_values_from_model` | A model named an edition or a colour of an active variant, and `IMPORT_AUTOMATION_MODEL_VARIANTS` is off (decision B). A value a person set passes. |
 | `no_dry_run` | Its latest push is no dry run. |
-| `dry_run_blocked` | Its dry run found something in the way (`sku_in_shop`, `title_in_shop`, `similar_in_shop`, `stock_undecided`, `preparation_due`, an entry the shop lacks, …). |
+| `dry_run_blocked` | Its dry run found something in the way (`sku_in_shop`, `title_in_shop`, `similar_in_shop`, also where the shop has the statue under a shorter or differently written name, #104; `stock_undecided`, `preparation_due`, an entry the shop lacks, …). |
 | `not_a_creation` | Its dry run would not create it. |
 | `step_not_planned` | A step of its dry run could not be planned: Seal without exactly one rule of the name, a group this app cannot fill, or Seal could not be asked. |
 | `draft_would_lack` | Its dry run noted something other than `selling_plan_through_seal` and `other_statue_in_shop` (`DraftCheck::NOTES_THAT_PASS`, an allow-list): a missing translation, metafield, type or warehouse location, an instalment plan a person adds, a missing scope, a studio the shop lacks (decision E), a new listing that is sold out, or any note added later. |
@@ -1985,10 +1994,17 @@ the push records what it had sent as `failed`; the next run closes the row
 as `unknown`, notes `draft_unknown`, ends as `blocked`, and creates no draft
 that business day. A draft that was created and not linked (the answer
 never came) stands in the way of its product's next dry run (`sku_in_shop`,
-`title_in_shop`): a person looks in the shop and links it. A draft the run
-created and left unfinished (Seal failed after the creation, an image that
-failed) is linked, so every later push of it is a completion: a person's
-(decision D).
+`title_in_shop`): a person looks in the shop and links it. Each write reads
+the shop's products itself (docs/SHOPIFY.md, "How the shop is asked"), so of
+two new products for one statue the second finds the draft of the first
+(`similar_in_shop`) and is not created. This assumes that the shop lists a new
+product at once, which was not checked against the live shop. The guard for
+it: where the list lacks a product the import created within the last hour,
+the reading is not complete (`shop_not_read`), and nothing is created on it. A
+write that is blocked for this is the product's one attempt all the same: a
+person pushes it. A draft the run created and left unfinished (Seal failed
+after the creation, an image that failed) is linked, so every later push of it
+is a completion: a person's (decision D).
 
 **Who it contacts.** The shop, with queries for the dry run and the
 mutations of the creation; Seal, to append a pre-order to its rule, as a
@@ -2048,7 +2064,9 @@ scheduled run's, `planned`, sending something, its one step after the
 readings the planned step `activate`, and noting nothing but what
 `ActivationCheck::NOTES_THAT_PASS` names (`selling_plan_through_seal`,
 `other_statue_in_shop`, the two the drafts pass). Every other note of a
-plan, a completion or a push waits (`NOTES_THAT_WAIT`). What the
+plan, a completion or a push waits (`NOTES_THAT_WAIT`), among them
+`similar_beside_link`: the shop has another product that may be the same
+statue, and a person says whether it is (`notes_wait`; #104). What the
 activation itself refuses stays in `Shopify::Push` and reaches the run as
 a blocked dry run (`nothing_to_activate`, `not_created_by_import`,
 `shop_product_missing`, `not_a_draft`, `draft_incomplete`, `draft_differs`,
@@ -2301,7 +2319,8 @@ model work or the dry runs stopped, `write_stop` why the drafts stopped,
 activations stopped, `activation_errors` the products whose activation
 broke off with an error, `ai_cost_usd` what the run's model calls cost (`BigDecimal`), and
 the notes say it in sentences, also why no further listing was read
-(`reading_limit`, `reading_refused`, `reading_busy`, `reading_held_back`).
+(`reading_limit`, `reading_refused`, `reading_busy`, `reading_held_back`), or
+that the shop's products were not read completely (`shop_not_read`).
 The page of the scheduled runs (`/admin/import_runs`) shows the listings
 read and why the readings ended. Nothing of a prompt, a supplier's text or
 a credential is in the row or the log. The events are

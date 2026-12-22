@@ -135,7 +135,10 @@ RSpec.describe Shopify::Push do
 
       expect(push.status).to eq("blocked")
       expect(push.matches).to eq([ {
-        "product_id" => "gid://shopify/Product/7001", "title" => title, "status" => "ACTIVE", "basis" => "title", "sku" => nil, "bases" => %w[title similar], "skus" => []
+        "product_id" => "gid://shopify/Product/7001", "title" => title, "status" => "ACTIVE", "basis" => "title", "sku" => nil, "bases" => %w[title similar], "skus" => [],
+        "agreed" => {
+          "studio" => "Dragon Studio", "studio_from" => "vendor", "name" => "Messmer", "name_from" => "character", "how" => "contains", "words" => %w[messmer], "whole" => true
+        }
       } ])
       expect(push.plan_digest).to eq(Shopify::ProductPlan.call(prepared.reload).digest)
     end
@@ -392,6 +395,100 @@ RSpec.describe Shopify::Push do
       expect(push).to have_attributes(status: "failed", dry_run: false)
       expect(push.steps.sole).to include("name" => "shop", "status" => "failed")
       expect(prepared.reload.shop_product).to be_nil
+    end
+  end
+
+  # #104: one complete reading of the shop's products for one run.
+  describe "the reading of the shop's products" do
+    def catalogue_reads = shopify_operations.count("ShopCatalogue")
+
+    it "is made once by a write that creates, whose plans share it, and anew by the next run of the same push" do
+      prepared = prepared_for
+      push = described_class.new(by: by, client: writer, seal: no_seal, write: true)
+
+      expect(push.call(prepared).action).to eq("create")
+      expect(catalogue_reads).to eq(1)
+
+      # The product another one of the shop is now: the second run sees it.
+      shop.products["gid://shopify/Product/7001"] = shop_product
+      expect(push.call(prepared.reload)).to have_attributes(status: "blocked", action: "complete")
+      expect(catalogue_reads).to eq(2)
+      expect(codes(ShopPush.last)).to include("title_in_shop")
+    end
+
+    it "is not that of the dry run a write confirms: a product that came in between stops the write" do
+      prepared = prepared_for
+      preview = dry_run(prepared)
+      shop.products["gid://shopify/Product/7001"] = shop_product("title" => "Elden Ring - Impaler | Resin Statue | by Dragon Studio")
+
+      push = described_class.new(by: by, client: writer, seal: no_seal, write: true).call(prepared, confirms: preview)
+
+      expect(preview.status).to eq("planned")
+      expect(push.status).to eq("blocked")
+      expect(push.problems.select { |problem| problem["blocks"] }.sole).to include("code" => "similar_in_shop", "detail" => a_string_including("the supplier's name \"Messmer the Impaler\" (\"impaler\")"))
+      expect(shop.mutations).to be_empty
+    end
+
+    it "stops a creation where it is not complete: a dry run and a write are blocked, the reading is a step, and nothing is sent" do
+      prepared = prepared_for
+      shop.uncounted = 1
+      why = "The shop's products were not read completely: the shop counts 1, and 0 were read."
+
+      [ dry_run(prepared), write(prepared) ].each do |push|
+        expect(push).to have_attributes(status: "blocked", action: "create", matches: nil, shop_not_read?: true, steps_after_readings: [])
+        expect(push.blockers.sole).to include("code" => "shop_not_read", "detail" => a_string_starting_with("#{why} Whether the shop has another product like this one is not known"))
+        expect(push.steps.sole).to include("name" => "shop_products", "status" => "skipped", "operation" => "ShopCatalogue", "errors" => [ { "message" => a_string_starting_with(why) } ])
+      end
+      expect(Shopify::PushReport.text(ShopPush.last, prepared)).to include("skipped  shop_products   ShopCatalogue: not read completely\n           #{why}")
+      expect(shop.mutations).to be_empty
+      expect(ShopProduct.count).to eq(0)
+    end
+
+    it "stops the completion and the activation of a linked product where it is not complete" do
+      prepared = prepared_for
+      write(prepared)
+      shop.mutations.clear
+      shop.uncounted = 1
+
+      completion = write(prepared.reload)
+      activation = described_class.new(by: by, client: writer, seal: no_seal, write: true, activate: true).call(prepared.reload)
+
+      expect([ completion, activation ].map { |push| [ push.action, push.status, push.blockers.map { |problem| problem["code"] } ] }).to eq([
+        [ "complete", "blocked", %w[shop_not_read] ], [ "activate", "blocked", %w[shop_not_read] ]
+      ])
+      expect(shop.mutations).to be_empty
+    end
+
+    it "is not complete where it lacks a product the import just created: another one is not created, and the first goes on" do
+      first = prepared_for
+      write(first)
+      shop.unlisted << shop.product["id"]
+      second = prepare(supplier_listing(**attributes, studio: "Prime 1 Studio")).prepared
+      shop.mutations.clear
+
+      push = write(second.reload)
+
+      expect(push.status).to eq("blocked")
+      expect(push.blockers.sole).to include("code" => "shop_not_read", "detail" => a_string_including("#{shop.product['id']}, which the import created within the last hour"))
+      expect(shop.mutations).to be_empty
+      expect(dry_run(first.reload)).to have_attributes(status: "planned", action: "complete")
+
+      travel(61.minutes) { expect(codes(dry_run(second.reload))).not_to include("shop_not_read") }
+    end
+
+    it "blocks where the request for it failed, and ends the run where the shop refuses it" do
+      prepared = prepared_for
+      shop.on("ShopCatalogue") { raise Faraday::ConnectionFailed, "reset" }
+      expect(dry_run(prepared).blockers.sole).to include("code" => "shop_not_read", "detail" => a_string_including("not read completely: The request to Shopify failed"))
+
+      allow(shop).to receive(:answer).and_wrap_original do |original, body|
+        Shopify::Document.name(body["query"]) == "ShopCatalogue" ? { status: 403, body: "{}" } : original.call(body)
+      end
+      { "blocked" => dry_run(prepared), "failed" => write(prepared) }.each do |status, push|
+        expect(push).to have_attributes(status: status, problems: [])
+        expect(push.steps.sole).to include("name" => "shop", "status" => "failed", "errors" => [ { "message" => "Shopify rejected the access token (HTTP 403)." } ])
+      end
+      expect(shop.mutations).to be_empty
     end
   end
 

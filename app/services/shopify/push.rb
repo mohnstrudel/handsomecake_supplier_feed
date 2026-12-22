@@ -136,6 +136,9 @@ module Shopify
       @finished = nil
       @sent_stock = nil
       @reading = @references_reading = nil
+      # What the shop has is read once for the plans of one run, and by every
+      # run anew: a write does not rest on the reading of its dry run (#104).
+      @existing = nil
       if @confirms && (refusal = Preview.refusal(@confirms, @prepared, now: @now.call, by: @by) || other_kind)
         blocker("preview_outdated", refusal)
         return finish("blocked", nil)
@@ -149,6 +152,7 @@ module Shopify
       @action = kind_of(plan)
       @matches = plan.matches
       @digest = plan.digest
+      unread_products(plan)
       blocker("preview_outdated", Preview::CHANGED) if @confirms && Preview.changed?(@confirms, plan)
       return finish("blocked", plan) if blocked?
 
@@ -218,7 +222,8 @@ module Shopify
     def kind_of(plan) = (ACTIVATE if @activate) || (Maintenance::MAINTAIN if @maintain) || plan.action
 
     # existing: what asks the shop for products it has already (nil: it is not asked).
-    def build_plan(existing: ExistingProducts.new(client: @client))
+    # One reader for one run (#run), and with it one reading of the shop's products.
+    def build_plan(existing: (@existing ||= ExistingProducts.new(client: @client)))
       @prepared.reload
       ProductPlan.call(
         @prepared, references: references, existing: existing, now: @now.call, readings: @reading&.told || {}, reference_reading: @references_reading&.sentence
@@ -261,6 +266,17 @@ module Shopify
       @action = kind_of(plan)
       @digest = plan.digest
       finish("blocked", plan)
+    end
+
+    # A reading of the shop's products that was not complete is a step of
+    # the run, as the other readings are (ShopPush::READINGS): a maintenance
+    # run goes on without it and records no blocker of the plan, and the
+    # scheduled run tells from the step that it need not read them again
+    # (ShopPush#shop_not_read?).
+    def unread_products(plan)
+      unread = plan.blockers.detect { |problem| problem.code == "shop_not_read" } or return
+
+      step(Catalogue::STEP, "skipped", operation: Catalogue::OPERATION, errors: [ { "message" => unread.detail } ])
     end
 
     # --- the supplier's listings ---------------------------------------------------

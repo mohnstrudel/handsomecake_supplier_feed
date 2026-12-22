@@ -272,6 +272,7 @@ The log is JSON lines (section 11). What to look for:
 | `import.automation_refused` | The supplier's host refused access while the run prepared a listing. The run ends there, `blocked`, with exit status 1 (`AGENTS.md`, rule 7); the next run asks again. | `/admin/import_runs`: `blocked`, with the refusal as a note. |
 | `import.automation_dry_runs_stopped` | The dry runs stopped. `code` is `shop_not_configured`, `shop_refused`, `shop_throttled`, `shop_unreadable` or `seal_failed`; all but the first make the run `blocked`. | `/admin/import_runs` and the panel on `/admin/imports`: "dry runs stopped: …". |
 | `import.automation_reading_stopped` | The dry runs read no further listing for a starting stock in this run: `reading_refused` (the supplier refused) or `reading_busy` (a synchronisation held its lock). | `/admin/import_runs`: the run's notes. The product's section "Shop": its dry run says why it waits. |
+| `import.automation_shop_not_read` | A dry run did not read the shop's products completely, so whether the shop has a product already was not known. The run read them no further; the stock was lowered all the same. The next run reads them again: act only if it repeats. | `/admin/import_runs`: the run's note names what was missing. |
 | `import.automation_skipped` | Another run was working, one started by hand for example; this one did nothing. | `/admin/import_runs`: `skipped`. |
 | `import.automation_interrupted` | A run was stopped by a signal (the Scheduler stops its dyno at the end of the interval; a restart), or its process died and the next run closed it. The next run takes up what was left. | `/admin/import_runs`: `interrupted`. |
 | `import.automation_off` | The stage is off, or set to a value that is not a stage (then a warning that names it). Nothing was done or recorded. | `/admin/imports`: the panel says "Off" and names a value that is not a stage. |
@@ -1342,6 +1343,7 @@ heroku config:set SHOPIFY_CLIENT_ID=<client id> SHOPIFY_CLIENT_SECRET=<client se
 heroku run bin/rails shopify:inspect              # how the shop is set up; queries only
 heroku run bin/rails shopify:references           # what a product refers to; a push reads it again when older than a day
 heroku run bin/rails shopify:link                 # which products the shop already has; links nothing unasked
+heroku run bin/rails shopify:duplicates           # which of the import's products the shop may have twice; writes nothing
 heroku run bin/rails shopify:push                 # DRY RUN of the push for every product that is ready
 ```
 

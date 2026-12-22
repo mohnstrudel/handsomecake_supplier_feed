@@ -33,9 +33,7 @@ module Shopify
 
     def proposal(prepared)
       plan = ProductPlan.call(prepared, references: @references)
-      matches = @existing.matches(
-        skus: plan.skus, title: prepared.title, studio: plan.product&.dig("vendor") || prepared.studio, character: prepared.character
-      )
+      matches = @existing.matches(**ExistingProducts.asked(prepared, skus: plan.skus, vendor: plan.product&.dig("vendor")))
       ids = matches.map(&:product_id)
       taken = ShopProduct.where(shopify_product_id: ids).where.not(prepared_product_id: prepared.id).pluck(:shopify_product_id)
       others = prepared.other_statues.map(&:shopify_product_id) & ids
