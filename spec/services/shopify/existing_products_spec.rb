@@ -124,9 +124,47 @@ RSpec.describe Shopify::ExistingProducts do
     asked = described_class.asked(prepared.reload, skus: %w[a], vendor: "Ling Yue Studio")
     expect(asked).to eq(
       skus: %w[a], title: "One Piece - Monkey D. Luffy", studio: "Ling Yue Studio", character: "Monkey D. Luffy",
-      studios: [ "LingYue", "LingYue Studio" ], names: [ [ "Gear 4 Tankman Luffy", "listing" ] ]
+      studios: [ "LingYue", "LingYue Studio" ], names: [ [ "Gear 4 Tankman Luffy", "listing" ] ], own: nil
     )
     expect(described_class.asked(prepared, skus: [], vendor: nil)).to include(studio: "LingYue")
+
+    prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7", origin: "existing", linked_by: "owner@example.com")
+    expect(described_class.asked(prepared.reload, skus: [], vendor: nil)).to include(own: "gid://shopify/Product/7")
+  end
+
+  # That a new product is listed at once is assumed: what the import knows it created is looked for.
+  describe "a product the import created a moment ago" do
+    def created(id, origin: "created", at: 59.minutes.ago)
+      create(:prepared_product).create_shop_product!(shopify_product_id: "gid://shopify/Product/#{id}", origin: origin, linked_by: "scheduled run", created_at: at)
+    end
+    def asked(own: nil) = existing.matches(skus: [], title: "Any", studio: "ANE Studio", character: "Reze", own: own)
+
+    before { shop_with(catalogue_product(1, "Chainsaw Man - Power | by ANE Studio")) }
+
+    it "makes the reading incomplete where the list lacks it, and names it" do
+      created(1)
+      created(8)
+
+      message = "The shop's products were not read completely: gid://shopify/Product/8, which the import created within the last hour, is not in the list. " \
+                "If it was deleted in the shop, this ends an hour after the creation."
+      expect { asked }.to raise_error(Shopify::NotReadError, message) { |error| expect(error.code).to eq("shop_not_read") }
+      expect { existing.with_title("Any") }.to raise_error(Shopify::NotReadError)
+      expect { existing.alike(studio: "ANE Studio", character: "Reze") }.to raise_error(Shopify::NotReadError)
+
+      created(9)
+      expect { described_class.new(client: shopify_client).with_title("Any") }.to raise_error(Shopify::NotReadError, %r{Product/8, gid://shopify/Product/9, which .* are not in the list\. If they were})
+    end
+
+    it "is not missed where it is the product's own, is older than an hour, was the shop's before, or is created after the reading began" do
+      created(8)
+      expect(asked(own: "gid://shopify/Product/8")).to eq([])
+      created(9)
+      expect(asked(own: "gid://shopify/Product/8")).to eq([])
+
+      ShopProduct.where(shopify_product_id: %w[gid://shopify/Product/8 gid://shopify/Product/9]).update_all(created_at: 61.minutes.ago)
+      created(10, origin: "existing")
+      expect(described_class.new(client: shopify_client).with_title("Any")).to eq([])
+    end
   end
 
   it "reads a match recorded before #104 as one the rule of then found" do

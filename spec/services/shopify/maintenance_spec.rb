@@ -307,6 +307,18 @@ RSpec.describe Shopify::Push, "maintaining a product" do
       expect(shop.stock_of(sku)).to eq(0)
     end
 
+    it "does so also where the list lacks another product the import just created" do
+      prepared = created_product
+      create(:prepared_product).create_shop_product!(shopify_product_id: "gid://shopify/Product/7009", origin: "created", linked_by: by)
+      listing(prepared).update_columns(availability: "out_of_stock", last_scraped_at: Time.current)
+
+      preview, push = maintained(prepared)
+
+      expect(note(preview)["detail"]).to include("(shop_not_read)", "gid://shopify/Product/7009, which the import created within the last hour")
+      expect(push.status).to eq("done")
+      expect(shop.stock_of(sku)).to eq(0)
+    end
+
     it "offers the owner's own units" do
       prepared = created_product
       Imports::Decisions.new(prepared, by: by).record_purchase(variant, quantity: 3, purchased_on: Date.current, reference: "PO-1")

@@ -10,7 +10,18 @@ module Shopify
   # shop could not be read completely, that is a Shopify::Error
   # (NotReadError) and never an empty answer (docs/SHOPIFY.md, "How the shop
   # is asked").
+  #
+  # That the list has a product at once after its creation is assumed, and
+  # guarded where the import knows better: a product it created within the
+  # last hour (RECENT) that the list lacks makes the reading incomplete.
+  # Without that, the second of two new products for one statue would be
+  # created. The prepared product's own link is no part of it: whether the
+  # shop still has that one is asked by its ID.
   class ExistingProducts
+    # How long a product the import created is looked for in the list. One
+    # deleted in the shop meanwhile stands in the way for no longer.
+    RECENT = 1.hour
+
     BY_SKU = <<~GRAPHQL.freeze
       query ExistingVariants($query: String!) {
         productVariants(first: 50, query: $query) { pageInfo { hasNextPage } nodes { id sku product { id title status } } }
@@ -62,7 +73,8 @@ module Shopify
       listings = prepared.supplier_products
       {
         skus: skus, title: prepared.title, studio: vendor.presence || prepared.studio, character: prepared.character,
-        studios: [ prepared.studio, *listings.map(&:studio) ], names: listings.map { |listing| [ listing.character, "listing" ] }
+        studios: [ prepared.studio, *listings.map(&:studio) ], names: listings.map { |listing| [ listing.character, "listing" ] },
+        own: prepared.shop_product&.shopify_product_id
       }
     end
 
@@ -80,10 +92,10 @@ module Shopify
 
     # One row per product, with the strongest reason it was found for.
     # studios, names: what Likeness.call takes beside the plan's studio and
-    # the prepared character.
-    def matches(skus:, title:, studio:, character:, studios: [], names: [])
-      found = with_skus(skus).map { |row| [ row, "sku" ] } + with_title(title).map { |row| [ row, "title" ] } +
-              alike(studio: studio, character: character, studios: studios, names: names).map { |row| [ row, "similar" ] }
+    # the prepared character. own: the product the prepared one is linked to.
+    def matches(skus:, title:, studio:, character:, studios: [], names: [], own: nil)
+      found = with_skus(skus).map { |row| [ row, "sku" ] } + with_title(title, own: own).map { |row| [ row, "title" ] } +
+              alike(studio: studio, character: character, studios: studios, names: names, own: own).map { |row| [ row, "similar" ] }
       found.group_by { |row, _basis| row["product_id"] }.values.map do |rows|
         row, basis = rows.first
         skus = rows.filter_map { |found_row, _| found_row["sku"] }.uniq
@@ -112,27 +124,40 @@ module Shopify
     end
 
     # The products of the shop with exactly this title, whatever its case.
-    def with_title(title)
+    def with_title(title, own: nil)
       title = title.to_s.squish
       return [] if title.empty?
 
-      @catalogue.products.select { |product| product.title.squish.casecmp?(title) }.map { |product| row(product) }
+      products(own).select { |product| product.title.squish.casecmp?(title) }.map { |product| row(product) }
     end
 
     # The products of the shop whose studio and name agree with ours: what a
     # person would call "we have that one already", whatever its title is.
     # Without a studio or without a name nothing can agree, and nothing is
     # asked.
-    def alike(studio:, character:, studios: [], names: [])
+    def alike(studio:, character:, studios: [], names: [], own: nil)
       return [] if [ studio, *studios ].all?(&:blank?) || [ character, *names.map(&:first) ].none? { |name| Likeness.name?(name) }
 
-      @catalogue.products.filter_map do |product|
+      products(own).filter_map do |product|
         agreed = Likeness.call(product, studio: studio, character: character, studios: studios, names: names)
         row(product).merge("agreed" => agreed) if agreed
       end
     end
 
     private
+
+    # The shop's products. What the import created is looked up before they
+    # are read: a product created during the reading is not missed.
+    def products(own)
+      @recent ||= ShopProduct.where(origin: "created", created_at: RECENT.ago..).order(:id).pluck(:shopify_product_id)
+      found = @catalogue.products
+      @missing ||= @recent - found.map(&:id)
+      missing = @missing - [ own ]
+      return found if missing.empty?
+
+      raise NotReadError, "The shop's products were not read completely: #{missing.join(', ')}, which the import created within the last hour, " \
+                          "#{missing.one? ? 'is' : 'are'} not in the list. If #{missing.one? ? 'it was' : 'they were'} deleted in the shop, this ends an hour after the creation."
+    end
 
     def skus_not_read(why) = raise(NotReadError.new("#{why}: they were not read.", code: "skus_not_read"))
     def row(product) = { "product_id" => product.id, "title" => product.title, "status" => product.status }

@@ -267,6 +267,21 @@ RSpec.describe Imports::Automation::Drafts do
           expect(second.problems.select { |problem| problem["blocks"] }.sole).to include("code" => "similar_in_shop", "detail" => a_string_including(shop.product["id"]))
         end
 
+        # That a new product is listed at once is assumed (Shopify::ExistingProducts::RECENT).
+        it "is any other product while the shop's list lacks the draft the run created a moment before" do
+          open_shop
+          listing(1)
+          listing(2)
+          shop.on("CreateProduct") { shop.unlisted.replace(shop.products.keys) }
+
+          run = automate
+
+          expect(run.counts).to include("dry_runs_create" => 2, "drafts_created" => 1, "drafts_blocked" => 1)
+          expect(run).to have_attributes(status: "done", write_stop: "write_blocked")
+          expect(created).to eq(1)
+          expect(writes.last.blockers.sole).to include("code" => "shop_not_read", "detail" => a_string_including("#{shop.product['id']}, which the import created"))
+        end
+
         it "is a pre-order without Seal: it gets no dry run, so no draft" do
           open_shop
           listing(1, availability: "preorder")

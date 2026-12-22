@@ -1088,11 +1088,14 @@ Read `docs/SHOPIFY.md` first.
   creation (`similar_in_shop`). For a product that is linked, a match only
   this rule finds is a note (`similar_beside_link`), which no
   `NOTES_THAT_PASS` names; what stopped a linked product before still does
-  (`Match#whole?`). A reading that is not complete blocks the plan
-  (`shop_not_read`, `skus_not_read`): nothing is created, completed or
-  activated on it, a maintenance run lowers, offers the owner's own units and
-  ends a discount all the same, and the scheduled run reads the products no
-  further in that run. Do not add
+  (`Match#whole?`). As built, not the owner's words: the shop is assumed to
+  list a new product at once, so a reading that lacks a product the import
+  created within the last hour, other than the plan's own, is not complete
+  (`Shopify::ExistingProducts::RECENT`). A reading that is not complete blocks
+  the plan (`shop_not_read`, `skus_not_read`): nothing is created, completed
+  or activated on it, a maintenance run lowers, offers the owner's own units
+  and ends a discount all the same, and the scheduled run reads the products
+  no further in that run. Do not add
   * a model, a score, a share of words or a threshold that says two products
     are alike, or any of them as a setting;
   * a match on one figure of several, or on fewer than all words of one side;

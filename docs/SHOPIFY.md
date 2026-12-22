@@ -453,15 +453,20 @@ is kept in a table or a cache.
 
 A reading is complete or an error (`Shopify::NotReadError`), never "the shop
 has none": where a page is missing or its request failed, a product lacks its
-title, or the shop counts more products than were read. The plan is then
-blocked (`shop_not_read`), and the push records the step `shop_products` as
-`skipped`. Nothing is created, completed or activated. A maintenance run goes
-on as with any blocked plan: it lowers, offers the owner's own units and ends a
-discount, while a refill, a price and the start of a discount wait. A search
-for SKUs that has more variants than one answer holds, or an answer that does
-not say so, blocks alike (`skus_not_read`). Where the shop refuses the app, or
-throttles it for longer than the client waits, the run ends as with any other
-request: the step `shop` is `failed`.
+title, the shop counts more products than were read, or the list lacks a
+product the import created within the last hour (`ExistingProducts::RECENT`).
+The last one is a guard: that the shop lists a new product at once is assumed,
+not checked against the live shop. The product a plan is linked to is not
+looked for this way, and a product deleted in the shop right after its
+creation stands in the way until that hour is over. The plan is then blocked
+(`shop_not_read`), and the push records the step `shop_products` as `skipped`.
+Nothing is created, completed or activated. A maintenance run goes on as with
+any blocked plan: it lowers, offers the owner's own units and ends a discount,
+while a refill, a price and the start of a discount of a product the import
+created wait. A search for SKUs that has more variants than one answer holds,
+or an answer that does not say so, blocks alike (`skus_not_read`). Where the
+shop refuses the app, or throttles it for longer than the client waits, the
+run ends as with any other request: the step `shop` is `failed`.
 
 A product of the shop is **similar** when its studio agrees and one name
 agrees (`Shopify::Likeness`).

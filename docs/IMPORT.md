@@ -1997,10 +1997,14 @@ never came) stands in the way of its product's next dry run (`sku_in_shop`,
 `title_in_shop`): a person looks in the shop and links it. Each write reads
 the shop's products itself (docs/SHOPIFY.md, "How the shop is asked"), so of
 two new products for one statue the second finds the draft of the first
-(`similar_in_shop`) and is not created. A draft the run
-created and left unfinished (Seal failed after the creation, an image that
-failed) is linked, so every later push of it is a completion: a person's
-(decision D).
+(`similar_in_shop`) and is not created. This assumes that the shop lists a new
+product at once, which was not checked against the live shop. The guard for
+it: where the list lacks a product the import created within the last hour,
+the reading is not complete (`shop_not_read`), and nothing is created on it. A
+write that is blocked for this is the product's one attempt all the same: a
+person pushes it. A draft the run created and left unfinished (Seal failed
+after the creation, an image that failed) is linked, so every later push of it
+is a completion: a person's (decision D).
 
 **Who it contacts.** The shop, with queries for the dry run and the
 mutations of the creation; Seal, to append a pre-order to its rule, as a

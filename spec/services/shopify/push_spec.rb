@@ -459,6 +459,23 @@ RSpec.describe Shopify::Push do
       expect(shop.mutations).to be_empty
     end
 
+    it "is not complete where it lacks a product the import just created: another one is not created, and the first goes on" do
+      first = prepared_for
+      write(first)
+      shop.unlisted << shop.product["id"]
+      second = prepare(supplier_listing(**attributes, studio: "Prime 1 Studio")).prepared
+      shop.mutations.clear
+
+      push = write(second.reload)
+
+      expect(push.status).to eq("blocked")
+      expect(push.blockers.sole).to include("code" => "shop_not_read", "detail" => a_string_including("#{shop.product['id']}, which the import created within the last hour"))
+      expect(shop.mutations).to be_empty
+      expect(dry_run(first.reload)).to have_attributes(status: "planned", action: "complete")
+
+      travel(61.minutes) { expect(codes(dry_run(second.reload))).not_to include("shop_not_read") }
+    end
+
     it "blocks where the request for it failed, and ends the run where the shop refuses it" do
       prepared = prepared_for
       shop.on("ShopCatalogue") { raise Faraday::ConnectionFailed, "reset" }
