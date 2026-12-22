@@ -22,17 +22,18 @@ RSpec.describe Imports::ConcernEvidence do
 
   def concerns(*sentences, versions_seen: nil) = { "concerns" => sentences, "versions_seen" => versions_seen }
 
+  # Kept is the later listing and is answered first: the order below is the listings', not the answers'.
   let!(:lost) { prepared("Lost", reasons: []) }
   let!(:kept) { prepared("Kept") }
   let!(:unasked) { prepared("Unasked", reasons: [ concern, { "code" => "studio_missing", "step" => "identity" } ]) }
 
   before do
+    answered(kept, "2", { "concerns" => [ "Another character is shown." ] })
+    answered(kept, "3", concerns("The photos show another character."), status: "cached")
     answered(lost, "2", { "concerns" => [ "The first answer." ] })
     answered(lost, "2", { "concerns" => [ "The photos do not clarify which variant is shown.", " " ] })
     answered(lost, "3", concerns("The answer before the last."))
     answered(lost, "3", concerns(versions_seen: seen))
-    answered(kept, "2", { "concerns" => [ "Another character is shown." ] })
-    answered(kept, "3", concerns("The photos show another character."), status: "cached")
     answered(unasked, "2", { "concerns" => [ "Which one is Ex?" ] })
     answered(unasked, "3", nil, status: "refused")
 
@@ -41,15 +42,33 @@ RSpec.describe Imports::ConcernEvidence do
     answered(never, "2", { "concerns" => [] })
     answered(never, "3", concerns("A new concern."))
     answered(never, "2", { "concerns" => [ "Another question's." ] }, purpose: "content_review")
-    prepared("Accepted", reasons: [ concern.merge("acknowledged" => true) ])
     prepared("Another step's", reasons: [ concern.merge("step" => "identity") ])
-    prepared("Held", hold: "paused")
-    prepared("Excluded", state: "excluded")
-    prepared("In the shop").create_shop_product!(shopify_product_id: "gid://shopify/Product/7101", origin: "created", linked_by: "owner@example.com")
+
+    # A concern of version 2 that is not asked about again by itself.
+    left = [
+      prepared("No approved photo any more", reasons: [ { "code" => "no_approved_image", "step" => "image_review" } ]),
+      prepared("Accepted", reasons: [ concern.merge("acknowledged" => true) ]), prepared("Held", hold: "paused"), prepared("Excluded", state: "excluded"),
+      prepared("In the shop").tap { |row| row.create_shop_product!(shopify_product_id: "gid://shopify/Product/7101", origin: "created", linked_by: "owner@example.com") }
+    ]
+    left.each do |row|
+      row.steps.create!(name: "analysis", status: "succeeded")
+      answered(row, "2", { "concerns" => [ "Which one is Ex?" ] })
+    end
+    never_prepared = Struct.new(:supplier_product).new(create(:product, :published, supplier: supplier))
+    answered(never_prepared, "2", { "concerns" => [ "Which one is Ex?" ] })
   end
 
-  it "counts who waits because of a concern, and how those answered twice came out" do
-    expect(described_class.new.counts).to have_attributes(waiting: 2, alone: 1, unasked: 1, compared: 2, lost: 1, kept: 1)
+  it "counts who waits because of a concern, and where each listing with a concern of version 2 stands" do
+    counts = described_class.new.counts
+
+    expect(counts).to have_attributes(waiting: 2, alone: 1, earlier: 9, lost: 1, kept: 1, unanswered: 1, left: 6)
+    expect(counts.lost + counts.kept + counts.unanswered + counts.left).to eq(counts.earlier)
+  end
+
+  it "counts a reason a person accepted among no product's other open reasons" do
+    unasked.update_columns(review_reasons: [ concern, { "code" => "copy_length", "step" => "copy", "acknowledged" => true } ])
+
+    expect(described_class.new.counts).to have_attributes(waiting: 2, alone: 2)
   end
 
   it "sets the latest answers of both versions side by side" do
@@ -82,10 +101,11 @@ RSpec.describe Imports::ConcernEvidence do
       <<~TEXT
         Listings not in the shop that wait for a person because of a concern of the analysis: 2.
           with no other open reason: 1
-          not answered by version 3 of the question yet: 1
-        Listings with a concern of version 2 that version 3 answered too: 2.
-          without a concern now: 1
-          with a concern now: 1
+        Listings version 2 of the question named a concern of: 9.
+          answered by version 3, without a concern: 1
+          answered by version 3, with a concern: 1
+          not answered by version 3 yet (to be asked, waiting, failed or refused): 1
+          not asked again by itself (in the shop, excluded, held, accepted, or nothing left to ask about): 6
       TEXT
     end
 
@@ -106,6 +126,13 @@ RSpec.describe Imports::ConcernEvidence do
       TEXT
     end
 
+    it "prints the sentences for LIST=yes and for nothing else" do
+      %w[true 1 YES no].each do |value|
+        Rake::Task["imports:concerns"].reenable
+        expect(invoke("LIST" => value)).to eq(numbers), value
+      end
+    end
+
     it "asks nobody and writes no row" do
       tables = [ Product, PreparedProduct, ImportStep, AiRequest, AiResult ]
       rows = -> { tables.map { |table| table.order(:id).map(&:attributes) } }
@@ -119,5 +146,60 @@ RSpec.describe Imports::ConcernEvidence do
       expect(rows.call).to eq(before)
       expect(a_request(:any, /.*/)).not_to have_been_made
     end
+  end
+end
+
+# The second question can end without an answer. The step's record then has no reasons, and the concern of version 2 is
+# none of the product's any more: the listing must not vanish from the count with it.
+RSpec.describe Imports::ConcernEvidence, "for a listing asked again" do
+  let(:supplier) { create(:fnc_supplier) }
+
+  before do
+    seed_ai_prices
+    store_rate
+    create(:franchise, name: "Elden Ring")
+    stub_openai_pipeline("product_analysis" => openai_http(openai_answer(AiHelpers::SAMPLE_ANALYSIS.merge("concerns" => [ "Which one is Ex?" ]))))
+  end
+
+  # Prepared, then set back to what version 2 left: its answer, and a step's record in its shape.
+  let(:asked_before) do
+    product = supplier_listing(supplier: supplier, original_title: "Elden Ring Messmer", franchise: "Elden Ring", studio: "Dragon Studio", description: "EX: extra ship parts")
+    prepare(product).prepared.reload.tap do |row|
+      earlier = { prompt_version: "2", fingerprint: "2" * 64 }
+      [ AiRequest, AiResult ].each { |table| table.where(purpose: "product_analysis").update_all(earlier) }
+      listing = { "listing" => Ai::Prompts::ProductAnalysis.listing_v2(product), "images" => Ai::Photos.chosen(row.images).map(&:sha256) }
+      row.steps.find_by!(name: "analysis").update_columns(input_fingerprint: Imports::Fingerprint.digest(listing))
+    end
+  end
+
+  def counts = described_class.new.counts
+
+  it "is to be asked before the second question" do
+    asked_before
+    expect(counts).to have_attributes(waiting: 1, earlier: 1, unanswered: 1, lost: 0, kept: 0, left: 0)
+  end
+
+  {
+    "model work is off" => [ "blocked", {}, nil, { model: false } ],
+    "a budget is used up" => [ "blocked", { "AI_DAILY_BUDGET_USD" => "0" }, nil, {} ],
+    "the request failed" => [ "failed", {}, ->(example) { example.openai_http(example.openai_error, status: 400) }, {} ],
+    "the model refused" => [ "succeeded", {}, ->(example) { example.openai_http(example.openai_refusal) }, {} ]
+  }.each do |name, (status, env, answer, options)|
+    it "is still counted as not answered where #{name}" do
+      asked_before
+      stub_openai(answer.call(self)) if answer
+      with_env(env) { prepare(asked_before, **options) }
+
+      expect(asked_before.steps.reload.find_by!(name: "analysis").status).to eq(status)
+      expect(counts).to have_attributes(waiting: 0, earlier: 1, unanswered: 1, lost: 0, kept: 0, left: 0)
+      expect(described_class.new.comparisons).to be_empty
+    end
+  end
+
+  it "is answered once the answer is there" do
+    asked_before
+    prepare(asked_before)
+
+    expect(counts).to have_attributes(waiting: 1, earlier: 1, unanswered: 0, lost: 0, kept: 1, left: 0)
   end
 end

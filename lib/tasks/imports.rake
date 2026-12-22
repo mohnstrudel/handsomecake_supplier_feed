@@ -132,10 +132,12 @@ namespace :imports do
     counts = evidence.counts
     puts "Listings not in the shop that wait for a person because of a concern of the analysis: #{counts.waiting}."
     puts "  with no other open reason: #{counts.alone}"
-    puts "  not answered by version #{Ai::Prompts::ProductAnalysis::VERSION} of the question yet: #{counts.unasked}"
-    puts "Listings with a concern of version #{Imports::ConcernEvidence::EARLIER} that version #{Ai::Prompts::ProductAnalysis::VERSION} answered too: #{counts.compared}."
-    puts "  without a concern now: #{counts.lost}"
-    puts "  with a concern now: #{counts.kept}"
+    version = Ai::Prompts::ProductAnalysis::VERSION
+    puts "Listings version #{Imports::ConcernEvidence::EARLIER} of the question named a concern of: #{counts.earlier}."
+    puts "  answered by version #{version}, without a concern: #{counts.lost}"
+    puts "  answered by version #{version}, with a concern: #{counts.kept}"
+    puts "  not answered by version #{version} yet (to be asked, waiting, failed or refused): #{counts.unanswered}"
+    puts "  not asked again by itself (in the shop, excluded, held, accepted, or nothing left to ask about): #{counts.left}"
     next unless ENV["LIST"] == "yes"
 
     evidence.comparisons.each do |row|
