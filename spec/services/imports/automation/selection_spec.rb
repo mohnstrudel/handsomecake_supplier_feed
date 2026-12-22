@@ -80,6 +80,26 @@ RSpec.describe Imports::Automation::Selection do
       expect(ImportStep.where(status: "running").count).to eq(3)
     end
 
+    # The deploy of #98: a record of the analysis in the shape of version 2 holds, and only a product not in the shop
+    # that waits for a person because of a concern is asked again.
+    it "are taken up after the deploy of #98 only where an open concern of the analysis keeps them back" do
+      concerns = openai_http(openai_answer(AiHelpers::SAMPLE_ANALYSIS.merge("concerns" => [ "The photos do not clarify which variant is shown." ])))
+      ready = ready(1, description: "EX: extra ship parts")
+      stub_openai_pipeline("product_analysis" => concerns)
+      waiting, accepted, in_shop, excluded = [ 2, 3, 4, 5 ].map { |number| prepare(listing(number, description: "EX: extra ship parts")).prepared }
+      in_shop.create_shop_product!(shopify_product_id: "gid://shopify/Product/7101", origin: "created", linked_by: "owner@example.com")
+      prepare(in_shop.reload)
+      Imports::Decisions.new(accepted, by: "owner@example.com").finish_review
+      excluded.update_columns(state: "excluded")
+      [ ready, waiting, accepted, in_shop, excluded ].each do |prepared|
+        product = prepared.supplier_product
+        before = { "listing" => Ai::Prompts::ProductAnalysis.listing_v2(product), "images" => Ai::Photos.chosen(prepared.images.reload).map(&:sha256) }
+        step(prepared, "analysis").update_columns(input_fingerprint: Imports::Fingerprint.digest(before))
+      end
+
+      expect(select(since: nil, limit: 20).prepared).to eq([ waiting ])
+    end
+
     it "are taken up least recently worked on first" do
       first, second, third = [ 1, 2, 3 ].map { |number| Imports::Intake.call(listing(number)) }
       prepare(first, model: false)
