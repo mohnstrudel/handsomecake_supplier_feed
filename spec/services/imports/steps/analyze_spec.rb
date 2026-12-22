@@ -325,13 +325,14 @@ RSpec.describe Imports::Steps::Analyze do
     expect(lines.join("\n")).not_to include("ship", "Regular and Ex", "Messmer")
   end
 
-  # What the model saw of the versions decides nothing: only the question, its task and the step that writes the note
-  # name the field.
-  it "is the only reader of versions_seen beside the question and its task" do
+  # What the model saw of the versions decides nothing: only the question, its task, the step that writes the note and
+  # the free comparison of the answers (bin/rails imports:concerns) name the field.
+  it "is the only reader of versions_seen beside the question, its task and the comparison" do
     named = Dir[Rails.root.join("{app,lib}/**/*.{rb,erb,js,rake}")].select { |file| File.read(file).include?("versions_seen") }
 
     expect(named.map { |file| Pathname(file).relative_path_from(Rails.root).to_s }).to match_array(%w[
       app/services/ai/prompts/product_analysis.rb app/services/ai/tasks/analyze_product.rb app/services/imports/steps/analyze.rb
+      app/services/imports/concern_evidence.rb lib/tasks/imports.rake
     ])
   end
 end
