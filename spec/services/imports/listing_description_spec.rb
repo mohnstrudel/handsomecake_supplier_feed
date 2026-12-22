@@ -270,6 +270,7 @@ RSpec.describe Imports::ListingDescription do
       expect(description.states_colour?("B", "Blue", colours)).to be(true)
       expect(description.states_colour?("Version C", "Gray", colours)).to be(true)
       expect(description.states_colour?("D", "Dark red", colours)).to be(true)
+      expect(description.states_colour?("Collector", "Red", colours)).to be(false), "a value without a letter reads no labelled line, not even A's"
     end
 
     it "refuses a colour later in the line, a second colour, another letter's line, a part of a colour, and a value without a letter" do
