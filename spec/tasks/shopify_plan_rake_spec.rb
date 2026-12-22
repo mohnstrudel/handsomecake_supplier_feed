@@ -131,9 +131,9 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
 
     it "says what stands in the way" do
       ready_product
-      read_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => [
+      read_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => page([
         { "id" => "gid://shopify/ProductVariant/1", "sku" => "dragon-studio-messmer", "product" => { "id" => "gid://shopify/Product/7", "title" => "Old Messmer", "status" => "DRAFT" } }
-      ] } }))
+      ]) }))
 
       in_directory do
         output = invoke("shopify:plan", configured)
@@ -311,9 +311,9 @@ RSpec.describe "rake shopify:references, shopify:plan and shopify:link" do
 
     it "says when the shop's product has the SKU, and how the product gets a numbered one" do
       prepared = linked_product
-      stub_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => [
+      stub_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => page([
         { "id" => "gid://shopify/ProductVariant/1", "sku" => "dragon-studio-messmer", "product" => { "id" => "gid://shopify/Product/5", "title" => "Old Messmer", "status" => "DRAFT" } }
-      ] } }))
+      ]) }))
       id = prepared.supplier_product.id
 
       output = invoke("shopify:link", configured.merge("PRODUCT" => id.to_s, "SHOP_PRODUCT" => "5", "ANOTHER_STATUE" => "yes", "BY" => "Anton"))

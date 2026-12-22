@@ -31,7 +31,7 @@ RSpec.describe Shopify::ProductLinks do
   # A shop with these products under the title, and these of the studio.
   def links(same: [], of_studio: same, skus: [], one: nil)
     stub_shop_references(
-      "ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => skus } }),
+      "ExistingVariants" => shopify_ok({ "productVariants" => page(skus) }),
       "ShopCatalogue" => shopify_ok(shop_catalogue((same + of_studio).uniq)),
       "ExistingProduct" => shopify_ok({ "product" => one })
     )

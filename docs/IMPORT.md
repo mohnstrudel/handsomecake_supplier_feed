@@ -1809,7 +1809,8 @@ product nobody holds whose dry run is due: the product's latest push is not a
 dry run, is older than `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` (24), is older
 than the product's last preparation, change or decision, or was blocked
 before it read the product (`product_busy`, `references_missing`,
-`references_outdated`). Products without a dry run first, then the oldest;
+`references_outdated`) or because the shop's products were not read completely
+(`shop_not_read`). Products without a dry run first, then the oldest;
 at most `IMPORT_AUTOMATION_LIMIT` a run.
 
 A dry run is the path of a person's preview: `Shopify::Push` without a
@@ -1854,6 +1855,13 @@ in the way, recorded with the reason), or nothing to send.
   shop's message, and counts as the product's reading: it is made again
   after `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` or after a change, not every
   hour.
+* **Where the shop's products were not read completely** (`shop_not_read`;
+  [`SHOPIFY.md`](SHOPIFY.md), "How the shop is asked"), the run notes it and
+  reads them no further: it makes no further dry run of a product to create,
+  complete or activate, and all of them are due at the next run. That is no
+  stop and does not make the run `blocked`. The stock run goes on without that
+  reading: it cuts to 0 and lowers, and refills wait. Its write takes over
+  that its dry run went without it.
 * **The supplier's listing is read again** where a dry run of a product it
   would create needs it for the starting stock, as a person's dry run does
   ([`SHOPIFY.md`](SHOPIFY.md), "The starting stock"; owner, 2026-12-11):
@@ -2307,7 +2315,8 @@ model work or the dry runs stopped, `write_stop` why the drafts stopped,
 activations stopped, `activation_errors` the products whose activation
 broke off with an error, `ai_cost_usd` what the run's model calls cost (`BigDecimal`), and
 the notes say it in sentences, also why no further listing was read
-(`reading_limit`, `reading_refused`, `reading_busy`, `reading_held_back`).
+(`reading_limit`, `reading_refused`, `reading_busy`, `reading_held_back`), or
+that the shop's products were not read completely (`shop_not_read`).
 The page of the scheduled runs (`/admin/import_runs`) shows the listings
 read and why the readings ended. Nothing of a prompt, a supplier's text or
 a credential is in the row or the log. The events are

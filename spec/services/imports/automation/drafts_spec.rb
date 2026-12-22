@@ -778,6 +778,24 @@ RSpec.describe Imports::Automation::Drafts do
           expect(run.counts).to include("drafts_left" => 1)
         end
 
+        # #104
+        it "to give the shop's products completely creates nothing, and is no doubt: the next run creates" do
+          open_shop
+          dry_runs_an_hour_ago(1, 2)
+          shop.uncounted = 1
+
+          run = automate
+
+          expect(run).to have_attributes(status: "done", shop_stop: nil, write_stop: nil)
+          expect(run.counts).to include("drafts_created" => 0, "drafts_left" => 2)
+          expect(codes(run)).to eq(%w[shop_not_read])
+          expect(attempts).to be_empty
+          expect(shop.mutations).to be_empty
+
+          shop.uncounted = 0
+          expect(travel(1.hour) { automate }.counts["drafts_created"]).to be_positive
+        end
+
         it "of the shop's dry runs means no draft at all" do
           open_shop
           listing(1)

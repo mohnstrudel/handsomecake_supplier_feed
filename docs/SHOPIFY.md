@@ -419,6 +419,7 @@ A problem either blocks or is a note:
 | `preparation_due` | yes | Raised by the push, not the plan: it read a listing again for the starting stock, and the preparation is due again for it (`Imports::Pipeline#due_step`). Nothing is created; a person prepares the product again and reads the shop again. |
 | `starting_stock_zero` | no | The supplier sold out the variant: it is created with 0. |
 | `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a similar one: a product whose studio and name agree with ours (`Shopify::ExistingProducts`; see [How the shop is asked](#how-the-shop-is-asked)). The product the prepared one is linked to does not count; any other one does, also for a linked product, unless a person said it is another statue (see [Another statue](#another-statue)). A similar product only the wider rule of #104 finds stops a new product; beside a link it is the note `similar_beside_link`. The detail names what agreed. |
+| `shop_not_read`, `skus_not_read` | yes | The shop's products, or its variants with the planned SKUs, were not read completely (see [How the shop is asked](#how-the-shop-is-asked)): whether the shop has the product is not known. The next push reads them again. |
 | `similar_beside_link` | no | The product is linked, and the shop has another product that only the wider rule finds as similar. Nothing stops: a refill, a price, a cost, a discount and a completion go on. A person says whether that product is another statue; until then the scheduled run does not activate such a draft. |
 | `other_statue_in_shop` | no | The shop has a product a person said is another statue. |
 | `sku_of_other_statue` | yes | That product has one of the planned SKUs: the prepared product is numbered on its next preparation, or a person changes the SKU they set. |
@@ -447,11 +448,20 @@ or a character lags behind a write, matches a vendor only as it is written and
 answers with a first few.
 
 One run of a push makes one reading, and its plans share it. The next run
-makes its own, so a write never rests on the reading of its dry run. A
-reading is complete or an error: where a page is missing, a product lacks its
-title, or the shop counts more products than were read, the step `shop` is
-`failed` and nothing is sent. The same goes for a search for SKUs that has more
-variants than one answer holds. No reading is kept in a table or a cache.
+makes its own, so a write never rests on the reading of its dry run. No reading
+is kept in a table or a cache.
+
+A reading is complete or an error (`Shopify::NotReadError`), never "the shop
+has none": where a page is missing or its request failed, a product lacks its
+title, or the shop counts more products than were read. The plan is then
+blocked (`shop_not_read`), and the push records the step `shop_products` as
+`skipped`. Nothing is created, completed or activated. A maintenance run goes
+on as with any blocked plan: it lowers, offers the owner's own units and ends a
+discount, while a refill, a price and the start of a discount wait. A search
+for SKUs that has more variants than one answer holds, or an answer that does
+not say so, blocks alike (`skus_not_read`). Where the shop refuses the app, or
+throttles it for longer than the client waits, the run ends as with any other
+request: the step `shop` is `failed`.
 
 A product of the shop is **similar** when its studio agrees and one name
 agrees (`Shopify::Likeness`).
@@ -1382,7 +1392,7 @@ location, are read back afterwards (`differs_after_write`).
 | `stock_location_unclear` | yes | The shop has not exactly one active location of its own. |
 | `shop_product_missing` | yes | The shop no longer has the linked product. Nothing is created again. |
 | `preview_outdated` | yes | What the run would send is not what the confirmed dry run showed. |
-| `plan_blocked` | no | Something blocks the plan: no refill, no price, cost or warehouse location, and for a product the import created no discount is started or followed. The end of a discount is written all the same, and a discount of a product the shop had does not wait (owner, 2026-12-13). |
+| `plan_blocked` | no | Something blocks the plan (also `shop_not_read`: the shop's products were not read completely, and the detail says why): no refill, no price, cost or warehouse location, and for a product the import created no discount is started or followed. The end of a discount is written all the same, and a discount of a product the shop had does not wait (owner, 2026-12-13). |
 | `stock_not_taken_over` | no | The shop had the product, and no person took its stock over. |
 | `stock_not_recorded` | no | A variant the import created whose starting stock is not known: it is not kept. |
 | `stock_location_changed` | no | The import keeps the variant's stock at another location than the shop's one location now. |

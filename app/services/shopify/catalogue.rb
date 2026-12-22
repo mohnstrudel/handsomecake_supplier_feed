@@ -16,6 +16,15 @@ module Shopify
   class Catalogue
     Product = Data.define(:id, :title, :vendor, :status)
 
+    # What a push records of a reading that was not complete.
+    STEP = "shop_products".freeze
+    OPERATION = "ShopCatalogue".freeze
+    # What can fail about this reading alone, while the shop answers other
+    # requests: such a request makes the reading incomplete. Refused
+    # credentials and a throttle the client could not wait out do not: they
+    # hold for every request.
+    FAILURES = [ RequestError, GraphqlError ].freeze
+
     # The most products one request may answer with.
     PAGE = 250
     # A stop for a reading that does not end: 50,000 products.
@@ -34,8 +43,9 @@ module Shopify
       @client = client
     end
 
-    # Raises Shopify::Error where the shop could not be asked or its
-    # products were not read completely; the next call then reads again.
+    # Raises NotReadError where the products were not read completely, and
+    # another Shopify::Error where the shop refuses to be asked at all; the
+    # next call then reads again.
     def products = @products ||= read.freeze
 
     private
@@ -53,6 +63,8 @@ module Shopify
         return found.values
       end
       incomplete("the list did not end after #{MAX_PAGES} pages.")
+    rescue *FAILURES => e
+      incomplete(e.message)
     end
 
     # [ the nodes, whether there are more, where they start ]
@@ -82,6 +94,6 @@ module Shopify
       incomplete("the shop counts #{count}, and #{read} were read.") if count > read
     end
 
-    def incomplete(why) = raise(Error, "The shop's products were not read completely: #{why}")
+    def incomplete(why) = raise(NotReadError, "The shop's products were not read completely: #{why}")
   end
 end

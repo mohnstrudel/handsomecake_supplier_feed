@@ -10,7 +10,7 @@ RSpec.describe Shopify::Catalogue do
   let(:malenia) { catalogue_product(2, "Elden Ring - Malenia | 1:6 Resin Statue | by Dragon Studio", status: "DRAFT") }
 
   def answer(...) = stub_shopify(shopify_ok(shop_catalogue(...)))
-  def incomplete(why) = raise_error(Shopify::Error, /\AThe shop's products were not read completely: #{why}/)
+  def incomplete(why) = raise_error(Shopify::NotReadError, /\AThe shop's products were not read completely: #{why}/)
 
   it "follows the pages to the last one and joins them, drafts included" do
     stub_shopify(shopify_ok(shop_catalogue([ messmer ], more: true, cursor: "c1", count: 2)), shopify_ok(shop_catalogue([ malenia ], count: 2)))
@@ -89,6 +89,20 @@ RSpec.describe Shopify::Catalogue do
 
     stub_shopify(shopify_ok({ "products" => page([ messmer ]) }))
     expect { catalogue.products }.to incomplete("the shop did not count them exactly")
+  end
+
+  # The list may be more than the shop answers with, while it answers other requests.
+  it "raises alike where the request for a page failed or the API refused the query" do
+    stub_shopify(shopify_ok(shop_catalogue([ messmer ], more: true, cursor: "c1", count: 2)), { status: 200, body: "<html>" })
+    expect { catalogue.products }.to incomplete("Shopify answered with something that is not a JSON object")
+
+    stub_shopify(shopify_failure({ "message" => "Internal error" }))
+    expect { catalogue.products }.to incomplete("Internal error")
+  end
+
+  it "lets a refusal of the shop be what it is: no reading of anything goes on after it" do
+    stub_shopify({ status: 401, body: "{}" })
+    expect { catalogue.products }.to raise_error(Shopify::AuthenticationError)
   end
 
   it "takes more products than the count: one was deleted while the shop was read" do

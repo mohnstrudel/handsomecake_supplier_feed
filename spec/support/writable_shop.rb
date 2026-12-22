@@ -19,12 +19,16 @@ class WritableShop
   # When a stock level the stand-in was given without a time last changed.
   STOCK_SINCE = "2026-12-01T09:00:00Z".freeze
 
+  # uncounted: how many more products the shop counts than its list gives,
+  # so that no reading of its products is complete.
+  attr_accessor :uncounted
   attr_reader :products, :entries, :mutations, :translations, :scopes
 
   def initialize(example, scopes: Shopify::Scopes::INSPECTION + Shopify::Scopes::WRITING + Shopify::Scopes::OPTIONAL, products: [])
     @example = example
     @scopes = scopes
     @products = products.to_h { |product| [ product["id"], product ] }
+    @uncounted = 0
     @entries = []
     @mutations = []
     @translations = Hash.new { |hash, resource| hash[resource] = Hash.new { |inner, locale| inner[locale] = {} } }
@@ -95,7 +99,10 @@ class WritableShop
   end
 
   # Answers ShopCatalogue: every product, on one page.
-  def shop_catalogue(_) = super(products.values.map { |found| found.slice("id", "title", "vendor", "status") })
+  def shop_catalogue(_)
+    listed = products.values.map { |found| found.slice("id", "title", "vendor", "status") }
+    super(listed, count: listed.size + uncounted)
+  end
   def existing_product(variables) = { "product" => products[variables["id"]]&.slice("id", "title", "status") }
   def product_state(variables) = { "product" => products[variables["id"]]&.then { |found| shop_state_node(found) } }
 

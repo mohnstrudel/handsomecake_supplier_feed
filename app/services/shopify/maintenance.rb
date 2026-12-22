@@ -120,8 +120,14 @@ module Shopify
     # What waits for a plan nothing blocks, and what does not: the price of
     # a product the shop had is never written but for a discount, and a
     # discount does not wait for its plan (#discount_moves?).
+    # What was not read of the shop is told in full: nothing else says it.
     def plan_blocked(plan, link)
       codes = plan.blockers.map(&:code).uniq.join(", ")
+      unread = plan.blockers.select { |problem| %w[shop_not_read skus_not_read].include?(problem.code) }.map(&:detail)
+      [ what_waits(codes, link), *unread ].join(" ")
+    end
+
+    def what_waits(codes, link)
       if link.created?
         "Something blocks the plan (#{codes}): there is no refill, no price, cost or warehouse location is written, and no discount is started or followed. Lowering, the owner's own units and the end of a discount are."
       else

@@ -429,19 +429,49 @@ RSpec.describe Shopify::Push do
       expect(shop.mutations).to be_empty
     end
 
-    it "ends the run where it is not complete: the step is recorded, a dry run is blocked, a write failed, and nothing is sent" do
+    it "stops a creation where it is not complete: a dry run and a write are blocked, the reading is a step, and nothing is sent" do
       prepared = prepared_for
-      allow(shop).to receive(:shop_catalogue).and_return(ShopifyHelpers.shop_catalogue([], count: 1))
+      shop.uncounted = 1
+      why = "The shop's products were not read completely: the shop counts 1, and 0 were read."
 
-      { "blocked" => dry_run(prepared), "failed" => write(prepared) }.each do |status, push|
-        expect(push.status).to eq(status)
-        expect(push.steps.sole).to include(
-          "name" => "shop", "status" => "failed",
-          "errors" => [ { "message" => "The shop's products were not read completely: the shop counts 1, and 0 were read." } ]
-        )
+      [ dry_run(prepared), write(prepared) ].each do |push|
+        expect(push).to have_attributes(status: "blocked", action: "create", matches: nil, shop_not_read?: true, steps_after_readings: [])
+        expect(push.blockers.sole).to include("code" => "shop_not_read", "detail" => a_string_starting_with("#{why} Whether the shop has another product like this one is not known"))
+        expect(push.steps.sole).to include("name" => "shop_products", "status" => "skipped", "operation" => "ShopCatalogue", "errors" => [ { "message" => a_string_starting_with(why) } ])
       end
+      expect(Shopify::PushReport.text(ShopPush.last, prepared)).to include("skipped  shop_products   ShopCatalogue: not read completely\n           #{why}")
       expect(shop.mutations).to be_empty
       expect(ShopProduct.count).to eq(0)
+    end
+
+    it "stops the completion and the activation of a linked product where it is not complete" do
+      prepared = prepared_for
+      write(prepared)
+      shop.mutations.clear
+      shop.uncounted = 1
+
+      completion = write(prepared.reload)
+      activation = described_class.new(by: by, client: writer, seal: no_seal, write: true, activate: true).call(prepared.reload)
+
+      expect([ completion, activation ].map { |push| [ push.action, push.status, push.blockers.map { |problem| problem["code"] } ] }).to eq([
+        [ "complete", "blocked", %w[shop_not_read] ], [ "activate", "blocked", %w[shop_not_read] ]
+      ])
+      expect(shop.mutations).to be_empty
+    end
+
+    it "blocks where the request for it failed, and ends the run where the shop refuses it" do
+      prepared = prepared_for
+      shop.on("ShopCatalogue") { raise Faraday::ConnectionFailed, "reset" }
+      expect(dry_run(prepared).blockers.sole).to include("code" => "shop_not_read", "detail" => a_string_including("not read completely: The request to Shopify failed"))
+
+      allow(shop).to receive(:answer).and_wrap_original do |original, body|
+        Shopify::Document.name(body["query"]) == "ShopCatalogue" ? { status: 403, body: "{}" } : original.call(body)
+      end
+      { "blocked" => dry_run(prepared), "failed" => write(prepared) }.each do |status, push|
+        expect(push).to have_attributes(status: status, problems: [])
+        expect(push.steps.sole).to include("name" => "shop", "status" => "failed", "errors" => [ { "message" => "Shopify rejected the access token (HTTP 403)." } ])
+      end
+      expect(shop.mutations).to be_empty
     end
   end
 

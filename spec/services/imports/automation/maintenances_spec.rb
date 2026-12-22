@@ -509,6 +509,59 @@ RSpec.describe Imports::Automation::Maintenances do
     end
   end
 
+  # #104: the shop's products are read to see whether one of them is this
+  # statue. The stock of a linked product does not wait for that.
+  describe "a reading of the shop's products that is not complete" do
+    def readings = shopify_operations.count("ShopCatalogue")
+
+    it "keeps no sold-out product on sale: the run cuts to 0, notes it once and reads them no further" do
+      products = [ product(0), product(1), product(2) ]
+      products.first(2).each { |prepared| sold_out(prepared, at: at(10)) }
+      travel_to(at(10, 10)) { 2.times { shop.sell(sku_of(2)) } }
+      supplier_answers(:read)
+      shop.uncounted = 1
+
+      run = automate({ "IMPORT_AUTOMATION_STOCK_PER_RUN" => "5" }, time: at(10, 30))
+
+      expect(run).to have_attributes(status: "done", stock_stop: nil, shop_stop: nil)
+      expect(stock_writes).to eq([ { "changeFromQuantity" => 2, "quantity" => 0 } ] * 2)
+      expect(numbers(run, :stock_written, :stock_nothing, :stock_failed)).to eq([ 2, 1, 0 ])
+      expect(run.notes.select { |note| note["code"] == "shop_not_read" }.sole["detail"]).to include("the shop counts 4, and 3 were read", "of the stock only the refills do")
+      expect(readings).to eq(1)
+      expect(events("import.automation_shop_not_read").sole).to eq(run: run.id, prepared_product: products.first.id)
+
+      # The refill is due again at the next run, which reads them anew.
+      shop.uncounted = 0
+      expect(automate(time: at(11, 30)).number(:stock_written)).to eq(1)
+      expect(shop.stock_of(sku_of(2))).to eq(2)
+    end
+
+    it "is the same where the request for them failed: no doubt, no stop" do
+      sold_out(product(0), at: at(10))
+      shop.on("ShopCatalogue") { raise Faraday::ConnectionFailed, "reset" }
+
+      run = automate(time: at(10, 30))
+
+      expect(run).to have_attributes(status: "done", stock_stop: nil, shop_stop: nil)
+      expect(codes(run)).to include("shop_not_read")
+      expect(attempts.sole.status).to eq("done")
+      expect(shop.stock_of(sku_of(0))).to eq(0)
+    end
+
+    it "in the write alone fails nothing: the shop's client met no error of the write" do
+      sold_out(product(0), at: at(10))
+      asked = 0
+      shop.on("ShopCatalogue") { raise Faraday::ConnectionFailed, "reset" if (asked += 1) > 1 && shop.sent("SetStock").empty? }
+
+      run = automate(time: at(10, 30))
+
+      expect(asked).to be > 1
+      expect(run).to have_attributes(status: "done", stock_stop: nil)
+      expect(attempts.sole.status).to eq("done")
+      expect(shop.stock_of(sku_of(0))).to eq(0)
+    end
+  end
+
   describe "the gates" do
     it "begins nothing while an administrator stopped the scheduled run's writes" do
       p1 = product

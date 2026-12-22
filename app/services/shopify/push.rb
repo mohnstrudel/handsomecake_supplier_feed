@@ -152,6 +152,7 @@ module Shopify
       @action = kind_of(plan)
       @matches = plan.matches
       @digest = plan.digest
+      unread_products(plan)
       blocker("preview_outdated", Preview::CHANGED) if @confirms && Preview.changed?(@confirms, plan)
       return finish("blocked", plan) if blocked?
 
@@ -265,6 +266,17 @@ module Shopify
       @action = kind_of(plan)
       @digest = plan.digest
       finish("blocked", plan)
+    end
+
+    # A reading of the shop's products that was not complete is a step of
+    # the run, as the other readings are (ShopPush::READINGS): a maintenance
+    # run goes on without it and records no blocker of the plan, and the
+    # scheduled run tells from the step that it need not read them again
+    # (ShopPush#shop_not_read?).
+    def unread_products(plan)
+      unread = plan.blockers.detect { |problem| problem.code == "shop_not_read" } or return
+
+      step(Catalogue::STEP, "skipped", operation: Catalogue::OPERATION, errors: [ { "message" => unread.detail } ])
     end
 
     # --- the supplier's listings ---------------------------------------------------

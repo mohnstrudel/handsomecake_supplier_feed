@@ -510,10 +510,10 @@ RSpec.describe Shopify::ProductPlan do
     end
 
     it "stops a product whose SKU is taken, also by a draft" do
-      taken = { "ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => [
+      taken = { "ExistingVariants" => shopify_ok({ "productVariants" => page([
         { "id" => "gid://shopify/ProductVariant/1", "sku" => "Dragon-Studio-Messmer", "product" => { "id" => "gid://shopify/Product/7", "title" => "Old Messmer", "status" => "DRAFT" } },
         { "id" => "gid://shopify/ProductVariant/2", "sku" => "dragon-studio-messmer-2", "product" => { "id" => "gid://shopify/Product/8", "title" => "Another", "status" => "ACTIVE" } }
-      ] } }) }
+      ]) }) }
       plan = plan_for(prepared, existing: existing(taken))
 
       expect(plan.blockers.map { |problem| [ problem.code, problem.detail ] }).to eq([
@@ -729,7 +729,7 @@ RSpec.describe Shopify::ProductPlan do
 
     def shop(titled: [], of_studio: [], variants: [])
       existing(
-        "ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => variants } }),
+        "ExistingVariants" => shopify_ok({ "productVariants" => page(variants) }),
         "ShopCatalogue" => shopify_ok(shop_catalogue((titled + of_studio).uniq))
       )
     end

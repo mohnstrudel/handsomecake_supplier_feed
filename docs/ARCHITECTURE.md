@@ -508,7 +508,8 @@ the supplier replaced with a new one).
   not a table, unlike the references: a write must see what the shop has
   now, a product the run before it created included, and a reading is a
   dozen requests. One that is not complete is an error, because what it did
-  not read would look like "the shop has none".
+  not read would look like "the shop has none": it blocks the plan
+  (`shop_not_read`), and a maintenance run still lowers the stock.
 * A product the shop has is linked, not created: `shop_products` says which
   product of the shop a prepared product is (`Shopify::ProductLinks`, a
   person's decision). `Shopify::ProductState` reads that product and

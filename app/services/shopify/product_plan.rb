@@ -299,10 +299,16 @@ module Shopify
     # product, if it is one, exists already, and stopping the refill and
     # the price of the linked one would not undo that. A person looks at it
     # either way.
+    # Where the shop was not read completely, whether it has the product is
+    # not known: that blocks like a product it has, and names no matches.
     def check_shop(variants)
       return unless @existing
 
-      found = @existing.matches(**ExistingProducts.asked(@prepared, skus: variants.filter_map { |variant| variant["sku"] }, vendor: studio_entry&.name))
+      begin
+        found = @existing.matches(**ExistingProducts.asked(@prepared, skus: variants.filter_map { |variant| variant["sku"] }, vendor: studio_entry&.name))
+      rescue NotReadError => e
+        return blocker(e.code, "#{e.message} Whether the shop has another product like this one is not known: nothing is created, completed or activated until it was read.")
+      end
       @matches = found.map { |match| match.to_h.stringify_keys }
       others = @prepared.other_statues.index_by(&:shopify_product_id)
       found.reject { |match| match.product_id == @prepared.shop_product&.shopify_product_id }.each do |match|

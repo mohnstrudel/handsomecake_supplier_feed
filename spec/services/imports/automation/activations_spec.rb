@@ -160,6 +160,24 @@ RSpec.describe Imports::Automation::Activations do
       travel_to(due + 1.hour) { expect(Imports::Automation::ActivationCheck.new.refusal(draft.reload)&.code).to eq("looked_at") }
     end
 
+    # #104
+    it "is one while the shop's products are not read completely: nothing is attempted, one reading, and the next run activates it" do
+      drafts!(1, 2)
+      shop.uncounted = 1
+
+      run = automate(due)
+
+      expect(run).to have_attributes(status: "done", activate_stop: nil, shop_stop: nil)
+      expect(run.counts).to include("activations_done" => 0, "activations_left" => 2)
+      expect(codes(run)).to include("shop_not_read")
+      expect(shopify_operations.count("ShopCatalogue")).to eq(1)
+      expect(attempts).to be_empty
+      expect(operations).to be_empty
+
+      shop.uncounted = 0
+      expect(automate(due + 1.hour).counts["activations_done"]).to be_positive
+    end
+
     it "is an image the shop failed to process: blocked, never activated" do
       draft = drafts!(1).sole
       shop.products.fetch(draft.shop_product.shopify_product_id)["media"].first["status"] = "FAILED"

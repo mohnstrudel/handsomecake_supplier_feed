@@ -7,8 +7,9 @@ module Shopify
   # The SKUs are searched for, which is exact. The title and the similar
   # products are looked for in code, in one complete reading of the shop's
   # products (Shopify::Catalogue), which one object makes once. Where the
-  # shop could not be read completely, that is a Shopify::Error and never
-  # an empty answer (docs/SHOPIFY.md, "How the shop is asked").
+  # shop could not be read completely, that is a Shopify::Error
+  # (NotReadError) and never an empty answer (docs/SHOPIFY.md, "How the shop
+  # is asked").
   class ExistingProducts
     BY_SKU = <<~GRAPHQL.freeze
       query ExistingVariants($query: String!) {
@@ -99,10 +100,10 @@ module Shopify
       return [] if skus.empty?
 
       found = @client.query(BY_SKU, { "query" => skus.map { |sku| "sku:#{quote(sku)}" }.join(" OR ") }).data["productVariants"]
-      nodes = found["nodes"] if found.is_a?(Hash)
-      if !nodes.is_a?(Array) || found.dig("pageInfo", "hasNextPage")
-        raise Error, "The shop has more variants with these SKUs than one answer holds: they were not read."
-      end
+      nodes, info = found.values_at("nodes", "pageInfo") if found.is_a?(Hash)
+      more = info["hasNextPage"] if info.is_a?(Hash)
+      skus_not_read("The shop's answer does not say completely which variants have these SKUs") unless nodes.is_a?(Array) && [ true, false ].include?(more)
+      skus_not_read("The shop has more variants with these SKUs than one answer holds") if more
 
       # The search matches loosely; only the same SKU counts.
       nodes.select { |node| skus.any? { |sku| sku.casecmp?(node["sku"].to_s) } }.map do |node|
@@ -133,6 +134,7 @@ module Shopify
 
     private
 
+    def skus_not_read(why) = raise(NotReadError.new("#{why}: they were not read.", code: "skus_not_read"))
     def row(product) = { "product_id" => product.id, "title" => product.title, "status" => product.status }
     def quote(text) = "\"#{text.to_s.gsub(/["\\]/) { |character| "\\#{character}" }}\""
   end

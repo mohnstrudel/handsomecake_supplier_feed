@@ -1088,7 +1088,11 @@ Read `docs/SHOPIFY.md` first.
   creation (`similar_in_shop`). For a product that is linked, a match only
   this rule finds is a note (`similar_beside_link`), which no
   `NOTES_THAT_PASS` names; what stopped a linked product before still does
-  (`Match#whole?`). Do not add
+  (`Match#whole?`). A reading that is not complete blocks the plan
+  (`shop_not_read`, `skus_not_read`): nothing is created, completed or
+  activated on it, a maintenance run lowers, offers the owner's own units and
+  ends a discount all the same, and the scheduled run reads the products no
+  further in that run. Do not add
   * a model, a score, a share of words or a threshold that says two products
     are alike, or any of them as a setting;
   * a match on one figure of several, or on fewer than all words of one side;
@@ -1097,6 +1101,8 @@ Read `docs/SHOPIFY.md` first.
   * a search (`query:`) for the title or for similar products, a reading that
     stops before the last page, or an empty answer where the shop could not
     be read;
+  * a reading of the shop's products that keeps a maintenance run from
+    lowering;
   * a write that rests on a reading it did not make itself, or a reading kept
     in a table or a cache;
   * `similar_beside_link` in a `NOTES_THAT_PASS`, or a blocker for it,

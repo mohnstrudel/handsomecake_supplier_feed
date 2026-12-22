@@ -360,6 +360,26 @@ RSpec.describe Imports::Automation::DryRuns do
       expect(codes(run)).to eq(%w[shop_unreadable])
     end
 
+    # #104: what one reading of the shop's products lacks, every product of the run would.
+    it "makes no further dry run where the shop's products were not read completely, notes it, and makes them all at the next run" do
+      open_shop
+      (1..3).each { |number| ready(number) }
+      shop.uncounted = 1
+
+      run = automate
+
+      expect(run).to have_attributes(status: "done", shop_stop: nil)
+      expect(codes(run)).to eq(%w[shop_not_read])
+      expect(run.counts).to include("dry_runs_create" => 0, "dry_runs_blocked" => 1, "dry_runs_waiting" => 2)
+      expect(scheduled.sole.blockers.map { |problem| problem["code"] }).to eq(%w[shop_not_read])
+      expect(shopify_operations.count("ShopCatalogue")).to eq(1)
+
+      shop.uncounted = 0
+      run = travel(1.hour) { automate }
+      expect(run.counts).to include("dry_runs_create" => 3, "dry_runs_blocked" => 0, "dry_runs_waiting" => 0)
+      expect(codes(run)).to eq([])
+    end
+
     it "has its references read again before a plan would refuse them as too old, by queries" do
       open_shop
       ready(1)

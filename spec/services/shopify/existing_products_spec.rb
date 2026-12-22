@@ -11,7 +11,7 @@ RSpec.describe Shopify::ExistingProducts do
   def variant(sku, id: 1, status: "ACTIVE") = { "id" => "gid://shopify/ProductVariant/#{id}", "sku" => sku, "product" => { "id" => "gid://shopify/Product/#{id}", "title" => "Product #{id}", "status" => status } }
 
   it "asks for all SKUs at once and counts only the same SKU, whatever its case" do
-    stub_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => { "nodes" => [ variant("A-B-regular", id: 1, status: "DRAFT"), variant("a-b-regular-1-to-6", id: 2), variant(nil, id: 3) ] } }))
+    stub_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => page([ variant("A-B-regular", id: 1, status: "DRAFT"), variant("a-b-regular-1-to-6", id: 2), variant(nil, id: 3) ]) }))
 
     expect(existing.with_skus([ "a-b-regular", " ", "a-b-naughty", "a-b-regular" ])).to eq([
       { "sku" => "A-B-regular", "product_id" => "gid://shopify/Product/1", "title" => "Product 1", "status" => "DRAFT" }
@@ -94,20 +94,27 @@ RSpec.describe Shopify::ExistingProducts do
     expect(found).to have_attributes(basis: "similar", whole?: false, wider?: true, titled?: false)
   end
 
-  it "raises where the shop has more variants with the SKUs than one answer holds, or answers with no list" do
-    more = raise_error(Shopify::Error, "The shop has more variants with these SKUs than one answer holds: they were not read.")
-
+  it "raises where the shop has more variants with the SKUs than one answer holds" do
     stub_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => page([ variant("a") ], more: true, cursor: "c") }))
-    expect { existing.with_skus([ "a" ]) }.to more
-    stub_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => nil }))
-    expect { existing.with_skus([ "a" ]) }.to more
+
+    expect { existing.with_skus([ "a" ]) }.to raise_error(Shopify::NotReadError, "The shop has more variants with these SKUs than one answer holds: they were not read.") { |error|
+      expect(error.code).to eq("skus_not_read")
+    }
+  end
+
+  it "raises for an answer that has no list, or does not say whether there are more" do
+    [ nil, { "pageInfo" => { "hasNextPage" => false } }, { "nodes" => [] }, { "nodes" => [], "pageInfo" => {} } ].each do |answer|
+      stub_shop_references("ExistingVariants" => shopify_ok({ "productVariants" => answer }))
+
+      expect { existing.with_skus([ "a" ]) }.to raise_error(Shopify::NotReadError, "The shop's answer does not say completely which variants have these SKUs: they were not read.")
+    end
   end
 
   it "raises where the shop's products were not read completely: never an empty answer" do
     stub_shop_references("ShopCatalogue" => shopify_ok(shop_catalogue([ catalogue_product(1, "Chainsaw Man - Power | by ANE Studio") ], count: 2)))
 
-    expect { existing.with_title("Any") }.to raise_error(Shopify::Error, /not read completely/)
-    expect { existing.alike(studio: "ANE Studio", character: "Reze") }.to raise_error(Shopify::Error, /not read completely/)
+    expect { existing.with_title("Any") }.to raise_error(Shopify::NotReadError, /not read completely/)
+    expect { existing.alike(studio: "ANE Studio", character: "Reze") }.to raise_error(Shopify::NotReadError, /not read completely/)
   end
 
   it "asks with the studio and the character of the listings beside the prepared ones" do

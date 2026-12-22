@@ -15,10 +15,11 @@ class ShopPush < ApplicationRecord
   #           created its price, cost and warehouse location
   ACTIONS = %w[create complete activate maintain].freeze
   # The steps a run takes before its plan, to read what the plan rests on:
-  # the supplier's listings (Shopify::ListingReading) and the shop's
-  # references (Shopify::ReferenceReading). They change nothing in the
-  # shop: a run with no other step had nothing to send.
-  READINGS = [ Shopify::ListingReading::STEP, Shopify::ReferenceReading::STEP ].freeze
+  # the supplier's listings (Shopify::ListingReading), the shop's references
+  # (Shopify::ReferenceReading), and the shop's products where they were not
+  # read completely (Shopify::Catalogue). They change nothing in the shop: a
+  # run with no other step had nothing to send.
+  READINGS = [ Shopify::ListingReading::STEP, Shopify::ReferenceReading::STEP, Shopify::Catalogue::STEP ].freeze
 
   belongs_to :prepared_product
 
@@ -85,6 +86,9 @@ class ShopPush < ApplicationRecord
   # The steps other than the readings (READINGS): what the run sent, or
   # would send, or could not.
   def steps_after_readings = steps.reject { |step| READINGS.include?(step["name"]) }
+
+  # Whether the run could not read the shop's products completely.
+  def shop_not_read? = steps.any? { |step| step["name"] == Shopify::Catalogue::STEP }
 
   # The SKUs the import itself put on a product of the shop: with the call
   # that created it, or with a later one that set a variant's SKU.
