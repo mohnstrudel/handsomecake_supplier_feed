@@ -326,12 +326,21 @@ module Imports
     # value it offers states, a version the import leaves out included.
     def known = @known ||= (letters + @offered.flat_map(&:values).filter_map { |value| stated(value.to_s.squish)&.first }).uniq
 
+    # The letters the description's labelled lines run on to beyond those
+    # the listing knows: a letter it does not know, with every letter from
+    # A up to it labelled too. "A) Figure body / B) Base / C) Effect parts"
+    # beside the versions A and B is such a list: of parts, not of
+    # versions. A stray label is none ("P.S. Prototype shown", "H: 45cm").
+    def beyond
+      labelled = @description.labels
+      (labelled - known).select { |letter| ("A"..letter).all? { |each| labelled.include?(each) } }
+    end
+
     # The one text the description's lines labelled with the letter give,
-    # where the option value itself states that letter. Nothing where its
-    # lines are labelled with a letter the listing does not know: "A)
-    # Figure body / B) Base / C) Effect parts" lists parts, not versions.
+    # where the option value itself states that letter. Nothing where the
+    # labelled lines run on past the letters the listing knows (#beyond).
     def described(value, letter)
-      return nil unless stated(value)&.first == letter && (@description.labels - known).empty?
+      return nil unless stated(value)&.first == letter && beyond.empty?
 
       texts = @description.worded(letter).reject(&:empty?).uniq
       texts.first if texts.one?

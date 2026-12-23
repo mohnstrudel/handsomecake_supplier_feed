@@ -284,6 +284,16 @@ RSpec.describe Imports::VersionLines do
       expect(texts(rule(versions("A", "B"), parts, offered: [ "C" ]))).to eq("A" => "Figure body", "B" => "Base")
       expect(texts(rule(versions("A", "B"), parts, offered: [ "Version C - Deluxe" ]))).to eq("A" => "Figure body", "B" => "Base")
       expect(rule(versions("A", "B"), parts, offered: [ "Deluxe" ]).lines).to be_empty
+      expect(rule(versions("A", "B"), parts + [ "D) Stand" ]).lines).to be_empty
+    end
+
+    # A stray label is no list that runs on: the letters before it are not all labelled.
+    [ "P.S. Prototype shown, the final product may differ", "H: 45cm", "Q: When does it arrive?", "D) Stand" ].each do |stray|
+      it "keeps the lines of A and B beside the stray label #{stray.inspect}" do
+        found = rule(versions("A", "B"), [ "A: Girl in the red kimono", "B: Boy with the wooden sword", stray ])
+
+        expect(texts(found)).to eq("A" => "Girl in the red kimono", "B" => "Boy with the wooden sword")
+      end
     end
 
     it "stands in for the option's words where those fail a check" do

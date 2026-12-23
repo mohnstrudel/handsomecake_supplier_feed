@@ -1064,12 +1064,13 @@ this order, per letter:
    line of the description as code cuts it (`Imports::ListingDescription`)
    that begins with the letter as its label ("A: Girl in the red kimono"),
    only where the option value itself states that letter, only where
-   exactly one such text exists, and only where every letter the
-   description's lines are labelled with is one the listing knows: a
-   letter a variant holds, or one a value of the listing states (a version
-   the import leaves out included). "A) Figure body / B) Base / C) Effect
-   parts" beside the versions A and B lists parts, not versions, and gives
-   nothing.
+   exactly one such text exists, and not where the labelled lines run on
+   past the letters the listing knows: a letter no variant holds and no
+   value of the listing states (a version the import leaves out is
+   known), with every letter from A up to it labelled too. "A) Figure
+   body / B) Base / C) Effect parts" beside the versions A and B lists
+   parts, not versions, and gives nothing. A stray label is no such list
+   ("P.S. …", "H: 45cm").
 3. Otherwise there is no line. The step notes `version_lines_missing` with
    the letters, and nothing waits (owner, 2026-12-23: a hint, so that a
    person can add the text).
