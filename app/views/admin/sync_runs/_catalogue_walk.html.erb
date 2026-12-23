@@ -38,6 +38,9 @@
           <div><dt class="text-xs text-muted">Pages read</dt><dd class="font-semibold tabular-nums" id="walk-pages-<%= row.supplier.slug %>"><%= number_with_delimiter(walk.pages_read) %></dd></div>
           <div><dt class="text-xs text-muted">Cards</dt><dd class="font-semibold tabular-nums" id="walk-cards-<%= row.supplier.slug %>"><%= number_with_delimiter(walk.cards_seen) %><% if walk.stated_total %> <span class="font-normal text-muted">of <%= number_with_delimiter(walk.stated_total) %> the catalogue states</span><% end %></dd></div>
           <div><dt class="text-xs text-muted">Lowest ID reached</dt><dd class="font-semibold tabular-nums" id="walk-lowest-<%= row.supplier.slug %>"><%= walk.lowest_id || "—" %></dd></div>
+          <% if walk.cards_not_kept.positive? %>
+            <div><dt class="text-xs text-muted">Cards not kept</dt><dd class="font-semibold tabular-nums" id="walk-not-kept-<%= row.supplier.slug %>"><%= number_with_delimiter(walk.cards_not_kept) %> <span class="font-normal text-muted">no ID could be read</span></dd></div>
+          <% end %>
           <div><dt class="text-xs text-muted">Slices</dt><dd class="font-semibold tabular-nums"><%= walk.slices %><% if walk.restarts.positive? %> <span class="font-normal text-muted">(<%= walk.restarts %> from the first page again)</span><% end %></dd></div>
         </dl>
       <% end %>
@@ -50,15 +53,18 @@
             <div><dt class="text-xs text-muted">Known listings, read lately, that it did not see</dt><dd class="font-semibold tabular-nums"><%= number_with_delimiter(counted.known_not_seen) %> <span class="font-normal text-muted">near 0 where the catalogue holds every listing</span></dd></div>
             <div><dt class="text-xs text-muted">Cards dated later than a card with a higher ID</dt><dd class="font-semibold tabular-nums"><%= number_with_delimiter(counted.dates_out_of_order) %> <span class="font-normal text-muted">their pictures were replaced</span></dd></div>
           </dl>
+          <% unless counted.bears_absence? %>
+            <p class="note note-review mt-2">This walk cannot bear “not on the catalogue”: <%= counted.stated_total ? "it read #{pluralize(counted.cards_not_kept, 'card')} it could not keep, and such a card may be any listing" : "no page said how many listings the catalogue has" %>.</p>
+          <% end %>
         </div>
       <% end %>
 
       <p class="text-xs text-muted" id="walk-absence-<%= row.supplier.slug %>">
         <% if row.complete %>The latest complete walk ended <%= pluralize(row.age_in_days, "day") %> ago.<% else %>No walk is complete yet.<% end %>
         <% if row.absence_known %>
-          Two complete walks of the last <%= CatalogWalk::CURRENT_FOR.in_days.to_i %> days: a listing neither saw is not on the catalogue.
+          Two complete walks of the last <%= CatalogWalk::CURRENT_FOR.in_days.to_i %> days: a listing known before the older of them began, which neither saw, is not on the catalogue.
         <% else %>
-          “Not on the catalogue” is said of nothing: that takes two complete walks of the last <%= CatalogWalk::CURRENT_FOR.in_days.to_i %> days.
+          “Not on the catalogue” is said of nothing: that takes two complete walks of the last <%= CatalogWalk::CURRENT_FOR.in_days.to_i %> days that began at the same address, were told how many listings there are and kept every card.
         <% end %>
       </p>
     </div>

@@ -28,7 +28,7 @@ RSpec.describe "Admin catalogue walk panel", type: :request do
 
     expect(panel.at_css("h2").text.squish).to eq("Catalogue walk fnc")
     expect(panel_text).to include('bin/rails "suppliers:catalogue[fnc]"', "No walk yet.", "No walk is complete yet.",
-                                  "“Not on the catalogue” is said of nothing: that takes two complete walks of the last 30 days.")
+                                  "“Not on the catalogue” is said of nothing: that takes two complete walks of the last 30 days that began at the same address, were told how many listings there are and kept every card.")
     expect(panel.at_css("#walk-check-fnc")).to be_nil
   end
 
@@ -84,8 +84,26 @@ RSpec.describe "Admin catalogue walk panel", type: :request do
       [ "5,767", "2 near 0 where the catalogue holds every listing", "37 their pictures were replaced" ]
     )
     expect(panel.at_css("#walk-absence-fnc").text.squish).to eq(
-      "The latest complete walk ended 3 days ago. “Not on the catalogue” is said of nothing: that takes two complete walks of the last 30 days."
+      "The latest complete walk ended 3 days ago. “Not on the catalogue” is said of nothing: that takes two complete walks of the last 30 days that began at the same address, were told how many listings there are and kept every card."
     )
+    expect(panel.at_css("#walk-check-fnc .note")).to be_nil
+    expect(panel.at_css("#walk-not-kept-fnc")).to be_nil
+  end
+
+  it "says of a complete walk that read a card it could not keep, or was told no total, that it cannot bear “not on the catalogue”" do
+    create(:catalog_walk, :complete, supplier: fnc, started_at: now - 9.days, completed_at: now - 8.days)
+    lossy = create(:catalog_walk, :complete, supplier: fnc, started_at: now - 2.days, completed_at: now - 1.day - 2.hours, cards_not_kept: 1)
+    show!
+
+    expect(panel.at_css("#walk-not-kept-fnc").text.squish).to eq("1 no ID could be read")
+    expect(panel.at_css("#walk-check-fnc .note.note-review").text.squish).to eq(
+      "This walk cannot bear “not on the catalogue”: it read 1 card it could not keep, and such a card may be any listing."
+    )
+    expect(panel.at_css("#walk-absence-fnc").text.squish).to include("“Not on the catalogue” is said of nothing")
+
+    lossy.update!(cards_not_kept: 0, stated_total: nil)
+    show!
+    expect(panel.at_css("#walk-check-fnc .note").text.squish).to eq("This walk cannot bear “not on the catalogue”: no page said how many listings the catalogue has.")
   end
 
   it "says that a listing neither of two complete walks saw is not on the catalogue, and keeps the counts of the complete walk beside a later one" do
@@ -98,7 +116,7 @@ RSpec.describe "Admin catalogue walk panel", type: :request do
     expect(panel.at_css("#walk-cards-fnc").text.squish).to eq("240")
     expect(panel.css("#walk-check-fnc dd").first.text.squish).to eq("5,767")
     expect(panel.at_css("#walk-absence-fnc").text.squish).to eq(
-      "The latest complete walk ended 1 day ago. Two complete walks of the last 30 days: a listing neither saw is not on the catalogue."
+      "The latest complete walk ended 1 day ago. Two complete walks of the last 30 days: a listing known before the older of them began, which neither saw, is not on the catalogue."
     )
   end
 

@@ -325,6 +325,62 @@ RSpec.describe "rake ops:check" do
     end
   end
 
+  # #114, part 2: an unfinished walk of the catalogue, which the hourly
+  # suppliers:sync reads on.
+  describe "the catalogue walk" do
+    let(:supplier) { create(:fnc_supplier) }
+
+    it "has no line without an unfinished walk" do
+      create(:catalog_walk, :complete, supplier: supplier)
+      create(:catalog_walk, :stopped, supplier: supplier)
+
+      expect(check).not_to include("Catalogue walk")
+    end
+
+    it "shows an open walk that moved within a day" do
+      create(:catalog_walk, supplier: supplier, started_at: 30.hours.ago, last_read_at: 23.hours.ago, pages_read: 120)
+
+      expect(line(check, "Catalogue walk (fnc)")).to match(/\Aok  Catalogue walk \(fnc\)\s+open, 120 pages read, last moved \d{4}-\d\d-\d\d \d\d:\d\d UTC \(23 h ago\)\z/)
+    end
+
+    it "names an open walk that has not moved for a day, by its last page or its start, with the class of its last error" do
+      walk = create(:catalog_walk, supplier: supplier, started_at: 3.days.ago, last_read_at: 25.hours.ago, pages_read: 1, last_error: "Http::RateLimitedError", last_error_at: 2.hours.ago)
+
+      output = check
+      expect(line(output, "Catalogue walk (fnc)")).to match(
+        /\A!!  Catalogue walk \(fnc\)\s+open, 1 page read, last moved .* \(25 h ago\): longer ago than 24 h, so nothing reads it on; last error Http::RateLimitedError \(suppliers:catalogue says where it stands\)\z/
+      )
+      expect(line(output, "Needs a look")).to include("Catalogue walk (fnc)")
+
+      walk.update!(last_read_at: nil, started_at: 25.hours.ago, pages_read: 0, last_error: nil)
+      expect(line(check, "Catalogue walk (fnc)")).to match(/\A!!  .*open, 0 pages read, last moved .*\(25 h ago\): longer ago than 24 h, so nothing reads it on \(suppliers/)
+      walk.update!(started_at: 23.hours.ago)
+      expect(line(check, "Catalogue walk (fnc)")).to start_with("ok")
+    end
+
+    it "names a blocked walk, and that a person resumes it" do
+      create(:catalog_walk, :blocked, supplier: supplier, blocked_at: 3.hours.ago, started_at: 5.hours.ago)
+
+      expect(line(check, "Catalogue walk (fnc)")).to match(
+        /\A!!  Catalogue walk \(fnc\)\s+blocked since .* \(3 h ago\); last error Http::BlockedError: nothing is read until a person resumes it \(suppliers:catalogue, RESUME=yes\)\z/
+      )
+    end
+
+    it "does not make stage 1 wait" do
+      seed_ai_prices
+      scheduled_runs(supplier)
+      create(:catalog_walk, :blocked, supplier: supplier)
+
+      expect(line(check(stage_one), "Stage 1 (dry_run)")).to match(/\Aok  Stage 1/)
+    end
+
+    it "shows nobody's name" do
+      create(:catalog_walk, supplier: supplier, started_by: "somebody-who-started", started_at: 2.days.ago)
+
+      expect(check).not_to include("somebody")
+    end
+  end
+
   describe "the daily report" do
     let(:mail_on) { { "SMTP_ADDRESS" => "smtp.example.com", "MAIL_FROM" => "feed@example.com", "REPORT_TO" => "owner@example.com, Owner@example.com, shop@example.com, no address" } }
 
