@@ -358,6 +358,8 @@ RSpec.describe Stock::NotFoundCheck do
     connection.exec("SELECT pg_advisory_lock(#{Synchronization::Lock::NAMESPACE}, #{supplier.id})")
 
     result = check("07:30")
+    # Released by a statement: a closed connection lets go of its lock a moment later.
+    connection.exec("SELECT pg_advisory_unlock(#{Synchronization::Lock::NAMESPACE}, #{supplier.id})")
     connection.close
 
     expect(result.runs.sole.status).to eq("skipped")
