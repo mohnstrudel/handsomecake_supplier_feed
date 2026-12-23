@@ -5,10 +5,15 @@ FactoryBot.define do
     status { "open" }
     started_by { "spec" }
     started_at { 2.hours.ago }
+    start_url { "#{supplier.base_url}/shop-all/?sort=newest" }
 
+    # Complete, and able to bear "not on the catalogue": told how many
+    # listings there are.
     trait :complete do
       status { "complete" }
       completed_at { 1.hour.ago }
+      stated_total { 100 }
+      cards_seen { 100 }
       known_not_seen { 0 }
       dates_out_of_order { 0 }
     end
@@ -38,5 +43,7 @@ FactoryBot.define do
     last_seen_walk { walk }
     last_complete_walk { walk.complete? ? walk : nil }
     last_seen_at { walk.completed_at || walk.started_at }
+    # A card is made when a walk first keeps it.
+    created_at { last_seen_at }
   end
 end

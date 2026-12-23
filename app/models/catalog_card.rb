@@ -1,7 +1,7 @@
 # What a card of the supplier's catalogue pages showed, as a catalogue walk
 # read it (#114, part 2; docs/ARCHITECTURE.md, "The catalogue walk"): one row
 # per listing of the supplier, written by Synchronization::CatalogueWalk and
-# by nothing else, never deleted.
+# by nothing else, never deleted. created_at is when a walk first kept it.
 #
 # A card is no product: there is no key to products and none from it, and
 # Product has no association. It is in no feed, no API answer, no MCP tool, no
@@ -22,7 +22,7 @@ class CatalogCard < ApplicationRecord
   belongs_to :last_seen_walk, class_name: "CatalogWalk"
   belongs_to :last_complete_walk, class_name: "CatalogWalk", optional: true
 
-  validates :external_id, :url, :last_seen_at, presence: true
+  validates :external_id, :last_seen_at, presence: true
   validates :kind, inclusion: { in: KINDS }, allow_nil: true
   validates :button, inclusion: { in: BUTTONS }, allow_nil: true
 
@@ -36,16 +36,40 @@ class CatalogCard < ApplicationRecord
   def buyable? = button == "add_to_cart"
 
   # Whether the supplier's catalogue no longer shows a listing:
-  #   nil    cannot be said: there are not two complete walks of the last 30
-  #          days (an open, blocked or stopped walk says nothing)
-  #   false  one of the two, or a walk since, saw its card
-  #   true   neither of the two nor anything since saw it
-  # It marks nothing as gone: that stays NOT_FOUND_THRESHOLD answers for the
-  # product's own page (rule 9).
-  def self.absent?(supplier, external_id, now: Time.current)
+  #   nil    cannot be said
+  #   false  one of the two walks of the basis, or a walk since, saw its card
+  #   true   it was on the catalogue before the basis began, and neither of
+  #          the two walks nor anything since saw it
+  # What follows from true may be a stock of 0, so in doubt the answer is
+  # nil. It is nil
+  #   * without an ID;
+  #   * without a basis: two complete walks of the last 30 days that began at
+  #     the same address, were told how many listings there are and kept
+  #     every card they read (CatalogWalk.absence_basis); an open, blocked or
+  #     stopped walk says nothing;
+  #   * where nothing shows that the listing was published before the older
+  #     of the two walks began. A listing published since is on no card yet,
+  #     or on one walk's only, and that is what "new" looks like. Evidence is
+  #     a card of it an earlier walk kept, or known_since: a moment the
+  #     caller knows the listing was published at, such as first_seen_at of
+  #     the app's own row or the day a product of the shop was made from it.
+  #     The ID is no evidence: the supplier gives a listing its ID when it
+  #     creates it, which may be long before it publishes it, so a low ID
+  #     among the cards says only when the listing was begun.
+  # The answer is of the walks: a listing published again since the latest
+  # one is still "true" until a walk sees it. It marks nothing as gone: that
+  # stays NOT_FOUND_THRESHOLD answers for the product's own page (rule 9).
+  def self.absent?(supplier, external_id, known_since: nil, now: Time.current)
+    id = external_id.to_s.strip
+    return nil if id.empty?
+
     basis = CatalogWalk.absence_basis(supplier, now: now)
     return nil if basis.nil?
 
-    !where(supplier_id: supplier.id, external_id: external_id.to_s).exists?(last_seen_at: basis.started_at..)
+    card = find_by(supplier_id: supplier.id, external_id: id)
+    return false if card && card.last_seen_at >= basis.started_at
+
+    known = [ card&.created_at, known_since ].compact.min
+    known.present? && known < basis.started_at ? true : nil
   end
 end

@@ -116,7 +116,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_120000) do
   create_table "catalog_cards", force: :cascade do |t|
     t.bigint "supplier_id", null: false
     t.string "external_id", null: false
-    t.string "url", null: false
+    t.string "url"
     t.string "title"
     t.string "thumbnail_url"
     t.datetime "first_picture_at"
@@ -147,6 +147,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_120000) do
     t.datetime "blocked_at"
     t.datetime "resumed_at"
     t.datetime "stopped_at"
+    t.string "start_url", null: false
     t.datetime "waits_until"
     t.string "last_page_url"
     t.string "previous_page_url"
@@ -154,7 +155,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_120000) do
     t.integer "slices", default: 0, null: false
     t.integer "restarts", default: 0, null: false
     t.integer "cards_seen", default: 0, null: false
-    t.integer "cards_without_id", default: 0, null: false
+    t.integer "cards_not_kept", default: 0, null: false
     t.bigint "lowest_id"
     t.integer "stated_total"
     t.string "last_error"

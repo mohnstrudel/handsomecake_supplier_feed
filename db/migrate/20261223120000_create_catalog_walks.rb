@@ -25,6 +25,9 @@ class CreateCatalogWalks < ActiveRecord::Migration[8.1]
       t.datetime :blocked_at
       t.datetime :resumed_at
       t.datetime :stopped_at
+      # The catalogue's address the walk began at, as the adapter gave it then:
+      # walks of another address say nothing together.
+      t.string :start_url, null: false
       # After the supplier limited the rate: no slice before this moment.
       t.datetime :waits_until
       # Addresses the site gave: the page read last and the one before it.
@@ -35,7 +38,8 @@ class CreateCatalogWalks < ActiveRecord::Migration[8.1]
       # Slices that found neither page again and began at the first page.
       t.integer :restarts, null: false, default: 0
       t.integer :cards_seen, null: false, default: 0
-      t.integer :cards_without_id, null: false, default: 0
+      # Cards of its pages no ID could be read from: kept nowhere.
+      t.integer :cards_not_kept, null: false, default: 0
       t.bigint :lowest_id
       # How many listings the page read last said the catalogue has.
       t.integer :stated_total
@@ -59,7 +63,9 @@ class CreateCatalogWalks < ActiveRecord::Migration[8.1]
     create_table :catalog_cards do |t|
       t.references :supplier, null: false, index: false, foreign_key: true
       t.string :external_id, null: false
-      t.string :url, null: false
+      # The listing's address; nil where the card's link is not one of a
+      # listing (the card is kept by its ID all the same).
+      t.string :url
       t.string :title
       t.string :thumbnail_url
       # The upload time in the address of the card's picture; earlier only.

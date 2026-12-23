@@ -15,6 +15,11 @@ RSpec.describe CatalogWalk do
       expect(walk).to have_attributes(status: "open", started_by: "owner", started_at: now, pages_read: 0, cards_seen: 0, last_page_url: nil)
     end
 
+    it "keeps the catalogue's address the adapter gives at that moment" do
+      expect(described_class.start!(supplier, by: "owner").start_url).to eq(fnc_catalog_url(1)).and eq(supplier.adapter_instance.catalog_start_url)
+      expect(a_request(:any, /.*/)).not_to have_been_made
+    end
+
     it "needs to be told who" do
       expect { described_class.start!(supplier, by: " ") }.to raise_error(CatalogWalk::Refused, /BY/)
       expect(described_class.count).to eq(0)
@@ -26,7 +31,7 @@ RSpec.describe CatalogWalk do
 
       open.block!("Http::BlockedError")
       expect { described_class.start!(supplier, by: "owner") }.to raise_error(CatalogWalk::Refused, /unfinished already \(blocked\)/)
-      expect { described_class.new(supplier: supplier, status: "open", started_by: "x", started_at: now).save!(validate: false) }
+      expect { described_class.new(supplier: supplier, status: "open", started_by: "x", started_at: now, start_url: fnc_catalog_url(1)).save!(validate: false) }
         .to raise_error(ActiveRecord::RecordNotUnique)
     end
 
@@ -77,6 +82,15 @@ RSpec.describe CatalogWalk do
       end
       expect { create(:catalog_walk, supplier: supplier).resume!(by: "owner") }.to raise_error(CatalogWalk::Refused, /only a blocked walk/)
       expect { create(:catalog_walk, :blocked).resume!(by: "") }.to raise_error(CatalogWalk::Refused, /BY/)
+    end
+
+    it "refuses the walk of a supplier that is not active: nothing would read it on" do
+      walk = create(:catalog_walk, :blocked, supplier: supplier)
+      supplier.update!(active: false)
+
+      expect { walk.resume!(by: "owner") }.to raise_error(CatalogWalk::Refused, /not an active supplier/)
+      expect(walk.reload).to be_blocked
+      expect(walk.stop!(by: "owner")).to be_stopped
     end
   end
 
@@ -146,5 +160,52 @@ RSpec.describe CatalogWalk do
 
       expect(described_class.absence_basis(supplier)).to be_nil
     end
+
+    it "takes only walks that were told how many listings there are and kept every card, and passes over the others" do
+      older = complete(9.days)
+      untold = complete(5.days)
+      untold.update!(stated_total: nil)
+      complete(2.days)
+      expect(untold).not_to be_bears_absence
+      expect(described_class.absence_basis(supplier)).to eq(older)
+
+      lossy = complete(1.day)
+      lossy.update!(cards_not_kept: 1)
+      expect(lossy).not_to be_bears_absence
+      expect(described_class.absence_basis(supplier)).to eq(older)
+
+      older.update!(cards_not_kept: 2)
+      expect(described_class.absence_basis(supplier)).to be_nil
+    end
+
+    it "takes only walks that began at the same address as the latest" do
+      elsewhere = complete(9.days)
+      elsewhere.update!(start_url: "#{supplier.base_url}/pre-order/?sort=newest")
+      complete(2.days)
+      expect(described_class.absence_basis(supplier)).to be_nil
+
+      same = complete(6.days)
+      expect(described_class.absence_basis(supplier)).to eq(same)
+    end
+  end
+
+  describe "#cards_needed" do
+    it "is 95 of 100 listings the catalogue said it has, rounded up, and nothing where no page said so" do
+      walk = build(:catalog_walk, supplier: supplier)
+
+      expect(walk.cards_needed).to be_nil
+      { 1 => 1, 3 => 3, 20 => 19, 40 => 38, 41 => 39, 2000 => 1900, 5767 => 5479 }.each do |told, needed|
+        walk.stated_total = told
+        expect(walk.cards_needed).to eq(needed)
+      end
+    end
+  end
+
+  it "last moved when it last read a page, or when it started" do
+    walk = build(:catalog_walk, supplier: supplier, started_at: now - 3.hours)
+
+    expect(walk.moved_at).to eq(now - 3.hours)
+    walk.last_read_at = now - 1.hour
+    expect(walk.moved_at).to eq(now - 1.hour)
   end
 end
