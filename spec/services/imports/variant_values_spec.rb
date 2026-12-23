@@ -2147,7 +2147,7 @@ RSpec.describe "Proposing edition and colour of variants" do
 
           expect(variant_requests.size - requests).to eq(name == "asked" ? 1 : 0), name
           expect(held(prepared)).to eq([ %w[A Red], %w[B Blue] ]), name
-          expect(unconfirmed(prepared)).to include("The colour Blue of"), name
+          expect(unconfirmed(prepared)).to include("The colour Blue of", "Proposed: Version: \"#{values.first}\" → edition A, colour Red"), name
           expect(prepared.state).to eq("review"), name
         end
       end
@@ -2259,7 +2259,12 @@ RSpec.describe "Proposing edition and colour of variants" do
           expect(prepared.state).to eq("review")
         end
 
-        person(prepared).correct_variant(prepared.variants.find_by(variant_key: "added"), "edition" => "Limited", "color" => "Black")
+        # What a person set is asked for no more: the colour is what is left.
+        person(prepared).correct_variant(prepared.variants.find_by(variant_key: "added"), "edition" => "Limited")
+        prepare(prepared.reload)
+        expect(missing(prepared)).to eq("\"C\" has no colour, which other variants have.")
+
+        person(prepared).correct_variant(prepared.variants.find_by(variant_key: "added"), "color" => "Black")
         prepare(prepared.reload)
         expect(held(prepared)).to eq([ *kept, %w[Limited Black] ])
         expect(prepared.reload.state).to eq("ready")
@@ -2290,17 +2295,44 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(prepared.state).to eq("review")
       end
 
+      it "stay beside the editions the supplier words in the description later: the words come first" do
+        prepared = versions(%w[A B], shown: red_and_blue)
+        prepared.supplier_product.update!(description: "A: Regular version\nB: Deluxe version")
+        later(prepared)
+
+        expect(held(prepared)).to eq([ %w[Regular Red], %w[Deluxe Blue] ])
+        expect(edition_origins(prepared)).to eq(%w[supplier supplier])
+      end
+
       # Two options: the colours are those of the option that divides the
       # variants by colour, and the other is compared as ever.
       it "count as an option's own only where they are" do
-        stub_model("Cross", { "red silk" => { "colour" => "Red" }, "blue silk" => { "colour" => "Blue" } })
-        variants = %w[A B].product([ "red silk", "blue silk" ]).map { |version, dress| [ "#{version}-#{dress}", { "Version" => version, "Dress" => dress } ] }
-        prepared = run(listing(studio: "Some Studio", character: "Cross", variants: variants))
-        prepared.variants.each { |variant| variant.tap { |row| row.prepare("derived", edition: nil) }.save! }
-        proposal = Imports::VariantProposal.new(values: Imports::ShopValues.new, listed: prepared.supplier_product.variants.to_a, prepared: prepared.variants.reload.to_a)
+        {
+          "every pair" => [ %w[A red], %w[A blue], %w[B red], %w[B blue] ], "three of them" => [ %w[A red], %w[A blue], %w[B blue] ], "one dress a version" => [ %w[A red], %w[B blue] ]
+        }.each do |name, pairs|
+          character = "Cross #{name}"
+          stub_model(character, { "red silk" => { "colour" => "Red" }, "blue silk" => { "colour" => "Blue" } })
+          variants = pairs.map { |version, dress| [ "#{version}-#{dress}", { "Version" => version, "Dress" => "#{dress} silk" } ] }
+          prepared = run(listing(studio: "Some Studio", character: character, external_id: name, variants: variants))
+          expect(colours(prepared)).to eq(pairs.map { |_version, dress| dress.capitalize }), name
+          prepared.variants.each { |variant| variant.tap { |row| row.prepare("derived", edition: nil) }.save! }
+          proposal = Imports::VariantProposal.new(values: Imports::ShopValues.new, listed: prepared.supplier_product.variants.to_a, prepared: prepared.variants.reload.to_a)
 
-        expect(colours(prepared)).to eq(%w[Red Blue Red Blue])
-        expect(proposal.pending_options.map(&:name)).to eq(%w[Version])
+          # Where both divide the variants alike, the colour is neither's.
+          expect(proposal.pending_options.map(&:name)).to eq(name == "one dress a version" ? %w[Dress Version] : %w[Version]), name
+        end
+      end
+
+      it "stay also where two options divide the variants alike: the listing waits" do
+        silk = { "red silk" => { "colour" => "Red" }, "blue silk" => { "colour" => "Blue" } }
+        stub_model("Pair", silk)
+        variants = [ [ "a", { "Version" => "A", "Dress" => "red silk" } ], [ "b", { "Version" => "B", "Dress" => "blue silk" } ] ]
+        prepared = run(listing(studio: "Some Studio", character: "Pair", variants: variants))
+        expect(held(prepared)).to eq([ %w[A Red], %w[B Blue] ])
+        later(prepared)
+
+        expect(colours(prepared)).to eq(%w[Red Blue])
+        expect(missing(prepared)).to include("Version and Dress each give an edition").or include("Dress and Version each give an edition")
       end
 
       # Written in the value itself: the supplier's, not the photos'.
@@ -2432,6 +2464,7 @@ RSpec.describe "Proposing edition and colour of variants" do
 
         expect(editions(prepared)).to eq([ "A", "B", nil ])
         expect(missing(prepared)).to include("\"A\" would be lettered C")
+        expect(prepared.variants.reload.map(&:unresolved_options)).to eq([ [], [], [ { "name" => "Version", "value" => "A" } ] ])
         expect(prepared.reload.state).to eq("review")
       end
 
@@ -2443,6 +2476,14 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(editions(prepared)).to eq(%w[B A])
         expect(edition_origins(prepared)).to eq(%w[derived manual])
         expect(prepared.reload.state).to eq("ready")
+
+        # Set for one of the two scales, it holds for the value.
+        stub_model("Pair scales")
+        variants = [ "Tokomaki", "A" ].product([ "1/6", "1/4" ]).map { |value, scale| [ "#{value}-#{scale}", { "Version" => value, "Scale" => scale } ] }
+        scales = run(listing(studio: "Some Studio", character: "Pair scales", external_id: "scales", scale: "1:6/1:4", variants: variants))
+        Imports::Decisions.new(scales, by: "owner@example.com").correct_variant(scales.variants.find_by(variant_key: "A-1/6"), "edition" => "A")
+        prepare(scales.reload)
+        expect(editions(scales)).to eq(%w[B B A A])
       end
     end
 
@@ -2614,6 +2655,18 @@ RSpec.describe "Proposing edition and colour of variants" do
         prepare(prepared.reload, force: %w[variant_values], workspaces: gone)
         expect(editions(prepared)).to eq(%w[A B])
         expect(review_codes(prepared)).to eq(%w[images_need_review])
+        asked = Imports::Steps::ProposeVariantValues.new(Imports::Context.new(prepared: prepared, product: product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil))
+        expect(asked.input).to include("undecided" => true)
+        expect(asked.send(:shape, "2026-12-21.1", scope: true, description: true)).not_to have_key("undecided")
+      end
+
+      it "does not hold for the letters of an option that is not compared" do
+        product = listing(studio: "Some Studio", character: "Pair",
+                          variants: { "One" => "A", "Two" => "A", "Three" => "B", "Four" => "B" }.map { |pose, version| [ pose, { "Pose" => pose, "Version" => version } ] })
+        gone = workspaces_with(failures: { product.images.last.id => Images::Error.new("The image could not be fetched.") })
+        stub_model("Pair", {}, "A" => in_colour("Red"), "B" => in_colour("Blue"))
+
+        expect(rows(run(product, workspaces: gone)).map { |row| row.first(2) }).to eq([ %w[A Red], %w[B Red], %w[C Blue], %w[D Blue] ])
       end
 
       it "holds where the content review could have none of the photos" do
