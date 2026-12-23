@@ -585,13 +585,20 @@ Read `docs/IMPORT.md` first.
     be had, or an answer that fails checks 1, 2, 3 or 13, nothing is
     written; or for versions not told apart while a photo of the listing
     waits for a person's decision, whatever its reason;
-  * a run that drops a colour or an edition a variant holds in favour of a
-    letter, or that settles an open doubt by silence: what it does not say
-    again stays with its origin and its doubt, or the listing waits;
-  * a wait a person cannot end by setting the edition it asks for;
+  * a run that drops a colour or an edition the model gave a variant, or a
+    letter, in favour of a letter, or that settles an open doubt by silence,
+    by a run that did not get to the step, or by a variant that was out
+    for a while: what it does not say again stays with its origin and its
+    doubt, or the listing waits; nor a doubt a person accepted that comes
+    back;
+  * a person's value written as the model's, or copied to another variant;
+  * a wait a person cannot end by setting the value it asks for, or by
+    accepting it where it is a doubt;
   * a letter by code that differs from a letter the value states itself;
   * a letter beside a version the words name more than a letter, a colour
-    of the shop included;
+    of the shop included, a bare letter of the shop beside editions
+    written out among them ("C" beside "Regular" and "Deluxe"), unless the
+    variant holds it;
   * a photo for an option that is not compared today, or a comparison that
     a deploy asks for again but for a listing not in the shop that waits
     because of its variants and has an option of versions that holds
@@ -600,7 +607,8 @@ Read `docs/IMPORT.md` first.
     it names was shown and names the version;
   * a model's reading of a compared value as `Regular`, `Deluxe` or
     `Exclusive` that stands without photos showing the same order of
-    increasing scope, or an abbreviation in `SCOPE_ABBREVIATIONS` without
+    increasing scope, also once a person set another version, or an
+    abbreviation in `SCOPE_ABBREVIATIONS` without
     an example in the spec;
   * a model's reading of the description as an edition for a value code
     reads, or as `Regular`, `Deluxe` or `Exclusive` that stands without

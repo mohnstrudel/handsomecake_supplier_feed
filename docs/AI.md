@@ -838,9 +838,11 @@ refusal, an error, a timeout, a cut-off answer, a photo that could not be had
 or an answer that fails a structural check nothing is written, and no letter
 is given. Nor is one while a photo of the listing waits for a person's
 decision and the others do not tell the versions apart. An option whose
-variants hold an edition or a model's colour is not compared again, and an
-answer that leaves out what they hold takes nothing away (`IMPORT.md`, "What
-a variant holds is never dropped for a letter"). Where the colours tell the values apart, or the words are read as Regular,
+variants hold an edition, a model's colour or a colour a person set is not
+compared again, and an answer that leaves out what the model gave them before
+takes nothing away (`IMPORT.md`, "What a variant holds is never dropped for a
+letter"). A Regular, Deluxe or Exclusive the model names for a version of such
+an option is not used. Where the colours tell the values apart, or the words are read as Regular,
 Deluxe or Exclusive, the verdict is not used. Every edition that rests on
 the photos or on what the model described from the description has the
 origin `model`, so that the scheduled run's drafts leave such a product to

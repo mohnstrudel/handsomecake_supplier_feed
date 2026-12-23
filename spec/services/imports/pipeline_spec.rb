@@ -444,6 +444,7 @@ RSpec.describe Imports::Pipeline do
 
       expect(result.ran).to eq(%w[eligibility])
       expect(step_states(prepared)).to eq(described_class::STEP_NAMES.index_with { |name| name == "eligibility" ? "succeeded" : "skipped" })
+      expect(prepared.steps.select(&:skipped?).map(&:result).uniq).to eq([ {} ])
       expect(prepared).to have_attributes(state: "excluded", eligibility: "excluded")
       expect(codes(prepared.exclusion_reasons)).to eq(%w[action_figure])
       expect(openai_requests).to be_empty

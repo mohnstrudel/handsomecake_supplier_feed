@@ -90,8 +90,8 @@ module Imports
         report(result, answer)
       end
 
-      # An open doubt outlives a run that is blocked or fails.
-      def carried_details = doubted? ? { "doubted" => true } : {}
+      # An open doubt outlives a run that is blocked, fails or skips the step.
+      def carried_details = doubted.present? ? { "doubted" => { "variants" => doubted } } : {}
 
       private
 
@@ -135,13 +135,19 @@ module Imports
         prepared.shop_product.nil? && prepared.open_review_reasons.any? { |entry| entry["step"] == step_name && WAITING.include?(entry["code"]) }
       end
 
-      # A doubt of this step nobody accepted yet, also one a run that ended
-      # with a gap, was blocked or failed could not show.
-      def doubted?
+      # The variants a doubt of this step nobody accepted is about, by the
+      # step's own record, whatever the product's reasons show meanwhile: the
+      # keys, or true for all where the record names none (one of before
+      # #101). Of a doubt a person accepted only what it did not name to
+      # them is left: a variant left out, or no longer listed, at the time.
+      def doubted
         return @doubted if defined?(@doubted)
 
-        @doubted = prepared.open_review_reasons.any? { |entry| entry["step"] == step_name && entry["code"] == "variant_values_unconfirmed" } ||
-          prepared.steps.find_by(name: step_name)&.details&.dig("doubted") == true
+        record = prepared.steps.find_by(name: step_name)
+        entry = record&.reasons("review")&.detect { |reason| reason["code"] == "variant_values_unconfirmed" }
+        noted = record&.details.to_h.fetch("doubted", {})
+        accepted = entry && State.mark(prepared, [ entry.merge("step" => step_name) ]).first["acknowledged"]
+        @doubted = accepted ? Array(noted["unseen"]) : noted["variants"] || (entry ? true : [])
       end
 
       def step_name = self.class.step_name
@@ -171,7 +177,7 @@ module Imports
 
       def values = @values ||= ShopValues.new
       def listed = @listed ||= product.variants.to_a
-      def proposal = @proposal ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, description: description_lines, doubted: doubted?)
+      def proposal = @proposal ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, description: description_lines, doubted: doubted)
       # The values read as before the supplier's letter was filler (#96, BB).
       def earlier = @earlier ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, labels: false)
 
@@ -219,7 +225,7 @@ module Imports
         notes << reason("variant_values_proposed", "#{result.lines.join('; ')}.") if result.proposed?
 
         details = { "asked" => answer.present?, "options" => proposal.options.size }
-        details["doubted"] = true if result.gaps.any? && result.doubts.any?
+        details["doubted"] = { "variants" => result.doubted, "unseen" => result.unseen } if result.doubts.any? || result.doubted.any?
         details["read_at"] = values.read_at&.utc&.iso8601 if proposal.to_read?
         details["photos"] = answer.photos if answer&.photos&.positive?
         details["description"] = answer.description if answer&.description&.positive?

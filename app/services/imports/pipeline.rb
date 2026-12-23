@@ -132,7 +132,7 @@ module Imports
         records = ->(name) { ImportStep.find_or_create_by!(prepared_product: @prepared, name: name) }
         walk(context, force, records) do |verdict, record, step, fingerprint, reason|
           case verdict
-          when :skip then skip(record)
+          when :skip then skip(record, step)
           when :wait then wait(record, reason)
           when :run
             execute(step, record, fingerprint)
@@ -157,7 +157,7 @@ module Imports
 
       STEPS.each do |step_class|
         record = records.call(step_class.step_name)
-        next yield(:skip, record, nil, nil, nil) if ended
+        next yield(:skip, record, step_class.new(context), nil, nil) if ended
 
         missing = step_class.required.find { |name| !done[name] }
         next yield(:wait, record, nil, nil, "waiting_for_#{missing}") if missing
@@ -196,8 +196,10 @@ module Imports
       [ PRODUCT_BUDGET, WAITING_FOR_REVIEW ].include?(record.blocked_reason) || (@ai_blocker.present? && AI_STOPS.include?(record.blocked_reason))
     end
 
-    def skip(record)
-      record.update!(status: "skipped", blocked_reason: nil, error: nil, result: {}) unless record.skipped?
+    def skip(record, step)
+      return if record.skipped?
+
+      record.update!(status: "skipped", blocked_reason: nil, error: nil, result: { "details" => step.carried_details }.compact_blank)
     end
 
     def wait(record, reason)

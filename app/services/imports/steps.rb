@@ -57,8 +57,9 @@ module Imports
       def alternate_fingerprints = []
 
       # What the step's record keeps of the run before while this one has no
-      # result: the details an outcome replaces, and a run that is blocked or
-      # fails leaves standing (ProposeVariantValues: an open doubt).
+      # result: the details an outcome replaces, and a run that is blocked,
+      # fails or skips the step leaves standing (ProposeVariantValues: an open
+      # doubt).
       def carried_details = {}
 
       private

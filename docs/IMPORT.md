@@ -302,8 +302,8 @@ Three kinds of findings are kept apart, each as a list of
 | `full_price_unknown` | variants | A variant, or an addon attached to it, has no full price. Nothing is priced from a deposit. |
 | `currency_not_usd` | variants | A price is not in USD. |
 | `variant_option_unresolved` | variants | Reported by no step since #73. A record written before keeps it until `variants` runs again; it can still be accepted. |
-| `variant_values_missing` | variant_values | An edition or a colour is missing: the shop's entries have not been read, the model refused or its answer failed a check of code, a value the shop lacks, some values of an option name an edition (more than a letter) and others do not, also after the photos, a letter in the supplier's order would cross one the supplier wrote, versions that hold nothing could not be told apart while a photo of the listing waits for a person's decision, a version added beside others told apart by their colours has none of its own, a variant without a value other variants have, two variants alike, more values than a question takes, a value every variant has that the model was not sure of, the shop lacks `Regular`, `Deluxe`, `Exclusive` or `No LED` for versions the photos told. Not that lettered versions are not told apart: they hold as letters since #101. The detail says which. Settled by a person's values in the variants' table (an edition they set for a value ends the wait for that value), by the decision about the photo, or by an entry created in Shopify and "Read the shop's entries again"; it cannot be accepted. The values behind it are in `prepared_variants.unresolved_options`. |
-| `variant_values_unconfirmed` | variant_values | The proposal is complete and distinct and every value is an entry of the shop, but the model was not sure of a value that took its edition, its colour or its set from it, or a colour it named for an option that is not compared is written neither in the option values nor right after the value's label in a line of the description. Not a value code letters, nor a colour of a compared option (#101). While the doubt is open, a value a later run does not say again stays, and stays in doubt. The values are written; the detail names the doubt and what was proposed. A person corrects them or accepts the finding. |
+| `variant_values_missing` | variant_values | An edition or a colour is missing: the shop's entries have not been read, the model refused or its answer failed a check of code, a value the shop lacks, some values of an option name an edition (more than a letter) and others do not, also after the photos, a letter in the supplier's order would cross one the supplier wrote, versions that hold nothing could not be told apart while a photo of the listing waits for a person's decision, a version added beside others told apart by their colours has none of its own, a bare letter stands beside editions written out, the model named Regular, Deluxe or Exclusive for a version and no photo bore it out, a variant without a value other variants have, two variants alike, more values than a question takes, a value every variant has that the model was not sure of, the shop lacks `Regular`, `Deluxe`, `Exclusive` or `No LED` for versions the photos told. Not that lettered versions are not told apart: they hold as letters since #101. The detail says which. Settled by a person's values in the variants' table (an edition they set for a value ends the wait for that value), by the decision about the photo, or by an entry created in Shopify and "Read the shop's entries again"; it cannot be accepted. The values behind it are in `prepared_variants.unresolved_options`. |
+| `variant_values_unconfirmed` | variant_values | The proposal is complete and distinct and every value is an entry of the shop, but the model was not sure of a value that took its edition, its colour or its set from it, or a colour it named for an option that is not compared is written neither in the option values nor right after the value's label in a line of the description. Not a value code letters, nor a colour of a compared option (#101). Or the variants with one value hold different colours. While the doubt is open, a value a later run does not say again, or says no surer, stays, and stays in doubt. The values are written; the detail names the doubt and what was proposed. A person corrects them or accepts the finding. |
 | `manual_price_required` | pricing | A variant costs 1000 USD or more at the supplier. |
 | `shipping_cost_required` | pricing | A variant on offer costs 1000 USD or more at the supplier, where the price rules name no shipping, and no person entered one. Without it the variant has no cost per item and its plan is blocked (`cost_missing`). Only a shipping a person enters settles it; it cannot be accepted. See "Prices". |
 | `no_images` | image_review | The listing has no image. |
@@ -737,7 +737,7 @@ the supplier's order. In this order:
 | 6 | A colour is written: its words stand in the value, or in another value of the option sharing a label with it ("A" in "EX A" and "Regular A (red)"). For the edition value of a mixed option, the approved photos shown, or the title, count as well; a title that names more than one of the shop's colours is no evidence. A line of the supplier's description labelled with the value's letter that states the colour right after the label, filler words aside, and no other colour of the shop counts too ("A: Red dress", "B - Blue version"; not "A: Regular statue on a red base"; "Dark red" is one colour, "red or blue" two; #96, BD). | Doubt; the values are written. For a compared option: the colour is not used, and the note says so, unless the photos bear it out (21). |
 | 7 | A colour is used only where every value of the option that is no combination has one, and they are not all the same. | The option gives no colour; the note names the colour not used. |
 | 8 | A combination gets the colour `Combo (both)` where the option's colours are used (owner, 2026-12-14), and the edition `Combo` where it has none (an answer `Combo (both)` as edition is `Combo`). Both must be entries of the shop. | Gap. |
-| 9 | Editions of an option: all named → those (a lettered entry such as `Regular A` gives way to `Regular` where the colours tell the values apart). None named → no edition where the colours tell the values apart or there is one value; else **letters, by code**: the supplier's own where every value has one and they differ, else `A`, `B`, `C` in the supplier's order. A letter must be an entry. Only bare letters named beside values nothing names ("A" / "Tokomaki") → letters for the option as a whole, each bare letter keeping its own (#101, as built); not where such a value names a colour of the shop, itself ("A" / "Black ver.", "A: Red" / "B") or in its labelled line: that counts as named. Some named and some not → a mixed option (below), else gap. A letter the order would give a value that states another ("B (with LED)" before "A: Foo", "Tokomaki" before "A"; also one that opens or ends its words, "B with LED", "Type B") is not given (#101, as built); a value whose edition a person set takes no letter. | Gap. |
+| 9 | Editions of an option: all named → those (a lettered entry such as `Regular A` gives way to `Regular` where the colours tell the values apart). None named → no edition where the colours tell the values apart or there is one value; else **letters, by code**: the supplier's own where every value has one and they differ, else `A`, `B`, `C` in the supplier's order. A letter must be an entry. A bare letter beside editions written out ("C" beside "Regular" / "Deluxe") is none, unless its variant holds it (#101, as built). Only bare letters named beside values nothing names ("A" / "Tokomaki") → letters for the option as a whole, each bare letter keeping its own (#101, as built); not where such a value names a colour of the shop, itself ("A" / "Black ver.", "A: Red" / "B") or in its labelled line: that counts as named. Some named and some not → a mixed option (below), else gap. A letter the order would give a value that states another ("B (with LED)" before "A: Foo", "Tokomaki" before "A"; also one that opens or ends its words, "B with LED", "Type B") is not given (#101, as built); a value whose edition a person set takes no letter. | Gap. |
 | 10 | A letter, once given, stays while its variant is listed; a new value takes the next letter no variant of the product holds. | – |
 | 11 | One edition and one colour per variant; a variant no option gives an edition is `Regular`. | Gap. |
 | 12 | Complete and distinct, over the listed variants that are not excluded, a person's values included: each of edition, colour and scale for all or none, no two alike. | Gap. |
@@ -780,8 +780,8 @@ spelling of one or an abbreviation (`DX`, `EX`, `Reg`:
 value a colour. Four versions without a set are read as before. Where the supplier writes the shop's entries exactly ("No LED" /
 "With LED", "Bikini" / "Nude") nothing is compared (the owner's decision
 1). Such an option is **compared** while none of its listed variants is the
-shop's, has an edition a person set, or holds an edition or a model's
-colour already: after the content review, with its approved photos and the lines of the supplier's
+shop's, has an edition or a colour a person set, or holds an edition or a
+model's colour already: after the content review, with its approved photos and the lines of the supplier's
 description (`Imports::VariantScope` reads the model's description of the
 versions; `AI.md`, "The variant options"). A version no photo shows is
 told where a line that names it says what it contains (check 17; owner,
@@ -849,23 +849,50 @@ gave none aside). A later run reads the words again, so a doubt about a
 value the model gave stays a doubt, but does not move them.
 
 **What a variant holds is never dropped for a letter** (#101, as built).
-Colours the variants hold as those of an option's values stay as well, with
-their origin, for every option, and `Regular` beside them; an option that
-holds a model's colour is not compared again. Only colours a run gives every
+A model's colours the variants hold stay, with their origin, and `Regular`
+beside them, for every option they are the colours of: the listing's only
+option, or of several the one whose values tell the colours apart (another
+option's colours stay on their variants, and no bare letter replaces a
+`Regular` beside them). An option with a model's colour, or with one a person
+set, is not compared again; what is left of it when the supplier takes a
+version away or replaces it keeps its colour. Only colours a run gives every
 value, all different and written in the listing, take their place. A letter
-held beside a colour stays, and no bare letter comes back beside colours. An
-option that is not one of versions keeps an edition the model named where a
-later run would give a letter or nothing. A doubt that is open stays open for
-what the run does not say again ("The colour Red of "A" was in doubt, and
-this run did not confirm it."), also after a run that was blocked, failed or
-ended with a gap (`doubted` in the step's details); one a person accepted
-does not come back.
+held beside a colour stays, and no bare letter comes back beside colours.
+Where the variants with one value hold two colours, each keeps its own, and
+that is a doubt a person accepts or corrects. A colour or an edition the
+supplier's words gave is read anew from the words: where they change, it
+changes. An option that is not one of versions keeps an edition the model
+named where a later run would give a letter or nothing; another entry the run
+names takes its place.
+
+**What a person set is theirs.** A locked value stays on its variant. It is
+not given to a scale the supplier adds with the same value later, colour and
+edition alike: that variant waits. A value a person unlocked goes back to the
+automatic preparation; where the option is not compared again, because
+another version holds a value, the variant waits for a person.
+
+**A doubt that is open stays open** for what the run does not say again ("The
+colour Red of "A" was in doubt, and this run did not confirm it.") or says no
+surer than before: also after a run that was blocked, failed, ended with a gap
+or skipped the step because the listing or its prices were out for a while.
+The step's record names the variants it is about (`doubted` in the details).
+A variant that is left out for its price, or withdrawn, is not named to a
+person; its doubt is raised when it returns. A doubt a person accepted does
+not come back.
+
+**A model's `Regular`, `Deluxe` or `Exclusive` that no photo bore out** is not
+used for a version of an option that is not compared (any more) either: the
+value keeps the edition it holds, and one that holds none waits until a person
+sets that very value. What they set for another version proves nothing.
 
 A version the supplier adds later is proposed alone: the next letter beside
 letters; beside colours the regular edition with its own colour, and without
 one it waits for a person while the others keep what they hold; beside
-written-out editions it waits for a person, unless it is a bare letter of the
-shop. Existing proposals made before this rule
+written-out editions it waits for a person, also where it is a bare letter of
+the shop ("C" beside `Regular` and `Deluxe`): a person sets it, that letter
+included. A bare letter a variant holds already stays. A version that is left
+out for its price takes its letter all the same, so that the others do not
+move when it returns. Existing proposals made before this rule
 (Caleb's "A" / "With LED" among them) stay as they are; a person corrects
 them in the variants' table (the owner's decision 3).
 
@@ -2749,6 +2776,9 @@ in the code and has tests; a different decision is a small change.
 | #101 GD, as built: a letter by code that would cross one the supplier wrote is not given; the option waits. | `Imports::VariantProposal#letters` |
 | #101, as built: a bare letter beside a value nothing names ("A" / "Tokomaki") is lettered as a whole; beside one that names a colour of the shop the option waits. | `Imports::VariantProposal#editions`, `#names_colour?` |
 | #101, as built: a colour or an edition a variant holds is not dropped for a letter: it stays with its origin and its open doubt, or the listing waits. | `Imports::VariantProposal#held?`, `#keep_colours`, `#keep`, `#unconfirmed` |
+| #101, as built: an open doubt is about variants, and outlives every way a run can end; one a person accepted does not come back. | `Imports::Steps::ProposeVariantValues#doubted`, `Imports::Pipeline#skip`, `Imports::VariantProposal#unconfirmed` |
+| #101, as built: a model's Regular, Deluxe or Exclusive no photo bore out waits until a person sets that value. | `Imports::VariantProposal#unproven`, `#refused` |
+| #101, as built: a bare letter beside editions written out waits for a person, unless its variant holds it. | `Imports::VariantProposal#bare_beside_named` |
 | #101, as built: versions not told apart get no letter while a photo waits for a person's decision. | `Imports::Steps::ProposeVariantValues#unseen_photos?` |
 | #30 E: an entered discount goes live at the next run and ends by itself, and a price lowered by hand is raised back to the plan's: part 2, not built (owner, 2026-12-16). | — |
 
@@ -2799,10 +2829,19 @@ in the code and has tests; a different decision is a small change.
   of two sets, is not compared: it is lettered without a look at the photos,
   and holds. A listing without an approved photo gets its letters at once,
   and they stay when a photo is approved later (it is not `ready` before).
-  A bare letter of the shop the supplier adds beside written-out editions
-  ("C" beside `Regular` and `Deluxe`) is proposed as that letter. A set code does not recognise by its
+  A set code does not recognise by its
   words makes the option one of four values. A product prepared before the rule keeps what it was
   proposed and is corrected by a person.
+* A listing that waited before #101 with a missing value and, unsaid, a doubt
+  about another keeps no trace of that doubt: a record of that time names
+  the missing value only. Once the missing value is settled, the doubtful one
+  counts as settled too, also where the model is no surer. The page shows
+  what the model proposed; it stays back from the scheduled drafts while
+  `IMPORT_AUTOMATION_MODEL_VARIANTS` is off.
+* Where versions wait for a photo nobody decided about, the reason offers to
+  approve the photo or to leave it out. A photo that could never be fetched
+  cannot be shown to a model once it is approved: the step then fails, up to
+  its last attempt. Leaving such a photo out works.
 * The image order is chosen and shown, not sent: the push still sends the
   supplier's order (#80, part 2). The first 27 approved photos are
   described. With model work off, or a budget used up, the step waits and

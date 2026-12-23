@@ -2335,6 +2335,308 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(missing(prepared)).to include("Version and Dress each give an edition").or include("Dress and Version each give an edition")
       end
 
+      # The second review of #101: a doubt is about variants, and the step's
+      # own record says which, whatever happened to the step meanwhile.
+      describe "an open doubt" do
+        let(:red_and_blue) { { "Tokomaki" => in_colour("Red"), "Sufolaki" => in_colour("Blue") } }
+
+        def pair(id) = versions(%w[Tokomaki Sufolaki], shown: red_and_blue, external_id: id)
+        def again(prepared, **options) = later(prepared, **options, force: [])
+        def supplied(prepared, key) = prepared.supplier_product.variants.find_by(variant_key: key)
+
+        def expect_doubt(prepared, *names)
+          expect(held(prepared)).to eq([ %w[Regular Red], %w[Regular Blue] ])
+          expect(prepared.state).to eq("review")
+          expect(unconfirmed(prepared).scan(/of "(\w+)" was in doubt/).flatten).to match_array(names)
+        end
+
+        it "outlives an exclusion that is lifted, by the listing or by its prices" do
+          {
+            "delisted" => [ ->(product) { product.update!(delisted_at: Time.current) }, ->(product) { product.update!(delisted_at: nil) } ],
+            "below the minimum" => [ 40, 300 ].map { |price| ->(product) { product.variants.each { |variant| variant.update!(full_price: BigDecimal(price)) } } }
+          }.each do |name, (out, back)|
+            prepared = with_doubt(pair(name))
+            out.call(prepared.supplier_product)
+            again(prepared)
+            expect([ prepared.state, step(prepared).status ]).to eq(%w[excluded skipped]), name
+
+            back.call(prepared.supplier_product.reload)
+            again(prepared)
+            expect_doubt(prepared, "Tokomaki", "Sufolaki")
+          end
+        end
+
+        it "outlives a failure of the step before, which keeps this one waiting" do
+          prepared = with_doubt(pair("waits"))
+          allow_any_instance_of(Imports::Steps::ReadVariants).to receive(:call).and_raise(ActiveRecord::QueryCanceled, "statement timeout")
+          later(prepared, force: %w[variants])
+          expect(step(prepared).blocked_reason).to eq("waiting_for_variants")
+          expect(prepared.review_reasons).to be_empty
+
+          allow_any_instance_of(Imports::Steps::ReadVariants).to receive(:call).and_call_original
+          later(prepared)
+          expect_doubt(prepared, "Tokomaki", "Sufolaki")
+        end
+
+        it "stays accepted through all of that" do
+          prepared = with_doubt(pair("accepted"))
+          person(prepared).finish_review
+          prepared.supplier_product.update!(delisted_at: Time.current)
+          again(prepared)
+          expect(step(prepared).result).to eq({})
+          prepared.supplier_product.update!(delisted_at: nil)
+          again(prepared)
+          expect(prepared.state).to eq("ready")
+
+          later(prepared, model: false)
+          expect(step(prepared).status).to eq("blocked")
+          later(prepared)
+          expect(review_codes(prepared)).to be_empty
+          expect(prepared.state).to eq("ready")
+        end
+
+        it "about a variant that is left out for its price is not named, and is raised when it returns, that of the others being accepted" do
+          prepared = with_doubt(pair("left out"))
+          supplied(prepared, "v0").update!(full_price: BigDecimal("40"))
+          again(prepared)
+          expect_doubt(prepared, "Sufolaki")
+
+          person(prepared).finish_review
+          later(prepared)
+          expect(prepared.state).to eq("ready")
+
+          supplied(prepared, "v0").update!(full_price: BigDecimal("300"))
+          again(prepared)
+          expect_doubt(prepared, "Tokomaki")
+          person(prepared).finish_review
+          later(prepared)
+          expect(prepared.state).to eq("ready")
+        end
+
+        it "about a variant the supplier withdrew is raised when it returns, unless a person set the value meanwhile" do
+          { "returns" => "review", "set by a person" => "ready" }.each do |name, state|
+            prepared = with_doubt(pair(name))
+            supplied(prepared, "v0").destroy!
+            Imports::Intake.call(prepared.supplier_product.reload)
+            again(prepared)
+            expect(unconfirmed(prepared)).to include("The colour Blue of \"Sufolaki\""), name
+            expect(unconfirmed(prepared)).not_to include("Tokomaki"), name
+            person(prepared).finish_review
+            person(prepared).correct_variant(prepared.variants.find_by(variant_key: "v0"), "color" => "Dark red") if state == "ready"
+            later(prepared)
+
+            create(:product_variant, product: prepared.supplier_product, variant_key: "v0", name: "Tokomaki", options: { "Version" => "Tokomaki" }, full_price: BigDecimal("300"), position: 0)
+            Imports::Intake.call(prepared.supplier_product.reload)
+            again(prepared)
+            expect(prepared.state).to eq(state), name
+            expect_doubt(prepared, "Tokomaki") if state == "review"
+          end
+        end
+
+        it "about one version leaves another alone that was never in doubt" do
+          prepared = versions(%w[Tokomaki Sufolaki], readings: { "Tokomaki" => { "edition" => "Naughty", "certainty" => "medium" }, "Sufolaki" => { "edition" => "Bikini" } }, external_id: "one")
+          expect(prepared.state).to eq("review")
+          later(prepared)
+
+          expect(held(prepared)).to eq([ [ "Naughty", nil ], [ "Bikini", nil ] ])
+          expect(unconfirmed(prepared)).to include("The edition Naughty of \"Tokomaki\" was in doubt")
+          expect(unconfirmed(prepared)).not_to include("The edition Bikini")
+        end
+
+        it "stays open where the answer says the same again, no surer than before, and is settled by a sure one" do
+          unsure = { "Tokomaki" => { "edition" => "Naughty", "certainty" => "medium" }, "Sufolaki" => { "edition" => "Bikini" } }
+          prepared = versions(%w[Tokomaki Sufolaki], readings: unsure, external_id: "unsure")
+          later(prepared, unsure)
+          expect(unconfirmed(prepared)).to include("The model was not sure of \"Tokomaki\" (Version) (medium).")
+          expect(prepared.state).to eq("review")
+          later(prepared, unsure.transform_values { |reading| reading.except("certainty") })
+          expect(prepared.state).to eq("ready")
+
+          richer_one = { "Sufolaki" => { "base" => "scenic", "backdrop" => "yes", "exceeds" => [ 1 ] } }
+          tiers = with_doubt(versions(%w[Tokomaki Sufolaki], shown: richer_one, external_id: "tiers"))
+          later(tiers, { "Tokomaki" => { "edition" => "Regular" }, "Sufolaki" => { "edition" => "Deluxe" } })
+          expect(editions(tiers)).to eq(%w[Regular Deluxe])
+          expect(tiers.state).to eq("ready")
+
+          values = %w[One Two Three Four]
+          colours = values.zip(%w[Red Blue Black White]).to_h { |value, colour| [ value, { "colour" => colour } ] }
+          unwritten = versions(values, readings: colours, external_id: "unwritten")
+          first = unconfirmed(unwritten)&.split(" Proposed: ")&.first
+          later(unwritten, colours)
+          expect(first).to be_present
+          expect(unconfirmed(unwritten)).to start_with(first)
+        end
+      end
+
+      # What a person set is theirs, and never shown as the model's.
+      describe "a person's colour" do
+        let(:tokomaki_and_sufolaki) { { "Tokomaki" => in_colour("Red"), "Sufolaki" => in_colour("Blue") } }
+
+        def set(prepared, key, colour) = person(prepared).correct_variant(prepared.variants.find_by(variant_key: key), "color" => colour)
+        def release(prepared, key) = person(prepared).unlock("color", variant: prepared.variants.find_by(variant_key: key))
+        def in_scales(id)
+          stub_model("Pair #{id}", {}, tokomaki_and_sufolaki)
+          variants = %w[Tokomaki Sufolaki].product(%w[1:6 1:4]).map { |value, scale| [ "#{value} #{scale}", { "Version" => value, "figure scale" => scale } ] }
+          run(listing(studio: "Some Studio", character: "Pair #{id}", external_id: id, scale: "1:6/1:4", variants: variants))
+        end
+
+        it "goes back to the automatic preparation once unlocked: the version waits beside one that holds its colour" do
+          prepared = versions(%w[Tokomaki Sufolaki], shown: tokomaki_and_sufolaki)
+          set(prepared, "v0", "Dark red")
+          later(prepared, force: [])
+          expect(prepared.state).to eq("ready")
+          release(prepared, "v0")
+          later(prepared, {}, tokomaki_and_sufolaki, force: [])
+
+          expect(held(prepared)).to eq([ [ "Regular", nil ], %w[Regular Blue] ])
+          expect(missing(prepared)).to eq("\"Tokomaki\" has no colour, which other variants have.")
+        end
+
+        it "set for both versions leaves no room for letters, and unlocked for both has the photos compared again" do
+          prepared = versions(%w[Tokomaki Sufolaki], shown: tokomaki_and_sufolaki)
+          set(prepared, "v0", "Dark red")
+          set(prepared, "v1", "Purple")
+          later(prepared, force: [])
+          expect(held(prepared)).to eq([ [ "Regular", "Dark red" ], %w[Regular Purple] ])
+          expect(origins(prepared)).to eq([ { "edition" => "derived", "color" => "manual" } ] * 2)
+
+          release(prepared, "v0")
+          release(prepared, "v1")
+          later(prepared, {}, tokomaki_and_sufolaki, force: [])
+          expect(held(prepared)).to eq([ %w[Regular Red], %w[Regular Blue] ])
+          expect(origins(prepared).map { |origin| origin["color"] }).to eq(%w[model model])
+        end
+
+        it "set for both versions of a listing that waits makes them the regular edition, not letters" do
+          stub_model("Pair refused") { openai_http(openai_refusal) }
+          prepared = run(listing(studio: "Some Studio", character: "Pair refused", external_id: "refused", variants: %w[A B].map { |value| [ value, { "Version" => value } ] }))
+          expect(prepared.state).to eq("review")
+          set(prepared, "A", "Red")
+          set(prepared, "B", "Blue")
+          later(prepared, force: [])
+
+          expect(held(prepared)).to eq([ %w[Regular Red], %w[Regular Blue] ])
+          expect(prepared.state).to eq("ready")
+        end
+
+        it "is not given to a scale added later, which waits, as it does for a person's edition" do
+          { "color" => [ "Dark red", tokomaki_and_sufolaki ], "edition" => [ "Limited", { "Tokomaki" => names("Naughty"), "Sufolaki" => names("Bikini") } ] }.each do |field, (value, shown)|
+            prepared = versions(%w[Tokomaki Sufolaki], shown: shown, external_id: field)
+            person(prepared).correct_variant(prepared.variants.first, field => value)
+            create(:product_variant, product: prepared.supplier_product, variant_key: "added", name: "Tokomaki 1:4", options: { "Version" => "Tokomaki", "figure scale" => "1:4" },
+                                     full_price: BigDecimal("300"), position: 5)
+            Imports::Intake.call(prepared.supplier_product.reload)
+            later(prepared, force: [])
+
+            added = prepared.variants.find_by(variant_key: "added")
+            expect([ added[field], added.origin_of(field) ]).to eq([ nil, nil ]), field
+            expect(prepared.variants.first.origin_of(field)).to eq("manual"), field
+            expect(prepared.state).to eq("review"), field
+          end
+        end
+
+        it "set for one scale of a version contradicts nothing: the others keep theirs, and no letter comes" do
+          prepared = in_scales("one scale")
+          set(prepared, "Tokomaki 1:6", "Dark red")
+          requests = variant_requests.size
+          later(prepared, {}, {}, force: [])
+
+          expect(held(prepared)).to eq([ [ "Regular", "Dark red" ], %w[Regular Red], %w[Regular Blue], %w[Regular Blue] ])
+          expect(variant_options_compared(variant_requests.last)).to be_empty if variant_requests.size > requests
+          expect(prepared.state).to eq("ready")
+        end
+
+        it "is what ends a doubt about two colours the variants of one version hold, or accepting them" do
+          %w[corrected accepted].each do |name|
+            prepared = in_scales(name)
+            prepared.variants.find_by(variant_key: "Tokomaki 1:4").tap { |variant| variant.prepare("model", color: "Black") }.save!
+            later(prepared)
+            expect(colours(prepared)).to eq(%w[Red Black Blue Blue]), name
+            expect(editions(prepared).uniq).to eq(%w[Regular]), name
+            expect(unconfirmed(prepared)).to include("The variants with \"Tokomaki\" (Version) hold different colours: Red and Black."), name
+            expect(prepared.state).to eq("review"), name
+
+            name == "accepted" ? person(prepared).finish_review : set(prepared, "Tokomaki 1:4", "Dark red")
+            later(prepared)
+            expect(prepared.state).to eq("ready"), name
+          end
+        end
+
+        it "is not asked for variants the shop has, whatever colours they hold" do
+          prepared = in_scales("in the shop")
+          prepared.variants.find_by(variant_key: "Tokomaki 1:4").tap { |variant| variant.prepare("model", color: "Black") }.save!
+          shop = prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7003", origin: "created", linked_by: "owner@example.com")
+          prepared.variants.reload.each do |variant|
+            shop.shop_variants.create!(prepared_variant: variant, shopify_variant_id: "gid://shopify/ProductVariant/#{variant.id}", inventory_item_id: "gid://shopify/InventoryItem/#{variant.id}",
+                                       basis: "created", sku: "sku-#{variant.id}")
+          end
+          later(prepared)
+
+          expect(colours(prepared)).to eq(%w[Red Black Blue Blue])
+          expect(review_codes(prepared)).to be_empty
+        end
+      end
+
+      it "stay where the supplier removes or replaces one of the versions: no letter comes for what is left" do
+        gone = versions(%w[A B], shown: red_and_blue, external_id: "gone")
+        gone.supplier_product.variants.find_by(variant_key: "v1").destroy!
+        Imports::Intake.call(gone.supplier_product.reload)
+        later(gone)
+        expect(held(gone).first).to eq(%w[Regular Red])
+
+        replaced = versions(%w[A B], shown: red_and_blue, external_id: "replaced")
+        replaced.supplier_product.variants.find_by(variant_key: "v1").update!(variant_key: "v9", name: "C", options: { "Version" => "C" })
+        Imports::Intake.call(replaced.supplier_product.reload)
+        later(replaced, {}, { "C" => names("Naughty") })
+        expect(replaced.variants.active.map { |variant| [ variant.edition, variant.color ] }).to eq([ %w[Regular Red], [ nil, nil ] ])
+        expect(missing(replaced)).to include("\"C\" has none of its own")
+
+        # Beside another option, that every variant has.
+        stub_model("Pair two", {}, red_and_blue)
+        variants = %w[A B].map { |value| [ value, { "Type" => "Pre-order", "Version" => value } ] }
+        two = run(listing(studio: "Some Studio", character: "Pair two", external_id: "two", variants: variants))
+        expect(held(two)).to eq([ %w[Regular Red], %w[Regular Blue] ])
+        two.supplier_product.variants.find_by(variant_key: "B").destroy!
+        Imports::Intake.call(two.supplier_product.reload)
+        later(two)
+        expect(held(two).first).to eq(%w[Regular Red])
+      end
+
+      it "keep the origin they have: the supplier's stay the supplier's" do
+        prepared = versions(%w[Red Blue Black White])
+        later(prepared)
+
+        expect(origins(prepared)).to eq([ { "edition" => "derived", "color" => "supplier" } ] * 4)
+      end
+
+      it "are no single option's where there are several and all have the same" do
+        stub_model("Pair")
+        variants = [ [ "a", { "Version" => "A" } ], [ "b", { "Version" => "B" } ], [ "c", { "Extra" => "Base" } ] ]
+        prepared = run(listing(studio: "Some Studio", character: "Pair", variants: variants))
+        prepared.variants.each { |variant| variant.tap { |row| [ row.prepare("derived", edition: nil), row.prepare("model", color: ("Red" unless row.variant_key == "c")) ] }.save! }
+        proposal = Imports::VariantProposal.new(values: Imports::ShopValues.new, listed: prepared.supplier_product.variants.to_a, prepared: prepared.variants.reload.to_a)
+
+        expect(proposal.pending_options.map(&:name)).to eq(%w[Version])
+      end
+
+      it "are no reason for letters where both versions of the only option hold the same: the listing waits" do
+        prepared = versions(%w[Tokomaki Sufolaki], shown: { "Tokomaki" => in_colour("Red"), "Sufolaki" => in_colour("Blue") })
+        prepared.variants.last.tap { |variant| variant.prepare("model", color: "Red") }.save!
+        later(prepared)
+
+        expect(held(prepared)).to eq([ %w[Regular Red] ] * 2)
+        expect(missing(prepared)).to include("would be alike: Regular / Red")
+      end
+
+      it "of an option that is not one of versions give way where a later run names another entry, like the editions there" do
+        values = %w[One Two Three Four]
+        named = values.zip(%w[Naughty Bikini Limited Deluxe]).to_h { |value, edition| [ value, { "edition" => edition } ] }
+        prepared = versions(values, readings: named)
+        later(prepared, named.merge("Two" => { "edition" => "Exclusive" }))
+
+        expect(editions(prepared)).to eq(%w[Naughty Exclusive Limited Deluxe])
+      end
+
       # Written in the value itself: the supplier's, not the photos'.
       it "written in the listing come before those the photos show" do
         prepared = versions([ "A: Red", "B: Blue dress" ], readings: { "B: Blue dress" => { "colour" => "Blue" } }, shown: { "A: Red" => in_colour("Red"), "B: Blue dress" => in_colour("Blue") })
@@ -2468,6 +2770,44 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(prepared.reload.state).to eq("review")
       end
 
+      it "gives a version that is left out for its price its letter all the same: the others do not move when it returns" do
+        stub_model("Pair price")
+        product = listing(studio: "Some Studio", character: "Pair price", external_id: "price", variants: %w[One Two Three Four].map { |value| [ value, { "Version" => value } ] })
+        product.variants.find_by(variant_key: "One").update!(full_price: BigDecimal("40"))
+        prepared = run(product.reload)
+        expect(prepared.variants.find_by(variant_key: "One")).to be_excluded
+        expect(editions(prepared)).to eq(%w[A B C D])
+
+        product.variants.find_by(variant_key: "One").update!(full_price: BigDecimal("300"))
+        prepare(prepared.reload)
+        expect(editions(prepared)).to eq(%w[A B C D])
+        expect(prepared.reload.state).to eq("ready")
+      end
+
+      it "asks for no letter the shop lacks once a person set the edition" do
+        prepared = versions([ "F: Tokomaki", "G: Sufolaki" ])
+        expect(missing(prepared)).to include("the shop has no edition \"F\"", "the shop has no edition \"G\"")
+
+        person = Imports::Decisions.new(prepared, by: "owner@example.com")
+        person.correct_variant(prepared.variants.first, "edition" => "Naughty")
+        prepare(prepared.reload)
+        expect(missing(prepared)).to include("the shop has no edition \"G\"")
+        expect(missing(prepared)).not_to include("the shop has no edition \"F\"")
+        Imports::Decisions.new(prepared.reload, by: "owner@example.com").correct_variant(prepared.variants.last, "edition" => "Bikini")
+        prepare(prepared.reload)
+        expect(editions(prepared)).to eq(%w[Naughty Bikini])
+        expect(prepared.reload.state).to eq("ready")
+
+        # For one of two scales only, the other still has none.
+        stub_model("Pair scales")
+        variants = [ "F: Tokomaki", "G: Sufolaki" ].product([ "1/6", "1/4" ]).map { |value, scale| [ "#{value}-#{scale}", { "Version" => value, "Scale" => scale } ] }
+        scales = run(listing(studio: "Some Studio", character: "Pair scales", external_id: "F scales", scale: "1:6/1:4", variants: variants))
+        Imports::Decisions.new(scales, by: "owner@example.com").correct_variant(scales.variants.first, "edition" => "Limited")
+        prepare(scales.reload, force: %w[variant_values])
+        expect(editions(scales)).to eq([ "Limited", nil, nil, nil ])
+        expect(missing(scales)).to include("the shop has no edition \"F\"")
+      end
+
       it "keeps a letter a person set for the value that is that letter: the others go round it" do
         prepared = versions(%w[Tokomaki A])
         Imports::Decisions.new(prepared, by: "owner@example.com").correct_variant(prepared.variants.order(:id).last, "edition" => "A")
@@ -2514,6 +2854,49 @@ RSpec.describe "Proposing edition and colour of variants" do
 
         expect(editions(prepared)).to eq([ "A", "B", nil ])
         expect(prepared.state).to eq("review")
+      end
+
+      # "C" beside "Regular" / "Deluxe": until the second review of #101 the
+      # shop's entry of that name, and ready.
+      it "waits beside editions written out, the supplier's or the photos', until a person sets it" do
+        said = versions(%w[Regular Deluxe C], external_id: "said")
+        shown = versions(%w[A B], shown: { "B" => richer }, external_id: "shown")
+        create(:product_variant, product: shown.supplier_product, variant_key: "added", name: "C", options: { "Version" => "C" }, full_price: BigDecimal("300"), position: 5)
+        Imports::Intake.call(shown.supplier_product.reload)
+        prepare(shown.reload)
+
+        [ said, shown ].each do |prepared|
+          expect(editions(prepared)).to eq([ "Regular", "Deluxe", nil ])
+          expect(missing(prepared)).to include("have editions written out, and \"C\" is a letter only: a person sets the edition")
+          expect(prepared.reload.state).to eq("review")
+          edition = prepared == said ? "C" : "Limited"
+          Imports::Decisions.new(prepared, by: "owner@example.com").correct_variant(prepared.variants.last, "edition" => edition)
+          prepare(prepared.reload)
+          expect(editions(prepared)).to eq([ "Regular", "Deluxe", edition ])
+          expect(prepared.reload.state).to eq("ready")
+        end
+      end
+
+      it "keeps the letter a variant holds beside editions written out, and is not named as an edition beside a value nothing names" do
+        prepared = versions(%w[Regular Deluxe C], external_id: "holds")
+        prepared.variants.last.tap { |variant| variant.prepare("supplier", edition: "C") }.save!
+        prepare(prepared.reload, force: %w[variant_values])
+        expect(editions(prepared)).to eq(%w[Regular Deluxe C])
+        expect(prepared.reload.state).to eq("ready")
+
+        mixed = versions(%w[Regular C Tokomaki], external_id: "mixed")
+        expect(editions(mixed)).to eq([ "Regular", nil, nil ])
+        expect(missing(mixed)).to include("\"Regular\" names an edition of the shop, \"Tokomaki\" does not")
+      end
+
+      it "does not wait for a version that is left out for its price" do
+        stub_model("Pair out")
+        product = listing(studio: "Some Studio", character: "Pair out", external_id: "out", variants: %w[Naughty Bikini Pink].map { |value| [ value, { "Version" => value } ] })
+        product.variants.find_by(variant_key: "Pink").update!(full_price: BigDecimal("40"))
+        prepared = run(product.reload)
+
+        expect(review_codes(prepared)).to be_empty
+        expect(prepared.state).to eq("ready")
       end
 
       it "waits no longer once a person set the edition asked for" do
@@ -2730,12 +3113,75 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(prepared.state).not_to eq("ready")
       end
 
+      it "does not hold for editions the words name: nothing would be lettered" do
+        product = listing(studio: "Some Studio", character: "Pair", variants: [ [ "a", { "Version" => "Tokomaki" } ], [ "b", { "Version" => "Sufolaki" } ] ])
+        gone = workspaces_with(failures: { product.images.last.id => Images::Error.new("The image could not be fetched.") })
+        stub_model("Pair", { "Tokomaki" => { "edition" => "Naughty" }, "Sufolaki" => { "edition" => "Bikini" } }, "Sufolaki" => { "identified_by" => "unclear" })
+        prepared = run(product, workspaces: gone)
+
+        expect(editions(prepared)).to eq(%w[Naughty Bikini])
+        expect(review_codes(prepared)).to eq(%w[images_need_review])
+      end
+
       # Sound answers that still wait: the words name more than a letter.
       it "is no matter of letters where the model reads Deluxe in the words and the photos show the same scope" do
         prepared = versions([ "A", "B (with LED)" ], readings: { "B (with LED)" => { "edition" => "Deluxe" } })
 
         expect_nothing_written(prepared)
         expect(missing(prepared)).to include("the model reads \"B (with LED)\" as Deluxe")
+      end
+
+      # The second review of #101: what a person sets for one version proves
+      # no claim about another.
+      it "keeps waiting for a Regular the photos did not bear out until a person sets that very value" do
+        claim = { "Tokomaki" => { "edition" => "Regular" } }
+        prepared = versions(%w[Tokomaki Sufolaki], readings: claim)
+        [ [ "Sufolaki", "Deluxe", [ nil, "Deluxe" ], "review" ], [ "Tokomaki", "Limited", %w[Limited Deluxe], "ready" ] ].each do |name, edition, held, state|
+          Imports::Decisions.new(prepared.reload, by: "owner@example.com").correct_variant(prepared.variants.to_a[%w[Tokomaki Sufolaki].index(name)], "edition" => edition)
+          prepare(prepared.reload)
+
+          expect(editions(prepared)).to eq(held)
+          expect(prepared.reload.state).to eq(state)
+          expect(missing(prepared)).to include("the model reads \"Tokomaki\" as Regular, and no photo bears it out: a person sets the edition") if state == "review"
+        end
+
+        # Handed back, the value is the model's claim again, and no letter.
+        Imports::Decisions.new(prepared.reload, by: "owner@example.com").unlock("edition", variant: prepared.variants.first)
+        prepare(prepared.reload)
+        expect(editions(prepared)).to eq([ nil, "Deluxe" ])
+        expect(prepared.reload.state).to eq("review")
+      end
+
+      it "gives a version added later no such edition either, and leaves what the others hold" do
+        claim = { "Nanami" => { "edition" => "Exclusive" } }
+        { "tiers" => [ %w[A B], { "B" => richer }, %w[Regular Deluxe] ], "letters" => [ %w[Tokomaki Sufolaki], {}, %w[A B] ] }.each do |name, (values, shown, held)|
+          prepared = versions(values, shown: shown, external_id: name)
+          create(:product_variant, product: prepared.supplier_product, variant_key: "added", name: "Nanami", options: { "Version" => "Nanami" }, full_price: BigDecimal("300"), position: 5)
+          Imports::Intake.call(prepared.supplier_product.reload)
+          stub_model("Pair #{name}", claim)
+          prepare(prepared.reload)
+
+          expect(editions(prepared)).to eq([ *held, nil ]), name
+          expect(prepared.reload.state).to eq("review"), name
+        end
+      end
+
+      it "does not take the place of letters or of the regular edition beside colours, and confirms what the photos bore out" do
+        claims = { "Tokomaki" => { "edition" => "Regular" }, "Sufolaki" => { "edition" => "Deluxe" } }
+        {
+          "letters" => [ {}, [ [ "A", nil ], [ "B", nil ] ] ], "colours" => [ { "Tokomaki" => in_colour("Red"), "Sufolaki" => in_colour("Blue") }, [ %w[Regular Red], %w[Regular Blue] ] ],
+          "borne out" => [ { "Sufolaki" => richer }, [ [ "Regular", nil ], [ "Deluxe", nil ] ] ]
+        }.each do |name, (shown, held)|
+          prepared = versions(%w[Tokomaki Sufolaki], shown: shown, external_id: name)
+          before = origins(prepared)
+          AiResult.delete_all
+          stub_model("Pair #{name}", claims)
+          prepare(prepared.reload, force: %w[variant_values])
+
+          expect(rows(prepared).map { |row| row.first(2) }).to eq(held), name
+          expect(origins(prepared)).to eq(before), name
+          expect(prepared.reload.state).to eq("ready"), name
+        end
       end
 
       it "leaves a letter beside a named version to a person, whether or not the photos tell them apart" do
