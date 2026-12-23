@@ -50,6 +50,19 @@ RSpec.describe Admin::CatalogList do
     expect(titles("flag" => "delisted")).to eq([ "Charlie Bust" ])
   end
 
+  # #114: what the scheduled run leaves to a person can be found.
+  it "lists the listings that were old at first sight, by the one rule, within the other filters" do
+    seen = now - 2.days
+    old = listing("Old", first_seen_at: seen, first_picture_at: seen - 7.days - 1.second)
+    failed = create(:product, :failed, supplier: fnc, original_title: "Old and failed", first_seen_at: seen - 1.day, first_picture_at: seen - 1.year)
+    listing("A week", first_seen_at: seen, first_picture_at: seen - 7.days)
+    listing("Undated", first_seen_at: seen)
+
+    expect(titles("flag" => "old_at_first_sight", "sort" => "first_seen")).to eq([ old, failed ].map(&:original_title))
+    expect(titles("flag" => "old_at_first_sight", "status" => "failed")).to eq([ "Old and failed" ])
+    expect(list("flag" => "old_at_first_sight").status_counts).to eq("complete" => 1, "failed" => 1)
+  end
+
   it "combines two filters" do
     world
 

@@ -359,6 +359,12 @@ RSpec.describe "Admin products", type: :request do
           expect(response).to have_http_status(:ok)
           expect(listed_titles).to eq(titles), "flag=#{flag} listed #{listed_titles}"
         end
+
+        # #114: the address the daily report links to.
+        Product.find_by!(original_title: "Bravo Naruto Figure").then { |product| product.update_columns(first_picture_at: product.first_seen_at - 8.days) }
+        get "/admin/products", params: { flag: "old_at_first_sight", sort: "first_seen" }
+        expect(listed_titles).to eq([ "Bravo Naruto Figure" ])
+        expect(page.at_css("#flag-filter").text.squish).to eq("Remove filter Attention: Older when first seen")
       end
 
       it "combines filters" do

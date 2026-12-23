@@ -22,7 +22,7 @@ module Admin
     }.freeze
     DEFAULT_SORT = "first_picture".freeze
     DIRECTIONS = %w[desc asc].freeze
-    FLAGS = %w[needs_review missing_images unknown_price delisted].freeze
+    FLAGS = %w[needs_review missing_images unknown_price delisted old_at_first_sight].freeze
     SHOP = %w[yes no].freeze
     # The filters a chip shows and removes, in their order. The status is
     # the tabs' and has no chip.
@@ -38,7 +38,8 @@ module Admin
     # The longest period an address may ask for: ten years. A larger number is this one, so that the date the query
     # counts from stays a date PostgreSQL takes (days=99999999999999999999 gave a 500).
     MAX_DAYS = 3650
-    FLAG_WORDS = { "needs_review" => "Needs review", "missing_images" => "Missing images", "unknown_price" => "Unknown full price", "delisted" => "Delisted" }.freeze
+    # "Older when first seen": Product::OLD_AT_FIRST_SIGHT, what the scheduled run leaves to a person (#114).
+    FLAG_WORDS = { "needs_review" => "Needs review", "missing_images" => "Missing images", "unknown_price" => "Unknown full price", "delisted" => "Delisted", "old_at_first_sight" => "Older when first seen" }.freeze
 
     attr_reader :q, :supplier, :status, :availability, :studio, :franchise, :days, :flag, :shop, :sort, :direction
 
@@ -145,6 +146,7 @@ module Admin
       when "missing_images" then scope.without_images
       when "unknown_price" then scope.with_unknown_full_price
       when "delisted" then scope.where.not(delisted_at: nil)
+      when "old_at_first_sight" then scope.old_at_first_sight
       else scope
       end
     end

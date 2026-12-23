@@ -234,8 +234,8 @@ RSpec.describe Reports::Daily::Content do
       started_with(stocked.shop_variants.first, at: start - 1.minute)
 
       expect(content["numbers"]).to eq(
-        # Two first seen in the period; neither has the date of a first picture, as before the backfill.
-        "listings_new_at_supplier" => 2, "listings_old_at_first_sight" => 0,
+        # Neither has the date of a first picture, as before the backfill.
+        "listings_first_seen" => 2, "listings_old_at_first_sight" => 0,
         "listings_changed" => 2, "changes_by_kind" => { "price_change" => 2 },
         # The stocked product was taken in at the end of the period, which is not part of it.
         "prepared_taken_in" => 1,
@@ -247,15 +247,14 @@ RSpec.describe Reports::Daily::Content do
       )
     end
 
-    # #114: each listing first seen in the period stands in one of the two.
-    it "tell the listings new at the supplier from those that were old at first sight" do
+    # #114.
+    it "tell how many of the listings first seen in the period were old at first sight" do
       at = now - 1.hour
       [ nil, at - 1.minute, at - 7.days, at - 7.days - 1.second, at - 1.year ].each { |picture| listing(first_seen_at: at, first_picture_at: picture) }
       listing(first_seen_at: start - 1.second, first_picture_at: start - 1.year)
       listing(first_seen_at: start - 1.second, first_picture_at: start - 1.minute)
 
-      expect(content["numbers"]).to include("listings_new_at_supplier" => 3, "listings_old_at_first_sight" => 2)
-      expect(content["numbers"]).not_to have_key("listings_first_seen")
+      expect(content["numbers"]).to include("listings_first_seen" => 5, "listings_old_at_first_sight" => 2)
     end
 
     it "show each row once when one report follows the other" do

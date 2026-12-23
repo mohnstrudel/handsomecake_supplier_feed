@@ -292,23 +292,32 @@ RSpec.describe DailyReportMailer do
   end
 
   # #114.
-  it "tells new listings from those that were older at the supplier, and renders a stored row of version 8 as before" do
+  it "tells how many listings first seen were older at the supplier, with the list of them, and renders a stored row of version 8 as before" do
     create_list(:product, 2, first_seen_at: now - 1.hour, first_picture_at: now - 2.hours)
     create(:product, first_seen_at: now - 1.hour, first_picture_at: now - 30.days)
     report = stored_report
     mail = mail_of(report).message
 
-    expect(mail.text_part.body.to_s).to include("NUMBERS OF THE PERIOD\nListings new at the supplier: 2\nListings read for the first time, older at the supplier: 1\nListings the supplier changed: 0")
-    expect(Nokogiri::HTML5(mail.html_part.body.to_s).css("table.rows td").first(4).map(&:text)).to eq(
-      [ "Listings new at the supplier", "2", "Listings read for the first time, older at the supplier", "1" ]
+    text = mail.text_part.body.to_s
+    address = text[/^Listings first seen: 3\nOf these, older at the supplier: 1, left to a person\. All such listings: (\S+)\nListings the supplier changed: 0/, 1]
+    expect(URI(address).then { |uri| [ uri.path, Rack::Utils.parse_query(uri.query) ] }).to eq([ "/admin/products", { "flag" => "old_at_first_sight", "sort" => "first_seen" } ])
+    expect(Admin::CatalogList.new(Rack::Utils.parse_query(URI(address).query))).to have_attributes(flag: "old_at_first_sight", sort: "first_seen", direction: "desc")
+    html = Nokogiri::HTML5(mail.html_part.body.to_s)
+    expect(html.css("table.rows td").first(4).map { |cell| cell.text.squish }).to eq(
+      [ "Listings first seen", "3", "Of these, older at the supplier", "1: all such listings, left to a person" ]
     )
+    expect(html.css("table.rows a").map { |link| link["href"] }).to eq([ address ])
 
-    numbers = report.content["numbers"].except("listings_new_at_supplier", "listings_old_at_first_sight").merge("listings_first_seen" => 7)
+    none = report.content["numbers"].merge("listings_old_at_first_sight" => 0)
+    without = DailyReport.create!(day: Date.new(2026, 12, 12), period_start: now, period_end: now + 1.day, content: report.content.merge("numbers" => none))
+    expect(mail_of(DailyReport.find(without.id)).message.text_part.body.to_s).to include("Of these, older at the supplier: 0\nListings the supplier changed")
+
+    numbers = report.content["numbers"].except("listings_old_at_first_sight").merge("listings_first_seen" => 7)
     older = DailyReport.create!(day: Date.new(2026, 12, 14), period_start: now, period_end: now + 1.day, content: report.content.merge("version" => 8, "numbers" => numbers))
     mail = mail_of(DailyReport.find(older.id)).message
     expect(mail.text_part.body.to_s).to include("NUMBERS OF THE PERIOD\nListings first seen: 7\nListings the supplier changed: 0")
     expect(Nokogiri::HTML5(mail.html_part.body.to_s).css("table.rows td").first(2).map(&:text)).to eq([ "Listings first seen", "7" ])
-    [ mail.text_part, mail.html_part ].each { |part| expect(part.body.to_s).not_to include("new at the supplier") }
+    [ mail.text_part, mail.html_part ].each { |part| expect(part.body.to_s).not_to include("older at the supplier") }
   end
 
   # #76.
