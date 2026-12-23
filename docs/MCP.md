@@ -60,6 +60,7 @@ Without `cursor` and `since` the listing starts with the oldest product.
       "extraction_status": "complete",
       "needs_review": false,
       "delisted_at": null,
+      "first_picture_at": "2026-11-30T13:56:14Z",
       "published_at": "2026-12-03T17:55:28Z",
       "content_changed_at": "2026-12-03T17:55:28Z",
       "variant_count": 1,
@@ -101,6 +102,16 @@ How the delta works:
   not in the listing; it appears, as `created`, once it is extracted.
   `partial` products (extracted with warnings) are listed with
   `needs_review: true`. Delisted products stay listed with `delisted_at` set.
+* **An older listing is delivered once, too.** A listing whose first picture
+  was uploaded more than 7 days before the feed first saw it is not new at the
+  supplier, but a consumer that mirrors the catalogue must learn that it
+  exists. It appears as `created`, and its `published_at` is then the same as
+  its `first_picture_at`, days or years before its `content_changed_at`. A
+  prompt that announces new products can leave out an entry whose
+  `published_at` lies that far back. `first_picture_at` is when the first
+  picture was uploaded, read from its address, and `null` where no address
+  says it; it is no publication date, the supplier states none. The date alone
+  never makes a product appear.
 * **Settle time.** Changes younger than `MCP_CHANGE_SETTLE_SECONDS` (default 5)
   are held back until the next call. A transaction stamps the change time a
   moment before it commits; without the delay a row could become visible

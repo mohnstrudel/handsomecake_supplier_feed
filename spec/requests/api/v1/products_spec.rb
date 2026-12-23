@@ -59,7 +59,7 @@ RSpec.describe "API v1 products", type: :request do
         ],
         needs_review: true,
         raw_data: { "source_values" => { "specifications" => { "Studio" => "Singularity Studio", "Scale" => "1/4" }, "listed_price" => "$209.00" } },
-        first_seen_at: t0 - 2.hours, last_seen_at: t0, published_at: t0, content_changed_at: t0 + 1.day, last_scraped_at: t0 + 2.days
+        first_seen_at: t0 - 2.hours, first_picture_at: t0 - 3.hours, last_seen_at: t0, published_at: t0, content_changed_at: t0 + 1.day, last_scraped_at: t0 + 2.days
       )
       standard = create(
         :product_variant,
@@ -853,14 +853,14 @@ RSpec.describe "API v1 products", type: :request do
     let(:compact_keys) do
       %w[
         id supplier external_id title studio character franchise scale availability release_date_raw release_date edition_size
-        dimensions_cm variants features images source_url extraction_warnings published_at content_changed_at
+        dimensions_cm variants features images source_url extraction_warnings first_picture_at published_at content_changed_at
       ]
     end
     let(:standard_keys) do
       %w[
         id supplier external_id title studio character franchise product_type scale material availability release_date_raw
         release_date release_date_precision edition_size dimensions_cm packaging_dimensions_cm features description variants
-        images source_url extraction_status extraction_warnings needs_review first_seen_at published_at content_changed_at
+        images source_url extraction_status extraction_warnings needs_review first_seen_at first_picture_at published_at content_changed_at
         last_scraped_at delisted_at
       ]
     end
@@ -924,6 +924,7 @@ RSpec.describe "API v1 products", type: :request do
         ],
         "needs_review" => true,
         "first_seen_at" => "2026-11-20T10:00:00Z",
+        "first_picture_at" => "2026-11-20T09:00:00Z",
         "published_at" => "2026-11-20T12:00:00Z",
         "content_changed_at" => "2026-11-21T12:00:00Z",
         "last_scraped_at" => "2026-11-22T12:00:00Z",
@@ -972,6 +973,7 @@ RSpec.describe "API v1 products", type: :request do
         ],
         "source_url" => "https://www.fanaticanimestore.com/pre-order-singularity-studio-messmer-with-led/",
         "extraction_warnings" => [ "full_price_unknown" ],
+        "first_picture_at" => "2026-11-20T09:00:00Z",
         "published_at" => "2026-11-20T12:00:00Z",
         "content_changed_at" => "2026-11-21T12:00:00Z"
       )

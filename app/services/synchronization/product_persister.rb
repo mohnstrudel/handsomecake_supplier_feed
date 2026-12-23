@@ -83,8 +83,9 @@ module Synchronization
         extraction_status: severities.include?("error") ? "partial" : "complete",
         content_hash: ContentState.digest(state)
       )
+      @product.first_picture_at = [ @product.first_picture_at, picture_time ].compact.min
       @product.thumbnail_url = @data.images.find(&:primary)&.thumbnail_url || @product.thumbnail_url
-      @product.published_at ||= @now
+      @product.published_at ||= publication_time
       @product.content_changed_at = @now if first_publication || changed
 
       needs_review = (severities & %w[review error]).any?
@@ -92,6 +93,18 @@ module Synchronization
       @product.reviewed_at = nil if changed
       @product.needs_review = needs_review && @product.reviewed_at.nil?
     end
+
+    # The earliest upload among the card's picture, which the row still has
+    # here, and the gallery's (FirstPicture). It moves earlier only.
+    def picture_time
+      FirstPicture.read(@product.supplier, external_id: @product.external_id, urls: [ @product.thumbnail_url, *FirstPicture.addresses(@data.images) ], now: @now)
+    end
+
+    # The feeds, /products, `latest` and `since` go by published_at. A
+    # listing that is old at first sight takes its place in time there and
+    # is delivered by none of them as new; every other listing is published
+    # now, so that a reader who polls with `since` misses none.
+    def publication_time = @product.old_at_first_sight? ? @product.first_picture_at : @now
 
     def sync_variants
       existing = @product.variants.index_by(&:variant_key)

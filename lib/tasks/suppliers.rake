@@ -9,6 +9,7 @@
 #   bin/rails suppliers:refresh_existing       # re-check a batch of known products
 #   bin/rails suppliers:retry_failed           # retry failed extractions
 #   bin/rails "suppliers:import[https://...]"  # one product by URL
+#   bin/rails suppliers:picture_dates          # the date of the first picture, from the stored addresses: no request
 #   bin/rails suppliers:status
 namespace :suppliers do
   def sync_suppliers(slug)
@@ -79,6 +80,13 @@ namespace :suppliers do
     abort "  ! #{outcome.error.message}" if outcome.failed?
   rescue Suppliers::UnsupportedUrlError, Http::Error => e
     abort "Import refused: #{e.message}"
+  end
+
+  desc "Date the listings the app has by their first picture, from the stored addresses: no request; may be repeated"
+  task picture_dates: :environment do
+    result = Synchronization::FirstPicture.backfill
+    puts "Listings: #{result.listings}. With the date of their first picture: #{result.dated} (#{result.written} written now), without one: #{result.undated}."
+    puts "Older at the supplier when the app first saw them: #{result.old_at_first_sight}."
   end
 
   desc "Show suppliers, checkpoints and the latest runs"

@@ -79,6 +79,7 @@ Adding a supplier touches only the adapter layer (see `AGENTS.md`).
 | `catalog_start_url`, `discover_products(page_url)`, `parse_catalog_page(body, url:)` | Product discovery: one catalog page → `CatalogPage` with entries and the *page's own* next link. |
 | `fetch_product_source(url, previous:)` | Fetch the page and any auxiliary responses → `ProductSource` (raw, storable). |
 | `parse_product(source)` | Deterministic: `ProductSource` → `ProductData`. No network. |
+| `self.picture_uploaded_at(url, external_id:)` | When the listing's own picture behind an address was uploaded, where the address says it; `nil` by default. No network. |
 | `extract_external_id`, `extract_variants`, `extract_prices`, `extract_images`, `detect_availability`, `normalize` | Narrow accessors over the same parsing code. |
 
 Fetching and parsing are deliberately separate. The fetched `ProductSource` is
@@ -176,11 +177,49 @@ Timestamps exposed by the API:
 | Column | Meaning | Drives |
 | --- | --- | --- |
 | `first_seen_at` | first sighting in the catalog / manual import | ordering of pending products |
-| `published_at` | details extracted for the first time | `/products`, `/products/latest`, `since`, feeds |
+| `first_picture_at` | upload of the listing's first picture, from its address; `null` where none says it | the supplier catalog's order and periods, "new" on the dashboard and in the report, the rule "old at first sight" |
+| `published_at` | details extracted for the first time; for a listing that is old at first sight, `first_picture_at` | `/products`, `/products/latest`, `since`, feeds |
 | `content_changed_at` | last *meaningful* change | `/products/updated`, `updated_since` |
 | `last_scraped_at` | last successful fetch (changed or not); a re-parse leaves it | refresh rotation, stock rule |
 
 A re-scrape that finds nothing new changes only `last_scraped_at`.
+
+### The date of the first picture
+
+The supplier states no publication date. `products.first_picture_at` is the
+earliest upload time in the addresses of the listing's own pictures the app
+has stored or seen (`Synchronization::FirstPicture`, #114), read by the
+adapter (`self.picture_uploaded_at`; how FNC's addresses say it:
+[`FNC_INTEGRATION.md`](FNC_INTEGRATION.md), "When a picture was uploaded").
+An address without a readable time gives no date.
+
+It **moves earlier only**: a picture the supplier replaces has a later time
+and changes nothing. It is written when a card creates a stub, when a known
+card is seen again, when the product page is stored, when two rows of one
+product are merged (the earlier date stays), and by
+`bin/rails suppliers:picture_dates` for the listings stored before the column
+existed: from the stored addresses, without a request, and without touching
+`updated_at`, `published_at` or `content_changed_at`. It is not part of
+`ContentState` and records no change, and no step of the preparation reads it.
+
+A listing is **old at first sight** where its first picture is more than 7
+days older than `first_seen_at` (`Product::OLD_AFTER`; one rule, in SQL as
+`Product::OLD_AT_FIRST_SIGHT` and in Ruby as `#old_at_first_sight?`). It is
+counted as new nowhere: at its first publication it gets `first_picture_at` as its
+`published_at`, and the scheduled run leaves it to a person
+([`IMPORT.md`](IMPORT.md), "What a run takes"). A listing without a date is
+not old.
+
+The supplier catalog sorts and filters by `Product::SUPPLIER_TIME`, the
+earlier of `first_picture_at` and `first_seen_at` (without a date, the latter
+alone), and the dashboard counts by the same scope. The first sight is the
+bound because a listing cannot be newer than that: one whose pictures were all
+replaced before its date was read has a date after its first sight.
+
+Known limits: a listing whose pictures were all replaced before the app first
+saw it has the date of the replacement; and after a synchronisation that stood
+still for more than 7 days, what the supplier listed at its beginning counts
+as old at first sight.
 
 ### Stock quantity
 

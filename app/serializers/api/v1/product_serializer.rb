@@ -60,6 +60,7 @@ module Api
           images: @product.images.map(&:original_url),
           source_url: @product.source_url,
           extraction_warnings: @product.warnings.map { |warning| warning["code"] },
+          first_picture_at: @product.first_picture_at&.utc&.iso8601,
           published_at: @product.published_at&.utc&.iso8601,
           content_changed_at: @product.content_changed_at&.utc&.iso8601
         }
@@ -93,6 +94,7 @@ module Api
           extraction_warnings: @product.warnings,
           needs_review: @product.needs_review,
           first_seen_at: @product.first_seen_at&.utc&.iso8601,
+          first_picture_at: @product.first_picture_at&.utc&.iso8601,
           published_at: @product.published_at&.utc&.iso8601,
           content_changed_at: @product.content_changed_at&.utc&.iso8601,
           last_scraped_at: @product.last_scraped_at&.utc&.iso8601,

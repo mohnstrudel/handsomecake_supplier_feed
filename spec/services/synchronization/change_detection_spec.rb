@@ -143,7 +143,9 @@ RSpec.describe "Change detection" do
     end
 
     it "publishes a product on its first extraction" do
-      result = save(parse_fnc_product("messmer"))
+      # Within a week of the gallery's first picture (30 November 2026): new at first sight (first_picture_spec.rb has the others).
+      product.update_columns(first_seen_at: Time.utc(2026, 12, 1, 9))
+      result = save(parse_fnc_product("messmer"), at: Time.utc(2026, 12, 1, 10))
 
       expect(result.outcome).to eq(:created)
       expect(product.reload).to have_attributes(extraction_status: "complete", needs_review: false, consecutive_failures: 0)

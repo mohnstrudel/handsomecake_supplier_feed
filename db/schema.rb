@@ -695,6 +695,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
     t.datetime "updated_at", null: false
     t.integer "stock_quantity"
     t.datetime "not_found_counted_at"
+    t.datetime "first_picture_at"
+    t.index "LEAST(first_picture_at, first_seen_at) DESC NULLS LAST, id DESC", name: "index_products_on_supplier_time_and_id"
     t.index "lower((franchise)::text)", name: "index_products_on_lower_franchise"
     t.index "lower((studio)::text)", name: "index_products_on_lower_studio"
     t.index ["availability"], name: "index_products_on_availability"

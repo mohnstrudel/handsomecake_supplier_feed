@@ -37,7 +37,7 @@
       <label class="field-label">Franchise
         <%= form.text_field :franchise, value: @list.franchise, class: "field mt-1 block w-40", data: { action: "input->autosubmit#later", autosubmit_target: "field" } %>
       </label>
-      <label class="field-label">Discovered
+      <label class="field-label">New at the supplier
         <%= form.select :days, options_for_select(Admin::CatalogList::DAYS_WORDS.merge(@list.days.to_s => @list.days_words).compact.invert, @list.days), { include_blank: "Any time" },
               class: "field mt-1 block", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
       </label>

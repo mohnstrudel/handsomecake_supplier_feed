@@ -210,7 +210,8 @@ module FeedSettings
                A day, `YYYY-MM-DD` in `BUSINESS_TIME_ZONE`: a listing the feed first saw on or after it is new to the scheduled run.
                Without it, or with anything that is not such a day, no new listing is taken in (what is due again still is). It
                bounds the drafts of the stages `drafts` and `activate` the same way: only a product whose listing was first seen on or after it is
-               created, and without it none is. An owner switch: it decides which listings the run spends model money on and
+               created, and without it none is. A listing whose first picture was uploaded more than 7 days before the feed first saw
+               it is left to a person, whatever this day is. An owner switch: it decides which listings the run spends model money on and
                creates in the shop.
              TEXT
       define("SHOPIFY_ADMIN_PUSH_ENABLED", group: :releases, label: "Pushes from the admin interface", type: :boolean, default: "false",

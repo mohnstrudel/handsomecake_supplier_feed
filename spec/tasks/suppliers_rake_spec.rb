@@ -87,6 +87,22 @@ RSpec.describe "rake suppliers:*" do
     expect(WebMock::RequestRegistry.instance.requested_signatures.hash).to be_empty
   end
 
+  # #114.
+  it "suppliers:picture_dates dates the stored listings from their addresses, prints counts, and asks the supplier nothing" do
+    invoke("suppliers:sync")
+    create(:product, supplier: supplier, external_id: "1", source_url: "https://www.fanaticanimestore.com/without-a-picture/")
+    Product.update_all(first_picture_at: nil, first_seen_at: Time.utc(2026, 12, 3))
+    published = Product.published.order(:id).pluck(:published_at)
+    WebMock.reset!
+
+    output = invoke("suppliers:picture_dates")
+
+    expect(output).to eq("Listings: 3. With the date of their first picture: 2 (2 written now), without one: 1.\nOlder at the supplier when the app first saw them: 0.\n")
+    expect(invoke("suppliers:picture_dates")).to include("2 (0 written now)")
+    expect(Product.published.order(:id).pluck(:published_at)).to eq(published)
+    expect(SyncRun.count).to eq(1)
+  end
+
   it "suppliers:status prints the state without touching the supplier" do
     invoke("suppliers:sync")
     WebMock.reset!
