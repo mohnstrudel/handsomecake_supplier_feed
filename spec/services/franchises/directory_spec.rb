@@ -70,6 +70,40 @@ RSpec.describe Franchises::Directory do
     end
   end
 
+  # #115: the category is a person's value, and one of the shop's.
+  describe "#set_category" do
+    let(:franchise) { create(:franchise, name: "Sekiro", status: "proposed") }
+    let(:shop) { [ "Anime and Manga", "Computer Games" ] }
+
+    it "files the franchise under a category of the shop, with who and when, and changes nothing else of it" do
+      now = Time.zone.local(2026, 12, 23, 10)
+
+      expect(directory.set_category(franchise, " Computer  Games ", by: "anna@example.com", categories: shop, now: now)).to be(true)
+      expect(franchise.reload).to have_attributes(category: "Computer Games", category_set_by: "anna@example.com", category_set_at: now, status: "proposed")
+      expect(directory.set_category(franchise, "Computer Games", by: "ben@example.com", categories: shop)).to be(false)
+      expect(franchise.reload.category_set_by).to eq("anna@example.com")
+      expect(directory.set_category(franchise, "Anime and Manga", by: "ben@example.com", categories: shop)).to be(true)
+      expect(franchise.reload).to have_attributes(category: "Anime and Manga", category_set_by: "ben@example.com")
+    end
+
+    it "refuses a category the shop does not have, a missing one, and every one while no category of the shop is known" do
+      [ [ "Board Games", shop, "Category \"Board Games\" is not one of the shop's categories" ], [ " ", shop, "Category is missing: choose one of the shop's" ],
+        [ nil, shop, "Category is missing: choose one of the shop's" ], [ "Computer Games", [], "Category \"Computer Games\" is not one of the shop's categories" ] ].each do |category, known, message|
+        expect { directory.set_category(franchise, category, by: "anna@example.com", categories: known) }
+          .to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors.full_messages).to eq([ message ]) }
+      end
+      expect(franchise.reload).to have_attributes(category: nil, category_set_by: nil, category_set_at: nil)
+    end
+
+    it "takes the categories from the latest reading of the shop's references where none are given" do
+      expect { directory.set_category(franchise, "Computer Games", by: "anna@example.com") }.to raise_error(ActiveRecord::RecordInvalid)
+
+      ShopReference.create!(kind: "metafield_definition", shop_id: "gid://shopify/MetafieldDefinition/10", handle: "hsmc_meta.category", name: "Category", name_key: "category",
+                            data: { "type" => "single_line_text_field", "choices" => shop }, read_at: Time.current)
+      expect(directory.set_category(franchise, "Computer Games", by: "anna@example.com")).to be(true)
+    end
+  end
+
   describe "characters" do
     it "finds the franchise of a character, whichever way round the name is written" do
       franchise = create(:franchise, name: "Jujutsu Kaisen")

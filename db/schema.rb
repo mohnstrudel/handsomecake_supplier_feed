@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_22_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -258,6 +258,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_100000) do
     t.string "shopify_metaobject_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "category"
+    t.string "category_set_by"
+    t.datetime "category_set_at"
     t.index "lower((name)::text)", name: "index_franchises_on_lower_name", unique: true
     t.index ["shopify_metaobject_id"], name: "index_franchises_on_shopify_metaobject_id", unique: true, where: "(shopify_metaobject_id IS NOT NULL)"
     t.check_constraint "status::text = ANY (ARRAY['confirmed'::character varying::text, 'proposed'::character varying::text])", name: "franchises_status_known"

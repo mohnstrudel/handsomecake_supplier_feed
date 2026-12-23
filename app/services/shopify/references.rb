@@ -186,6 +186,26 @@ module Shopify
     end
 
     def entry_by_handle(type, handle) = entries(type).detect { |row| row.handle == handle.to_s }
+
+    # The kind of entry the shop's franchises are, as the definition of its
+    # metafield names it.
+    def franchise_type = definition("franchise")&.data&.dig("points_to")
+
+    # The shop's entry of a franchise of the directory: the one it is
+    # linked to, else the one of its name.
+    def franchise_entry(franchise)
+      type = franchise_type or return nil
+      linked = entry_by_id(franchise.shopify_metaobject_id) if franchise.shopify_metaobject_id.present?
+      linked&.reference_type == type ? linked : entry(type, franchise.name)
+    end
+
+    # The categories the shop files a franchise under (#115): the choices of
+    # its metafield's definition; where the definition names none, the
+    # categories the shop's own products carry. Never a list of the code's.
+    def categories
+      choices = Array(definition("category")&.data&.dig("choices")).map(&:to_s)
+      choices.presence || entries(franchise_type).flat_map { |row| row.data["categories"].to_h.keys }.uniq.sort
+    end
     def entry_by_id(shop_id) = @rows.detect { |row| row.entry? && row.shop_id == shop_id.to_s }
     def selling_plan_group(name) = selling_plan_groups.detect { |row| row.name_key == self.class.key(name) }
 

@@ -63,10 +63,31 @@ module Franchises
       FranchiseAlias.find_by(name_key: key)&.franchise_id == franchise.id
     end
 
-    # A person vouches for the franchise: it is one of the shop's.
+    # A person vouches for the franchise: it is one the import may use.
+    # Whether the shop has an entry for it is another matter (the reading
+    # of the shop's references links one, Franchises::ShopSync).
     def confirm(franchise)
       franchise.update!(status: "confirmed")
       franchise
+    end
+
+    # A person files the franchise under one of the shop's categories
+    # (#115): their value, kept with the franchise, which gives its products
+    # their category and product type where the shop's own products do not
+    # say (Shopify::ProductPlan#category). Only a category of the latest
+    # reading is taken (Shopify::References#categories): none is built in.
+    # false when the franchise had that category already.
+    def set_category(franchise, category, by:, categories: Shopify::References.new.categories, now: Time.current)
+      category = category.to_s.squish
+      unless categories.include?(category)
+        franchise.errors.clear
+        franchise.errors.add(:category, category.empty? ? "is missing: choose one of the shop's" : "\"#{category}\" is not one of the shop's categories")
+        raise ActiveRecord::RecordInvalid, franchise
+      end
+      return false if franchise.category == category
+
+      franchise.update!(category: category, category_set_by: by.to_s, category_set_at: now)
+      true
     end
 
     # A person names the franchise. The old names stay as spellings, so that

@@ -1,0 +1,60 @@
+<%# locals: (row:, list:) -%>
+<%# One franchise of the directory (Admin::FranchiseList::Row). Its forms change the app's own directory; none of them contacts the shop. %>
+<%
+  franchise = row.franchise
+  small = "btn btn-secondary btn-sm"
+  categories = list.categories
+%>
+<tr class="align-top" id="franchise-<%= franchise.id %>">
+  <td class="whitespace-nowrap px-4 py-2"><%= badge franchise.status %><div class="mt-1 text-xs text-muted"><%= franchise.origin %><%= " · #{franchise.confidence}" if franchise.confidence %></div></td>
+  <td class="px-2 py-2">
+    <%= form_with url: admin_franchise_path(franchise), method: :patch, scope: :franchise, class: "flex flex-wrap items-center gap-2" do |form| %>
+      <%= form.text_field :name, value: franchise.name, class: "field w-44", required: true, aria: { label: "Name" } %>
+      <%= form.text_field :official_name, value: franchise.official_name, placeholder: "Official name", class: "field w-64", aria: { label: "Official name" } %>
+      <%= form.submit "Rename", class: small %>
+    <% end %>
+  </td>
+  <td class="px-2 py-2 text-xs text-muted">
+    <%= franchise.aliases.map(&:name).sort.join(" · ") %>
+    <% if franchise.characters.any? %><div class="mt-1">Characters: <%= franchise.characters.map(&:name).sort.first(12).join(", ") %><%= " …" if franchise.characters.size > 12 %></div><% end %>
+  </td>
+  <td class="px-2 py-2 text-right tabular-nums"><%= row.products %></td>
+  <td class="px-2 py-2" data-category>
+    <% if row.shop_category %>
+      <%# The shop's own products come first: there is nothing to choose. %>
+      <div><%= row.shop_category %></div>
+      <div class="text-xs text-muted">as the shop's products of it</div>
+    <% elsif franchise.proposed? %>
+      <span class="text-xs text-muted"><%= categories.any? ? "chosen with “Confirm”" : "—" %></span>
+    <% elsif categories.any? %>
+      <%= form_with url: admin_franchise_path(franchise), method: :patch, scope: :franchise, class: "flex flex-wrap items-center gap-1.5" do |form| %>
+        <%= form.select :category, options_for_select(categories, franchise.category), { include_blank: "Category …" }, class: "field field-sm", required: true, aria: { label: "Category of #{franchise.name}" } %>
+        <%= form.submit "Save", class: small %>
+      <% end %>
+      <% if franchise.category.present? %>
+        <div class="mt-1 text-xs text-muted">chosen by <%= franchise.category_set_by %><% if franchise.category_set_at %>, <%= timestamp(franchise.category_set_at) %><% end %><%= " · not a category of the shop any more" if categories.exclude?(franchise.category) %></div>
+      <% end %>
+    <% else %>
+      <span class="text-xs text-muted"><%= franchise.category.presence || "—" %></span>
+    <% end %>
+  </td>
+  <td class="px-4 py-2">
+    <div class="flex flex-wrap items-center gap-2">
+      <% if franchise.proposed? %>
+        <%= form_with url: confirm_admin_franchise_path(franchise), method: :patch, class: "flex flex-wrap items-center gap-1.5" do %>
+          <% if categories.any? %>
+            <%= select_tag :category, options_for_select(categories, franchise.category), include_blank: "Category …", class: "field field-sm", required: true, aria: { label: "Category of #{franchise.name}" } %>
+          <% end %>
+          <%= submit_tag "Confirm", class: "btn btn-primary btn-sm" %>
+        <% end %>
+      <% end %>
+      <% others = list.rows.map(&:franchise).reject { |other| other == franchise } %>
+      <% if others.any? %>
+        <%= form_with url: merge_admin_franchise_path(franchise), method: :post, class: "flex items-center gap-1.5", data: { turbo_confirm: "Make \"#{franchise.name}\" a spelling of the chosen franchise? Its products go over. This cannot be undone." } do %>
+          <%= select_tag :target_id, options_for_select(others.map { |other| [ other.name, other.id ] }), include_blank: "is the same as …", class: "field py-1 text-xs", aria: { label: "The franchise it belongs to" } %>
+          <%= submit_tag "Merge", class: small %>
+        <% end %>
+      <% end %>
+    </div>
+  </td>
+</tr>

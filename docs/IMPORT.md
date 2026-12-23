@@ -570,8 +570,9 @@ pointer is over it (in the grid of cards larger at once), and a quiet
 placeholder for a product without one: an image that is not approved is not
 shown there either (see "Images").
 `/admin/franchises` is the directory: confirm a proposed franchise, rename
-one, or merge a proposal into the franchise it really is. Confirming or
-merging changes the state of the franchise's products at once; a changed
+one, or merge a proposal into the franchise it really is, and file a
+franchise under one of the shop's categories (see "Franchises"). Confirming
+or merging changes the state of the franchise's products at once; a changed
 name reaches their titles with their next preparation, because nothing is
 run from there.
 `/admin/description_instructions` holds the instructions the model gets for
@@ -1829,12 +1830,40 @@ with the Shopify phase.
 The category the shop files a franchise under (`hsmc_meta.category` of its
 own products) gives a new product its product type in the shop, for "Books &
 Films" and "Other" `Collectibles > Figurines` (owner, 2026-12-11). Where the
-franchise's products disagree, or the franchise is new to the shop, the
-owner sets the category in Shopify and the next reading of the references
-takes it over; until then the product's category and type stay empty
-(`product_type_open`). Shopify's standard product category does not depend
-on the franchise: every product the import creates gets the same one
+franchise's products disagree, or the franchise is new to the shop, a person
+chooses the category on the page "Franchises" (#115; owner, 2026-12-23, who
+agreed that "Confirm" asks for the category as well):
+
+* **The choices are the shop's.** `Shopify::References#categories`: the
+  choices of the definition of `hsmc_meta.category` in the latest reading;
+  where the definition names none, the categories the shop's own products
+  carry. No list is built in, and without a reading there is nothing to
+  choose. `Franchises::Directory#set_category` refuses any other value.
+* **It is a person's value, kept with the franchise**
+  (`franchises.category`, with who and when), written by the form of the
+  column "Category" or with "Confirm". "Confirm" of a proposed franchise
+  asks for it wherever the shop's categories are known; where they are not,
+  it confirms as before.
+* **The shop's own products come first.** Where more than half of the
+  shop's products of the franchise carry one category, the page shows that
+  one and offers no choice, and the plan uses it
+  (`Shopify::ProductPlan#category`). The person's category gives category
+  and product type only where the shop has no product of the franchise with
+  one, or its products do not agree. Until one of the two says it, both
+  stay empty (`product_type_open`).
+* **It changes the plan, and so its digest**: a dry run made before the
+  choice is no basis for a write (`Shopify::Preview`). Nothing is run or
+  sent when it is saved.
+
+After the first product of a new franchise is in the shop with that
+category, the next reading counts it, and the shop says the same as the
+person did. Shopify's standard product category does not depend on the
+franchise: every product the import creates gets the same one
 ([`SHOPIFY.md`](SHOPIFY.md), "The plan").
+
+"Confirm" changes the app's own directory and says so: its message names
+the category and what the latest reading shows of the shop's entry (there,
+not there yet, or not read).
 
 ## The scheduled run
 

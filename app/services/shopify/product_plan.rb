@@ -388,11 +388,14 @@ module Shopify
       nil
     end
 
-    # The category the shop's other products of the franchise carry.
+    # The category the shop's other products of the franchise carry. Where
+    # they do not say (the shop has none of the franchise, or they do not
+    # agree), the one a person chose for the franchise on the page
+    # "Franchises" (#115): the shop's own products come first.
     def category
       return @category if defined?(@category)
 
-      @category = franchise_entry&.data&.dig("category")
+      @category = franchise_entry&.data&.dig("category").presence || @prepared.franchise&.category.presence
     end
 
     def product_type
@@ -400,8 +403,8 @@ module Shopify
       return type if type
 
       reason =
-        if franchise_entry.nil? then "the franchise is not in the shop"
-        elsif category then "there is no rule for the category \"#{category}\""
+        if category then "there is no rule for the category \"#{category}\""
+        elsif franchise_entry.nil? then "the franchise is not in the shop"
         elsif franchise_entry.data["categories"].present? then "the shop's products of \"#{franchise_entry.name}\" do not agree on a category"
         else "the shop has no product of \"#{franchise_entry.name}\" with a category"
         end
@@ -491,15 +494,10 @@ module Shopify
       return @franchise_entry if defined?(@franchise_entry)
 
       franchise = @prepared.franchise
-      type = entry_type("franchise")
-      @franchise_entry = (franchise && type && (linked(franchise, type) || @references.entry(type, franchise.name))) || nil
+      type = @references.franchise_type
+      @franchise_entry = (franchise && type && @references.franchise_entry(franchise)) || nil
       blocker("franchise_not_in_shop", "\"#{franchise.name}\" is not a franchise entry of the shop.") if franchise && type && @franchise_entry.nil?
       @franchise_entry
-    end
-
-    def linked(franchise, type)
-      entry = @references.entry_by_id(franchise.shopify_metaobject_id) if franchise.shopify_metaobject_id.present?
-      entry if entry&.reference_type == type
     end
 
     def studio_entry

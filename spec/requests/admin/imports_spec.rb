@@ -716,7 +716,10 @@ RSpec.describe "Admin shop import", type: :request do
       expect { patch confirm_admin_franchise_path(franchise) }.not_to have_enqueued_job
 
       follow_redirect!
-      expect(notice_text).to start_with("\"Bloodborne\" is a franchise of the shop now. 1 prepared product(s) updated")
+      # #115: the message claims nothing of the shop it does not know.
+      expect(notice_text).to start_with(
+        "\"Bloodborne\" is confirmed in the app. Whether the shop has an entry for it is not known here: the shop's entries were not read yet. 1 prepared product(s) updated"
+      )
       expect(franchise.reload.status).to eq("confirmed")
       expect(prepared.reload.state).to eq("ready")
       expect(openai_requests).to be_empty

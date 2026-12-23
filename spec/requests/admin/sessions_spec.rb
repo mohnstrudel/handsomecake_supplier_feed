@@ -169,7 +169,8 @@ RSpec.describe "Admin authentication", type: :request do
     when %r{/shop/discount\z} then { shop_variant: shop_variant.id, amount: "10", ends_on: Date.current.iso8601 }
     when %r{/preparation\z} then { prepared: { title: "Changed", character: "Changed" } }
     when %r{/admin/franchises/:franchise_id/merge\z} then { target_id: other_franchise.id }
-    when %r{\A/admin/franchises} then { franchise: { name: "Changed" } }
+    when %r{/admin/franchises/:franchise_id/confirm\z} then { category: "Anime and Manga" }
+    when %r{\A/admin/franchises} then { franchise: { name: "Changed", category: "Anime and Manga" } }
     when %r{\A/admin/settings} then { value: "drafts", password: password, basis: "0", shop: "test-shop.myshopify.com" }
     when "/admin/description_instructions" then { description_instruction: Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(audience: "for someone else.") }
     else {}

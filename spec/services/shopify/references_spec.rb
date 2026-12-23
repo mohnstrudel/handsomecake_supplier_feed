@@ -115,6 +115,31 @@ RSpec.describe Shopify::References do
       expect(references.entry("scale", "1:6").data).to eq({})
     end
 
+    # #115: the categories a person may file a franchise under are the shop's.
+    it "names the categories of the shop: the choices of the category's definition, and without choices what the shop's products carry" do
+      expect(references.categories).to eq([ "Anime and Manga", "Computer Games" ])
+
+      ShopReference.find_by!(handle: "hsmc_meta.category").update!(data: { "type" => "single_line_text_field" })
+      ShopReference.find_by!(name: "Deathnote").update!(data: { "categories" => { "Board Games" => 1, "Anime and Manga" => 1 } })
+      expect(described_class.new.categories).to eq([ "Anime and Manga", "Board Games", "Computer Games" ])
+
+      ShopReference.where(kind: "entry").find_each { |row| row.update!(data: row.data.except("categories", "category")) }
+      expect(described_class.new.categories).to eq([])
+      expect(described_class.new([]).categories).to eq([])
+    end
+
+    it "finds the entry of a franchise of the directory: the one it is linked to, else the one of its name, and none of another type" do
+      linked = Franchise.new(name: "Another Name", shopify_metaobject_id: "gid://shopify/Metaobject/102")
+      named = Franchise.new(name: "elden-ring")
+      studio = Franchise.new(name: "Unknown", shopify_metaobject_id: "gid://shopify/Metaobject/201")
+
+      expect(references.franchise_type).to eq("franchise")
+      expect(references.franchise_entry(linked).name).to eq("Re:Zero")
+      expect(references.franchise_entry(named).name).to eq("Elden Ring")
+      expect(references.franchise_entry(studio)).to be_nil
+      expect(described_class.new([]).franchise_entry(named)).to be_nil
+    end
+
     it "names the sales channels as a person knows them" do
       expect(references.publications.map(&:name)).to eq([ "Online Store", "Shop" ])
     end

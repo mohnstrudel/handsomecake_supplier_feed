@@ -1,54 +1,28 @@
 <% content_for :title, "Franchises" %>
-<%
-  card = "card"
-  field = "field"
-  small = "btn btn-secondary btn-sm"
-%>
 
-<div class="mb-3 text-sm"><%= link_to "← Shop import", admin_imports_path, class: "text-zinc-500 underline" %></div>
+<div class="mb-3 text-sm"><%= link_to "← Shop import", admin_imports_path, class: "text-muted underline" %></div>
 <h1 class="page-title">Franchises</h1>
-<p class="mt-1 max-w-3xl text-sm text-zinc-500">
+<p class="mt-1 max-w-3xl text-sm text-muted">
   The name is what stands in a product title; the official name is the full title, used in descriptions. A franchise a model proposed keeps its
-  products in review until you confirm it, rename it, or say that it is one the shop already has.
+  products in review until you confirm it, rename it, or say that it is one the shop already has. The category is the one the shop files the
+  franchise under: a product gets its category and its product type from it, unless the shop's own products of the franchise say another.
 </p>
+<% unless @list.read? %>
+  <p class="note note-info mt-3 max-w-3xl">The shop's entries were not read yet: its categories and which franchises it has are not known here. A dry run of a push reads them, or <code class="font-mono">bin/rails shopify:references</code>.</p>
+<% end %>
 
-<section class="mt-4 <%= card %>">
+<section class="card mt-4">
   <div class="overflow-x-auto">
-    <table class="min-w-full text-sm">
-      <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
-        <tr><th class="px-4 py-2 font-medium">Status</th><th class="px-2 py-2 font-medium">Name and official name</th><th class="px-2 py-2 font-medium">Known as</th><th class="px-2 py-2 text-right font-medium">Products</th><th class="px-4 py-2 font-medium">Decide</th></tr>
+    <table class="min-w-full text-sm text-ink">
+      <thead class="text-left text-xs uppercase tracking-wide text-muted">
+        <tr>
+          <th class="px-4 py-2 font-medium">Status</th><th class="px-2 py-2 font-medium">Name and official name</th><th class="px-2 py-2 font-medium">Known as</th>
+          <th class="px-2 py-2 text-right font-medium">Products</th><th class="px-2 py-2 font-medium">Category</th><th class="px-4 py-2 font-medium">Decide</th>
+        </tr>
       </thead>
-      <tbody class="divide-y divide-zinc-100">
-        <% @franchises.each do |franchise| %>
-          <tr class="align-top" id="franchise-<%= franchise.id %>">
-            <td class="whitespace-nowrap px-4 py-2"><%= badge franchise.status %><div class="mt-1 text-xs text-zinc-400"><%= franchise.origin %><%= " · #{franchise.confidence}" if franchise.confidence %></div></td>
-            <td class="px-2 py-2">
-              <%= form_with url: admin_franchise_path(franchise), method: :patch, scope: :franchise, class: "flex flex-wrap items-center gap-2" do |form| %>
-                <%= form.text_field :name, value: franchise.name, class: "#{field} w-44", required: true, aria: { label: "Name" } %>
-                <%= form.text_field :official_name, value: franchise.official_name, placeholder: "Official name", class: "#{field} w-64", aria: { label: "Official name" } %>
-                <%= form.submit "Rename", class: small %>
-              <% end %>
-            </td>
-            <td class="px-2 py-2 text-xs text-zinc-600">
-              <%= franchise.aliases.map(&:name).sort.join(" · ") %>
-              <% if franchise.characters.any? %><div class="mt-1 text-zinc-400">Characters: <%= franchise.characters.map(&:name).sort.first(12).join(", ") %><%= " …" if franchise.characters.size > 12 %></div><% end %>
-            </td>
-            <td class="px-2 py-2 text-right tabular-nums"><%= @products[franchise.id].to_i %></td>
-            <td class="px-4 py-2">
-              <div class="flex flex-wrap items-center gap-2">
-                <% if franchise.proposed? %><%= button_to "Confirm", confirm_admin_franchise_path(franchise), method: :patch, class: "btn btn-primary btn-sm" %><% end %>
-                <% others = @franchises.reject { |other| other == franchise } %>
-                <% if others.any? %>
-                  <%= form_with url: merge_admin_franchise_path(franchise), method: :post, class: "flex items-center gap-1.5", data: { turbo_confirm: "Make \"#{franchise.name}\" a spelling of the chosen franchise? Its products go over. This cannot be undone." } do %>
-                    <%= select_tag :target_id, options_for_select(others.map { |other| [ other.name, other.id ] }), include_blank: "is the same as …", class: "#{field} py-1 text-xs", aria: { label: "The franchise it belongs to" } %>
-                    <%= submit_tag "Merge", class: small %>
-                  <% end %>
-                <% end %>
-              </div>
-            </td>
-          </tr>
-        <% end %>
-        <% if @franchises.empty? %><tr><td colspan="5" class="px-4 py-8 text-center text-zinc-500">No franchise is known yet. They come with the first prepared products.</td></tr><% end %>
+      <tbody class="divide-y divide-line">
+        <%= render partial: "row", collection: @list.rows, locals: { list: @list } %>
+        <% if @list.rows.empty? %><tr><td colspan="6" class="px-4 py-8 text-center text-muted">No franchise is known yet. They come with the first prepared products.</td></tr><% end %>
       </tbody>
     </table>
   </div>
