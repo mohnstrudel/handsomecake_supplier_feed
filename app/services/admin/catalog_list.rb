@@ -69,7 +69,7 @@ module Admin
                                "products.*",
                                "(SELECT COUNT(*) FROM product_images pi WHERE pi.product_id = products.id) AS images_count",
                                "(SELECT COUNT(*) FROM product_variants pv WHERE pv.product_id = products.id) AS variants_count"
-                             ).order(Arel.sql("#{SORTS.fetch(@sort)} #{@direction} NULLS LAST, products.id DESC"))
+                             ).order(ordering, id: :desc)
     end
 
     # { extraction status => count } of what every other filter that is set
@@ -118,6 +118,13 @@ module Admin
     end
 
     private
+
+    # Unknown values last in both directions, as the index of the default
+    # order has them.
+    def ordering
+      by = Arel.sql(SORTS.fetch(@sort))
+      (@direction == "asc" ? by.asc : by.desc).nulls_last
+    end
 
     def text(value) = (value.strip.presence if value.is_a?(String))
     def known(value, values) = (value if value.is_a?(String) && values.include?(value))
