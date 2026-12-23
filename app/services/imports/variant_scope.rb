@@ -20,6 +20,10 @@ module Imports
   # shows it; a stated version whose photos the model did not know by a
   # label, its words or the description counts as one in no photo, told
   # by its lines alone. Everything else of checks 14 to 16 stays.
+  #
+  # What a model names for versions of the same scope, a colour or an entry
+  # of the shop's editions (owner, 2026-12-21, #101), is not read here:
+  # Imports::VariantDifference reads it, on this verdict.
   class VariantScope
     # The scope facts and their order. Lighting is recorded and never counts
     # as more scope by itself (the owner's example: a statue sold once with
@@ -42,8 +46,11 @@ module Imports
 
     # kind: :tiers (order: the values from the plainest to the richest),
     # :level (every scope fact the same, nothing contains another) or
-    # :not_told. reason: why not told, a sentence for the note.
-    Verdict = Data.define(:kind, :order, :reason) do
+    # :not_told. reason: why not told, a sentence for the note. shown:
+    # told, and every version is in a photo and known there, none by the
+    # description's lines alone.
+    Verdict = Data.define(:kind, :order, :reason, :shown) do
+      def initialize(kind:, order: [], reason: nil, shown: false) = super
       def told? = kind != :not_told
       def tiers? = kind == :tiers
       def level? = kind == :level
@@ -64,10 +71,11 @@ module Imports
       unknown = told_fault
       return not_told(unknown) if unknown
 
+      shown = @versions.all? { |version| shown?(version) }
       if level?
-        Verdict.new(kind: :level, order: [], reason: nil)
+        Verdict.new(kind: :level, shown: shown)
       elsif (order = chain)
-        Verdict.new(kind: :tiers, order: order.map { |version| version["value"] }, reason: nil)
+        Verdict.new(kind: :tiers, order: order.map { |version| version["value"] }, shown: shown)
       else
         not_told("the versions are not of strictly increasing scope, or what #{@description ? 'the photos and the description show' : 'the photos show'} and the order the model stated disagree")
       end
@@ -75,7 +83,7 @@ module Imports
 
     private
 
-    def not_told(reason) = Verdict.new(kind: :not_told, order: [], reason: reason)
+    def not_told(reason) = Verdict.new(kind: :not_told, reason: reason)
 
     # Every version is shown and known, or stated by the description, and
     # sure (check 14).
