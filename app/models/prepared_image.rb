@@ -64,9 +64,14 @@ class PreparedImage < ApplicationRecord
   # person's decision stays while it is about the same file and the review
   # still leaves room for it, and so does the visual fingerprint
   # (visual_hash, Images::Fingerprint): it is of the file, and goes with it.
-  def record_review(sha256:, status:, reasons:, note:, image_review:)
-    kept = decision if decision && self.sha256.present? && self.sha256 == sha256 && self.class.decision_allowed?(decision, status, reasons)
-    self.visual_hash = nil unless self.sha256.present? && self.sha256 == sha256
+  # origin_hash: the hash the origin stated for that file, where this
+  # review knows it (Images::ReviewedFile); where it does not, the one the
+  # row has stays while the file is the same.
+  def record_review(sha256:, status:, reasons:, note:, image_review:, origin_hash: nil)
+    same = self.sha256.present? && self.sha256 == sha256
+    kept = decision if decision && same && self.class.decision_allowed?(decision, status, reasons)
+    self.visual_hash = nil unless same
+    self.origin_hash = origin_hash.presence || (self.origin_hash if same)
     assign_attributes(sha256: sha256, reviewed_status: status, reasons: reasons, note: note, image_review: image_review)
     assign_attributes(decision: nil, decided_by: nil, decided_at: nil) unless kept
     self.status = effective_status
@@ -78,7 +83,8 @@ class PreparedImage < ApplicationRecord
   # description where its text sends photos.
   def verdict
     Ai::Tasks::ReviewGallery::Verdict.new(
-      image: product_image, sha256: sha256, status: status, reasons: reasons, note: note, basis: nil, decided_by: nil, source: :stored
+      image: product_image, sha256: sha256, status: status, reasons: reasons, note: note, basis: nil, decided_by: nil, source: :stored,
+      origin_hash: origin_hash
     )
   end
 

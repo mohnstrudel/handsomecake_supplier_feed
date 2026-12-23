@@ -124,7 +124,7 @@ module Images
       entry = workspace.fetch(prepared_image.product_image)
       fetched = @clock.call
       base.merge!(byte_size: entry.byte_size, fetch_seconds: fetched - started)
-      unless entry.sha256 == prepared_image.sha256
+      unless ReviewedFile.same?(prepared_image, entry)
         return [ Image.new(**base, outcome: :changed, detail: "the file changed at the supplier after its content review: not processed"), nil ]
       end
 

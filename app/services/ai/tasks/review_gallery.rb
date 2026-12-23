@@ -22,7 +22,11 @@ module Ai
     class ReviewGallery
       SINGLE_IMAGE_SIDE = 1_536
 
-      Verdict = Data.define(:image, :sha256, :status, :reasons, :note, :basis, :decided_by, :source) do
+      # origin_hash: the hash the origin stated for the reviewed file, where
+      # the verdict was stored with one (PreparedImage#verdict).
+      Verdict = Data.define(:image, :sha256, :status, :reasons, :note, :basis, :decided_by, :source, :origin_hash) do
+        def initialize(origin_hash: nil, **rest) = super
+
         def approved? = status == "approved"
         def excluded? = status == "excluded"
         def manual_review? = status == "manual_review"

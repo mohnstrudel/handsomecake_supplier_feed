@@ -506,6 +506,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
     t.string "decided_by"
     t.datetime "decided_at"
     t.string "visual_hash"
+    t.string "origin_hash"
     t.index ["image_review_id"], name: "index_prepared_images_on_image_review_id"
     t.index ["prepared_product_id", "position"], name: "index_prepared_images_on_prepared_product_id_and_position"
     t.index ["prepared_product_id", "product_image_id"], name: "index_prepared_images_uniqueness", unique: true
