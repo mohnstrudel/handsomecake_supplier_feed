@@ -747,7 +747,12 @@ Read `docs/IMPORT.md` first.
     the latest reading, or an entry created for the product; names for
     some variants of a listing and not for the others; a third option read
     by the rule, a colour option included; "With LED" / "No LED" as the
-    extra; a letter that moves; the pair for a listing a variant of which
+    extra; a set that has anything but set words, the names and letters
+    of all the other values and what joins them, or a value that joins
+    names and is no such set read as one more figure; a negation read as
+    the extra being there; a letter that moves, or that differs between
+    the variants of one value, a person's edition among them; the pair for
+    a listing a variant of which
     is the shop's or holds an edition or a colour the rule did not give
     it, or while a doubt is open; a run that takes a name the rule gave
     from a variant because the options are not read together any more; a

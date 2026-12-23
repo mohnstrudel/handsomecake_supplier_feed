@@ -61,7 +61,20 @@ RSpec.describe Imports::VariantEvidence do
     set.variants.each_with_index { |variant, index| variant.tap { |row| row.correct("edition" => [ "Regular A", "Regular B", "Exclusive A", "Exclusive B" ][index]) }.save! }
     set.steps.create!(name: "variant_values", status: "succeeded", result: { "review" => [ missing.except("step") ] })
 
-    expect(described_class.new.counts).to have_attributes(waiting: 5, pairs: 1, set: 1)
+    expect(described_class.new.counts).to have_attributes(waiting: 5, pairs: 1, set: 1, held: 0)
+
+    # Review of #116, 7: letters an earlier run left are not replaced. The
+    # listing is counted, waiting or not, and not among those read once more.
+    lettered = two.call("lettered")
+    lettered.variants.order(:id).zip(%w[A A B B]).each { |variant, letter| variant.update_columns(edition: letter, field_origins: { "edition" => "derived" }) }
+    ready = two.call("ready")
+    ready.variants.order(:id).zip(%w[A A B B]).each { |variant, letter| variant.update_columns(edition: letter, field_origins: { "edition" => "derived" }) }
+    ready.update_columns(review_reasons: [], state: "ready")
+    in_shop = two.call("in the shop")
+    in_shop.variants.order(:id).zip(%w[A A B B]).each { |variant, letter| variant.update_columns(edition: letter, field_origins: { "edition" => "derived" }) }
+    in_shop.create_shop_product!(shopify_product_id: "gid://shopify/Product/9001", origin: "created", linked_by: "owner@example.com")
+
+    expect(described_class.new.counts).to have_attributes(waiting: 6, pairs: 1, set: 1, held: 2)
   end
 
   it "gives the lines the question would carry, without the payment plan or the supplier's standing line" do
@@ -106,7 +119,9 @@ RSpec.describe Imports::VariantEvidence do
         "  with a line of the description after the cut: 2\n  with a line that names one of their option values: 1\n" \
         "  with an option of two or three versions that holds nothing (asked again once by #101): 3\n" \
         "  with two options that are put together into editions such as \"Regular A\" (read once more by code, #116): 0\n" \
-        "  with every variant's edition set by a person (read once more by code, #116): 0\n"
+        "  with every variant's edition set by a person (read once more by code, #116): 0\n" \
+        "Listings not in the shop, waiting or not, whose two options would be put together but for editions their variants hold from an earlier run " \
+        "(they stay; a person sets other ones in the variants' table): 0.\n"
       )
     end
 

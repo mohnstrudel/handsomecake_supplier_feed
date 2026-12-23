@@ -693,25 +693,50 @@ has a value in both. The lists are closed; every word has an example in
   `Deluxe` or `Exclusive`, at least two, all different) or an extra that is
   there or not: exactly two values, one absent and one present. Nouns:
   `dlc`, `extra`, `bonus`, `add-on` / `addon`. Absent: `no`, `none` or
-  `without`, alone or before a noun ("No DLC"). Present: a noun first, or
-  `with` and a noun ("With DLC", "Extra … bust", "Bonus head"), or `yes`. A
-  bare "No", "None", "Without" or "Yes" counts only where the option's name
-  is a noun or the other value names one. Absent is `Regular`, present
-  `Exclusive`, whatever their order.
+  `without`, alone, or with a noun and nothing else, before it ("No DLC")
+  or after it ("DLC: No", "Bonus: none"), and a noun before "not included".
+  Present: a noun first, or `with` and a noun ("With DLC", "Extra … bust",
+  "Bonus head"), or `yes`. A negation in any other place is not read as
+  either, and neither is a value with `only` ("DLC only" is the extra
+  alone). A bare "No", "None", "Without" or "Yes" counts only where the
+  option's name is a noun or the other value names one. Absent is
+  `Regular`, present `Exclusive`, whatever their order.
 * **The which-one option** has at least two values that are no set and at
-  most one set (a word of `VariantProposal::SET`, or the shop's `Combo` by
-  name); no value code reads as a written-out edition or a colour of the
-  shop, none with a word of a tier or a noun of the extra; and for every
-  value that is no set, evidence that it is one of several: a letter (bare
-  after the filler words, or the supplier's label: "A", "Version B", "A:
-  Kim Dokja"), every word of the value in the listing's title, side by side
-  and in its order, or an option called `Figure`, `Figures`, `Character` or
-  `Characters`.
-* **Letters** as for one option: the supplier's own where every value
-  states one and they differ, else A, B, C in the supplier's order; a
-  letter once given stays (read from the name a variant holds), a value
-  added later takes the next free one, and a letter against one the
-  supplier wrote is not given.
+  most one set. **A set** consists of the words for one (`set`, `combo`,
+  `bundle`, `both`), the names and the letters of the other values, what
+  joins them (`&`, `+`, `,`, `/`, `×`, `x`, `and`), `of`, `the` and a count
+  that is theirs (`both`, `two`, `2`, `three`, `3`), and nothing else; where
+  it names other values it names all of them ("Kim Dokja & Yoo Joonghyuk",
+  "A+B", "C: Nami & Robin" beside "A: Nami" and "B: Robin", "Set of two").
+  A value that joins names or has a word of a set and is no such set
+  ("C + LED", "A + Bonus head", "C (18+)", "Deluxe Set", "A+B with DLC",
+  two of three figures, names that are no other value) is no further
+  figure either: the listing is a person's. So it is with a value that has
+  a word for several figures that is no word of a set (`all`, `duo`,
+  `trio`, `pair`, `pack`, `double`, `triple`, `twin`, `twins`, `couple`,
+  `together`, `team`, `group`, `full`, `complete`, `whole`, `figures`,
+  `characters`, `statues`, `pieces`, `pcs`), that names another value and
+  adds to it ("Kim Dokja Bust" beside "Kim Dokja"), or that says what it
+  comes with or without. No value is one code reads as a written-out
+  edition or a colour of the shop, none has a word of a tier or a noun of
+  the extra; and for every value that is no set there is evidence that it
+  is one of several: a letter (bare after the filler words, or the
+  supplier's label: "A", "Version B", "A: Kim Dokja", "B) Yoo", "C -
+  Third"; "C.C." and "D.Va" are names), every word of the value in the
+  listing's title, side by side and in its order, or an option called
+  `Figure`, `Figures`, `Character` or `Characters`. Letters are stated by
+  every value or by none, each another: a letter beside names ("L" beside
+  "Light") may be a name, and is a person's to read.
+* **Letters**: the supplier's own where the values state them, else A, B,
+  C in the supplier's order, a value added later taking the next free one.
+  The letter belongs to the value: what a variant with the value holds
+  fixes it, a name the rule gave and a person's edition alike, where that
+  is a tier with a letter or a bare letter ("Regular A" set by hand on one
+  variant of a figure gives its other variant `Exclusive A`). Where two
+  variants of a value hold different letters, two values the same, or a
+  value another than the supplier writes, no letter is given, every
+  variant keeps what it has, and `variant_values_missing` says which
+  editions disagree and what to do; not where a person set every edition.
 * **The names**, each an entry of the latest reading: tier and letter
   (`Regular A`, `Exclusive B`, `Deluxe C`); the set is `Combo` for the
   regular tier and `Exclusive Combo` or `Deluxe Combo` for a richer one, as
@@ -735,17 +760,26 @@ has a value in both. The lists are closed; every word has an example in
   variant is open: the listing is then read as before. Where variants
   hold names the rule gave and the two options are not read together any
   more (the supplier added a value nothing shows to be a figure, or a
-  third option; the product is in the shop), every variant keeps what it
-  holds, nobody is asked, and a variant without an edition is named for a
-  person to set.
-* **Stays a person's**, read as before, and where the gap is that two
-  options each give an edition, a sentence says why they were not combined:
-  three options with values to read (a colour option included); two tiers;
-  no tier; an extra in other than two choices, or two that are present;
-  "With LED" / "No LED" as the extra; a which-one value without evidence,
-  or one that is an entry of the shop ("Naughty" beside Regular / Deluxe);
-  a variant with a value for one of the two only. "With DLC" / "No DLC"
-  alone in a listing stay the shop's entries they are.
+  third option, or withdrew the figures and left the set; the product is
+  in the shop), every variant keeps what it holds, nobody is asked, and a
+  variant without an edition is named for a person to set. That is known
+  by a tier with a letter that code gave a variant of the product, listed
+  or withdrawn, which only the two options together give: a `Combo` beside
+  the versions of one option is no sign of it. Letters an earlier run left
+  on the variants are not replaced either: `bin/rails
+  imports:variant_evidence` counts such listings, and a person sets their
+  editions.
+* **Stays a person's**, read as before, and where two options each give an
+  edition, or the two were nearly read and the listing waits, a sentence
+  says why they were not combined and what to do: three options with
+  values to read (a colour option included); two tiers; no tier; an extra
+  in other than two choices, or two values not read as one with it and one
+  without; "With LED" / "No LED" as the extra; a which-one value without
+  evidence, one that is an entry of the shop ("Naughty" beside Regular /
+  Deluxe), or one of those named above; a variant with a value for one of
+  the two only; a variant that is the shop's, or holds an edition or a
+  colour from an earlier run. "With DLC" / "No DLC" alone in a listing stay
+  the shop's entries they are.
 
 The step `variant_values` (`Imports::Steps::ProposeVariantValues`,
 `Imports::VariantProposal`) reads all listed variants of a listing together.

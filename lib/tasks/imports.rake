@@ -127,6 +127,8 @@ namespace :imports do
     puts "  with an option of two or three versions that holds nothing (asked again once by #101): #{counts.pending}"
     puts "  with two options that are put together into editions such as \"Regular A\" (read once more by code, #116): #{counts.pairs}"
     puts "  with every variant's edition set by a person (read once more by code, #116): #{counts.set}"
+    puts "Listings not in the shop, waiting or not, whose two options would be put together but for editions their variants hold from an earlier run " \
+         "(they stay; a person sets other ones in the variants' table): #{counts.held}."
   end
 
   desc "How many listings wait for a person because of a concern of the product analysis, and how many of those asked again by version 3 lost theirs (#98). " \

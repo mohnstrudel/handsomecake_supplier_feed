@@ -28,14 +28,37 @@ module Imports
   class VariantPair
     # What an extra is called. "add-on" and "add on" are read as "addon".
     NOUNS = %w[dlc extra bonus addon].freeze
-    # The value without the extra: the word alone, or before a noun ("No DLC").
+    # The value without the extra: the word alone, or with a noun and
+    # nothing else, before it ("No DLC") or after it ("DLC: No", "Bonus:
+    # none"); and a noun before NOT_INCLUDED ("DLC not included"). A
+    # negation in any other place is not read.
     ABSENT = %w[no none without].freeze
+    NOT_INCLUDED = %w[not included].freeze
+    NEGATIONS = (ABSENT + %w[not]).freeze
+    # "DLC only" is the extra alone, not a version with it: no pair.
+    ONLY = %w[only].freeze
     # The value with it: a noun first ("Extra … bust"), WITH and a noun
     # ("With DLC"), or YES alone.
     WITH = "with".freeze
     YES = "yes".freeze
     # An option so named offers figures of equal standing, whatever they are called.
     FIGURES = %w[figure figures character characters].freeze
+    # A set of the other values consists of these words (those of
+    # VariantProposal::SET), the names and the letters of the other values,
+    # the glue between them, and nothing else.
+    SET_WORDS = %w[set combo bundle both].freeze
+    GLUE = %w[and of the x].freeze
+    # How many values a word of a set speaks of.
+    COUNTS = { "both" => 2, "two" => 2, "2" => 2, "three" => 3, "3" => 3 }.freeze
+    # What joins names: "A+B", "Kim & Yoo", "Kim, Yoo", "Luffy and Zoro", "A / B", "A x B".
+    JOIN = /[&+,\/×]|\s(?:and|x)\s/i
+    # Words for several figures together that are no word of a set here: a
+    # value with one is a person's to read ("All", "Duo", "Double Pack").
+    GROUP = %w[all duo trio pair pack double triple twin twins couple together team group full complete whole figures characters statues pieces pcs].freeze
+    # The supplier's label before a name: "A: Kim", "B) Yoo", "C - Third",
+    # "D. Fourth". After a full stop or a hyphen a space must follow: "C.C."
+    # and "D.Va" are names.
+    LABEL = /\A([A-Za-z])\s*(?:[:)]\s*|[.\-–—]\s+)(?=\S)/
     TIERS = [ ShopValues::DEFAULT_EDITION, ShopValues::DELUXE_EDITION, ShopValues::EXCLUSIVE_EDITION ].freeze
     ABSENT_TIER = ShopValues::DEFAULT_EDITION
     PRESENT_TIER = ShopValues::EXCLUSIVE_EDITION
@@ -96,15 +119,17 @@ module Imports
     def tier_of(text) = @tiers.to_h[text.to_s]
 
     # Whether a value of the which-one option is the set of the others.
-    def set?(text) = Shopify::References.key(@reader.call(text).edition) == Shopify::References.key(ShopValues::COMBO_EDITION) || text.to_s.match?(VariantProposal::SET)
+    def set?(text) = @sets.to_a.include?(text.to_s)
 
     # The letter a value of the which-one option states itself: the value is
     # a letter after the filler words ("A", "Version B"), or begins with the
     # supplier's label ("A: Kim Dokja").
-    def letter(text)
-      bare = Shopify::References.key(text.to_s.gsub(VariantReading::FILLER, " ")).to_s
-      bare.match?(/\A[a-z]\z/) ? bare.upcase : text.to_s[VariantReading::LETTER, 1]&.upcase
-    end
+    def letter(text) = part(text).letter
+
+    # One option says how rich a version is, and the other was not read as
+    # the one that says which: the reason is worth a person's reading
+    # wherever the listing waits for its variants.
+    def near? = @near == true
 
     def values_of(name) = @options.to_h.fetch(name)
 
@@ -122,12 +147,14 @@ module Imports
 
       other = (names - found).first
       fault = which_fault(other, values_of(other))
+      @near = fault.present?
       return refuse(names, fault) if fault
 
       @tier, @which, @tiers = found.first, other, tiers.fetch(found.first)
     end
 
     def refuse(names, why)
+      @sets = nil
       @why = why
       @refusal = self.class.not_combined(names, why)
       nil
@@ -136,10 +163,11 @@ module Imports
     def quoted(names) = names.map { |name| "\"#{name}\"" }.to_sentence
 
     def no_tier
-      several = @options.detect { |name, texts| extra_words?(name, texts) }
-      return "\"#{several.first}\" offers an extra, but not in exactly two choices, one with it and one without" if several
+      name, texts = @options.detect { |option, values| extra_words?(option, values) }
+      return "neither says how rich a version is (#{RICHNESS})" unless name
+      return "\"#{name}\" offers an extra in #{texts.size} choices, and the rule reads exactly two, one with it and one without" unless texts.size == 2
 
-      "neither says how rich a version is (#{RICHNESS})"
+      "\"#{name}\" offers an extra, but its two values (#{quoted(texts)}) are not read as one with it and one without"
     end
 
     # Every value is Regular, Deluxe or Exclusive as code reads it (a
@@ -162,11 +190,19 @@ module Imports
     end
 
     def kind(words, named)
-      return (:absent if named) if words.one? && ABSENT.include?(words.first)
+      return nil if words.intersect?(ONLY)
+      return absent(words, named) if words.intersect?(NEGATIONS)
       return (:present if named) if words == [ YES ]
-      return :absent if words.size == 2 && ABSENT.include?(words.first) && NOUNS.include?(words.last)
 
       :present if NOUNS.include?(words.first) || (words.first == WITH && NOUNS.include?(words.second))
+    end
+
+    # The forms that say the extra is not there, and no other.
+    def absent(words, named)
+      return (:absent if named) if words.one? && ABSENT.include?(words.first)
+      return :absent if words.size == 2 && (words - ABSENT).one? && (words - NOUNS).one?
+
+      :absent if NOUNS.include?(words.first) && words.drop(1) == NOT_INCLUDED
     end
 
     # The option's name is a noun of the extra: "DLC", "Bonus", "Add-on".
@@ -177,35 +213,107 @@ module Imports
       noun?(self.class.words(name)) || texts.any? { |text| kind(self.class.words(text), false) }
     end
 
+    # A value of the which-one option: its letter (the value is one, or
+    # the supplier's label states it) and the words of its name after it.
+    Part = Data.define(:text, :letter, :name)
+    private_constant :Part
+
+    def part(text)
+      text = text.to_s
+      bare = Shopify::References.key(text.gsub(VariantReading::FILLER, " ")).to_s
+      return Part.new(text: text, letter: bare.upcase, name: []) if bare.match?(/\A[a-z]\z/)
+
+      label = text[LABEL, 1]
+      Part.new(text: text, letter: label&.upcase, name: self.class.words(label ? text.sub(LABEL, "") : text))
+    end
+
+    # A value that joins names, or has a word of a set: the set of the
+    # others, or a fault.
+    def set_like?(part) = part.text.match?(JOIN) || part.name.intersect?(SET_WORDS)
+
     # Why the other option does not offer one of several, or nil: at least
-    # two values that are no set and at most one set; no value code reads as
-    # a written-out edition or a colour of the shop; none with a word of a
-    # tier or a noun of the extra; and for every value that is no set,
+    # two values that are no set and at most one set; a set that consists of
+    # set words, the names and letters of all the others and glue, and
+    # nothing else; no value code reads as a written-out edition or a colour
+    # of the shop; none with a word of a tier, of an extra or of a group,
+    # and none that names another value and adds to it; letters stated by
+    # all or by none, each another; and for every value that is no set,
     # evidence that it names one of several.
     def which_fault(name, texts)
-      sets, single = texts.partition { |text| set?(text) }
-      return "\"#{name}\" has more than one value for a set (#{quoted(sets)})" if sets.size > 1
+      parts = texts.map { |text| part(text) }
+      sets, single = parts.partition { |one| set_like?(one) }
       return "\"#{name}\" offers fewer than two figures or versions#{' beside the set' if sets.any?}" if single.size < 2
 
-      single.each do |text|
-        reading = @reader.call(text)
-        return "\"#{text}\" (#{name}) is itself an edition of the shop" if reading.edition && !reading.edition.match?(VariantProposal::LETTER)
-        return "\"#{text}\" (#{name}) is a colour of the shop" if reading.color
-        return "\"#{text}\" (#{name}) itself says how rich a version is" if self.class.words(text).intersect?(VariantProposal::SCOPE_WORDS + NOUNS)
-      end
+      fault = sets.filter_map { |set| set_fault(name, set, single) }.first ||
+              single.filter_map { |one| single_fault(name, one, single) }.first || letters_fault(name, single)
+      return fault if fault
+      return "\"#{name}\" has more than one value for a set (#{quoted(sets.map(&:text))})" if sets.size > 1
+
+      @sets = sets.map(&:text)
       return nil if FIGURES.include?(Names.slug(name))
 
-      unknown = single.reject { |text| letter(text) || titled?(text) }
+      unknown = single.reject { |one| one.letter || titled?(one.name) }.map(&:text)
       return nil if unknown.empty?
 
       "nothing shows that #{quoted(unknown)} (#{name}) #{unknown.one? ? 'is one of several figures or versions' : 'are figures or versions'} of equal standing: " \
         "no letter, not in the listing's title, and the option is not called Figure or Character"
     end
 
+    # Why a value that joins names or has a set word is not the set of the
+    # other values, or nil.
+    def set_fault(name, set, single)
+      words = set.name.dup
+      named = single.sort_by { |one| -one.name.size }.select { |one| one.name.any? && cut(words, one.name) }
+      named += single.select { |one| one.letter && cut(words, [ one.letter.downcase ]) }
+      left = words.compact - SET_WORDS - GLUE - COUNTS.keys
+      called = "\"#{set.text}\" (#{name})"
+      return "#{called} is not read as the set of the other values: #{quoted(left)} #{left.one? ? 'is' : 'are'} neither one of them nor a word for a set" if left.any?
+      return "#{called} names only some of the other values" if named.any? && named.uniq.size < single.size
+      return "#{called} joins values, but names none of the others" if named.empty? && !set.name.intersect?(SET_WORDS)
+
+      count = set.name.filter_map { |word| COUNTS[word] }.find { |number| number != single.size }
+      "#{called} speaks of #{count}, and #{single.size} other values are offered" if count
+    end
+
+    # Takes the words out of the list where they stand side by side.
+    def cut(words, wanted)
+      at = (0..words.size - wanted.size).find { |index| words[index, wanted.size] == wanted } or return false
+      wanted.size.times { |offset| words[at + offset] = nil }
+      true
+    end
+
+    def single_fault(name, one, single)
+      called = "\"#{one.text}\" (#{name})"
+      reading = @reader.call(one.text)
+      return "#{called} is itself an edition of the shop" if reading.edition && !reading.edition.match?(VariantProposal::LETTER)
+      return "#{called} is a colour of the shop" if reading.color
+
+      words = self.class.words(one.text)
+      return "#{called} itself says how rich a version is" if words.intersect?(VariantProposal::SCOPE_WORDS + NOUNS)
+      return "#{called} says what it comes with or without, which is not read here" if words.intersect?(NEGATIONS + ONLY + [ WITH, YES ])
+      return "#{called} may be several figures together, and is no word for the set that is read here" if words.intersect?(GROUP)
+
+      inside = single.detect { |other| other != one && other.name.any? && other.name != one.name && one.name.each_cons(other.name.size).any?(other.name) }
+      "#{called} names \"#{inside.text}\", another value, and adds to it" if inside
+    end
+
+    # Letters are stated by every value or by none, and no two alike: a
+    # single letter beside names may be a name itself ("L").
+    def letters_fault(name, single)
+      stated, plain = single.partition(&:letter)
+      return nil if stated.empty?
+      if plain.any?
+        return "#{quoted(stated.map(&:text))} (#{name}) #{stated.one? ? 'is or begins' : 'are or begin'} with a single letter and #{quoted(plain.map(&:text))} " \
+               "#{plain.one? ? 'does' : 'do'} not: whether that is the supplier's lettering or part of a name cannot be told"
+      end
+
+      twice = stated.group_by(&:letter).values.detect { |same| same.size > 1 }
+      "#{quoted(twice.map(&:text))} (#{name}) state the same letter" if twice
+    end
+
     # Every word of the value stands in the listing's title, in its order
     # and side by side, and one of them is a word of letters.
-    def titled?(text)
-      words = self.class.words(text)
+    def titled?(words)
       words.any? { |word| word.match?(/[a-z]{2}/) } && @title.each_cons(words.size).any?(words)
     end
   end

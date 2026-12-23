@@ -120,6 +120,11 @@ module Imports
         :pair if waits_outside_shop? && proposal.paired?
       end
 
+      # A listing not in the shop whose two options would be put together
+      # but for what its variants hold from an earlier run, which stays
+      # (#116): for the free count.
+      def pair_held? = prepared.shop_product.nil? && proposal.pair_held?
+
       private
 
       # read: the proposal whose reading the shape names.

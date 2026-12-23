@@ -7,7 +7,7 @@ module Imports
   # deploy, beside `bin/rails imports:status`. Reads the database and
   # nothing else: it asks no model, writes no row and queues no job.
   #
-  #   Imports::VariantEvidence.new.counts   # => Counts(waiting: 12, with_lines: 3, naming: 2, pending: 4, pairs: 1, set: 0)
+  #   Imports::VariantEvidence.new.counts   # => Counts(waiting: 12, with_lines: 3, naming: 2, pending: 4, pairs: 1, set: 0, held: 2)
   #   Imports::VariantEvidence.lines(product) # => ["*Configuration", …]
   class VariantEvidence
     # waiting: products not in the shop with an open reason of the step
@@ -20,8 +20,11 @@ module Imports
     # step itself asks); pairs: of the waiting, those whose two options are
     # put together (#116), and set: those whose every variant has its
     # edition from a person, each as the step itself says
-    # (Steps::ProposeVariantValues#read_again).
-    Counts = Data.define(:waiting, :with_lines, :naming, :pending, :pairs, :set)
+    # (Steps::ProposeVariantValues#read_again). held: listings not in the
+    # shop, waiting or not, whose two options would be put together but for
+    # editions or colours their variants hold from an earlier run (bare
+    # letters, mostly): those stay, and a person sets other ones.
+    Counts = Data.define(:waiting, :with_lines, :naming, :pending, :pairs, :set, :held)
 
     # The lines the question would carry for a supplier's listing.
     def self.lines(product) = ListingDescription.for(product).lines
@@ -34,7 +37,7 @@ module Imports
       again = waiting.map { |prepared| read_again(prepared) }.tally
       Counts.new(
         waiting: waiting.size, with_lines: described.size, naming: naming, pending: all.count { |prepared, description| pending?(prepared, description) },
-        pairs: again.fetch(:pair, 0), set: again.fetch(:set, 0)
+        pairs: again.fetch(:pair, 0), set: again.fetch(:set, 0), held: held
       )
     end
 
@@ -56,9 +59,17 @@ module Imports
     end
 
     # The step's own word, from the database: nothing is run.
-    def read_again(prepared)
+    def read_again(prepared) = step(prepared).read_again
+
+    def held
+      PreparedProduct.where.missing(:shop_product).includes(variants: :shop_variant, supplier_product: [ :supplier, :variants ]).find_each.count do |prepared|
+        prepared.supplier_product && step(prepared).pair_held?
+      end
+    end
+
+    def step(prepared)
       context = Context.new(prepared: prepared, product: prepared.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
-      Steps::ProposeVariantValues.new(context).read_again
+      Steps::ProposeVariantValues.new(context)
     end
 
     def shop_values = @shop_values ||= ShopValues.new

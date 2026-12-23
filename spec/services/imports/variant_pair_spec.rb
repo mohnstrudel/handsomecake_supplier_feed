@@ -138,14 +138,28 @@ RSpec.describe Imports::VariantPair do
       )
     end
 
-    it "is none with three choices, with two that are there, or with two that are not" do
-      [ [ "None", "Bust A", "Bust B" ], [ "No DLC", "DLC A", "DLC B" ], [ "Extra bust", "Extra head" ], [ "No", "None" ], [ "No DLC", "Without DLC" ] ].each do |texts|
+    it "is none with three choices, and the sentence counts them" do
+      [ [ "None", "Bust A", "Bust B" ], [ "No DLC", "DLC A", "DLC B" ] ].each do |texts|
         read = extra(*texts)
 
         expect(read).not_to be_read, texts.inspect
         expect(read.refusal).to eq(
-          "The options \"DLC\" and \"Version\" were not combined into editions such as \"Regular A\": \"DLC\" offers an extra, but not in exactly two choices, " \
-          "one with it and one without. Set the edition of each variant yourself."
+          "The options \"DLC\" and \"Version\" were not combined into editions such as \"Regular A\": \"DLC\" offers an extra in 3 choices, " \
+          "and the rule reads exactly two, one with it and one without. Set the edition of each variant yourself."
+        )
+      end
+    end
+
+    # Exactly two choices are not called "not exactly two": the sentence
+    # names the two values that are not read.
+    it "is none with two that are there, or with two that are not, and the sentence names the two values" do
+      [ [ "Extra bust", "Extra head" ], [ "No", "None" ], [ "No DLC", "Without DLC" ], [ "Bonus head", "Extra sword" ] ].each do |texts|
+        read = extra(*texts)
+
+        expect(read).not_to be_read, texts.inspect
+        expect(read.refusal).to eq(
+          "The options \"DLC\" and \"Version\" were not combined into editions such as \"Regular A\": \"DLC\" offers an extra, but its two values " \
+          "(\"#{texts.first}\" and \"#{texts.last}\") are not read as one with it and one without. Set the edition of each variant yourself."
         )
       end
     end
@@ -153,6 +167,39 @@ RSpec.describe Imports::VariantPair do
     it "is none where a value says more than that the extra is there or not" do
       [ [ "No extra bust", "Extra bust" ], [ "No", "With LED and DLC" ], [ "No DLC", "Maybe DLC" ], [ "Not", "DLC" ] ].each do |texts|
         expect(extra(*texts)).not_to be_read, texts.inspect
+      end
+    end
+
+    # The negations after the noun: no, none, without alone, and "not
+    # included" (review of #116, 5).
+    {
+      "DLC: No / DLC: Yes" => [ "DLC: No", "DLC: Yes" ],
+      "Bonus: none / Bonus: head" => [ "Bonus: none", "Bonus: head" ],
+      "Extra without / Extra bust" => [ "Extra without", "Extra bust" ],
+      "DLC not included / DLC included" => [ "DLC not included", "DLC included" ],
+      "Add-on not included / With add-on" => [ "Add-on not included", "With add-on" ]
+    }.each do |name, (absent, present)|
+      it "reads the negation after the noun for #{name}, whatever their order" do
+        [ [ absent, present ], [ present, absent ] ].each do |texts|
+          read = extra(*texts, name: "Option")
+
+          expect(read).to be_read
+          expect([ read.tier_of(absent), read.tier_of(present) ]).to eq(%w[Regular Exclusive])
+        end
+      end
+    end
+
+    # A negation is never read as the extra being there: in a form that is
+    # not listed, the two options are not put together.
+    it "reads no negation in another place, and no value with \"only\"" do
+      [
+        [ "No DLC", "DLC only" ], [ "No extra", "Extra head only" ], [ "No DLC", "Only DLC" ], [ "DLC only", "With DLC" ],
+        [ "Not DLC", "With DLC" ], [ "DLC not", "With DLC" ], [ "DLC not included yet", "DLC included" ], [ "DLC none included", "With DLC" ],
+        [ "Extra head: no", "Extra head" ], [ "DLC without bust", "With DLC" ], [ "No DLC", "DLC not included" ], [ "No DLC", "DLC: No" ],
+        [ "No DLC", "Bonus: none" ], [ "Not included", "DLC" ], [ "With DLC", "With no DLC" ], [ "Bonus without head", "Bonus head" ]
+      ].each do |texts|
+        expect(extra(*texts)).not_to be_read, texts.inspect
+        expect(extra(*texts.reverse)).not_to be_read, texts.reverse.inspect
       end
     end
   end
@@ -197,20 +244,143 @@ RSpec.describe Imports::VariantPair do
       expect(which("Tokomaki", "Sufolaki", name: "Figure scale")).not_to be_read
     end
 
-    # The words of a set: "+", set, combo, bundle, both; and the shop's Combo by its name.
-    [ "Both", "Kim Dokja + Yoo Joonghyuk", "A+B", "Set of two", "Combo", "Bundle", "Combo ver." ].each do |set|
-      it "takes #{set.inspect} for the set of the others" do
-        read = which("A", "B", set)
+    # A set consists of the words for one (set, combo, bundle, both), the
+    # names and the letters of the other values, what joins them (& + , / ×
+    # and x) and the glue (and, of, the), a count that is theirs (both, two,
+    # 2, three, 3), and nothing else (review of #116, 1 and 2).
+    {
+      %w[A B] => [ "Both", "A+B", "A + B", "A & B", "A, B", "A / B", "A × B", "A x B", "A and B", "Set", "Set of two", "Set of 2", "The set of both", "Combo", "Bundle", "Combo ver.",
+                   "A+B Set", "C: Set", "C: A+B", "Bundle of A and B" ],
+      %w[A B C] => [ "A+B+C", "Set of three", "Set of 3", "A, B and C", "Set", "Combo" ],
+      [ "Kim Dokja", "Yoo Joonghyuk" ] => [ "Kim Dokja & Yoo Joonghyuk", "Kim Dokja, Yoo Joonghyuk", "Kim Dokja + Yoo Joonghyuk", "Yoo Joonghyuk and Kim Dokja", "Kim Dokja / Yoo Joonghyuk",
+                                            "Kim Dokja x Yoo Joonghyuk", "Kim Dokja & Yoo Joonghyuk Set", "Both" ],
+      [ "A: Nami", "B: Robin" ] => [ "C: Nami & Robin", "A+B", "Nami and Robin", "C: Both", "Nami + Robin set" ]
+    }.each do |single, sets|
+      sets.each do |set|
+        it "takes #{set.inspect} for the set of #{single.to_sentence}" do
+          read = which(*single, set, name: "Figure")
 
-        expect(read).to be_read
-        expect([ read.set?("A"), read.set?(set) ]).to eq([ false, true ])
+          expect(read).to be_read, read.refusal
+          expect(single.map { |text| read.set?(text) } + [ read.set?(set) ]).to eq([ false ] * single.size + [ true ])
+        end
       end
+    end
+
+    # What is no set of the others is no further figure either: the listing
+    # is a person's, and the sentence says which value and why.
+    {
+      [ %w[A B], "C + LED" ] => "\"C + LED\" (Figure) is not read as the set of the other values: \"c\" and \"led\" are neither one of them nor a word for a set",
+      [ %w[A B], "A + Bonus head" ] => "\"A + Bonus head\" (Figure) is not read as the set of the other values: \"bonus\" and \"head\" are neither one of them nor a word for a set",
+      [ [ "A: Kim", "B: Yoo" ], "C: Kim + Sword" ] => "\"C: Kim + Sword\" (Figure) is not read as the set of the other values: \"sword\" is neither one of them nor a word for a set",
+      [ %w[A B], "C (18+)" ] => "\"C (18+)\" (Figure) is not read as the set of the other values: \"c\" and \"18\" are neither one of them nor a word for a set",
+      [ %w[A B], "C: 18+ Cast off" ] => "\"C: 18+ Cast off\" (Figure) is not read as the set of the other values: \"18\", \"cast\", and \"off\" are neither one of them nor a word for a set",
+      [ %w[A B], "Deluxe Set" ] => "\"Deluxe Set\" (Figure) is not read as the set of the other values: \"deluxe\" is neither one of them nor a word for a set",
+      [ %w[A B], "A+B with DLC" ] => "\"A+B with DLC\" (Figure) is not read as the set of the other values: \"with\" and \"dlc\" are neither one of them nor a word for a set",
+      [ %w[A B], "Set with LED" ] => "\"Set with LED\" (Figure) is not read as the set of the other values: \"with\" and \"led\" are neither one of them nor a word for a set",
+      [ %w[A B], "Both figures" ] => "\"Both figures\" (Figure) is not read as the set of the other values: \"figures\" is neither one of them nor a word for a set",
+      [ %w[A B], "Set C" ] => "\"Set C\" (Figure) is not read as the set of the other values: \"c\" is neither one of them nor a word for a set",
+      [ [ "Kim Dokja", "Yoo Joonghyuk" ], "Kim Dokja & Sword" ] =>
+        "\"Kim Dokja & Sword\" (Figure) is not read as the set of the other values: \"sword\" is neither one of them nor a word for a set",
+      [ %w[Nami Robin], "Luffy & Zoro" ] => "\"Luffy & Zoro\" (Figure) is not read as the set of the other values: \"luffy\" and \"zoro\" are neither one of them nor a word for a set",
+      [ %w[Luffy Zoro Sanji], "Luffy & Zoro" ] => "\"Luffy & Zoro\" (Figure) names only some of the other values",
+      [ %w[A B C], "A+B" ] => "\"A+B\" (Figure) names only some of the other values",
+      [ %w[A B C], "A+B Set" ] => "\"A+B Set\" (Figure) names only some of the other values",
+      [ %w[A B C], "Both" ] => "\"Both\" (Figure) speaks of 2, and 3 other values are offered",
+      [ %w[A B C], "Set of two" ] => "\"Set of two\" (Figure) speaks of 2, and 3 other values are offered",
+      [ %w[A B C], "Set of 2" ] => "\"Set of 2\" (Figure) speaks of 2, and 3 other values are offered",
+      [ %w[A B], "Set of three" ] => "\"Set of three\" (Figure) speaks of 3, and 2 other values are offered",
+      [ %w[A B], "Set of 3" ] => "\"Set of 3\" (Figure) speaks of 3, and 2 other values are offered"
+    }.each do |(single, value), why|
+      it "takes #{value.inspect} beside #{single.to_sentence} neither for the set nor for a figure" do
+        read = which(*single, value, name: "Figure")
+
+        expect(read).not_to be_read
+        expect(read.refusal).to eq("The options \"DLC\" and \"Figure\" were not combined into editions such as \"Regular A\": #{why}. Set the edition of each variant yourself.")
+        expect(read.set?(value)).to be(false)
+      end
+    end
+
+    # A sign that joins without a word for a set, around names that are no
+    # other value.
+    it "takes no value that joins and names none of the others" do
+      expect(which("A", "B", "+", name: "Figure").refusal).to include("\"+\" (Figure) joins values, but names none of the others")
+      expect(which("Tokomaki", "Sufolaki", "&", name: "Figure").refusal).to include("\"&\" (Figure) joins values, but names none of the others")
+    end
+
+    # Words for several figures together that are no word for the set
+    # (review of #116, 1): a person reads them.
+    %w[All Duo Trio Pair Pack Double Triple Twin Twins Couple Together Team Group Full Complete Whole Figures Characters Statues Pieces Pcs].each do |word|
+      it "takes no #{word.inspect} for a figure, nor for the set" do
+        [ word, "#{word} Tokomaki", "The #{word.downcase}" ].each do |value|
+          read = which("A", "B", value, name: "Figure")
+
+          expect(read).not_to be_read, value
+          expect(read.refusal).to include("\"#{value}\" (Figure) may be several figures together, and is no word for the set that is read here"), value
+        end
+      end
+    end
+
+    it "takes \"Double Pack\" beside two names for neither" do
+      expect(which("Tokomaki", "Sufolaki", "Double Pack", name: "Figure").refusal).to include("\"Double Pack\" (Figure) may be several figures together")
+    end
+
+    it "takes no value that names another value and adds to it" do
+      {
+        [ "Kim Dokja", "Yoo Joonghyuk", "Kim Dokja Yoo Joonghyuk" ] => "\"Kim Dokja Yoo Joonghyuk\" (Version) names \"Kim Dokja\", another value, and adds to it",
+        [ "Kim Dokja", "Kim Dokja Bust" ] => "\"Kim Dokja Bust\" (Version) names \"Kim Dokja\", another value, and adds to it",
+        [ "Kim Dokja", "Yoo Joonghyuk", "Kim Dokja - Yoo Joonghyuk" ] => "\"Kim Dokja - Yoo Joonghyuk\" (Version) names \"Kim Dokja\", another value, and adds to it",
+        [ "Sword Kim Dokja", "Kim Dokja" ] => "\"Sword Kim Dokja\" (Version) names \"Kim Dokja\", another value, and adds to it"
+      }.each do |texts, why|
+        expect(which(*texts).refusal).to include(why), texts.inspect
+      end
+      expect(which("Kim Dokja", "Dokja Kim", name: "Figure")).to be_read
+    end
+
+    it "takes no value that says what it comes with or without" do
+      [ "B without base", "With sword", "B only", "Yes", "Not B", "No", "None" ].each do |text|
+        expect(which("A", text, name: "Figure").refusal).to include("\"#{text}\" (Figure) says what it comes with or without, which is not read here"), text
+      end
+    end
+
+    # "C.C.", "D.Va", "K-On" are names: a letter is a label only before a
+    # colon or a bracket, or before a full stop or a hyphen with a space
+    # after it (review of #116, 6d).
+    it "reads the supplier's label in its forms, and a name that begins with a letter and a sign as a name" do
+      labelled = [ "A: Kim", "B) Yoo", "C - Third", "D. Fourth", "E – Fifth", "F — Sixth", "g: Seventh", "H:Eighth", "I . Ninth" ]
+      read = which(*labelled, name: "Figure")
+
+      expect(read).to be_read
+      expect(labelled.map { |text| read.letter(text) }).to eq(%w[A B C D E F G H I])
+
+      names = [ "C.C.", "D.Va", "K-On", "A-Train", "L.Lawliet", "E.T", "Mr. X", "J -Tenth" ]
+      plain = which(*names, name: "Character")
+      expect(plain).to be_read
+      expect(names.map { |text| plain.letter(text) }).to eq([ nil ] * names.size)
+    end
+
+    it "takes letters from every value or from none: a letter beside names is a person's to read" do
+      {
+        [ "Tokomaki", "A: Sufolaki" ] =>
+          "\"A: Sufolaki\" (Figure) is or begins with a single letter and \"Tokomaki\" does not: whether that is the supplier's lettering or part of a name cannot be told",
+        %w[L Light] => "\"L\" (Figure) is or begins with a single letter and \"Light\" does not: whether that is the supplier's lettering or part of a name cannot be told",
+        [ "A", "B", "C.C.", "Lelouch" ] =>
+          "\"A\" and \"B\" (Figure) are or begin with a single letter and \"C.C.\" and \"Lelouch\" do not: whether that is the supplier's lettering or part of a name cannot be told",
+        [ "A: Nami", "A: Robin" ] => "\"A: Nami\" and \"A: Robin\" (Figure) state the same letter",
+        [ "A", "Version A", "B" ] => "\"A\" and \"Version A\" (Figure) state the same letter"
+      }.each do |texts, why|
+        read = which(*texts, name: "Figure")
+
+        expect(read).not_to be_read, texts.inspect
+        expect(read.refusal).to eq("The options \"DLC\" and \"Figure\" were not combined into editions such as \"Regular A\": #{why}. Set the edition of each variant yourself.")
+      end
+      expect(which("L", "N", name: "Character")).to be_read
     end
 
     it "takes no option with two sets, or with one value beside the set" do
       expect(which("A", "B", "Both", "Bundle").refusal).to include("\"Version\" has more than one value for a set (\"Both\" and \"Bundle\")")
       expect(which("A", "Both").refusal).to include("\"Version\" offers fewer than two figures or versions beside the set.")
       expect(which("A").refusal).to include("\"Version\" offers fewer than two figures or versions. Set the edition")
+      expect(which("A", "A+B", "A & B").refusal).to include("\"Version\" offers fewer than two figures or versions beside the set.")
     end
 
     it "takes no value that is an edition or a colour of the shop, or that names a tier or an extra itself" do
