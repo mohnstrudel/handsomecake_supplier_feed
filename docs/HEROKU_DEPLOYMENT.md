@@ -956,6 +956,21 @@ of `scheduled_activations` refuses to roll back once a run of the stage
 `activate` is recorded. The other direction: deploy first, then set the
 stage.
 
+**Rolling back below the release of #117** (the step `version_lines`):
+delete the step's records first. The code before it does not know the
+step, and `Imports::State` counts a record of a step it does not know as a
+required one: a record of `version_lines` that waits or failed would keep
+its product from `ready`. While the release of #117 still runs, `heroku run
+bin/rails db:migrate:down VERSION=20261223170100 -a <app>` deletes every
+record of the step (the marker's and a run's), then roll the code back.
+After a rollback that forgot it, the same in SQL, through `heroku
+pg:psql`: `DELETE FROM import_steps WHERE name = 'version_lines';`. The
+table `prepared_version_lines` may stay: the older code does not read it,
+and a person's lines in it are kept for the next deploy. After that
+deploy, `bin/rails db:migrate` writes the marker again for the products
+without a lettered variant, and the others get their lines on their next
+run.
+
 ## 14. Background jobs
 
 Admin actions (re-fetch, manual import, "Sync now") run as background jobs.

@@ -505,8 +505,15 @@ successor panel, the section "Shop", the steps and the supplier's listings
   line is a model's; a lock with "Unlock" at a person's line) and a line of
   muted text that says where the line is from. The fields belong to one
   form of their own ("Save lines"), which the save bar offers like the
-  others. For a product the shop has, a sentence says that its description
-  there is not changed.
+  others; with each field goes a hidden one with what the page showed, so
+  that a field nobody touched locks nothing. Where the step has not
+  written the lines yet, the muted text says "Not written yet" and not
+  that nothing names the letter. Under a person's line whose letter is on
+  other variants than when it was written, the muted text says that it is
+  kept and not sent, and a checkbox with its label ("Still right for A")
+  belongs to the same form. For a product the shop has, a sentence says
+  that a description the shop has there is not changed (one it lacks is
+  added by a person's push, with the lines).
 * **The save bar** (`_savebar`): while a form is changed, "Unsaved
   changes" and the button of each changed form at the foot of the window;
   leaving the page, or sending another of its forms, asks first, and the

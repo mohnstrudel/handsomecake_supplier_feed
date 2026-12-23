@@ -416,7 +416,7 @@ A problem either blocks or is a note:
 | `studio_to_create` | no | The shop has no entry for the studio. This one kind of entry the import may create (owner, 2026-12-08): the plan lists it under `creates`, and the `manufacturer` metafield waits for it (`pending`). |
 | `stock_location_unclear`, `no_sales_channel` | yes | The shop does not give one clear answer. |
 | `stock_undecided` | yes | The supplier's listing of a variant is unknown or closed: no starting stock can be given. A listing that is unknown only because its last reading is too old is read again by the push itself before the plan is built (see [The starting stock](#the-starting-stock)); the detail says what became of that reading and what a person can do ("Re-fetch details" on the listing's page). |
-| `preparation_due` | yes | Raised by the push, not the plan: it read a listing again for the starting stock, and the preparation is due again for it (`Imports::Pipeline#due_step`). Nothing is created; a person prepares the product again and reads the shop again. |
+| `preparation_due` | yes | Raised by the push, not the plan: it read a listing again for the starting stock, and the preparation is due again for it (`Imports::Pipeline#due_step`); or it would create the product while a step whose result is sent with the creating write would run (`Imports::Pipeline#due_for_creation`: the lines that say what the variants' letters stand for, #117, which nothing adds to a product the shop has). Nothing is created; a person prepares the product again and reads the shop again. |
 | `starting_stock_zero` | no | The supplier sold out the variant: it is created with 0. |
 | `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a similar one: a product whose studio and name agree with ours (`Shopify::ExistingProducts`; see [How the shop is asked](#how-the-shop-is-asked)). The product the prepared one is linked to does not count; any other one does, also for a linked product, unless a person said it is another statue (see [Another statue](#another-statue)). A similar product only the wider rule of #104 finds stops a new product; beside a link it is the note `similar_beside_link`. The detail names what agreed. |
 | `shop_not_read`, `skus_not_read` | yes | The shop's products, or its variants with the planned SKUs, were not read completely (see [How the shop is asked](#how-the-shop-is-asked)): whether the shop has the product is not known. The next push reads them again. |
@@ -828,7 +828,7 @@ What a push does, in this order:
 | --- | --- | --- |
 | `references` | queries | Where the shop's references are missing or older than 24 hours, for every kind of run: they are read again first (see [Read again by a push](#read-again-by-a-push)). Where they still are afterwards, the run ends `blocked`, and nothing else is read or sent. |
 | `listings` | the supplier's listing, through the synchronisation | For a product the push would create: the listings whose last reading is too old for the starting stock are read again first, each once, a dry run included (see [The starting stock](#the-starting-stock)). Not a request to the shop. |
-| The plan | queries | Whatever blocks the plan ends the push (`blocked`); nothing is sent. The app's scopes are checked first, so that no write begins that would be refused halfway. A listing read again that leaves the preparation due ends it too (`preparation_due`). |
+| The plan | queries | Whatever blocks the plan ends the push (`blocked`); nothing is sent. The app's scopes are checked first, so that no write begins that would be refused halfway. A listing read again that leaves the preparation due ends it too (`preparation_due`), and so does a creation while the lines of the variants' letters are due. |
 | `create_entry` | `metaobjectCreate` | A studio the shop lacks: its name and nothing else, visible. Not created when the shop's entries need more than a name. |
 | `create_product` | `productSet` without an identifier | A new product only: a **draft** with Shopify's standard category, options, variants (SKU, price, cost, tracked, not oversold), the starting stock and the metafields. The row in `shop_products` is written at once. The step records the category's full name (`about`), which its line shows with the product type. |
 | What the product lacks | | `Shopify::Completion` against the product as it is now; for a product the shop already had, this is the whole push. |
@@ -1238,6 +1238,14 @@ push then creates nothing (`preparation_due`), prepares nothing and asks no
 model; a person prepares the product again ("Prepare again") and reads the
 shop again. A number the supplier states is no step's input: the starting
 stock follows it.
+
+**A creation waits for what is created with the product.** Whether or not a
+listing was read: a push that would create is blocked with
+`preparation_due` while the step `version_lines` would run
+(`Imports::Pipeline::CREATED_WITH`, #117). Its lines are part of the
+description the creating call sends, and a product the shop has is
+completed, never written again. No other step holds a creation back this
+way, and the push of a product the shop has is not blocked by it.
 
 A write runs the same code. A write from the admin interface rests on a dry
 run of the last 30 minutes, which read the listing where it had to, so the

@@ -674,19 +674,36 @@ Read `docs/IMPORT.md` first.
   words (an option value without its letter and the filler words, else a
   line of the cut description labelled with the letter), a set's line from
   its letters, and where nothing says it a note and no line; nothing waits.
-  A line passes the cut of the description (`ListingDescription#cut?`,
-  with `Ai::MoneyAmounts`) and its length, or it is no line. A person's
-  line is a decision (`Imports::Decisions#correct_version_lines`), locked
-  alone. `PreparedProduct#version_lines_for` is the one reader, and
+  A wrong line is worse than none: in doubt there is no line. A line
+  passes the checks of `VersionLines#passes?` (its length, a word that
+  says something, no shop talk, address, quantity, scale or supplier's
+  name, and the cut of the description, `ListingDescription#cut?`, with
+  `Ai::MoneyAmounts`), or it is no line. A person's line is a decision
+  (`Imports::Decisions#correct_version_lines`), locked alone, and belongs
+  to the variants its letter was on: once the letter is on others it is
+  kept, noted and not sent until the person confirms it.
+  `PreparedProduct#version_lines_for` is the one reader, and
   `Imports::DescriptionHtml` puts the lines after the features, escaped.
   They reach a new product with the description of the write that creates
-  it, a person's or the scheduled run's; a description the shop has is not
-  changed by them. Do not add
+  it, a person's or the scheduled run's, and no product is created while
+  the step is due (`Imports::Pipeline::CREATED_WITH`, `preparation_due`);
+  a description the shop has is not changed by them. Do not add
   * a line in `copy` or `translations`, in a model's question, or written
     by a model (part 2 of #117 names the one checked phrase from the
     photos; until it is built, none);
   * a supplier's words shortened, reworded or translated by code, an invented name, or
     a line for a label no active variant holds;
+  * a line from a value that states another letter than the variant
+    holds, a set's line whose members the value does not name unless the
+    value is a bare set word and the option offers nothing but the two
+    letters and the set, or a word in the rule's closed lists (`FORMS`,
+    `BARE_SET`, `EMPTY`, `OPEN`, `NO_VERSION`) without an example in the
+    spec;
+  * a person's line sent for other variants than it was written for, or
+    deleted or overwritten because its letter moved;
+  * a step in `Imports::Pipeline::CREATED_WITH` whose result is not part
+    of the creating write, or that something adds to a product of the
+    shop afterwards: a creation waits for nothing else;
   * a review reason for a missing line, or a product that waits for one;
   * a line appended to a description or a translation the shop has (part
     4, after a person's release), or a write the lines start;
