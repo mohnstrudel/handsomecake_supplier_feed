@@ -53,7 +53,9 @@ RSpec.describe Imports::VariantDifference do
 
     it "is not used where the versions are not told apart: not identified, not sure, a fact unclear" do
       [ { identified_by: "unclear" }, { certainty: "medium" }, { backdrop: "unclear" }, { photos: [] } ].each do |doubt|
-        expect(finding(named(1, "Naughty"), named(2, "Bikini", **doubt)).editions).to be_nil, doubt.inspect
+        result = finding(named(1, "Naughty"), named(2, "Bikini", **doubt))
+        expect(result.editions).to be_nil, doubt.inspect
+        expect(result.unused.sole).to end_with("not used (the photos did not tell the versions apart)"), doubt.inspect
       end
     end
 

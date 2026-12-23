@@ -70,6 +70,7 @@ module Imports
     # Check 19: versions of the same scope, each in a photo and known there,
     # and the model sure of each (VariantScope says so by its verdict).
     def scope_fault
+      return "the photos did not tell the versions apart" unless @verdict.told?
       return "the photos do not show versions of the same scope" unless @verdict.level?
 
       "a version is in no photo, or not known there" unless @verdict.shown
