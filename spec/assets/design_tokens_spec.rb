@@ -161,6 +161,15 @@ RSpec.describe "The design tokens" do
     expect(views.select { |file| file.read.match?(palette) }.map { |file| file.basename.to_s }).to eq([])
   end
 
+  # The page "Shop inventory" (#51) names the tokens from its first line.
+  it "finds no colour of Tailwind's own palette in the page of the shop's inventory" do
+    palette = /\b(?:zinc|slate|gray|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/
+    views = Rails.root.glob("app/views/admin/shop_inventory/*.erb")
+
+    expect(views.size).to eq(5)
+    expect(views.select { |file| file.read.match?(palette) }.map { |file| file.basename.to_s }).to eq([])
+  end
+
   # No view under the product's pages is left out of that list: a new partial is rebuilt from its first line.
   it "lists every view of the product's pages among the rebuilt ones" do
     palette = /\b(?:zinc|slate|gray|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/

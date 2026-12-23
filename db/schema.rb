@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_190100) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -111,6 +111,66 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_190100) do
     t.datetime "updated_at", null: false
     t.index "((released_at IS NULL))", name: "index_automation_stops_one_in_force", unique: true, where: "(released_at IS NULL)"
     t.check_constraint "(released_by IS NULL) = (released_at IS NULL)", name: "automation_stops_released_by_someone"
+  end
+
+  create_table "catalog_cards", force: :cascade do |t|
+    t.bigint "supplier_id", null: false
+    t.string "external_id", null: false
+    t.string "url"
+    t.string "title"
+    t.string "thumbnail_url"
+    t.datetime "first_picture_at"
+    t.string "kind"
+    t.string "button"
+    t.bigint "first_seen_walk_id", null: false
+    t.bigint "last_seen_walk_id", null: false
+    t.bigint "last_complete_walk_id"
+    t.datetime "last_seen_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["last_complete_walk_id"], name: "index_catalog_cards_on_last_complete_walk_id"
+    t.index ["last_seen_walk_id"], name: "index_catalog_cards_on_last_seen_walk_id"
+    t.index ["supplier_id", "external_id"], name: "index_catalog_cards_on_supplier_id_and_external_id", unique: true
+    t.check_constraint "button::text = ANY (ARRAY['add_to_cart'::character varying, 'choose_options'::character varying, 'out_of_stock'::character varying]::text[])", name: "catalog_cards_button_known"
+    t.check_constraint "kind::text = ANY (ARRAY['pre_order'::character varying, 'in_stock'::character varying]::text[])", name: "catalog_cards_kind_known"
+  end
+
+  create_table "catalog_walks", force: :cascade do |t|
+    t.bigint "supplier_id", null: false
+    t.string "status", default: "open", null: false
+    t.string "started_by", null: false
+    t.string "resumed_by"
+    t.string "stopped_by"
+    t.datetime "started_at", null: false
+    t.datetime "last_read_at"
+    t.datetime "completed_at"
+    t.datetime "blocked_at"
+    t.datetime "resumed_at"
+    t.datetime "stopped_at"
+    t.string "start_url", null: false
+    t.datetime "waits_until"
+    t.string "last_page_url"
+    t.string "previous_page_url"
+    t.integer "pages_read", default: 0, null: false
+    t.integer "slices", default: 0, null: false
+    t.integer "restarts", default: 0, null: false
+    t.integer "cards_seen", default: 0, null: false
+    t.integer "cards_not_kept", default: 0, null: false
+    t.bigint "lowest_id"
+    t.integer "stated_total"
+    t.string "last_error"
+    t.datetime "last_error_at"
+    t.integer "errors_in_a_row", default: 0, null: false
+    t.integer "known_not_seen"
+    t.integer "dates_out_of_order"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["supplier_id", "completed_at"], name: "index_catalog_walks_on_supplier_id_and_completed_at"
+    t.index ["supplier_id"], name: "index_catalog_walks_one_unfinished_per_supplier", unique: true, where: "((status)::text = ANY ((ARRAY['open'::character varying, 'blocked'::character varying])::text[]))"
+    t.check_constraint "(status::text = 'complete'::text) = (completed_at IS NOT NULL)", name: "catalog_walks_complete_has_its_time"
+    t.check_constraint "(status::text = 'stopped'::text) = (stopped_at IS NOT NULL)", name: "catalog_walks_stopped_has_its_time"
+    t.check_constraint "status::text <> 'blocked'::text OR blocked_at IS NOT NULL", name: "catalog_walks_blocked_has_its_time"
+    t.check_constraint "status::text = ANY (ARRAY['open'::character varying, 'complete'::character varying, 'blocked'::character varying, 'stopped'::character varying]::text[])", name: "catalog_walks_status_known"
   end
 
   create_table "daily_job_runs", force: :cascade do |t|
@@ -719,6 +779,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_190100) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "stock_quantity"
+    t.datetime "not_found_counted_at"
+    t.datetime "first_picture_at"
+    t.index "LEAST(first_picture_at, first_seen_at) DESC NULLS LAST, id DESC", name: "index_products_on_supplier_time_and_id"
     t.index "lower((franchise)::text)", name: "index_products_on_lower_franchise"
     t.index "lower((studio)::text)", name: "index_products_on_lower_studio"
     t.index ["availability"], name: "index_products_on_availability"
@@ -853,6 +916,55 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_190100) do
     t.index ["key"], name: "index_settings_on_key", unique: true
     t.check_constraint "key::text !~ '(SECRET|TOKEN|PASSWORD|_KEY|CLIENT_ID|USERNAME|DATABASE_URL|ADMIN_EMAIL)'::text", name: "settings_hold_no_secret"
     t.check_constraint "key::text ~ '^[A-Z][A-Z0-9_]*$'::text", name: "settings_key_is_a_name"
+  end
+
+  create_table "shop_inventory_items", force: :cascade do |t|
+    t.bigint "shop_inventory_reading_id", null: false
+    t.string "shopify_product_id", null: false
+    t.string "handle", null: false
+    t.string "product_title", null: false
+    t.string "vendor", null: false
+    t.string "product_status", null: false
+    t.string "shopify_variant_id", null: false
+    t.integer "position", null: false
+    t.string "sku"
+    t.jsonb "options", default: [], null: false
+    t.string "inventory_policy", null: false
+    t.boolean "tracked", null: false
+    t.string "inventory_item_id", null: false
+    t.boolean "stocked", null: false
+    t.integer "available"
+    t.integer "on_hand"
+    t.integer "committed"
+    t.index ["shop_inventory_reading_id", "shopify_product_id"], name: "index_shop_inventory_items_on_reading_and_product"
+    t.index ["shop_inventory_reading_id", "shopify_variant_id"], name: "index_shop_inventory_items_once_per_reading", unique: true
+    t.check_constraint "inventory_item_id::text ~ '^gid://shopify/InventoryItem/[0-9]+$'::text", name: "shop_inventory_items_item_is_an_inventory_item"
+    t.check_constraint "inventory_policy::text = ANY (ARRAY['DENY'::character varying, 'CONTINUE'::character varying]::text[])", name: "shop_inventory_items_policy_known"
+    t.check_constraint "shopify_product_id::text ~ '^gid://shopify/Product/[0-9]+$'::text", name: "shop_inventory_items_product_is_a_product"
+    t.check_constraint "shopify_variant_id::text ~ '^gid://shopify/ProductVariant/[0-9]+$'::text", name: "shop_inventory_items_variant_is_a_variant"
+    t.check_constraint "stocked = (available IS NOT NULL AND on_hand IS NOT NULL AND committed IS NOT NULL) AND (stocked OR available IS NULL AND on_hand IS NULL AND committed IS NULL)", name: "shop_inventory_items_stocked_has_its_numbers"
+  end
+
+  create_table "shop_inventory_readings", force: :cascade do |t|
+    t.string "requested_by", null: false
+    t.string "shop_domain", null: false
+    t.string "state", default: "reading", null: false
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.string "location_id"
+    t.string "location_name"
+    t.integer "products_count"
+    t.integer "variants_count"
+    t.string "failure", limit: 500
+    t.string "error_class"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["state"], name: "index_shop_inventory_readings_one_open_one_complete", unique: true, where: "((state)::text = ANY ((ARRAY['reading'::character varying, 'complete'::character varying])::text[]))"
+    t.check_constraint "(state::text = 'failed'::text) = (failure IS NOT NULL)", name: "shop_inventory_readings_failed_says_why"
+    t.check_constraint "(state::text = 'reading'::text) = (finished_at IS NULL)", name: "shop_inventory_readings_finished_has_its_time"
+    t.check_constraint "(state::text = ANY (ARRAY['complete'::character varying, 'replaced'::character varying]::text[])) = (products_count IS NOT NULL AND variants_count IS NOT NULL AND location_id IS NOT NULL AND location_name IS NOT NULL)", name: "shop_inventory_readings_complete_has_its_counts"
+    t.check_constraint "location_id IS NULL OR location_id::text ~ '^gid://shopify/Location/[0-9]+$'::text", name: "shop_inventory_readings_location_is_a_location"
+    t.check_constraint "state::text = ANY (ARRAY['reading'::character varying, 'complete'::character varying, 'replaced'::character varying, 'failed'::character varying]::text[])", name: "shop_inventory_readings_state_known"
   end
 
   create_table "shop_products", force: :cascade do |t|
@@ -1251,6 +1363,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_190100) do
     t.datetime "robots_txt_fetched_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.datetime "not_found_held_at"
+    t.integer "not_found_held_open"
     t.index ["slug"], name: "index_suppliers_on_slug", unique: true
   end
 
@@ -1287,6 +1401,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_190100) do
   add_foreign_key "ai_requests", "ai_model_prices", on_delete: :nullify
   add_foreign_key "ai_requests", "products", on_delete: :nullify
   add_foreign_key "ai_results", "ai_requests", on_delete: :nullify
+  add_foreign_key "catalog_cards", "catalog_walks", column: "first_seen_walk_id"
+  add_foreign_key "catalog_cards", "catalog_walks", column: "last_complete_walk_id"
+  add_foreign_key "catalog_cards", "catalog_walks", column: "last_seen_walk_id"
+  add_foreign_key "catalog_cards", "suppliers"
+  add_foreign_key "catalog_walks", "suppliers"
   add_foreign_key "description_instructions", "description_instructions", column: "reused_from_id"
   add_foreign_key "discounts", "shop_variants", on_delete: :restrict
   add_foreign_key "franchise_aliases", "franchises", on_delete: :cascade
@@ -1331,6 +1450,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_190100) do
   add_foreign_key "scheduled_maintenances", "prepared_products", on_delete: :restrict
   add_foreign_key "scheduled_maintenances", "shop_pushes", column: "preview_id", on_delete: :restrict
   add_foreign_key "scheduled_maintenances", "shop_pushes", on_delete: :nullify
+  add_foreign_key "shop_inventory_items", "shop_inventory_readings", on_delete: :cascade
   add_foreign_key "shop_products", "prepared_products", on_delete: :restrict
   add_foreign_key "shop_push_requests", "prepared_products", on_delete: :cascade
   add_foreign_key "shop_push_requests", "shop_pushes", column: "confirms_id", on_delete: :cascade

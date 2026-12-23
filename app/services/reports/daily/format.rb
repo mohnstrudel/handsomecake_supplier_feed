@@ -53,6 +53,10 @@ module Reports
       # its listing is left; links use the mailer's host (APP_HOST).
       def report_admin_url(item) = (admin_product_preparation_url(item["listing_id"]) if item["listing_id"])
 
+      # The supplier catalog with the listings that were old at first sight,
+      # those of every period, the last seen first.
+      def report_old_listings_url = admin_products_url(flag: "old_at_first_sight", sort: "first_seen")
+
       def report_shop(shop, zone_name)
         return "not in the shop" if shop.nil?
 
@@ -180,6 +184,11 @@ module Reports
         parts = [ item["status"] == "unknown" ? "unknown: its process stopped during the write, look at the product's stock in the shop" : report_code(item["status"]) ]
         parts << report_codes(item["codes"]) if item["codes"].present?
         parts.join("; ")
+      end
+
+      def report_not_found_held(item, zone)
+        "#{item['supplier']}: #{item['open']} listings behind the stock answered \"not found\" at once (#{report_time(item['at'], zone)}), " \
+          "which points to an outage or a change at the supplier. None was read again that day; each is read once a day as before."
       end
 
       def report_daily_job(job)

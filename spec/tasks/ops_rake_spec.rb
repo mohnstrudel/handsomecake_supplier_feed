@@ -192,6 +192,8 @@ RSpec.describe "rake ops:check" do
       let(:supplier) { create(:fnc_supplier) }
 
       it "is ready to be switched on once stage 2 runs, is on in the stage activate, and a stop or an unknown attempt is a !!" do
+        # At noon: the example's rows are minutes and hours old, and at night that is another business day.
+        travel_to(Time.current.noon)
         seed_ai_prices
         scheduled_runs(supplier)
         named = stage_one.merge("IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP)
@@ -325,6 +327,128 @@ RSpec.describe "rake ops:check" do
     end
   end
 
+  # #114, part 2: an unfinished walk of the catalogue, which the hourly
+  # suppliers:sync reads on.
+  describe "the catalogue walk" do
+    let(:supplier) { create(:fnc_supplier) }
+
+    it "has no line without an unfinished walk" do
+      create(:catalog_walk, :complete, supplier: supplier)
+      create(:catalog_walk, :stopped, supplier: supplier)
+
+      expect(check).not_to include("Catalogue walk")
+    end
+
+    it "shows an open walk that moved within a day" do
+      create(:catalog_walk, supplier: supplier, started_at: 30.hours.ago, last_read_at: 23.hours.ago, pages_read: 120)
+
+      expect(line(check, "Catalogue walk (fnc)")).to match(/\Aok  Catalogue walk \(fnc\)\s+open, 120 pages read, last moved \d{4}-\d\d-\d\d \d\d:\d\d UTC \(23 h ago\)\z/)
+    end
+
+    it "names an open walk that has not moved for a day, by its last page or its start, with the class of its last error" do
+      walk = create(:catalog_walk, supplier: supplier, started_at: 3.days.ago, last_read_at: 25.hours.ago, pages_read: 1, last_error: "Http::RateLimitedError", last_error_at: 2.hours.ago)
+
+      output = check
+      expect(line(output, "Catalogue walk (fnc)")).to match(
+        /\A!!  Catalogue walk \(fnc\)\s+open, 1 page read, last moved .* \(25 h ago\): longer ago than 24 h, so nothing reads it on; last error Http::RateLimitedError \(suppliers:catalogue says where it stands\)\z/
+      )
+      expect(line(output, "Needs a look")).to include("Catalogue walk (fnc)")
+
+      walk.update!(last_read_at: nil, started_at: 25.hours.ago, pages_read: 0, last_error: nil)
+      expect(line(check, "Catalogue walk (fnc)")).to match(/\A!!  .*open, 0 pages read, last moved .*\(25 h ago\): longer ago than 24 h, so nothing reads it on \(suppliers/)
+      walk.update!(started_at: 23.hours.ago)
+      expect(line(check, "Catalogue walk (fnc)")).to start_with("ok")
+    end
+
+    it "names a blocked walk, and that a person resumes it" do
+      create(:catalog_walk, :blocked, supplier: supplier, blocked_at: 3.hours.ago, started_at: 5.hours.ago)
+
+      expect(line(check, "Catalogue walk (fnc)")).to match(
+        /\A!!  Catalogue walk \(fnc\)\s+blocked since .* \(3 h ago\); last error Http::BlockedError: nothing is read until a person resumes it \(suppliers:catalogue, RESUME=yes\)\z/
+      )
+    end
+
+    it "does not make stage 1 wait" do
+      seed_ai_prices
+      scheduled_runs(supplier)
+      create(:catalog_walk, :blocked, supplier: supplier)
+
+      expect(line(check(stage_one), "Stage 1 (dry_run)")).to match(/\Aok  Stage 1/)
+    end
+
+    it "shows nobody's name" do
+      create(:catalog_walk, supplier: supplier, started_by: "somebody-who-started", started_at: 2.days.ago)
+
+      expect(check).not_to include("somebody")
+    end
+  end
+
+  # #110: the listings behind the kept stock whose last answer was "not
+  # found" and that do not count as gone yet.
+  describe "the listings that were not found" do
+    let(:supplier) { create(:fnc_supplier) }
+
+    def not_found_listing(asked)
+      listing = create(:product, :published, supplier: supplier, consecutive_not_found: 1, consecutive_failures: 1, last_attempted_at: asked,
+                                             not_found_counted_at: asked, last_error: { "class" => "Http::NotFoundError", "status" => 404 })
+      kept = create(:prepared_variant, prepared_product: create(:prepared_product, supplier_product: listing))
+      kept.sources.create!(product_variant: create(:product_variant, product: listing), role: "base")
+      link = kept.prepared_product.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{listing.id}", origin: "created", linked_by: "owner@example.com")
+      link.shop_variants.create!(
+        prepared_variant: kept, shopify_variant_id: "gid://shopify/ProductVariant/#{listing.id}", inventory_item_id: "gid://shopify/InventoryItem/#{listing.id}",
+        basis: "created", location_id: "gid://shopify/Location/11", managed_since: 1.week.ago, managed_by: "owner@example.com", purchases_count_from: 1.week.ago.to_date
+      )
+      listing
+    end
+
+    it "has no line while none is open, says where one stands, and names a problem where more than five are open at once" do
+      # At noon: the example's rows are hours old, and at night that is another business day.
+      travel_to(Time.current.noon)
+      expect(line(check, "not_found")).to be_nil
+
+      listings = [ not_found_listing(5.hours.ago) ]
+
+      expect(line(check, "not_found")).to match(
+        /\Aok  not_found\s+fnc: 1 listing behind the stock answered "not found": read again 4 hours after the last answer that counted \(1 due\), 0 of 10 further readings today\z/
+      )
+
+      listings += Array.new(5) { not_found_listing(1.hour.ago) }
+      output = check
+
+      expect(line(output, "not_found")).to match(
+        /\A!!  not_found\s+fnc: 6 listings behind the stock answered "not found"; more than 5 were open at once today, which points to an outage or a change at the supplier: none is read again today, each is read once a day as before\z/
+      )
+      expect(line(output, "Needs a look")).to include("not_found")
+      expect(a_request(:any, //)).not_to have_been_made
+      listings.each { |listing| expect(output).not_to include(listing.source_url) }
+      # The check reads: what it found is the daily run's to remember.
+      expect(supplier.reload.not_found_held_at).to be_nil
+    end
+
+    it "names the problem of many at once also where the supplier refused, and a refusal alone as no problem of its own here" do
+      create(:sync_run, supplier: supplier, mode: "incremental", trigger: "scheduler", status: "blocked", started_at: 2.hours.ago, finished_at: 2.hours.ago)
+      listings = [ not_found_listing(5.hours.ago) ]
+
+      expect(line(check, "not_found")).to match(/\Aok  not_found\s+fnc: 1 listing behind the stock answered "not found"; the supplier refused a synchronisation: /)
+
+      listings += Array.new(5) { not_found_listing(1.hour.ago) }
+
+      expect(listings.size).to eq(Stock::NotFoundCheck::MANY + 1)
+      expect(line(check, "not_found")).to match(/\A!!  not_found\s+fnc: 6 listings behind the stock answered "not found"; more than 5 were open at once today/)
+    end
+
+    it "names it for the rest of the business day once the daily run found it, also with fewer open" do
+      not_found_listing(5.hours.ago)
+      supplier.update_columns(not_found_held_at: FeedSettings.business_time_zone.now.beginning_of_day, not_found_held_open: 6)
+
+      expect(line(check, "not_found")).to match(/\A!!  not_found\s+fnc: 1 listing behind the stock answered "not found"; more than 5 were open at once today/)
+
+      supplier.update_columns(not_found_held_at: FeedSettings.business_time_zone.now.beginning_of_day - 1.second)
+
+      expect(line(check, "not_found")).to start_with("ok  not_found")
+    end
+  end
+
   describe "the daily report" do
     let(:mail_on) { { "SMTP_ADDRESS" => "smtp.example.com", "MAIL_FROM" => "feed@example.com", "REPORT_TO" => "owner@example.com, Owner@example.com, shop@example.com, no address" } }
 
@@ -389,6 +513,8 @@ RSpec.describe "rake ops:check" do
     end
 
     it "marks a last report older than yesterday only when mail and its recipients are set" do
+      # At noon: the example's rows are minutes and hours old, and at night that is another business day.
+      travel_to(Time.current.noon)
       report(Date.current - 3, not_sent_reason: "no_recipient", created_at: 3.days.ago)
 
       without = check

@@ -11,9 +11,9 @@ module Admin
     def total = @total ||= Product.count
     # Listings whose details were extracted.
     def published = @published ||= Product.published.count
-    # First seen since midnight UTC: the list's "today" is the same boundary.
-    def new_today = @new_today ||= Product.where(first_seen_at: @now.beginning_of_day..).count
-    def new_week = @new_week ||= Product.where(first_seen_at: (@now - 7.days)..).count
+    # New at the supplier (Product::SUPPLIER_TIME) since midnight UTC: the list's "today" is the same boundary.
+    def new_today = @new_today ||= Product.new_at_supplier_since(@now.beginning_of_day).count
+    def new_week = @new_week ||= Product.new_at_supplier_since(@now - 7.days).count
     def pending = @pending ||= Product.pending.count
     def failed = @failed ||= Product.failed.count
     def missing_images = @missing_images ||= Product.without_images.count

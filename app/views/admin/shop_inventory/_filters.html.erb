@@ -1,0 +1,23 @@
+<%# The search, the filters and the order of the list. GET to the page; "Apply" sends it. The tab is kept as a hidden field, so that a search stays on its tab.
+    While a reading is under way the page reloads by itself (refresh_controller.js): a field that was typed in or chosen from marks the form, and the page then
+    waits for "Apply". Without a reading under way nothing listens. -%>
+<%= form_with url: admin_shop_inventory_path, method: :get, class: "mt-6 flex flex-wrap items-end gap-3", id: "filters",
+      data: { action: "input->refresh#changed change->refresh#changed" } do |form| %>
+  <%= hidden_field_tag :tab, @list.tab, id: nil if @list.tab %>
+  <label class="field-label min-w-56 grow">Search
+    <%= form.search_field :q, value: @list.q, placeholder: "Title, handle, vendor or SKU", class: "field mt-1 block w-full" %>
+  </label>
+  <label class="field-label">Vendor
+    <%= form.text_field :vendor, value: @list.vendor, class: "field mt-1 block w-40" %>
+  </label>
+  <label class="field-label">Status in the shop
+    <%= form.select :status, options_for_select(@list.statuses.map { |status| [ status.downcase, status ] }, @list.status), { include_blank: "All" }, class: "field mt-1 block" %>
+  </label>
+  <label class="field-label">Units available
+    <%= form.select :offer, options_for_select(Admin::InventoryList::OFFER_WORDS.invert, @list.offer), { include_blank: "All" }, class: "field mt-1 block" %>
+  </label>
+  <label class="field-label">Sort by
+    <%= form.select :sort, options_for_select(Admin::InventoryList::SORT_WORDS.invert, @list.sort), {}, class: "field mt-1 block" %>
+  </label>
+  <%= form.submit "Apply", name: nil, class: "btn btn-secondary" %>
+<% end %>

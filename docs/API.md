@@ -39,7 +39,7 @@ curl -sS -H "Authorization: Bearer $API_TOKEN" "$FEED_URL/api/v1/suppliers"
 | Parameter | Applies to | Meaning |
 | --- | --- | --- |
 | `supplier` | lists, feeds | Supplier slug, e.g. `fnc` |
-| `since` | products, latest, changes | Published (or detected) at or after this UTC ISO 8601 time |
+| `since` | products, latest, changes | Published (`published_at`), or detected, at or after this UTC ISO 8601 time |
 | `updated_since` | products, updated | Content changed at or after this time |
 | `availability` | product lists | `preorder`, `in_stock`, `out_of_stock`, `discontinued`, `unknown` (comma-separated) |
 | `studio`, `franchise` | product lists | Exact match, case-insensitive |
@@ -54,6 +54,17 @@ Only products whose details have been extracted are listed, unless
 those (alone or together with `complete`/`partial`) is ordered by
 `first_seen_at`, because such products have no `published_at`; `meta.order`
 always states the ordering in use, and `since` filters on that same column.
+
+`first_picture_at` is when the listing's first picture was uploaded, read
+from the picture's address; `null` where no address says it. It is not a
+publication date: the supplier states none. `published_at` is when the feed
+first published the product. The one exception is a listing that was already
+old when the feed first saw it, its first picture uploaded more than 7 days
+earlier: it gets `first_picture_at` as its `published_at`. It stands at its
+place in time in the lists and the feeds, and neither `latest` nor `since`
+delivers it as new. `/products/updated` delivers it once, with
+`content_changed_at` at the time it was read. A `published_at` that is set
+never changes.
 
 A timestamp without a zone (`2026-12-01T00:00:00`) or a bare date
 (`2026-12-01`) is read as UTC.
@@ -94,6 +105,7 @@ curl -sS -H "Authorization: Bearer $API_TOKEN" \
       ],
       "source_url": "https://www.fanaticanimestore.com/pre-order-singularity-studio-messmer-with-led/",
       "extraction_warnings": [],
+      "first_picture_at": "2026-11-30T13:56:14Z",
       "published_at": "2026-12-03T17:55:28Z",
       "content_changed_at": "2026-12-03T17:55:28Z"
     }

@@ -91,6 +91,12 @@ module Suppliers
       raise NotImplementedError
     end
 
+    # When the picture behind an address was uploaded, where the address of
+    # one of the listing's own pictures says so; nil where it does not, and
+    # for a supplier whose addresses say nothing. Pure, no request, and
+    # never a guess (Synchronization::FirstPicture).
+    def self.picture_uploaded_at(_url, external_id:, now: Time.current) = nil
+
     # --- The import layer -------------------------------------------------
 
     # Lines the supplier writes into every description and that say nothing

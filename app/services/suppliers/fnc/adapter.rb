@@ -35,6 +35,8 @@ module Suppliers
 
       def self.description_boilerplate = DESCRIPTION_BOILERPLATE
 
+      def self.picture_uploaded_at(url, external_id:, now: Time.current) = PictureTime.call(url, external_id: external_id, now: now)
+
       def self.canonical_product_url(supplier, url)
         uri = URI.parse(url.to_s.strip)
         return nil unless uri.is_a?(URI::HTTPS) && uri.userinfo.nil? && uri.port == 443

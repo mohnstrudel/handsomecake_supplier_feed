@@ -139,7 +139,7 @@ RSpec.describe "Admin products", type: :request do
       expect(rows["Alpha Messmer Statue"]).to eq(
         "picture" => "", "product" => "Alpha Messmer Statue Singularity Studio · Elden Ring #21577 · fnc", "attention" => "needs review full price unknown",
         "price" => "609.00 – 689.50 USD", "state" => "complete preorder 3 variants · 2 images", "shop" => "Not prepared Not in the shop: not prepared yet",
-        "time" => "2026-11-17 12:00 UTC", "action" => "Open Alpha Messmer Statue"
+        "time" => "no date found 2026-11-17 12:00 UTC", "action" => "Open Alpha Messmer Statue"
       )
       expect(rows["Bravo Naruto Figure"]).to include("price" => "129.00 USD", "state" => "complete in stock 1 variant · 0 images", "attention" => "no images")
       expect(rows["Charlie Delisted Bust"]).to include("product" => "Charlie Delisted Bust Old Studio · Bleach #20001 · fnc", "attention" => "delisted full price unknown",
@@ -359,6 +359,12 @@ RSpec.describe "Admin products", type: :request do
           expect(response).to have_http_status(:ok)
           expect(listed_titles).to eq(titles), "flag=#{flag} listed #{listed_titles}"
         end
+
+        # #114: the address the daily report links to.
+        Product.find_by!(original_title: "Bravo Naruto Figure").then { |product| product.update_columns(first_picture_at: product.first_seen_at - 8.days) }
+        get "/admin/products", params: { flag: "old_at_first_sight", sort: "first_seen" }
+        expect(listed_titles).to eq([ "Bravo Naruto Figure" ])
+        expect(page.at_css("#flag-filter").text.squish).to eq("Remove filter Attention: Older when first seen")
       end
 
       it "combines filters" do
@@ -440,11 +446,11 @@ RSpec.describe "Admin products", type: :request do
       it "answers a period beyond any date with the list of ten years, and names one day in the singular" do
         get "/admin/products", params: { days: "99999999999999999999" }
         expect(response).to have_http_status(:ok)
-        expect(page.at_css("#days-filter").text.squish).to eq("Remove filter Discovered: Last 3650 days")
+        expect(page.at_css("#days-filter").text.squish).to eq("Remove filter New at the supplier: Last 3650 days")
 
         get "/admin/products", params: { days: "1" }
         expect(response).to have_http_status(:ok)
-        expect(page.at_css("#days-filter").text.squish).to eq("Remove filter Discovered: Last day")
+        expect(page.at_css("#days-filter").text.squish).to eq("Remove filter New at the supplier: Last day")
         # The select keeps a period it does not offer, so that another field's change does not drop it.
         expect(page.at_css("select[name='days'] option[selected]").to_h.slice("value")).to eq("value" => "1")
         expect(page.at_css("select[name='days'] option[selected]").text).to eq("Last day")
@@ -685,7 +691,7 @@ RSpec.describe "Admin products", type: :request do
         expect(chips.transform_values(&:first)).to eq(
           "q-filter" => "Remove filter Search: statue", "supplier-filter" => "Remove filter Supplier: Fanatic Anime Store", "availability-filter" => "Remove filter Availability: Preorder",
           "studio-filter" => "Remove filter Studio: singularity", "franchise-filter" => "Remove filter Franchise: elden",
-          "days-filter" => "Remove filter Discovered: Last 7 days", "flag-filter" => "Remove filter Attention: Needs review", "shop-filter" => "Remove filter In the shop: No"
+          "days-filter" => "Remove filter New at the supplier: Last 7 days", "flag-filter" => "Remove filter Attention: Needs review", "shop-filter" => "Remove filter In the shop: No"
         )
         all = query(request.fullpath).except("page")
         chips.each do |id, (_, href)|
@@ -716,7 +722,7 @@ RSpec.describe "Admin products", type: :request do
         headings = page.css("table thead th a").to_h { |link| [ link.text, [ query(link["href"]), link["data-turbo-frame"] ] ] }
         expect(headings).to eq(
           "Product" => [ { "sort" => "title", "direction" => "desc" }, "_top" ], "Full price ↑" => [ { "sort" => "price", "direction" => "desc" }, "_top" ],
-          "Extraction" => [ { "sort" => "status", "direction" => "desc" }, "_top" ], "First discovered" => [ { "sort" => "first_seen", "direction" => "desc" }, "_top" ]
+          "Extraction" => [ { "sort" => "status", "direction" => "desc" }, "_top" ], "First picture" => [ { "sort" => "first_picture", "direction" => "desc" }, "_top" ]
         )
         expect(page.at_css("table thead th[data-cell='price']")["aria-sort"]).to eq("ascending")
         expect(page.css("table thead th[aria-sort]").size).to eq(1)

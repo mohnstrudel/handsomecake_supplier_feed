@@ -3,6 +3,21 @@ class Product < ApplicationRecord
   PUBLISHED_STATUSES = %w[complete partial].freeze
   AVAILABILITIES = Normalization::Availability::VALUES
 
+  # A listing is old at first sight where its first picture was uploaded
+  # more than this before the app first saw it (#114). A supplier's new
+  # listing is met within hours of its pictures; the days are room for a
+  # synchronisation that stood still. A rule, not a setting. The one
+  # condition, in SQL and in Ruby (#old_at_first_sight?); a listing whose
+  # first picture has no known time is not old.
+  OLD_AFTER = 7.days
+  OLD_AT_FIRST_SIGHT = "products.first_picture_at < products.first_seen_at - INTERVAL '#{OLD_AFTER.to_i} seconds'".freeze
+  # Where a listing stands in the supplier's time: when its first picture
+  # was uploaded, without one when the app first saw it (LEAST ignores a
+  # null). Never later than the first sight: a listing whose pictures were
+  # all replaced afterwards was there before them. An index serves it
+  # (index_products_on_supplier_time_and_id).
+  SUPPLIER_TIME = "LEAST(products.first_picture_at, products.first_seen_at)".freeze
+
   belongs_to :supplier
   has_many :variants, -> { order(:position, :id) }, class_name: "ProductVariant", dependent: :destroy, inverse_of: :product
   has_many :images, -> { order(:position, :id) }, class_name: "ProductImage", dependent: :destroy, inverse_of: :product
@@ -26,6 +41,12 @@ class Product < ApplicationRecord
   scope :failed, -> { where(extraction_status: "failed") }
   scope :needing_review, -> { where(needs_review: true) }
   scope :not_delisted, -> { where(delisted_at: nil) }
+  scope :old_at_first_sight, -> { where(OLD_AT_FIRST_SIGHT) }
+  # Every other listing, those without a known time included.
+  scope :new_at_first_sight, -> { where("(#{OLD_AT_FIRST_SIGHT}) IS NOT TRUE") }
+  # New at the supplier since a time: the one condition behind the list's
+  # periods and the dashboard's "new" numbers.
+  scope :new_at_supplier_since, ->(time) { where("#{SUPPLIER_TIME} >= ?", time) }
   scope :without_images, -> { published.where.missing(:images) }
   scope :with_unknown_full_price, lambda {
     published.where(
@@ -44,6 +65,7 @@ class Product < ApplicationRecord
   def pending? = extraction_status == "pending"
   def failed? = extraction_status == "failed"
   def delisted? = delisted_at.present?
+  def old_at_first_sight? = first_picture_at.present? && first_picture_at < first_seen_at - OLD_AFTER
 
   def primary_image
     images.detect(&:primary) || images.first

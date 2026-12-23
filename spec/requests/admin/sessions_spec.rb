@@ -65,6 +65,7 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/products/:listing_id/preparation
     /admin/products/:listing_id/shop/push
     /admin/imports
+    /admin/shop_inventory
     /admin/import_runs
     /admin/franchises
     /admin/description_instructions
@@ -112,6 +113,7 @@ RSpec.describe "Admin authentication", type: :request do
     [ :post, "/admin/products/:listing_id/shop/discount" ],
     [ :delete, "/admin/products/:listing_id/shop/discount" ],
     [ :post, "/admin/imports/reconcile_stock" ],
+    [ :post, "/admin/shop_inventory" ],
     [ :post, "/admin/automation_stop" ],
     [ :delete, "/admin/automation_stop" ],
     [ :patch, "/admin/franchises/:franchise_id" ],
@@ -193,6 +195,7 @@ RSpec.describe "Admin authentication", type: :request do
       shop: [ ShopProduct, OtherStatue, ShopPush, ShopPushRequest, FranchisePush ].map { |model| model.order(:id).map(&:attributes) },
       stock: [ ShopVariant, StockEntry, Purchase, Discount, StockWebhookEvent ].map { |model| model.order(:id).map(&:attributes) },
       storemate: [ StoremateUpload, StorematePurchase, StoremateWarehouse ].map { |model| model.order(:id).map(&:attributes) },
+      inventory: [ ShopInventoryReading, ShopInventoryItem ].map { |model| model.order(:id).map(&:attributes) },
       description_instructions: DescriptionInstruction.order(:id).map(&:attributes),
       import_runs: ImportRun.order(:id).map(&:attributes),
       automation: [ AutomationStop, ScheduledDraft ].map { |model| model.order(:id).map(&:attributes) },
