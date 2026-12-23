@@ -47,7 +47,8 @@ RSpec.describe Suppliers::Fnc::PictureTime do
       nil, "", "not an address", "#{base}/698x707/products/21632/1/a.jpg?c=2", "#{base}/original/products/21632/1/a.179630019.png",
       "#{base}/original/products/21632/1/a.17963001990.png", "#{base}/original/products/21632/1/a1796300199.png", "#{base}/original/products/21632/1/1796300199.png",
       "#{base}/original/products/21632/1/a.png?t=.1796300199.png", "#{base}/original/products/21632/a.1796300199.png", "#{base}/original/products/21632/1/a.1796300199",
-      "#{base}/original/products/21632/images/457211/a.1796300199.386.513.png"
+      # The form of og:image, and its size alone: the time must stand at the end.
+      "#{base}/original/products/21632/images/457211/a.1796300199.386.513.png", "#{base}/original/products/21632/457211/a.1796300199.386.513.png"
     ].each { |url| expect(time(url)).to be_nil, url.inspect }
   end
 
