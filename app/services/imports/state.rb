@@ -16,6 +16,9 @@ module Imports
       character_unconfirmed many_characters copy_length copy_money_amount translation_refused translation_incomplete possible_duplicate
     ].freeze
 
+    VARIANTS_STEP = "variant_values".freeze
+    VARIANTS_GAP = "variant_values_missing".freeze
+
     module_function
 
     # An optional step (Steps::Base.optional) reports like any other, but
@@ -30,7 +33,7 @@ module Imports
       # can accept: only their decision ends it, and until then the product
       # is neither ready nor prepared.
       stops = collect(done, "stop")
-      reviews = mark(prepared, collect(done, "review") + stops + standing(prepared, steps))
+      reviews = mark(prepared, unsettled(prepared, done, collect(done, "review")) + stops + standing(prepared, steps))
       open = reviews.reject { |entry| entry["acknowledged"] }
       notes = collect(done, "notes")
       finished = required.any? && required.all? { |step| step.succeeded? || step.skipped? } && stops.empty?
@@ -45,6 +48,31 @@ module Imports
 
     def collect(steps, kind)
       steps.flat_map { |step| step.reasons(kind).map { |entry| entry.merge("step" => step.name) } }
+    end
+
+    # A person's editions end the wait of the variants with their decision
+    # (#116): the gap the step variant_values reported is left out where the
+    # step has not read the variants as they are now, every variant that is
+    # offered is the shop's or has its edition from a person, nothing is
+    # missing among them (check 12; Imports::VariantCompleteness) and the
+    # record notes no open doubt. No step runs for it and nobody is asked:
+    # the run the decision queues writes the step's own record, which
+    # stands from then on, whatever it says.
+    def unsettled(prepared, done, reviews)
+      record = done.detect { |step| step.name == VARIANTS_STEP }
+      return reviews unless record&.reasons("review")&.any? { |entry| entry["code"] == VARIANTS_GAP }
+      return reviews unless variants_settled?(prepared, record)
+
+      reviews.reject { |entry| entry["step"] == VARIANTS_STEP && entry["code"] == VARIANTS_GAP }
+    end
+
+    def variants_settled?(prepared, record)
+      product = prepared.supplier_product
+      return false if product.nil? || record.details.fetch("doubted", {}).values.any?(&:present?)
+      return false unless VariantCompleteness.settled?(prepared.variants.reload)
+
+      context = Context.new(prepared: prepared, product: product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
+      !Steps::ProposeVariantValues.new(context).recorded?(record)
     end
 
     def ruled_out(prepared)
