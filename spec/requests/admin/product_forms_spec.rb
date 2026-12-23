@@ -119,7 +119,7 @@ RSpec.describe "The forms of a product's page", type: :request do
     # 34: the page that confirms a write, "Write to <domain>" or "Activate in <domain>".
     [ "post", "/admin/products/:id/shop/push", %w[commit preview_id shop], nil ],
     # "Push & activate" (#97): the one form of the section "Shop", with the button that names the shop.
-    [ "post", "/admin/products/:id/shop/push_and_activate", %w[basis_id commit digest shop], nil ],
+    [ "post", "/admin/products/:id/shop/push_and_activate", %w[basis_id digest shop], nil ],
     # 35 to 39: the supplier data's "Re-fetch details", "Re-run parser", "Retry image extraction", "Mark reviewed", "Flag for review".
     [ "post", "/admin/products/:id/refetch", [], nil ],
     [ "post", "/admin/products/:id/reparse", [], nil ],

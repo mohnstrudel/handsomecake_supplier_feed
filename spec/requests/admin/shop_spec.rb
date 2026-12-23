@@ -342,7 +342,7 @@ RSpec.describe "Admin shop section", type: :request do
       get tab(prepared)
 
       expect(fields).to eq("basis_id" => basis.id.to_s, "digest" => basis.plan_digest, "shop" => ShopifyHelpers::SHOP)
-      expect(form.css("input[type='submit'], button").map { |button| [ button["value"], button["class"] ] }).to eq([ [ label, "btn btn-danger" ] ])
+      expect(form.css("input[type='submit'], button").map { |button| [ button.name, button.text.squish, button["type"], button["class"] ] }).to eq([ [ "button", label, "submit", "btn btn-danger" ] ])
       expect(form.text.squish).to include("Creates the product as a draft with its starting stock, adds what it lacks, and then makes it visible to customers in the live shop #{ShopifyHelpers::SHOP}.")
       expect([ main_action.text.squish, main_action["class"], main_action["type"] ]).to eq([ label, "btn btn-danger", "submit" ])
       expect(html.css("form[action$='/shop/push_and_activate']").size).to eq(1)
@@ -486,7 +486,7 @@ RSpec.describe "Admin shop section", type: :request do
 
         expect(shop.product["status"]).to eq("DRAFT")
         expect(outcome).to eq("Created as a draft, not activated: something is still missing.")
-        expect(form.at_css("input[type='submit']")["value"]).to eq("Complete & activate in #{ShopifyHelpers::SHOP}")
+        expect(form.at_css("button[type='submit']").text.squish).to eq("Complete & activate in #{ShopifyHelpers::SHOP}")
         expect(form.text.squish).to include("Adds what the draft lacks and then makes it visible to customers in the live shop")
         expect(main_action.text.squish).to eq("Complete & activate in #{ShopifyHelpers::SHOP}")
         expect(html.at_css("#latest-push").text).to include("still_missing")
@@ -517,7 +517,7 @@ RSpec.describe "Admin shop section", type: :request do
 
       shop.instance_variable_get(:@refused).clear
       preview(prepared)
-      expect(form.at_css("input[type='submit']")["value"]).to eq(label)
+      expect(form.at_css("button[type='submit']").text.squish).to eq(label)
     end
   end
 

@@ -118,7 +118,8 @@
             <%= form.hidden_field :basis_id, value: chain.basis.id, id: nil %>
             <%= form.hidden_field :digest, value: chain.digest, id: nil %>
             <%= form.hidden_field :shop, value: shop.domain, id: nil %>
-            <%= form.submit chain.label(shop.domain), class: "btn btn-danger" %>
+            <%# A button element, not an input: its words wrap on a narrow screen, whatever the length of the shop's domain. %>
+            <%= form.button chain.label(shop.domain), type: "submit", name: nil, class: "btn btn-danger" %>
             <p class="text-xs text-muted">
               <%= Shopify::PushAndActivate::SENTENCES.fetch(chain.kind) %> in the live shop <span class="font-mono font-semibold text-ink"><%= shop.domain %></span>.
               Nothing is asked again: the shop is read before each write, and it stops at whatever the push below did not show. It runs in the background and is not repeated when it fails.
