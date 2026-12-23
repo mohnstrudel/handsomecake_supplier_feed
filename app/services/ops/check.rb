@@ -116,7 +116,7 @@ module Ops
       shop_credentials
       api_version
       if FeedSettings.shopify_admin_push_enabled?
-        optional("SHOPIFY_ADMIN_PUSH_ENABLED", "on: a person may confirm a push of one product in the admin interface (not needed for stage 1)")
+        optional("SHOPIFY_ADMIN_PUSH_ENABLED", "on: a person may confirm a push of one product in the admin interface, and create a franchise's entry by confirming it (not needed for stage 1)")
       else
         optional("SHOPIFY_ADMIN_PUSH_ENABLED", "off: the admin interface makes dry runs only (not needed for stage 1)")
       end

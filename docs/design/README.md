@@ -40,6 +40,7 @@ approved, a name the app does not have), the rule holds.
 | the section "Shop" of that tab, the stock, a successor panel | `admin/preparations/_shop` (the status, the action, the pushes, what the shop has), `_push` (one push), `_stock` (the stock, the purchases, the discounts), `_successors`; the words of a stock row in `Admin::StockHelper`; every condition in `Shopify::Overview` | `product_forms_spec.rb`, `product_page_spec.rb`, `shop_spec.rb`, `successors_spec.rb` |
 | the page that confirms a write | `admin/shop/confirm`, and `admin/shop/_sends` (the list of what a dry run would send, which the section "Shop" shows too) | `product_forms_spec.rb` (one form, its three controls, the red button), `shop_spec.rb`, `frame_spec.rb` |
 | the page "Purchases" (StoreMate's export, #107) | `admin/storemate_uploads/index`, `show`, `_warehouses`, `_list` (the tabs); the words in `Admin::StockHelper`; every number and list in `Stock::Storemate::Holdings` | `spec/requests/admin/storemate_uploads_spec.rb`, `spec/services/stock/storemate/holdings_spec.rb` |
+| the page "Franchises" (#115) | `admin/franchises/index`, `_row` (one franchise); the words of an attempt and of the button in `Admin::FranchisesHelper`; every row, the categories and whether the app creates an entry in `Admin::FranchiseList` | `spec/requests/admin/franchises_spec.rb` (the cells by `data-category`, `data-shop`, `data-similar`, `data-attempt`; the form by `data-entry-form`) |
 | the tab "Supplier data" | `admin/products/show` | `spec/requests/admin/products_spec.rb` (the words), `product_page_spec.rb` (where the buttons stand, the gallery's addresses, what is folded) |
 | the tab "History" | `Admin::HistoryHelper` (the order and the grouping of the timeline), `admin/products/history`, `_history_entry` (one entry) | `spec/helpers/admin/history_helper_spec.rb`, `product_page_spec.rb`, `imports_spec.rb` |
 
@@ -639,6 +640,36 @@ images. Below the mockup's fold the page goes on with the open points (above
 the details, so that what is to settle comes first), the descriptions, the
 successor panel, "Shop", the steps and the supplier's listings, which the
 mockup does not show.
+
+## The page "Franchises"
+
+One table of the directory, rebuilt with the tokens for #115: the franchise
+with its state and origin, its products, its category, what the shop has,
+and the three things a person decides (a rename, a merge, "Confirm"). It
+reads the database only (`Admin::FranchiseList`); no request of the page
+contacts the shop.
+
+* **Category**: the shop's category as text where the shop's products
+  agree, otherwise a `<select>` of the shop's categories with "Set", and
+  nothing to choose while the shop's entries were not read.
+* **In the shop**: the entry's name, "No entry" or "Not read", and under it
+  the latest attempt to create the entry as a badge with its words
+  ("creating…", "created", "already there, linked", "not created", "not
+  known: look in Shopify"; the tone only supports the words), who asked and
+  when, and the reason of an attempt that created nothing.
+* **The one button that leads to a write** is `btn-danger`, names the
+  shop's domain ("Confirm and create in ‹domain›", "Create in ‹domain›",
+  "Try again in ‹domain›", each with "Not the same: " before it where the
+  row names similar entries) and stands in a form that carries the domain:
+  no dialog, no script, one such button a row. While the app creates no
+  entry (the switch is off, or Shopify is not configured) the button is the
+  plain "Confirm" it was, and no `btn-danger` is on the page.
+* **While an attempt is under way** the card reloads every four seconds
+  (`refresh_controller.js`, as the section "Shop" of a product does) and
+  the row offers no second button.
+
+The merge keeps its `data-turbo-confirm`, as before: it writes the
+directory only.
 
 ## The logo
 

@@ -100,7 +100,7 @@ it works.
 | `app/services/imports/image_order.rb`, `steps/order_images.rb`, `app/services/ai/prompts/image_framing.rb`, `app/services/ai/tasks/describe_framing.rb` | The first two images of a new product in the shop: the model's description of each approved photo (`ImageFraming`), the rule that picks the first and the second (`ImageOrder`), the one reader of the shop's order (`ImageOrder.arrange`, `PreparedProduct#shop_images`), the step `image_order`, and the two places on `prepared_products`. |
 | `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/models/scheduled_draft.rb`, `app/models/scheduled_maintenance.rb`, `app/models/automation_stop.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/controllers/admin/automation_stops_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), `Drafts` (the stages `drafts` and `activate`: creates new products as drafts; one attempt per product, table `scheduled_drafts`; an administrator's stop, table `automation_stops`), `DraftCheck` (why it does not create a product by itself), `Activations` (the stage `activate`: activates the run's own drafts; one attempt per product, table `scheduled_activations`, `app/models/scheduled_activation.rb`), `ActivationCheck` (which drafts, and why one waits), `Writer` (the third place that writes: builds the scheduled run's writing clients), `Maintenances` (keeps the stock where the owner released it; its attempts, table `scheduled_maintenances`), `MaintenanceCheck` (what calls for a maintenance run, and why a product waits), `Mode` (what the scheduled run may write now, for the pill of the dashboard and of Shop import's status bar: the stage and the releases, read through `Writer::RELEASES`; it decides nothing, and no run and no writer calls it), and its page and panel in the admin interface. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
-| `app/services/franchises/`, `app/services/admin/franchise_list.rb`, `app/views/admin/franchises/` | `Directory`: the shop's franchises, their spellings and characters, and the category a person files one under (#115: one of the shop's categories of the latest reading, `Shopify::References#categories`; the shop's own products come first). `Admin::FranchiseList`: what the page "Franchises" reads, from the database alone. |
+| `app/services/franchises/`, `app/services/admin/franchise_list.rb`, `app/views/admin/franchises/` | `Directory`: the shop's franchises, their spellings and characters, and the category a person files one under (#115: one of the shop's categories of the latest reading, `Shopify::References#categories`; the shop's own products come first). `Admin::FranchiseList`: what the page "Franchises" reads, from the database alone. `ShopEntry`: the one write of that page, the entry of a franchise a person confirmed (#115: a fresh and complete reading of the type under `Lock`, an entry of the name linked instead, `Similarity` for a similar one, `metaobjectCreate` once, the read-back); `app/jobs/franchise_push_job.rb`, the fourth place that builds a writing client, and its ledger, table `franchise_pushes` (`app/models/franchise_push.rb`); the row's words in `app/helpers/admin/franchises_helper.rb`. |
 | `app/services/shopify/push.rb`, `maintenance.rb`, `listing_reading.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, the discounts, and for a product the import created its price, cost and warehouse location), `ListingReading` (the supplier's listings a run that would create reads again for the starting stock), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
 | `app/services/stock/`, `app/services/stock/storemate/`, `app/services/discounts/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `discount.rb`, `stock_webhook_event.rb`, `storemate_upload.rb`, `storemate_purchase.rb`, `storemate_warehouse.rb`, `app/controllers/admin/storemate_uploads_controller.rb`, `storemate_warehouses_controller.rb`, `app/views/admin/storemate_uploads/`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), discounts (table `discounts`, `Discounts::Policy`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`); StoreMate's purchases export as a person uploads it (`Storemate::Export`, `Units`, `UnlinkedSales`, `Table`, `Intake`, `Lock`: read in the request, kept without a customer's data; `Storemate::Holdings`: the free units per variant, for the page "Purchases" and the proposal at a take-over; tables `storemate_uploads`, `storemate_purchases`, `storemate_warehouses`). |
 | `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, `ReferenceReading`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); how the shop is asked for a product it has (`Catalogue`: every product, read completely; `Likeness`: when a studio and a name agree; `DuplicateReport`, `bin/rails shopify:duplicates`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
@@ -840,7 +840,7 @@ Read `docs/IMPORT.md` first.
   without naming what it includes; a completion, a price, a cost, a
   warehouse location or a discount on a schedule is the owner's to
   release, ticket by ticket (#30 part 2). Nothing else starts a preparation on a schedule, and
-  nothing but the three places below writes to a shop (rule 12 applies in
+  nothing but the four places below writes to a shop (rule 12 applies in
   spirit).
 * **In the stages `drafts` and `activate` the scheduled run creates a new
   product as a draft, and `Imports::Automation::Drafts` does nothing
@@ -1030,12 +1030,14 @@ Read `docs/SHOPIFY.md` first.
   Shopify gem that opens its own connections (rule 6), no REST Admin API, no
   browser automation.
 * **The client reads only, unless it was built to write.** It refuses a
-  document that is not a query before anything is sent. Exactly three places
-  build a client with `allow_mutations: true` and a Seal client with
-  `allow_writes: true` (owner, 2026-12-09; the third: owner, 2026-12-10,
-  #28), and each builds them only when
-  `Shopify::WriteConfirmation` says that who, which products and which shop
-  (the configured domain) were said:
+  document that is not a query before anything is sent. Exactly four places
+  build a client with `allow_mutations: true`, and the first three a Seal
+  client with `allow_writes: true` (owner, 2026-12-09; the third: owner,
+  2026-12-10, #28; the fourth: owner, 2026-12-23, #115), and each builds
+  them only when
+  `Shopify::WriteConfirmation` says that who, which products (for the
+  fourth: which franchise) and which shop (the configured domain) were
+  said:
   1. the task `shopify:push`, for one run, when the operator said who
      (`BY`), which products (`PRODUCTS`) and which shop (`CONFIRM`);
   2. `ShopPushJob`, which the confirmed admin action queues and nothing else
@@ -1071,14 +1073,38 @@ Read `docs/SHOPIFY.md` first.
      #29); the last two with a Seal client that reads. Never
      `replace_own_skus`, never a completion, never a price (see "Changing
      the preparation of products").
+  4. `FranchisePushJob`, which the confirmed action of the page
+     "Franchises" queues and nothing else does, for one franchise (owner,
+     2026-12-23, #115: "nach dem Confirm soll ein Push an Shopify
+     erfolgen"). It requires that `SHOPIFY_ADMIN_PUSH_ENABLED` is on; that
+     a signed-in administrator pressed the button that names the shop's
+     domain, in the row that names the franchise, and carries that domain
+     in its POST (not a GET, not a dialog); and, checked again when the job
+     runs, that the switch is still on, the person is still an
+     administrator, the franchise is confirmed, has no entry and has the
+     name the button named, and the confirmed domain is the configured one.
+     It takes its request once (`franchise_pushes`, one open row per
+     franchise) and is never retried. Through `Franchises::ShopEntry`, its
+     one caller, and under a lock it reads the type's definition and every
+     entry of the type anew, to the last page, and then sends
+     `metaobjectCreate` and nothing else, once, and reads the entry back;
+     it builds no Seal client. Nothing is sent where the type requires
+     more than a name, where the shop has an entry of that name or of a
+     known spelling (it is linked), or where it has a similar one the
+     button had not carried (the row then names it, and the next click
+     creates). An outcome that is not known sends nothing again by itself:
+     a person's next click reads first.
 
-  There is no fourth place. Do not add one, a default that writes, a way
+  There is no fifth place. Do not add one, a default that writes, a way
   around one of the conditions or a second caller of `ShopPushJob`, of
+  `FranchisePushJob`, of `Franchises::ShopEntry`, of
   `Imports::Automation::Drafts`, of `Imports::Automation::Maintenances`, or
   of `Imports::Automation::Activations`, or of `Imports::Automation::Writer`
-  beyond those three, and do
-  not widen the job to several products, a schedule or `REPLACE_OWN_SKUS`.
-  `spec/services/shopify/push_spec.rb` checks that exactly these three places
+  beyond those named, and do
+  not widen a job to several products or franchises, a schedule or
+  `REPLACE_OWN_SKUS`, or the franchise job to another mutation, a
+  collection, a rename in the shop or another kind of entry.
+  `spec/services/shopify/push_spec.rb` checks that exactly these four places
   build a writing client, each from `Shopify::WriteConfirmation`.
 * **A write to the live shop needs the owner's word.** There is no test
   shop. For the task it is the word for that run: do not run `shopify:push`
@@ -1086,7 +1112,10 @@ Read `docs/SHOPIFY.md` first.
   the owner asked for that run (rule 12 applies in spirit). For the admin
   interface it is `SHOPIFY_ADMIN_PUSH_ENABLED`, which only the owner sets on
   the settings page or on the app, and with it each push is still one
-  product a person confirmed.
+  product a person confirmed. For the page "Franchises" it is the same
+  switch, and with it each creation is still one franchise a person
+  confirmed (#115; built as the plan assumes, not the owner's words: no
+  switch of its own).
   For the scheduled run it is the stage `drafts` or `activate` together with
   `IMPORT_AUTOMATION_SHOP`, which only the owner sets on the settings page
   or on the app; the first
@@ -1129,7 +1158,9 @@ Read `docs/SHOPIFY.md` first.
   token, which Shopify answers before it runs a request, are sent again. Do
   not give a mutation the HTTP client's retries.
 * **Every push is recorded** in `shop_pushes` with its steps, dry runs
-  included, and a finished row is never changed.
+  included, and a finished row is never changed. The creation of a
+  franchise entry is recorded in `franchise_pushes` the same way, and a
+  finished row is never changed.
 * **Nothing about the shop is a constant.** IDs of locations, sales channels,
   metafield definitions, metaobjects and selling plan groups are read from the
   shop and checked, not written into the code. The inspection takes known IDs
@@ -1144,9 +1175,18 @@ Read `docs/SHOPIFY.md` first.
 * **The shop's entries are used, never invented.** A franchise, scale,
   edition or colour the shop has no entry for is a problem of the plan that a
   person settles. Do not create an entry to make a product pass, an edition
-  least of all, and do not pick one of several locations for the stock. The
-  one exception is the owner's: a studio the shop lacks is created with its
-  name (`ProductPlan#creates`). Do not widen it to another kind of entry.
+  least of all, and do not pick one of several locations for the stock.
+  Two exceptions are the owner's. A studio the shop lacks is created with
+  its name, with the product (`ProductPlan#creates`). A franchise a person
+  confirmed on the page "Franchises" is created with its name by that
+  confirmation (owner, 2026-12-23, #115: "nach dem Confirm soll ein Push
+  an Shopify erfolgen"; `Franchises::ShopEntry`): never by a push, a plan,
+  a reading or the scheduled run, never for a model's proposal nobody
+  confirmed, and never where the shop, read anew, has an entry of that
+  name or of a known spelling, which is linked. Do not widen either to
+  another kind of entry. `franchise_not_in_shop` blocks every plan as
+  before, and the category of a franchise is a person's choice among the
+  shop's (`Franchises::Directory#set_category`), never a model's.
   The standard category of a new product is Shopify's, chosen by the owner
   by its full name (`ProductPlan::STANDARD_CATEGORY`, 2026-12-11), and read
   like an entry: its ID comes from the reading of the references, matched on
@@ -1159,7 +1199,8 @@ Read `docs/SHOPIFY.md` first.
   entry, whatever the browser sent. A value that is
   needed is created in Shopify; the button "Read the shop's entries again"
   reads them in a job (`ShopReferencesJob`), by queries, with a client built
-  to read. Do not add a form that creates an entry, a reading on a
+  to read. Do not add a form that creates an entry, other than "Confirm"
+  of the page "Franchises" (above), a reading on a
   schedule from it, or a JavaScript dependency for the list (a Stimulus
   controller over a plain `<select>`).
 * **A plan only reads.** `Shopify::ProductPlan` reads the database;

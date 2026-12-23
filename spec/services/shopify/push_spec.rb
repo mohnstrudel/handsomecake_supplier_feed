@@ -1197,12 +1197,12 @@ RSpec.describe Shopify::Push do
     end
   end
 
-  # By the owner's decisions there are exactly three places (AGENTS.md): the
+  # By the owner's decisions there are exactly four places (AGENTS.md): the
   # task, the job the confirmed admin action queues, and the scheduled run's
   # writer, for the drafts of the stages drafts and activate (#28; owner,
   # 2026-12-10: the automation also pushes products that have no problem),
   # the stock (#30) and the activations of the stage activate (owner,
-  # 2026-12-17, #29). Each builds both clients from what
+  # 2026-12-17, #29). Each of these three builds both clients from what
   # Shopify::WriteConfirmation says, and nothing else. The fourth place is
   # the job of the page "Franchises" (owner, 2026-12-23, #115: "nach dem
   # Confirm soll ein Push an Shopify erfolgen"), which builds one client,

@@ -10,7 +10,8 @@ module Seal
   #   write a person confirmed, and Imports::Automation::Writer, the
   #   scheduled run's creation of a draft in the stages drafts and activate
   #   (AGENTS.md). Its maintenance run of the stock alone and its
-  #   activation of a draft get a client that reads.
+  #   activation of a draft get a client that reads, and FranchisePushJob,
+  #   the fourth place that writes to Shopify, builds no Seal client.
   # * A change is sent once at the transport level: its HTTP client retries
   #   nothing after a timeout, a failed connection or a 5xx, since the
   #   request may have been carried out (max_retries: 0). Reading keeps the
