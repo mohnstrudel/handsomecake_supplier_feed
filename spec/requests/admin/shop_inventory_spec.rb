@@ -157,6 +157,21 @@ RSpec.describe "Admin shop inventory", type: :request do
       expect(cells(4)).to include("variant" => "Regular / 1:6", "available" => "1,200", "on-hand" => "1,201")
     end
 
+    it "is one table with its roles written out, whose numbers carry their column's name for the narrow layout" do
+      open_page
+
+      table = html.at_css("#list table[role='table']")
+      expect(html.css("#list table").size).to eq(1)
+      expect(table.css("thead, tbody").map { |part| part["role"] }.uniq).to eq(%w[rowgroup])
+      expect(table.css("tr").map { |line| line["role"] }.uniq).to eq(%w[row])
+      expect(table.css("thead th").map { |cell| cell["role"] }.uniq).to eq(%w[columnheader])
+      expect(table.css("tbody th").map { |cell| cell["role"] }.uniq).to eq(%w[rowheader])
+      expect(table.css("td").map { |cell| cell["role"] }.uniq).to eq(%w[cell])
+      # The name is the cell's attribute, shown by the stylesheet: the cell's text stays the number.
+      expect(row(1).css("td[data-label]").to_h { |cell| [ cell["data-cell"], cell["data-label"] ] })
+        .to eq("available" => "Available", "committed" => "Committed", "on-hand" => "On hand")
+    end
+
     it "marks the variants whose stock the import keeps, and says how the import knows a product" do
       open_page
 
