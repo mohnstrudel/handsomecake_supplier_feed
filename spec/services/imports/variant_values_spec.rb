@@ -2969,19 +2969,23 @@ RSpec.describe "Proposing edition and colour of variants" do
       end
 
       # The review passed; then the supplier's photo is gone, or is another
-      # file than the one approved.
+      # file than the one approved: the step fails, or it waits for the
+      # content review, which is due again by itself (#120).
       it "holds for a photo that cannot be fetched for the question, or is not the file the review approved: no model is asked" do
         {
-          "gone" => ->(image) { { failures: { image.product_image_id => Images::Error.new("The image could not be fetched.") } } },
-          "changed" => ->(image) { { files: { image.product_image_id => "another file" } } }
-        }.each do |name, trouble|
+          "gone" => [ ->(image) { { failures: { image.product_image_id => Images::Error.new("The image could not be fetched.") } } },
+                      { status: "failed", error: include("class" => "Images::Error") } ],
+          "changed" => [ ->(image) { { files: { image.product_image_id => "another file" } } },
+                         { status: "blocked", blocked_reason: "picture_changed", error: nil } ]
+        }.each do |name, (trouble, ended)|
           prepared = failing(openai_http(openai_refusal), external_id: name)
           AiResult.delete_all
           stub_model("Pair")
           requests = variant_requests.size
           prepare(prepared.reload, force: %w[variant_values], workspaces: workspaces_with(**trouble.call(prepared.images.first)))
 
-          expect(step(prepared)).to have_attributes(status: "failed", error: include("class" => "Images::Error")), name
+          expect(step(prepared)).to have_attributes(**ended), name
+          expect(prepared.steps.find_by!(name: "image_review").input_fingerprint.nil?).to be(name == "changed"), name
           expect(variant_requests.size).to eq(requests), name
           expect_nothing_written(prepared, name)
         end

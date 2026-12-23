@@ -33,7 +33,7 @@ module Ai
       OVERVIEWS = %w[whole most].freeze
 
       # result: "answered", "refused", "unusable" (cut off or garbled) or
-      # "unavailable" (a photo is gone or changed since its review). facts:
+      # "unavailable" (a photo is gone or cannot be read). facts:
       # { SHA-256 => Imports::ImageOrder::Facts } for the photos the answer
       # described usably. photos: how many were shown.
       Result = Data.define(:result, :facts, :detail, :photos, :cached, :model) do
@@ -64,6 +64,10 @@ module Ai
         end
       rescue UnusableAnswerError => e
         outcome("unusable", {}, e.message, (numbered || {}).size, false)
+      rescue Images::ChangedError
+        # Another file than the review approved is no missing photo: its
+        # content review is due again (Imports::Pipeline; #120).
+        raise
       rescue Http::NotFoundError, Images::Error => e
         # A refusal by the image host (Http::BlockedError, RobotsDisallowedError)
         # is not caught: it ends the run (AGENTS.md, rule 7).

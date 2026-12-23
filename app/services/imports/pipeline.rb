@@ -16,6 +16,11 @@ module Imports
   #   that do not depend on it still run: a price needs no model.
   # * A step that fails is tried again on later runs, IMPORT_STEP_MAX_ATTEMPTS
   #   times for the same input. Then it waits for a person.
+  # * A step that was to show a model a photo and found another file than
+  #   the one the content review approved (Images::ChangedError) has not
+  #   failed: the picture is not shown, the content review of the product
+  #   is due again, and the step waits for it (#120). The next run reviews
+  #   what the supplier has now and goes on from there.
   # * A product a person paused or ruled out, or one that was joined into a
   #   product of the shop, is not worked on at all, whoever starts the run;
   #   a product that becomes held while its steps run (a step joined it) is
@@ -47,6 +52,12 @@ module Imports
     # (Steps::ProposeVariantValues): with the same input it waits on, and
     # its input names whether the review succeeded.
     WAITING_FOR_REVIEW = "waiting_for_image_review".freeze
+    # A step found a photo that is no longer the file the content review
+    # approved (Images::ChangedError): the review is due again, and the
+    # step runs after it. Not one of the waits that stay: a run tries it
+    # again, and where the picture still is another, the review is due
+    # once more.
+    PICTURE_CHANGED = "picture_changed".freeze
 
     # ran: the names of the steps that were executed. locked: another
     # process is working on the product. ai_stop: why no model can be asked
@@ -237,8 +248,24 @@ module Imports
       # and the step is not tried again by itself.
       @supplier_refused = true
       failed(record, e, FeedSettings.import_step_max_attempts)
+    rescue Images::ChangedError => e
+      review_again(e.image) ? block(record, PICTURE_CHANGED, attempts) : failed(record, e, attempts)
     rescue StandardError => e
       failed(record, e, attempts)
+    end
+
+    # A photo of the product is no longer the file its content review
+    # approved, by its bytes and by what the origin says (Images::ReviewedFile):
+    # the review's record no longer holds for its input, as after a
+    # decision that makes a step due, and the next run reviews the files
+    # the supplier has now. Only for an image of this product, whose lock
+    # the run holds, and only where a review stands. Whether it was so.
+    def review_again(image)
+      return false unless image.product_id == @prepared.supplier_product&.id
+
+      due = ImportStep.where(prepared_product_id: @prepared.id, name: Steps::ReviewImages.step_name, status: "succeeded").update_all(input_fingerprint: nil)
+      EventLog.info("import.review_due", prepared_product: @prepared.id, image: image.id) if due.positive?
+      due.positive?
     end
 
     # Whether the product is held now, as the database has it: a step may

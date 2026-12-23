@@ -30,7 +30,7 @@ module Imports
       KEPT = {
         "refused" => "The model refused to describe the photos: the supplier's order stays.",
         "unusable" => "The model's description of the photos was cut off or garbled: the supplier's order stays.",
-        "unavailable" => "A photo is gone at the supplier or changed since its review: the supplier's order stays."
+        "unavailable" => "A photo is gone at the supplier or cannot be read: the supplier's order stays."
       }.freeze
 
       # The photos shown, the places a person set that still name an approved
