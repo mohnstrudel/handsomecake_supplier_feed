@@ -177,6 +177,8 @@ RSpec.describe Imports::Automation::MaintenanceCheck do
     end
 
     it "waits once the scheduled run wrote its stock six times this business day (restless)" do
+      # At noon: the example's rows are minutes and hours old, and at night that is another business day.
+      travel_to(Time.current.noon)
       prepared = kept(availability: "out_of_stock")
       5.times { |index| stock_attempt(prepared, at: (index + 1).minutes.ago) }
       expect(refusal(prepared)).to be_nil

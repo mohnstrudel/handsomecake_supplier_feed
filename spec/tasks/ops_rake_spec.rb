@@ -192,6 +192,8 @@ RSpec.describe "rake ops:check" do
       let(:supplier) { create(:fnc_supplier) }
 
       it "is ready to be switched on once stage 2 runs, is on in the stage activate, and a stop or an unknown attempt is a !!" do
+        # At noon: the example's rows are minutes and hours old, and at night that is another business day.
+        travel_to(Time.current.noon)
         seed_ai_prices
         scheduled_runs(supplier)
         named = stage_one.merge("IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP)
@@ -509,6 +511,8 @@ RSpec.describe "rake ops:check" do
     end
 
     it "marks a last report older than yesterday only when mail and its recipients are set" do
+      # At noon: the example's rows are minutes and hours old, and at night that is another business day.
+      travel_to(Time.current.noon)
       report(Date.current - 3, not_sent_reason: "no_recipient", created_at: 3.days.ago)
 
       without = check
