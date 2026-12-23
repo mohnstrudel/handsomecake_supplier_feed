@@ -13,7 +13,7 @@ RSpec.describe "The frame of the admin interface", type: :request do
   # The entries of the sidebar in their order, each with the address it leads to.
   LINKS = [
     [ "Dashboard", "/admin" ],
-    [ "Products", "/admin/imports" ], [ "Shop import", "/admin/imports" ], [ "Supplier catalog", "/admin/products" ],
+    [ "Products", "/admin/imports" ], [ "Shop import", "/admin/imports" ], [ "Supplier catalog", "/admin/products" ], [ "Shop inventory", "/admin/shop_inventory" ],
     [ "Synchronisation", "/admin/sync_runs" ], [ "Supplier syncs", "/admin/sync_runs" ], [ "Scheduled runs", "/admin/import_runs" ], [ "Purchases", "/admin/storemate_uploads" ],
     [ "Connected apps", "/admin/connected_apps" ],
     [ "Settings", "/admin/settings" ]
@@ -40,6 +40,7 @@ RSpec.describe "The frame of the admin interface", type: :request do
     "admin/products#history" => "Products",
     "admin/preparations#show" => "Products",
     "admin/shop#confirm" => "Products",
+    "admin/shop_inventory#show" => "Shop inventory",
     "admin/sync_runs#index" => "Supplier syncs",
     "admin/sync_runs#show" => "Supplier syncs",
     "admin/import_runs#index" => "Scheduled runs",
@@ -106,6 +107,7 @@ RSpec.describe "The frame of the admin interface", type: :request do
       "admin/products#history" => history_admin_product_path(listing),
       "admin/preparations#show" => admin_product_preparation_path(listing),
       "admin/shop#confirm" => "#{push_admin_product_shop_path(listing)}?preview=#{dry_run.id}",
+      "admin/shop_inventory#show" => admin_shop_inventory_path,
       "admin/sync_runs#index" => admin_sync_runs_path,
       "admin/sync_runs#show" => admin_sync_run_path(run),
       "admin/import_runs#index" => admin_import_runs_path,
@@ -169,6 +171,8 @@ RSpec.describe "The frame of the admin interface", type: :request do
       get admin_imports_path
       expect(shown.call).to eq([ "Products" ])
       get admin_products_path
+      expect(shown.call).to eq([ "Products" ])
+      get admin_shop_inventory_path
       expect(shown.call).to eq([ "Products" ])
       get admin_import_runs_path
       expect(shown.call).to eq([ "Synchronisation" ])
