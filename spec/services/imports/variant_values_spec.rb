@@ -3601,6 +3601,35 @@ RSpec.describe "Proposing edition and colour of variants" do
       expect(variant_requests).to be_empty
     end
 
+    # An extra that is there or not beside the names of two figures and
+    # both: "Both" is read by code as the set, so its two variants kept the
+    # gap when the run had read the person's edition of every variant. A
+    # record taken before this rule holds, and its step is a person's to run.
+    it "ends for an extra beside two figures and both, also for a record that was taken with the editions" do
+      extra = [ "Extra Bust", "No" ]
+      stub_model("Messmer", "Extra Bust" => { "edition" => "Bonus" }, "No" => {}, "Messmer" => {}, "Rossi" => {})
+      product = listing(studio: "Dragon Studio", character: "Messmer", variants: [ "Messmer", "Rossi", "Both" ].product(extra).each_with_index.map { |(figure, dlc), index|
+        [ "v#{index}", { "DLC" => dlc, "Version" => figure } ]
+      })
+      prepared = run(product)
+      expect(review_codes(prepared)).to include("variant_values_missing")
+
+      chosen = [ "Exclusive A", "Regular A", "Exclusive B", "Regular B", "Exclusive Combo", "Combo" ]
+      set(prepared, chosen)
+      prepare(prepared)
+      expect(prepared.reload.state).to eq("ready")
+      expect(review_codes(prepared)).to be_empty
+
+      gap = [ { "code" => "variant_values_missing", "detail" => "Variant \"Both / No\": DLC and Version each give an edition; a variant has one." } ]
+      step(prepared).then { |record| record.update_columns(result: record.result.merge("review" => gap)) }
+      Imports::State.refresh!(prepared.reload)
+      expect(prepared.state).to eq("review")
+
+      expect(prepare(prepared, force: [ "variant_values" ]).ran).to include("variant_values")
+      expect(prepared.reload.state).to eq("ready")
+      expect(editions(prepared)).to eq(chosen)
+    end
+
     # The variants' gap goes with the decision. The SKUs the variants could
     # not get without an edition are the step identity's, which the queued
     # run writes: its reason stands until then, and so the product is not

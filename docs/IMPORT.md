@@ -880,7 +880,10 @@ asked for where a variant's value is not theirs to give: two options that
 each give an edition, or each a colour, are no gap for a variant whose
 edition, or colour, a person set, that the shop has, or that is left out for
 its price (until it returns); and more values than one question takes are no
-gap once every variant with such a value has its edition from a person. Check
+gap once every variant with such a value has its edition from a person. Where
+every variant that is offered has its edition from a person or is the shop's
+and check 12 finds nothing among them, no gap is left at all, also none about
+an entry the shop lacks or an answer that could not be used; a doubt stays. Check
 12 then counts what the variants end up with (`Imports::VariantCompleteness`).
 The variants' gap also goes **with the decision**, before the run it queues
 (`Imports::State`): where the step has not read the variants as they are now

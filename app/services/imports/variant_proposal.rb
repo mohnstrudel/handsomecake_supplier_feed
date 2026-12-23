@@ -288,6 +288,8 @@ module Imports
       worded_options = options.select { |option| worded.key?(option.number) && !asked_options.include?(option) }
       @lines |= lines(entries, worded_options) if worded_options.any?
 
+      @gaps.clear if set_by_people?(assignments)
+
       Result.new(assignments: assignments, gaps: @gaps.uniq, doubts: @doubts, used: usable ? true : false, lines: @lines, worded: worded_options.any?,
                  doubted: @doubts.flat_map { |text| @doubted_keys[text] } | @unseen_doubts, unseen: @unseen_doubts)
     end
@@ -1149,11 +1151,26 @@ module Imports
       end
     end
 
+    # A person set the edition of every variant that is offered, or the shop
+    # has it, and nothing is missing among them: whatever the options, the
+    # model or its answer left open is no reason to wait any more (#116). A
+    # doubt is no gap and stays. An edition a person left empty settles
+    # nothing.
+    def set_by_people?(assignments)
+      offered = @listed.map { |variant| @prepared[variant.variant_key] }.reject { |prepared| prepared&.excluded? }
+      return false unless offered.any? && offered.all? { |prepared| prepared && prepared.edition.present? && (in_shop?(prepared) || prepared.locked?("edition")) }
+
+      VariantCompleteness.gaps(outcome(assignments)).empty?
+    end
+
     # Complete and distinct (check 12; Imports::VariantCompleteness), over
     # the listed variants that are not excluded, with a person's values and
     # those of a variant the shop has as they are.
-    def complete(assignments)
-      rows = @listed.filter_map do |variant|
+    def complete(assignments) = @gaps.concat(VariantCompleteness.gaps(outcome(assignments)))
+
+    # [ [ the variant's name, what it ends up with ] ]
+    def outcome(assignments)
+      @listed.filter_map do |variant|
         prepared = @prepared[variant.variant_key]
         next if prepared&.excluded?
 
@@ -1163,7 +1180,6 @@ module Imports
         }
         [ variant.name.presence || variant.variant_key, values ]
       end
-      @gaps.concat(VariantCompleteness.gaps(rows))
     end
 
     # What a variant ends up with: a person's value, the value a variant of
