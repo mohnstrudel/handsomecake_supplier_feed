@@ -81,4 +81,70 @@ RSpec.describe RecordVersionLinesBefore do
     expect(lines_step(plain)).to be_nil
     expect(lines_step(ran)).to be_present
   end
+
+  # End to end: products as the code before the step left them (every other
+  # step's record as it is, none of this step, no line), then the deploy.
+  describe "products prepared before the deploy" do
+    include ShopifyHelpers
+
+    let(:supplier) { create(:fnc_supplier) }
+
+    before do
+      seed_ai_prices
+      store_rate
+      create(:franchise, name: "Elden Ring")
+      store_shop_values(editions: %w[A B Regular Deluxe])
+      stub_openai_pipeline
+    end
+
+    def left_before(values, external_id:, in_shop: false)
+      listing = supplier_listing(
+        supplier: supplier, original_title: "【PRE-ORDER】Some Studio 1:6 Pair #{external_id}", franchise: "Elden Ring", character: "Pair #{external_id}", studio: "Some Studio",
+        scale: "1:6", release_date: Date.new(2027, 6, 30), release_date_precision: "day", external_id: external_id,
+        variants: values.each_with_index.map { |value, index| { variant_key: "v#{index}", name: value, options: { "Version" => value }, full_price: BigDecimal("300") } }
+      )
+      prepared = prepare(listing).prepared
+      if in_shop
+        prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{prepared.id}", origin: "created", linked_by: "owner@example.com")
+        prepare(prepared)
+      end
+      PreparedVersionLine.where(prepared_product: prepared).delete_all
+      prepared.steps.where(name: "version_lines").delete_all
+      Imports::State.refresh!(prepared.reload)
+    end
+
+    def due(prepared) = Imports::Pipeline.new(PreparedProduct.find(prepared.id), ai_blocker: nil).due_step
+    def standing(prepared) = prepared.reload.attributes.slice("state", "eligibility", "review_reasons", "notes", "prepared_at", "title", "copy", "translations")
+
+    it "makes nothing due where no variant holds a letter, in the shop or not" do
+      plain = left_before(%w[Regular Deluxe], external_id: "plain")
+      sold = left_before(%w[Regular Deluxe], external_id: "sold", in_shop: true)
+      before = [ plain, sold ].map { |prepared| standing(prepared) }
+
+      migration.up
+
+      expect([ due(plain), due(sold) ]).to eq([ nil, nil ])
+      expect([ prepare(plain).ran, prepare(sold).ran ]).to eq([ [], [] ])
+      expect([ plain, sold ].map { |prepared| standing(prepared) }).to eq(before)
+      expect(Imports::Automation::Selection.new(since: nil).call.prepared).to be_empty
+    end
+
+    it "leaves a lettered product due for this step alone: its lines are written once, without a model, and its state stays" do
+      lettered = left_before([ "A: Tokomaki", "B: Sufolaki" ], external_id: "lettered")
+      sold = left_before([ "A: Tokomaki", "B: Sufolaki" ], external_id: "lettered-sold", in_shop: true)
+      before = [ lettered, sold ].map { |prepared| standing(prepared) }
+      requests = openai_requests.size
+
+      migration.up
+
+      expect(ImportStep.where(name: "version_lines")).to be_empty
+      expect([ due(lettered), due(sold) ]).to eq(%w[version_lines version_lines])
+      expect(Imports::Automation::Selection.new(since: nil).call.prepared).to contain_exactly(lettered, sold)
+      expect([ prepare(lettered).ran, prepare(sold).ran ]).to eq([ %w[version_lines], %w[version_lines] ])
+      expect(openai_requests.size).to eq(requests)
+      expect([ lettered, sold ].map { |prepared| standing(prepared) }).to eq(before)
+      expect([ lettered, sold ].map { |prepared| prepared.reload.version_lines_for }).to eq([ [ %w[A Tokomaki], %w[B Sufolaki] ] ] * 2)
+      expect([ due(lettered), due(sold) ]).to eq([ nil, nil ])
+    end
+  end
 end

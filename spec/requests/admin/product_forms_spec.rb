@@ -123,7 +123,11 @@ RSpec.describe "The forms of a product's page", type: :request do
     [ "post", "/admin/products/:id/reparse", [], nil ],
     [ "post", "/admin/products/:id/retry_images", [], nil ],
     [ "patch", "/admin/products/:id/review", %w[_method], nil ],
-    [ "patch", "/admin/products/:id/review?state=reopen", %w[_method], nil ]
+    [ "patch", "/admin/products/:id/review?state=reopen", %w[_method], nil ],
+    # 40, 41: new with #117, no row of the rebuild: "Save lines" of the panel "What the letters stand for", with a
+    # field per letter the variants hold, and "Unlock" of a line a person wrote.
+    [ "patch", "/admin/products/:id/preparation/version_lines", %w[_method commit version_lines[A] version_lines[B]], nil ],
+    [ "patch", "/admin/products/:id/preparation/version_lines/unlock?label=A", %w[_method], nil ]
   ].freeze
 
   before do
@@ -205,6 +209,19 @@ RSpec.describe "The forms of a product's page", type: :request do
     prepared.reload.steps.find_by!(name: "copy").update!(status: "failed", attempts: 3, error: { "class" => "Ai::Error", "message" => "boom" })
     expect(prepared.reload.state).to eq("review")
     stub_openai_pipeline
+    listing
+  end
+
+  # A product whose variants hold the letters A and B, with a line a person wrote for A (rows 40, 41).
+  def lettered
+    store_shop_values(editions: %w[A B Regular Deluxe])
+    listing = supplier_listing(
+      **attributes, studio: "Letter Studio", external_id: "13", source_url: "https://www.fanaticanimestore.com/lettered/",
+      variants: [ "A: Tokomaki", "B: Sufolaki" ].map { |value| { variant_key: value[0].downcase, name: value, options: { "Version" => value }, full_price: BigDecimal("609") } }
+    )
+    prepared = prepare(listing).prepared
+    expect(prepared.variants.map(&:edition)).to eq(%w[A B])
+    Imports::Decisions.new(prepared, by: admin.email).correct_version_lines("A" => "Tokomaki, the elder")
     listing
   end
 
@@ -335,6 +352,10 @@ RSpec.describe "The forms of a product's page", type: :request do
     held = supplier_listing(**attributes, studio: "Held Studio", external_id: "12", source_url: "https://www.fanaticanimestore.com/held/")
     Imports::Decisions.new(prepare(held).prepared, by: admin.email).pause("Waiting.")
     look_at(admin_product_preparation_path(held), held)
+
+    # Lettered variants, and a line a person wrote (rows 40, 41).
+    with_letters = lettered
+    look_at(admin_product_preparation_path(with_letters), with_letters)
 
     released do
       # Row 34: the page that confirms a push that would create the product.
