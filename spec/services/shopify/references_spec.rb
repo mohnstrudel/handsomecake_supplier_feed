@@ -73,6 +73,9 @@ RSpec.describe Shopify::References do
     it "keeps an entry the import added while the shop was being read, and lets the next reading decide about it" do
       refresh
       described_class.add_entry(type: "franchise", shop_id: "gid://shopify/Metaobject/980", handle: "added-before", name: "Added before the reading", now: 1.second.ago)
+      # Only a row the import added is kept: any other row the reading lacks goes, whatever its time says.
+      ShopReference.create!(kind: "entry", reference_type: "franchise", shop_id: "gid://shopify/Metaobject/981", handle: "read-later", name: "Read later", name_key: described_class.key("Read later"),
+                            data: {}, read_at: 1.minute.from_now)
       added = false
       during = lambda do |variables|
         unless added

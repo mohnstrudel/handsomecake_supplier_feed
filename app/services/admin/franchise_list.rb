@@ -87,10 +87,12 @@ module Admin
               spelled: spelled, similar: similar, gone: linked && entry.nil? && read?, push: push)
     end
 
+    # A franchise linked to an entry the shop no longer shows is one to
+    # settle, like one without an entry.
     def place(row)
       return 0 if row.franchise.proposed?
 
-      row.in_shop? ? 2 : 1
+      row.in_shop? && !row.gone ? 2 : 1
     end
 
     # The shop's entries under the official name or a spelling of the
@@ -105,10 +107,13 @@ module Admin
     # The shop's entries with a similar name: those of the latest reading,
     # and those the latest attempt's own reading found, which the stored
     # reading may lack. Naming them is what lets the next attempt pass.
+    # Only an entry with an ID of the shop's is named: a person may say the
+    # franchise is that entry, and the link is its ID.
     def similar_to(franchise, push)
       names = [ franchise.name, franchise.official_name ].compact.map { |name| Franchises::Similarity.read(name) }
       stored = read_entries.select { |_entry, read| names.any? { |name| Franchises::Similarity.similar?(name, read) } }.map { |entry, _read| named(entry) }
-      (stored + Array(push&.similar_entries).grep(Hash).map { |entry| entry.slice("id", "name", "handle") }).uniq { |entry| entry["id"] }
+      (stored + Array(push&.similar_entries).grep(Hash).map { |entry| entry.slice("id", "name", "handle") })
+        .select { |entry| entry["id"].to_s.match?(Franchises::ShopEntry::ID) && entry["name"].present? }.uniq { |entry| entry["id"] }
     end
 
     def named(entry) = { "id" => entry.shop_id, "name" => entry.name, "handle" => entry.handle }

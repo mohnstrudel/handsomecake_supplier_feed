@@ -39,11 +39,25 @@ RSpec.describe Admin::FranchiseList do
     franchise = create(:franchise, name: "Sakamoto Days", status: "confirmed")
     FranchisePush.create!(franchise: franchise, franchise_name: "Sakamoto Days", requested_by: "anna@example.com", shop_domain: "test-shop.myshopify.com", status: "similar",
                           detail: "Similar.", started_at: Time.current, finished_at: Time.current,
-                          similar_entries: [ { "id" => near.shop_id, "name" => "Sakamoto Day" }, { "id" => "gid://shopify/Metaobject/902", "name" => "Sakamoto", "handle" => "sakamoto", "more" => 1 }, "junk" ])
+                          similar_entries: [ { "id" => near.shop_id, "name" => "Sakamoto Day" }, { "id" => "gid://shopify/Metaobject/902", "name" => "Sakamoto", "handle" => "sakamoto", "more" => 1 }, "junk",
+                                             # Only an entry a person could say the franchise is: an ID of the shop's, and a name.
+                                             { "id" => "903", "name" => "Sakamoto Days Film" }, { "id" => "gid://shopify/Product/904", "name" => "Sakamoto Days Film" },
+                                             { "id" => "gid://shopify/Metaobject/905" } ])
 
     expect(row_of(franchise).similar).to eq(
       [ { "id" => near.shop_id, "name" => "Sakamoto Day", "handle" => "sakamoto-day" }, { "id" => "gid://shopify/Metaobject/902", "name" => "Sakamoto", "handle" => "sakamoto" } ]
     )
+  end
+
+  it "lists a franchise linked to an entry the shop no longer shows with those to settle, before the franchises of the shop" do
+    gone = create(:franchise, name: "Zeta Saga", status: "confirmed", shopify_metaobject_id: "gid://shopify/Metaobject/970")
+    without = create(:franchise, name: "Alpha Saga", status: "confirmed")
+    proposed = create(:franchise, name: "Omega Saga", status: "proposed")
+
+    names = described_class.new.rows.map { |row| row.franchise.name }
+
+    expect(names.first(3)).to eq([ proposed.name, without.name, gone.name ])
+    expect(names.drop(3)).to eq(names.drop(3).sort_by(&:downcase)).and include("Elden Ring")
   end
 
   # Review of #115: an entry under a spelling of the franchise was "No entry".

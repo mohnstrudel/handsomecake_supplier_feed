@@ -1098,8 +1098,8 @@ Read `docs/SHOPIFY.md` first.
      creates). An outcome that is not known sends nothing again by itself:
      a person's next click reads first. The page's "It is …" and "Forget
      the link" write the directory only, and a sentence stored with an
-     attempt names no button: the row says what to do, from what holds
-     when it is read.
+     attempt names no button that may be gone when it is read: the row
+     says what to do, from what holds then.
 
   There is no fifth place. Do not add one, a default that writes, a way
   around one of the conditions or a second caller of `ShopPushJob`, of

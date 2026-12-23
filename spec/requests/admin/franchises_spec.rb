@@ -473,6 +473,42 @@ RSpec.describe "Admin franchises", type: :request do
     end
 
     # Review of #115: from the click to the outcome the franchise stays what the button named.
+    # A rename, a merge and the request for an entry take the franchise's
+    # row lock, and look only once they hold it: what another request did
+    # first is seen. The other request is played by what happens right
+    # before the lock is granted.
+    describe "the franchise's row lock" do
+      def before_the_lock
+        done = false
+        allow_any_instance_of(Franchise).to receive(:lock!).and_wrap_original do |original, *arguments|
+          yield(original.receiver) unless done
+          done = true
+          original.call(*arguments)
+        end
+      end
+
+      it "refuses a rename where a request for the entry came first" do
+        before_the_lock { |franchise| FranchisePush.create!(franchise: franchise, franchise_name: franchise.name, requested_by: admin.email, shop_domain: ShopifyHelpers::SHOP) }
+
+        patch admin_franchise_path(waiting), params: { franchise: { name: "Kaiju Number Eight", official_name: "" } }
+
+        expect(flash[:alert]).to eq("The entry of \"Kaiju No. 8\" is being created in the shop right now. Wait until its row shows what came of it, then rename it.")
+        expect(waiting.reload.name).to eq("Kaiju No. 8")
+      end
+
+      it "asks for no entry under the name the button named where a rename came first" do
+        waiting.update!(category: "Anime and Manga")
+        params = carried(waiting)
+        before_the_lock { |franchise| Franchise.where(id: franchise.id).update_all(name: "Kaiju Number Eight") }
+
+        post entry_admin_franchise_path(waiting), params: params
+
+        expect(flash[:alert]).to eq("Not created: the button named \"Kaiju No. 8\", and the franchise is called \"Kaiju Number Eight\" now. Look at the row again.")
+        expect(FranchisePush.count).to eq(0)
+        expect(jobs).to be_empty
+      end
+    end
+
     describe "while an attempt is under way" do
       let(:elden) { Franchise.find_by!(name: "Elden Ring") }
 
@@ -711,6 +747,31 @@ RSpec.describe "Admin franchises", type: :request do
           expect(shop_cell(proposed).at_css("[data-attempt]")).to be_nil
         end
 
+        it "keeps \"not known\" where a later reading shows the entry under another name" do
+          shop.respond("PushEntry", status: 500, body: "")
+          confirm_and_run
+          ShopReference.find_by!(shop_id: proposed.reload.shopify_metaobject_id).update!(data: {}, name: "Sakamoto Daze", name_key: Shopify::References.key("Sakamoto Daze"))
+
+          get admin_franchises_path
+
+          expect(shop_cell(proposed).text.squish).to start_with("Entry “Sakamoto Daze” not known: look in Shopify for #{admin.email},")
+          expect(shop_cell(proposed).text).not_to include("A later reading")
+        end
+
+        it "shows nothing of an attempt that created the entry once a person forgot the link to it" do
+          confirm_and_run
+          expect(shop_cell(proposed).text.squish).to start_with("Entry “Sakamoto Days” created for #{admin.email},")
+          # The entry was deleted in Shopify, and the shop was read again.
+          ShopReference.where(shop_id: proposed.reload.shopify_metaobject_id).delete_all
+          post unlink_admin_franchise_path(proposed)
+
+          get admin_franchises_path
+
+          expect(shop_cell(proposed).text.squish).to eq("No entry")
+          expect(shop_cell(proposed).at_css("[data-attempt]")).to be_nil
+          expect(button_words(proposed)).to eq("Create “Sakamoto Days” in #{ShopifyHelpers::SHOP}")
+        end
+
         it "says that a later reading shows the entry, where the read-back had failed and the shop was read since" do
           shop.respond("PushEntry", status: 500, body: "")
           confirm_and_run
@@ -766,6 +827,61 @@ RSpec.describe "Admin franchises", type: :request do
         expect(prepared.reload.franchise_id).to eq(elden.id)
         expect(shop_requests).to be_empty
         expect(jobs).to be_empty
+      end
+
+      it "links the entry a person chose among those the row names, and confirms the franchise by that word" do
+        shop_entry(901, "Sakamoto Day")
+        chosen = shop_entry(902, "Sakamoto Days Movie")
+        get admin_franchises_path
+        expect(same_form(proposed).css("select[name='entry_id'] option").map { |option| [ option.text, option["value"].to_s ] }).to eq(
+          [ [ "It is …", "" ], [ "Sakamoto Day", "gid://shopify/Metaobject/901" ], [ "Sakamoto Days Movie", chosen.shop_id ] ]
+        )
+        expect(same_form(proposed).at_css("input[type='submit']")["value"]).to eq("It is this one")
+
+        post same_admin_franchise_path(proposed), params: { entry_id: chosen.shop_id }
+
+        expect(flash[:notice]).to eq("\"Sakamoto Days\" is linked to the shop's entry \"Sakamoto Days Movie\". Nothing was sent to the shop.")
+        expect(proposed.reload).to have_attributes(status: "confirmed", shopify_metaobject_id: chosen.shop_id)
+        expect(Franchises::Directory.new.find("Sakamoto Days Movie")).to eq(proposed)
+        expect(logged).to include([ :info, "franchise.entry_linked", { admin: admin.id, franchise: proposed.id, entry: chosen.shop_id } ])
+        expect(shop_requests).to be_empty
+        expect(jobs).to be_empty
+        expect(FranchisePush.count).to eq(0)
+      end
+
+      it "takes the franchise the entry is linked to, whatever that franchise is called in the list" do
+        entry = shop_entry(903, "Sakamoto Days Anime")
+        other = create(:franchise, name: "SD (anime)", status: "confirmed", origin: "manual", shopify_metaobject_id: entry.shop_id)
+
+        post same_admin_franchise_path(proposed), params: { entry_id: entry.shop_id }
+
+        expect(flash[:notice]).to eq("\"Sakamoto Days\" is now a spelling of \"SD (anime)\", which has the shop's entry \"Sakamoto Days Anime\". Nothing was sent to the shop.")
+        expect(Franchise.find_by(id: proposed.id)).to be_nil
+        expect(Franchise.where(shopify_metaobject_id: entry.shop_id)).to contain_exactly(other)
+      end
+
+      it "takes the franchise of the list that has the entry's name, where none is linked to the entry yet" do
+        entry = shop_entry(901, "Sakamoto Day")
+        named = create(:franchise, name: "Sakamoto Day", status: "confirmed", origin: "manual")
+
+        post same_admin_franchise_path(proposed), params: { entry_id: entry.shop_id }
+
+        expect(flash[:notice]).to eq("\"Sakamoto Days\" is now a spelling of \"Sakamoto Day\", which has the shop's entry \"Sakamoto Day\". Nothing was sent to the shop.")
+        expect(Franchise.find_by(id: proposed.id)).to be_nil
+        expect(Franchises::Directory.new.find("Sakamoto Days")).to eq(named)
+        expect(Franchise.where(shopify_metaobject_id: entry.shop_id)).to be_empty
+      end
+
+      it "links nothing while the app does not know the shop's list of franchises, and says what to press" do
+        FranchisePush.create!(franchise: waiting, franchise_name: waiting.name, requested_by: admin.email, shop_domain: ShopifyHelpers::SHOP, status: "similar", detail: "Similar.",
+                              started_at: Time.current, finished_at: Time.current, similar_entries: [ { "id" => "gid://shopify/Metaobject/905", "name" => "Kaiju No. 8 Film" } ])
+        ShopReference.where(kind: "metafield_definition").delete_all
+
+        post same_admin_franchise_path(waiting), params: { entry_id: "gid://shopify/Metaobject/905" }
+
+        expect(flash[:alert]).to eq("The app does not know the shop's list of franchises right now. Open a product's page and press \"Read the shop's entries again\", then try again.")
+        expect(waiting.reload.shopify_metaobject_id).to be_nil
+        expect(ShopReference.where(shop_id: "gid://shopify/Metaobject/905")).to be_empty
       end
 
       it "takes only an entry the row names, and nothing for a franchise that has its entry" do

@@ -30,6 +30,7 @@ module Admin
     OTHER_SHOP = "the button named the shop %s, and the app is connected to %s now. Look at the row again".freeze
     OTHER_NAME = "the button named \"%s\", and the franchise is called \"%s\" now. Look at the row again".freeze
     OTHER_ENTRIES = "the shop's similar entries are not the ones the row named when the page was loaded. Look at the row again".freeze
+    NO_LIST = "The app does not know the shop's list of franchises right now. Open a product's page and press \"Read the shop's entries again\", then try again.".freeze
     UNDER_WAY = "Its entry is being created already: the row shows what comes of it.".freeze
     BUSY = "The entry of \"%s\" is being created in the shop right now. Wait until its row shows what came of it, then %s.".freeze
 
@@ -103,8 +104,9 @@ module Admin
       return back(notice: "\"#{@franchise.name}\" has its entry in the shop already.") if row.in_shop?
 
       found = row.candidates.detect { |candidate| candidate["id"] == text_param(:entry_id) }
-      type = list.franchise_type
-      return back(alert: "The row of \"#{@franchise.name}\" no longer names that entry of the shop. Look at the row again.") unless found && type && found["id"].match?(Franchises::ShopEntry::ID)
+      return back(alert: "The row of \"#{@franchise.name}\" no longer names that entry of the shop. Look at the row again.") unless found
+
+      type = list.franchise_type or return back(alert: NO_LIST)
 
       other = Franchise.where(shopify_metaobject_id: found["id"]).where.not(id: @franchise.id).first || directory.find(found["name"])
       other && other != @franchise ? join(other, found) : link(found, type)

@@ -57,6 +57,14 @@ RSpec.describe FranchisePush do
       expect(push.claim!).to be(false)
       expect(push.reload).to have_attributes(started_at: nil, status: "failed")
     end
+
+    it "is false for a request that ended without having started, however young it is" do
+      push = request_entry
+      described_class.where(id: push.id).update_all(finished_at: Time.current, status: "failed", detail: "Ended.")
+
+      expect(push.claim!).to be(false)
+      expect(push.reload).to have_attributes(started_at: nil, status: "failed", detail: "Ended.")
+    end
   end
 
   # Review of #115: what the page shows as "never taken up" is never taken up.

@@ -384,9 +384,9 @@ row, as `failed` or `unknown`, and can never be taken up afterwards
 the same way (`FranchisePush#expire!`).
 
 **A sentence says what happened; the row says what to do.** The sentence
-of an attempt is stored and never changed, so it names no button: what a
-person can do next is said by the row, from what holds when the page is
-read. With the switch off by then, a row offers no creation and names
+of an attempt is stored and never changed, so it names no button that may
+be gone when it is read, the red one least of all: what a person can do
+next is said by the row, from what holds when the page is read. With the switch off by then, a row offers no creation and names
 none. Once the franchise has its entry another way (made by hand and read,
 or by a person's "It is …"), the attempt is no longer shown; where the
 read-back had failed and a later reading of the shop shows the entry, the
@@ -403,7 +403,9 @@ to it (`Franchises::Directory#link_entry`), as a reading of the references
 links an entry of the franchise's name. A franchise linked to an entry the
 latest reading does not have (deleted in Shopify) says so and offers
 "Forget the link" (`#unlink_entry`): the row then offers the entry again,
-and a creation reads the shop first as ever. Neither sends a request.
+and a creation reads the shop first as ever. Such a franchise is listed
+with those without an entry, before the franchises of the shop. Neither
+sends a request.
 
 **The shop's domain** cannot be changed once an entry was created there, or
 may have been (`created`, `unknown`): such an attempt counts for the guard
