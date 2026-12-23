@@ -82,6 +82,24 @@ RSpec.describe Synchronization::NotFoundCount do
     end
   end
 
+  it "takes no listing for gone on an answer that does not count, also where the threshold was lowered to its count since" do
+    gone!("yagami")
+    read("yagami")
+    later(4.hours)
+    read("yagami")
+    expect(product("yagami")).to have_attributes(consecutive_not_found: 2, delisted_at: nil)
+
+    with_env("NOT_FOUND_THRESHOLD" => "2") do
+      later(5.hours)
+      read("yagami")
+      expect(product("yagami")).to have_attributes(consecutive_not_found: 2, delisted_at: nil, availability: "preorder")
+
+      later(8.hours)
+      read("yagami")
+      expect(product("yagami")).to have_attributes(consecutive_not_found: 3, delisted_at: start + 8.hours)
+    end
+  end
+
   it "does not let an answer that does not count push the next one away: the hours run from the answer counted last" do
     gone!("yagami")
     read("yagami")
@@ -267,6 +285,13 @@ RSpec.describe Synchronization::NotFoundCount do
 
       expect(countable).to eq(%w[ruri naruto_in_stock messmer].map { |name| product(name) }.sort_by(&:id))
       expect(supplier.products.select { |row| described_class.counts?(row, start) }).to match_array(countable)
+    end
+
+    it "takes a count of 0 for a new beginning whatever moment the row still has" do
+      product("yagami").update_columns(consecutive_not_found: 0, not_found_counted_at: start - 1.minute)
+
+      expect(described_class.counts?(product("yagami"), start)).to be(true)
+      expect(described_class.countable(supplier.products, start).count).to eq(4)
     end
   end
 end

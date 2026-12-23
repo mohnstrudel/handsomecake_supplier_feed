@@ -326,6 +326,10 @@ RSpec.describe Stock::NotFoundCheck do
       expect(supplier_requests).not_to have_been_made
       expect(supplier.products.pluck(:consecutive_not_found).sort).to eq([ 0, 1, 1, 1 ])
       expect(supplier.reload).to have_attributes(not_found_held_at: at("09:30"), not_found_held_open: 3)
+
+      # The first finding of the day stands while as many stay open.
+      expect(check("10:30").standings.sole.hold).to eq(:many)
+      expect(supplier.reload.not_found_held_at).to eq(at("09:30"))
     end
 
     it "stays held for the rest of the business day, also once fewer are open, and reads them the next day" do

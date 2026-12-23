@@ -583,6 +583,20 @@ RSpec.describe Daily::Run do
       %w[ruri messmer].each { |name| expect(reads(name)).not_to have_been_made }
     end
 
+    it "does not spend the listings' batch on a listing whose answer would not count: the next in the rotation is read" do
+      gone!("messmer")
+      asked("messmer", "01:00")
+      # First in the rotation: read longest ago.
+      product("messmer").update_columns(last_scraped_at: at("01:00", day: "2027-01-12"))
+
+      tick("03:30", env: { "REFRESH_BATCH_SIZE" => "1" })
+
+      expect(row("listings").summary).to include("read" => 1)
+      expect(reads("messmer")).not_to have_been_made
+      expect(reads("ruri")).to have_been_made.once
+      %w[naruto_in_stock yagami].each { |name| expect(reads(name)).not_to have_been_made }
+    end
+
     it "is not read after a job of the day was refused" do
       kept!("yagami")
       prepared!("ruri")
