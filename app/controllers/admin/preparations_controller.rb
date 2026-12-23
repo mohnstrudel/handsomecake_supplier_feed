@@ -130,7 +130,8 @@ module Admin
     def version_lines
       labels = Imports::VersionLines.labels(@prepared.active_variants.map(&:edition))
       texts, shown = %i[version_lines version_lines_shown].map { |name| params[name].respond_to?(:permit) ? params[name].permit(*labels).to_h : {} }
-      keep = Array(params[:version_lines_keep]).grep(String) & labels
+      # The form reads a mark only for a label a variant holds.
+      keep = Array(params[:version_lines_keep]).grep(String)
       form = Imports::CorrectionForm.for_version_lines(@prepared, texts, shown: shown, keep: keep)
       return redirect_to(lines_path, alert: form.errors.join(" ")) unless form.valid?
       return redirect_to(lines_path, notice: "Nothing was changed.") unless form.attributes.any? && decisions.correct_version_lines(form.attributes)

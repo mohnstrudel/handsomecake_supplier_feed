@@ -346,6 +346,15 @@ RSpec.describe Imports::VersionLines do
       expect(texts(rule(versions("Fancy special", "Sufolaki")))).to eq("A" => "Fancy special", "B" => "Sufolaki")
     end
 
+    it "takes a supplier's name as a whole word only, whatever its case, and no empty name" do
+      named = { supplier: [ "Ace", " ", nil ] }
+
+      expect(texts(rule(versions("Race car driver", "Sufolaki"), **named))).to eq("A" => "Race car driver", "B" => "Sufolaki")
+      expect(texts(rule(versions("Spacesuit", "Sufolaki"), **named))).to eq("A" => "Spacesuit", "B" => "Sufolaki")
+      expect(texts(rule(versions("ACE special", "Sufolaki"), **named))).to eq("B" => "Sufolaki")
+      expect(texts(rule(versions("Special (ace)", "Sufolaki"), **named))).to eq("B" => "Sufolaki")
+    end
+
     it "drops a standing line of the supplier" do
       found = rule(versions("Limited to one per customer", "Sufolaki"), boilerplate: [ /one per customer/i ])
 
@@ -418,6 +427,13 @@ RSpec.describe Imports::VersionLines do
           expect(combo(value, offered: [ "C: Mirokami" ])).to eq(value == "B+A" ? "B and A" : "A and B")
         end
       end
+    end
+
+    it "has none where the set has the value of a letter, also where that value is a set word" do
+      found = rule([ [ "A", { "Version" => "Both" } ], [ "B", { "Version" => "Sufolaki" } ], [ "Combo", { "Version" => "Both" } ] ])
+
+      expect(found.values).to eq("A" => "Both", "B" => "Sufolaki")
+      expect(found.lines.map(&:label)).not_to include("Combo")
     end
 
     it "has none where the sets have two values, a letter's value, no value, or no option tells the letters apart" do

@@ -83,7 +83,8 @@ module Imports
       def report(rows)
         letters = rule.letters
         outdated = rule.labels.select { |label| rows[label] && VersionLines.outdated?(rows[label], prepared.active_variants) }
-        missing = letters.reject { |letter| outdated.include?(letter) || rows[letter]&.locked?("text") || rows[letter]&.text.present? }
+        # A person's line, outdated or not, is theirs: its letter is not missing.
+        missing = letters.reject { |letter| rows[letter]&.locked?("text") || rows[letter]&.text.present? }
         notes = []
         notes << reason("version_lines_missing", missing_detail(missing)) if missing.any?
         notes << reason("version_lines_outdated", outdated_detail(outdated)) if outdated.any?
