@@ -20,8 +20,9 @@ module Admin
 
     rescue_from Imports::Busy, Imports::Error, ActiveRecord::RecordInvalid do |error|
       message = error.is_a?(ActiveRecord::RecordInvalid) ? error.record.errors.full_messages.to_sentence : error.message
-      # A refused image decision or place returns to the images.
-      redirect_to admin_product_preparation_path(@product, anchor: ("images" if %w[image place_image].include?(action_name))), alert: message
+      # A refused image decision or place returns to the images, a refused line to the lines.
+      anchor = { "image" => "images", "place_image" => "images", "version_lines" => "version-lines", "unlock_version_line" => "version-lines" }[action_name]
+      redirect_to admin_product_preparation_path(@product, anchor: anchor), alert: message
     end
 
     def show
@@ -31,6 +32,8 @@ module Admin
       @variants = @prepared.variants.includes(:supplier_variant).to_a
       # What the supplier's page states about shipping, beside the shipping cost a person enters.
       @shipping_stated = Array(@prepared.supplier_product&.source_values&.dig("shipping_costs"))
+      # The labels the description explains (#117): the letters the active variants hold, and their set.
+      @version_labels = Imports::VersionLines.labels(@variants.select(&:active?).map(&:edition))
       # Through the association, so that the shop's order is read by its
       # one reader (PreparedProduct#shop_images, #80).
       ActiveRecord::Associations::Preloader.new(records: [ @prepared ], associations: { images: :product_image }).call
@@ -117,6 +120,28 @@ module Admin
       queue(@prepared)
       named = place == "first" ? "first in the shop" : "second in the shop, shown on hover"
       redirect_to admin_product_preparation_path(@product, anchor: "images"), notice: "Image #{image.position + 1}: #{named}, locked.#{' Preparing again…' unless @prepared.held?}"
+    end
+
+    # What the letters of the variants stand for in the description (#117;
+    # docs/IMPORT.md, "What the letters stand for"): a person's line, each
+    # locked alone, apart from the description's own lock.
+    def version_lines
+      labels = Imports::VersionLines.labels(@prepared.active_variants.map(&:edition))
+      form = Imports::CorrectionForm.for_version_lines(@prepared, params.fetch(:version_lines, {}).permit(*labels).to_h)
+      return redirect_to(lines_path, alert: form.errors.join(" ")) unless form.valid?
+      return redirect_to(lines_path, notice: "Nothing was changed.") unless form.attributes.any? && decisions.correct_version_lines(form.attributes)
+
+      queue(@prepared)
+      redirect_to lines_path, notice: "Saved and locked: #{'line'.pluralize(form.attributes.size)} #{form.attributes.keys.to_sentence}.#{' Preparing again…' unless @prepared.held?}"
+    end
+
+    # Hands a line back: the step writes it again from the supplier's words.
+    def unlock_version_line
+      label = text_param(:label).to_s
+      return redirect_to(lines_path, notice: "Nothing was changed.") unless decisions.unlock_version_line(label)
+
+      queue(@prepared)
+      redirect_to lines_path, notice: "Line #{label.truncate(PreparedVersionLine::LABEL_LIMIT)} is prepared automatically again."
     end
 
     def run
@@ -215,6 +240,7 @@ module Admin
     end
 
     def decisions = Imports::Decisions.new(@prepared, by: current_admin.email)
+    def lines_path = admin_product_preparation_path(@product, anchor: "version-lines")
     def places = Imports::Decisions::PLACES.values.map { |name| @prepared.public_send(name) }
 
     # A franchise typed into the form is one the person vouches for.

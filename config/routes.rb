@@ -68,6 +68,11 @@ Rails.application.routes.draw do
         patch :hold
         patch :review
         patch :unlock
+        # What the letters of the variants stand for in the description
+        # (#117; docs/IMPORT.md, "What the letters stand for"): a person's
+        # lines, and one handed back (label=A).
+        patch :version_lines
+        patch "version_lines/unlock", action: :unlock_version_line, as: :unlock_version_line
         patch "variants/:variant_id", action: :variant, as: :variant
         patch "images/:image_id", action: :image, as: :image
         # The first or the second image of a new product in the shop (#80;

@@ -31,7 +31,7 @@ module Imports
       def input
         {
           "rule" => VersionLines::VERSION,
-          "variants" => rule.letters.any? ? labelled.map { |variant| [ variant.edition, variant.options.sort ] }.sort : [],
+          "variants" => rule.letters.any? ? rule.labelled.map { |variant| [ variant.edition, variant.options.sort ] }.sort : [],
           "description" => rule.worded,
           "locked" => prepared.version_lines.select { |row| row.locked?("text") }.map { |row| [ row.label, row.text ] }.sort_by(&:first)
         }
@@ -62,20 +62,7 @@ module Imports
 
       private
 
-      def rule = @rule ||= VersionLines.new(variants: variants, description: ListingDescription.for(product))
-
-      # The active variants with the option values of their listing's
-      # variant, each without a scale of the form 1:N it states: an option
-      # that is nothing but a scale tells no letters apart.
-      def variants
-        listed = product.variants.index_by(&:variant_key)
-        prepared.active_variants.map do |variant|
-          options = listed[variant.variant_key] ? VariantProposal.options_of(listed[variant.variant_key]) : []
-          VersionLines::Variant.new(edition: variant.edition, options: options.to_h { |name, text| [ name, VariantReading.scale(text).last ] }.compact_blank)
-        end
-      end
-
-      def labelled = variants.select { |variant| VersionLines.letter_of(variant.edition) || VersionLines.set?(variant.edition) }
+      def rule = @rule ||= VersionLines.for(prepared, product)
 
       def report(rows)
         letters = rule.letters

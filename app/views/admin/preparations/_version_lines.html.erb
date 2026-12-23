@@ -1,0 +1,32 @@
+<%# What the letters of the variants stand for in the description (#117; docs/IMPORT.md, "What the letters stand for"): one field per label an active variant holds, where its text comes from in words, the mark of its origin and, for a person's line, the lock with its "Unlock". The fields name the form "version-lines-form", which posts the lines apart from the descriptions: a line is locked alone. %>
+<%
+  field = Admin::ImportsHelper::FIELD_CLASS
+  form_id = "version-lines-form"
+  rows = prepared.version_lines.index_by(&:label)
+%>
+<section class="card scroll-mt-4 p-4" id="version-lines">
+  <h2 class="text-xl font-bold text-ink">What the letters stand for</h2>
+  <p class="mt-1 text-sm text-muted">
+    The description of a new product ends with one line per letter, under “Versions”: “A: …”. The preparation writes a line from the supplier's words and never invents a name; a line you write is locked and kept.
+    <% if prepared.shop_product %>The shop has this product: its description there is not changed by these lines.<% end %>
+  </p>
+  <fieldset <%= "disabled" if busy %> class="mt-4 space-y-4">
+    <% labels.each_with_index do |label, index| %>
+      <% row = rows[label] %>
+      <div>
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <label for="version-line-<%= index %>" class="field-label"><%= label %></label>
+          <%= origin_mark(row, "text", unlock: unlock_version_line_admin_product_preparation_path(@product, label: label), busy: busy) if row %>
+        </div>
+        <%= text_field_tag "version_lines[#{label}]", row&.text, id: "version-line-#{index}", class: field, form: form_id, maxlength: PreparedVersionLine::LIMIT, aria: { label: "What #{label} stands for" } %>
+        <p class="mt-1 text-xs text-muted"><%= version_line_source(row) %></p>
+      </div>
+    <% end %>
+  </fieldset>
+  <div class="mt-4 flex flex-wrap items-center gap-3">
+    <%= form_with url: version_lines_admin_product_preparation_path(@product), method: :patch, id: form_id, data: { changes_target: "form" } do %>
+      <%= submit_tag "Save lines", class: "btn btn-primary", disabled: busy %>
+    <% end %>
+    <span class="text-xs text-muted">At most <%= PreparedVersionLine::LIMIT %> characters a line. Until the lines are translated, every language shows a line as it is written here.</span>
+  </div>
+</section>

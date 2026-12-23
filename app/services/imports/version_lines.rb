@@ -59,6 +59,20 @@ module Imports
     Line = Data.define(:label, :text, :source, :origin, :details)
 
     class << self
+      # The rule for a prepared product, from the rows as they are: its
+      # active variants with the option values of their listing's variant,
+      # each without a scale of the form 1:N it states (an option that is
+      # nothing but a scale tells no letters apart), and the listing's
+      # description as code cuts it.
+      def for(prepared, product = prepared.supplier_product)
+        listed = product.variants.index_by(&:variant_key)
+        variants = prepared.active_variants.map do |variant|
+          options = listed[variant.variant_key] ? VariantProposal.options_of(listed[variant.variant_key]) : []
+          Variant.new(edition: variant.edition, options: options.to_h { |name, text| [ name, VariantReading.scale(text).last ] }.compact_blank)
+        end
+        new(variants: variants, description: ListingDescription.for(product))
+      end
+
       # The letter an edition is or carries: "A" of "A", of "Regular A" and
       # of "Exclusive A" (VariantProposal::LETTER, LETTERED).
       def letter_of(edition)
@@ -108,6 +122,10 @@ module Imports
       @variants = variants
       @description = description
     end
+
+    # The variants that hold a letter or are a set: what the rule reads of
+    # the variants, for the step's input.
+    def labelled = @variants.select { |variant| self.class.letter_of(variant.edition) || self.class.set?(variant.edition) }
 
     # The letters the variants hold, sorted.
     def letters = @letters ||= @variants.filter_map { |variant| self.class.letter_of(variant.edition) }.uniq.sort

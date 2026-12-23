@@ -78,6 +78,50 @@ module Imports
       end
     end
 
+    # Says what labels of the product's variants stand for in the
+    # description (owner, 2026-12-23, #117; docs/IMPORT.md, "What the
+    # letters stand for"), and locks each line that changes, alone: the
+    # step "version_lines" leaves it as it is, and the description's own
+    # lock plays no part. texts: { label => text }, an empty text for no
+    # line. Only labels a variant holds, a text of at most
+    # PreparedVersionLine::LIMIT characters, and only lines whose text
+    # differs are touched. Returns nothing where none does.
+    def correct_version_lines(texts)
+      texts = texts.to_h.to_h { |label, text| [ label.to_s, text.to_s.squish.presence ] }
+      change("correct_version_lines") do
+        unknown = texts.keys - VersionLines.labels(@prepared.active_variants.map(&:edition))
+        raise Error, "No variant of the product holds #{unknown.map { |label| "\"#{label.truncate(PreparedVersionLine::LABEL_LIMIT)}\"" }.to_sentence}: there is no line to write." if unknown.any?
+
+        changed = texts.filter_map do |label, text|
+          if text && text.size > PreparedVersionLine::LIMIT
+            raise Error, "Line #{label}: at most #{PreparedVersionLine::LIMIT} characters (it has #{text.size})."
+          end
+
+          row = @prepared.version_lines.find_or_initialize_by(label: label)
+          next if row.text == text
+
+          row.correct("text" => text)
+          row.save!
+          label
+        end
+        changed.empty? ? nil : { "labels" => changed }
+      end
+    end
+
+    # Hands a line back to the preparation: the step "version_lines" writes
+    # it again from the supplier's words on its next run, which the changed
+    # input makes due. Its text stays until then.
+    def unlock_version_line(label)
+      change("unlock_version_line") do
+        row = @prepared.version_lines.find_by(label: label.to_s)
+        next nil unless row&.locked?("text")
+
+        row.unlock("text")
+        row.save!
+        { "label" => row.label }
+      end
+    end
+
     # decision: "approved", "excluded" or nil to take a decision back.
     def decide_image(image, decision)
       own!(image, @prepared.images)

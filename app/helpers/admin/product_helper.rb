@@ -134,6 +134,24 @@ module Admin
       end
     end
 
+    # Where a line of "What the letters stand for" has its text from, in
+    # words (#117): what the step stored of its source, or that a person
+    # wrote it. row: the label's PreparedVersionLine, or nil where it has none.
+    def version_line_source(row)
+      if row&.locked?("text")
+        return row.text.present? ? "Written by a person." : "Left empty by a person: the description gets no line for it."
+      end
+      return "Nothing says it: neither the supplier's option values nor a labelled line of its description. Write the line." if row.nil? || row.text.blank?
+
+      details = row.details.to_h
+      case row.source
+      when "option" then "From the supplier's option “#{details['option']}”: “#{details['value']}”."
+      when "description" then "From line #{Array(details['lines']).to_sentence} of the supplier's description, for “#{details['value']}” of the option “#{details['option']}”."
+      when "letters" then "From “#{details['value']}” of the supplier's option “#{details['option']}”: the letters of the set, joined by each language's own word."
+      else "Written by the preparation."
+      end
+    end
+
     # ------------------------------------------------------ the main action
 
     # The one action beside the title (docs/design/README.md, "The main

@@ -7,6 +7,9 @@ module Imports
   #   form = Imports::CorrectionForm.for_product(prepared, params)
   #   form.errors      # => [ "Release date: not a date." ]
   #   form.attributes  # => { "character" => "Satoru Gojo" }
+  #
+  # .for_version_lines reads the lines that say what a variant's letter
+  # stands for: its attributes are { label => text }.
   class CorrectionForm
     TEXT = %w[title character theme studio material warehouse_location].freeze
     VARIANT_TEXT = %w[name edition color sku].freeze
@@ -29,6 +32,7 @@ module Imports
 
     def self.for_product(prepared, input) = new(prepared, input).tap(&:read_product)
     def self.for_variant(variant, input, values = ShopValues.new) = new(variant, input, values: values).tap(&:read_variant)
+    def self.for_version_lines(prepared, input) = new(prepared, input).tap(&:read_version_lines)
     def self.name_of(field) = NAMES.fetch(field.to_s) { field.to_s.humanize.downcase }
 
     def initialize(record, input, values: nil)
@@ -68,6 +72,25 @@ module Imports
       take("price_eur", price(@input["price_eur"])) if @input.key?("price_eur")
       # An empty field enters nothing: it is no shipping cost of 0.
       take("manual_shipping_cost_eur", shipping(@input["manual_shipping_cost_eur"])) if @input.key?("manual_shipping_cost_eur")
+    end
+
+    # What the labels of the product's variants stand for (#117): the
+    # texts of the labels its active variants hold, { label => text or nil },
+    # only those that differ from the line there is. A text is one line of
+    # at most PreparedVersionLine::LIMIT characters: a longer one is refused,
+    # never cut.
+    def read_version_lines
+      present = @record.version_lines.index_by(&:label)
+      VersionLines.labels(@record.active_variants.map(&:edition)).each do |label|
+        next unless @input.key?(label)
+
+        value = @input[label].is_a?(String) ? @input[label].squish.presence : nil
+        if value && value.size > PreparedVersionLine::LIMIT
+          @errors << "Line #{label}: at most #{PreparedVersionLine::LIMIT} characters (it has #{value.size})."
+        elsif present[label]&.text != value
+          @attributes[label] = value
+        end
+      end
     end
 
     private
