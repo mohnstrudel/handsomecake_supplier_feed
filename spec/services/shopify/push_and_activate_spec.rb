@@ -347,6 +347,19 @@ RSpec.describe Shopify::PushAndActivate do
       expect(rows(prepared, after: basis.id).map(&:first).uniq).to eq([ "dry run" ])
     end
 
+    it "and sends no status where a person activated the draft in the shop meanwhile: the dry run says so, and the chain ends with it" do
+      prepared = prepared_in
+      basis = dry_run(prepared)
+      shop.on("Publish") { shop.product["status"] = "ACTIVE" }
+
+      last = chain(click(prepared))
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[write create done], %w[dry\ run activate planned] ])
+      expect(codes(last)).to include("already_active")
+      expect(shop.sent("UpdateProduct").filter_map { |variables| variables.dig("product", "status") }).to be_empty
+      expect(offer(prepared).refusal).to eq(described_class::ACTIVE)
+    end
+
     it "where the job may no longer write before the activation: the push stays, and the status is not sent" do
       prepared = prepared_in
       basis = dry_run(prepared)
@@ -531,11 +544,13 @@ RSpec.describe Shopify::PushAndActivate do
       expect(offer(prepared).refusal).to eq(Shopify::Preview::DOMAIN_CHANGED)
     end
 
-    it "is not lifted out of a doubt by a dry run nobody asked for, nor by a request for a dry run that never finished" do
+    it "is not lifted out of a doubt by a dry run asked for before it, by one nobody asked for, nor by a request for a dry run that never finished" do
       prepared = prepared_in
-      dry_run(prepared)
-      prepared.shop_pushes.create!(dry_run: false, action: "create", status: "failed", started_by: by, finished_at: Time.current)
-      travel(1.second) do
+      earlier = prepared.shop_push_requests.create!(dry_run: true, requested_by: by, created_at: Time.current)
+      earlier.claim!
+      earlier.finish!(dry_run(prepared))
+      travel(1.second) { prepared.shop_pushes.create!(dry_run: false, action: "create", status: "failed", started_by: by, finished_at: Time.current) }
+      travel(2.seconds) do
         dry_run(prepared)
         expect(offer(prepared).refusal).to eq(described_class::DOUBT)
         unfinished = prepared.shop_push_requests.create!(dry_run: true, requested_by: by, created_at: Time.current)
@@ -544,6 +559,34 @@ RSpec.describe Shopify::PushAndActivate do
         unfinished.finish!(dry_run(prepared))
         expect(offer(prepared).refusal).to be_nil
       end
+    end
+
+    it "is not made on a run that was no push: a maintenance run, an activation that did not read back, or a write that ended before it sent anything" do
+      prepared = prepared_in
+      Shopify::Push.new(by: by, client: shopify_client(allow_mutations: true), seal: seal, write: true).call(prepared)
+      expect(offer(prepared)).to have_attributes(kind: :activate, refusal: nil)
+      row = ->(**attributes) { prepared.shop_pushes.create!(dry_run: false, started_by: by, finished_at: Time.current, **attributes) }
+
+      expect(dry_run(prepared, maintain: true)).to have_attributes(action: "maintain", status: "planned")
+      expect(offer(prepared).refusal).to eq(described_class::OTHER_KIND)
+      row.call(action: "maintain", status: "done")
+      expect(offer(prepared).refusal).to eq(described_class::OTHER_KIND)
+      row.call(action: "activate", status: "incomplete")
+      expect(offer(prepared).refusal).to eq(described_class::OTHER_KIND)
+      row.call(action: "complete", status: "blocked", problems: [ { "code" => "preview_outdated", "detail" => "…", "blocks" => true } ])
+      expect(offer(prepared).refusal).to eq(described_class::IN_THE_WAY)
+      ShopPush.refused!(prepared, by: by, dry_run: false, code: "push_not_released", detail: "Not released.")
+      expect(offer(prepared).refusal).to eq(described_class::STOPPED)
+
+      row.call(action: "complete", status: "incomplete")
+      expect(offer(prepared)).to have_attributes(kind: :activate, refusal: nil)
+    end
+
+    it "is not made on a push that says it left a draft while the product has no link: nothing would be created a second time" do
+      prepared = prepared_in
+      prepared.shop_pushes.create!(dry_run: false, action: "create", status: "incomplete", started_by: by, finished_at: Time.current)
+
+      expect(offer(prepared).refusal).to eq(described_class::NOT_WRITTEN)
     end
 
     it "is not made while a write request of the product started and never finished, until a person asked for a dry run" do

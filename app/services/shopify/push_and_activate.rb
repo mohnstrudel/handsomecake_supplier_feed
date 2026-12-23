@@ -214,14 +214,15 @@ module Shopify
 
       # A dry run of a push that found nothing in the way, a person's or the
       # scheduled run's; or of an activation that would activate, or that
-      # only the shop's work on the images held back.
+      # only the shop's work on the images held back. (One that found the
+      # product active recorded that status: ACTIVE, above.)
       def dry_run_refusal(basis, plan)
         return CHANGED if Preview.changed?(basis, plan)
         return OTHER_KIND if basis.maintenance?
-        return nil if basis.planned? && (!basis.activation? || Preview.sends?(basis))
-        return nil if basis.activation? && basis.blocked? && codes(basis.blockers) == [ NOT_READY ]
+        return nil if basis.planned?
+        return nil if basis.activation? && codes(basis.blockers) == [ NOT_READY ]
 
-        basis.activation? && basis.planned? ? ACTIVE : IN_THE_WAY
+        IN_THE_WAY
       end
 
       # A push that left a draft the import created: complete, or with
@@ -299,15 +300,16 @@ module Shopify
       return nil if ended?
 
       made = @last = Push.new(by: @by, client: @reader, seal: @seal_reader, activate: activate, now: @now, sleeper: @sleeper).call(@prepared)
-      made if carries?(made, activate: activate)
+      made if carries?(made)
     end
 
     # Nothing in the way, the digest the person confirmed, and no note the
-    # push shown did not note; a dry run of an activation has to send the
-    # status too (an active product needs nothing).
-    def carries?(made, activate:)
+    # push shown did not note. (A dry run of an activation that has nothing
+    # to send, since a person activated the product meanwhile, says so in a
+    # note, already_active, and no write rests on a dry run that sends
+    # nothing: Shopify::Preview.)
+    def carries?(made)
       return false unless made.planned? && made.plan_digest == @digest
-      return false if activate && !Preview.sends?(made)
 
       (self.class.codes(made.notes) - self.class.codes(@basis.notes)).empty?
     end

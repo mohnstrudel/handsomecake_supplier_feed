@@ -17,6 +17,6 @@ class ProductPreparationJob < ApplicationJob
       # refreshing and shows how the steps ended.
       PreparedProduct.where(id: prepared_product_id).update_all(run_requested_at: nil)
     end
-    Shopify::AutoPreview.request(prepared.reload, by: by) if by
+    Shopify::AutoPreview.request(prepared.reload, by: by)
   end
 end
