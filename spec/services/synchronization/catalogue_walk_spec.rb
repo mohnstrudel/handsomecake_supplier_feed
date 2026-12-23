@@ -354,6 +354,18 @@ RSpec.describe Synchronization::CatalogueWalk do
       expect(walk_requests(3)).not_to have_been_made
     end
 
+    it "asks for no further page once the walk is stopped between two pages" do
+      stub_walk_catalogue(catalogue)
+      allow(EventLog).to receive(:info).and_wrap_original do |original, event, **context|
+        original.call(event, **context)
+        walk.stop!(by: "spec") if event == "walk.page"
+      end
+
+      expect(slice!).to have_attributes(outcome: :stopped, pages: 1)
+      expect(walk_requests(2)).not_to have_been_made
+      expect(walk.reload).to have_attributes(status: "stopped", pages_read: 1, cards_seen: 2)
+    end
+
     it "reads nothing for a stopped walk" do
       stub_walk_catalogue(catalogue)
       walk.stop!(by: "spec")
@@ -513,13 +525,14 @@ RSpec.describe Synchronization::CatalogueWalk do
 
     it "counts the cards dated later than a card with a higher ID" do
       day = ->(number) { Time.utc(2026, 1, number) }
-      stub_walk_catalogue([ [ { id: 110, picture_at: day.call(10) }, { id: 109, picture_at: day.call(9) } ],
-                            [ { id: 108, picture_at: day.call(20) }, { id: 107, picture_at: day.call(7) } ],
-                            [ { id: 106, picture_at: day.call(8) }, { id: 105, picture_at: day.call(7) } ] ])
+      stub_walk_catalogue([ [ { id: 110, picture_at: day.call(10) }, { id: 109, picture_at: day.call(9) }, { id: 108, picture_at: day.call(20) } ],
+                            [ { id: 107, picture_at: day.call(7) }, { id: 106, picture_at: day.call(8) }, { id: 105, picture_at: day.call(6) } ],
+                            [ { id: 104, picture_at: day.call(5) }, { id: 103, picture_at: day.call(5) } ] ])
       slice!
 
-      # 108 is later than 110 and 109; 106 is later than 107.
-      expect(walk.reload.dates_out_of_order).to eq(2)
+      # 108 is later than 110 and 109; 106 is later than 107. The other five
+      # are in order, 103 with the date of 104 among them.
+      expect(walk.reload).to have_attributes(status: "complete", dates_out_of_order: 2)
     end
 
     it "leaves both empty while the walk is not complete" do

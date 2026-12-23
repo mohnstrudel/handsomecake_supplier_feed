@@ -15,9 +15,12 @@ RSpec.describe "Admin catalogue walk panel", type: :request do
   def panel = page.at_css("section#catalogue-walk-fnc")
   def panel_text = panel.text.squish
 
+  # Whatever the walk's state, the panel has no control: no form, no button,
+  # no link, no field.
   def show!
     get "/admin/sync_runs"
     expect(response).to have_http_status(:ok)
+    expect(panel.css("form, button, a, input, select")).to be_empty
   end
 
   it "says that there is no walk yet, how one is started, and that nothing is called missing" do
@@ -99,11 +102,10 @@ RSpec.describe "Admin catalogue walk panel", type: :request do
     )
   end
 
-  it "has no control: no form, no button and no link, and a supplier that is not active has no panel" do
+  it "has one heading of the page, and a supplier that is not active has no panel" do
     create(:catalog_walk, :blocked, supplier: fnc)
     show!
 
-    expect(panel.css("form, button, a, input")).to be_empty
     expect(page.at_css("section#catalogue-walk-retired")).to be_nil
     expect(page.css("h1").size).to eq(1)
   end
