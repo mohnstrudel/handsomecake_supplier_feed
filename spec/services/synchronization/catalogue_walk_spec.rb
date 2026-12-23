@@ -297,6 +297,14 @@ RSpec.describe Synchronization::CatalogueWalk do
       expect(walk.reload).to have_attributes(status: "open", cards_seen: 0)
     end
 
+    it "ends the slice and not the hourly entry where something unforeseen goes wrong" do
+      stub_walk_catalogue(catalogue)
+      allow(Synchronization::CatalogueWalk::Cards).to receive(:upsert).and_raise(NoMethodError, "undefined method")
+
+      expect(slice!).to have_attributes(outcome: :error, error: "NoMethodError", pages: 0)
+      expect(walk.reload).to have_attributes(status: "open", errors_in_a_row: 1, last_error: "NoMethodError", pages_read: 0, cards_seen: 0)
+    end
+
     it "is an error where the pagination loops, and the walk is not complete" do
       stub_walk_page(1, walk_page_html([ 110, 109 ], next_page: fnc_catalog_url(2)))
       stub_walk_page(2, walk_page_html([ 108, 107 ], next_page: fnc_catalog_url(1)), seconds: 1)

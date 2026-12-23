@@ -127,8 +127,14 @@ module Synchronization
       @error = e.class.name
       @walk.wait!(@error, now: @clock.call)
       :rate_limited
-    rescue Http::Error, Suppliers::Error, IncompleteScanError, ActiveRecord::ActiveRecordError => e
+    rescue Http::Error, Suppliers::Error, IncompleteScanError => e
       @error = e.class.name
+      :error
+    rescue StandardError => e
+      # Whatever else goes wrong ends the slice and not the hourly entry: the
+      # synchronisation of the next supplier, and its exit status, stay its own.
+      @error = e.class.name
+      EventLog.error("walk.crashed", supplier: @supplier.slug, walk: @walk.id, error: @error, backtrace: e.backtrace&.first(5))
       :error
     end
 
