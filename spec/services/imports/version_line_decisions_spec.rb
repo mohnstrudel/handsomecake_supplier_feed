@@ -87,6 +87,20 @@ RSpec.describe Imports::Decisions, "version lines" do
     expect(prepared.decisions.order(:id).last).to have_attributes(action: "unlock_version_line", details: { "label" => "A" })
   end
 
+  it "hands back a line whose label moved without its words: unlocked, they would be sent for the other version until the step ran" do
+    decisions.correct_version_lines("A" => "The elder sister")
+    variants[0].update!(edition: "B")
+    variants[1].update!(edition: "B")
+    variants[2].update!(edition: "A")
+    expect(prepared.reload.version_lines_for).to be_empty
+
+    expect(decisions.unlock_version_line("A")).to be(true)
+
+    expect(rows["A"]).to eq([ nil, nil, false ])
+    expect(prepared.reload.version_lines_for).to be_empty
+    expect(step.reload.input_fingerprint).to be_nil
+  end
+
   it "hands nothing back where the line is not a person's, or there is none" do
     expect(decisions.unlock_version_line("A")).to be(false)
     expect(decisions.unlock_version_line("Z")).to be(false)

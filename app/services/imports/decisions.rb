@@ -117,13 +117,17 @@ module Imports
 
     # Hands a line back to the preparation: the step "version_lines" writes
     # it again from the supplier's words on its next run. Its text stays
-    # until then.
+    # until then, but for a line whose label is on other variants than when
+    # the person wrote it: unlocked, nothing would keep those words from
+    # being sent for the wrong version, so they go with the lock.
     def unlock_version_line(label)
       change("unlock_version_line") do
         row = @prepared.version_lines.find_by(label: label.to_s)
         next nil unless row&.locked?("text")
 
+        outdated = VersionLines.outdated?(row, @prepared.active_variants.to_a)
         row.unlock("text")
+        row.prepare("derived", text: nil) if outdated
         row.save!
         # The step has to write the line again, also when its input is what
         # it was before the person's line (no run came in between).
