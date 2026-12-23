@@ -159,8 +159,8 @@ module Shopify
       { stocked: true, available: stated["available"], on_hand: stated["on_hand"], committed: stated["committed"] }
     end
 
-    # The shop's own count, as of the last page. More than it counts is
-    # fine: one was deleted while the shop was read.
+    # The shop's own count, as of the last page. To have read more than it
+    # counts is fine: one was deleted while the shop was read.
     def check_count(what, counted, read)
       count, precision = counted.values_at("count", "precision") if counted.is_a?(Hash)
       incomplete("the shop did not count its #{what} exactly.") unless precision == "EXACT" && count.is_a?(Integer)
