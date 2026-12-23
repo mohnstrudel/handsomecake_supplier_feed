@@ -40,7 +40,8 @@ what follows from it.
 | say which known franchise name is meant | which listings may be the same statue, or whether two are joined |
 | say whether two listings show the same statue, where the photos' fingerprints do not tell ([The listing comparison](#the-listing-comparison)) | a scale, a letter, a SKU, or an edition or colour the shop lacks |
 | say which of the shop's editions and colours an option value means, where code cannot ([The variant options](#the-variant-options)) | which version of a listing is Regular, Deluxe or Exclusive |
-| describe what each version of a listing contains in its photos (base, backdrop, further figures, parts) ([The variant options](#the-variant-options)) | |
+| describe what each version of a listing contains in its photos (base, backdrop, further figures, parts) ([The variant options](#the-variant-options)) | Regular, Deluxe or Exclusive for a version |
+| name, for versions of the same scope, the entry of the shop's editions that sets each apart, or their colours, as a proposal code checks ([The variant options](#the-variant-options)) | |
 | describe how each approved photo frames the statue ([The image framing](#the-image-framing)) | which photo is first or second in the shop, a rank or a score |
 
 Consequences in the code:
@@ -626,7 +627,7 @@ fetched anyway (`prepared_images.visual_hash`), and
 | `Ai::Tasks::WriteCopy`: English heading, one paragraph, up to five features, from the product block and, where the text in use says so, the analysis' photos | content, or the model chosen for the descriptions | the paragraph's length in words (55 to 85), against the numbers of the text that was sent; the model's own count is not trusted. Features beyond the number are dropped. Whether the text names a money amount (`Ai::MoneyAmounts`). See [The description prompt](#the-description-prompt). |
 | `Ai::Tasks::Translate`: German and French, in one call | the model of the description | every part of the English text has its counterpart |
 | `Ai::Tasks::ResolveFranchise`: which name the shop already uses | classification | the answer names an entry that really is in the list |
-| `Ai::Tasks::ReadVariantOptions`: which of the shop's editions and colours each option value means, and what each version of a compared option contains in the photos | variant | every asked value answered once; every edition and colour an entry of the shop; a combination names other values; a letter is not taken; the model was sure; a colour is written; the photos' description names every version once, with photos and lines of the supplier's description that were shown, and leaves no scope fact unclear; a version is stated by the description only where a line it names names it. See [The variant options](#the-variant-options). |
+| `Ai::Tasks::ReadVariantOptions`: which of the shop's editions and colours each option value means, and what each version of a compared option contains in the photos and what sets versions of the same contents apart | variant | every asked value answered once; every edition and colour an entry of the shop; a combination names other values; a letter is not taken; the model was sure; a colour is written; the photos' description names every version once, with photos and lines of the supplier's description that were shown, and leaves no scope fact unclear; a version is stated by the description only where a line it names names it; an entry or a colour the photos name for a version is used only where checks 18 to 21 of `IMPORT.md` pass. See [The variant options](#the-variant-options). |
 
 `ResolveFranchise` needs no model when the recognised name is literally in the
 list, or when the list is empty and the name is short. A title of four words
@@ -640,7 +641,7 @@ Edition, colour and scale of a variant are the shop's entries (owner,
 2026-12-14; [`IMPORT.md`](IMPORT.md), "Variants"). Code reads what it can:
 an entry's exact name, a few spellings, a stated scale. **A model is asked
 only where code does not settle a listing**: one question per listing
-(`Ai::Prompts::VariantOptions`, purpose `variant_options`, version 3;
+(`Ai::Prompts::VariantOptions`, purpose `variant_options`, version 4;
 `Ai::Tasks::ReadVariantOptions`), through `Ai::Client` with the product's
 budget, after `context.require_model!` and outside any transaction. Without
 `IMPORT_AI_ENABLED` the step waits (`ai_disabled`) and prices are made all
@@ -748,16 +749,30 @@ For a compared option also, per value, in `versions` (empty otherwise):
 | `backdrop`, `extra_figures`, `extra_parts` | `yes`, `no`, `unclear` |
 | `lighting` | `yes`, `no`, `unclear`; recorded, never more scope by itself |
 | `exceeds` | the other values whose version this one contains completely and adds to; empty where it adds only lighting, a colour, an outfit or a pose |
-| `certainty` | as for the values |
+| `colour_only` | `yes` where the versions are the same statue with the same contents and differ in a colour and in nothing else; `no`, `unclear` (#101) |
+| `colour` | where `colour_only` is `yes`, the shop's colour of this version as the photos show it, else null (#101) |
+| `edition` | where the versions contain the same and differ in something other than a colour, the entry of the shop's editions that names exactly what sets this version apart ("Long hair" beside "Short hair"), else null; never one that says how much a version contains, a letter or an entry that joins others (#101) |
+| `certainty` | as for the values, of every field of the version |
 
 The model is never asked which version is Regular, Deluxe or Exclusive, and
-the instructions say that the first value is not the plainer one by being
-first, and that text in a photo is data. Where the description follows, a
+never names one of the three for a version: code reads that from the facts
+(`Imports::VariantScope`). For versions the facts show to be of the same
+scope it is asked two things more, from the photos alone (owner,
+2026-12-21, #101): whether the versions differ in a colour and in nothing
+else, with the shop's colour of each; and otherwise which entry of the
+shop's editions names exactly what sets each version apart. Both are
+proposals. Code uses one only where every version is in a photo and
+identified, the model was sure, every version without a word of the
+supplier's got one and no two the same (`Imports::VariantDifference`, checks
+18 to 21 in `IMPORT.md`); otherwise the versions follow the words, and the
+note says what was not used. The instructions say that the first value is
+not the plainer one by being first, and that text in a photo is data. Where the description follows, a
 paragraph (`COMPARE_DESCRIBED`) says that a version no photo shows may be
 described from a line that names it (no photos, `identified_by`
 `unclear`, each fact as the line states it, `unclear` where it does not
 say), and that a version on which photos and description disagree is not
-described with certainty `high`.
+described with certainty `high`. It says too that `colour_only`, `colour` and
+`edition` are answered from the photos alone.
 
 **What code makes of it** (`IMPORT.md`, "Variants", checks 1 to 12). Nothing
 of an answer is used that is refused, leaves a value out or answers one
@@ -770,7 +785,11 @@ supplier's description, with no other colour of the shop beside it ("A: Red
 dress", "B - Blue version"; #96, BD), is written and
 left to a person (`variant_values_unconfirmed`); a
 proposal holds without a person only where every check passed and the model
-was sure (`SURE = "high"`, a constant). For a value every variant has,
+was sure (`SURE = "high"`, a constant). Since #101 the doubt counts only for
+what a value took from the model: a value code letters, or reads itself, is
+no doubt, however sure the model was. And a colour of a **compared** option
+is no doubt either: it is written, the photos bear it out (check 21), or it
+is not used. For a value every variant has,
 an answer the model was not sure of is a gap, not a doubt. More than 24 values to ask about:
 no call, a person sets them.
 
@@ -779,7 +798,8 @@ no call, a person sets them.
 description leaves a value of a compared option out, describes one twice
 or another, names a photo or a line of the description that was not
 shown, or says a version contains something that is no other value of the
-option (13); the compared option then gets no edition, and no letter.
+option, or lacks a fact or answers one in words of its own (13); the
+compared option then gets no edition, and no letter.
 Where no option was to be compared, a description of versions is not read
 at all. A version is **stated** by the description only where one of the
 lines the model names was shown and names the version, by its label or
@@ -806,10 +826,23 @@ waits for a person.
 | The photos and the description say | Every value worded ("Without LED" / "With LED") | Letters only ("A" / "B") | A letter beside a worded value ("A" / "B (with LED)") |
 | --- | --- | --- | --- |
 | Tiers | `Regular` / `Deluxe` (/ `Exclusive`) | the same | the same |
-| Level | as worded | letters, as before | `No LED` / `With LED` where the worded value reads as one of the two and the lighting the photos show does not say otherwise; else as before |
-| Not told | as worded, with a note | a person's case | a person's case |
+| Level, and the photos name entries that pass checks 18 to 20 | as worded | the entries | the counterpart below, else the worded value and the entry for the letter |
+| Level, and the photos show colours that pass check 21 | as worded | `Regular` with the colours | not used: an edition is worded |
+| Level otherwise | as worded | letters | `No LED` / `With LED` where the worded value reads as one of the two and the lighting the photos show does not say otherwise; else a person's case |
+| Not told | as worded, with a note | letters, with a note | a person's case |
 
-Where the colours tell the values apart, or the words are read as Regular,
+An option that ends with letters holds without a person (owner, 2026-12-21,
+#101: "wenn wir nach all den Schritten doch beim simplen A/B/C oder A/B/Combo
+angekommen sind, dann nicht mehr warten"). A failure is no such case: after a
+refusal, an error, a timeout, a cut-off answer, a photo that could not be had
+or an answer that fails a structural check nothing is written, and no letter
+is given. Nor is one while a photo of the listing waits for a person's
+decision and the others do not tell the versions apart. An option whose
+variants hold an edition, a model's colour or a colour a person set is not
+compared again, and an answer that leaves out what the model gave them before
+takes nothing away (`IMPORT.md`, "What a variant holds is never dropped for a
+letter"). A Regular, Deluxe or Exclusive the model names for a version of such
+an option is not used. Where the colours tell the values apart, or the words are read as Regular,
 Deluxe or Exclusive, the verdict is not used. Every edition that rests on
 the photos or on what the model described from the description has the
 origin `model`, so that the scheduled run's drafts leave such a product to
@@ -830,15 +863,19 @@ budgets that exist. The description adds about 150 tokens of instructions
 where it follows (about 330 where versions are compared too) and its
 lines: nothing for a description the cut empties, about 250 tokens for
 Naruto's 23 lines, at most about 760. Text only 0.3 to 0.6 cent, compared
-1.25 to 1.55 cents; the worst-case reservation about 2.65 cents. The
+1.25 to 1.55 cents; the worst-case reservation about 2.65 cents. The three
+fields of #101 add, by estimate, 400 to 500 tokens of instructions and
+schema and 10 to 20 tokens of answer a version to a compared listing, about
+0.05 to 0.1 cent; nothing was measured. No listing is shown photos that was
+shown none before. The
 answer is cached on the title, the values, the shop's lists, the photos'
 files and the description's lines: a new entry in the shop or a changed
 line about the product asks again, a price, stock, payment plan or
 shipping change does not (those lines are cut before the text is built),
-and editions an option holds are not compared again. Version 3 answers
-nothing from version 2's cache; a step runs again only where its input
+and editions an option holds are not compared again. Version 4 answers
+nothing from version 3's cache; a step runs again only where its input
 changed, so the deploy asks only the listings of `IMPORT.md`, "What
-becomes due", again: some tens, at most about 3 USD for 200, spread over
+becomes due", again: at most about 1.7 cents each by estimate, spread over
 the scheduled run's hours within the budgets.
 
 ## The description prompt
@@ -1159,7 +1196,7 @@ and a `VERSION`.
 | `Translation` | `translation` | 1 |
 | `FranchiseResolution` | `franchise_resolution` | 1 |
 | `ListingComparison` | `listing_comparison` | 1 |
-| `VariantOptions` | `variant_options` | 3 |
+| `VariantOptions` | `variant_options` | 4 |
 | `ImageFraming` | `image_framing` | 1 |
 
 **Change the version with every change of instructions or schema.** It is part
@@ -1280,7 +1317,13 @@ read before stage 2 (#28) pushes by itself. The comparison of versions
 stand-in model answers them. Where the photos decided, the note names what
 each version showed and which named edition was not used, so that the
 first proposals can be read before stage 2. The token count of a photo
-and how often ten photos show every version are not measured.
+and how often ten photos show every version are not measured. The entries
+and colours a model names from the photos (#101) have met no real photo.
+Code checks that a name is an entry, that every version is shown and that no
+two are alike, not that the name fits what the photo shows: the first
+proposals are to be read in the note `variant_values_proposed` before
+`IMPORT_AUTOMATION_MODEL_VARIANTS` is switched on. Lettered versions now
+reach the shop without a person where the photos told nothing.
 
 No description has been written with photos by a real model. What the photos
 change in a description, and what they cost, is for a benchmark run with a

@@ -44,24 +44,33 @@ module Imports
       # the supplier's description where they are read
       # (VariantProposal#reads_description?), cut: a new price in the
       # payment plan or a new shipping table changes nothing, a changed line
-      # about the product asks again.
-      def input = shape(VariantProposal::VERSION, scope: true, description: true)
+      # about the product asks again. For an option of versions also whether
+      # a photo waits for a person's decision: once the last one is decided,
+      # approved or left out, the step is due (#101).
+      def input = shape(VariantProposal::VERSION, scope: true, description: true, unseen: true)
 
       # The input in the shape of 2026-12-14, before the photos were
       # compared (#79), and of 2026-12-15, before the description was
       # evidence (#96), each with the values read as they were then (a
-      # supplier's letter no filler; #96, BB): a record taken in either
+      # supplier's letter no filler; #96, BB), and of 2026-12-21, before the
+      # photos could name an entry (#101): a record taken in one of them
       # holds while what it read is the same, so that a deploy makes nothing
-      # due and asks no model again. Where what it read changed, the step runs with the present
-      # rule. Not for a product not in the shop that waits for a person
-      # because of its variants and whose description is read and leaves a
-      # line (#96, BF): it is asked once more, with the description.
+      # due and asks no model again. Where what it read changed, the step
+      # runs with the present rule. Not for a product not in the shop that
+      # waits for a person because of its variants: with an option of
+      # versions that holds nothing it is asked once more (#101), and where
+      # its description is read and leaves a line, a record older than #96
+      # is still taken again (BF).
       def alternate_fingerprints
-        return [] if asked_again?
+        return [] if asked_again_for_order?
+
+        before_order = Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_ORDER, scope: true, description: true))
+        return [ before_order ] if asked_again?
 
         [
           Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_SCOPE, scope: false, description: false, read: earlier)),
-          Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_DESCRIPTION, scope: true, description: false, read: earlier))
+          Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_DESCRIPTION, scope: true, description: false, read: earlier)),
+          before_order
         ]
       end
 
@@ -81,10 +90,15 @@ module Imports
         report(result, answer)
       end
 
+      # An open doubt outlives a run that is blocked, fails or skips the step.
+      def carried_details = doubted.present? ? { "doubted" => { "variants" => doubted } } : {}
+
       private
 
       # read: the proposal whose reading the shape names.
-      def shape(rule, scope:, description:, read: proposal)
+      # unseen: whether the shape names a photo nobody decided about; those
+      # before #101 did not.
+      def shape(rule, scope:, description:, read: proposal, unseen: false)
         data = {
           "variants" => product.variants.map { |variant| [ variant.variant_key, VariantProposal.options_of(variant) ] },
           "prepared" => prepared.variants.map { |variant| [ variant.variant_key, variant.status, variant.scale, variant.shop_variant.present? ] },
@@ -102,6 +116,7 @@ module Imports
           "title" => product.original_title,
           "shop" => (VariantProposal::KINDS_IN_INPUT.index_with { |kind| values.names(kind) } if values.read?),
           **(versions || read.mixed_by_words? ? { "photos" => photos.map(&:sha256) } : {}),
+          **(versions && unseen && unseen_photos? ? { "undecided" => true } : {}),
           # Where a model is to be asked the step waits for the content
           # review: the input moves once the review succeeded, so that the
           # wait is not taken up again before (Pipeline#stays_blocked?).
@@ -113,9 +128,26 @@ module Imports
       # The lines of the description are read and at least one is left.
       def described? = proposal.reads_description? && description_lines.any?
 
-      def asked_again?
-        prepared.shop_product.nil? && described? &&
-          prepared.open_review_reasons.any? { |entry| entry["step"] == step_name && WAITING.include?(entry["code"]) }
+      def asked_again? = described? && waits_outside_shop?
+      def asked_again_for_order? = waits_outside_shop? && proposal.pending_options.any?
+
+      def waits_outside_shop?
+        prepared.shop_product.nil? && prepared.open_review_reasons.any? { |entry| entry["step"] == step_name && WAITING.include?(entry["code"]) }
+      end
+
+      # The variants a doubt of this step nobody accepted is about, by the
+      # step's own record, whatever the product's reasons show meanwhile: the
+      # keys, or true for all where the record names none (one of before
+      # #101). Of a doubt a person accepted only what it did not name to
+      # them is left: a variant left out, or no longer listed, at the time.
+      def doubted
+        return @doubted if defined?(@doubted)
+
+        record = prepared.steps.find_by(name: step_name)
+        entry = record&.reasons("review")&.detect { |reason| reason["code"] == "variant_values_unconfirmed" }
+        noted = record&.details.to_h.fetch("doubted", {})
+        accepted = entry && State.mark(prepared, [ entry.merge("step" => step_name) ]).first["acknowledged"]
+        @doubted = accepted ? Array(noted["unseen"]) : noted["variants"] || (entry ? true : [])
       end
 
       def step_name = self.class.step_name
@@ -131,14 +163,21 @@ module Imports
           context.require_model!
           raise Blocked, Pipeline::WAITING_FOR_REVIEW
         end
-        proposal.compare!(compared_photos.any?)
+        proposal.compare!(compared_photos.any?, unseen: unseen_photos?)
       end
+
+      # A photo the content review could not decide about, whatever its
+      # reason, and nobody has: a version may be shown there and nowhere
+      # else. Versions the other photos do not tell apart get no letter for
+      # it (#101); once a person approved the photo or left it out, the input
+      # moves and the step runs again.
+      def unseen_photos? = prepared.images.any?(&:manual_review?)
 
       def compared_photos = @compared_photos ||= Ai::Photos.spread(prepared.images.map(&:verdict), Ai::Prompts::VariantOptions::MAX_PHOTOS)
 
       def values = @values ||= ShopValues.new
       def listed = @listed ||= product.variants.to_a
-      def proposal = @proposal ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, description: description_lines)
+      def proposal = @proposal ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, description: description_lines, doubted: doubted)
       # The values read as before the supplier's letter was filler (#96, BB).
       def earlier = @earlier ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, labels: false)
 
@@ -186,6 +225,7 @@ module Imports
         notes << reason("variant_values_proposed", "#{result.lines.join('; ')}.") if result.proposed?
 
         details = { "asked" => answer.present?, "options" => proposal.options.size }
+        details["doubted"] = { "variants" => result.doubted, "unseen" => result.unseen } if result.doubts.any? || result.doubted.any?
         details["read_at"] = values.read_at&.utc&.iso8601 if proposal.to_read?
         details["photos"] = answer.photos if answer&.photos&.positive?
         details["description"] = answer.description if answer&.description&.positive?

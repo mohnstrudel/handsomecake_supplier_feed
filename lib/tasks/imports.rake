@@ -109,7 +109,8 @@ namespace :imports do
     puts "Run it again later for those." if result.busy.positive?
   end
 
-  desc "How many listings that wait for a person because of their variants have lines in the supplier's description the variant question carries (#96). " \
+  desc "How many listings that wait for a person because of their variants have lines in the supplier's description the variant question carries (#96), " \
+       "and how many have an option of versions that holds nothing (#101). " \
        "PRODUCT=<supplier product ID> prints those lines for one listing. Reads the database only: asks no model, writes nothing."
   task variant_evidence: :environment do
     if ENV["PRODUCT"].present?
@@ -123,6 +124,7 @@ namespace :imports do
     puts "Listings not in the shop that wait for a person because of their variants: #{counts.waiting}."
     puts "  with a line of the description after the cut: #{counts.with_lines}"
     puts "  with a line that names one of their option values: #{counts.naming}"
+    puts "  with an option of two or three versions that holds nothing (asked again once by #101): #{counts.pending}"
   end
 
   desc "How many listings wait for a person because of a concern of the product analysis, and how many of those asked again by version 3 lost theirs (#98). " \

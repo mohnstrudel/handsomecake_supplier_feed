@@ -31,6 +31,16 @@ RSpec.describe Imports::VariantEvidence do
     expect(described_class.new.counts).to have_attributes(waiting: 3, with_lines: 2, naming: 1)
   end
 
+  # #101: the same question the step puts to itself before it is asked again.
+  it "counts the waiting listings with an option of versions that holds nothing: not a lettered one, not one of four values" do
+    store_shop_values(editions: %w[A B Regular], colours: %w[Red], scales: %w[1:6])
+    lettered = prepared(description: nil)
+    %w[A B].each_with_index { |letter, index| lettered.variants.create!(variant_key: "v#{index}", position: index, name: letter, edition: letter, field_origins: { "edition" => "supplier" }) }
+    prepared(description: nil, values: %w[A B C Tokomaki])
+
+    expect(described_class.new.counts).to have_attributes(waiting: 5, pending: 3)
+  end
+
   it "gives the lines the question would carry, without the payment plan or the supplier's standing line" do
     expect(described_class.lines(named.supplier_product)).to eq([ "A: statue only", "B: with a backdrop" ])
     expect(described_class.lines(boilerplate.supplier_product)).to eq([])
@@ -66,9 +76,12 @@ RSpec.describe Imports::VariantEvidence do
     end
 
     it "prints the counts" do
+      store_shop_values(editions: %w[A B Regular], colours: %w[Red], scales: %w[1:6])
+
       expect(invoke).to eq(
         "Listings not in the shop that wait for a person because of their variants: 3.\n" \
-        "  with a line of the description after the cut: 2\n  with a line that names one of their option values: 1\n"
+        "  with a line of the description after the cut: 2\n  with a line that names one of their option values: 1\n" \
+        "  with an option of two or three versions that holds nothing (asked again once by #101): 3\n"
       )
     end
 

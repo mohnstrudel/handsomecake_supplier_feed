@@ -28,8 +28,8 @@ RSpec.describe Ai::Prompts::VariantOptions do
     expect(with.fingerprint).not_to eq(without.fingerprint)
   end
 
-  it "is version 3, with a strict schema: values as before, and versions with the lines of the description they rest on" do
-    expect(described_class::VERSION).to eq("3")
+  it "is version 4, with a strict schema: values as before, and versions with the lines they rest on and what the photos name" do
+    expect(described_class::VERSION).to eq("4")
     schema = described_class::SCHEMA
     objects = [ schema, schema.dig("properties", "values", "items"), schema.dig("properties", "versions", "items") ]
     objects.each do |object|
@@ -37,8 +37,10 @@ RSpec.describe Ai::Prompts::VariantOptions do
       expect(object["required"]).to match_array(object["properties"].keys)
     end
     expect(schema.dig("properties", "versions", "items", "properties").keys).to eq(
-      %w[option value photos lines identified_by base backdrop extra_figures extra_parts lighting exceeds certainty]
+      %w[option value photos lines identified_by base backdrop extra_figures extra_parts lighting exceeds colour_only colour edition certainty]
     )
+    expect(schema.dig("properties", "versions", "items", "properties", "colour_only", "enum")).to eq(%w[yes no unclear])
+    %w[colour edition].each { |field| expect(schema.dig("properties", "versions", "items", "properties", field, "type")).to eq(%w[string null]) }
     expect(schema.dig("properties", "versions", "items", "properties", "lines")).to eq("type" => "array", "items" => { "type" => "integer" })
     expect(schema.dig("properties", "versions", "items", "properties", "identified_by", "enum")).to eq(%w[label words description remaining unclear])
     expect(schema.dig("properties", "versions", "items", "properties", "base", "enum")).to eq(%w[none plain scenic unclear])
@@ -55,7 +57,35 @@ RSpec.describe Ai::Prompts::VariantOptions do
     expect(without_photos.instructions).to eq(described_class::INSTRUCTIONS)
     expect(without_photos.texts.sole.text).not_to include("Compare the versions")
     expect(described_class::COMPARE).to include("Do not decide which version is a regular, a deluxe or an exclusive edition")
-    expect(described_class::COMPARE).not_to include("Regular", "Deluxe", "Exclusive")
+    # Named once, where they are ruled out as the name of a version (#101).
+    ban = "Never an entry that says how much a version contains (\"Regular\", \"Deluxe\", \"Exclusive\"), never a letter, a number or an entry that joins other entries, " \
+          "and never the same entry for two versions."
+    expect(described_class::COMPARE).to include(ban)
+    expect(described_class::COMPARE.sub(ban, "")).not_to include("Regular", "Deluxe", "Exclusive")
+  end
+
+  # The owner, 2026-12-21 (#101): for versions of the same contents the
+  # photos may name a colour or any entry of the shop. The rest of the
+  # question is as it was, byte for byte.
+  it "asks for a colour or an entry that sets versions of the same contents apart, from the photos alone, and changes nothing else" do
+    expect(described_class::COMPARE).to include(
+      "- colour_only: \"yes\" where this version and the others are the same statue with the same contents and differ in a colour of the statue and in nothing else",
+      "- colour: where colour_only is \"yes\", the entry of <shop_colours>", "- edition: only where the versions contain the same and differ in something other than a colour",
+      "when every field of this version, its colour and its edition included, follows plainly from the photos"
+    )
+    expect(described_class::COMPARE_DESCRIBED).to include("colour_only, colour and edition of a version are answered from the photos alone")
+    expect(described_class::INSTRUCTIONS).to include(
+      "Never state a scale, a size, a price or a letter of your own. Scales are read elsewhere, and where no entry fits, the shop letters the variants itself."
+    )
+    expect(described_class::COMPARE).to include(
+      "Do not decide which version is a regular, a deluxe or an exclusive edition, and do not use the order of the values or of the photos as evidence: " \
+      "the first value is not the plainer one by being first."
+    )
+    digests = %i[INSTRUCTIONS DESCRIPTION PHOTOS].to_h { |name| [ name, Digest::SHA256.hexdigest(described_class.const_get(name)) ] }
+    expect(digests).to eq(
+      INSTRUCTIONS: "70beba29946b733bcc51ad8bd7c3b503360c4ff61b02c1fc8282cc0a76f1d0bd", DESCRIPTION: "a3a80be2522bd17e4b1df854cb79015c10f9aaeccd2401641ddb39d812b215c5",
+      PHOTOS: "0d782b6ed8f70a7651f6b9193045b49343b4a24d2758b001355f95be8a1a4c3e"
+    )
   end
 
   it "keeps the paragraph about colours where a compared option names an edition beside a value that does not" do

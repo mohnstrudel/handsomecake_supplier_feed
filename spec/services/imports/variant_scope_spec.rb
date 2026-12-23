@@ -82,6 +82,24 @@ RSpec.describe Imports::VariantScope do
     end
   end
 
+  # What the photos may name for a version (#101) rests on photos alone.
+  describe "shown" do
+    def stated(value, **facts) = version(value, photos: [], identified_by: "unclear", stated: true, **facts)
+
+    it "is every version in a photo and known there, and only where the versions are told" do
+      expect(verdict(version(1), version(2)).shown).to be(true)
+      expect(verdict(version(1), version(2, identified_by: "remaining")).shown).to be(true)
+      expect(verdict(version(1), version(2, base: "scenic", exceeds: [ 1 ])).shown).to be(true)
+      expect(verdict(version(1), version(2, certainty: "medium")).shown).to be(false)
+    end
+
+    it "is not a version told by the description's lines alone, but one known in its photos by them" do
+      expect(described_class.call([ version(1), stated(2) ], description: true)).to have_attributes(kind: :level, shown: false)
+      expect(described_class.call([ version(1), stated(2, photos: [ 2 ]) ], description: true)).to have_attributes(kind: :level, shown: false)
+      expect(described_class.call([ version(1), stated(2, photos: [ 2 ], identified_by: "description") ], description: true)).to have_attributes(kind: :level, shown: true)
+    end
+  end
+
   describe "not told" do
     it "where a version is in no photo" do
       expect(verdict(version(1), version(2, photos: [])).reason).to eq("a version is in no photo")

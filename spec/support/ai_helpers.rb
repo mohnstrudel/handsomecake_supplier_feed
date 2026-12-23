@@ -130,11 +130,12 @@ module AiHelpers
   def variant_options_compared(body) = openai_text(body).scan(/^Compare the versions of option (\d+)\.$/).flatten.map(&:to_i)
 
   # What a version is described as where a spec says nothing of it: in the
-  # first photo, named there, a plain base and nothing more, sure of it. So
-  # the versions of an option are level by default.
+  # first photo, named there, a plain base and nothing more, sure of it, and
+  # no entry of the shop for it. So the versions of an option are level by
+  # default, and nothing names them.
   PLAIN_VERSION = {
     "photos" => [ 1 ], "lines" => [], "identified_by" => "label", "base" => "plain", "backdrop" => "no", "extra_figures" => "no", "extra_parts" => "no",
-    "lighting" => "no", "exceeds" => [], "certainty" => "high"
+    "lighting" => "no", "exceeds" => [], "colour_only" => "no", "colour" => nil, "edition" => nil, "certainty" => "high"
   }.freeze
 
   # Answers a variant options request: every asked value with what the

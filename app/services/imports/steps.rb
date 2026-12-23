@@ -56,6 +56,12 @@ module Imports
       # decision resets it or a person runs the step.
       def alternate_fingerprints = []
 
+      # What the step's record keeps of the run before while this one has no
+      # result: the details an outcome replaces, and a run that is blocked,
+      # fails or skips the step leaves standing (ProposeVariantValues: an open
+      # doubt).
+      def carried_details = {}
+
       private
 
       def outcome(**parts) = Outcome.new(**parts)

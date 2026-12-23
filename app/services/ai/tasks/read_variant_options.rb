@@ -21,7 +21,8 @@ module Ai
     #    2026-12-15, #79): every value described once and no other, its
     #    photos among those shown, its lines of the supplier's description
     #    among those shown (owner, 2026-12-21, #96), the values it exceeds
-    #    other values of the same option;
+    #    other values of the same option, and every fact one of the answers
+    #    the question allows (#101);
     # 17. a version is stated by the description only where it names a
     #    line that was shown and that names the version
     #    (Imports::ListingDescription#naming): the model's word alone
@@ -43,14 +44,18 @@ module Ai
       # "option", "value", "text" }. photos: how many were shown. versions:
       # { option => [ { "value", "photos", "identified_by", "base",
       # "backdrop", "extra_figures", "extra_parts", "lighting", "exceeds",
-      # "certainty", "lines", "stated" } ] } for the options compared; empty
-      # without. description: how many lines of the supplier's description
-      # were shown. described_colours: [option, value] whose colour code
-      # found right after the value's label in the description (#96, BD).
-      Result = Data.define(:values, :faults, :doubts, :cached, :photos, :versions, :description, :described_colours) do
-        def initialize(values:, faults:, doubts:, cached:, photos:, versions: {}, description: 0, described_colours: []) = super
+      # "certainty", "lines", "stated", "colour_only", "colour", "edition" } ]
+      # } for the options compared; empty without. The last three are what
+      # the photos may name for versions of the same contents (#101), as the
+      # model wrote them, squished: whether a name is used, and whether it
+      # is an entry at all, is Imports::VariantDifference's, and one that is
+      # not is no fault. description: how many lines of the supplier's
+      # description were shown.
+      Result = Data.define(:values, :faults, :doubts, :cached, :photos, :versions, :description) do
+        def initialize(values:, faults:, doubts:, cached:, photos:, versions: {}, description: 0) = super
       end
       VERSION_FIELDS = %w[identified_by base backdrop extra_figures extra_parts lighting certainty].freeze
+      NAMED_FIELDS = %w[colour edition].freeze
 
       def initialize(client:, model: FeedSettings.ai_variant_model)
         @client = client
@@ -109,8 +114,7 @@ module Ai
         versions = versions(output, faults, photos)
         return Result.new(values: nil, faults: faults, doubts: [], cached: cached, photos: photos, description: @lines_shown) if faults.any?
 
-        Result.new(values: values, faults: [], doubts: doubts(values), cached: cached, photos: photos, versions: versions, description: @lines_shown,
-                   described_colours: described_colours(values))
+        Result.new(values: values, faults: [], doubts: doubts(values), cached: cached, photos: photos, versions: versions, description: @lines_shown)
       end
 
       # The description of the versions (check 13): every value of a
@@ -139,6 +143,10 @@ module Ai
           shown = Array(version["photos"])
           lines = Array(version["lines"])
           exceeds = Array(version["exceeds"])
+          unless well_formed?(version)
+            faults << "The model's description of #{named([ [ option, value ] ])} is not in the form the question asks for."
+            next
+          end
           compared = @options.detect { |candidate| candidate.number == option }
           numbers = compared.values.map(&:number)
           unless shown.all? { |number| number.is_a?(Integer) && number.between?(1, photos) } && shown.uniq.size == shown.size
@@ -153,8 +161,22 @@ module Ai
           fields = VERSION_FIELDS.index_with { |field| version[field].to_s }
           stated = stated?(compared.value(value), lines)
           fields["identified_by"] = "unclear" if fields["identified_by"] == "description" && !stated
-          (result[option] ||= []) << { "value" => value, "photos" => shown, "exceeds" => exceeds, **fields, "lines" => lines, "stated" => stated }
+          (result[option] ||= []) << { "value" => value, "photos" => shown, "exceeds" => exceeds, **fields, "lines" => lines, "stated" => stated, **shown_difference(version) }
         end
+      end
+
+      # Every fact is one of the answers the question allows, and the lists
+      # are lists. Without it an answer that lacks a fact would read as
+      # "the photos do not tell", and that ends with letters nobody has to
+      # confirm (#101): it is no answer.
+      def well_formed?(version)
+        fields = Prompts::VariantOptions::SCHEMA.dig("properties", "versions", "items", "properties")
+        VERSION_FIELDS.all? { |field| fields.dig(field, "enum").include?(version[field]) } && %w[photos lines exceeds].all? { |field| version[field].is_a?(Array) }
+      end
+
+      # What the model says the photos show of the difference (#101).
+      def shown_difference(version)
+        { "colour_only" => version["colour_only"].to_s, **NAMED_FIELDS.index_with { |field| version[field].to_s.squish.presence } }
       end
 
       # Check 17: one of the lines the model named was shown and names the
@@ -210,17 +232,6 @@ module Ai
             list << doubt("colour", option, value, "The colour #{colour} of #{named([ [ option, value ] ])} is not written in the listing.")
           end
           list
-        end
-      end
-
-      # The values whose colour a line of the description states right after
-      # their label (#96, BD): what VariantProposal#unletter rests on.
-      def described_colours(values)
-        values.filter_map do |(option_number, value_number), answer|
-          colour = answer["colour"] or next
-          option = @options.detect { |candidate| candidate.number == option_number } or next
-          value = option.value(value_number) or next
-          [ option_number, value_number ] if described?(value, colour, nil)
         end
       end
 
