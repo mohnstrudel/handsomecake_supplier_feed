@@ -150,6 +150,10 @@ RSpec.describe Imports::VariantPair do
       end
     end
 
+    it "says of an extra in one choice that it is one" do
+      expect(pair({ "DLC" => [ "With DLC" ], "Version" => figures }).refusal).to include("\"DLC\" offers an extra in 1 choice, and the rule reads exactly two, one with it and one without.")
+    end
+
     # Exactly two choices are not called "not exactly two": the sentence
     # names the two values that are not read.
     it "is none with two that are there, or with two that are not, and the sentence names the two values" do

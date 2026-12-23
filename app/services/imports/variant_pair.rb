@@ -165,7 +165,7 @@ module Imports
     def no_tier
       name, texts = @options.detect { |option, values| extra_words?(option, values) }
       return "neither says how rich a version is (#{RICHNESS})" unless name
-      return "\"#{name}\" offers an extra in #{texts.size} choices, and the rule reads exactly two, one with it and one without" unless texts.size == 2
+      return "\"#{name}\" offers an extra in #{texts.size} #{'choice'.pluralize(texts.size)}, and the rule reads exactly two, one with it and one without" unless texts.size == 2
 
       "\"#{name}\" offers an extra, but its two values (#{quoted(texts)}) are not read as one with it and one without"
     end
