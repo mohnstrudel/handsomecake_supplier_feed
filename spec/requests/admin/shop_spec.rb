@@ -410,6 +410,8 @@ RSpec.describe "Admin shop section", type: :request do
       refused.call(good.merge(shop: "another-shop.myshopify.com"), "The page named another shop than the one configured now (#{ShopifyHelpers::SHOP}). Look at it again.")
       refused.call(good.except(:shop), "The page named another shop than the one configured now (#{ShopifyHelpers::SHOP}). Look at it again.")
 
+      with_environment("SHOPIFY_ADMIN_TOKEN" => nil) { refused.call(good, Admin::ShopController::NOT_CONFIGURED) }
+
       Imports::Decisions.new(prepared, by: "anna@example.com").pause("Wait.")
       refused.call(good, Shopify::PushAndActivate::NOT_READY_PRODUCT)
       expect(shopify_requests).to be_empty

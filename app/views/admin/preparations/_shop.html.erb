@@ -127,7 +127,8 @@
         <% elsif shop.configured? && !shop.busy? %>
           <% if shop.chain_in_doubt? %>
             <% unless ended_with&.failed? %><p class="note note-error" id="push-and-activate-refusal"><%= shop.chain.refusal %></p><% end %>
-          <% elsif !outcome %>
+          <% elsif !outcome && shop.chain.refusal != Shopify::PushAndActivate::ACTIVE %>
+            <%# An active product needs no word on why nothing is activated. %>
             <p class="text-muted" id="push-and-activate-refusal">“Push &amp; activate” is offered from the product's latest push. <%= shop.chain.refusal %></p>
           <% end %>
         <% end %>

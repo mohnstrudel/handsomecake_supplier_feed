@@ -2754,9 +2754,11 @@ second time, and the request is taken up once, like every write's.
 **A write in doubt.** After a write of the product that failed, a request
 for a write that started and has no recorded outcome, or an attempt of the
 scheduled run that is under way, failed or has no known outcome, "Push &
-activate" is not offered and its POST and its job refuse, until a person
-asked for a dry run that finished after it (`PushAndActivate.doubt`). The
-chain's own dry runs and the scheduled run's lift nothing.
+activate" is not offered and its POST and its job refuse, until a dry run
+a person's request was for (the button "Read the shop (dry run)", or the
+one a POST of theirs queued) was asked for and finished after it
+(`PushAndActivate.doubt`). The chain's own dry runs and the scheduled
+run's lift nothing.
 
 **No second product.** The guards are the push's: the link is written right
 after the creating call, and a linked product is only completed; a product

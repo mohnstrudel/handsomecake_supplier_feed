@@ -373,11 +373,20 @@ RSpec.describe Shopify::PushAndActivate do
       expect(shop.product["status"]).to eq("DRAFT")
     end
 
-    it "where the product was prepared again, or a preparation waits, after the click" do
+    it "where the product was prepared again after the click" do
       prepared = prepared_in
       dry_run(prepared)
       shop.on("Publish") { prepared.steps.first.update_columns(finished_at: Time.current + 1.second) }
       expect(chain(click(prepared)).problems.sole["detail"]).to start_with("The product was prepared again after the click.")
+      expect(shop.product["status"]).to eq("DRAFT")
+    end
+
+    it "where a preparation of the product waits after the click" do
+      prepared = prepared_in
+      dry_run(prepared)
+      shop.on("Publish") { prepared.update_columns(run_requested_at: Time.current) }
+
+      expect(chain(click(prepared)).problems.sole["detail"]).to start_with("The product is being prepared.")
       expect(shop.product["status"]).to eq("DRAFT")
     end
 
@@ -488,6 +497,53 @@ RSpec.describe Shopify::PushAndActivate do
       shop.product["status"] = "ACTIVE"
       dry_run(prepared)
       expect(offer(prepared).refusal).to eq(described_class::ACTIVE)
+    end
+
+    it "is not made while an attempt of the scheduled run is under way, failed or has no known outcome, and is made on the draft it left" do
+      prepared = prepared_in
+      basis = dry_run(prepared, by: scheduled)
+      run = ImportRun.create!(stage: "activate", status: "blocked", trigger: "scheduler", started_at: 1.hour.ago, finished_at: 50.minutes.ago, batch_limit: 10)
+      draft = ScheduledDraft.create!(prepared_product: prepared, import_run: run, preview: basis, shop_domain: ShopifyHelpers::SHOP, started_at: Time.current)
+      expect(offer(prepared).refusal).to eq(described_class::DOUBT)
+
+      # A finished attempt is kept as it is: the examples write past the model.
+      attempt = ScheduledDraft.where(id: draft.id)
+      attempt.update_all(status: "unknown", finished_at: Time.current)
+      expect(offer(prepared).refusal).to eq(described_class::DOUBT)
+      attempt.update_all(status: "failed")
+      expect(offer(prepared).refusal).to eq(described_class::DOUBT)
+      attempt.update_all(status: "done")
+      expect(offer(prepared).refusal).to be_nil
+
+      activation = ScheduledActivation.create!(prepared_product: prepared, import_run: run, preview: basis, shop_domain: ShopifyHelpers::SHOP, started_at: Time.current)
+      expect(offer(prepared).refusal).to eq(described_class::DOUBT)
+      ScheduledActivation.where(id: activation.id).update_all(status: "blocked", finished_at: Time.current)
+      expect(offer(prepared).refusal).to be_nil
+    end
+
+    it "is not made on a push older than a change of the shop's domain" do
+      prepared = prepared_in
+      dry_run(prepared, by: scheduled)
+      expect(offer(prepared).refusal).to be_nil
+
+      travel(1.second) { confirmed_save("SHOPIFY_SHOP_DOMAIN", ShopifyHelpers::SHOP, owner: create_owner) }
+
+      expect(offer(prepared).refusal).to eq(Shopify::Preview::DOMAIN_CHANGED)
+    end
+
+    it "is not lifted out of a doubt by a dry run nobody asked for, nor by a request for a dry run that never finished" do
+      prepared = prepared_in
+      dry_run(prepared)
+      prepared.shop_pushes.create!(dry_run: false, action: "create", status: "failed", started_by: by, finished_at: Time.current)
+      travel(1.second) do
+        dry_run(prepared)
+        expect(offer(prepared).refusal).to eq(described_class::DOUBT)
+        unfinished = prepared.shop_push_requests.create!(dry_run: true, requested_by: by, created_at: Time.current)
+        expect(offer(prepared).refusal).to eq(described_class::DOUBT)
+        unfinished.claim!
+        unfinished.finish!(dry_run(prepared))
+        expect(offer(prepared).refusal).to be_nil
+      end
     end
 
     it "is not made while a write request of the product started and never finished, until a person asked for a dry run" do
