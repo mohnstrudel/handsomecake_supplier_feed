@@ -147,6 +147,18 @@ RSpec.describe Stock::NotFoundCheck do
     expect(supplier_requests).not_to have_been_made
   end
 
+  # The catalog scan sets the count back when it sees the listing (CatalogSync).
+  it "does not ask again once the catalog showed the listing: its count is back at 0" do
+    kept!("yagami")
+    gone!("yagami")
+    asked("yagami", time: "03:30")
+    product("yagami").update_columns(consecutive_not_found: 0)
+    WebMock::RequestRegistry.instance.reset!
+
+    expect(check("09:30")).to have_attributes(runs: [], standings: [])
+    expect(supplier_requests).not_to have_been_made
+  end
+
   it "asks about 410 as about 404" do
     kept!("yagami")
     gone!("yagami", status: 410)
