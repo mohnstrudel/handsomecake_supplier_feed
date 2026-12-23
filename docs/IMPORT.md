@@ -2780,9 +2780,9 @@ in the code and has tests; a different decision is a small change.
   of two sets, is not compared: it is lettered without a look at the photos,
   and holds. A listing without an approved photo gets its letters at once,
   and they stay when a photo is approved later (it is not `ready` before).
-  A colour a model named for an option that ends with letters is lost when
-  the step runs again: the option holds its letters and is not asked about
-  again (since #101 only an option that is not compared gets there). A set code does not recognise by its
+  "A" / "B" with colours nobody confirmed, proposed before #101, lose them
+  when the step runs again: the option holds its letters, code reads them,
+  and nobody is asked about the colours again. A set code does not recognise by its
   words makes the option one of four values. A product prepared before the rule keeps what it was
   proposed and is corrected by a person.
 * The image order is chosen and shown, not sent: the push still sends the
