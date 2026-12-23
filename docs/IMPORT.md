@@ -1476,11 +1476,11 @@ careful side.
 `successor` runs when the new listing is prepared, and the scheduled run
 does not prepare a listing that was old at first sight (#114, "What a run
 takes"). A listing that comes back under a new URL with old pictures, whose
-addresses still name the time of the first upload, is such a listing. Until a person prepares it from its page,
-which makes the proposal, nothing holds or refills the stock of the shop's
-product: its listing is closed or gone, so the number in the shop only goes
-down, to the owner's own units or 0. The supplier catalog's filter "Older
-when first seen" lists such listings.
+addresses still name the time of the first upload, is such a listing. Until
+a person prepares it from its page, which makes the proposal, nothing holds
+or refills the stock of the shop's product: its listing is closed or gone,
+so the number in the shop only goes down, to the owner's own units or 0. The
+supplier catalog's filter "Older when first seen" lists such listings.
 
 How the old listing is known is stored with the pair
 (`basis["former_listing"]["known_as"]`); a row written before #68 has no
@@ -1887,8 +1887,8 @@ section 13).
   prepares it from its page. The supplier catalog lists them: "More filters",
   Attention, "Older when first seen"; after a synchronisation that stood
   still for more than 7 days, what is new from its first days is among them.
-  This only narrows what the run takes: a listing
-  without the date of a first picture is taken as before.
+  This only narrows what the run takes: a listing without the date of a
+  first picture is taken as before.
 * **Prepared products whose steps are due again**: what a run of the
   pipeline would do something for now (`Imports::Pipeline#due_step`, the
   same walk over the steps and their fingerprints as a run, without running
