@@ -1877,13 +1877,17 @@ names the shop's domain; the request confirms the franchise and queues
 `FranchisePushJob`, which checks everything again, reads the shop's
 franchise entries anew, links an entry the shop has under that name and
 otherwise sends one `metaobjectCreate` with the name alone
-([`SHOPIFY.md`](SHOPIFY.md), "A franchise's entry"). The row shows the
+([`SHOPIFY.md`](SHOPIFY.md), "A franchise's entry"). Where the row names an
+entry of the shop that the franchise may be (a similar name, or a spelling
+of it), "It is …" links the two without a request to the shop; a rename
+and a merge wait while an entry is being created. The row shows the
 attempt and its outcome; the entry is in the stored references at once, so
 the next dry run of a product of the franchise is no longer blocked by
 `franchise_not_in_shop` and has the person's category. Nothing is run for
 those products from there: a person's dry run, or the scheduled run's next
 one, finds the entry. A franchise confirmed earlier has the same button
-("Create in …") until it has its entry.
+("Create … in …") until it has its entry. A merge keeps the category a
+person chose where the remaining franchise has none.
 
 While the switch is off, "Confirm" works as it did and its message says
 what is left to do: the entry is created in Shopify (Content, Metaobjects)

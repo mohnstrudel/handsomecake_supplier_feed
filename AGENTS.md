@@ -1084,16 +1084,22 @@ Read `docs/SHOPIFY.md` first.
      administrator, the franchise is confirmed, has no entry and has the
      name the button named, and the confirmed domain is the configured one.
      It takes its request once (`franchise_pushes`, one open row per
-     franchise) and is never retried. Through `Franchises::ShopEntry`, its
+     franchise), only within ten minutes of the click, and is never
+     retried. Through `Franchises::ShopEntry`, its
      one caller, and under a lock it reads the type's definition and every
-     entry of the type anew, to the last page, and then sends
+     entry of the type anew, to the last page, reads the franchise from the
+     database once more, and then sends
      `metaobjectCreate` and nothing else, once, and reads the entry back;
-     it builds no Seal client. Nothing is sent where the type requires
+     it builds no Seal client. While an attempt is under way the page
+     refuses a rename and a merge of its franchise. Nothing is sent where the type requires
      more than a name, where the shop has an entry of that name or of a
      known spelling (it is linked), or where it has a similar one the
-     button had not carried (the row then names it, and the next click
+     row had not named (the row then names it, and the next click
      creates). An outcome that is not known sends nothing again by itself:
-     a person's next click reads first.
+     a person's next click reads first. The page's "It is …" and "Forget
+     the link" write the directory only, and a sentence stored with an
+     attempt names no button: the row says what to do, from what holds
+     when it is read.
 
   There is no fifth place. Do not add one, a default that writes, a way
   around one of the conditions or a second caller of `ShopPushJob`, of

@@ -286,15 +286,26 @@ creates, beside the studio a push creates with its product, and it is
 created with its name and nothing else.
 
 **What a person does.** A proposed franchise without an entry has one
-button, "Confirm and create in ‹the shop's domain›"; a franchise confirmed
-earlier has "Create in ‹the shop's domain›". The button is the one
-`btn-danger` button of its row, names the domain and carries it in its POST;
-there is no dialog and nothing is typed. The request confirms the franchise
-in the app at once, as before, files it under the category the form
-carried, writes a row of `franchise_pushes` (who, which franchise, by ID and
-by name, which shop, which similar entries the row had named) and queues
-`FranchisePushJob`. The request contacts no shop. The row then shows the
-attempt: "creating…", and the page reloads until it ended.
+button, "Confirm and create "‹its name›" in ‹the shop's domain›"; a
+franchise confirmed earlier has "Create "‹its name›" in ‹the shop's
+domain›". The button is the one `btn-danger` button of its row. It names
+what is created (the name the franchise has, not one typed into the field
+beside it and not saved) and the domain, and carries both in its POST, with
+a digest of the similar entries the row named; there is no dialog and
+nothing is typed. The request confirms the franchise in the app at once, as
+before, files it under the category the form carried, writes a row of
+`franchise_pushes` (who, which franchise, by ID and by name, which shop,
+which similar entries the row named, as the server knows them) and queues
+`FranchisePushJob`. It asks for nothing where the shop, the name or the
+similar entries are not the ones the row has now, and says which. The
+request contacts no shop. The row then shows the attempt: "creating…", and
+the page reloads until it ended.
+
+**While an attempt is under way** the franchise stays what the button
+named: a rename and a merge (of it, or into it) are refused with a sentence
+that says to wait for the row, and so are "It is …" and "Forget the link".
+The request for an entry and these changes take the franchise's row lock,
+so that none of them falls between the click and the job.
 
 **What the job checks again**, before it builds a client: the switch
 `SHOPIFY_ADMIN_PUSH_ENABLED`; that the person is still an administrator;
@@ -302,11 +313,15 @@ that the franchise is still there, confirmed, without an entry and under the
 name the button named; that the domain the POST carried is the configured
 one. It asks `Shopify::WriteConfirmation` (who, which franchise, which
 shop) and builds one client that may write, and no Seal client. A request
-is taken up once (`FranchisePush#claim!`) and the job has no retry: run a
-second time, it does nothing.
+is taken up once (`FranchisePush#claim!`), and only within ten minutes of
+the click: one the page has shown as "never taken up" creates nothing when
+a job finds it later, and ends with that sentence. The job has no retry:
+run a second time, it does nothing.
 
 **What `Franchises::ShopEntry` does**, under an advisory lock that lets one
-such creation run at a time (`Franchises::Lock`):
+such creation run at a time (`Franchises::Lock`; a second one waits up to
+45 seconds for the first, so that two franchises confirmed one after the
+other are both created):
 
 1. The kind of entry comes from the stored references (the type the
    metafield `hsmc_meta.franchise` takes): none stored, nothing is sent.
@@ -325,20 +340,27 @@ such creation run at a time (`Franchises::Lock`):
    directory stops too, and the sentence says to merge.
 5. A **similar** entry (`Franchises::Similarity`: every word of one name in
    the other, or both names of at least 8 letters with at most 2 letters
-   different) stops the creation where the button had not carried its ID.
-   The row then names it, and the button reads "Not the same: …" and
-   carries it: a similar name never stops a person for good, it costs one
+   different) stops the creation where the row had not named it. The row
+   then names it, and the button reads "Not the same: …": a similar name
+   never stops a person for good, however many there are, it costs one
    more look. The page names the similar entries of the stored reading
    before the first click, so that this second click is the exception. As
    built, not the owner's words: the rule and its two numbers are the
    plan's proposal.
-6. `metaobjectCreate`, **once**: the name in the type's name field,
+6. The franchise is read from the database once more, right before the
+   request and before a link: reading the shop took time, and a franchise
+   that was renamed, merged, given an entry or is no longer confirmed by
+   then gets nothing sent.
+   Then `metaobjectCreate`, **once**: the name in the type's name field,
    published where the type can be published (`Mutations.entry_input`, as
    for a studio). No other mutation is in the class.
 7. At once the link (`franchises.shopify_metaobject_id`), the shop's
    spelling, and a row of the stored references
    (`Shopify::References.add_entry`), so that the next plan of a product
-   finds the entry without another reading.
+   finds the entry without another reading
+   (`Franchises::Directory#link_entry`). A reading of the references that
+   began before the row was added keeps it (`References.refresh!`); the
+   reading after it brings the entry or removes the row.
 8. The entry read back by its ID (`Mutations::ENTRY`): "created" only where
    the shop shows an entry of that type with that name.
 
@@ -349,16 +371,43 @@ changed, and a row is never deleted):
 | --- | --- | --- |
 | `created` | The entry was created and read back. | Nothing: the franchise is the shop's. The row reminds that the entry has its name alone, and that its collection is added in Shopify. |
 | `linked` | The shop had the entry; it was linked, nothing was sent. | Nothing. |
-| `similar` | A similar entry the row had not named. Nothing was sent. | The entry named, "is the same as …", and "Not the same: try again in …". |
-| `blocked` | A check before the write did not pass (the switch, the person, the domain, the franchise, the scope, the type, two entries of the name, another creation under way). Nothing was sent. | The reason, and "Try again in …". |
-| `refused` | The shop answered the creation with user errors. Nothing was created. | The shop's words, and "Try again in …". |
-| `failed` | A reading failed, or the shop said it did not run the creation (a rejected token, a missing permission). Nothing was created. | The reason, and "Try again in …". |
-| `unknown` | The creation was sent and what the shop did is not known (a timeout, a 5xx, an answer without an ID, a read-back that failed or shows another name), or the attempt never finished. **Nothing is sent again by itself.** | "Look in Shopify", and "Try again in …": that attempt reads first and links the entry where the shop has it. |
+| `similar` | A similar entry the row had not named. Nothing was sent. | The entry named, "It is …", and "Not the same: create … in …". |
+| `blocked` | A check before the write did not pass (the switch, the person, the domain, the franchise, the scope, the type, two entries of the name, another creation still under way after 45 seconds). Nothing was sent. | The reason, and "Try again: create … in …". |
+| `refused` | The shop answered the creation with user errors. Nothing was created. | The shop's words, and "Try again: …". |
+| `failed` | A reading failed, or the shop said it did not run the creation (a rejected token, a missing permission). Nothing was created. | The reason, and "Try again: …". |
+| `unknown` | The creation was sent and what the shop did is not known (a timeout, a 5xx, an answer without an ID, a read-back that failed or shows another name), or the attempt never finished. **Nothing is sent again by itself.** | "Look in Shopify", and "Try again: …": that attempt reads first and links the entry where the shop has it. |
 
 A request that was never taken up for 10 minutes (the queue was down), or
 taken up and not finished for 10 minutes, is ended by the next click on the
 row, as `failed` or `unknown`, and can never be taken up afterwards
-(`FranchisePush.close_stale!`).
+(`FranchisePush.close_stale!`); a job that finds one never taken up ends it
+the same way (`FranchisePush#expire!`).
+
+**A sentence says what happened; the row says what to do.** The sentence
+of an attempt is stored and never changed, so it names no button: what a
+person can do next is said by the row, from what holds when the page is
+read. With the switch off by then, a row offers no creation and names
+none. Once the franchise has its entry another way (made by hand and read,
+or by a person's "It is …"), the attempt is no longer shown; where the
+read-back had failed and a later reading of the shop shows the entry, the
+row says so.
+
+**"It is …" and "Forget the link" write the app's directory only.** Where
+the row names entries of the shop (similar ones, or one the reading has
+under the official name or a spelling of the franchise, which is shown as
+"Not linked yet" and gets no creation), a person can say which one the
+franchise is. The entry is one the row names, by its ID; where it belongs
+to another franchise of the list, this one becomes a spelling of that one,
+as "is the same as …" does; otherwise the franchise is confirmed and linked
+to it (`Franchises::Directory#link_entry`), as a reading of the references
+links an entry of the franchise's name. A franchise linked to an entry the
+latest reading does not have (deleted in Shopify) says so and offers
+"Forget the link" (`#unlink_entry`): the row then offers the entry again,
+and a creation reads the shop first as ever. Neither sends a request.
+
+**The shop's domain** cannot be changed once an entry was created there, or
+may have been (`created`, `unknown`): such an attempt counts for the guard
+of `SHOPIFY_SHOP_DOMAIN` as a pushed product does (`FeedSettings::Save`).
 
 **What it does not do.** It creates no collection, sets no other field,
 renames no entry (a rename on the page changes the directory; the row says
