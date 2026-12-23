@@ -146,6 +146,21 @@ RSpec.describe Imports::Steps::ReviewImages do
       expect(row).to have_attributes(sha256: known.sha256, status: "approved", origin_hash: "0f0f0f0f0f0f0f0f")
     end
 
+    # No path of the review gives such a verdict today; the step does not rely on that.
+    it "is not taken from content_hash for a verdict of another file than the one the listing's row names" do
+      image = listing(images: 1).images.sole
+      image.update_columns(sha256: "a" * 64, sha256_at: Time.current, content_hash: "0f0f0f0f0f0f0f0f")
+      verdict = Ai::Tasks::ReviewGallery::Verdict.new(
+        image: image, sha256: "b" * 64, status: "manual_review", reasons: [ "unclear_image" ], note: nil, basis: nil, decided_by: nil, source: :cache
+      )
+      review = instance_double(Ai::Tasks::ReviewGallery, call: Ai::Tasks::ReviewGallery::Result.new(verdicts: [ verdict ]))
+      allow(Ai::Tasks::ReviewGallery).to receive(:new).and_return(review)
+
+      row = prepare(image.product.reload).prepared.images.sole
+
+      expect(row).to have_attributes(sha256: "b" * 64, origin_hash: nil)
+    end
+
     it "is not taken from content_hash for an image whose file could not be fetched: nobody reviewed it" do
       product = listing(images: 1)
       image = product.images.sole

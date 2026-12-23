@@ -59,8 +59,10 @@ module Imports
 
       # The hash the origin states for the reviewed file (#120;
       # Images::ReviewedFile), kept with its verdict: that of the response
-      # which delivered the very bytes the verdict names, where this run
-      # fetched them. Where the run fetched nothing of the image (its file
+      # which delivered the file this run looked at, where it fetched one
+      # (a file reviewed under the hash of other bytes is one the origin
+      # names by the hash the row has already, so nothing moves there).
+      # Where the run fetched nothing of the image (its file
       # was reviewed before and is recognised by the hash of its last
       # download), it is content_hash, the ETag the synchronisation read:
       # the step's input names it, so the record holds only while it is the
@@ -72,7 +74,7 @@ module Imports
         return nil if verdict.source == :error
 
         entry = context.workspace.fetched(verdict.image)
-        return (entry.origin_hash if entry.sha256 == verdict.sha256) if entry
+        return entry.origin_hash if entry
 
         Images::ReviewedFile.origin_hash(verdict.image.content_hash) if verdict.sha256.present? && verdict.sha256 == verdict.image.sha256
       end
