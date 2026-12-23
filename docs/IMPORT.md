@@ -802,11 +802,12 @@ An option that ends with letters holds without a person (owner, 2026-12-21,
 cut-off answer, a photo that could not be fetched for the question, or an
 answer that fails a structural check (1, 2, 3, 13), nothing is written and no
 letter is given. Nor is a listing one of whose photos the content review
-could not fetch or read, or got no verdict on (`download_failed`,
-`unreadable_image`, `model_refused`, `no_verdict`) and that nobody has
-decided about: where the other photos do not tell the versions apart, the
-option waits, since the version may be shown in that photo; a photo approved
-later has the versions compared.
+left to a person, whatever its reason (it could not be fetched or read, got
+no verdict, or may show what the rules exclude), while nobody has decided
+about it: where the other photos do not tell the versions apart, the option
+waits, since the version may be shown in that photo. A photo approved later
+has the versions compared, and once the last such photo is decided, left out
+included, the step is due and the listing waits for it no longer.
 
 Where the colours tell the values apart ("A: Red apple" / "B: Blue
 apple"), the colours carry and the verdict is not used. So they do for
@@ -874,8 +875,9 @@ name, so the cache key does not move with `jsonb`), the prepared variants,
 a person's values and the rule's version (`VariantProposal::VERSION`,
 `2026-12-23.1`); for a listing with values to read also the title, the
 shop's lists and, for a mixed option, the approved photos; for a listing
-with an option of versions the photos a comparison is shown and whether the
-content review succeeded, whether or not its variants hold editions; and
+with an option of versions the photos a comparison is shown, whether the
+content review succeeded and whether a photo waits for a person's decision,
+whether or not its variants hold editions; and
 the lines of the supplier's description, as code cut them, where they are
 read (a listing a model is asked about by its words, or with an option of
 versions that has an open value) and one is left. Not the stored

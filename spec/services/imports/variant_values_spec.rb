@@ -1902,6 +1902,7 @@ RSpec.describe "Proposing edition and colour of variants" do
     def proposed(prepared) = reason(prepared, "variant_values_proposed")&.dig("detail")
     def missing(prepared) = reason(prepared, "variant_values_missing")&.dig("detail")
     def draft_refusal(prepared) = Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 1)).refusal(prepared.reload, nil)&.code
+    def due(prepared) = Imports::Pipeline.new(prepared.reload, ai_blocker: nil).due_step
     def names(edition, **facts) = { "edition" => edition }.merge(facts.transform_keys(&:to_s))
     def in_colour(colour, **facts) = { "colour_only" => "yes", "colour" => colour }.merge(facts.transform_keys(&:to_s))
 
@@ -2288,8 +2289,47 @@ RSpec.describe "Proposing edition and colour of variants" do
 
         expect(prepared.images.map(&:status)).to eq(%w[approved manual_review])
         expect_nothing_written(prepared)
-        expect(missing(prepared)).to include("a photo of the listing could not be fetched, read or reviewed")
+        expect(missing(prepared)).to include("a photo of the listing waits for a person's decision")
         expect(proposed(prepared).to_s).not_to include("follow the words", "lettered")
+      end
+
+      # S2 of the review: whatever the doubt about the photo is.
+      it "holds for a photo the content review left to a person, until they approve it or leave it out" do
+        { "possible_minor" => "excluded", "censored_genitals" => "approved", "unclear_image" => "excluded" }.each do |doubt, decision|
+          product = listing(studio: "Some Studio", character: "Pair #{doubt}", external_id: doubt, images: 3, variants: [ [ "a", { "Version" => "A" } ], [ "b", { "Version" => "B" } ] ])
+          answers = ->(shown) do
+            stub_openai_pipeline(
+              "content_review" => ->(body) { openai_review(review_numbers(body).index_with { |number| number == 3 ? [ "uncertain", doubt ] : "approved" }) },
+              "product_analysis" => openai_http(openai_answer(AiHelpers::SAMPLE_ANALYSIS.merge("characters" => [ { "name" => product.character, "confidence" => "high" } ]))),
+              "variant_options" => ->(body) { openai_variant_options(body, {}, shown) }
+            )
+          end
+          answers.call("B" => { "photos" => [] })
+          prepared = run(product)
+          expect(prepared.images.map(&:status)).to eq(%w[approved approved manual_review]), doubt
+          expect_nothing_written(prepared, doubt)
+          expect(missing(prepared)).to include("a photo of the listing waits for a person's decision"), doubt
+          expect(due(prepared)).to be_nil, doubt
+
+          answers.call("B" => decision == "approved" ? richer.merge("photos" => [ 3 ]) : { "photos" => [] })
+          Imports::Decisions.new(prepared.reload, by: "owner@example.com").decide_image(prepared.images.order(:position).last, decision)
+          expect(due(prepared)).to eq("variant_values"), doubt
+          prepare(prepared.reload)
+          expect(editions(prepared)).to eq(decision == "approved" ? %w[Regular Deluxe] : %w[A B]), doubt
+          expect(due(prepared)).to be_nil, doubt
+        end
+      end
+
+      it "does not hold for letters where the other photos show the same scope, nor for those a variant holds" do
+        product = listing(studio: "Some Studio", character: "Pair", variants: [ [ "a", { "Version" => "A" } ], [ "b", { "Version" => "B" } ] ])
+        gone = workspaces_with(failures: { product.images.last.id => Images::Error.new("The image could not be fetched.") })
+        stub_model("Pair")
+        prepared = run(product, workspaces: gone)
+        expect(editions(prepared)).to eq(%w[A B])
+
+        prepare(prepared.reload, force: %w[variant_values], workspaces: gone)
+        expect(editions(prepared)).to eq(%w[A B])
+        expect(review_codes(prepared)).to eq(%w[images_need_review])
       end
 
       it "holds where the content review could have none of the photos" do

@@ -31,9 +31,6 @@ module Imports
       FIELDS = %w[edition color name].freeze
       # The reasons of this step that leave a product to a person, by code.
       WAITING = %w[variant_values_missing variant_values_unconfirmed].freeze
-      # What the content review reports of an image it could not judge
-      # (Ai::Tasks::ReviewGallery).
-      UNSEEN = %w[download_failed unreadable_image model_refused no_verdict].freeze
 
       # The supplier's options by name and the variants by position, so
       # that nothing moves with the order a jsonb column keeps. Not part of
@@ -47,8 +44,10 @@ module Imports
       # the supplier's description where they are read
       # (VariantProposal#reads_description?), cut: a new price in the
       # payment plan or a new shipping table changes nothing, a changed line
-      # about the product asks again.
-      def input = shape(VariantProposal::VERSION, scope: true, description: true)
+      # about the product asks again. For an option of versions also whether
+      # a photo waits for a person's decision: once the last one is decided,
+      # approved or left out, the step is due (#101).
+      def input = shape(VariantProposal::VERSION, scope: true, description: true, unseen: true)
 
       # The input in the shape of 2026-12-14, before the photos were
       # compared (#79), and of 2026-12-15, before the description was
@@ -94,7 +93,9 @@ module Imports
       private
 
       # read: the proposal whose reading the shape names.
-      def shape(rule, scope:, description:, read: proposal)
+      # unseen: whether the shape names a photo nobody decided about; those
+      # before #101 did not.
+      def shape(rule, scope:, description:, read: proposal, unseen: false)
         data = {
           "variants" => product.variants.map { |variant| [ variant.variant_key, VariantProposal.options_of(variant) ] },
           "prepared" => prepared.variants.map { |variant| [ variant.variant_key, variant.status, variant.scale, variant.shop_variant.present? ] },
@@ -112,6 +113,7 @@ module Imports
           "title" => product.original_title,
           "shop" => (VariantProposal::KINDS_IN_INPUT.index_with { |kind| values.names(kind) } if values.read?),
           **(versions || read.mixed_by_words? ? { "photos" => photos.map(&:sha256) } : {}),
+          **(versions && unseen && unseen_photos? ? { "undecided" => true } : {}),
           # Where a model is to be asked the step waits for the content
           # review: the input moves once the review succeeded, so that the
           # wait is not taken up again before (Pipeline#stays_blocked?).
@@ -149,12 +151,12 @@ module Imports
         proposal.compare!(compared_photos.any?, unseen: unseen_photos?)
       end
 
-      # A photo the content review could not fetch or read, or that a model
-      # gave no verdict on, and nobody has decided about: a version may be
-      # shown there and nowhere else. Versions the other photos do not tell
-      # apart get no letter for it (#101); once the photo is approved, the
-      # input moves and they are compared.
-      def unseen_photos? = prepared.images.any? { |image| image.manual_review? && image.reasons.to_a.intersect?(UNSEEN) }
+      # A photo the content review could not decide about, whatever its
+      # reason, and nobody has: a version may be shown there and nowhere
+      # else. Versions the other photos do not tell apart get no letter for
+      # it (#101); once a person approved the photo or left it out, the input
+      # moves and the step runs again.
+      def unseen_photos? = prepared.images.any?(&:manual_review?)
 
       def compared_photos = @compared_photos ||= Ai::Photos.spread(prepared.images.map(&:verdict), Ai::Prompts::VariantOptions::MAX_PHOTOS)
 

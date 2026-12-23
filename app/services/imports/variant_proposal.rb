@@ -191,8 +191,8 @@ module Imports
 
     # Whether the pending options are compared: the step says so once the
     # content review succeeded and left approved photos. unseen: whether a
-    # photo of the listing could not be had or was given no verdict: then
-    # versions the photos did not tell apart get no letter (#101).
+    # photo of the listing waits for a person's decision: then versions the
+    # photos did not tell apart get no letter (#101).
     def compare!(photos, unseen: false)
       @compare = photos ? true : false
       @unseen = unseen
@@ -767,14 +767,14 @@ module Imports
 
     # Letters rest on photos that were looked at (#101): where the versions
     # of a pending option were not told apart, or not compared at all, and a
-    # photo of the listing could not be had or was given no verdict, the
-    # option waits instead of being lettered.
+    # photo of the listing waits for a person's decision, the option waits
+    # instead of being lettered.
     def unseen(option, plain, comparison)
       return unless @unseen && pending_options.include?(option) && !comparison&.verdict&.told?
       return if plain.none? { |entry| entry.edition.to_s.match?(LETTER) }
 
       [ @lettered, @shown ].each { |notes| notes.delete(option.number) }
-      wait(option, plain, "a photo of the listing could not be fetched, read or reviewed, so the versions #{quoted(plain)} were not compared in all photos: a person sets the editions")
+      wait(option, plain, "a photo of the listing waits for a person's decision, so the versions #{quoted(plain)} were not compared in all photos: approve the photo or leave it out, or set the editions")
     end
 
     def withhold(entries)
