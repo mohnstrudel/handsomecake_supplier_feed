@@ -10,6 +10,7 @@ module Suppliers
     class CatalogParser
       LISTING_SELECTOR = "#product-listing-container".freeze
       CARD_SELECTOR = "article.card[data-entity-id], article.card[data-product-id]".freeze
+      ANY_CARD_SELECTOR = "article.card".freeze
       # What kind of listing a card is: the marker its title begins with,
       # where the card's category says the same and not the other kind too.
       # It says nothing about whether the listing can be bought.
@@ -38,7 +39,8 @@ module Suppliers
         cards = listing.css(CARD_SELECTOR)
         raise EmptyCatalogError, "Catalog page #{@url} lists no products" if cards.empty?
 
-        entries = cards.each_with_index.filter_map { |card, index| entry_for(card, index) }
+        read = cards.each_with_index.filter_map { |card, index| entry_for(card, index) }
+        entries, unlinked = read.partition(&:url)
         if entries.size < (cards.size / 2.0).ceil
           raise ParseError, "Catalog page #{@url}: only #{entries.size} of #{cards.size} product cards could be identified"
         end
@@ -49,7 +51,10 @@ module Suppliers
           entries: dedupe(entries),
           next_page_url: next_page_url(doc),
           sort: doc.at_css("select#sort option[selected], select[name='sort'] option[selected]")&.[]("value"),
-          stated: stated(doc)
+          stated: stated(doc),
+          unlinked: dedupe(unlinked),
+          # A card without the ID's attribute is a card all the same.
+          unread: listing.css(ANY_CARD_SELECTOR).size - read.size
         )
       end
 
@@ -60,8 +65,10 @@ module Suppliers
         url = link && @canonicalizer.call(absolute(link["href"]))
         external_id = (card["data-entity-id"] || card["data-product-id"]).to_s.strip
         external_id = nil unless external_id.match?(/\A\d+\z/)
+        # Neither a listing's address nor an ID: nothing says which listing
+        # the card is of. With an ID alone it is no entry (the synchronisation
+        # reads a listing by its address), and the page hands it on apart.
         return nil if url.nil? && external_id.nil?
-        return nil if url.nil?
 
         image = card.at_css("img.card-image") || card.at_css(".card-img-container img") || card.at_css("img")
         title = Normalization::Text.presence(card.at_css(".card-title")&.text) || Normalization::Text.presence(card["data-name"])

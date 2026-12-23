@@ -147,6 +147,56 @@ RSpec.describe Suppliers::Fnc::CatalogParser do
     end
   end
 
+  # A card the synchronisation cannot read a listing from is no entry, and
+  # the page still says that it showed it (#114, part 2: the catalogue walk
+  # keeps a card by its ID, and counts what it could not keep).
+  describe "cards that are no entries" do
+    def cards_of(doc) = doc.css("#product-listing-container article.card[data-entity-id]")
+
+    it "finds none on the recorded pages" do
+      [ page_one, page_two ].each { |page| expect(page).to have_attributes(unlinked: [], unread: 0, cards: 20) }
+    end
+
+    it "hands on a card with an ID whose link is not a listing's address, apart from the entries" do
+      html = mutated_fnc_html("catalog_page_1") do |doc|
+        cards_of(doc)[1].css("a[href]").each { |link| link["href"] = "https://www.fanaticanimestore.com/reze-2.0/" }
+      end
+
+      page = parse(html)
+
+      expect(page.entries.size).to eq(19)
+      expect(page.entries.map(&:external_id)).not_to include("21630")
+      expect(page.unlinked.map { |card| [ card.external_id, card.url, card.identity ] }).to eq([ [ "21630", nil, "21630" ] ])
+      expect(page.unlinked.first.title).to be_present
+      expect(page.unlinked.first.thumbnail_url).to start_with("https://cdn11.bigcommerce.com/").and include("/products/21630/")
+      expect(page).to have_attributes(unread: 0, cards: 20)
+    end
+
+    it "counts a card that gives neither an address nor an ID, and one without the ID's attribute" do
+      html = mutated_fnc_html("catalog_page_1") do |doc|
+        cards = cards_of(doc)
+        cards[2]["data-entity-id"] = "none"
+        cards[2].css("a[href]").each { |link| link["href"] = "https://elsewhere.example.com/x/" }
+        cards[3].remove_attribute("data-entity-id")
+      end
+
+      page = parse(html)
+
+      expect(page.entries.size).to eq(18)
+      expect(page).to have_attributes(unlinked: [], unread: 2, cards: 20)
+    end
+
+    it "keeps as an entry a card with an address and an ID that is no number, as before" do
+      html = mutated_fnc_html("catalog_page_1") { |doc| cards_of(doc)[4]["data-entity-id"] = "none" }
+
+      page = parse(html)
+
+      expect(page.entries.size).to eq(20)
+      expect(page.entries[4].external_id).to be_nil
+      expect(page).to have_attributes(unlinked: [], unread: 0)
+    end
+  end
+
   describe "pagination" do
     it "follows the page's own rel=next link" do
       expect(page_one.page_number).to eq(1)

@@ -30,8 +30,15 @@ module Suppliers
   end
 
   # stated: the page's CatalogCount, or nil where it states none.
-  CatalogPage = Data.define(:url, :page_number, :entries, :next_page_url, :sort, :stated) do
-    def initialize(stated: nil, **rest) = super
+  # unlinked: the cards that have an ID but no link to a listing's address,
+  # as entries without a url. They are no entries: the synchronisation reads
+  # a listing by its address. The catalogue walk keeps them by their ID.
+  # unread: how many cards of the page gave neither an entry nor an ID.
+  CatalogPage = Data.define(:url, :page_number, :entries, :next_page_url, :sort, :stated, :unlinked, :unread) do
+    def initialize(stated: nil, unlinked: [], unread: 0, **rest) = super
+
+    # Every card the page showed.
+    def cards = entries.size + unlinked.size + unread
   end
 
   # Everything fetched for one product: the page body plus auxiliary responses
