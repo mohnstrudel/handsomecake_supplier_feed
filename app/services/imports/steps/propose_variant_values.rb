@@ -90,6 +90,9 @@ module Imports
         report(result, answer)
       end
 
+      # An open doubt outlives a run that is blocked or fails.
+      def carried_details = doubted? ? { "doubted" => true } : {}
+
       private
 
       # read: the proposal whose reading the shape names.
@@ -132,8 +135,14 @@ module Imports
         prepared.shop_product.nil? && prepared.open_review_reasons.any? { |entry| entry["step"] == step_name && WAITING.include?(entry["code"]) }
       end
 
-      # A doubt of this step nobody accepted yet.
-      def doubted? = prepared.open_review_reasons.any? { |entry| entry["step"] == step_name && entry["code"] == "variant_values_unconfirmed" }
+      # A doubt of this step nobody accepted yet, also one a run that ended
+      # with a gap, was blocked or failed could not show.
+      def doubted?
+        return @doubted if defined?(@doubted)
+
+        @doubted = prepared.open_review_reasons.any? { |entry| entry["step"] == step_name && entry["code"] == "variant_values_unconfirmed" } ||
+          prepared.steps.find_by(name: step_name)&.details&.dig("doubted") == true
+      end
 
       def step_name = self.class.step_name
 
@@ -210,6 +219,7 @@ module Imports
         notes << reason("variant_values_proposed", "#{result.lines.join('; ')}.") if result.proposed?
 
         details = { "asked" => answer.present?, "options" => proposal.options.size }
+        details["doubted"] = true if result.gaps.any? && result.doubts.any?
         details["read_at"] = values.read_at&.utc&.iso8601 if proposal.to_read?
         details["photos"] = answer.photos if answer&.photos&.positive?
         details["description"] = answer.description if answer&.description&.positive?

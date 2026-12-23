@@ -88,11 +88,17 @@ module Imports
     end
 
     # One value of an option as the rules see it.
-    Entry = Struct.new(:option, :value, :edition, :edition_origin, :color, :color_origin, :combines, :answered, :unresolved, keyword_init: true) do
+    Entry = Struct.new(:option, :value, :edition, :edition_origin, :color, :color_origin, :combines, :answered, :unresolved, :holds, keyword_init: true) do
       def combination? = combines.any? || COMBO_KEYS.include?(Shopify::References.key(edition))
       def text = value.text
       def letter = value.reading.letter
       def number = value.number
+      # Whether this run took the field from the model: not what a variant
+      # held and nobody doubted, nor what stayed because the run did not
+      # say it (holds: { "color" => :confirmed or :kept }).
+      def taken?(field, doubted)
+        public_send(:"#{field}_origin") == "model" && (holds.to_h[field].nil? || (doubted && holds[field] == :confirmed))
+      end
     end
     # What the answer says of the versions of a compared option: the
     # description of each plain entry, in their order; whether they are told
@@ -166,8 +172,9 @@ module Imports
     end
 
     # The options of versions none of whose listed variants is the shop's,
-    # has an edition a person set or holds an edition already: the
-    # comparison is a first proposal, and what a variant holds stays.
+    # has an edition a person set, or holds an edition or a colour of a
+    # model's already: the comparison is a first proposal, and what a
+    # variant holds stays.
     # An option the supplier's description words (#96) is not compared:
     # the words stand.
     def pending_options = @pending_options ||= version_options.reject { |option| held?(option) || worded.key?(option.number) }
@@ -183,7 +190,7 @@ module Imports
     # two lines that read differently is not read. What a model reads in
     # the description is a claim, never this.
     def worded
-      @worded ||= version_options.reject { |option| held?(option) }.filter_map do |option|
+      @worded ||= version_options.reject { |option| holds_editions?(option) }.filter_map do |option|
         editions = worded_editions(option)
         [ option.number, editions ] if editions
       end.to_h
@@ -240,6 +247,8 @@ module Imports
       @shown = {}
       @not_used = {}
       @shown_colours = []
+      # What an open doubt is about and this run did not say again.
+      @unconfirmed = []
       # Whether the question carried lines of the supplier's description:
       # the sentences then name both sources.
       @described = answer.respond_to?(:description) && answer.description.to_i.positive?
@@ -267,10 +276,12 @@ module Imports
       if usable
         @doubts = relevant_doubts(answer, entries)
         @lines = lines(entries)
-        unsure_singles(answer.doubts)
+        unsure_singles(answer.doubts, entries)
       end
+      @doubts = (@doubts + @unconfirmed).uniq
+      @lines = lines(entries, options) if @unconfirmed.any? && @lines.empty?
       worded_options = options.select { |option| worded.key?(option.number) && !asked_options.include?(option) }
-      @lines += lines(entries, worded_options) if worded_options.any?
+      @lines |= lines(entries, worded_options) if worded_options.any?
 
       Result.new(assignments: assignments, gaps: @gaps.uniq, doubts: @doubts, used: usable ? true : false, lines: @lines, worded: worded_options.any?)
     end
@@ -380,8 +391,32 @@ module Imports
       end
     end
 
-    def held?(option)
+    # What a first proposal must not move: an edition, or a colour a model
+    # gave the option's values (#101): asked again, an answer without it
+    # would leave the versions as letters.
+    def held?(option) = holds_editions?(option) || held_colours(option).values.any? { |_colour, origin| origin == "model" }
+
+    def holds_editions?(option)
       holders(option).any? { |_text, prepared| prepared && (in_shop?(prepared) || prepared.locked?("edition") || holds_edition?(prepared)) }
+    end
+
+    # { value text => [ colour, its origin ] }: the colours the variants hold
+    # as those of an option's values. Empty where they are not the option's:
+    # where two variants with one value hold two colours, where fewer than
+    # two values have one or all have the same, and where another option
+    # divides the variants by colour as well.
+    def held_colours(option)
+      @held_colours ||= {}
+      @held_colours[option.number] ||= options.any? { |other| other != option && colours_by_value(other).any? } ? {} : colours_by_value(option)
+    end
+
+    def colours_by_value(option)
+      found = holders(option).group_by(&:first).transform_values do |list|
+        list.filter_map { |_text, prepared| [ prepared.color, prepared.origin_of("color") ] if prepared&.color.present? }.uniq(&:first)
+      end
+      return {} if found.values.any?(&:many?)
+
+      found.select { |_text, colours| colours.any? }.transform_values(&:first).then { |colours| colours.values.map(&:first).uniq.many? ? colours : {} }
     end
 
     # The regular edition a variant got because no option gave one is no
@@ -408,14 +443,15 @@ module Imports
 
     # A value every variant has that the model was not sure of is a gap,
     # not a doubt: what it is decides the edition of every variant, and
-    # nothing else of the listing tells.
-    def unsure_singles(doubts)
+    # nothing else of the listing tells. Neither once a person set it.
+    def unsure_singles(doubts, entries)
       unsure = doubts.select do |doubt|
         doubt["kind"] == "certainty" && (option = options.detect { |candidate| candidate.number == doubt["option"] }) && single?(option)
       end
       return if unsure.empty?
 
-      @gaps.concat(unsure.map { |doubt| "#{doubt['text']} Every variant has this value: a person sets the edition." })
+      open = unsure.reject { |doubt| decided?(entries.fetch(doubt["option"]).first, "edition") }
+      @gaps.concat(open.map { |doubt| "#{doubt['text']} Every variant has this value: a person sets the edition." })
       texts = unsure.map { |doubt| doubt["text"] }
       @doubts -= texts
     end
@@ -447,13 +483,14 @@ module Imports
       combos, plain = entries.partition(&:combination?)
       comparison = described && comparison(plain, described)
       unwritten(option, plain) if described
-      keep_colours(option, plain) if version_options.include?(option) && !pending_options.include?(option)
-      used = colours(option, plain)
+      pending = pending_options.include?(option)
+      kept = !pending && keep_colours(option, plain)
+      used = kept || colours(option, plain)
       used = true if comparison && !apart?(plain, used) && shown_colours(option, plain, comparison)
       combinations(option, combos, used)
       plainer(plain, used)
       unletter(option, plain, used)
-      keep(option, plain) if (version_options.include?(option) && !pending_options.include?(option)) || (@labels && unlabelled?(option))
+      keep(option, plain, all: version_options.include?(option) || (@labels && unlabelled?(option))) unless pending
       decided = described && scope(option, plain, used, comparison)
       editions(option, plain, used) unless decided
       unseen(option, plain, comparison)
@@ -575,7 +612,10 @@ module Imports
     # values and those of the shop's variants by final; the regular edition
     # a variant got because the option gave none is no edition of the
     # option's. A value no variant holds an edition for is proposed alone.
-    def keep(option, plain)
+    # all: false for an option of another kind: what this run reads stands,
+    # and what is held stays only where the run would give a letter or
+    # nothing (#101).
+    def keep(option, plain, all: true)
       held = holders(option).each_with_object({}) do |(text, prepared), result|
         next unless prepared && prepared.edition.present? && !prepared.edition.to_s.match?(LETTER)
 
@@ -585,29 +625,69 @@ module Imports
         result[text] ||= [ prepared.edition, origin ]
       end
       plain.each do |entry|
-        entry.edition, entry.edition_origin = held[entry.text] if held.key?(entry.text)
+        next unless held.key?(entry.text) && (all || !names_more?(entry))
+
+        hold(entry, "edition", *held[entry.text])
       end
     end
 
-    # The colours the versions of an option hold tell them apart, and none
-    # has a letter: they stay too, and a bare letter stays no edition (#101).
-    # Without it a set's Combo, or a person's edition for one version, which
-    # keep the option from being compared again, would turn the others into
-    # letters. Not while a doubt about the values is open: a colour nobody
-    # confirmed is not settled by a later run.
+    # The colours the values of an option hold stay (#101): a run that does
+    # not say them again drops none for a letter. Only colours it gives
+    # every value, all different and written in the listing, take their
+    # place. No bare letter comes back beside them, and a letter held stays.
+    # A new value the colours leave without one of its own waits for a
+    # person, unless they settled it. true where colours are held.
     def keep_colours(option, plain)
-      return if @doubted
+      held = held_colours(option)
+      return false if held.none?
 
-      held = plain.map { |entry| holders(option).find { |text, prepared| text == entry.text && prepared&.color.present? }&.last }
-      return if held.any?(&:nil?) || held.map(&:color).uniq.size < plain.size
-      return if held.any? { |prepared| prepared.edition.to_s.match?(LETTER) }
+      given = plain.all? { |entry| entry.color.present? && written_colour?(entry) } && apart?(plain, true)
+      plain.each { |entry| hold(entry, "color", *held[entry.text]) if held.key?(entry.text) && (!given || entry.color == held[entry.text].first) }
+      regular(option, plain) unless holders(option).any? { |_text, prepared| prepared&.edition.to_s.match?(LETTER) }
 
-      plain.zip(held).each do |entry, prepared|
-        entry.color = prepared.color
-        # A person's colour is locked on its variant, whatever is proposed.
-        entry.color_origin = prepared.origin_of("color") == "supplier" ? "supplier" : "model"
-        entry.edition = entry.edition_origin = nil if bare_letter?(entry)
+      added = plain.reject { |entry| held.key?(entry.text) || decided?(entry, "edition", "color") }
+      added.select! { |entry| entry.color.nil? || plain.any? { |other| !other.equal?(entry) && other.color == entry.color } }
+      waits_beside_colours(option, plain, added) if added.any?
+      true
+    end
+
+    # The value a variant holds, with its origin: confirmed where this run
+    # says the same, else kept. A person's value is locked on its variant,
+    # whatever is proposed.
+    def hold(entry, field, value, origin)
+      entry.holds = entry.holds.to_h.merge(field => entry.public_send(field) == value ? :confirmed : :kept)
+      entry.public_send(:"#{field}=", value)
+      entry.public_send(:"#{field}_origin=", %w[supplier derived].include?(origin) ? origin : "model")
+    end
+
+    # Versions told apart by their colours: the regular edition a variant
+    # holds stays where the words name none, and a bare letter is none.
+    def regular(option, plain)
+      plain.each do |entry|
+        next if names_more?(entry)
+
+        default = holders(option).any? { |text, prepared| text == entry.text && prepared && default_edition?(prepared) }
+        entry.edition = default ? values.name("edition", ShopValues::DEFAULT_EDITION) : nil
+        entry.edition_origin = entry.edition && "derived"
       end
+    end
+
+    # Only what is new waits: the letters given before stay as well.
+    def waits_beside_colours(option, plain, added)
+      kept_letters(option, plain - added).each do |number, held|
+        entry = plain.detect { |candidate| candidate.number == number }
+        letter(entry, held, bare_letter?(entry) ? "supplier" : "derived")
+      end
+      wait(option, added, "the other versions are told apart by their colours, and #{quoted(added)} #{added.one? ? 'has' : 'have'} none of #{added.one? ? 'its' : 'their'} own: " \
+                          "a person sets the edition and the colour")
+    end
+
+    # Whether a person settled the value: each variant with it is the
+    # shop's, left out, or has one of the fields from them. Nothing is asked
+    # of them about it any more.
+    def decided?(entry, *fields)
+      rows = holders(entry.option).filter_map { |text, prepared| prepared if text == entry.text }
+      rows.any? && rows.all? { |prepared| in_shop?(prepared) || prepared.excluded? || fields.any? { |field| prepared.locked?(field) } }
     end
 
     # What the photos say of the versions of a compared option (owner,
@@ -807,9 +887,10 @@ module Imports
     # those; none named, none where the colours tell the values apart or
     # there is one value, else letters by code; bare letters beside values
     # nothing names, letters for all of them (#101), unless one of these is
-    # worded as a set; some named and some not, the one edition named where
-    # the colours tell the values apart (owner, 2026-12-14: "Regular" beside
-    # "Pink"), else a person's case.
+    # worded as a set or names a colour of the shop; some named and some
+    # not, the one edition named where the colours tell the values apart
+    # (owner, 2026-12-14: "Regular" beside "Pink"), else a person's case,
+    # until they set the edition.
     def editions(option, plain, used)
       return if plain.empty? || plain.any? { |entry| !entry.answered }
 
@@ -817,18 +898,38 @@ module Imports
       kept = kept_letters(option, plain)
       if unnamed.empty?
         nil
-      elsif named.any? && named.all? { |entry| bare_letter?(entry) } && unnamed.none? { |entry| set?(entry.value) }
+      elsif named.any? && named.all? { |entry| bare_letter?(entry) } && unnamed.none? { |entry| set?(entry.value) || names_colour?(entry) }
         letters(option, plain, kept)
       elsif named.empty?
         apart = used && plain.map(&:color).uniq.size == plain.size
         letters(option, plain, kept) if !(apart || plain.one?) || kept.any?
       elsif used && named.map(&:edition).uniq.one?
         unnamed.each { |entry| entry.edition, entry.edition_origin = named.first.edition, "derived" }
-      else
+      elsif (unnamed = unnamed.reject { |entry| decided?(entry, "edition") }).any?
         @gaps << "#{option.name}: #{named.map { |entry| "\"#{entry.text}\"" }.join(', ')} #{named.one? ? 'names an edition' : 'name editions'} of the shop, " \
                  "#{unnamed.map { |entry| "\"#{entry.text}\"" }.join(', ')} #{unnamed.one? ? 'does' : 'do'} not: a person sets the editions."
         unnamed.each { |entry| entry.answered = false }
       end
+    end
+
+    # The supplier's words name a colour of the shop for the value: in the
+    # value itself ("Black ver.", "B: Red dress"), or in a line of the
+    # description labelled with its letter.
+    def names_colour?(entry)
+      list = values.names("color")
+      said = colour_words(entry.text)
+      list.any? do |colour|
+        wanted = colour_words(colour)
+        (wanted.any? && said.each_cons(wanted.size).any?(wanted)) || @description&.states_colour?(entry.text, colour, list)
+      end
+    end
+
+    def colour_words(text) = Names.slug(text).split("-").map { |word| word == "grey" ? "gray" : word }
+
+    # The letter a value states, for the letters that must not cross it: also
+    # one that opens or ends its words ("B with LED", "Type B").
+    def stated_letter(text)
+      ListingDescription.letter_of(text) || text.gsub(VariantReading::FILLER, " ").squish.match(/\A([A-Z])\s|\s([A-Z])\z/)&.captures&.compact&.first
     end
 
     # Letters by code (check 9, 10): the supplier's own where every value
@@ -836,7 +937,8 @@ module Imports
     # letter once given kept while its variant is listed, a new value taking
     # the next letter no variant of the product holds. A letter the order
     # would give a value that states another ("B (with LED)" before "A: Foo")
-    # is not given: a person's case (#101).
+    # is not given: a person's case (#101). A value whose edition a person
+    # set takes none.
     def letters(option, plain, kept)
       own = plain.map(&:letter)
       if kept.empty? && own.all?(&:present?) && own.uniq.size == own.size
@@ -847,9 +949,12 @@ module Imports
 
       held = @all_prepared.filter_map { |variant| variant.edition if variant.edition.to_s.match?(LETTER) } - kept.values
       free = ShopValues::LETTERS - held - kept.values
+      plain = plain.reject { |entry| !kept.key?(entry.number) && decided?(entry, "edition") }
+      return if plain.empty?
+
       given = plain.to_h { |entry| [ entry.number, kept[entry.number] || free.shift ] }
       settled, new = plain.partition { |entry| kept.key?(entry.number) }
-      crossed = new.select { |entry| given[entry.number] && ![ nil, given[entry.number] ].include?(ListingDescription.letter_of(entry.text)) }
+      crossed = new.select { |entry| given[entry.number] && ![ nil, given[entry.number] ].include?(stated_letter(entry.text)) }
       if crossed.any?
         # The letters given before stay; what has none waits.
         wait(option, new, "in the supplier's order #{crossed.map { |entry| "\"#{entry.text}\" would be lettered #{given[entry.number]}" }.join(' and ')}, " \
@@ -882,7 +987,7 @@ module Imports
 
           prepared = @prepared[variant.variant_key]
           next unless prepared && prepared.edition.to_s.match?(LETTER)
-          next unless prepared.origin_of("edition") == "derived" || (bare_letter?(entry) && prepared.edition == entry.edition && !prepared.locked?("edition"))
+          next unless prepared.origin_of("edition") == "derived" || (bare_letter?(entry) && prepared.edition == entry.edition)
 
           kept[entry.value.number] ||= prepared.edition
         end
@@ -906,11 +1011,25 @@ module Imports
         edition = editions.one? ? editions.first : nil
         colour = colours.one? ? colours.first : nil
         default = default_edition(label) if editions.empty? && unresolved.empty?
+        prepared = @prepared[variant.variant_key]
+        # A model's colour the variant holds stays also where it is no
+        # single option's.
+        own = prepared.color if colours.empty? && prepared&.color.present? && prepared.origin_of("color") == "model"
+        unconfirmed(label, prepared, "edition", "edition", edition.edition) if edition&.holds.to_h["edition"] == :kept && edition.edition_origin == "model"
+        unconfirmed(label, prepared, "color", "colour", own || colour.color) if own || (colour&.holds.to_h["color"] == :kept && colour.color_origin == "model")
         result[variant.variant_key] = Assignment.new(
           edition: edition&.edition || default, edition_origin: edition ? edition.edition_origin : ("derived" if default),
-          color: colour&.color, color_origin: colour&.color_origin, unresolved: unresolved
+          color: colour&.color || own, color_origin: colour ? colour.color_origin : ("model" if own), unresolved: unresolved
         )
       end
+    end
+
+    # While a doubt about what the variants hold is open, a value this run
+    # did not say again stays in doubt (#101): it is not settled by silence.
+    def unconfirmed(label, prepared, field, word, value)
+      return if !@doubted || prepared.nil? || prepared.locked?(field) || prepared.excluded? || in_shop?(prepared)
+
+      @unconfirmed << "The #{word} #{value} of \"#{label}\" was in doubt, and this run did not confirm it."
     end
 
     # "Regular", as the shop has it where the listing reads the shop's
@@ -966,13 +1085,14 @@ module Imports
     # photos bore the colour out (check 21). That the model was not sure of a
     # value counts only where the value took something from it: a letter of
     # code's, or the supplier's own word, is no less sure for it (owner,
-    # 2026-12-21, #101).
+    # 2026-12-21, #101), and nor is what a variant held before without a
+    # doubt.
     def relevant_doubts(answer, entries)
       answer.doubts.select do |doubt|
         entry = entries.fetch(doubt["option"], []).detect { |candidate| candidate.number == doubt["value"] }
         next !settled_by_code?(entry, answer) unless doubt["kind"] == "colour"
 
-        entry&.color.present? && entry.color_origin == "model" && !@shown_colours.include?(doubt["option"])
+        entry&.color.present? && entry.taken?("color", @doubted) && !@shown_colours.include?(doubt["option"])
       end.map { |doubt| doubt["text"] }.uniq
     end
 
@@ -981,7 +1101,7 @@ module Imports
     def settled_by_code?(entry, answer)
       return false unless entry && Ai::Prompts::VariantOptions::CERTAINTY.include?(answer.values.dig([ entry.option.number, entry.number ], "certainty"))
 
-      !entry.combination? && [ entry.edition_origin, entry.color_origin ].none?("model")
+      !entry.combination? && %w[edition color].none? { |field| entry.taken?(field, @doubted) }
     end
 
     # What each asked value became, for the note and the doubt.

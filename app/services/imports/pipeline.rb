@@ -216,7 +216,7 @@ module Imports
       attempts = record.failed? && record.input_fingerprint == fingerprint ? record.attempts + 1 : 1
       record.update!(
         status: "running", input_fingerprint: step.fingerprint, attempts: attempts, started_at: Time.current, finished_at: nil,
-        error: nil, blocked_reason: nil, result: {}
+        error: nil, blocked_reason: nil, result: { "details" => step.carried_details }.compact_blank
       )
       outcome = step.call
       record.update!(status: "succeeded", result: outcome.to_h, finished_at: Time.current)

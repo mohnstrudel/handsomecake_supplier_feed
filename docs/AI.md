@@ -836,7 +836,11 @@ An option that ends with letters holds without a person (owner, 2026-12-21,
 angekommen sind, dann nicht mehr warten"). A failure is no such case: after a
 refusal, an error, a timeout, a cut-off answer, a photo that could not be had
 or an answer that fails a structural check nothing is written, and no letter
-is given. Where the colours tell the values apart, or the words are read as Regular,
+is given. Nor is one while a photo of the listing waits for a person's
+decision and the others do not tell the versions apart. An option whose
+variants hold an edition or a model's colour is not compared again, and an
+answer that leaves out what they hold takes nothing away (`IMPORT.md`, "What
+a variant holds is never dropped for a letter"). Where the colours tell the values apart, or the words are read as Regular,
 Deluxe or Exclusive, the verdict is not used. Every edition that rests on
 the photos or on what the model described from the description has the
 origin `model`, so that the scheduled run's drafts leave such a product to

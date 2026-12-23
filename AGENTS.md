@@ -583,9 +583,15 @@ Read `docs/IMPORT.md` first.
     answer was sound; or a letter where it was not: after a refusal, an
     error, a timeout, a missing or cut-off answer, a photo that could not
     be had, or an answer that fails checks 1, 2, 3 or 13, nothing is
-    written;
+    written; or for versions not told apart while a photo of the listing
+    waits for a person's decision, whatever its reason;
+  * a run that drops a colour or an edition a variant holds in favour of a
+    letter, or that settles an open doubt by silence: what it does not say
+    again stays with its origin and its doubt, or the listing waits;
+  * a wait a person cannot end by setting the edition it asks for;
   * a letter by code that differs from a letter the value states itself;
-  * a letter beside a version the words name more than a letter;
+  * a letter beside a version the words name more than a letter, a colour
+    of the shop included;
   * a photo for an option that is not compared today, or a comparison that
     a deploy asks for again but for a listing not in the shop that waits
     because of its variants and has an option of versions that holds
