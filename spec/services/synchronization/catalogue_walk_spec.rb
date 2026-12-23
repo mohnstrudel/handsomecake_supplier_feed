@@ -299,19 +299,19 @@ RSpec.describe Synchronization::CatalogueWalk do
       expect(card_ids).to eq((101..110).to_a)
     end
 
-    it "begins at the first page again where more listings were removed than a page shows" do
-      stub_walk_page_in_turn(1, [ page([ 110, 109 ], 1, 10, next_page: 2), page([ 107, 106 ], 1, 7, next_page: 2) ], seconds: 60)
-      stub_walk_page(2, page([ 105, 104 ], 3, 7, next_page: 3), seconds: 60)
-      stub_walk_page(3, page([ 103, 102 ], 5, 7, next_page: 4), seconds: 60)
-      stub_walk_page(4, page([ 101 ], 7, 7), seconds: 60)
+    it "begins at the first page again where more listings were removed than a page shows, and once" do
+      # 110, 109 and 108 go after page 1; 101 goes while the walk turns back.
+      stub_walk_page_in_turn(1, [ page([ 110, 109 ], 1, 10, next_page: 2), page([ 107, 106 ], 1, 6, next_page: 2) ], seconds: 60)
+      stub_walk_page_in_turn(2, [ page([ 105, 104 ], 3, 7, next_page: 3), page([ 105, 104 ], 3, 6, next_page: 3) ], seconds: 60)
+      stub_walk_page(3, page([ 103, 102 ], 5, 6), seconds: 60)
 
       expect(slice!).to have_attributes(outcome: :complete)
 
-      expect(walk.reload).to have_attributes(status: "complete", restarts: 1, pages_read: 6)
+      expect(walk.reload).to have_attributes(status: "complete", restarts: 1, pages_read: 5)
       expect(walk_requests(1)).to have_been_made.twice
       expect(walk_requests(2)).to have_been_made.twice
-      # 108 was removed before the walk came to it.
-      expect(card_ids).to eq([ *(101..107), 109, 110 ])
+      # 108 and 101 were removed before the walk came to them.
+      expect(card_ids).to eq([ *(102..107), 109, 110 ])
     end
 
     it "does not step back where the catalogue grew, or says the same" do
