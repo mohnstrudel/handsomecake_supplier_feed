@@ -473,10 +473,213 @@ RSpec.describe Daily::Run do
     end
   end
 
+  # #110: a listing behind the kept stock that was not found is the one
+  # thing the daily run reads more than once a day.
+  describe "a listing behind the kept stock that was not found" do
+    let(:check) { Stock::NotFoundCheck }
+
+    def kept!(name)
+      prepared = Imports::Intake.call(product(name))
+      variant = create(:prepared_variant, prepared_product: prepared)
+      variant.sources.create!(product_variant: product(name).variants.first, role: "base")
+      link = prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{prepared.id}", origin: "created", linked_by: "owner@example.com")
+      link.shop_variants.create!(
+        prepared_variant: variant, shopify_variant_id: "gid://shopify/ProductVariant/#{variant.id}", inventory_item_id: "gid://shopify/InventoryItem/#{variant.id}",
+        basis: "created", location_id: "gid://shopify/Location/11", managed_since: 1.week.ago, managed_by: "owner@example.com", purchases_count_from: 1.week.ago.to_date
+      )
+      variant
+    end
+
+    def gone!(name, status: 404) = stub_request(:get, fnc_url(name)).to_return(status: status, body: "Not found")
+    def reread_runs = SyncRun.where(trigger: "daily_not_found").order(:id)
+
+    # A run of another kind asked for the listing at that moment.
+    def asked(name, time, day: today.iso8601)
+      travel_to(at(time, day: day))
+      Synchronization::Runner.new(supplier, mode: "refresh", trigger: "spec", options: { product_ids: [ product(name).id ], detail_limit: 1 }).call
+      WebMock::RequestRegistry.instance.reset!
+    end
+
+    it "is read again every four hours, counts as gone the same day, and no job of the day is begun again for it" do
+      variant = kept!("yagami")
+      gone!("yagami")
+
+      first = tick("03:30")
+
+      expect(row("stock_listings").summary).to include("read" => 1, "failed" => 1)
+      expect(first.not_found).to have_attributes(runs: [], open: 1)
+      expect(product("yagami").consecutive_not_found).to eq(1)
+      %w[04:30 05:30 06:30].each { |time| expect(tick(time).not_found.runs).to eq([]) }
+      expect(reads("yagami")).to have_been_made.once
+
+      second = tick("07:30")
+
+      expect(second.ran).to eq([])
+      expect(second).not_to be_trouble
+      expect(second.not_found).to have_attributes(read: 1, back: 0, gone: 0)
+      expect(product("yagami")).to have_attributes(consecutive_not_found: 2, delisted_at: nil)
+      expect(Stock::Supply.new.of(variant)).to be_unknown
+      %w[08:30 09:30 10:30].each { |time| tick(time) }
+      expect(reads("yagami")).to have_been_made.twice
+
+      third = tick("11:30")
+
+      expect(third.not_found).to have_attributes(read: 1, gone: 1)
+      expect(product("yagami")).to have_attributes(consecutive_not_found: 3, delisted_at: at("11:30"))
+      expect(Stock::Supply.new.of(variant)).to be_closed
+      %w[12:30 15:30 19:30 23:30].each { |time| expect(tick(time).not_found).to have_attributes(runs: [], open: 0) }
+      expect(reads("yagami")).to have_been_made.times(3)
+      expect(reread_runs.map { |run| [ run.mode, run.status, run.options["product_ids"] ] }).to eq([ [ "refresh", "partial", [ product("yagami").id ] ] ] * 2)
+      expect(DailyJobRun.where(day: today).order(:id).pluck(:job, :attempts)).to eq([ [ "stock_listings", 1 ], [ "listings", 1 ], [ "shop_stock", 1 ], [ "report", 1 ] ])
+      # It reads; the 0 is the scheduled run's to write.
+      expect([ ShopPush.count, StockEntry.count, ActiveJob::Base.queue_adapter.enqueued_jobs.size ]).to eq([ 0, 0, 0 ])
+    end
+
+    it "is read at a tick at which no job is due yet, and at one after every job of the day ended" do
+      kept!("yagami")
+      gone!("yagami")
+      asked("yagami", "20:30", day: (today - 1).iso8601)
+
+      early = tick("00:30")
+
+      expect(early).to have_attributes(rows: [], ran: [])
+      expect(early.not_found).to have_attributes(read: 1)
+      expect(DailyJobRun.count).to eq(0)
+      expect(product("yagami").consecutive_not_found).to eq(2)
+
+      finished!("stock_listings", "listings", "shop_stock", "report")
+
+      expect(tick("04:30").not_found).to have_attributes(read: 1, gone: 1)
+    end
+
+    it "keeps the morning's jobs from a listing asked less than four hours ago, so that no two answers are closer than that" do
+      kept!("yagami")
+      Imports::Intake.call(product("ruri"))
+      %w[yagami ruri messmer].each { |name| gone!(name) }
+      asked("yagami", "21:30", day: (today - 1).iso8601)
+
+      tick("01:30")
+      expect(product("yagami")).to have_attributes(consecutive_not_found: 2, last_attempted_at: at("01:30"))
+      asked("ruri", "02:00")
+      asked("messmer", "02:00")
+
+      tick("03:30")
+
+      # The stock's job leaves yagami and ruri, the other listings' job messmer; ruri and messmer are no kept stock's.
+      expect(states([ row("stock_listings"), row("listings") ])).to eq([ %w[stock_listings done], %w[listings done] ])
+      expect(row("stock_listings").summary).to include("read" => 0)
+      expect(row("listings").summary).to include("read" => 1)
+      expect(reads("naruto_in_stock")).to have_been_made.once
+      %w[yagami ruri messmer].each { |name| expect(reads(name)).not_to have_been_made }
+
+      tick("04:30")
+      expect(reads("yagami")).not_to have_been_made
+
+      tick("05:30")
+      expect(reads("yagami")).to have_been_made.once
+      expect(product("yagami")).to have_attributes(consecutive_not_found: 3, delisted_at: at("05:30"))
+      %w[ruri messmer].each { |name| expect(product(name).consecutive_not_found).to eq(1) }
+      (6..23).each { |hour| tick(format("%02d:30", hour)) }
+      %w[ruri messmer].each { |name| expect(reads(name)).not_to have_been_made }
+    end
+
+    it "is not read after a job of the day was refused" do
+      kept!("yagami")
+      prepared!("ruri")
+      gone!("yagami")
+      asked("yagami", "23:45", day: (today - 1).iso8601)
+      stub_request(:get, fnc_url("ruri")).to_return(status: 403, body: "Forbidden")
+
+      tick("03:30")
+
+      expect(row("stock_listings")).to have_attributes(status: "blocked")
+      WebMock::RequestRegistry.instance.reset!
+      (4..23).each { |hour| expect(tick(format("%02d:30", hour)).not_found).to be_nil }
+      expect(supplier_requests).not_to have_been_made
+      expect(product("yagami").consecutive_not_found).to eq(1)
+    end
+
+    it "ends the day's supplier jobs with a refusal it meets, and the daily run sends the supplier nothing more that day" do
+      kept!("yagami")
+      gone!("yagami")
+      asked("yagami", "20:30", day: (today - 1).iso8601)
+      gone!("yagami", status: 403)
+
+      refused = tick("00:30")
+
+      expect(refused).to be_trouble
+      expect(refused.not_found).to be_refused
+      expect(reread_runs.sole.status).to eq("blocked")
+      WebMock::RequestRegistry.instance.reset!
+      gone!("yagami")
+
+      expect(tick("01:30")).not_to be_trouble
+      result = tick("03:30")
+
+      expect(states(result.rows)).to eq([ %w[stock_listings blocked], %w[listings blocked] ])
+      expect(row("stock_listings")).to have_attributes(attempts: 0, started_at: nil)
+      expect(row("stock_listings").error["class"]).to eq("refused")
+      (4..23).each { |hour| tick(format("%02d:30", hour)) }
+      expect(supplier_requests).not_to have_been_made
+      expect(reread_runs.count).to eq(1)
+
+      # The next business day begins anew, once a synchronisation went through.
+      create(:sync_run, supplier: supplier, mode: "incremental", trigger: "scheduler", status: "succeeded", started_at: at("00:00", day: (today + 1).iso8601))
+      expect(tick("00:30", day: (today + 1).iso8601).not_found).to have_attributes(read: 1)
+    end
+
+    it "gets what is left of the tick's time, and is not begun with less than a minute of it" do
+      finished!("stock_listings", "listings", "shop_stock", "report")
+      travel_to(at("09:30"))
+      given = []
+      allow(check).to receive(:new).and_wrap_original { |original, **arguments| given << arguments[:max_runtime] && original.call(**arguments) }
+      seconds = [ 1_000.0, 1_100.0 ]
+
+      with_env("DAILY_MAX_RUNTIME_SECONDS" => "300") { described_class.new(clock: -> { seconds.length > 1 ? seconds.shift : seconds.first }).call }
+      expect(given).to eq([ 200.0 ])
+
+      seconds = [ 1_000.0, 1_240.0 ]
+      with_env("DAILY_MAX_RUNTIME_SECONDS" => "300") { described_class.new(clock: -> { seconds.length > 1 ? seconds.shift : seconds.first }).call }
+      expect(given).to eq([ 200.0, 60.0 ])
+
+      seconds = [ 1_000.0, 1_241.0 ]
+      result = with_env("DAILY_MAX_RUNTIME_SECONDS" => "300") { described_class.new(clock: -> { seconds.length > 1 ? seconds.shift : seconds.first }).call }
+      expect(given).to eq([ 200.0, 60.0 ])
+      expect(result.not_found).to be_nil
+    end
+
+    it "breaks no tick when it crashes: the jobs are done, and the error is logged by its class" do
+      allow(check).to receive(:new).and_raise(ActiveRecord::StatementInvalid, "a statement with a listing's address")
+      events = []
+      allow(EventLog).to receive(:error) { |event, **payload| events << [ event, payload ] }
+
+      result = tick("03:30")
+
+      expect(states(result.rows)).to eq([ %w[stock_listings done], %w[listings done] ])
+      expect(result.not_found).to be_nil
+      expect(result).not_to be_trouble
+      expect(events).to eq([ [ "daily.crashed", { day: today.iso8601, job: "not_found", error: "ActiveRecord::StatementInvalid" } ] ])
+    end
+
+    it "logs counts, and nothing while no such listing is open" do
+      events = []
+      allow(EventLog).to receive(:info) { |event, **payload| events << [ event, payload ] if event == "daily.not_found" }
+      tick("03:30")
+      expect(events).to eq([])
+
+      kept!("yagami")
+      gone!("yagami")
+      asked("yagami", "04:00")
+      tick("08:30")
+
+      expect(events).to eq([ [ "daily.not_found", { day: today.iso8601, open: 1, asked: 1, read: 1, back: 0, gone: 0, requests: 1, holds: [], refused: false } ] ])
+    end
+  end
+
   it "does nothing while another tick holds the lock" do
     other_session do |connection|
       connection.exec("SELECT pg_advisory_lock(#{Daily::Lock::NAMESPACE}, #{Daily::Lock::KEY})")
-      expect(tick("06:30", env: mail_on)).to have_attributes(locked: true, rows: [], ran: [], day: nil)
+      expect(tick("06:30", env: mail_on)).to have_attributes(locked: true, rows: [], ran: [], day: nil, not_found: nil)
     end
 
     expect(DailyJobRun.count).to eq(0)

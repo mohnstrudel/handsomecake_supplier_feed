@@ -100,6 +100,62 @@ RSpec.describe "rake daily:run" do
     connection&.close
   end
 
+  # #110: no line while no listing behind the kept stock is open (the outputs above).
+  it "says where the listings that were not found stand, and what a tick read of them again" do
+    stub_fnc_robots
+    listing = create(:product, :published, supplier: supplier, source_url: "https://www.fanaticanimestore.com/product-1/", last_scraped_at: 3.hours.ago)
+    kept = create(:prepared_variant, prepared_product: create(:prepared_product, supplier_product: listing))
+    kept.sources.create!(product_variant: create(:product_variant, product: listing), role: "base")
+    kept.prepared_product.create_shop_product!(shopify_product_id: "gid://shopify/Product/1", origin: "created", linked_by: "owner@example.com").shop_variants.create!(
+      prepared_variant: kept, shopify_variant_id: "gid://shopify/ProductVariant/1", inventory_item_id: "gid://shopify/InventoryItem/1", basis: "created",
+      location_id: "gid://shopify/Location/11", managed_since: 1.week.ago, managed_by: "owner@example.com", purchases_count_from: 1.week.ago.to_date
+    )
+    stub_request(:get, listing.source_url).to_return(status: 404, body: "Not found")
+    travel_to(berlin.parse("2027-01-15 08:10"))
+    Synchronization::Runner.new(supplier, mode: "refresh", trigger: "spec", options: { product_ids: [ listing.id ], detail_limit: 1 }).call
+
+    output, status = run_task("08:30")
+
+    expect(status).to be_nil
+    expect(output.lines.last).to eq(
+      "  not_found      fnc: 1 listing behind the stock answered \"not found\": read again 4 hours after the last request (0 due), 0 of 10 further readings today\n"
+    )
+
+    output, = run_task("12:30")
+
+    expect(output.lines.last(2)).to eq([
+      "  not_found      read again now: read=1 back=0 gone=0 requests=1\n",
+      "  not_found      fnc: 1 listing behind the stock answered \"not found\": read again 4 hours after the last request (0 due), 1 of 10 further readings today\n"
+    ])
+
+    output, = run_task("16:30")
+
+    expect(output.lines.last).to eq("  not_found      read again now: read=1 back=0 gone=1 requests=1\n")
+    expect(output).not_to include("product-1")
+  end
+
+  it "ends with status 1 when the supplier refused the reading of a listing that was not found" do
+    stub_fnc_robots
+    listing = create(:product, :published, supplier: supplier, source_url: "https://www.fanaticanimestore.com/product-1/", last_scraped_at: 3.hours.ago,
+                                           consecutive_not_found: 1, consecutive_failures: 1, last_attempted_at: berlin.parse("2027-01-15 08:10"),
+                                           last_error: { "class" => "Http::NotFoundError", "status" => 404 })
+    kept = create(:prepared_variant, prepared_product: create(:prepared_product, supplier_product: listing))
+    kept.sources.create!(product_variant: create(:product_variant, product: listing), role: "base")
+    kept.prepared_product.create_shop_product!(shopify_product_id: "gid://shopify/Product/1", origin: "created", linked_by: "owner@example.com").shop_variants.create!(
+      prepared_variant: kept, shopify_variant_id: "gid://shopify/ProductVariant/1", inventory_item_id: "gid://shopify/InventoryItem/1", basis: "created",
+      location_id: "gid://shopify/Location/11", managed_since: 1.week.ago, managed_by: "owner@example.com", purchases_count_from: 1.week.ago.to_date
+    )
+    stub_request(:get, listing.source_url).to_return(status: 403, body: "Forbidden")
+
+    output, status = run_task("12:30")
+
+    expect(status).to eq(1)
+    expect(output.lines.last).to eq("  not_found      fnc: 1 listing behind the stock answered \"not found\"; the supplier refused a synchronisation: none is read again today\n")
+
+    _, status = run_task("13:30")
+    expect(status).to be_nil
+  end
+
   it "does nothing while another tick runs, and says so" do
     config = ActiveRecord::Base.connection_db_config.configuration_hash
     connection = PG.connect({ dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact)
