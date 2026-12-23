@@ -19,7 +19,8 @@ module Imports
   # A line's text, from the first source that gives one:
   # 1. the option value's own words, without the supplier's letter and the
   #    filler words, spelled as the supplier wrote them: "A: Tokomaki" is
-  #    "Tokomaki", "B (with LED)" is "with LED";
+  #    "Tokomaki", "Version A - Red dress" is "Red dress", "B (with LED)"
+  #    is "with LED";
   # 2. a line of the supplier's description labelled with the letter, as
   #    code cuts and reads it (Imports::ListingDescription), where the
   #    option value itself states that letter and exactly one text follows
@@ -43,7 +44,11 @@ module Imports
     # a translation.
     JOINS = { "en" => "and", "de" => "und", "fr" => "et" }.freeze
     # "B (with LED)": the letter, and in the brackets what it stands for.
-    BRACKETED = /\A[A-Za-z]\s*\((?<inner>[^()]+)\)\z/
+    BRACKETED = /\A(?<letter>[A-Za-z])\s*\((?<rest>[^()]+)\)\z/
+    # "Tokomaki (B)": the words, and in the brackets their letter.
+    IN_BRACKETS = /\A(?<rest>.*\S)\s*\((?<letter>[A-Za-z])\)\z/
+    # "B version with LED": the letter before a filler word and more.
+    BEFORE_FILLER = /\A(?<letter>[A-Za-z])\s+#{VariantReading::FILLER}\s*(?<rest>\S.*)?\z/
     # What is left at the edges once a letter and the filler words are gone.
     EDGES = /\A[\s:,;|\/\-–—]+|[\s:,;|\/\-–—]+\z/
     # A text says something only with a word of two letters: a letter or a
@@ -189,20 +194,30 @@ module Imports
     # variant holds is not taken apart: nothing says which of the two the
     # words belong to. Nothing for a bare letter ("A", "Version B").
     def own_words(value, letter)
-      stated = ListingDescription.letter_of(value)
-      rest =
-        if stated.nil? then value
-        elsif stated != letter then nil
-        elsif (inner = value[BRACKETED, :inner]) then inner
-        elsif value.match?(VariantReading::LETTER) then value.sub(VariantReading::LABEL, "")
-        end
-      rest&.gsub(VariantReading::FILLER, " ")&.squish&.gsub(EDGES, "").presence
+      held, rest = stated(value)
+      return nil if held && held != letter
+
+      (held ? rest : value)&.gsub(VariantReading::FILLER, " ")&.squish&.gsub(EDGES, "").presence
+    end
+
+    # The letter an option value states and the words it has beside it, or
+    # nil where it states none: by a label as a line of the description has
+    # it ("A: Tokomaki", "Version A - Red dress", "A ver.: Bikini";
+    # ListingDescription::LABEL_FORMS), before the filler word ("A version
+    # with LED"), with its words in brackets ("A (with LED)") or in
+    # brackets behind them ("Tokomaki (A)"), or bare ("A", "Version B").
+    def stated(value)
+      match = [ *ListingDescription::LABEL_FORMS, BEFORE_FILLER, BRACKETED, IN_BRACKETS ].lazy.filter_map { |form| value.match(form) }.first
+      return [ match[:letter].upcase, match[:rest] ] if match
+
+      bare = ListingDescription.letter_of(value)
+      [ bare, nil ] if bare
     end
 
     # The one text the description's lines labelled with the letter give,
     # where the option value itself states that letter.
     def described(value, letter)
-      return nil unless ListingDescription.letter_of(value) == letter
+      return nil unless stated(value)&.first == letter
 
       texts = @description.worded(letter).reject(&:empty?).uniq
       texts.first if texts.one?

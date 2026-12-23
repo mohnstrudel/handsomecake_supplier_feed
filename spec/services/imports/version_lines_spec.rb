@@ -104,7 +104,11 @@ RSpec.describe Imports::VersionLines do
       "A: Tokomaki" => "Tokomaki", "A. Tokomaki" => "Tokomaki", "A) Tokomaki" => "Tokomaki", "A - Tokomaki" => "Tokomaki", "a: Tokomaki" => "Tokomaki",
       "A: Tokomaki ver." => "Tokomaki", "A: Red apple version" => "Red apple", "A (with LED)" => "with LED", "A(Bikini ver.)" => "Bikini",
       "Black pantyhose" => "Black pantyhose", "Black pantyhose ver." => "Black pantyhose", "Kim Dokja" => "Kim Dokja", "Version: Tokomaki" => "Tokomaki",
-      "A: Tokomaki (with LED)" => "Tokomaki (with LED)", "Type 2 armour" => "Type 2 armour", "Tenue d'été" => "Tenue d'été"
+      "A: Tokomaki (with LED)" => "Tokomaki (with LED)", "Type 2 armour" => "Type 2 armour", "Tenue d'été" => "Tenue d'été",
+      # The label forms a line of the description has, and the letter beside the filler word or in brackets.
+      "Version A - Red dress" => "Red dress", "Ver. A: Red dress" => "Red dress", "Edition A Red dress" => "Red dress", "A ver.: Bikini" => "Bikini",
+      "A version - Red dress" => "Red dress", "A version with LED" => "with LED", "Tokomaki (A)" => "Tokomaki", "Tokomaki ver. (a)" => "Tokomaki",
+      "- A: Tokomaki" => "Tokomaki"
     }.each do |value, text|
       it "takes #{text.inspect} from #{value.inspect}, spelled as the supplier wrote it" do
         found = rule([ [ "A", { "Version" => value } ], [ "B", { "Version" => "Other words" } ] ])
@@ -115,7 +119,7 @@ RSpec.describe Imports::VersionLines do
     end
 
     # Nothing but a letter, a number or filler words is left: no name to write.
-    [ "A", "Version A", "A ver.", "a", "A:", "A.", "1", "A: 2", "A (1)", "Ver. 2", "A: B", "A - X" ].each do |value|
+    [ "A", "Version A", "A ver.", "a", "A:", "A.", "1", "A: 2", "A (1)", "Ver. 2", "A: B", "A - X", "Version A:", "A version", "1 (A)", "(A)" ].each do |value|
       it "takes nothing from #{value.inspect}" do
         found = rule([ [ "A", { "Version" => value } ], [ "B", { "Version" => "Other words" } ] ])
 
@@ -125,7 +129,7 @@ RSpec.describe Imports::VersionLines do
     end
 
     # The words belong to the supplier's letter or to ours: nothing says which.
-    [ "B: Tokomaki", "C (with LED)", "X-Tokomaki", "D.Tokomaki" ].each do |value|
+    [ "B: Tokomaki", "C (with LED)", "X-Tokomaki", "D.Tokomaki", "Version B - Red dress", "B ver.: Bikini", "B version with LED", "Tokomaki (B)", "Version B" ].each do |value|
       it "takes nothing from #{value.inspect} for a variant that holds A: the value states another letter" do
         found = rule([ [ "A", { "Version" => value } ], [ "B", { "Version" => "Other words" } ] ])
 

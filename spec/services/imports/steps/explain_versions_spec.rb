@@ -255,6 +255,26 @@ RSpec.describe Imports::Steps::ExplainVersions do
     end
   end
 
+  it "is due again with a new version of the rule only for a product that holds a letter" do
+    lettered = run(named)
+    plain = run(listing(%w[Regular Deluxe], external_id: "plain"))
+    expect([ due(lettered), due(plain) ]).to eq([ nil, nil ])
+
+    stub_const("Imports::VersionLines::VERSION", "2099-01-01.1")
+
+    expect([ due(lettered), due(plain) ]).to eq([ "version_lines", nil ])
+  end
+
+  it "does not move with the variants of a product without a letter" do
+    plain = run(listing(%w[Regular Deluxe], external_id: "plain"))
+    before = record(plain).input_fingerprint
+    plain.supplier_product.update!(description: "A: Girl in the red kimono")
+    decisions(plain).correct_variant(plain.variants.find_by!(variant_key: "v1"), "edition" => "Exclusive")
+    prepare(plain)
+
+    expect(record(plain).input_fingerprint).to eq(before)
+  end
+
   describe "a record from before the step existed" do
     def marked(prepared)
       record(prepared).update!(input_fingerprint: described_class::BEFORE, result: { "details" => { "letters" => [], "before" => true } })

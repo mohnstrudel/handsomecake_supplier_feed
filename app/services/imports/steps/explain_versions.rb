@@ -27,11 +27,13 @@ module Imports
       # editions and option values, what the description's lines labelled
       # with the letters say, and the lines a person set. Not the lines the
       # step writes itself. A product without a letter reads nothing of the
-      # variants: its input does not move with them.
+      # variants and nothing of the rule: its input moves with neither, so
+      # that a later change of the rule makes no such product due.
       def input
+        lettered = rule.letters.any?
         {
-          "rule" => VersionLines::VERSION,
-          "variants" => rule.letters.any? ? rule.labelled.map { |variant| [ variant.edition, variant.options.sort ] }.sort : [],
+          "rule" => (VersionLines::VERSION if lettered),
+          "variants" => lettered ? rule.labelled.map { |variant| [ variant.edition, variant.options.sort ] }.sort : [],
           "description" => rule.worded,
           "locked" => prepared.version_lines.select { |row| row.locked?("text") }.map { |row| [ row.label, row.text ] }.sort_by(&:first)
         }

@@ -685,7 +685,7 @@ Read `docs/IMPORT.md` first.
   * a line in `copy` or `translations`, in a model's question, or written
     by a model (part 2 of #117 names the one checked phrase from the
     photos; until it is built, none);
-  * a line shortened, reworded or translated by code, an invented name, or
+  * a supplier's words shortened, reworded or translated by code, an invented name, or
     a line for a label no active variant holds;
   * a review reason for a missing line, or a product that waits for one;
   * a line appended to a description or a translation the shop has (part
