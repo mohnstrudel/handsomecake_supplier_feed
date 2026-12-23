@@ -95,7 +95,7 @@ it works.
 | `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `MoneyAmounts` (a money amount in a description, found by code), `Photos` (the approved photos a model is shown), `Prompts::*`, `Tasks::*`, `Benchmark`. |
 | `app/models/description_instruction.rb`, `app/controllers/admin/description_instructions_controller.rb`, `app/views/admin/description_instructions/` | The wording of the description prompt an administrator saves, with the model of the descriptions and their translations (table `description_instructions`: rows only added, the latest in use), and its page under "Shop import". |
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. `ConcernEvidence`: the free count of `bin/rails imports:concerns`, and the analysis' answers of version 2 and version 3 side by side (#98). |
-| `app/services/imports/shop_values.rb`, `variant_reading.rb`, `variant_proposal.rb`, `variant_scope.rb`, `listing_description.rb`, `variant_evidence.rb`, `steps/propose_variant_values.rb`, `app/services/ai/prompts/variant_options.rb`, `app/services/ai/tasks/read_variant_options.rb`, `app/jobs/shop_references_job.rb` | Edition, colour and scale of a variant from the shop's entries: `ShopValues` (the shop's editions, colours and scales from the latest reading), `VariantReading` (code's reading of one option value), `VariantProposal` (the proposal per listing and code's checks), `VariantScope` (what the model's description of each version says, from the photos and the supplier's description: tiers, level or nothing), `ListingDescription` (the lines of the supplier's description the question carries, cut by code; #96; the product analysis reads them too, #98), `VariantEvidence` (the free count of `bin/rails imports:variant_evidence`), the step `variant_values`, the model's question where code does not settle a listing, and the job of the button "Read the shop's entries again". |
+| `app/services/imports/shop_values.rb`, `variant_reading.rb`, `variant_proposal.rb`, `variant_scope.rb`, `variant_difference.rb`, `listing_description.rb`, `variant_evidence.rb`, `steps/propose_variant_values.rb`, `app/services/ai/prompts/variant_options.rb`, `app/services/ai/tasks/read_variant_options.rb`, `app/jobs/shop_references_job.rb` | Edition, colour and scale of a variant from the shop's entries: `ShopValues` (the shop's editions, colours and scales from the latest reading), `VariantReading` (code's reading of one option value), `VariantProposal` (the proposal per listing and code's checks), `VariantScope` (what the model's description of each version says, from the photos and the supplier's description: tiers, level or nothing), `VariantDifference` (what the photos may name for versions of the same scope: an entry of the shop's editions, or colours; code's checks; #101), `ListingDescription` (the lines of the supplier's description the question carries, cut by code; #96; the product analysis reads them too, #98), `VariantEvidence` (the free count of `bin/rails imports:variant_evidence`), the step `variant_values`, the model's question where code does not settle a listing, and the job of the button "Read the shop's entries again". |
 | `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb` | A successor listing (a pre-order that closed, or a listing that is gone or discontinued, that returns in stock under a new URL): `Rule` (the candidates, from the database), `Titles` (what two titles say beyond state, studio and character), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `Join` (what a join changes and its undo puts back), `Lapse` (when a proposal no longer stands, and the one-off task `bin/rails imports:lapse_proposals`), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
 | `app/services/imports/image_order.rb`, `steps/order_images.rb`, `app/services/ai/prompts/image_framing.rb`, `app/services/ai/tasks/describe_framing.rb` | The first two images of a new product in the shop: the model's description of each approved photo (`ImageFraming`), the rule that picks the first and the second (`ImageOrder`), the one reader of the shop's order (`ImageOrder.arrange`, `PreparedProduct#shop_images`), the step `image_order`, and the two places on `prepared_products`. |
 | `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/models/scheduled_draft.rb`, `app/models/scheduled_maintenance.rb`, `app/models/automation_stop.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/controllers/admin/automation_stops_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), `Drafts` (the stages `drafts` and `activate`: creates new products as drafts; one attempt per product, table `scheduled_drafts`; an administrator's stop, table `automation_stops`), `DraftCheck` (why it does not create a product by itself), `Activations` (the stage `activate`: activates the run's own drafts; one attempt per product, table `scheduled_activations`, `app/models/scheduled_activation.rb`), `ActivationCheck` (which drafts, and why one waits), `Writer` (the third place that writes: builds the scheduled run's writing clients), `Maintenances` (keeps the stock where the owner released it; its attempts, table `scheduled_maintenances`), `MaintenanceCheck` (what calls for a maintenance run, and why a product waits), `Mode` (what the scheduled run may write now, for the pill of the dashboard and of Shop import's status bar: the stage and the releases, read through `Writer::RELEASES`; it decides nothing, and no run and no writer calls it), and its page and panel in the admin interface. |
@@ -386,9 +386,18 @@ Read `docs/AI.md` first.
   model describes what each version contains (its base, a backdrop,
   further figures, extra parts, lighting), from the photos and from the
   lines of the supplier's description that name the version, how it
-  knows which value a photo shows, and which lines it read. It is never
-  asked which version is Regular, Deluxe or Exclusive: code reads that
-  from what the model described of the versions (`Imports::VariantScope`).
+  knows which value a photo shows, and which lines it read; and, from the
+  photos alone, whether the versions differ in a colour and in nothing
+  else and which of the shop's colours each has, or which entry of the
+  shop's editions names exactly what sets a version apart (owner,
+  2026-12-21, #101: "Das Modell darf alle Einträge aus der Shop-Liste
+  vorschlagen. Also realistic, naughty, long/short hair, with tattoo,
+  without tattoo, anime, solid, limited, classic usw"). It is never asked
+  which version is Regular, Deluxe or Exclusive, and never names one of the
+  three for a version: code reads that from what the model described of the
+  versions (`Imports::VariantScope`). What it names for a version is a
+  proposal code checks (`Imports::VariantDifference`); where it does not
+  pass, it is not used.
   Do not show it prices or stock, do not ask it for a scale, a letter or a
   SKU, and do not ask it where code settles the listing; a letter settles
   nothing about what a version contains. A supplier's letter before an
@@ -502,7 +511,7 @@ Read `docs/IMPORT.md` first.
   `Exclusive` for a third only where it is clearly the richest, whatever
   letter or feature the option values name ("A" / "B (with LED)");
   `With LED` and `No LED` only where the versions are otherwise the same;
-  where the photos do not tell, lettered versions wait for a person; the
+  where the photos do not tell, the versions follow the words; the
   comparison is a first proposal, and the edition a variant of such an
   option holds stays, like a letter; owner, 2026-12-21 (#96): the
   supplier's description is evidence for the variants: a version no photo
@@ -514,7 +523,19 @@ Read `docs/IMPORT.md` first.
   deluxe' will ich bei uns schon regular/deluxe sehen. Aber wenn da jetzt
   A:Tokomaki, B:Sufolaki ist, dann soll er stattdessen nur A/B
   verwenden": a supplier's letter before an option value is filler, and
-  "A: Regular" is `Regular` as "Regular" is; docs/IMPORT.md, "Variants"). Code
+  "A: Regular" is `Regular` as "Regular" is; owner, 2026-12-21 (#101): the
+  supplier's words come first ("die FNC Optionen haben immer Priorität");
+  where they name no entry of the shop, the photos are compared before a
+  letter is given ("wenn es bei uns im Shop keinen Eintrag zu dem gibt, was
+  FNC hat, dann soll schon als next Step kurz verglichen werden. Vielleicht
+  erkennt man ja Farben oder eben regular/deluxe/bonus/was-auch-immer. Erst
+  im letzten Step soll dann A/B verwendet werden"): for versions of the
+  same scope the model may propose any entry of the shop's editions, or the
+  shop's colours where the versions differ in colour only, and a bare
+  letter is then no edition; and an option that ends with letters holds
+  without a person ("wenn wir nach all den Schritten doch beim simplen
+  A/B/C oder A/B/Combo angekommen sind, dann nicht mehr warten");
+  docs/IMPORT.md, "Variants"). Code
   first (a stated scale, the entry's exact name), then one question per
   listing to a model, then code's checks (`Imports::VariantProposal`).
   `Regular`, `Deluxe`, `Exclusive`, `Combo`, `Combo (both)`, `With LED`
@@ -526,14 +547,17 @@ Read `docs/IMPORT.md` first.
     no setting;
   * a scale or a letter from a model, or a letter where a named edition or
     a colour tells the variants apart;
-  * a colour that is written neither in the option values nor in a line
+  * a colour that is neither written (in the option values, or in a line
     of the description labelled with the value's letter that states it
-    right after the label, filler words aside, and no other colour
-    ("A: Red dress", "B - Blue version"; not "A: Regular statue on a red
-    base") (owner's basis of 2026-12-21, #96, BD: such a line counts as
-    written, and where such colours tell lettered versions apart the bare
-    letter is no edition; colours from the photos alone keep the letters),
-    or where a variant of the option has none;
+    right after the label, filler words aside, and no other colour:
+    "A: Red dress", "B - Blue version"; not "A: Regular statue on a red
+    base") nor, for a compared option, borne out by the photos: every
+    version of the same scope, in a photo and identified, the model sure
+    and saying of each that the versions differ in a colour and in nothing
+    else, each colour another (owner's basis of 2026-12-21, #96, BD, and
+    #101: where such colours tell lettered versions apart the bare letter
+    is no edition); a colour of a compared option that is neither is not
+    used; or a colour where a variant of the option has none;
   * a proposal that holds although a check failed or the model was not
     sure, or a threshold as a setting;
   * a proposal that overwrites a person's value, or changes a variant the
@@ -546,7 +570,26 @@ Read `docs/IMPORT.md` first.
     be told neither in the photos nor by a line of the description that
     names it, where the model was not sure, or where the facts it described
     and the order it stated disagree; lighting alone as more scope;
-    `Exclusive` for a third version that is not more than the second;
+    `Exclusive` for a third version that is not more than the second; or
+    any of the three because the model named it for a version;
+  * an entry of the shop's editions from the photos for versions of
+    different scope or whose scope is not told, for a version that is in no
+    photo or not identified, where the model was not sure, for some unnamed
+    versions of an option and not for the others, the same entry for two
+    versions, `With LED` or `No LED` against the lighting the photos show,
+    or a letter, a combination or an entry that joins others as such a
+    name;
+  * a wait for a person where an option ends with letters alone and the
+    answer was sound; or a letter where it was not: after a refusal, an
+    error, a timeout, a missing or cut-off answer, a photo that could not
+    be had, or an answer that fails checks 1, 2, 3 or 13, nothing is
+    written;
+  * a letter by code that differs from a letter the value states itself;
+  * a letter beside a version the words name more than a letter;
+  * a photo for an option that is not compared today, or a comparison that
+    a deploy asks for again but for a listing not in the shop that waits
+    because of its variants and has an option of versions that holds
+    nothing;
   * a version told by the description on the model's word alone: a line
     it names was shown and names the version;
   * a model's reading of a compared value as `Regular`, `Deluxe` or
