@@ -7,9 +7,19 @@ module Ai
     #
     # Per image, in this order:
     # 1. An image whose file was reviewed before (same SHA-256, model, prompt
-    #    and rules) keeps its verdict: no download, no call.
-    # 2. The others are downloaded once. The same file twice in a gallery, or
-    #    in another product, is reviewed once.
+    #    and rules) keeps its verdict: no download, no call. Not where the
+    #    product has a verdict of the image (reviewed:) and the last
+    #    download delivered another file than that verdict is of, or the
+    #    verdict keeps no hash of the origin: then the file is fetched and
+    #    looked at, and the steps of the run that show it see that same
+    #    file.
+    # 2. The others are downloaded once. A file that is the one the
+    #    product's verdict is of (Images::ReviewedFile: the same bytes, or
+    #    the file the origin names by the hash it stated then, which the
+    #    supplier's CDN has compressed again; #120) keeps that verdict and
+    #    the hash it was reviewed under: the same picture is not paid for
+    #    twice, and nothing that is keyed by the hash moves. The same file
+    #    twice in a gallery, or in another product, is reviewed once.
     # 3. What is left goes to the model on numbered contact sheets of up to
     #    nine images.
     # 4. An image the model is not sure about is shown to it again alone and
@@ -49,8 +59,12 @@ module Ai
         @fallback_model = fallback_model
       end
 
-      def call(product, images: product.images.to_a)
+      # reviewed: { image ID => what the product's verdict of that image is
+      # of } (PreparedImage: sha256, origin_hash), for the images reviewed
+      # before.
+      def call(product, images: product.images.to_a, reviewed: {})
         @product = product
+        @names = {}
         verdicts = {}
         pending = []
         first_with = {}
@@ -58,10 +72,12 @@ module Ai
 
         images.each do |image|
           entry = nil
-          verdict = known_verdict(image, image.sha256)
+          before = reviewed[image.id]
+          verdict = known_verdict(image, image.sha256) unless look_again?(before, image)
           verdict ||= begin
             entry = fetch(image)
-            known_verdict(image, entry.sha256)
+            name(entry, before)
+            known_verdict(image, name_of(entry))
           rescue Http::BlockedError, Http::RobotsDisallowedError
             # A refusal is not a broken file. The host is not asked for the
             # next image: the review ends here and the refusal is reported.
@@ -74,10 +90,10 @@ module Ai
 
           if verdict
             verdicts[image.id] = verdict
-          elsif first_with.key?(entry.sha256)
-            duplicates << [ image, entry.sha256 ]
+          elsif first_with.key?(name_of(entry))
+            duplicates << [ image, name_of(entry) ]
           else
-            first_with[entry.sha256] = image
+            first_with[name_of(entry)] = image
             pending << entry
           end
         end
@@ -110,6 +126,24 @@ module Ai
         @workspace.readable!(entry)
         entry
       end
+
+      # Whether the hash of the image's last download says nothing about
+      # the product's verdict of it: that download delivered another file
+      # than the verdict is of, or the verdict keeps no hash of the origin,
+      # so that other bytes of the same picture would count as another one
+      # (Images::ReviewedFile). The file is fetched then.
+      def look_again?(before, image)
+        before&.sha256.present? && (before.sha256 != image.sha256 || before.origin_hash.blank?)
+      end
+
+      # The hash a fetched file is reviewed and stored under: the one the
+      # product's verdict is of where the file is that file
+      # (Images::ReviewedFile), else the hash of its bytes.
+      def name(entry, before)
+        @names[entry.image.id] = before.sha256 if before && Images::ReviewedFile.same?(before, entry)
+      end
+
+      def name_of(entry) = @names.fetch(entry.image.id, entry.sha256)
 
       # A file that cannot be fetched or read is a case for a person, not a
       # reason to fail the whole gallery.
@@ -192,12 +226,12 @@ module Ai
       def store(entry, answer, record, basis:, decided_by:)
         status = answer.final? ? answer.verdict : "manual_review"
         reasons = answer.reasons.presence || (status == "manual_review" ? [ "no_verdict" ] : [])
-        review = reviews.create_or_find_by!(sha256: entry.sha256) do |row|
+        review = reviews.create_or_find_by!(sha256: name_of(entry)) do |row|
           row.assign_attributes(status: status, reasons: reasons, note: answer.note, basis: basis, decided_by_model: decided_by, ai_request: record)
         end
 
         Verdict.new(
-          image: entry.image, sha256: entry.sha256, status: review.status, reasons: review.reasons, note: review.note,
+          image: entry.image, sha256: name_of(entry), status: review.status, reasons: review.reasons, note: review.note,
           basis: review.basis, decided_by: review.decided_by_model, source: :model
         )
       end

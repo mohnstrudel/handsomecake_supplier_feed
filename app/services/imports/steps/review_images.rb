@@ -23,7 +23,8 @@ module Imports
         end
 
         context.require_model!
-        verdicts = Ai::Tasks::ReviewGallery.new(client: context.client, workspace: context.workspace).call(product, images: images).verdicts
+        verdicts = Ai::Tasks::ReviewGallery.new(client: context.client, workspace: context.workspace)
+                                           .call(product, images: images, reviewed: prepared.images.index_by(&:product_image_id)).verdicts
         store(verdicts)
         report(verdicts)
       end
@@ -42,7 +43,10 @@ module Imports
           verdicts.each_with_index do |verdict, position|
             row = prepared.images.detect { |image| image.product_image_id == verdict.image.id } || prepared.images.build(product_image: verdict.image)
             row.position = position
-            row.record_review(sha256: verdict.sha256, status: verdict.status, reasons: verdict.reasons, note: verdict.note, image_review: reviews[verdict.sha256])
+            row.record_review(
+              sha256: verdict.sha256, status: verdict.status, reasons: verdict.reasons, note: verdict.note, image_review: reviews[verdict.sha256],
+              origin_hash: origin_hash(verdict)
+            )
             sha256, print = prints[verdict.image.id]
             row.visual_hash = print if print && sha256 == row.sha256
             row.visual_hash ||= known[row.sha256] if row.sha256
@@ -51,6 +55,26 @@ module Imports
           prepared.images.where.not(product_image_id: verdicts.map { |verdict| verdict.image.id }).destroy_all
         end
         prepared.images.reset
+      end
+
+      # The hash the origin states for the reviewed file (#120;
+      # Images::ReviewedFile), kept with its verdict: that of the response
+      # which delivered the very bytes the verdict names, where this run
+      # fetched them. Where the run fetched nothing of the image (its file
+      # was reviewed before and is recognised by the hash of its last
+      # download), it is content_hash, the ETag the synchronisation read:
+      # the step's input names it, so the record holds only while it is the
+      # same. A row whose file stays the same keeps the hash it has
+      # (PreparedImage#record_review); nil where nothing is known, and then
+      # the bytes decide alone. An image whose file could not be fetched or
+      # read was not reviewed: nothing is stated for it here.
+      def origin_hash(verdict)
+        return nil if verdict.source == :error
+
+        entry = context.workspace.fetched(verdict.image)
+        return (entry.origin_hash if entry.sha256 == verdict.sha256) if entry
+
+        Images::ReviewedFile.origin_hash(verdict.image.content_hash) if verdict.sha256.present? && verdict.sha256 == verdict.image.sha256
       end
 
       # The visual fingerprint of every file this run fetched (owner,
