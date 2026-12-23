@@ -22,7 +22,12 @@ module Imports
   # jsonb column keeps.
   class VariantProposal
     # Part of the step's input: raise it with every change of the rules.
-    VERSION = "2026-12-21.1".freeze
+    VERSION = "2026-12-23.1".freeze
+    # The rule before the photos could name an entry or the colours and
+    # letters held without a person (#101): a record taken with it holds
+    # while what it read is the same, except for a product that waits for a
+    # person and has an option of versions that holds nothing.
+    VERSION_BEFORE_ORDER = "2026-12-21.1".freeze
     # The rule before the supplier's description was evidence (#96): a
     # record taken with it holds while what it read is the same, except
     # for a product that waits for a person because of the variants and

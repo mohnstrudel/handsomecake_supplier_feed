@@ -53,18 +53,25 @@ module Imports
       # The input in the shape of 2026-12-14, before the photos were
       # compared (#79), and of 2026-12-15, before the description was
       # evidence (#96), each with the values read as they were then (a
-      # supplier's letter no filler; #96, BB): a record taken in either
+      # supplier's letter no filler; #96, BB), and of 2026-12-21, before the
+      # photos could name an entry (#101): a record taken in one of them
       # holds while what it read is the same, so that a deploy makes nothing
-      # due and asks no model again. Where what it read changed, the step runs with the present
-      # rule. Not for a product not in the shop that waits for a person
-      # because of its variants and whose description is read and leaves a
-      # line (#96, BF): it is asked once more, with the description.
+      # due and asks no model again. Where what it read changed, the step
+      # runs with the present rule. Not for a product not in the shop that
+      # waits for a person because of its variants: with an option of
+      # versions that holds nothing it is asked once more (#101), and where
+      # its description is read and leaves a line, a record older than #96
+      # is still taken again (BF).
       def alternate_fingerprints
-        return [] if asked_again?
+        return [] if asked_again_for_order?
+
+        before_order = Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_ORDER, scope: true, description: true))
+        return [ before_order ] if asked_again?
 
         [
           Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_SCOPE, scope: false, description: false, read: earlier)),
-          Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_DESCRIPTION, scope: true, description: false, read: earlier))
+          Fingerprint.digest(shape(VariantProposal::VERSION_BEFORE_DESCRIPTION, scope: true, description: false, read: earlier)),
+          before_order
         ]
       end
 
@@ -116,9 +123,11 @@ module Imports
       # The lines of the description are read and at least one is left.
       def described? = proposal.reads_description? && description_lines.any?
 
-      def asked_again?
-        prepared.shop_product.nil? && described? &&
-          prepared.open_review_reasons.any? { |entry| entry["step"] == step_name && WAITING.include?(entry["code"]) }
+      def asked_again? = described? && waits_outside_shop?
+      def asked_again_for_order? = waits_outside_shop? && proposal.pending_options.any?
+
+      def waits_outside_shop?
+        prepared.shop_product.nil? && prepared.open_review_reasons.any? { |entry| entry["step"] == step_name && WAITING.include?(entry["code"]) }
       end
 
       def step_name = self.class.step_name

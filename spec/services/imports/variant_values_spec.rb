@@ -1268,19 +1268,24 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(due(prepared)).to eq("variant_values")
       end
 
-      it "compares a product with a gap when its step is forced" do
+      # Until #101 only a forced run compared it: now a listing whose
+      # versions hold nothing is asked once more by itself.
+      it "compares a product with a gap, whose record is of 2026-12-14, once" do
         stub_model("Caleb", with_led, "B (with LED)" => richer.merge("identified_by" => "unclear"))
         prepared = run(caleb)
         expect(editions(prepared)).to eq([ nil, nil ])
-        recorded_before(prepared)
-        expect(due(prepared)).to be_nil
+        proposer = step_of(prepared)
+        before = proposer.send(:shape, Imports::VariantProposal::VERSION_BEFORE_SCOPE, scope: false, description: false, read: proposer.send(:earlier))
+        step(prepared).update_columns(input_fingerprint: Imports::Fingerprint.digest(before))
+        expect(due(prepared)).to eq("variant_values")
 
         # The answer of 2026-12-14 was to another question (version 1), so none is in the cache.
         AiResult.delete_all
         stub_model("Caleb", with_led, "B (with LED)" => richer)
-        prepare(prepared, force: %w[variant_values])
+        prepare(prepared)
 
         expect(editions(prepared)).to eq(%w[Regular Deluxe])
+        expect(due(prepared)).to be_nil
       end
     end
 
@@ -1724,7 +1729,7 @@ RSpec.describe "Proposing edition and colour of variants" do
 
         expect(Imports::ListingDescription.for(prepared.supplier_product)).to be_any
         expect(step_of(prepared).input).not_to have_key("description")
-        expect(step_of(prepared).alternate_fingerprints.size).to eq(2)
+        expect(step_of(prepared).alternate_fingerprints.size).to eq(3)
       end
 
       it "does not ask a product in the shop again, also where a variant of it waits" do
@@ -1734,12 +1739,15 @@ RSpec.describe "Proposing edition and colour of variants" do
         link(prepared, [ prepared.variants.first ])
 
         expect(step_of(prepared).input).to have_key("description")
-        expect(step_of(prepared).alternate_fingerprints.size).to eq(2)
+        expect(step_of(prepared).alternate_fingerprints.size).to eq(3)
       end
 
-      it "does not ask a waiting listing again whose description leaves no line, or that is in the shop" do
-        stub_model("Pair") { openai_http(openai_refusal) }
-        prepared = run(pair(description: parse_fnc_product("ruri").description))
+      # A named version beside an unnamed one, in an option that is not
+      # compared: since #101 a listing with versions that hold nothing is
+      # asked once more whatever its description says.
+      it "does not ask a waiting listing again whose description leaves no line" do
+        stub_model("Pair")
+        prepared = run(pair(description: parse_fnc_product("ruri").description, values: %w[Regular Tokomaki]))
         expect(review_codes(prepared)).to include("variant_values_missing")
 
         record_shape(prepared, 1)
@@ -1750,11 +1758,12 @@ RSpec.describe "Proposing edition and colour of variants" do
         stub_model("Pair", { "Collector" => { "edition" => "Limited", "certainty" => "medium" }, "Fan" => { "edition" => "Naughty" } })
         prepared = run(listing(studio: "Some Studio", character: "Fan", description: "Collector: limited to 300 copies",
                                variants: [ [ "collector", { "Version" => "Collector" } ], [ "fan", { "Version" => "Fan" } ] ]))
-        expect(step_of(prepared).alternate_fingerprints).to eq([])
+        # Only the shape of the rule before #101 holds: the two older ones do not.
+        expect(step_of(prepared).alternate_fingerprints.size).to eq(1)
         Imports::Decisions.new(prepared, by: "owner@example.com").finish_review
         expect(prepared.reload.open_review_reasons).to be_empty
 
-        expect(step_of(prepared).alternate_fingerprints.size).to eq(2)
+        expect(step_of(prepared).alternate_fingerprints.size).to eq(3)
       end
     end
   end
@@ -2446,6 +2455,39 @@ RSpec.describe "Proposing edition and colour of variants" do
       prepared.update_columns(hold: "joined")
       step(prepared).update_columns(input_fingerprint: "another input")
 
+      expect(due(prepared)).to be_nil
+    end
+
+    # What this change asks again, once: a listing not in the shop that
+    # waits because of its variants and has an option of versions that holds
+    # nothing. Its record is the lettered listing's: what a variant holds is
+    # no part of the input.
+    it "asks a waiting listing whose versions hold nothing once, with the present question, and then nobody" do
+      prepared = left_by_3d52fd6(pair(%w[A B]), [ [], [] ], digest: digests_3d52fd6.fetch("lettered and ready"), review: missing)
+      expect(digest(prepared)).to eq(digests_3d52fd6.fetch("lettered and ready"))
+      expect(prepared.state).to eq("review")
+      expect(due(prepared)).to eq("variant_values")
+
+      AiResult.delete_all
+      stub_model("Pair", {}, "A" => { "edition" => "Naughty" }, "B" => { "edition" => "Bikini" })
+      requests = variant_requests.size
+      files = prepared.images.order(:position).each_with_index.to_h { |image, index| [ image.product_image_id, "photo #{index + 1} of the listing" ] }
+      prepare(prepared.reload, workspaces: workspaces_with(files: files))
+
+      expect(variant_requests.size).to eq(requests + 1)
+      expect(rows(prepared).map(&:first)).to eq(%w[Naughty Bikini])
+      expect(prepared.reload.state).to eq("ready")
+      expect(due(prepared)).to be_nil
+      expect(prepare(prepared.reload).ran).to be_empty
+      expect(variant_requests.size).to eq(requests + 1)
+    end
+
+    it "asks a listing again no second time where the present question left it waiting" do
+      stub_model("Pair") { openai_http(openai_refusal) }
+      prepared = run(pair(%w[A B]))
+
+      expect(review_codes(prepared)).to include("variant_values_missing")
+      expect(step_of(prepared).alternate_fingerprints).to eq([])
       expect(due(prepared)).to be_nil
     end
 
