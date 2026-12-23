@@ -3,7 +3,7 @@ module Franchises
   # entry the shop has (#115; owner, 2026-12-23: "nach dem Confirm soll ein
   # Push an Shopify erfolgen"; docs/SHOPIFY.md, "A franchise's entry").
   #
-  #   result = Franchises::ShopEntry.new(client: client).call(franchise, shown: ids)
+  #   result = entry.call(franchise, shown: ids)   # entry: built with the job's client
   #   result.status   # created, linked, similar, blocked, refused, failed, unknown
   #
   # FranchisePushJob calls it and nothing else does, with the client it
