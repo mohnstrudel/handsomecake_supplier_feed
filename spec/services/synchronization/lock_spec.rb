@@ -5,14 +5,31 @@ require "rails_helper"
 RSpec.describe Synchronization::Lock do
   let!(:supplier) { create(:fnc_supplier) }
 
+  # The server releases the advisory locks of a session that closed a moment
+  # after the client is told so: an example that goes on at once could still
+  # find the lock taken. So the session is gone only once its locks are.
   def other_session
     config = ActiveRecord::Base.connection_db_config.configuration_hash
     connection = PG.connect(
       { dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact
     )
+    backend = connection.backend_pid
     yield connection
   ensure
     connection&.close
+    wait_for_release(backend) if backend
+  end
+
+  # At most two seconds, waited by the server: sleeping is replaced in specs.
+  def wait_for_release(backend)
+    held = "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = #{Integer(backend)}"
+    ActiveRecord::Base.uncached do
+      200.times do
+        break unless ActiveRecord::Base.connection.select_value(held)
+
+        ActiveRecord::Base.connection.execute("SELECT pg_sleep(0.01)")
+      end
+    end
   end
 
   def hold_lock(connection, target = supplier)
