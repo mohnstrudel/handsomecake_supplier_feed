@@ -223,8 +223,10 @@ above the label, the figure at 28 px (owner, decision S).
 **The panel "Catalogue walk"** (`admin/sync_runs/_catalogue_walk`, #114, part
 2) stands on the synchronisation page, which is not rebuilt yet; the panel
 itself is: a `card` with `card-title` and `card-subtitle`, the walk's status
-as a `badge` with its word, an error as a `note`, the figures as a `<dl>`, and
-no colour of Tailwind's palette. It reads `Admin::CatalogueWalks` (the
+as a `badge` with its word, an error as a `note`, the figures as a `<dl>`
+(the cards it could not keep only where there are any), a `note` where the
+complete walk cannot bear "not on the catalogue", and no colour of Tailwind's
+palette. It reads `Admin::CatalogueWalks` (the
 database alone) and has no control: no form, no button, no link. It shows
 nobody's name.
 

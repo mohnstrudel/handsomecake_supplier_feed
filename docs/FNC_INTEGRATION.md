@@ -46,8 +46,9 @@ Independent of the policy, the application never works around access controls:
   walk") costs one request per catalogue page, in the same 10 s spacing, in the
   ten minutes after an hourly run: at most about 60 pages an hour, one of them
   the page read last, read again. The recorded pages state 5,767 listings,
-  which are 289 pages: about six hourly slices. It asks for no product page, no
-  price lookup and no image.
+  which are 289 pages: about six hourly slices. A page is read a second time
+  where the catalogue said it lost a listing since the page before (two
+  requests more). It asks for no product page, no price lookup and no image.
 
 ## Site facts
 
@@ -239,6 +240,16 @@ The earliest one is `products.first_picture_at`
   showed one, such a card is "listed, state not told". Whether "Shop All"
   holds every listing is an assumption the first complete walk checks (its
   count of known listings it did not see).
+* **A card whose link is not a listing's address** (a slug with a dot, such
+  as `/reze-2.0/`, is none to the adapter) is no entry of the synchronisation,
+  as before. The page hands it on apart, and the catalogue walk keeps it by
+  its ID, without an address. A card no ID can be read from is counted and
+  kept nowhere; a walk that read one bears no "not on the catalogue".
+* **"Showing 21 to 40 of 5767"** is on both recorded pages. The walk reads
+  the total: as its progress, to notice listings removed between two pages,
+  and to refuse an end that comes far short of it. That every page states it
+  is an assumption; a walk no page told a total bears no "not on the
+  catalogue".
 * **No "last modified" timestamp** is exposed by the storefront;
   `source_updated_at` stays empty and change detection relies on comparing content.
 * More than 24 option combinations per product are not enumerated

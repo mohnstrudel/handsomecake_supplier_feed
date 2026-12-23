@@ -232,8 +232,8 @@ every catalogue page from the first to the last, and no product page.
 
 | | |
 | --- | --- |
-| `catalog_walks` | One reading from the first page to the last: `open`, `complete`, `blocked` or `stopped`; who started it, its place (the page read last and the one before it, addresses the site gave), pages, cards, the lowest ID, what the catalogue states as its size, the class of the last error. At most one per supplier is unfinished. |
-| `catalog_cards` | What a card showed, one row per listing: ID, address, title, picture, the upload time of that picture (`first_picture_at`, earlier only), `kind`, `button`, the walk that saw it first, the one that saw it last, the latest complete one, and when. No price (the card's price is the deposit), no summary, no number of units. Never deleted. |
+| `catalog_walks` | One reading from the first page to the last: `open`, `complete`, `blocked` or `stopped`; who started it, the catalogue's address it began at (`start_url`, the adapter's of that moment), its place (the page read last and the one before it, addresses the site gave), pages, cards, the cards it could not keep (`cards_not_kept`), the lowest ID, what the catalogue states as its size, the class of the last error. At most one per supplier is unfinished. |
+| `catalog_cards` | What a card showed, one row per listing: ID, address (none where the card's link is not a listing's address: the card is kept by its ID), title, picture, the upload time of that picture (`first_picture_at`, earlier only), `kind`, `button`, the walk that saw it first, the one that saw it last, the latest complete one, and when. `created_at` is when a walk first kept it. No price (the card's price is the deposit), no summary, no number of units. Never deleted. |
 
 **A card is no product.** There is no foreign key between the two tables and
 `products`, and `Product` has no association. A card is in no feed, no API
@@ -264,6 +264,14 @@ client's retries), and no second process asks the supplier. The requests go
 through `Http::Client.for_supplier` with the interval and the robots policy as
 they are, along the page's own next link.
 
+While a slice reads, for up to ten minutes after the hourly run, it holds the
+supplier's lock, as planned. A synchronisation a person starts in that time
+("Sync now" on the synchronisation page) is not run: it is recorded as
+`skipped` with "Another synchronisation of this supplier is already running.",
+as it is while the hourly run itself reads, and is started again once the
+panel's "last read" stands still. A push that would read a listing again for
+a starting stock finds the lock taken as well and says so.
+
 **Resuming.** A slice begins by reading the page it read last again and goes
 on only where that page shows a card the walk has seen; otherwise it reads the
 page before it, and where that shows none either (or lists nothing any more),
@@ -272,26 +280,69 @@ move every later card towards the first page; without this, the cards that
 moved across the walk's position would be missed. A card seen twice is
 harmless.
 
+**Listings removed while a slice reads.** The supplier's pages say how many
+listings the catalogue has ("Showing 21 to 40 of 5767"). Where a page says
+fewer than the page before it said, listings were removed between the two
+requests, and as many cards may have moved up across the boundary into the
+page before, where the walk has been. The walk then reads that page again and
+goes on from it; its place is that page from then on, so that a slice whose
+time is up at that moment is taken up from there. Where more were removed
+than a page shows, it begins at the first page again. A listing published
+meanwhile appears before the first page and moves cards down, which shows a
+card twice and hides none. What the number cannot show is a card that moved
+up while, in the same seconds, a listing was published *below* the walk's
+place (one the supplier began long ago: it stands by its ID); and a page that
+states no number shows nothing. The second walk stands against both.
+`spec/services/synchronization/catalogue_walk_simulation_spec.rb` lets a
+catalogue change between every two requests of two walks and checks that a
+complete walk saw every listing that was there all along, and that nothing
+the catalogue shows is called absent.
+
 | Situation | Behaviour |
 | --- | --- |
 | 401/403/451, a challenge, robots.txt without a permission | The walk is `blocked`, with one request and no retry. Nothing is read until a person resumes it (`RESUME=yes`), once the reason is known (rule 7). |
 | The hour's synchronisation was refused | The same: the supplier refused the application, not one of its tasks. No slice, no request. |
 | 429 (the walk's or the synchronisation's) | The slice ends and the walk waits until the next business day begins (`waits_until`). |
 | The hour's synchronisation failed, was skipped or interrupted | No slice that hour. |
-| Any other error (a timeout after the retries, a page that is no catalogue, a pagination that loops) | The slice ends, the walk stays open; the third slice in a row that ends so blocks it. |
+| Any other error (a timeout after the retries, a page that is no catalogue, a pagination that loops, the walk's own row that cannot be written) | The slice ends, the walk stays open; the third slice in a row that ends so blocks it. The hourly entry goes on with the next supplier, and its exit status is the synchronisations'. |
+| More pages than the catalogue can have: three times the pages its stated number of listings makes and ten more, per time the walk began at the first page (5,000 where no page states a number) | The site's pages do not end. The slice ends in an error at its first page from then on, and the third blocks the walk. |
 | Another run holds the supplier's lock, or the minute is past | No slice that hour. |
 | A person stops it (`STOP=yes`) | It ends for good, also during a slice: the page under way is not kept. What it read stays. |
-| A page without a next link | The walk is `complete`. Where that page itself says it does not show the catalogue's last listing ("Showing 21 to 40 of 5767"), it is an error and not the end. |
+| A page without a next link | The walk is `complete`, unless that page itself says it does not show the catalogue's last listing ("Showing 21 to 40 of 5767"), or the walk saw fewer than 95 of 100 cards of what the catalogue said it has (`CatalogWalk::COMPLETE_FROM_PERCENT`; the cards it could not keep count as read). Then the page was not the end: the slice ends in an error, and the third blocks the walk. The room is for listings published while the walk read, which appear before its first page. A walk that stood for so long that more than that were published does not complete either: a person stops it and starts another. |
 
-**Completeness.** A walk is a snapshot taken over hours, and a listing removed
-above its position during a slice pulls one card across a page boundary, where
-it can be missed. So a card is *listed* where a complete walk of the last 30
-days saw it (`CatalogCard.listed`), and "not on the catalogue" is said of a
-listing only where two complete walks of the last 30 days exist and neither
-they nor anything since saw its card (`CatalogCard.absent?`, which answers
-`nil` without the two; `CatalogWalk.absence_basis`). An open, blocked or
-stopped walk says nothing of what is missing. Nothing here marks a product as
-gone: that stays `NOT_FOUND_THRESHOLD` answers for its own page.
+**What a walk could not keep.** A card with an ID is kept by it, whatever its
+link. A card no ID could be read from is counted (`cards_not_kept`, each time
+a page shows one) and kept nowhere.
+
+**Listed, and "not on the catalogue".** A card is *listed* where a complete
+walk of the last 30 days saw it (`CatalogCard.listed`). "Not on the
+catalogue" (`CatalogCard.absent?(supplier, id, known_since:)`) may later move
+stock to 0, so in doubt it answers `nil`. It answers `true` only where all of
+this holds:
+
+1. There is a basis (`CatalogWalk.absence_basis`): two complete walks of the
+   last 30 days that began at the same address, were each told how many
+   listings the catalogue has (so that neither could complete far short of
+   them), and each kept every card they read. A card without an ID may be
+   the very listing that is asked about, so one such card is enough for a
+   walk to bear nothing; the cure is the parser, with a recorded page. The
+   basis is the older of the two latest such walks. An open, blocked or
+   stopped walk says nothing of what is missing.
+2. Neither of the two walks, nor anything since the older one began, saw the
+   listing's card (`false` where one did).
+3. Something shows that the listing was published before the older walk
+   began: a card of it that an earlier walk kept, or `known_since`, a moment
+   the caller knows the listing was published at (`first_seen_at` of the
+   app's own row, or the day a product of the shop was made from it).
+   Without that, a listing no walk has seen may simply be new: published
+   after the walks, or between them. The ID is no such evidence: the
+   supplier gives a listing its ID when it creates it, which may be long
+   before it publishes it.
+
+Without an ID the answer is `nil` too. The answer is of the walks: a listing
+published again after the latest one is called absent until a walk sees it.
+Nothing here marks a product as gone: that stays `NOT_FOUND_THRESHOLD`
+answers for its own page.
 
 When a walk completes it counts two checks once
 (`Synchronization::CatalogueWalk::Counts`), which the panel of the
