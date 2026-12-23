@@ -88,6 +88,31 @@ module Shopify
     # without a request.
     def plan = @plan ||= ProductPlan.call(prepared, now: now)
 
+    # "Push & activate" (#97; Shopify::PushAndActivate): what it would rest
+    # on now, the product's latest push, or why it is not offered.
+    def chain = @chain ||= PushAndActivate.offer(prepared, now: now)
+    def chain_offered? = released? && configured? && !busy? && chain.offered?
+    # After a write that failed or has no known outcome: a person reads the shop first.
+    def chain_in_doubt? = released? && chain.refusal == PushAndActivate::DOUBT
+    def chain_under_way = pending.detect(&:combined?)
+
+    # [the number of the step under way, its words], for a request under way.
+    def chain_step
+      request = chain_under_way or return nil
+      made = prepared.shop_pushes.where("id > ?", request.confirms_id).order(:id).last
+      number = PushAndActivate.step(request, made)
+      [ number, PushAndActivate::STEPS.fetch(number - 1) ]
+    end
+
+    # What the last "Push & activate" came to, while the run it ended with
+    # is still the product's latest push: [the sentence, that push].
+    def chain_outcome
+      request = requests.detect { |asked| asked.combined? && asked.finished? }
+      return nil unless request&.shop_push_id && request.shop_push_id == latest&.id
+
+      [ PushAndActivate.outcome(request, latest), latest ]
+    end
+
     # Whether a push still shows the product as it is: no decision about
     # the product after it, and the digest of the plan where it recorded one.
     def current?(push)

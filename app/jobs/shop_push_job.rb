@@ -7,9 +7,13 @@
 # activate) and FranchisePushJob, for the entry of one franchise
 # (AGENTS.md).
 #
-# What it writes is what the confirmed dry run was of: a push (a new draft,
-# or what the shop's product lacks) or the activation of a draft, never both
-# and never anything the person did not see planned.
+# What it writes is what was confirmed and nothing else: for a confirmed
+# dry run, what that was of: a push (a new draft, or what the shop's
+# product lacks), the activation of a draft or a maintenance run; for
+# "Push & activate" (#97, a combined request; Shopify::PushAndActivate), a
+# push and then the activation of that draft, each a run of its own that
+# rests on a dry run the job made for that person just before. Never
+# anything the person did not see planned.
 #
 # Everything a write rests on is checked again when the job runs, not only
 # when it was asked for: the switch (SHOPIFY_ADMIN_PUSH_ENABLED), who asked
@@ -17,7 +21,8 @@
 # dry run was of) and which shop (the domain the confirmation page named is
 # the one configured now). What fails is recorded as a blocked write, and
 # nothing is sent, not even a query. Whether the dry run still holds is checked by
-# Shopify::Push under the product's lock (Shopify::Preview).
+# Shopify::Push under the product's lock (Shopify::Preview). "Push &
+# activate" asks all of it again before each of its writes.
 #
 # A request is taken up once (ShopPushRequest#claim!): a job that runs again,
 # because a worker stopped and Solid Queue handed it back, sends nothing. It
@@ -64,13 +69,24 @@ class ShopPushJob < ApplicationJob
 
     # Built here, for this request only, once all of it was said again.
     confirmed = FeedSettings.shopify_admin_push_enabled? && admin?(by) && confirmation.confirmed?
-    push = Shopify::Push.new(
-      by: by, client: Shopify::Client.new(allow_mutations: confirmed), seal: Seal::Client.new(allow_writes: confirmed), write: confirmed,
-      activate: preview.activation?, maintain: preview.maintenance?
-    )
-    push.call(prepared, confirms: preview)
+    client = Shopify::Client.new(allow_mutations: confirmed)
+    seal = Seal::Client.new(allow_writes: confirmed)
+    return chain(request, client, seal, confirmed) if request.combined?
+
+    Shopify::Push.new(by: by, client: client, seal: seal, write: confirmed, activate: preview.activation?, maintain: preview.maintenance?).call(prepared, confirms: preview)
   rescue Imports::Busy => e
     refuse(request, "product_busy", "#{e.message} Nothing was sent: read the shop again and confirm anew.")
+  end
+
+  # "Push & activate": the runs of one request, with the one pair of clients
+  # built for it. Before each of its writes everything is said again, with
+  # the settings and the administrators as they are then.
+  def chain(request, client, seal, confirmed)
+    again = lambda do
+      said = Shopify::WriteConfirmation.new(by: request.requested_by, products: [ request.prepared_product_id ], shop: request.shop_domain)
+      refusal(request, said)
+    end
+    Shopify::PushAndActivate.new(request, client: client, seal: seal, write: confirmed, may_write: again).call
   end
 
   # [code, detail] when the write may not go ahead; nil when it may.

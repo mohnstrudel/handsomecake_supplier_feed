@@ -57,11 +57,16 @@ module Admin
     # One of the three cards above the title: its label, its one line, its
     # tone (ai-card-<tone>) and where it leads.
     Card = Data.define(:label, :line, :tone, :path)
+    # The form of "Push & activate" in the section "Shop" (#97): its one
+    # button, and the main action that shows it a second time (form=).
+    CHAIN_FORM = "push-and-activate-form".freeze
 
     # The main action beside the title. kind: :button (a form that posts,
     # one of the page's own buttons shown a second time), :link (a GET:
-    # an anchor of the page, or the page that confirms a push) or :badge
-    # (no action, a word on what is happening).
+    # an anchor of the page, or the page that confirms a push), :confirm
+    # (the button of "Push & activate", for the form of the section "Shop":
+    # path is that form's id) or :badge (no action, a word on what is
+    # happening).
     Action = Data.define(:label, :path, :method, :params, :kind, :primary, :title, :disabled) do
       def initialize(label:, path: nil, method: :post, params: nil, kind: :button, primary: true, title: nil, disabled: false)
         super
@@ -158,9 +163,11 @@ module Admin
 
     # The one action beside the title (docs/design/README.md, "The main
     # action"): what is open first, then the shop. A write to the shop is
-    # offered only as the link to its confirmation page, and only where the
-    # section "Shop" offers it (Shopify::Overview#pushable?); otherwise where
-    # the first blocker of the latest push is settled (#97), else the
+    # offered only where the section "Shop" offers it: "Push & activate"
+    # (#97, Shopify::Overview#chain_offered?) as the button of that
+    # section's form, shown a second time; else a write step by step as the
+    # link to its confirmation page (Shopify::Overview#pushable?); otherwise
+    # where the first blocker of the latest push is settled (#97), else the
     # matching dry run. nil where there is none.
     def main_action(product, prepared, steps, shop)
       return prepare_product(product) unless prepared
@@ -188,6 +195,7 @@ module Admin
       end
 
       case code
+      when "draft_differs", "not_a_draft" then Action.new(label: "See what differs", path: "#latest-push", method: :get, kind: :link)
       when "stock_undecided" then Action.new(label: "Open the supplier\u2019s listing", path: admin_product_path(product, anchor: "reading"), method: :get, kind: :link)
       when "preparation_due" then prepare_again(product)
       end
@@ -252,7 +260,11 @@ module Admin
 
     def shop_action(product, shop)
       return prepare_again(product, primary: false) unless shop.configured?
+      if (step = shop.chain_step)
+        return Action.new(label: "Push & activate: step #{step.first} of 4\u2026", kind: :badge)
+      end
       return Action.new(label: "the shop is being read or written\u2026", kind: :badge) if shop.busy?
+      return Action.new(label: shop.chain.label(shop.domain), path: CHAIN_FORM, kind: :confirm) if shop.chain_offered?
 
       if shop.pushable?
         preview = shop.preview
@@ -266,6 +278,13 @@ module Admin
       return settle if settle
 
       disabled = shop.busy? || !shop.configured?
+      # After a write that failed or has no known outcome, and for a draft
+      # that lacks something, the dry run of a push comes first (#97).
+      if shop.link && (shop.chain_in_doubt? || shop.in_the_way.any? { |problem| problem["code"] == "draft_incomplete" })
+        return Action.new(label: "Read the shop (dry run)", path: preview_admin_product_shop_path(product), disabled: disabled,
+                          title: "Asks the shop what it has for this product and works out what a push would send. Nothing is written to the shop.")
+      end
+
       if shop.link.nil?
         Action.new(label: "Run dry run", path: preview_admin_product_shop_path(product), disabled: disabled,
                    title: "Asks the shop what it has for this product and works out what a push would send, after reading the supplier's listing again " \

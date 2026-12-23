@@ -6,6 +6,9 @@ RSpec.describe Shopify::AutoPreview do
   include ShopifyHelpers
   include ActiveJob::TestHelper
 
+  # What an example queued is not the next example's: nothing clears the test adapter here.
+  after { ActiveJob::Base.queue_adapter.enqueued_jobs.clear }
+
   let(:prepared) { create(:prepared_product, state: "ready", eligibility: "eligible") }
   let(:by) { "anna@example.com" }
   let(:now) { Time.current }

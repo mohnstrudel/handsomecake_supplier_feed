@@ -91,6 +91,9 @@ Rails.application.routes.draw do
         # The confirmation of a write is a page of its own; only its POST writes.
         get :push, action: :confirm
         post :push
+        # "Push & activate" (#97): the dry run, the push and the activation
+        # of one product, confirmed by the button of the product's page.
+        post :push_and_activate
         # The stock (docs/SHOPIFY.md, "Stock"): purchases, and taking the
         # stock of a product the shop had over.
         post :purchases, action: :record_purchase

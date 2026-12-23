@@ -27,6 +27,11 @@ module Admin
   # nothing is typed). The confirming POST carries the dry run and the domain
   # the page named; both are checked, and the write is a job (ShopPushJob)
   # that checks everything again before it sends anything.
+  #
+  # "Push & activate" (#97) is confirmed by its own button on the product's
+  # page, which names the shop: one POST for the dry run, the push and the
+  # activation, which the job makes one after another, each resting on the
+  # one before (Shopify::PushAndActivate).
   class ShopController < BaseController
     NOT_FOUND = "That product of the shop is not among those the latest reading found. Read the shop again.".freeze
     NOT_CONFIGURED = "Shopify is not configured: the shop cannot be read. See docs/SHOPIFY.md.".freeze
@@ -82,8 +87,7 @@ module Admin
         return redirect_to push_admin_product_shop_path(@product, preview: preview.id), alert: "Not pushed. The confirmation named another shop than the one configured now (#{domain}). Look at it again."
       end
 
-      request = @prepared.shop_push_requests.create!(dry_run: false, confirms: preview, shop_domain: domain, requested_by: current_admin.email, created_at: Time.current)
-      ShopPushJob.perform_later(request.id)
+      queue_write(confirms: preview, shop_domain: domain)
       writing = if preview.activation? then "Activating the draft in"
       elsif preview.maintenance? then "Writing the stock and prices to"
       else "Pushing the product into"
@@ -91,6 +95,23 @@ module Admin
       back notice: "#{writing} #{domain}… The page shows what came of it once the job is done."
     rescue ActiveRecord::RecordNotUnique
       back alert: "Not pushed. This dry run was confirmed already: one dry run, one write."
+    end
+
+    # "Push & activate" (#97): the dry run, the push and the activation of
+    # this product, confirmed by the button of the product's page, which
+    # names the shop and carries the product's latest push as the page
+    # showed it and the digest of its plan. All of it is checked here and
+    # again by the job (Shopify::PushAndActivate). One push shown, one click.
+    def push_and_activate
+      offer = Shopify::PushAndActivate.offer(@prepared)
+      refusal = chain_refusal(offer) and return back(alert: "Not started. #{refusal}")
+      domain = FeedSettings.shopify_shop_domain
+      return back(alert: "Not started. The page named another shop than the one configured now (#{domain}). Look at it again.") unless text_param(:shop) == domain
+
+      queue_write(confirms: offer.basis, shop_domain: domain, combined: true, plan_digest: offer.digest)
+      back notice: "#{offer.label(domain)}… Up to four steps, each read back: the page shows how far it is, and what came of it."
+    rescue ActiveRecord::RecordNotUnique
+      back alert: "Not started. This was confirmed already: one click, one run. If nothing happens, read the shop again."
     end
 
     # This product is the shop's product the person chose.
@@ -208,6 +229,26 @@ module Admin
       return BUSY if Shopify::Overview.new(@prepared).busy?
 
       Shopify::Preview.refusal_with_plan(preview, @prepared)
+    end
+
+    # Why "Push & activate" does not start, as a sentence; nil when it does.
+    # The page's push and plan are the ones the button was shown with.
+    def chain_refusal(offer)
+      return NOT_RELEASED unless FeedSettings.shopify_admin_push_enabled?
+      return NOT_CONFIGURED unless FeedSettings.shopify_configured?
+      return BUSY if Shopify::Overview.new(@prepared).busy?
+      return offer.refusal if offer.refusal
+
+      return Shopify::PushAndActivate::NOT_LATEST unless offer.basis.id.to_s == text_param(:basis_id)
+
+      Shopify::PushAndActivate::PLAN_CHANGED unless offer.digest == text_param(:digest)
+    end
+
+    # The one place a write is queued: a request of this administrator for
+    # this product, and the job that takes it up once.
+    def queue_write(**attributes)
+      request = @prepared.shop_push_requests.create!(dry_run: false, requested_by: current_admin.email, created_at: Time.current, **attributes)
+      ShopPushJob.perform_later(request.id)
     end
 
     # The product of the shop the person chose, as the latest reading found it.

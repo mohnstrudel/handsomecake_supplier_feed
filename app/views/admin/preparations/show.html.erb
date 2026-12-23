@@ -12,6 +12,9 @@
     <% case action&.kind %>
     <% when :button %>
       <button type="submit" form="main-action-form" class="<%= action.primary ? 'btn btn-primary' : 'btn btn-secondary' %>" <%= "disabled" if action.disabled %> <%= tag.attributes(title: action.title) %>><%= icon "play" %><%= action.label %></button>
+    <% when :confirm %>
+      <%# "Push & activate" (#97): the button of the form in the section "Shop", shown a second time. It names the shop, as that one does. %>
+      <button type="submit" form="<%= action.path %>" class="btn btn-danger"><%= icon "play" %><%= action.label %></button>
     <% when :link %>
       <%= link_to safe_join([ icon(action.path.start_with?("#") ? "arrow-right" : "play"), action.label ]), action.path, class: "btn btn-primary" %>
     <% when :badge %>

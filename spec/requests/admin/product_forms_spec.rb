@@ -118,6 +118,8 @@ RSpec.describe "The forms of a product's page", type: :request do
     ],
     # 34: the page that confirms a write, "Write to <domain>" or "Activate in <domain>".
     [ "post", "/admin/products/:id/shop/push", %w[commit preview_id shop], nil ],
+    # "Push & activate" (#97): the one form of the section "Shop", with the button that names the shop.
+    [ "post", "/admin/products/:id/shop/push_and_activate", %w[basis_id commit digest shop], nil ],
     # 35 to 39: the supplier data's "Re-fetch details", "Re-run parser", "Retry image extraction", "Mark reviewed", "Flag for review".
     [ "post", "/admin/products/:id/refetch", [], nil ],
     [ "post", "/admin/products/:id/reparse", [], nil ],
@@ -487,7 +489,8 @@ RSpec.describe "The forms of a product's page", type: :request do
       expect(buttons_in("#shop", without: "#stock")).to contain_exactly(
         [ "Read the shop (dry run)", "post", shop_path(draft, "preview"), nil ],
         [ "Check stock and prices (dry run)", "post", "#{shop_path(draft, 'preview')}?maintain=1", nil ],
-        [ "Check the draft for activation (dry run)", "post", "#{shop_path(draft, 'preview')}?activate=1", nil ]
+        [ "Check the draft for activation (dry run)", "post", "#{shop_path(draft, 'preview')}?activate=1", nil ],
+        [ "Complete & activate in #{ShopifyHelpers::SHOP}", "post", shop_path(draft, "push_and_activate"), nil ]
       )
 
       # A successor panel, on the pages of both listings and after the join.
@@ -570,7 +573,8 @@ RSpec.describe "The forms of a product's page", type: :request do
       draft = created_draft
       before, during = while_the_shop_is_read(draft, "#shop")
       labels = [ "Read the shop (dry run)", "Check stock and prices (dry run)", "Check the draft for activation (dry run)", "Record the purchase", "Save the discount" ]
-      expect(before).to eq(labels.index_with(false))
+      # "Push & activate" (#97) is not on the page while the shop is read: its form is written only where it is offered.
+      expect(before).to eq(labels.index_with(false).merge("Complete & activate in #{ShopifyHelpers::SHOP}" => false))
       expect(during).to eq(labels.index_with(true))
 
       # The buttons of a successor panel are never disabled, on either page nor after the join.
@@ -599,7 +603,9 @@ RSpec.describe "The forms of a product's page", type: :request do
 
       links = html.css("main a[href*='/shop/push']")
       expect(links.map { |link| [ link["href"], link.text.squish ] }.uniq).to eq([ [ "/admin/products/#{listing.id}/shop/push?preview=#{ShopPush.sole.id}", "Push into the shop…" ] ])
-      expect(html.css("main form[action*='/shop/push']")).to be_empty
+      # The page posts no push: the write step by step stays behind its page. The one form that writes is "Push & activate" (#97).
+      expect(html.css("main form[action$='/shop/push']")).to be_empty
+      expect(html.css("main form[action*='/shop/push']").map { |form| form["action"] }).to eq([ "/admin/products/#{listing.id}/shop/push_and_activate" ])
       expect(nesting(response.body)).to be <= 1
     end
   end

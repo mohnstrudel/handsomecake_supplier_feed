@@ -57,6 +57,9 @@ RSpec.describe ProductPreparationJob do
     include ShopifyHelpers
     include ActiveJob::TestHelper
 
+    # What an example queued is not the next example's: nothing clears the test adapter here.
+    after { ActiveJob::Base.queue_adapter.enqueued_jobs.clear }
+
     let(:configured) { { "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN } }
 
     it "is queued after a run that leaves the product ready, for who asked, once the page no longer waits" do

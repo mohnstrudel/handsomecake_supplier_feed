@@ -6,6 +6,12 @@
 # one of a maintenance run (the stock, and the price, cost and warehouse
 # location of a product the import created). A write has no kind of its
 # own: it does what the dry run it confirms did.
+#
+# combined: "Push & activate" (#97; Shopify::PushAndActivate): a write that
+# confirms the product's latest push as the page showed it, of any kind,
+# and names the digest of the plan the page was made of (plan_digest). The
+# job makes the dry runs its writes rest on itself. The unique index on
+# confirms_id holds for it too: one push shown, one click.
 class ShopPushRequest < ApplicationRecord
   # A request that has not started, or not finished, within this time is
   # taken to have been dropped or broken off: the page says so, and a new
@@ -19,6 +25,8 @@ class ShopPushRequest < ApplicationRecord
   validates :requested_by, presence: true
   validates :confirms, presence: true, unless: :dry_run?
   validates :shop_domain, presence: true, unless: :dry_run?
+  validates :plan_digest, presence: true, if: :combined?
+  validates :plan_digest, absence: true, unless: :combined?
 
   scope :recent, -> { order(id: :desc) }
 

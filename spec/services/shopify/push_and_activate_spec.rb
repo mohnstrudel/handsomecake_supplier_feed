@@ -1,0 +1,508 @@
+require "rails_helper"
+
+# "Push & activate" (#97): one confirmation, up to four runs of
+# Shopify::Push, each resting on the one before, and every way the chain
+# ends. Against the stand-in shop (spec/support/writable_shop.rb).
+RSpec.describe Shopify::PushAndActivate do
+  include ShopifyHelpers
+
+  let(:supplier) { create(:fnc_supplier) }
+  let(:attributes) do
+    {
+      supplier: supplier, original_title: "Elden Ring Messmer the Impaler 1/6 Scale Statue", franchise: "Elden Ring",
+      character: "Messmer the Impaler", studio: "Dragon Studio", scale: "1:6", edition_size: 199,
+      release_date: Date.new(2027, 6, 30), release_date_precision: "day", variants: [ { full_price: BigDecimal("609.00") } ]
+    }
+  end
+  let(:by) { "anna@example.com" }
+  let(:scheduled) { Imports::Automation::BY }
+  let(:waits) { [] }
+  let(:asked) { [] }
+
+  attr_reader :shop, :seal
+
+  around { |example| with_env("SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN) { example.run } }
+
+  before do
+    seed_ai_prices
+    store_rate
+    create(:franchise, name: "Elden Ring")
+    stub_openai_pipeline
+  end
+
+  # A ready product and the shop, its references read, and Seal with its rule.
+  def prepared_in(seal: true, **shop_options)
+    prepared = prepare(supplier_listing(**attributes)).prepared
+    @shop = WritableShop.new(self, **shop_options)
+    @seal = seal ? seal_with : Seal::Client.new(token: nil)
+    Shopify::ReferenceSync.call(client: shopify_client)
+    shopify_requests.clear
+    prepared.reload
+  end
+
+  def reading_seal = seal.configured? ? Seal::Client.new(token: SealHelpers::SEAL_TOKEN) : seal
+  def dry_run(prepared, by: self.by, **kind) = Shopify::Push.new(by: by, client: shopify_client, seal: reading_seal, **kind).call(prepared.reload)
+  def offer(prepared) = described_class.offer(prepared.reload)
+
+  # The click: the request the POST makes for what the page offers now.
+  def click(prepared)
+    offered = offer(prepared)
+    expect(offered.refusal).to be_nil
+    prepared.shop_push_requests.create!(dry_run: false, combined: true, confirms: offered.basis, plan_digest: offered.digest, shop_domain: ShopifyHelpers::SHOP,
+                                        requested_by: by, created_at: Time.current)
+  end
+
+  # The chain as the job runs it, with the clients a confirmed write gets.
+  def chain(request, may_write: -> { asked << :write and nil }, now: -> { Time.current })
+    request.claim!
+    last = described_class.new(request, client: shopify_client(allow_mutations: true), seal: seal, write: true, may_write: may_write, reader: shopify_client,
+                                        seal_reader: reading_seal, now: now, sleeper: ->(seconds) { waits << seconds }).call
+    request.finish!(last)
+    last
+  end
+
+  def rows(prepared, after: 0) = prepared.shop_pushes.where("id > ?", after).order(:id).map { |push| [ push.dry_run? ? "dry run" : "write", push.action, push.status ] }
+  def codes(push) = push.problems.map { |problem| problem["code"] }
+  def operations = shop.mutations.map(&:first)
+
+  describe "the chain" do
+    it "makes the four runs for a product the scheduled run made ready and read: dry run, push, dry run, activation, each for the person" do
+      prepared = prepared_in
+      basis = dry_run(prepared, by: scheduled)
+      request = click(prepared)
+
+      last = chain(request)
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[dry\ run create planned], %w[write create done], %w[dry\ run activate planned], %w[write activate done] ])
+      expect(prepared.shop_pushes.where("id > ?", basis.id).pluck(:started_by).uniq).to eq([ by ])
+      expect(last).to have_attributes(dry_run: false, action: "activate", status: "done", product_status: "ACTIVE")
+      expect(shop.product["status"]).to eq("ACTIVE")
+      expect(shop.sent("CreateProduct").size).to eq(1)
+      expect(operations.last(1)).to eq(%w[UpdateProduct])
+      expect(prepared.reload.shop_product).to have_attributes(origin: "created", linked_by: by, shopify_product_id: shop.product["id"])
+      # Asked before each of the two writes, and no image was waited for.
+      expect(asked.size).to eq(2)
+      expect(waits).to be_empty
+    end
+
+    it "makes no dry run of its own where the push shown is the person's dry run that still holds" do
+      prepared = prepared_in
+      basis = dry_run(prepared)
+
+      chain(click(prepared))
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[write create done], %w[dry\ run activate planned], %w[write activate done] ])
+      expect(shop.product["status"]).to eq("ACTIVE")
+    end
+
+    it "makes its own where the person's dry run is older than a write may rest on" do
+      prepared = prepared_in
+      basis = travel_to(40.minutes.ago) { dry_run(prepared) }
+
+      chain(click(prepared))
+
+      expect(rows(prepared, after: basis.id).first).to eq(%w[dry\ run create planned])
+      expect(shop.product["status"]).to eq("ACTIVE")
+    end
+
+    it "rests every write on a dry run of the person that Shopify::Preview lets it rest on, under the lock" do
+      prepared = prepared_in
+      dry_run(prepared, by: scheduled)
+      confirmed = []
+      allow(Shopify::Preview).to receive(:refusal).and_wrap_original do |original, preview, *rest, **options|
+        confirmed << [ preview.action, preview.started_by, preview.dry_run?, options[:by] ] if options.key?(:by)
+        original.call(preview, *rest, **options)
+      end
+
+      chain(click(prepared))
+
+      expect(confirmed).to eq([ [ "create", by, true, by ], [ "activate", by, true, by ] ])
+    end
+
+    it "activates a draft the scheduled run created, without creating or completing anything" do
+      prepared = prepared_in
+      Shopify::Push.new(by: scheduled, client: shopify_client(allow_mutations: true), seal: seal, write: true).call(prepared)
+      basis = prepared.shop_pushes.order(:id).last
+      expect(basis).to have_attributes(dry_run: false, action: "create", status: "done", started_by: scheduled)
+      shop.mutations.clear
+      expect(offer(prepared)).to have_attributes(kind: :activate, refusal: nil)
+
+      chain(click(prepared))
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[dry\ run complete planned], %w[dry\ run activate planned], %w[write activate done] ])
+      expect(shop.mutations).to eq([ [ "UpdateProduct", { "product" => { "id" => shop.product["id"], "status" => "ACTIVE" } } ] ])
+    end
+
+    it "goes straight to the activation from a person's dry run of the activation that still holds" do
+      prepared = prepared_in
+      Shopify::Push.new(by: by, client: shopify_client(allow_mutations: true), seal: seal, write: true).call(prepared)
+      basis = dry_run(prepared, activate: true)
+      expect(basis).to have_attributes(action: "activate", status: "planned")
+      shop.mutations.clear
+
+      chain(click(prepared))
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[write activate done] ])
+      expect(operations).to eq(%w[UpdateProduct])
+    end
+
+    it "sends nothing that is not a query in its dry runs: they use the clients built to read" do
+      prepared = prepared_in
+      dry_run(prepared, by: scheduled)
+      request = click(prepared)
+      request.claim!
+      reader = shopify_client
+      allow(reader).to receive(:query).and_call_original
+
+      described_class.new(request, client: shopify_client(allow_mutations: true), seal: seal, write: true, may_write: -> { }, reader: reader, seal_reader: reading_seal,
+                                   sleeper: ->(_) { }).call
+
+      expect(reader).to have_received(:query).at_least(:twice)
+      expect(reader).to be_read_only
+    end
+  end
+
+  describe "ends before anything is written" do
+    it "where its dry run finds something in the way that the page had not shown" do
+      prepared = prepared_in
+      basis = dry_run(prepared, by: scheduled)
+      request = click(prepared)
+      shop.products["gid://shopify/Product/7001"] = shop_product(title: prepared.title)
+
+      last = chain(request)
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[dry\ run create blocked] ])
+      expect(codes(last)).to include("title_in_shop")
+      expect(shop.mutations).to be_empty
+      expect(offer(prepared).refusal).to eq(described_class::IN_THE_WAY)
+    end
+
+    it "where its dry run notes something the push shown did not: the next click confirms that dry run" do
+      prepared = prepared_in
+      basis = dry_run(prepared, by: scheduled)
+      request = click(prepared)
+      shop.scopes.delete("write_publications")
+
+      last = chain(request)
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[dry\ run create planned] ])
+      expect(codes(last) - codes(basis)).to eq(%w[scopes_missing])
+      expect(shop.mutations).to be_empty
+      expect(asked).to be_empty
+      expect(offer(prepared)).to have_attributes(basis: last, refusal: nil, kind: :push)
+    end
+
+    it "where its dry run plans something else than the person confirmed" do
+      prepared = prepared_in
+      basis = dry_run(prepared, by: scheduled)
+      request = click(prepared)
+      ShopReference.update_all(read_at: 25.hours.ago)
+      shop.define_singleton_method(:reference_locations) do |_variables|
+        { "locations" => { "nodes" => [ { "id" => "gid://shopify/Location/12", "name" => "New Warehouse", "isActive" => true, "fulfillsOnlineOrders" => true, "isFulfillmentService" => false } ] } }
+      end
+
+      last = chain(request)
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[dry\ run create planned] ])
+      expect(last.plan_digest).not_to eq(request.plan_digest)
+      expect(shop.mutations).to be_empty
+    end
+
+    it "where the push shown is no longer the product's latest" do
+      prepared = prepared_in
+      dry_run(prepared, by: scheduled)
+      request = click(prepared)
+      dry_run(prepared, by: scheduled)
+      shopify_requests.clear
+
+      last = chain(request)
+
+      expect(last).to have_attributes(dry_run: false, status: "blocked", action: nil)
+      expect(last.problems).to eq([ { "code" => "chain_outdated", "detail" => "#{described_class::NOT_LATEST} Nothing was sent.", "blocks" => true } ])
+      expect(shopify_requests).to be_empty
+    end
+
+    it "where the plan is not the one the page was made of" do
+      prepared = prepared_in
+      basis = dry_run(prepared, by: scheduled)
+      request = prepared.shop_push_requests.create!(dry_run: false, combined: true, confirms: basis, plan_digest: "another", shop_domain: ShopifyHelpers::SHOP, requested_by: by,
+                                                    created_at: Time.current)
+      shopify_requests.clear
+
+      expect(chain(request).problems.sole).to include("code" => "chain_outdated", "detail" => "#{described_class::PLAN_CHANGED} Nothing was sent.")
+      expect(shopify_requests).to be_empty
+    end
+
+    it "where the click was taken up later than a request waits" do
+      prepared = prepared_in
+      dry_run(prepared, by: scheduled)
+      request = click(prepared)
+      request.update_columns(created_at: 11.minutes.ago)
+      shopify_requests.clear
+
+      expect(chain(request).problems.sole).to include("code" => "chain_outdated", "detail" => "The click was not taken up within 10 minutes. Nothing was sent.")
+      expect(shopify_requests).to be_empty
+    end
+
+    it "where the job says it may not write: the dry run stays, and no mutation is sent" do
+      prepared = prepared_in
+      basis = dry_run(prepared, by: scheduled)
+
+      last = chain(click(prepared), may_write: -> { [ "push_not_released", "Not released. Nothing was sent." ] })
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[dry\ run create planned], [ "write", nil, "blocked" ] ])
+      expect(codes(last)).to eq(%w[push_not_released])
+      expect(shop.mutations).to be_empty
+    end
+  end
+
+  describe "ends with a draft" do
+    it "where the push leaves something missing: nothing is activated, and the page offers to complete and activate" do
+      prepared = prepared_in(seal: false)
+      basis = dry_run(prepared)
+
+      last = chain(click(prepared))
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[write create incomplete] ])
+      expect(codes(last)).to include("still_missing")
+      expect(shop.product["status"]).to eq("DRAFT")
+      expect(waits).to be_empty
+      expect(offer(prepared)).to have_attributes(basis: last, kind: :complete, refusal: nil)
+      expect(offer(prepared).label("example.myshopify.com")).to eq("Complete & activate in example.myshopify.com")
+    end
+
+    it "where the creating call fails: no activation, a doubt, and the chain is offered again only after a dry run a person asked for" do
+      prepared = prepared_in
+      basis = dry_run(prepared)
+      shop.refuse("CreateProduct", "Title is invalid")
+
+      last = chain(click(prepared))
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[write create failed] ])
+      expect(last.status).to eq("failed")
+      expect(prepared.reload.shop_product).to be_nil
+      expect(offer(prepared).refusal).to eq(described_class::DOUBT)
+
+      # A dry run of the scheduled run, or one nobody asked for, lifts nothing.
+      dry_run(prepared, by: scheduled)
+      expect(offer(prepared).refusal).to eq(described_class::DOUBT)
+      travel(1.second) do
+        asked_for = prepared.shop_push_requests.create!(dry_run: true, requested_by: by, created_at: Time.current)
+        asked_for.claim!
+        asked_for.finish!(dry_run(prepared))
+        expect(offer(prepared)).to have_attributes(refusal: nil, kind: :push)
+      end
+    end
+
+    it "where the shop is still processing images after the push and after one more minute: it says so, and offers the activation" do
+      prepared = prepared_in
+      basis = dry_run(prepared)
+      shop.images_arrive("PROCESSING")
+
+      last = chain(click(prepared))
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[write create incomplete], %w[dry\ run activate blocked] ])
+      expect(waits.last).to eq(described_class::IMAGES_WAIT)
+      expect(codes(last)).to include("images_not_ready")
+      expect(shop.product["status"]).to eq("DRAFT")
+      expect(offer(prepared)).to have_attributes(basis: last, kind: :activate, refusal: nil)
+
+      # Once the shop is done, the next click activates and nothing else.
+      shop.product["media"].each { |image| image["status"] = "READY" }
+      shop.mutations.clear
+      again = chain(click(prepared))
+
+      expect(rows(prepared, after: last.id)).to eq([ %w[dry\ run activate planned], %w[write activate done] ])
+      expect(again.product_status).to eq("ACTIVE")
+      expect(operations).to eq(%w[UpdateProduct])
+    end
+
+    it "and activates in the same job where the images are processed by the time it looks once more" do
+      prepared = prepared_in
+      basis = dry_run(prepared)
+      # Still being processed at every reading of the push, done at the next.
+      shop.images_arrive("PROCESSING", become: "READY", after: Shopify::Push::IMAGE_WAITS.size + 1)
+
+      last = chain(click(prepared))
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[write create incomplete], %w[dry\ run activate planned], %w[write activate done] ])
+      expect(waits).to eq(Shopify::Push::IMAGE_WAITS + [ described_class::IMAGES_WAIT ])
+      expect(last.product_status).to eq("ACTIVE")
+    end
+
+    it "where the draft is not what the plan says: a difference is a person's to settle" do
+      prepared = prepared_in
+      Shopify::Push.new(by: by, client: shopify_client(allow_mutations: true), seal: seal, write: true).call(prepared)
+      shop.product["variants"]["nodes"].first["price"] = "1.00"
+      basis = dry_run(prepared)
+      shop.mutations.clear
+
+      last = chain(click(prepared))
+
+      expect(last).to have_attributes(dry_run: true, action: "activate", status: "blocked")
+      expect(codes(last)).to include("draft_differs")
+      expect(shop.mutations).to be_empty
+      expect(shop.product["status"]).to eq("DRAFT")
+      expect(offer(prepared).refusal).to eq(described_class::IN_THE_WAY)
+      expect(rows(prepared, after: basis.id).map(&:first).uniq).to eq([ "dry run" ])
+    end
+
+    it "where the job may no longer write before the activation: the push stays, and the status is not sent" do
+      prepared = prepared_in
+      basis = dry_run(prepared)
+      answers = [ nil, [ "push_not_released", "Not released. Nothing was sent." ] ]
+
+      last = chain(click(prepared), may_write: -> { answers.shift })
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[write create done], %w[dry\ run activate planned], [ "write", nil, "blocked" ] ])
+      expect(codes(last)).to eq(%w[push_not_released])
+      expect(shop.product["status"]).to eq("DRAFT")
+      expect(operations).to include("CreateProduct")
+      expect(shop.sent("UpdateProduct").filter_map { |variables| variables.dig("product", "status") }).to be_empty
+    end
+
+    it "where a decision about the product was made after the click" do
+      prepared = prepared_in
+      basis = dry_run(prepared)
+      shop.on("Publish") { prepared.decisions.create!(action: "flag", decided_by: "bert@example.com", details: {}, created_at: Time.current) }
+
+      last = chain(click(prepared))
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[write create done], [ "write", nil, "blocked" ] ])
+      expect(last.problems.sole).to include("code" => "chain_outdated", "detail" => a_string_starting_with("A decision about the product was made after the click."))
+      expect(shop.product["status"]).to eq("DRAFT")
+    end
+
+    it "where the product was prepared again, or a preparation waits, after the click" do
+      prepared = prepared_in
+      dry_run(prepared)
+      shop.on("Publish") { prepared.steps.first.update_columns(finished_at: Time.current + 1.second) }
+      expect(chain(click(prepared)).problems.sole["detail"]).to start_with("The product was prepared again after the click.")
+      expect(shop.product["status"]).to eq("DRAFT")
+    end
+
+    it "where the chain took longer than it may: no run begins after its time" do
+      prepared = prepared_in
+      basis = dry_run(prepared)
+      late = false
+      shop.on("Publish") { late = true }
+
+      last = chain(click(prepared), now: -> { late ? Time.current + described_class::BUDGET + 1.second : Time.current })
+
+      expect(rows(prepared, after: basis.id)).to eq([ %w[write create done], [ "write", nil, "blocked" ] ])
+      expect(codes(last)).to eq(%w[chain_out_of_time])
+      expect(shop.product["status"]).to eq("DRAFT")
+    end
+  end
+
+  it "creates the product once, whatever is clicked afterwards: a linked product is completed and activated, never created" do
+    prepared = prepared_in(seal: false)
+    dry_run(prepared)
+    chain(click(prepared))
+    expect(shop.sent("CreateProduct").size).to eq(1)
+
+    # Seal's rule gets the product by hand; the next click completes nothing more and activates.
+    shop.join_group(shop.product["id"], SealHelpers::SEAL_GROUP)
+    last = chain(click(prepared))
+
+    expect(last).to have_attributes(action: "activate", status: "done")
+    expect(shop.sent("CreateProduct").size).to eq(1)
+    expect(shop.products.size).to eq(1)
+    expect(offer(prepared).refusal).to eq(described_class::ACTIVE)
+  end
+
+  it "leaves the product to whoever holds its lock: nothing is sent, and the job records it" do
+    prepared = prepared_in
+    dry_run(prepared, by: scheduled)
+    request = click(prepared)
+    allow(Imports::Lock).to receive(:with_prepared_product).and_yield(false)
+
+    expect { chain(request) }.to raise_error(Imports::Busy)
+    expect(shop.mutations).to be_empty
+  end
+
+  describe ".offer" do
+    def link(prepared, origin)
+      prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7001", origin: origin, linked_by: by)
+      prepared.reload
+    end
+
+    it "is made on the latest push when that is a dry run of a push that found nothing in the way, a person's or the scheduled run's, of any age" do
+      prepared = prepared_in
+      expect(offer(prepared)).to have_attributes(basis: nil, refusal: described_class::NO_PUSH)
+
+      old = travel_to(20.hours.ago) { dry_run(prepared, by: scheduled) }
+      expect(offer(prepared)).to have_attributes(basis: old, kind: :push, refusal: nil, digest: old.plan_digest)
+      expect(offer(prepared).label(ShopifyHelpers::SHOP)).to eq("Push & activate in #{ShopifyHelpers::SHOP}")
+
+      mine = dry_run(prepared)
+      expect(offer(prepared)).to have_attributes(basis: mine, refusal: nil)
+    end
+
+    it "is not made where the latest push found something in the way, is of a maintenance run, or no longer shows the product" do
+      prepared = prepared_in(products: [])
+      shop.products["gid://shopify/Product/7001"] = shop_product(title: prepared.title)
+      dry_run(prepared)
+      expect(offer(prepared).refusal).to eq(described_class::IN_THE_WAY)
+
+      shop.products.clear
+      preview = dry_run(prepared)
+      expect(offer(prepared).refusal).to be_nil
+      ShopPush.where(id: preview.id).update_all(plan_digest: "another")
+      expect(offer(prepared).refusal).to eq(described_class::CHANGED)
+      ShopPush.where(id: preview.id).update_all(plan_digest: offer(prepared).digest)
+
+      travel(1.second) { prepared.decisions.create!(action: "flag", decided_by: by, details: {}, created_at: Time.current) }
+      expect(offer(prepared).refusal).to eq(described_class::DECIDED)
+    end
+
+    it "is not made for a product that is held, not ready or being prepared" do
+      prepared = prepared_in
+      dry_run(prepared)
+      prepared.update_columns(run_requested_at: Time.current)
+      expect(offer(prepared).refusal).to eq(described_class::BEING_PREPARED)
+      prepared.update_columns(run_requested_at: nil, hold: "paused")
+      expect(offer(prepared).refusal).to eq(described_class::NOT_READY_PRODUCT)
+      prepared.update_columns(hold: nil, state: "review")
+      expect(offer(prepared).refusal).to eq(described_class::NOT_READY_PRODUCT)
+    end
+
+    it "is not made for a product the shop had before, whatever its dry run says" do
+      prepared = prepared_in(products: [])
+      shop.products["gid://shopify/Product/7001"] = shop_product(title: prepared.title, variants: [ shop_variant("sku" => prepared.variants.sole.sku) ])
+      link(prepared, "existing")
+      expect(dry_run(prepared).status).to eq("planned")
+
+      expect(offer(prepared).refusal).to eq(described_class::NOT_OURS)
+    end
+
+    it "is not made for a product that was active, archived or anything but a draft when it was last read" do
+      prepared = prepared_in
+      Shopify::Push.new(by: by, client: shopify_client(allow_mutations: true), seal: seal, write: true).call(prepared)
+      expect(offer(prepared)).to have_attributes(kind: :activate, refusal: nil)
+
+      shop.product["status"] = "ARCHIVED"
+      dry_run(prepared)
+      expect(offer(prepared).refusal).to eq(described_class::NOT_A_DRAFT)
+
+      shop.product["status"] = "ACTIVE"
+      dry_run(prepared)
+      expect(offer(prepared).refusal).to eq(described_class::ACTIVE)
+    end
+
+    it "is not made while a write request of the product started and never finished, until a person asked for a dry run" do
+      prepared = prepared_in
+      dry_run(prepared)
+      broken = prepared.shop_push_requests.create!(dry_run: false, combined: true, confirms: prepared.shop_pushes.last, plan_digest: "d", shop_domain: ShopifyHelpers::SHOP,
+                                                   requested_by: by, created_at: 20.minutes.ago)
+      broken.update_columns(started_at: 20.minutes.ago)
+      later = dry_run(prepared, by: scheduled)
+      expect(offer(prepared).refusal).to eq(described_class::DOUBT)
+
+      asked_for = prepared.shop_push_requests.create!(dry_run: true, requested_by: by, created_at: 1.minute.ago)
+      asked_for.claim!
+      asked_for.finish!(later)
+      expect(offer(prepared).refusal).to be_nil
+    end
+  end
+end
