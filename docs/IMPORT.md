@@ -60,6 +60,7 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 | `prepared_variants` | The variants the shop will offer: edition, colour, scale (with its basis), SKU, the whole price calculation with what its shipping rests on (`shipping_cost_basis`), the shipping a person entered from 1000 USD on (`manual_shipping_cost_eur`), status (`active`, `excluded`, `withdrawn`). |
 | `prepared_variant_sources` | The supplier variants a prepared variant is made from: one `base`, and any number of `addon` variants whose full price is added. |
 | `prepared_images` | Per gallery image: what the content review found (`reviewed_status`), what counts (`status`: `approved`, `manual_review` or `excluded`), the reasons, a person's decision if there is one, and the visual fingerprint of its file (`visual_hash`, see "A successor listing"). |
+| `prepared_version_lines` | What a letter of the variants stands for, one row per prepared product and label ("A", "B", "Combo"): the line's text, where it is from (`source`: `option`, `description`, `letters`; empty for a line only a person wrote), what it rests on (`details`), and the origin and the lock of the text. Beside the description, never part of `copy` or `translations` (see "What the letters stand for"). |
 | `successor_candidates` | A new listing that may be the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued: the two prepared products and the two listings, what the rule matched and how the old listing is known (`basis`), what the photos and, under `title`, the titles say (`evidence`), the model's comparison where it was asked (`answer`), why the code did not join (`reasons`), and the outcome: `open`, `joined` (with what it rests on, `carried_by`, who and when), `refused` or `lapsed` (with why and when, `lapse_reason` and `lapsed_at`; a row that lapsed before #71 has neither; see "A successor listing", "When a proposal lapses"). |
 | `import_decisions` | The log of what a person decided about a prepared product: who, when, what. Entries are never changed. |
 | `import_steps` | One row per prepared product and step: status, input fingerprint, attempts, why it waits, the error, and what it reported. |
@@ -117,7 +118,7 @@ empty a field and it stays empty.
 
 ## The steps
 
-`Imports::Pipeline.new(prepared).run` runs twelve steps in this order.
+`Imports::Pipeline.new(prepared).run` runs thirteen steps in this order.
 
 | Step | Class | Needs a model | What it does |
 | --- | --- | --- | --- |
@@ -126,6 +127,7 @@ empty a field and it stays empty.
 | `pricing` | `CalculatePrices` | no | Price and cost per variant, with the ECB rate of the moment. |
 | `image_review` | `ReviewImages` | yes | Content review of the whole gallery; the verdict per image, and the visual fingerprint of every file it fetched. |
 | `variant_values` | `ProposeVariantValues` | sometimes | Edition and colour of every variant, from the supplier's option values and the shop's entries: code first, one question per listing to a model where code does not settle the options, then code's checks (see "Variants"). |
+| `version_lines` | `ExplainVersions` | no | What each letter of the variants stands for, as a line for the description, from the supplier's option values or a labelled line of its description (see "What the letters stand for"). Nothing for a product none of whose variants holds a letter. |
 | `successor` | `CompareSuccessor` | sometimes | Whether the new listing is the successor of a product of the shop whose listing is a closed pre-order, or is gone or shown as discontinued: the rule, the title, the photos' fingerprints, and a model only where they do not carry. Joins by itself where everything agrees and the owner switched it on, else stops for a person (see "A successor listing"). For a listing without a candidate it reads nothing and costs nothing. |
 | `analysis` | `Analyze` | yes | What the approved images and the listing show: product type (what the object is: statue, bust, action figure; not the shop's product type, which the plan takes from the franchise's category), franchise, characters, theme, features, and as a note what the photos show of the listing's versions. It reads the listing with its options and their values, and the description as code cuts it (`Imports::ListingDescription`). |
 | `franchise` | `FindFranchise` | sometimes | Which franchise of the shop it is. A model is asked only about a name the directory does not know. |
@@ -144,7 +146,7 @@ review has not passed and the photos of a mixed option are approved ones.
 Its input then names whether the review succeeded: while the review is
 given up or waits for the product's own budget, the step is not due again
 (`Pipeline#stays_blocked?`), and once the review succeeded it runs.
-`successor` and `identity` require `variant_values`. `analysis`
+`version_lines`, `successor` and `identity` require `variant_values`. `analysis`
 requires `successor`, so that nothing is spent on describing a statue that
 is joined. `image_order` requires `image_review` and `analysis`, so that
 nothing is asked about a listing that joins another product or that the
@@ -197,7 +199,10 @@ analysis excluded as no statue.
   alternate fingerprints, and holds until a person's decision resets it or
   a person runs the step. The owner decided so for the image order
   (2026-12-16): products prepared before keep the supplier's order, and the
-  deploy makes nothing due.
+  deploy makes nothing due. The step `version_lines` (#117) has such a
+  record too (`Steps::ExplainVersions::BEFORE`), for every product none of
+  whose variants held a letter at the deploy; it holds only while none
+  does.
 * **The result cache** of the model work (`AI.md`) lies underneath: even a
   forced step costs nothing when the question is the same.
 * **Interruption.** Every step commits by itself. A run that is killed leaves
@@ -356,6 +361,12 @@ the shipping a person entered is kept but does not count; see "Prices"),
 shop a person said is another statue has its SKU or its title; see "Names,
 title and SKU").
 
+`version_lines_missing` (step `version_lines`: a variant holds a letter,
+and neither the supplier's option values nor a labelled line of its
+description says what it stands for; the detail names the letters and
+where a person writes the lines. Nothing waits for it: owner, 2026-12-23,
+#117; see "What the letters stand for").
+
 The image order notes what it did, and is never a reason (see "The image
 order"):
 
@@ -385,6 +396,8 @@ runs inside a decision and no model is asked.
 | `release` | Ends a pause or a person's exclusion. It does not touch what a step excluded. It opens no successor proposal that lapsed: the new listing's step `successor` is due, and its next run proposes the pair again where the rule still names it. |
 | `decide_image` | Approves or leaves out an image, or takes that back. See "Images". An image that is no longer approved frees the place of the image order it holds, also one a person set, unless another copy of the same file stays approved; the log entry names it (`"freed" => "first"`), and the admin interface queues a run that chooses again. Taking the decision back does not bring the place back. |
 | `place_image` | Sets the first or the second image of a new product in the shop (`first`, `second`) to an approved image and locks that place; the step `image_order` keeps it and chooses the other around it (see "The image order"). Refused for an image that is not approved and for a product the shop has. Where the other place holds the same image, that place is freed: the newer word wins. `correct` refuses the two fields. |
+| `correct_version_lines` | Sets what a letter of the variants stands for, for the labels the form names (see "What the letters stand for"): each line that differs is set and locked alone, the log entry names their labels. A line of more than 80 characters, or a label no active variant holds, refuses the whole form. An emptied line is a person's too: the description gets none for that letter, and no note asks for it. |
+| `unlock_version_line` | Hands one line back: the step `version_lines` writes it again on the next run, also when its input is what it was before. |
 | `link_shop_product`, `unlink_shop_product` | Says which product of the shop this one is, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Products the shop already has"). One product of the shop belongs to one prepared product. The link of a product the import created cannot be removed. A product said to be another statue is not linked until that is taken back. A link of a new listing lapses its open successor proposals (`listing_in_shop`), an unlink of a product of the shop its own (`product_unlinked`). |
 | `declare_other_statue`, `withdraw_other_statue` | Says that a product the shop has is another statue than this one, or takes that back ([`SHOPIFY.md`](SHOPIFY.md), "Another statue"). One row of `other_statues` per pair, with who said it, what the shop's product was called, what it was found by and the SKUs of this product it has. Not for the product this one is linked to. It can be taken back only while this product has no link. |
 | `record_purchase`, `void_purchase` | Records a purchase of the owner's own units for a variant of the shop, with units, date, reference and source (`manual`, or `file` from `bin/rails stock:purchases`), or voids one; a purchase is never deleted ([`SHOPIFY.md`](SHOPIFY.md), "Purchases"). |
@@ -462,7 +475,9 @@ import", or "Release" for a held product: the decisions that were the card
   `model` and a lock with "Unlock" at a field a person set; one form for the
   product's fields and the three descriptions ("Save & prepare again"),
   which a bar at the foot of the window offers while something is changed,
-  and a form per variant; variants with the whole price calculation (from 1000 USD on with the
+  a form for what the letters of the variants stand for where a variant
+  holds one ("Save lines", `#version-lines`; see "What the letters stand
+  for"), and a form per variant; variants with the whole price calculation (from 1000 USD on with the
   field for the shipping and what the supplier's page states about it; see
   "Prices"), the gallery beside them with the outcome
   of each image's review in the shop's order (approved images as pictures,
@@ -1000,6 +1015,102 @@ already contained in that variant's price and is not added again. An addon
 the supplier sells as a separate listing can be attached to a prepared variant
 as an `addon` source; its full price is then added, which can move the variant
 into another shipping tier.
+
+### What the letters stand for
+
+A customer who reads "A" or "Regular B" in the shop does not know which
+figure that is. The owner, 2026-12-23 (#117): "Ja, bitte bei A/B/C immer in der
+Beschreibung dazu schreiben, um wen es sich handelt". Part 1 of #117 writes
+those lines by code from the supplier's own words; the photos as a source,
+the lines' translations and the products the shop has are later parts.
+
+**Where a line lives.** Table `prepared_version_lines`, one row per product
+and label. A label is a letter an active variant's edition is or ends with
+("A", "Regular B"), or "Combo" where a variant holds a set beside letters.
+The lines are no part of `copy` or `translations`: the description a model
+wrote and a person edits stays as it is, and a line is never sent to a
+model. `PreparedProduct#version_lines_for(language)` is the one reader: the
+lines of the labels the active variants hold now, in their order (the
+letters, then the set). A row whose letter no variant holds any more stays
+in the table and is not shown or sent.
+
+**Where a line is from** (`Imports::VersionLines`, pure code, no model), in
+this order, per letter:
+
+1. **The supplier's option value** (`option`). The one option of the
+   listing in which every lettered variant has its own value: the value
+   without its letter, the scale and the filler words ("A: Tokomaki" is
+   "Tokomaki", "Tokomaki (A)" too, "Version B - Red dress" is "Red dress").
+   A value that states another letter than the variant holds gives nothing.
+2. **A labelled line of the supplier's description** (`description`): a
+   line of the description as code cuts it (`Imports::ListingDescription`)
+   that begins with the letter as its label ("A: Girl in the red kimono"),
+   only where the option value itself states that letter, and only where
+   exactly one such text exists.
+3. Otherwise there is no line. The step notes `version_lines_missing` with
+   the letters, and nothing waits (owner, 2026-12-23: a hint, so that a
+   person can add the text).
+
+A set's line is built from the letters (`letters`): "Combo: A and B", from
+the letters its value names ("A+B") or, where it names none, from the two
+letters of the option; with three or more letters and a value that names
+none there is no line for the set. Its word between the letters is each
+language's own ("and", "und", "et"); every other line is the supplier's
+words, the same in every language, until part 3 translates them.
+
+**The checks.** A text is a line only where it has at most 80 characters
+and a word, and passes the cut of the description
+(`ListingDescription#cut?`): no money amount (`Ai::MoneyAmounts`), no
+currency word beside a number, no word of price, payment, shipping, stock,
+deposit or the other closed lists, none of the supplier's standing lines.
+A text that fails is not shortened or reworded: it is no line, and the
+next source is asked. A person's line is checked for its length only, as a
+person's description is.
+
+**The step** `version_lines` runs after `variant_values`, needs no model
+and no image, and writes the rows through `PreparedFields`: the origin
+`supplier` for the supplier's words, `derived` for a set's line. Its input
+names the rule's version, the lettered variants with their option values,
+the labelled lines of the description and the lines a person locked, so
+that a changed letter, value or line makes it due and nothing else does. A
+line whose source is gone is emptied; a line a person locked is left alone
+entirely. It reports no reason and excludes nothing.
+
+**In the shop's description.** `Imports::DescriptionHtml.render` puts the
+lines after the features, as a list under a heading of the language
+("Versions", "Versionen", "Versions"), each line as "A: Tokomaki", escaped
+like every other text. `Shopify::ProductPlan` hands them to the description
+and to each translation, so they reach a new product with the write that
+creates it, a person's or the scheduled run's alike, and they are part of
+the plan's digest: a dry run older than a changed line is no basis for a
+write. A product the shop has keeps its description: the completion adds a
+description only where the shop has none (then the prepared one, with its
+lines), and never appends to a text of the shop's (part 4 of #117 will,
+after a person's release).
+
+**The page.** The panel "What the letters stand for" under the
+descriptions, for a product one of whose variants holds a letter: a field
+per label, where its line is from in words, the origin and the lock, and
+"Unlock" for a person's line. "Save lines" is the decision
+`correct_version_lines`, followed by a queued run.
+
+**The deploy.** The migration writes a record of the step for every
+prepared product whose `variant_values` succeeded and none of whose active
+variants holds a letter (`Steps::ExplainVersions::BEFORE`): nothing is due
+for them. A product with a lettered variant gets no record and is taken up
+once, by the scheduled run or the next run a person starts, in the shop or
+not: the step writes its lines, asks no model, sends nothing, and changes
+no other field, state or reason of the product. `bin/rails
+imports:version_lines` counts, without writing: the prepared products with
+a lettered variant, those with a line for every letter by the rule (or a
+person's line), and of both those the shop has.
+
+Not built in part 1, and not to be added without its part: a line from the
+photos (part 2), a translated line (part 3), a line appended to a
+description the shop has (part 4), and a line that explains an edition
+instead of a letter ("Exclusive: …", owner, 2026-12-23, which needs the
+pairs of #116; a label is a short text and not only a letter, so that such
+a line is a row like the others).
 
 ## Prices
 
@@ -2701,6 +2812,7 @@ bin/rails imports:prepare LIMIT=50
 bin/rails imports:prepare PRODUCTS=12,15   # by product id
 bin/rails imports:status                   # states, waiting steps, reasons
 bin/rails imports:variant_evidence         # listings waiting for the variants, with lines of the description after the cut, and with an option of versions that holds nothing (PRODUCT=<id>: those lines)
+bin/rails imports:version_lines            # prepared products with a lettered variant, and for how many something says what every letter stands for (see "What the letters stand for")
 bin/rails imports:concerns                 # listings waiting because of a concern of the analysis, and where each with a concern of version 2 stands (LIST=yes: both answers)
 bin/rails imports:fingerprints             # visual fingerprints of photos reviewed before they existed (see "A successor listing")
 bin/rails imports:lapse_proposals          # once after the deploy of #71: lapse open proposals that no longer stand (see "When a proposal lapses")
