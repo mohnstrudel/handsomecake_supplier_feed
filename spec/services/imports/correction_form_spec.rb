@@ -171,4 +171,37 @@ RSpec.describe Imports::CorrectionForm do
       expect(form.attributes).to eq("edition" => "Maid")
     end
   end
+
+  describe "the lines that say what a variant's letter stands for (#117)" do
+    before do
+      %w[A B Combo].each { |edition| create(:prepared_variant, prepared_product: prepared, edition: edition) }
+      prepared.version_lines.create!(label: "A", text: "Tokomaki")
+      prepared.reload
+    end
+
+    def lines_form(input) = described_class.for_version_lines(prepared, input)
+
+    it "yields the texts that differ, squished, and nil for a line that is emptied" do
+      form = lines_form("A" => " Tokomaki ", "B" => "Sufolaki  the\nyounger", "Combo" => " ")
+
+      expect(form).to be_valid
+      expect(form.attributes).to eq("B" => "Sufolaki the younger")
+      expect(lines_form("A" => "").attributes).to eq("A" => nil)
+    end
+
+    it "refuses a line of more than 80 characters and never cuts it" do
+      form = lines_form("A" => "T" * 81, "B" => "S" * 80)
+
+      expect(form.errors).to eq([ "Line A: at most 80 characters (it has 81)." ])
+      expect(form.attributes).to eq("B" => "S" * 80)
+    end
+
+    it "reads only the labels a variant holds, and only what was submitted" do
+      form = lines_form("C" => "Mirokami", "Exclusive" => "Extra bust", "B" => [ "no text" ])
+
+      expect(form).to be_valid
+      expect(form.attributes).to be_empty
+      expect(lines_form({}).attributes).to be_empty
+    end
+  end
 end

@@ -109,8 +109,8 @@ module Imports
     end
 
     # Hands a line back to the preparation: the step "version_lines" writes
-    # it again from the supplier's words on its next run, which the changed
-    # input makes due. Its text stays until then.
+    # it again from the supplier's words on its next run. Its text stays
+    # until then.
     def unlock_version_line(label)
       change("unlock_version_line") do
         row = @prepared.version_lines.find_by(label: label.to_s)
@@ -118,6 +118,9 @@ module Imports
 
         row.unlock("text")
         row.save!
+        # The step has to write the line again, also when its input is what
+        # it was before the person's line (no run came in between).
+        @prepared.steps.where(name: Steps::ExplainVersions.step_name).update_all(input_fingerprint: nil)
         { "label" => row.label }
       end
     end
