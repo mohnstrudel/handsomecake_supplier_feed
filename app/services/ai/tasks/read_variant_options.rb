@@ -21,7 +21,8 @@ module Ai
     #    2026-12-15, #79): every value described once and no other, its
     #    photos among those shown, its lines of the supplier's description
     #    among those shown (owner, 2026-12-21, #96), the values it exceeds
-    #    other values of the same option;
+    #    other values of the same option, and every fact one of the answers
+    #    the question allows (#101);
     # 17. a version is stated by the description only where it names a
     #    line that was shown and that names the version
     #    (Imports::ListingDescription#naming): the model's word alone
@@ -142,6 +143,10 @@ module Ai
           shown = Array(version["photos"])
           lines = Array(version["lines"])
           exceeds = Array(version["exceeds"])
+          unless well_formed?(version)
+            faults << "The model's description of #{named([ [ option, value ] ])} is not in the form the question asks for."
+            next
+          end
           compared = @options.detect { |candidate| candidate.number == option }
           numbers = compared.values.map(&:number)
           unless shown.all? { |number| number.is_a?(Integer) && number.between?(1, photos) } && shown.uniq.size == shown.size
@@ -158,6 +163,15 @@ module Ai
           fields["identified_by"] = "unclear" if fields["identified_by"] == "description" && !stated
           (result[option] ||= []) << { "value" => value, "photos" => shown, "exceeds" => exceeds, **fields, "lines" => lines, "stated" => stated, **shown_difference(version) }
         end
+      end
+
+      # Every fact is one of the answers the question allows, and the lists
+      # are lists. Without it an answer that lacks a fact would read as
+      # "the photos do not tell", and that ends with letters nobody has to
+      # confirm (#101): it is no answer.
+      def well_formed?(version)
+        fields = Prompts::VariantOptions::SCHEMA.dig("properties", "versions", "items", "properties")
+        VERSION_FIELDS.all? { |field| fields.dig(field, "enum").include?(version[field]) } && %w[photos lines exceeds].all? { |field| version[field].is_a?(Array) }
       end
 
       # What the model says the photos show of the difference (#101).

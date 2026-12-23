@@ -116,6 +116,7 @@ module Imports
       @prepared = prepared.index_by(&:variant_key)
       @all_prepared = prepared
       @compare = false
+      @unseen = false
       build
     end
 
@@ -182,9 +183,12 @@ module Imports
     end
 
     # Whether the pending options are compared: the step says so once the
-    # content review succeeded and left approved photos.
-    def compare!(photos)
+    # content review succeeded and left approved photos. unseen: whether a
+    # photo of the listing could not be had or was given no verdict: then
+    # versions the photos did not tell apart get no letter (#101).
+    def compare!(photos, unseen: false)
       @compare = photos ? true : false
+      @unseen = unseen
       @asked_options = nil
       self
     end
@@ -246,14 +250,15 @@ module Imports
         described = asked && compared_options.include?(option) ? answer.versions.fetch(option.number, nil) : nil
         list = decide(option, asked ? answer.values : {}, described)
         # Versions that were to be compared get no edition from the words
-        # where nothing of the answer is used: no letter is given meanwhile.
-        withhold(list) if answer && !usable && compared_options.include?(option)
+        # where nothing of an answer is used, or none was asked for: no
+        # letter is given meanwhile.
+        withhold(list) if !usable && compared_options.include?(option)
         [ option.number, list ]
       end
       assignments = assign(entries)
       complete(assignments)
       if usable
-        @doubts = relevant_doubts(answer.doubts, entries)
+        @doubts = relevant_doubts(answer, entries)
         @lines = lines(entries)
         unsure_singles(answer.doubts)
       end
@@ -443,6 +448,7 @@ module Imports
       keep(option, plain) if (version_options.include?(option) && !pending_options.include?(option)) || (@labels && unlabelled?(option))
       decided = described && scope(option, plain, used, comparison)
       editions(option, plain, used) unless decided
+      unseen(option, plain, comparison)
       entries.each { |entry| entry.unresolved = true unless entry.answered }
       entries
     end
@@ -506,6 +512,9 @@ module Imports
     def bare_letter?(entry) = entry.edition_origin == "supplier" && entry.edition.to_s.match?(LETTER) && letter?(entry.value)
 
     def holds_colour?(entry) = holders(entry.option).any? { |text, prepared| text == entry.text && prepared&.color == entry.color }
+
+    # An edition that says more than a letter.
+    def names_more?(entry) = entry.edition.present? && !bare_letter?(entry)
 
     # Check 6 found the colour written in the listing.
     def written_colour?(entry) = entry.color_origin == "supplier" || !@unwritten.include?([ entry.option.number, entry.number ])
@@ -598,8 +607,10 @@ module Imports
         # Versions of the same scope follow the words where neither the LED
         # pair nor the photos' entries decide; the note then says only what
         # the photos named and was not used.
-        led(option, plain, versions, letters) || named(option, plain, comparison) || not_used(option, comparison)
-      elsif letters.none?
+        led(option, plain, versions, letters) || named(option, plain, comparison) || lone_letter(option, plain) || not_used(option, comparison)
+      elsif letters.none? || plain.none? { |entry| names_more?(entry) }
+        # Letters hold without a person (owner, 2026-12-21, #101); a letter
+        # beside a named version waits.
         not_used(option, comparison)
         @shown[option.number] = "#{not_told(past: true)} the versions apart (#{verdict.reason}), so they follow the words"
         false
@@ -632,6 +643,17 @@ module Imports
       @scoped.delete(option.number)
       @shown[option.number] = "the photos show the same contents (#{photos(comparison)})"
       true
+    end
+
+    # A bare letter beside a version the words name more than a letter, and
+    # neither the lighting nor the photos named it: a person's case (owner,
+    # 2026-12-14), not one of simple letters. false where there is none.
+    def lone_letter(option, plain)
+      bare, more = plain.select { |entry| bare_letter?(entry) }, plain.select { |entry| names_more?(entry) }
+      return false if bare.empty? || more.empty?
+
+      wait(option, plain, "#{sources} show versions of the same scope, #{quoted(more)} #{more.one? ? 'names an edition' : 'name editions'} of the shop, " \
+                          "and #{quoted(bare)} #{bare.one? ? 'is a letter' : 'are letters'} only: a person sets the editions")
     end
 
     # What the photos named and code does not use goes into the note; the
@@ -714,6 +736,18 @@ module Imports
       true
     end
 
+    # Letters rest on photos that were looked at (#101): where the versions
+    # of a pending option were not told apart, or not compared at all, and a
+    # photo of the listing could not be had or was given no verdict, the
+    # option waits instead of being lettered.
+    def unseen(option, plain, comparison)
+      return unless @unseen && pending_options.include?(option) && !comparison&.verdict&.told?
+      return if plain.none? { |entry| entry.edition.to_s.match?(LETTER) }
+
+      [ @lettered, @shown ].each { |notes| notes.delete(option.number) }
+      wait(option, plain, "a photo of the listing could not be fetched, read or reviewed, so the versions #{quoted(plain)} were not compared in all photos: a person sets the editions")
+    end
+
     def withhold(entries)
       entries.each do |entry|
         entry.edition = entry.edition_origin = nil
@@ -742,32 +776,38 @@ module Imports
 
     # The editions of an option, combinations aside (check 9): all named,
     # those; none named, none where the colours tell the values apart or
-    # there is one value, else letters by code; some named and some not,
-    # the one edition named where the colours tell the values apart (owner,
-    # 2026-12-14: "Regular" beside "Pink"), else a person's case.
+    # there is one value, else letters by code; bare letters beside values
+    # nothing names, letters for all of them (#101), unless one of these is
+    # worded as a set; some named and some not, the one edition named where
+    # the colours tell the values apart (owner, 2026-12-14: "Regular" beside
+    # "Pink"), else a person's case.
     def editions(option, plain, used)
       return if plain.empty? || plain.any? { |entry| !entry.answered }
 
-      named = plain.select(&:edition)
+      named, unnamed = plain.partition(&:edition)
       kept = kept_letters(option, plain)
-      if named.size == plain.size
+      if unnamed.empty?
         nil
+      elsif named.any? && named.all? { |entry| bare_letter?(entry) } && unnamed.none? { |entry| set?(entry.value) }
+        letters(option, plain, kept)
       elsif named.empty?
         apart = used && plain.map(&:color).uniq.size == plain.size
         letters(option, plain, kept) if !(apart || plain.one?) || kept.any?
       elsif used && named.map(&:edition).uniq.one?
-        (plain - named).each { |entry| entry.edition, entry.edition_origin = named.first.edition, "derived" }
+        unnamed.each { |entry| entry.edition, entry.edition_origin = named.first.edition, "derived" }
       else
         @gaps << "#{option.name}: #{named.map { |entry| "\"#{entry.text}\"" }.join(', ')} #{named.one? ? 'names an edition' : 'name editions'} of the shop, " \
-                 "#{(plain - named).map { |entry| "\"#{entry.text}\"" }.join(', ')} #{(plain - named).one? ? 'does' : 'do'} not: a person sets the editions."
-        (plain - named).each { |entry| entry.answered = false }
+                 "#{unnamed.map { |entry| "\"#{entry.text}\"" }.join(', ')} #{unnamed.one? ? 'does' : 'do'} not: a person sets the editions."
+        unnamed.each { |entry| entry.answered = false }
       end
     end
 
     # Letters by code (check 9, 10): the supplier's own where every value
     # has one and they differ; else A, B, C in the supplier's order, a
     # letter once given kept while its variant is listed, a new value taking
-    # the next letter no variant of the product holds.
+    # the next letter no variant of the product holds. A letter the order
+    # would give a value that states another ("B (with LED)" before "A: Foo")
+    # is not given: a person's case (#101).
     def letters(option, plain, kept)
       own = plain.map(&:letter)
       if kept.empty? && own.all?(&:present?) && own.uniq.size == own.size
@@ -778,11 +818,18 @@ module Imports
 
       held = @all_prepared.filter_map { |variant| variant.edition if variant.edition.to_s.match?(LETTER) } - kept.values
       free = ShopValues::LETTERS - held - kept.values
-      plain.each do |entry|
-        given = kept[entry.value.number] || free.shift
-        letter(entry, given, "derived")
+      given = plain.to_h { |entry| [ entry.number, kept[entry.number] || free.shift ] }
+      settled, new = plain.partition { |entry| kept.key?(entry.number) }
+      crossed = new.select { |entry| given[entry.number] && ![ nil, given[entry.number] ].include?(ListingDescription.letter_of(entry.text)) }
+      if crossed.any?
+        # The letters given before stay; what has none waits.
+        wait(option, new, "in the supplier's order #{crossed.map { |entry| "\"#{entry.text}\" would be lettered #{given[entry.number]}" }.join(' and ')}, " \
+                          "against the letter the supplier wrote: a person sets the editions")
+      else
+        settled = plain
+        @lettered[option.number] = "in the supplier's order"
       end
-      @lettered[option.number] = "in the supplier's order"
+      settled.each { |entry| letter(entry, given[entry.number], bare_letter?(entry) ? "supplier" : "derived") }
     end
 
     def letter(entry, letter, origin)
@@ -797,14 +844,16 @@ module Imports
 
     # { value number => the letter code gave it before }: from a listed
     # variant with the value whose edition is such a letter (origin
-    # derived). Like the release date and the surcharge, it is kept.
+    # derived, or the supplier's where the value is nothing but that
+    # letter). Like the release date and the surcharge, it is kept.
     def kept_letters(option, plain)
       plain.each_with_object({}) do |entry, kept|
         @listed.each do |variant|
           next unless @rows.dig(variant.variant_key, option.name) == entry.text
 
           prepared = @prepared[variant.variant_key]
-          next unless prepared && prepared.origin_of("edition") == "derived" && prepared.edition.to_s.match?(LETTER)
+          next unless prepared && prepared.edition.to_s.match?(LETTER)
+          next unless prepared.origin_of("edition") == "derived" || (bare_letter?(entry) && prepared.edition == entry.edition && !prepared.locked?("edition"))
 
           kept[entry.value.number] ||= prepared.edition
         end
@@ -885,15 +934,25 @@ module Imports
     end
 
     # A colour doubt counts only where the colour is used, and not where the
-    # photos bore the colour out (check 21).
-    def relevant_doubts(doubts, entries)
-      doubts.select do |doubt|
-        next true unless doubt["kind"] == "colour"
-        next false if @shown_colours.include?(doubt["option"])
+    # photos bore the colour out (check 21). That the model was not sure of a
+    # value counts only where the value took something from it: a letter of
+    # code's, or the supplier's own word, is no less sure for it (owner,
+    # 2026-12-21, #101).
+    def relevant_doubts(answer, entries)
+      answer.doubts.select do |doubt|
+        entry = entries.fetch(doubt["option"], []).detect { |candidate| candidate.number == doubt["value"] }
+        next !settled_by_code?(entry, answer) unless doubt["kind"] == "colour"
 
-        entry = entries.fetch(doubt["option"], []).detect { |candidate| candidate.value.number == doubt["value"] }
-        entry&.color.present? && entry.color_origin == "model"
+        entry&.color.present? && entry.color_origin == "model" && !@shown_colours.include?(doubt["option"])
       end.map { |doubt| doubt["text"] }.uniq
+    end
+
+    # The value took no edition, no colour and no set from the model, and
+    # the model did answer how sure it was.
+    def settled_by_code?(entry, answer)
+      return false unless entry && Ai::Prompts::VariantOptions::CERTAINTY.include?(answer.values.dig([ entry.option.number, entry.number ], "certainty"))
+
+      !entry.combination? && [ entry.edition_origin, entry.color_origin ].none?("model")
     end
 
     # What each asked value became, for the note and the doubt.

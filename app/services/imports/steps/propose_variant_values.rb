@@ -31,6 +31,9 @@ module Imports
       FIELDS = %w[edition color name].freeze
       # The reasons of this step that leave a product to a person, by code.
       WAITING = %w[variant_values_missing variant_values_unconfirmed].freeze
+      # What the content review reports of an image it could not judge
+      # (Ai::Tasks::ReviewGallery).
+      UNSEEN = %w[download_failed unreadable_image model_refused no_verdict].freeze
 
       # The supplier's options by name and the variants by position, so
       # that nothing moves with the order a jsonb column keeps. Not part of
@@ -131,8 +134,15 @@ module Imports
           context.require_model!
           raise Blocked, Pipeline::WAITING_FOR_REVIEW
         end
-        proposal.compare!(compared_photos.any?)
+        proposal.compare!(compared_photos.any?, unseen: unseen_photos?)
       end
+
+      # A photo the content review could not fetch or read, or that a model
+      # gave no verdict on, and nobody has decided about: a version may be
+      # shown there and nowhere else. Versions the other photos do not tell
+      # apart get no letter for it (#101); once the photo is approved, the
+      # input moves and they are compared.
+      def unseen_photos? = prepared.images.any? { |image| image.manual_review? && image.reasons.to_a.intersect?(UNSEEN) }
 
       def compared_photos = @compared_photos ||= Ai::Photos.spread(prepared.images.map(&:verdict), Ai::Prompts::VariantOptions::MAX_PHOTOS)
 
