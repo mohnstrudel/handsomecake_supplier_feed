@@ -61,7 +61,7 @@ RSpec.describe "rake imports and pricing" do
       expect(run).to have_attributes(trigger: "scheduler", status: "done")
       expect(output).to include(
         "Run #{run.id} (dry_run, scheduler): done after",
-        "Prepared: new listings 1 (0 wait), taken up again 0 (0 wait), left to a person 0, failed 0; steps run 5.",
+        "Prepared: new listings 1 (0 wait), taken up again 0 (0 wait), left to a person 0, failed 0; steps run 6.",
         "Model: 0 calls, 0.0000 USD.",
         "  - No model was asked: model work is switched off (IMPORT_AI_ENABLED). The steps that need a model wait for a later run."
       )
