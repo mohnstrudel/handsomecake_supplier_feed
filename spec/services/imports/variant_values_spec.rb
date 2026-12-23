@@ -3550,6 +3550,265 @@ RSpec.describe "Proposing edition and colour of variants" do
     end
   end
 
+  # #116, the plan's second part: what the options read is no reason to
+  # wait where a person set the variants, and the wait ends with their
+  # decision, before the run it queues.
+  describe "a person's editions end the wait (#116)" do
+    let(:owner) { "owner@example.com" }
+    let(:named) do
+      listing(studio: "Dragon Studio", character: "Messmer", variants: [
+        [ "one", { "Version" => "Deluxe", "Type" => "Naughty" } ], [ "two", { "Version" => "Regular", "Type" => "Bikini" } ]
+      ])
+    end
+    # Nothing here is read by code: the model is asked, and both options
+    # end as letters.
+    let(:unnamed) do
+      listing(studio: "Dragon Studio", character: "Messmer", variants: [
+        [ "one", { "Pose" => "Standing", "Outfit" => "Tokomaki" } ], [ "two", { "Pose" => "Sitting", "Outfit" => "Sufolaki" } ]
+      ])
+    end
+
+    let(:scaled) do
+      listing(studio: "Dragon Studio", character: "Messmer", scale: "1:6/1:4", variants: [
+        [ "one", { "Version" => "Deluxe", "Type" => "Naughty", "Scale" => "1:4" } ], [ "two", { "Version" => "Regular", "Type" => "Bikini", "Scale" => "1:6" } ]
+      ])
+    end
+
+    def set(prepared, editions)
+      prepared.variants.order(:id).zip(editions).each do |variant, edition|
+        Imports::Decisions.new(prepared.reload, by: owner).correct_variant(variant, "edition" => edition) if edition
+      end
+      prepared.reload
+    end
+
+    def editions(prepared) = prepared.variants.reload.order(:id).map(&:edition)
+
+    # The likely defect of the plan: the gap came from the options' readings
+    # whatever the variants held, so a person could not end it.
+    it "ends where code reads both options by name: a person's editions stand, and the run says so" do
+      stub_model("Messmer")
+      prepared = run(named)
+      expect(review_codes(prepared)).to eq(%w[variant_values_missing sku_not_unique])
+
+      set(prepared, %w[Limited Naughty])
+      prepare(prepared)
+
+      expect(prepared.reload.state).to eq("ready")
+      expect(step(prepared).reasons("review")).to be_empty
+      expect(editions(prepared)).to eq(%w[Limited Naughty])
+      expect(origins(prepared)).to eq([ { "edition" => "manual" } ] * 2)
+      expect(prepared.variants.order(:id).map(&:sku)).to eq(%w[dragon-studio-messmer-limited dragon-studio-messmer-naughty])
+      expect(variant_requests).to be_empty
+    end
+
+    # The variants' gap goes with the decision. The SKUs the variants could
+    # not get without an edition are the step identity's, which the queued
+    # run writes: its reason stands until then, and so the product is not
+    # ready before it has them.
+    it "takes the variants' gap away with the decision, and leaves the SKUs' reason to the run that writes them" do
+      stub_model("Messmer")
+      prepared = run(named)
+
+      set(prepared, [ "Limited", nil ])
+      expect(review_codes(prepared)).to eq(%w[variant_values_missing sku_not_unique])
+      set(prepared, [ nil, "Naughty" ])
+      expect(review_codes(prepared)).to eq(%w[sku_not_unique])
+      expect(prepared.state).to eq("review")
+      expect(step(prepared).reasons("review").map { |entry| entry["code"] }).to eq(%w[variant_values_missing])
+
+      # Handed back before the run: the gap is the record's again.
+      Imports::Decisions.new(prepared.reload, by: owner).unlock("edition", variant: prepared.variants.order(:id).first)
+      expect(review_codes(prepared)).to eq(%w[variant_values_missing sku_not_unique])
+      set(prepared, [ "Bikini", nil ])
+      expect(review_codes(prepared)).to eq(%w[sku_not_unique])
+
+      expect(prepare(prepared).ran).to include("variant_values", "identity")
+      expect(prepared.reload.state).to eq("ready")
+      expect(editions(prepared)).to eq(%w[Bikini Naughty])
+    end
+
+    it "is ready with the decision where nothing else waits: the scales tell the SKUs apart" do
+      stub_model("Messmer")
+      prepared = run(scaled)
+      expect(review_codes(prepared)).to eq(%w[variant_values_missing])
+      expect(prepared.variants.order(:id).map(&:sku)).to eq(%w[dragon-studio-messmer-1-to-4 dragon-studio-messmer-1-to-6])
+
+      set(prepared, %w[Limited Naughty])
+      expect(prepared.state).to eq("ready")
+      expect(review_codes(prepared)).to be_empty
+
+      expect(prepare(prepared).ran).to include("variant_values", "identity")
+      expect(prepared.reload.state).to eq("ready")
+      expect(step(prepared).reasons("review")).to be_empty
+      expect(prepared.variants.order(:id).map(&:sku)).to eq(%w[dragon-studio-messmer-limited-1-to-4 dragon-studio-messmer-naughty-1-to-6])
+      expect(variant_requests).to be_empty
+    end
+
+    it "ends with the decision where the model was asked and both options ended as letters, and asks nobody for it" do
+      stub_model("Messmer")
+      prepared = run(unnamed)
+      expect(reason(prepared, "variant_values_missing")["detail"]).to include("Outfit and Pose each give an edition; a variant has one.")
+      requests = openai_requests.size
+
+      set(prepared, %w[Limited Naughty])
+      expect(review_codes(prepared)).not_to include("variant_values_missing")
+      expect(openai_requests.size).to eq(requests)
+
+      prepare(prepared)
+      expect(prepared.reload.state).to eq("ready")
+      expect(editions(prepared)).to eq(%w[Limited Naughty])
+    end
+
+    # The record stands once the step read what the person set: the state
+    # follows it, whatever it says.
+    it "follows the step's record once the run read the person's editions" do
+      stub_model("Messmer")
+      prepared = run(scaled)
+      set(prepared, %w[Limited Naughty])
+      prepare(prepared)
+      record = step(prepared)
+      record.update_columns(result: record.result.merge("review" => [ { "code" => "variant_values_missing", "detail" => "The model refused." } ]))
+
+      Imports::State.refresh!(prepared.reload)
+
+      expect(review_codes(prepared)).to eq(%w[variant_values_missing])
+      expect(prepared.state).to eq("review")
+    end
+
+    it "keeps waiting while one variant is left without a person's edition, and names that variant alone after the run" do
+      stub_model("Messmer")
+      prepared = run(named)
+
+      set(prepared, [ "Limited", nil ])
+      expect(prepared.state).to eq("review")
+      expect(review_codes(prepared)).to include("variant_values_missing")
+
+      prepare(prepared)
+      expect(prepared.reload.state).to eq("review")
+      expect(reason(prepared, "variant_values_missing")["detail"]).to eq(
+        "Variant \"Regular | Bikini\": Type and Version each give an edition; a variant has one. \"Regular | Bikini\" has no edition, which other variants have."
+      )
+      expect(editions(prepared)).to eq([ "Limited", nil ])
+    end
+
+    it "keeps waiting where a person gave two variants the same edition, and says so after the run" do
+      stub_model("Messmer")
+      prepared = run(named)
+
+      set(prepared, %w[Limited Limited])
+      expect(prepared.state).to eq("review")
+
+      prepare(prepared)
+      expect(reason(prepared, "variant_values_missing")["detail"]).to eq("\"Deluxe | Naughty\" and \"Regular | Bikini\" would be alike: Limited / 1:6.")
+      expect(editions(prepared)).to eq(%w[Limited Limited])
+    end
+
+    it "ends for two options that each give a colour, once a person set the colours and the run read them" do
+      stub_model("Messmer")
+      prepared = run(listing(studio: "Dragon Studio", character: "Messmer", variants: [
+        [ "one", { "Hair" => "Red", "Dress" => "Black" } ], [ "two", { "Hair" => "White", "Dress" => "Blue" } ]
+      ]))
+      expect(reason(prepared, "variant_values_missing")["detail"]).to include("Dress and Hair each give a colour; a variant has one.")
+
+      prepared.variants.order(:id).zip(%w[Red White]).each { |variant, colour| Imports::Decisions.new(prepared.reload, by: owner).correct_variant(variant, "color" => colour) }
+      # The editions are not a person's: the record decides, after the run.
+      expect(prepared.reload.state).to eq("review")
+
+      prepare(prepared)
+      expect(prepared.reload.state).to eq("ready")
+      expect(rows(prepared).map { |row| row.first(2) }).to eq([ %w[Regular Red], %w[Regular White] ])
+    end
+
+    it "counts a variant the shop has as it is, and no variant that is left out for its price" do
+      stub_model("Messmer")
+      product = listing(studio: "Dragon Studio", character: "Messmer", variants: [
+        [ "one", { "Version" => "Deluxe", "Type" => "Naughty" } ], [ "two", { "Version" => "Regular", "Type" => "Bikini" } ],
+        [ "three", { "Version" => "Exclusive", "Type" => "Limited" } ]
+      ])
+      product.variants.find_by!(variant_key: "three").update!(full_price: BigDecimal("30"))
+      prepared = run(product)
+      first, second, third = prepared.variants.order(:id).to_a
+      expect(third).to be_excluded
+      first.update_columns(edition: "Naughty")
+      link = prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7001", origin: "created", linked_by: owner)
+      link.shop_variants.create!(prepared_variant: first, shopify_variant_id: "gid://shopify/ProductVariant/7101", inventory_item_id: "gid://shopify/InventoryItem/7201", basis: "created", sku: "sku-7101")
+
+      Imports::Decisions.new(prepared.reload, by: owner).correct_variant(second, "edition" => "Limited")
+      expect(review_codes(prepared)).not_to include("variant_values_missing")
+
+      prepare(prepared.reload)
+      expect(review_codes(prepared)).not_to include("variant_values_missing")
+      expect(editions(prepared)).to eq([ "Naughty", "Limited", nil ])
+    end
+
+    it "leaves a doubt that is open behind the gap to the run" do
+      stub_model("Messmer")
+      prepared = run(named)
+      record = step(prepared)
+      record.update_columns(result: record.result.merge("details" => record.details.merge("doubted" => { "variants" => %w[one], "unseen" => [] })))
+
+      set(prepared, %w[Limited Naughty])
+
+      expect(prepared.state).to eq("review")
+      expect(review_codes(prepared)).to include("variant_values_missing")
+    end
+
+    it "leaves every other reason, and the gap of a listing no person set, as they are" do
+      stub_model("Messmer")
+      prepared = run(scaled)
+      prepared.update!(review_note: "Look at the base.")
+      Imports::State.refresh!(prepared)
+      expect(review_codes(prepared)).to eq(%w[variant_values_missing manual_review])
+
+      set(prepared, %w[Limited Naughty])
+
+      expect(review_codes(prepared)).to eq(%w[manual_review])
+      expect(prepared.state).to eq("review")
+    end
+
+    it "ends for more values than one question takes, which a person was asked to set" do
+      store_shop_values(editions: (1..25).map { |number| "Outfit #{number}" }, colours: shop_colours, scales: shop_scales)
+      stub_model("Many")
+      prepared = run(listing(studio: "Some Studio", character: "Many", variants: (1..25).map { |number| [ "v#{number}", { "Pose" => "Pose #{number}" } ] }))
+      expect(reason(prepared, "variant_values_missing")["detail"]).to include("25 values to read, more than 24: a person sets the variants.")
+
+      set(prepared, [ nil ] + (2..25).map { |number| "Outfit #{number}" })
+      prepare(prepared)
+      expect(reason(prepared, "variant_values_missing")["detail"]).to include("25 values to read, more than 24")
+
+      set(prepared, [ "Outfit 1" ])
+      expect(review_codes(prepared)).not_to include("variant_values_missing")
+      prepare(prepared)
+
+      expect(prepared.reload.state).to eq("ready")
+      expect(variant_requests).to be_empty
+      expect(editions(prepared)).to eq((1..25).map { |number| "Outfit #{number}" })
+    end
+
+    it "waits again for a variant the supplier adds later, and for an edition a person hands back" do
+      stub_model("Messmer")
+      prepared = run(named)
+      set(prepared, %w[Limited Naughty])
+      prepare(prepared)
+      create(:product_variant, product: named, position: 2, variant_key: "three", name: "Exclusive | Limited", options: { "Version" => "Exclusive", "Type" => "Limited" }, full_price: BigDecimal("300"))
+
+      prepare(prepared.reload)
+      expect(reason(prepared, "variant_values_missing")["detail"]).to include("Variant \"Exclusive | Limited\": Type and Version each give an edition")
+      expect(editions(prepared)).to eq([ "Limited", "Naughty", nil ])
+
+      Imports::Decisions.new(prepared.reload, by: owner).correct_variant(prepared.variants.order(:id).last, "edition" => "Bikini")
+      expect(review_codes(prepared)).not_to include("variant_values_missing")
+      prepare(prepared)
+      expect(prepared.reload.state).to eq("ready")
+
+      Imports::Decisions.new(prepared.reload, by: owner).unlock("edition", variant: prepared.variants.order(:id).first)
+      prepare(prepared.reload)
+      expect(prepared.reload.state).to eq("review")
+      expect(reason(prepared, "variant_values_missing")["detail"]).to include("Variant \"Deluxe | Naughty\": Type and Version each give an edition")
+      expect(editions(prepared)).to eq([ nil, "Naughty", "Bikini" ])
+    end
+  end
+
   describe "the successor rule" do
     it "never joins a pair by a letter given in the supplier's order" do
       stub_model("Yor")

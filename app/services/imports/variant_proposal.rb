@@ -262,7 +262,7 @@ module Imports
       @gaps.concat(answer.faults) if answer && !usable
       no_reading = !values.read? && options.any? { |option| option.values.any? { |value| open_rows(option, value).any? } }
       @gaps << "The shop's editions and colours have not been read: read the shop's entries again." if no_reading
-      if values.read? && too_many?
+      if values.read? && too_many? && !asked_of_nobody?
         @gaps << "The options have #{asked_count} values to read, more than #{Ai::Prompts::VariantOptions::MAX_VALUES}: a person sets the variants."
       end
 
@@ -1088,10 +1088,12 @@ module Imports
         own = prepared.color if colours.empty? && prepared && model_colour?(prepared)
         editions = given.select { |entry| entry.edition && !(own && default_edition?(prepared) && bare_letter?(entry)) }
         label = variant.name.presence || variant.variant_key
-        if editions.size > 1
+        if editions.size > 1 && !own_value?(prepared, "edition")
           @gaps << "Variant \"#{label}\": #{editions.map { |entry| entry.option.name }.join(' and ')} each give an edition; a variant has one."
         end
-        @gaps << "Variant \"#{label}\": #{colours.map { |entry| entry.option.name }.join(' and ')} each give a colour; a variant has one." if colours.size > 1
+        if colours.size > 1 && !own_value?(prepared, "color")
+          @gaps << "Variant \"#{label}\": #{colours.map { |entry| entry.option.name }.join(' and ')} each give a colour; a variant has one."
+        end
         edition = editions.one? ? editions.first : nil
         colour = colours.one? ? colours.first : nil
         default = default_edition(label) if editions.empty? && unresolved.empty?
@@ -1103,6 +1105,16 @@ module Imports
         )
       end
     end
+
+    # What the options give a variant is not asked for where its value is
+    # not theirs to give (#116): a person set it, the variant is the shop's
+    # (#final), or it is left out for its price and nothing is asked about
+    # it until it returns. Two options that each give one are no gap then.
+    def own_value?(prepared, field) = prepared.present? && (in_shop?(prepared) || prepared.excluded? || prepared.locked?(field))
+
+    # More values than one question takes are a person's to set, and they
+    # did: every variant with such a value has its edition from them (#116).
+    def asked_of_nobody? = asked_options.all? { |option| holders(option).all? { |_text, prepared| own_value?(prepared, "edition") } }
 
     # While a doubt about what the variants hold is open, a value this run
     # did not say again stays in doubt (#101): it is not settled by silence.
@@ -1137,10 +1149,9 @@ module Imports
       end
     end
 
-    # Complete and distinct (check 12), over the listed variants that are
-    # not excluded, with a person's values and those of a variant the shop
-    # has as they are: edition, colour and scale each there for all of them
-    # or for none, and no two alike.
+    # Complete and distinct (check 12; Imports::VariantCompleteness), over
+    # the listed variants that are not excluded, with a person's values and
+    # those of a variant the shop has as they are.
     def complete(assignments)
       rows = @listed.filter_map do |variant|
         prepared = @prepared[variant.variant_key]
@@ -1152,19 +1163,7 @@ module Imports
         }
         [ variant.name.presence || variant.variant_key, values ]
       end
-      return if rows.size < 2
-
-      { "edition" => "edition", "color" => "colour", "scale" => "scale" }.each do |field, word|
-        missing = rows.select { |_label, values| values[field].blank? }
-        next if missing.empty? || missing.size == rows.size
-
-        @gaps << "#{missing.map { |label, _| "\"#{label}\"" }.join(', ')} #{missing.one? ? 'has' : 'have'} no #{word}, which other variants have."
-      end
-      rows.group_by { |_label, values| values.values }.each_value do |alike|
-        next if alike.size < 2
-
-        @gaps << "#{alike.map { |label, _| "\"#{label}\"" }.join(' and ')} would be alike: #{alike.first.last.values.compact.join(' / ').presence || 'nothing tells them apart'}."
-      end
+      @gaps.concat(VariantCompleteness.gaps(rows))
     end
 
     # What a variant ends up with: a person's value, the value a variant of

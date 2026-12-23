@@ -56,6 +56,11 @@ module Imports
       # decision resets it or a person runs the step.
       def alternate_fingerprints = []
 
+      # Whether a record was taken for the step's present input, in the
+      # shape it has now or in one that holds: what Imports::Pipeline asks
+      # before it runs a step that succeeded.
+      def recorded?(record) = [ fingerprint, *alternate_fingerprints ].include?(record.input_fingerprint)
+
       # What the step's record keeps of the run before while this one has no
       # result: the details an outcome replaces, and a run that is blocked,
       # fails or skips the step leaves standing (ProposeVariantValues: an open
