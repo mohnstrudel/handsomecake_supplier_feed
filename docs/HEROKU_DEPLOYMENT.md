@@ -161,7 +161,7 @@ In the Scheduler dashboard (section 7; there is no CLI for it):
 | --- | --- | --- | --- | --- |
 | `bin/rails suppliers:sync` | Every hour | :00 | The smallest | Reads what is new at the supplier; stage 1 takes it in. Needed. |
 | `bin/rails imports:automate` | Every hour | :30 | What step 4 showed | Stage 1 itself, and, where the owner released it, keeps the stock. Half an hour after the sync, so that it finds what the sync has just read. It scales images (step 4). Needed. |
-| `bin/rails daily:run` | Every hour | :30 | The smallest | The daily jobs, each once a business day from a time of the shop's day, summer and winter: from 03:30 it reads known listings again, those behind the stock first (sections 7 and 18); at 05:30 the shop's stock, by queries; at 06:30 it sends the daily report (section 15). The times follow `REPORT_TIME` in `BUSINESS_TIME_ZONE`. What an hour could not do, the next hour does. It writes nothing to the shop. Not needed for stage 1. |
+| `bin/rails daily:run` | Every hour | :30 | The smallest | The daily jobs, each once a business day from a time of the shop's day, summer and winter: from 03:30 it reads known listings again, those behind the stock first (sections 7 and 18); at 05:30 the shop's stock, by queries; at 06:30 it sends the daily report (section 15). The times follow `REPORT_TIME` in `BUSINESS_TIME_ZONE`. What an hour could not do, the next hour does. Beside these, at any hour: a listing behind the kept stock that answered "not found" is read again four hours later, at most ten such readings a day, so that a listing that is gone counts as gone the same day (`docs/SHOPIFY.md`, "A listing that was not found"). It writes nothing to the shop. Not needed for stage 1. |
 
 **Moving from the daily entries.** An app set up before the daily run has up
 to six daily entries: `suppliers:refresh_existing`, `suppliers:retry_failed`,
@@ -191,7 +191,8 @@ report's section "Stock" says what `stock:status` prints.
   taken reads nothing (the sync catches up the next hour, the daily run's
   job goes on at its next tick); the dry runs of `imports:automate` read no
   listing again while the sync or the daily run holds that lock, which the
-  daily run does on up to three early hours a day; and the requests to the
+  daily run does on up to three early hours a day, and at another hour for
+  the one request of a listing that was not found; and the requests to the
   supplier keep their spacing across dynos.
 * **The dyno size.** On an app with Eco or Basic dynos, every one-off dyno,
   the Scheduler's included, is of that type: "Other dyno types are not
@@ -294,6 +295,7 @@ The log is JSON lines (section 11). What to look for:
 | `daily.tick` | A tick of the daily run began: the business day, the jobs due and those open. With `"skipped":"locked"` another tick was running, and this one did nothing. | Nowhere. `ops:check`: the section "Daily run". |
 | `daily.job` | A job of the daily run ended its part of a tick: `status` `done`, `waiting` (the supplier's lock was taken, or the tick's time ran out: the next tick goes on), `failed` (tried again at the next tick, three attempts a day), `blocked` (the supplier refused: nothing is read from it again that day) or `not_configured` (the shop's settings are missing), with the attempt, the counts and an error's class. The task exits with status 1 when a job ended `failed` or `blocked`. | Nowhere. `ops:check`: the section "Daily run", one line per job. The daily report lists the jobs not finished when it was built. |
 | `daily.crashed` | A job of the daily run broke off with an error; the line names its class, and the job is `failed`. | As `daily.job`. |
+| `daily.not_found` | A tick looked at the listings behind the kept stock that answered "not found" (`docs/SHOPIFY.md`, "A listing that was not found"): how many are open, how many it asked again, how many are back or gone, and why it asked none (`holds`: `many`, `limit`, `refused`). Only while one is open. The task exits with status 1 when the supplier refused such a reading. | "Supplier syncs": the runs with the trigger `daily_not_found`. `ops:check`: the line `not_found` under "Daily run", `!!` while more than five are open at once. |
 | `report.built` | The daily run, or `report:send` by hand, built and stored the day's report: the day, and how many new products, review cases, waiting products, products lacking metadata and stock writes due it lists. | `bin/rails report:show` prints it (section 15). `ops:check`: the last daily report. |
 | `report.sent` | The SMTP server accepted the report: the day, the attempt and the number of recipients. | `ops:check`: the last daily report, "sent". |
 | `report.not_sent` | Stored, not sent: `reason` is `no_recipient` (no valid address in `REPORT_TO`) or `mail_not_configured`. | `ops:check`: the last daily report and the line for #23 under "Next steps". |
@@ -908,8 +910,8 @@ run), `sync.refused` (blocked / rate limited), `catalog.incomplete`,
 `product.failed`, `sync.skipped`, `sync.interrupted`. A run that ends `failed`
 or `blocked` exits with status 1. The scheduled run of the import logs
 `import.automation_started` and `import.automation_finished` (section 17), and
-exits with status 1 in the same cases. The daily run logs `daily.tick` and
-`daily.job`, and exits with status 1 when a job failed or the supplier
+exits with status 1 in the same cases. The daily run logs `daily.tick`,
+`daily.job` and `daily.not_found`, and exits with status 1 when a job failed or the supplier
 refused. The events of the scheduled run, the
 dry runs and the webhook, with where the admin interface shows each, are in
 step 8 of
@@ -1399,7 +1401,9 @@ The import keeps the stock of its products by the owner's rule
 
 The daily run (`bin/rails daily:run`, the hourly entry of step 5) reads the
 listings behind the stock from 03:30 and the shop's stock at 05:30, every
-morning before the daily report; none of it writes to the shop. The tasks
+morning before the daily report, and at any hour again a listing behind
+the kept stock that was not found four hours before; none of it writes to
+the shop. The tasks
 stay for a call by hand, and none of them writes to the shop either:
 
 | Command | What it does |

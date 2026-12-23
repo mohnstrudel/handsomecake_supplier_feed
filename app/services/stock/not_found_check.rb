@@ -55,7 +55,7 @@ module Stock
     NOT_FOUND = Http::NotFoundError.name
 
     HOLDS = {
-      refused: "the supplier refused a synchronisation: none is read again today",
+      refused: "the supplier refused a synchronisation: none is read again today, and none before a later one went through",
       many: "more than #{MANY} at once, which points to an outage or a change at the supplier: none is read again, each is read once a day as before",
       limit: "the day's #{PER_DAY} further readings are used up: the next are tomorrow's"
     }.freeze

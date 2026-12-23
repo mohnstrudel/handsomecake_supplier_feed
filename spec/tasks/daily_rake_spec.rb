@@ -150,7 +150,7 @@ RSpec.describe "rake daily:run" do
     output, status = run_task("12:30")
 
     expect(status).to eq(1)
-    expect(output.lines.last).to eq("  not_found      fnc: 1 listing behind the stock answered \"not found\"; the supplier refused a synchronisation: none is read again today\n")
+    expect(output.lines.last).to eq("  not_found      fnc: 1 listing behind the stock answered \"not found\"; the supplier refused a synchronisation: none is read again today, and none before a later one went through\n")
 
     _, status = run_task("13:30")
     expect(status).to be_nil

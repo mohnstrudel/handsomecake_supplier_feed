@@ -293,7 +293,7 @@ RSpec.describe Stock::NotFoundCheck do
 
       expect(later.runs).to eq([])
       expect(later.standings.sole).to have_attributes(hold: :refused)
-      expect(later.standings.sole.detail).to end_with("the supplier refused a synchronisation: none is read again today")
+      expect(later.standings.sole.detail).to end_with("the supplier refused a synchronisation: none is read again today, and none before a later one went through")
       expect(supplier_requests).not_to have_been_made
     end
 

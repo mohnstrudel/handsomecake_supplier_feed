@@ -214,7 +214,7 @@ product to API and MCP consumers again. The API does not expose the quantity.
 | 401/403/451, CAPTCHA or bot challenge | `Http::BlockedError`: **no retry, no workaround**, run ends `blocked` and exits non-zero. |
 | robots.txt disallows and no permission is recorded | `Http::RobotsDisallowedError` before any request; run ends `blocked`. |
 | One product fails (HTTP, parsing, identity conflict) | Recorded on the product (`failed`, `last_error`), counted, run continues (`partial`). Existing data is kept. |
-| Product page 404/410 | Counted. Only after `NOT_FOUND_THRESHOLD` (3) consecutive answers on separate attempts is the product flagged `delisted_at` / `discontinued`. Nothing is ever deleted; it is relisted automatically if it returns. |
+| Product page 404/410 | Counted. Only after `NOT_FOUND_THRESHOLD` (3) consecutive answers on separate attempts is the product flagged `delisted_at` / `discontinued`. Nothing is ever deleted; it is relisted automatically if it returns. A listing behind stock the import keeps is asked again the same day, at least four hours apart (`Stock::NotFoundCheck`, `docs/SHOPIFY.md`, "A listing that was not found"); every other once a day. |
 | Empty or malformed catalog | Scan fails, checkpoint untouched, no product is delisted. |
 
 ## MCP endpoint
@@ -803,6 +803,7 @@ Lograge for requests). Domain events use `EventLog` with an `event` key, e.g.
 `oauth.access_revoked`, `oauth.client_deleted`, `report.built`,
 `report.sent`, `report.not_sent`, `report.failed`, `report.unknown`,
 `report.skipped`, `daily.tick`, `daily.job`, `daily.crashed`,
+`daily.not_found`,
 `settings.changed` (the key, the action, the administrator's ID, and the old
 and new value of a setting that is not personal), `settings.reauth_failed`
 (the administrator's ID alone), `admin.owner` (the administrator's ID).

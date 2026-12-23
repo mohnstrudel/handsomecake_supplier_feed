@@ -2606,6 +2606,10 @@ an hour before, the shop's stock. The report does not wait for them. At the
 tick where it is due, the shop's stock is read first if that is still open,
 then the report is sent, and the reading of listings goes on after it. What
 was not finished when the report was built, it names under "Problems".
+Beside its jobs, every tick reads again the listings behind the kept stock
+that were not found some hours before ([`SHOPIFY.md`](SHOPIFY.md), "A
+listing that was not found"); that is no job, the report does not wait for
+it and does not name it.
 
 | What the delivery says | The report's job |
 | --- | --- |
