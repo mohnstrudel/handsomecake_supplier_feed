@@ -182,9 +182,8 @@ module Stock
     # The readings the check's runs made for a supplier this business day:
     # what they counted, and one more for a run that broke off.
     def read_today(supplier)
-      whole = ENDED_WHOLE.map { |status| SyncRun.connection.quote(status) }.join(", ")
-      supplier.sync_runs.where(trigger: TRIGGER, started_at: day_start..)
-              .sum(Arel.sql("products_created + products_updated + products_unchanged + products_failed + CASE WHEN status IN (#{whole}) THEN 0 ELSE 1 END"))
+      runs = supplier.sync_runs.where(trigger: TRIGGER, started_at: day_start..)
+      runs.sum(Arel.sql("products_created + products_updated + products_unchanged + products_failed")) + runs.where.not(status: ENDED_WHOLE).count
     end
 
     def finished(supplier) = supplier.sync_runs.where.not(status: %w[running skipped])
