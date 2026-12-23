@@ -626,7 +626,7 @@ markup, setting no style and sending no request:
 | `autogrow_controller.js` | Copies a textarea's text into `data-value`, so that the grid of `field-grow` grows with it. |
 | `copy_controller.js` | Copies the key and shows "Copied" in an `aria-live` text the server wrote. |
 | `menu_controller.js` | Closes "More" by Escape or a click outside. |
-| `refresh_controller.js` | Reloads a page that waits for a run, never while a form is changed. |
+| `refresh_controller.js` | Reloads a page that waits for a run, never while a form is changed: one `changes_controller.js` marks, or one that marks itself with `input->refresh#changed` (the filters of "Shop inventory", while a reading is under way). |
 | `gallery_controller.js` | On "Supplier data": puts the stored addresses of the chosen small picture into the large picture, its link and its caption. |
 
 **Where the page differs from the mockup.** The mockup draws every field

@@ -34,7 +34,7 @@ RSpec.describe ShopInventoryReading do
     end
 
     it "closes a reading nobody finished in time, and asks anew" do
-      first = request(now: 16.minutes.ago)
+      first = request(now: 6.minutes.ago)
 
       second = request
 
@@ -44,15 +44,36 @@ RSpec.describe ShopInventoryReading do
       expect(described_class.last_failure).to eq(first)
     end
 
+    it "waits five minutes, and says of a reading closed after them what holds whether its job is gone or still reads" do
+      expect(described_class::WAIT).to eq(5.minutes)
+      expect(described_class::BROKEN_OFF).to eq(
+        "The reading had not finished after 5 minutes when the next one was asked for: it took longer, the background jobs were not running, " \
+        "or its job was broken off. Nothing of it was kept."
+      )
+      request(now: 4.minutes.ago)
+
+      expect(request).to be_nil
+    end
+
+    # A double press: both requests find no reading, and the database lets one of them in.
+    it "gives nothing to the second of two requests at once, and leaves the first its reading" do
+      first = request
+      allow(described_class).to receive(:lock).and_return(described_class.none)
+
+      expect(request).to be_nil
+
+      expect(described_class.pluck(:id, :state)).to eq([ [ first.id, "reading" ] ])
+    end
+
     it "counts the time of a reading the job has from its start" do
       first = request(now: 20.minutes.ago)
-      first.claim!(now: 14.minutes.ago)
+      first.claim!(now: 4.minutes.ago)
 
       expect(first).to be_pending
       expect(request).to be_nil
       expect(first.reload).to be_reading
 
-      first.update_columns(started_at: 15.minutes.ago)
+      first.update_columns(started_at: 5.minutes.ago)
       expect([ first.pending?, first.broken_off? ]).to eq([ false, true ])
     end
 
@@ -120,6 +141,17 @@ RSpec.describe ShopInventoryReading do
       expect(late.reload).to be_failed
       expect(ShopInventoryItem.pluck(:shop_inventory_reading_id).uniq).to eq([ first.id ])
       expect(described_class.current).to eq(first)
+    end
+
+    it "keeps a reading that finishes after its time, while nobody asked for the next one" do
+      late = request(now: 1.hour.ago)
+      late.claim!(now: 1.hour.ago)
+      expect(late).to be_broken_off
+
+      expect(late.complete!(found(2, 3))).to be(true)
+
+      expect(described_class.current).to eq(late)
+      expect(late.items.count).to eq(2)
     end
 
     it "keeps all of it or nothing" do

@@ -1743,7 +1743,10 @@ the button starts one.
 (`Shopify::Inventory`, operation `ShopInventory`): the variants to the last
 page, 50 a request, in the order of their IDs and without a search, drafts
 and archived products included. It needs `read_products`, `read_inventory`
-and `read_locations`, which the app has. Per variant it keeps
+and `read_locations`, which the app has. The query was tried against the
+live shop on 2026-12-23: a page cost less than a tenth of what one query may
+cost, the shop counted its variants and its products exactly, and both
+counts agreed with what the list gave. Per variant it keeps
 
 | | |
 | --- | --- |
@@ -1760,7 +1763,10 @@ The stock location is the one the stored reading of the shop's references
 names (`Shopify::References#stock_location`: exactly one active location of
 the shop's own). The job reads no references itself; it asks the shop for
 that location again in the same query, by its ID, and takes its name from
-the answer.
+the answer. Where the stored reading names no such location, or the shop no
+longer knows it, the reading says so and where to read the shop's entries
+again: the button of that name on a product's page (tab "Prepared data", at
+the variants; see [The shop's references](#the-shops-references)).
 
 **A reading is complete or it is not kept** (`Shopify::NotReadError`), as
 [the reading of the shop's products](#how-the-shop-is-asked) is. It is not
@@ -1781,16 +1787,24 @@ reading before it loses its variants and stays as a row (`replaced`). A
 reading that was not complete keeps no variant; its row says why (`failed`,
 the reason as a sentence and the error's class), and the page goes on
 showing the complete reading before it. The job takes a reading up once and
-sends nothing again. A reading nobody finished within 15 minutes (the
-background jobs were not running, or the job was broken off) is closed when
-a person asks for the next one; if its job arrives after all, what it read
-is not kept. A reading is of the configured shop: one made for another
-domain is not shown.
+sends nothing again.
 
-**The page reads the database only**, through one reader
-(`Admin::InventoryList`): the reading with its time, who asked for it and
-the location; the figures of the whole reading; and the products, 50 a
-page, each with all its variants.
+The page waits five minutes for a reading (`ShopInventoryReading::WAIT`):
+meanwhile it reloads by itself, though not while a person has typed in its
+filters, and offers no second one. A reading that has not finished by then
+takes longer than expected, or the background jobs are not running, or its
+job was broken off (a deploy in the middle of it, say); the page cannot tell
+which, says so, and offers the button again. If the reading finishes before
+anybody asks for the next one, it is kept. Once a person asks for the next
+one, it is closed, and what its job reads after that is not kept. A reading
+is of the configured shop: one made for another domain is not shown.
+
+**The page reads the database only.** The variants, and the reading they
+belong to, have one reader (`Admin::InventoryList`): the reading with its
+time, who asked for it and the location; the figures of the whole reading;
+and the products, 50 a page, each with all its variants. The controller
+asks the readings' table itself for two rows more: the reading that is
+under way, and the last that was not kept.
 
 * **Tabs**, each with the number of products a click on it lists within the
   filters that are set: "All"; "Older products", none of whose variants the
@@ -1801,7 +1815,9 @@ page, each with all its variants.
   is `CONTINUE` or that is not tracked. A number of 0 does not stop such a
   variant, so no file and no write of a 0 would either. The page counts
   them, lists them and marks each variant ("sells when out of stock",
-  "stock not tracked"). The application changes neither setting.
+  "stock not tracked"). The application changes neither setting. The
+  warning counts the whole reading, and its link leads to the tab without
+  the other filters, so that a click lists as many as it says.
 * **Filters**: a search (title, handle, vendor, or the SKU of a variant), the
   vendor, the status in the shop, whether a unit is available, and the order
   (title, vendor, or available, most first). A filter chooses products; a

@@ -1,5 +1,5 @@
 <%# locals: (reading:, open:, failure:, configured:) -%>
-<%# Where the reading stands: the complete one the page shows, one that is under way or was never finished, and the last that was not kept, with its reason. -%>
+<%# Where the reading stands: the complete one the page shows, one that is under way or did not finish in time, and the last that was not kept, with its reason. -%>
 <section class="card mt-5" id="reading">
   <h2 class="card-title">The reading</h2>
   <div class="space-y-2 px-4 pb-4 text-sm text-ink">
@@ -14,7 +14,7 @@
     <% if open&.pending? %>
       <p class="note note-info" role="status">Reading the shop's inventory, asked for by <%= open.requested_by %> <%= timestamp(open.created_at) %>. The page reloads by itself; what stands here is the reading before it.</p>
     <% elsif open %>
-      <p class="note note-review">The reading asked for by <%= open.requested_by %> <%= timestamp(open.created_at) %> was never finished: the background jobs may not be running. Nothing of it was kept. You can start a new one.</p>
+      <p class="note note-review">The reading asked for by <%= open.requested_by %> <%= timestamp(open.created_at) %> has not finished after <%= ShopInventoryReading::WAIT.inspect %>: it takes longer than expected, the background jobs are not running, or its job was broken off. If it finishes after all, this page shows it when it is opened again. You can start a new one, which takes its place: nothing of this one is kept then.</p>
     <% elsif failure %>
       <p class="note note-error">The last reading, asked for by <%= failure.requested_by %> <%= timestamp(failure.created_at) %>, was not kept. <%= failure.failure %></p>
     <% end %>

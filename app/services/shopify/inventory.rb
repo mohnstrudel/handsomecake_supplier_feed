@@ -42,9 +42,12 @@ module Shopify
 
     # A variant asks for six objects (itself, its options, its product, its
     # inventory item, the level and its numbers): 50 a page stay well under
-    # the 1,000 points one query may cost, by Shopify's documented rules.
-    # Not measured against the live shop.
+    # the 1,000 points one query may cost. Tried against the live shop on
+    # 2026-12-23: a page cost less than a tenth of that, both counts were
+    # exact and agreed with what the list gave.
     PAGE = 50
+    # What a person does where the stored location does not carry.
+    ENTRIES = %(Read the shop's entries again, with the button of that name on a product's page (tab "Prepared data", at the variants).).freeze
     # A stop for a reading that does not end: 50,000 variants.
     MAX_PAGES = 1_000
     QUERY = <<~GRAPHQL.freeze
@@ -77,7 +80,7 @@ module Shopify
     # Raises NotReadError where the inventory was not read completely, and
     # another Shopify::Error where the shop refuses to be asked at all.
     def call
-      incomplete("the stored reading of the shop's entries names not exactly one active location of the shop's own. Read the shop's entries again.") if @location.blank?
+      incomplete("the stored reading of the shop's entries names not exactly one active location of the shop's own. #{ENTRIES}") if @location.blank?
 
       found = {}
       name = cursor = nil
@@ -101,8 +104,8 @@ module Shopify
 
     def location_name(data)
       location = data["location"] if data.is_a?(Hash)
-      incomplete("the shop does not know the stock location any more. Read the shop's entries again.") unless location.is_a?(Hash) && location["id"] == @location
-      incomplete("the stock location is not active in the shop any more. Read the shop's entries again.") unless location["isActive"] == true
+      incomplete("the shop does not know the stock location any more. #{ENTRIES}") unless location.is_a?(Hash) && location["id"] == @location
+      incomplete("the stock location is not active in the shop any more. #{ENTRIES}") unless location["isActive"] == true
       incomplete("the stock location has no name.") if location["name"].blank?
 
       location["name"]

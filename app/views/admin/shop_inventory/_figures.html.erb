@@ -1,5 +1,6 @@
 <%# locals: (figures:) -%>
-<%# The whole reading in numbers, whatever the filters (Admin::InventoryList#figures), and what the two kinds of variant mean that a 0 does not stop. -%>
+<%# The whole reading in numbers, whatever the filters (Admin::InventoryList#figures), and what the two kinds of variant mean that a 0 does not stop.
+    The warning counts the whole reading, so its link leads to the tab without the filters that are set: a click lists as many as it says. -%>
 <section class="card mt-5" id="figures">
   <h2 class="card-title">What the reading says</h2>
   <dl class="flex flex-wrap gap-x-8 gap-y-3 px-4 pb-3 text-sm">
@@ -10,7 +11,7 @@
     <% end %>
   </dl>
   <% if figures.without_stock.positive? %>
-    <p class="note note-review mx-4 mb-4"><%= link_to pluralize(number_with_delimiter(figures.without_stock), "product"), "#{query_address(tab: "without_stock")}#list", class: "font-semibold underline" %>
+    <p class="note note-review mx-4 mb-4"><%= link_to pluralize(number_with_delimiter(figures.without_stock), "product"), admin_shop_inventory_path(tab: "without_stock", anchor: "list"), class: "font-semibold underline" %>
       <%= figures.without_stock == 1 ? "has" : "have" %> a variant that sells without stock: “Continue selling when out of stock” is on, or its stock is not tracked. A number of 0 does not stop such a variant. This application changes neither setting; they are changed in Shopify.</p>
   <% else %>
     <p class="px-4 pb-4 text-sm text-muted">No variant sells without stock: none continues selling when out of stock, and the stock of each is tracked.</p>

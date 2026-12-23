@@ -5,7 +5,8 @@ import { Controller } from "@hotwired/stimulus"
 // controller once the product is no longer busy. While a person has changed
 // a form of the page (changes_controller.js marks it data-changed), it does
 // not reload but looks again after its interval: a reload in the background
-// must not replace what was typed.
+// must not replace what was typed. A form that changes_controller.js does not
+// watch (a list's filters) says so itself, with input->refresh#changed.
 export default class extends Controller {
   static values = { interval: { type: Number, default: 5000 } }
 
@@ -19,6 +20,11 @@ export default class extends Controller {
 
   schedule() {
     this.timer = setTimeout(() => this.reload(), this.intervalValue)
+  }
+
+  // Marks the form of the field that was typed in or chosen from.
+  changed(event) {
+    event.target.form?.setAttribute("data-changed", "")
   }
 
   reload() {

@@ -18,14 +18,19 @@
 # product is asked of a complete reading").
 class ShopInventoryReading < ApplicationRecord
   STATES = %w[reading complete replaced failed].freeze
-  # A reading that has not finished within this time is taken to have been
-  # dropped or broken off: the page says so, and a new one may be asked for.
-  WAIT = 15.minutes
+  # How long the page waits for a reading before it offers the next one. A
+  # reading of the live shop took well under a minute (2026-12-23); after a
+  # deploy in the middle of one, nobody waits longer than this. A reading
+  # that is not finished by then may have been dropped or broken off, or may
+  # still be read: the page says so, a person may ask for the next, and one
+  # that finishes before that is kept.
+  WAIT = 5.minutes
   # After it, the page says that the numbers are old.
   OLD_AFTER = 24.hours
   # A stored sentence is no longer than this.
   FAILURE_LIMIT = 500
-  BROKEN_OFF = "The reading was not finished: the background jobs may not be running, or the job was broken off. Nothing of it was kept.".freeze
+  BROKEN_OFF = "The reading had not finished after #{WAIT.inspect} when the next one was asked for: it took longer, the background jobs were not running, " \
+               "or its job was broken off. Nothing of it was kept.".freeze
   # How many rows one INSERT carries.
   SLICE = 1_000
 
@@ -48,7 +53,7 @@ class ShopInventoryReading < ApplicationRecord
     def last_failure = of_shop.where(state: "failed").where("id > ?", current&.id.to_i).recent.first
 
     # Asks for a reading, one at a time. Returns the new row, or nil where
-    # one is still being read. One that was never finished is closed first.
+    # one is still waited for. One that did not finish in time is closed first.
     def request!(by:, domain: FeedSettings.shopify_shop_domain, now: Time.current)
       transaction do
         waiting = lock.find_by(state: "reading")
@@ -73,14 +78,15 @@ class ShopInventoryReading < ApplicationRecord
 
   # Waiting for the job, or being read.
   def pending?(now = Time.current) = reading? && (started_at || created_at) > now - WAIT
-  # Asked for and neither finished nor still expected.
+  # Asked for and not finished in time: dropped, broken off, or still read.
   def broken_off?(now = Time.current) = reading? && !pending?(now)
   def old?(now = Time.current) = finished_at.present? && finished_at < now - OLD_AFTER
 
   # Keeps a reading that was complete (Shopify::Inventory::Reading): its
   # variants, its counts, and the reading before it without its variants.
   # All of it or nothing. False where the reading is no longer wanted (a
-  # person asked again after it was taken for broken off): nothing is kept.
+  # person asked for the next one after it did not finish in time): nothing
+  # is kept.
   def complete!(found, now: Time.current)
     transaction do
       next false unless self.class.lock.find_by(id: id, state: "reading")

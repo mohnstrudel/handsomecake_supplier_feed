@@ -106,6 +106,30 @@ RSpec.describe Admin::InventoryList do
     expect(names(list(sort: "title; DROP TABLE"))).to eq(%w[Alpha Beta Delta Gamma Kept Linked])
   end
 
+  it "sorts a product by what all its variants have available together, and products that tie by their title" do
+    store_inventory([
+      inventory_row(1, product: 1, title: "Made-up Saga - Solo | by Example Studio", level: [ 4, 4, 0 ]),
+      inventory_row(2, product: 2, title: "Made-up Saga - Pair | by Example Studio", options: { "Edition" => "Regular" }, level: [ 3, 3, 0 ]),
+      inventory_row(3, product: 2, title: "Made-up Saga - Pair | by Example Studio", options: { "Edition" => "Deluxe" }, position: 2, level: [ 3, 3, 0 ]),
+      inventory_row(4, product: 4, title: "Made-up Saga - Zeta | by Example Studio", level: [ 4, 4, 0 ]),
+      inventory_row(5, product: 5, title: "Made-up Saga - None | by Example Studio", level: nil)
+    ])
+
+    # Pair has 6 together, though none of its variants has as many as Solo.
+    expect(names(list(sort: "available"))).to eq(%w[Pair Solo Zeta None])
+  end
+
+  it "keeps products of the same title in one order, by the shop's ID, from page to page" do
+    stub_const("Admin::InventoryList::PER_PAGE", 1)
+    twins = [ 7, 3, 5 ].map { |id| inventory_row(id, product: id, title: "Made-up Saga - Twin | by Example Studio", vendor: "Example Studio", level: [ 1, 1, 0 ]) }
+    store_inventory(twins)
+
+    described_class::SORTS.each_key do |sort|
+      paged = list(sort: sort)
+      expect([ sort, (1..3).map { |page| paged.page(page).sole.product_id[/\d+\z/].to_i } ]).to eq([ sort, [ 3, 5, 7 ] ])
+    end
+  end
+
   it "ignores a value it does not know, an array and a hash" do
     odd = described_class.new({ "tab" => "gone", "status" => "SOLD", "offer" => "maybe", "sort" => [ "title" ], "q" => { "a" => "b" }, "vendor" => [ "x" ] })
 
@@ -139,6 +163,19 @@ RSpec.describe Admin::InventoryList do
     expect(figures.to_h).to eq(products: 6, variants: 8, kept: 2, continuing: 2, untracked: 1, without_stock: 3, not_stocked: 1)
   end
 
+  it "counts the variants that sell when out of stock, not their products, and apart from those that are not tracked" do
+    store_inventory([
+      inventory_row(1, product: 1, options: { "Edition" => "Regular" }, policy: "CONTINUE"),
+      inventory_row(2, product: 1, options: { "Edition" => "Deluxe" }, position: 2, policy: "CONTINUE"),
+      inventory_row(3, product: 1, options: { "Edition" => "Exclusive" }, position: 3, policy: "CONTINUE", tracked: false),
+      inventory_row(4, product: 4, policy: "CONTINUE"),
+      inventory_row(5, product: 5, tracked: false),
+      inventory_row(6, product: 6)
+    ])
+
+    expect(list.figures.to_h).to eq(products: 4, variants: 6, kept: 0, continuing: 4, untracked: 2, without_stock: 3, not_stocked: 0)
+  end
+
   it "reads the complete reading alone: a later one that failed or is under way changes nothing, the next complete one replaces it" do
     ShopInventoryReading.request!(by: "owner@example.com").tap(&:claim!).fail!("no")
     ShopInventoryReading.request!(by: "owner@example.com")
@@ -169,20 +206,32 @@ RSpec.describe Admin::InventoryList do
     expect([ ShopInventoryReading, ShopInventoryItem, ShopVariant, ShopProduct ].map { |model| model.order(:id).map(&:attributes) }).to eq(before)
   end
 
-  it "needs few queries for a page, whatever the number of products" do
+  it "needs the same few queries for a page, however many products it lists and however many of them the import knows" do
     count = lambda do
       queries = 0
       counter = ->(*, payload) { queries += 1 unless payload[:name].in?(%w[SCHEMA TRANSACTION]) || payload[:cached] }
       ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
         chosen = list
-        chosen.page(nil).each { |group| group.items.each { |item| [ group.kept?(item), group.link&.prepared_product&.sources&.to_a ] } }
+        groups = chosen.page(nil)
+        # What the page asks of each product and variant: the marks, and the link to the listing's page.
+        groups.each { |group| group.items.each { |item| [ group.kept?(item), group.paired?(item), group.link&.prepared_product&.sources&.first&.product_id ] } }
         chosen.tab_counts
         chosen.total
         chosen.figures
+        chosen.statuses
       end
       queries
     end
+    known = Array.new(6) { |i| stocked_product(skus: [ "made-up-known-#{i}" ], managed: i.even?) }
+    row = ->(prepared) { inventory_row_of(prepared.shop_variants.sole, title: "Made-up Saga - Known | by Example Studio") }
 
-    expect(count.call).to be <= 20
+    store_inventory([ row.call(known.first), inventory_row(900) ])
+    few = count.call
+    store_inventory(known.map(&row) + Array.new(20) { |i| inventory_row(901 + i) })
+    many = count.call
+
+    expect(list.page(nil).count { |group| group.link }).to eq(6)
+    expect([ many, few ]).to eq([ few, few ])
+    expect(few).to be <= 20
   end
 end

@@ -33,6 +33,24 @@ RSpec.describe Shopify::Inventory do
     expect(shopify_requests.map { |body| body["variables"] }).to eq([ { "after" => nil, "location" => place }, { "after" => "c1", "location" => place } ])
   end
 
+  it "says where the shop's entries are read again, wherever the stored location does not carry" do
+    where = %(Read the shop's entries again, with the button of that name on a product's page (tab "Prepared data", at the variants).)
+    button = Rails.root.join("app/views/admin/preparations/_variants.html.erb").read
+
+    expect(button).to include(%(button_to "Read the shop's entries again", references_admin_product_preparation_path))
+    expect { described_class.new(client: shopify_client).call }.to raise_error(Shopify::NotReadError, /names not exactly one active location of the shop's own\. #{Regexp.escape(where)}\z/)
+    [ nil, ShopifyHelpers::STOCK_PLACE.merge("isActive" => false) ].each do |location|
+      answer([ hero ], location: location)
+      expect { read }.to raise_error(Shopify::NotReadError, /any more\. #{Regexp.escape(where)}\z/)
+    end
+  end
+
+  it "keeps a SKU the shop left empty as none, never as an empty text" do
+    answer([ inventory_variant(1, sku: ""), inventory_variant(2, product: 2, sku: "   "), inventory_variant(3, product: 3, sku: "made-up-hero") ], variants: 3, products: 3)
+
+    expect(read.variants.map(&:sku)).to eq([ nil, nil, "made-up-hero" ])
+  end
+
   it "asks one query, in a fixed order, searches for nothing, and asks for no order and nothing of a customer" do
     expect(Shopify::Document.operations(described_class::QUERY)).to eq(%w[query])
     expect(Shopify::Document.name(described_class::QUERY)).to eq(described_class::OPERATION)

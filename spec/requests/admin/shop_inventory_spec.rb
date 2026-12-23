@@ -96,6 +96,8 @@ RSpec.describe "Admin shop inventory", type: :request do
       expect(text("#reading [role='status']")).to start_with("Reading the shop's inventory, asked for by anna@example.com")
       expect(html.at_css("main [data-controller='refresh']")["data-refresh-interval-value"]).to eq("5000")
       expect(button).to be_nil
+      # No form to reload away before a first reading; with a list, its filters hold the reload (below).
+      expect(html.at_css("main form#filters")).to be_nil
 
       expect { post admin_shop_inventory_path }.not_to have_enqueued_job
       expect(ShopInventoryReading.count).to eq(1)
@@ -130,12 +132,29 @@ RSpec.describe "Admin shop inventory", type: :request do
       expect(button).to be_present
     end
 
-    it "says so where a reading was never finished, and lets a person start a new one" do
-      ShopInventoryReading.request!(by: "bert@example.com", now: 20.minutes.ago)
-
+    it "does not reload away what a person types in the filters while a reading is under way" do
+      store_inventory(rows)
+      post admin_shop_inventory_path
       open_page
-      expect(text("#reading .note-review")).to start_with("The reading asked for by bert@example.com").and include("was never finished")
+
+      form = html.at_css("main [data-controller='refresh'] form#filters")
+      expect(form["data-action"]).to eq("input->refresh#changed change->refresh#changed")
+      controller = Rails.root.join("app/javascript/controllers/refresh_controller.js").read
+      expect(controller).to include(%(event.target.form?.setAttribute("data-changed", "")), %(if (document.querySelector("form[data-changed]")) return this.schedule()))
+    end
+
+    it "offers the button again after five minutes, and says what holds whether the job is gone or still reads" do
+      ShopInventoryReading.request!(by: "bert@example.com", now: 4.minutes.ago)
+      open_page
+      expect([ button, html.at_css("[data-controller='refresh']").present? ]).to eq([ nil, true ])
+
+      ShopInventoryReading.open.update_columns(created_at: 6.minutes.ago)
+      open_page
+      expect(text("#reading .note-review")).to match(
+        /\AThe reading asked for by bert@example\.com .* has not finished after 5 minutes: it takes longer than expected, the background jobs are not running, or its job was broken off\. If it finishes after all, this page shows it when it is opened again\. You can start a new one, which takes its place: nothing of this one is kept then\.\z/
+      )
       expect(html.at_css("[data-controller='refresh']")).to be_nil
+      expect(button).to be_present
 
       expect { post admin_shop_inventory_path }.to have_enqueued_job(ShopInventoryJob).exactly(:once)
       expect(ShopInventoryReading.order(:id).pluck(:state, :requested_by)).to eq([ %w[failed bert@example.com], %w[reading anna@example.com] ])
@@ -210,6 +229,28 @@ RSpec.describe "Admin shop inventory", type: :request do
 
       get note.at_css("a")["href"]
       expect(titles).to eq(%w[Beta Gamma])
+    end
+
+    it "leads from the warning to as many products as it counts, whatever filters are set" do
+      open_page(q: "alpha", vendor: "Example", status: "ACTIVE", offer: "yes", sort: "available", tab: "kept")
+
+      expect(titles).to eq([])
+      note = html.at_css("#figures .note-review")
+      expect(note.text.squish).to start_with("2 products have")
+      expect(note.at_css("a")["href"]).to eq("/admin/shop_inventory?tab=without_stock#list")
+      get note.at_css("a")["href"]
+      expect(titles.size).to eq(2)
+    end
+
+    it "takes a page number that is no text for the first page" do
+      stub_const("Admin::InventoryList::PER_PAGE", 4)
+      get "/admin/shop_inventory?page=2"
+      expect(titles).to eq(%w[Kept Linked Made])
+
+      get "/admin/shop_inventory?page[]=2"
+      expect([ response.status, titles ]).to eq([ 200, %w[Alpha Beta Delta Gamma] ])
+      get "/admin/shop_inventory?page[a]=2"
+      expect([ response.status, titles ]).to eq([ 200, %w[Alpha Beta Delta Gamma] ])
     end
 
     it "says so where no variant sells without stock" do
