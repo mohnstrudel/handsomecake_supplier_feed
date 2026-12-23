@@ -22,18 +22,32 @@ module Synchronization
   # where that page shows a card the walk has seen; otherwise it reads the
   # page before it, and where that shows none either, it begins at the first
   # page again. That closes the gap listings removed between two slices would
-  # open. A card seen twice is harmless.
+  # open. Within a slice, a page that says the catalogue has fewer listings
+  # than the page before it said tells that listings were removed between
+  # the two requests: cards may have moved up into the page before, so the
+  # walk reads that page again and goes on from it. A card seen twice is
+  # harmless.
   #
   # A refusal (401/403/451, a challenge, robots.txt) blocks the walk until a
   # person resumes it (rule 7); a 429 lets it wait for the next business day;
   # any other error ends the slice, and the third in a row blocks the walk.
-  # Only a page without a next link completes it.
+  # Only a page without a next link completes it, and only where the walk
+  # saw about as many cards as the catalogue said it has
+  # (CatalogWalk::COMPLETE_FROM_PERCENT).
   class CatalogueWalk
     SLICE = 10.minutes
     LAST_MINUTE = 25
     REFUSALS = [ Http::BlockedError, Http::RobotsDisallowedError ].freeze
     # The runs of the synchronisation a slice may follow.
     AFTER = %w[succeeded partial].freeze
+    # A walk reads at most this many times the pages the catalogue's stated
+    # number of listings makes, and a few more, per time it began at the
+    # first page: a page read again at the start of a slice or after listings
+    # were removed is within it, a site whose pages go on without an end is
+    # not. Where no page states a number, the second limit holds.
+    PAGES_FACTOR = 3
+    PAGES_ROOM = 10
+    MAX_PAGES_UNTOLD = 5_000
 
     # outcome: what the slice came to.
     #   read, complete                      it read pages
@@ -77,6 +91,12 @@ module Synchronization
       @pages = 0
       @cards = 0
       @visited = Set.new
+      # What the page read just before, in this slice, said the catalogue
+      # has, and the most cards a page of this slice showed.
+      @told = nil
+      @page_size = 0
+      # The address a slice stepped back to, until it is read.
+      @stepped_back_to = nil
     end
 
     def call
@@ -105,7 +125,7 @@ module Synchronization
       page = @walk.last_page_url.present? ? find_place : nil
       return :stopped if page == :stopped
 
-      url = page ? page.next_page_url.presence : @adapter.catalog_start_url
+      url = page ? page.next_page_url.presence : @walk.start_url
       return complete(page) if url.nil?
 
       loop do
@@ -113,10 +133,11 @@ module Synchronization
         return :stopped unless CatalogWalk.where(id: @walk.id, status: "open").exists?
         raise IncompleteScanError, "The catalogue's pagination loops back to a page of this slice" if @visited.include?(url)
 
+        told_before = @told
         page = @adapter.discover_products(url)
         return :stopped unless record(page, url)
 
-        url = page.next_page_url.presence
+        url = step_back(url, told_before) || page.next_page_url.presence
         return complete(page) if url.nil?
       end
     rescue *REFUSALS => e
@@ -151,8 +172,7 @@ module Synchronization
         count_page
       end
 
-      @walk.with_lock { @walk.update!(last_page_url: nil, previous_page_url: nil, restarts: @walk.restarts + 1) if @walk.open? }
-      EventLog.warn("walk.restarted", supplier: @supplier.slug, walk: @walk.id)
+      restart
       nil
     end
 
@@ -162,6 +182,51 @@ module Synchronization
       nil
     end
 
+    # The walk begins at the first page again: what it kept stays, and
+    # nothing of its place does.
+    def restart
+      @walk.with_lock { @walk.update!(last_page_url: nil, previous_page_url: nil, restarts: @walk.restarts + 1) if @walk.open? }
+      @visited.clear
+      @told = nil
+      @stepped_back_to = nil
+      EventLog.warn("walk.restarted", supplier: @supplier.slug, walk: @walk.id)
+    end
+
+    # The address to read next where the page just read said the catalogue
+    # has fewer listings than the page before it said: listings were removed
+    # between the two requests, and as many cards may have moved up across
+    # the boundary into the page before, where the walk has been. That page
+    # is read again, and the walk goes on from it (so the page just read is
+    # read once more as well). Where more were removed than a page shows, or
+    # no page before is known, it begins at the first page again. nil where
+    # nothing shrank, and after the page that was stepped back to: the walk
+    # reads on from there in any case.
+    #
+    # Listings published meanwhile appear before the first page and move
+    # cards down: a card seen twice. So the number can only hide a card that
+    # moved up while a listing was published below the walk's place in the
+    # same seconds; the second walk is what stands against that.
+    def step_back(address, told_before)
+      if address == @stepped_back_to
+        @stepped_back_to = nil
+        return nil
+      end
+      removed = told_before && @told && (told_before - @told)
+      return nil unless removed&.positive?
+
+      before = @walk.previous_page_url
+      if before.blank? || removed > @page_size
+        restart
+        return @walk.start_url
+      end
+
+      @visited.delete(before)
+      @visited.delete(address)
+      @stepped_back_to = before
+      EventLog.info("walk.stepped_back", supplier: @supplier.slug, walk: @walk.id, removed: removed)
+      before
+    end
+
     # A page that was read and proves no place: its cards are not kept.
     def count_page
       @pages += 1
@@ -169,8 +234,19 @@ module Synchronization
     end
 
     def seen?(page)
-      ids = page.entries.filter_map(&:external_id)
+      ids = with_an_id(page).map(&:external_id)
       ids.any? && CatalogCard.seen_by(@walk).where(supplier_id: @supplier.id, external_id: ids).exists?
+    end
+
+    # The cards of a page the walk keeps: every card an ID was read from,
+    # whether or not its link is a listing's address.
+    def with_an_id(page) = (page.entries + page.unlinked).select { |entry| entry.external_id.present? }.uniq(&:external_id)
+
+    # How many listings the page says the catalogue has, where it says a
+    # number the walk can keep.
+    def told_by(page)
+      total = page.stated&.total
+      total if total&.between?(1, CatalogWalk::MAX_STATED_TOTAL)
     end
 
     # Keeps the page's cards and the walk's place, in one transaction and
@@ -179,25 +255,42 @@ module Synchronization
     def record(page, address)
       @visited << address
       now = @clock.call
-      entries = page.entries.select { |entry| entry.external_id.present? }
-      ids = entries.map(&:external_id)
+      kept = with_an_id(page)
+      ids = kept.map(&:external_id)
+      told = told_by(page)
 
       @walk.with_lock do
         return false unless @walk.open?
 
+        within_the_catalogue!(page, told || @walk.stated_total)
         fresh = ids.size - CatalogCard.seen_by(@walk).where(supplier_id: @supplier.id, external_id: ids).count
-        Cards.upsert(@supplier, @walk, entries, now: now)
+        Cards.upsert(@supplier, @walk, kept, now: now)
         @walk.update!(
           pages_read: @walk.pages_read + 1, cards_seen: @walk.cards_seen + fresh,
-          cards_without_id: @walk.cards_without_id + (page.entries.size - entries.size),
+          # Counted each time a page shows one: such a card has no identity
+          # to know it again by.
+          cards_not_kept: @walk.cards_not_kept + (page.cards - kept.size),
           lowest_id: [ @walk.lowest_id, *ids.grep(/\A\d{1,18}\z/).map(&:to_i) ].compact.min,
-          stated_total: page.stated&.total || @walk.stated_total, last_read_at: now, **place(address)
+          stated_total: told || @walk.stated_total, last_read_at: now, **place(address)
         )
         @pages += 1
         @cards += fresh
-        EventLog.info("walk.page", supplier: @supplier.slug, walk: @walk.id, page: page.page_number, cards: entries.size, fresh: fresh)
+        EventLog.info("walk.page", supplier: @supplier.slug, walk: @walk.id, page: page.page_number, cards: kept.size, fresh: fresh)
       end
+      @told = told
+      @page_size = [ @page_size, page.cards ].max
       true
+    end
+
+    # A walk that has read more pages than the catalogue can have is on a
+    # site whose pages do not end: it stops reading (the slice ends in an
+    # error, and the third blocks the walk).
+    def within_the_catalogue!(page, told)
+      per_page = [ page.cards, 1 ].max
+      pages = told ? (PAGES_FACTOR * ((told + per_page - 1) / per_page)) + PAGES_ROOM : MAX_PAGES_UNTOLD
+      return if @walk.pages_read < pages * (@walk.restarts + 1)
+
+      raise IncompleteScanError, "The walk has read #{@walk.pages_read} pages: more than a catalogue of #{told || 'an unstated number of'} listings has"
     end
 
     # The walk's place after a page at this address: the same after the page
@@ -211,7 +304,10 @@ module Synchronization
     end
 
     # A page without a next link ends the walk, unless the page itself says
-    # that it does not show the catalogue's last listing.
+    # that it does not show the catalogue's last listing, or the walk saw far
+    # fewer cards than the catalogue said it has: then the page was not the
+    # end, the walk is not complete, and it says nothing about what the
+    # catalogue lacks.
     def complete(page)
       if page.stated && !page.stated.end?
         raise IncompleteScanError, "A catalogue page without a next link says it shows #{page.stated.last} of #{page.stated.total} listings"
@@ -221,11 +317,16 @@ module Synchronization
       @walk.with_lock do
         return :stopped unless @walk.open?
 
+        counted = @walk.cards_seen + @walk.cards_not_kept
+        if @walk.cards_needed && counted < @walk.cards_needed
+          raise IncompleteScanError, "A catalogue page without a next link after #{counted} cards, and the catalogue said it has #{@walk.stated_total} listings"
+        end
+
         @walk.update!(
           status: "complete", completed_at: now, errors_in_a_row: 0,
           known_not_seen: Counts.known_not_seen(@walk), dates_out_of_order: Counts.dates_out_of_order(@walk)
         )
-        CatalogCard.seen_by(@walk).update_all(last_complete_walk_id: @walk.id)
+        Cards.complete(@walk)
       end
       :complete
     end
@@ -235,6 +336,8 @@ module Synchronization
     # starts that count again.
     def finish(outcome)
       now = @clock.call
+      # A write that failed leaves on the object what the row does not hold.
+      @walk.reload
       unless outcome == :stopped
         @walk.with_lock do
           changes = { slices: @walk.slices + 1 }
@@ -250,6 +353,12 @@ module Synchronization
       EventLog.info("walk.slice", supplier: @supplier.slug, walk: @walk.id, outcome: outcome.to_s, pages: @pages, cards: @cards,
                                   pages_read: @walk.pages_read, cards_seen: @walk.cards_seen)
       result(outcome)
+    rescue StandardError => e
+      # The walk's own row could not be written: the slice is an error the
+      # hourly entry prints, and its synchronisations stay what they were.
+      @error = e.class.name
+      EventLog.error("walk.crashed", supplier: @supplier.slug, walk: @walk.id, error: @error, backtrace: e.backtrace&.first(5))
+      result(:error)
     end
 
     def result(outcome) = Result.new(walk: @walk, outcome: outcome, pages: @pages, cards: @cards, error: @error)

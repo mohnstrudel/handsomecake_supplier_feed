@@ -1,12 +1,14 @@
 module Synchronization
   class CatalogueWalk
     # The one writer of catalog_cards: what a page's cards show, one row per
-    # listing. A card seen again keeps the walk that saw it first and takes
-    # what the card shows now; the date of its picture moves earlier only, as
-    # a product's does (Synchronization::FirstPicture).
+    # listing, and which complete walk saw a card last. A card seen again
+    # keeps the walk that saw it first and takes what the card shows now; a
+    # title, a picture or an address it no longer shows stays as it was; the
+    # date of its picture moves earlier only, as a product's does
+    # (Synchronization::FirstPicture).
     module Cards
       ON_SEEN_AGAIN = <<~SQL.squish.freeze
-        url = EXCLUDED.url,
+        url = COALESCE(EXCLUDED.url, catalog_cards.url),
         title = COALESCE(EXCLUDED.title, catalog_cards.title),
         thumbnail_url = COALESCE(EXCLUDED.thumbnail_url, catalog_cards.thumbnail_url),
         first_picture_at = LEAST(catalog_cards.first_picture_at, EXCLUDED.first_picture_at),
@@ -33,6 +35,9 @@ module Synchronization
 
         CatalogCard.upsert_all(rows, unique_by: %i[supplier_id external_id], record_timestamps: false, on_duplicate: Arel.sql(ON_SEEN_AGAIN))
       end
+
+      # The walk became complete: its cards are what the catalogue shows.
+      def complete(walk) = CatalogCard.seen_by(walk).update_all(last_complete_walk_id: walk.id)
 
       def known(value, values) = values.include?(value) ? value : nil
     end

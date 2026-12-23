@@ -65,16 +65,18 @@ RSpec.describe Synchronization::CatalogueWalk do
       expect(CatalogCard.column_names.grep(/price|stock|quantity|summary/)).to be_empty
     end
 
-    it "reads the recorded pages: forty cards with their kinds and buttons" do
+    it "reads the recorded pages: forty cards with their kinds and buttons, and is not complete 41 cards into a catalogue of 5,767" do
       stub_fnc_catalog(1 => "catalog_page_1.html", 2 => "catalog_page_2.html")
       stub_walk_page(3, walk_page_html([ 21_500 ]))
-      slice!
 
-      expect(walk.reload).to have_attributes(status: "complete", cards_seen: 41, stated_total: 5767, lowest_id: 21_500)
+      expect(slice!).to have_attributes(outcome: :error, error: "Synchronization::IncompleteScanError")
+
+      expect(walk.reload).to have_attributes(status: "open", cards_seen: 41, cards_not_kept: 0, stated_total: 5767, lowest_id: 21_500, start_url: fnc_catalog_url(1))
       recorded = CatalogCard.where.not(external_id: "21500")
       expect(recorded.group(:kind).count).to eq("pre_order" => 32, "in_stock" => 8)
       expect(recorded.group(:button).count).to eq("choose_options" => 33, "add_to_cart" => 6, "out_of_stock" => 1)
       expect(recorded.where(first_picture_at: nil)).to be_empty
+      expect(recorded.where(url: nil)).to be_empty
     end
 
     it "asks for catalogue pages only, and writes cards and its own row and nothing else" do
@@ -121,12 +123,29 @@ RSpec.describe Synchronization::CatalogueWalk do
       expect(walk.reload).to have_attributes(pages_read: 3, slices: 2)
     end
 
-    it "does not count a card without an ID as a card, and keeps none of it" do
-      stub_walk_catalogue([ [ 110, { id: 109, no_id: true } ] ])
+    it "does not count a card without an ID as a card, keeps none of it, and counts it as not kept" do
+      stub_walk_catalogue([ [ 110, { id: 109, no_id: true }, { id: 108, bare: true } ] ])
       slice!
 
-      expect(walk.reload).to have_attributes(cards_seen: 1, cards_without_id: 1)
+      expect(walk.reload).to have_attributes(status: "complete", cards_seen: 1, cards_not_kept: 2, bears_absence?: false)
       expect(card_ids).to eq([ 110 ])
+    end
+
+    it "keeps a card by its ID where its link is not a listing's address, without an address" do
+      stub_walk_catalogue([ [ 110, { id: 109, href: "https://www.fanaticanimestore.com/reze-2.0/" } ] ], counted: true)
+      slice!
+
+      expect(walk.reload).to have_attributes(status: "complete", cards_seen: 2, cards_not_kept: 0, lowest_id: 109, bears_absence?: true)
+      expect(CatalogCard.find_by!(external_id: "109")).to have_attributes(url: nil, title: "【PRE-ORDER】Stand-in Studio Figure 109", kind: "pre_order", last_complete_walk_id: walk.id)
+    end
+
+    it "begins at the address it was started with" do
+      walk.update!(start_url: fnc_catalog_url(4))
+      slice!
+
+      expect(walk_requests(4)).to have_been_made.once
+      expect(walk_requests(1)).not_to have_been_made
+      expect(card_ids).to eq((101..104).to_a)
     end
   end
 
@@ -183,12 +202,32 @@ RSpec.describe Synchronization::CatalogueWalk do
       expect(walk.reload).to have_attributes(status: "complete", errors_in_a_row: 0, last_error: nil)
 
       other = create(:fnc_supplier, slug: "other", name: "Other")
-      gone = CatalogWalk.create!(supplier: other, status: "open", started_by: "spec", started_at: t0, last_page_url: fnc_catalog_url(3), previous_page_url: fnc_catalog_url(2))
+      gone = create(:catalog_walk, supplier: other, started_at: t0, last_page_url: fnc_catalog_url(3), previous_page_url: fnc_catalog_url(2))
       stub_request(:get, fnc_catalog_url(3)).to_return(status: 404, body: "Not found")
       described_class.new(other, gone, clock: walk_clock).call
       # Neither page proved a place: the walk began at the first page again.
       expect(gone.reload).to have_attributes(restarts: 1, errors_in_a_row: 0, last_error: nil)
       expect(walk_requests(1)).to have_been_made.once
+    end
+
+    it "takes only a card this walk has seen for a place, not one an earlier walk kept" do
+      # 110 to 107 are gone; another walk once kept 104 and 103, which page 3 shows now.
+      earlier = create(:catalog_walk, :complete, supplier: supplier, started_at: t0 - 3.days, completed_at: t0 - 3.days + 5.hours)
+      [ 104, 103 ].each { |id| create(:catalog_card, walk: earlier, external_id: id.to_s) }
+      stub_walk_catalogue([ [ 106, 105 ], [ 104, 103 ], [ 102, 101 ] ])
+
+      slice!
+
+      expect(walk.reload).to have_attributes(restarts: 1)
+      expect(walk_requests(1)).to have_been_made.once
+    end
+
+    it "keeps the page before in mind after the page read last was read again" do
+      stub_walk_catalogue(catalogue)
+      stub_request(:get, fnc_catalog_url(4)).to_return(status: 500, body: "Oops")
+
+      expect(slice!).to have_attributes(outcome: :error, pages: 1)
+      expect(walk.reload).to have_attributes(last_page_url: fnc_catalog_url(3), previous_page_url: fnc_catalog_url(2), pages_read: 4)
     end
 
     it "never asks for an address the site did not give" do
@@ -198,6 +237,130 @@ RSpec.describe Synchronization::CatalogueWalk do
       given = [ supplier.adapter_instance.catalog_start_url, *(2..5).map { |number| fnc_catalog_url(number) } ]
       asked = WebMock::RequestRegistry.instance.requested_signatures.hash.keys.map { |signature| signature.uri.to_s.sub(":443", "") }
       expect(asked - [ "https://www.fanaticanimestore.com/robots.txt" ]).to all(satisfy { |url| given.any? { |address| WebMock::Util::URI.normalize_uri(address).to_s.sub(":443", "") == url } })
+    end
+  end
+
+  # Two cards a page, every page stating its place. A listing removed between
+  # two requests moves every card after it up by one.
+  describe "listings removed while a slice reads" do
+    def page(cards, first, total, next_page: nil) = walk_page_html(cards, next_page: next_page && fnc_catalog_url(next_page), count: "Showing #{first} to #{first + cards.size - 1} of #{total}")
+
+    it "reads the page before again where a page says the catalogue has fewer listings than the page before it said, and misses no card" do
+      # 110 is removed after page 1 was read: 108 moves up into page 1.
+      stub_walk_page_in_turn(1, [ page([ 110, 109 ], 1, 10, next_page: 2), page([ 109, 108 ], 1, 9, next_page: 2) ], seconds: 60)
+      stub_walk_page(2, page([ 107, 106 ], 3, 9, next_page: 3), seconds: 60)
+      stub_walk_page(3, page([ 105, 104 ], 5, 9, next_page: 4), seconds: 60)
+      stub_walk_page(4, page([ 103, 102 ], 7, 9, next_page: 5), seconds: 60)
+      stub_walk_page(5, page([ 101 ], 9, 9), seconds: 60)
+
+      expect(slice!).to have_attributes(outcome: :complete, pages: 7)
+
+      expect(card_ids).to eq((101..110).to_a)
+      expect(walk_requests(1)).to have_been_made.twice
+      expect(walk_requests(2)).to have_been_made.twice
+      expect(walk_requests(3)).to have_been_made.once
+      expect(walk.reload).to have_attributes(status: "complete", cards_seen: 10, stated_total: 9, restarts: 0, pages_read: 7)
+    end
+
+    it "steps back again where listings are removed again, and not for what the page it stepped back to says" do
+      # 110 goes after page 1, 109 while the walk is back on page 1, 108 after that.
+      stub_walk_page_in_turn(1, [ page([ 110, 109 ], 1, 10, next_page: 2), page([ 108, 107 ], 1, 8, next_page: 2), page([ 107, 106 ], 1, 7, next_page: 2) ], seconds: 30)
+      stub_walk_page_in_turn(2, [ page([ 107, 106 ], 3, 9, next_page: 3), page([ 105, 104 ], 3, 7, next_page: 3) ], seconds: 30)
+      stub_walk_page(3, page([ 103, 102 ], 5, 7, next_page: 4), seconds: 30)
+      stub_walk_page(4, page([ 101 ], 7, 7), seconds: 30)
+
+      expect(slice!).to have_attributes(outcome: :complete)
+
+      # Page 1, page 2 (9 < 10: back), page 1 (8, no step: the walk reads on from here), page 2 (7 < 8: back), page 1, page 2, 3, 4.
+      expect(walk_requests(1)).to have_been_made.times(3)
+      expect(walk_requests(2)).to have_been_made.times(3)
+      expect(card_ids).to eq([ *(101..107), 108, 109, 110 ])
+      expect(walk.reload).to have_attributes(status: "complete", restarts: 0, pages_read: 8)
+    end
+
+    it "begins at the first page again where more listings were removed than a page shows" do
+      stub_walk_page_in_turn(1, [ page([ 110, 109 ], 1, 10, next_page: 2), page([ 107, 106 ], 1, 7, next_page: 2) ], seconds: 60)
+      stub_walk_page(2, page([ 105, 104 ], 3, 7, next_page: 3), seconds: 60)
+      stub_walk_page(3, page([ 103, 102 ], 5, 7, next_page: 4), seconds: 60)
+      stub_walk_page(4, page([ 101 ], 7, 7), seconds: 60)
+
+      expect(slice!).to have_attributes(outcome: :complete)
+
+      expect(walk.reload).to have_attributes(status: "complete", restarts: 1, pages_read: 6)
+      expect(walk_requests(1)).to have_been_made.twice
+      expect(walk_requests(2)).to have_been_made.twice
+      # 108 was removed before the walk came to it.
+      expect(card_ids).to eq([ *(101..107), 109, 110 ])
+    end
+
+    it "does not step back where the catalogue grew, or says the same" do
+      stub_walk_page(1, page([ 110, 109 ], 1, 10, next_page: 2))
+      stub_walk_page(2, page([ 109, 108 ], 3, 11, next_page: 3))
+      stub_walk_page(3, page([ 107, 106 ], 5, 11, next_page: 4))
+
+      expect(slice!).to have_attributes(outcome: :read, pages: 3)
+      expect(walk_requests(1)).to have_been_made.once
+      expect(walk_requests(2)).to have_been_made.once
+      expect(walk.reload).to have_attributes(restarts: 0, cards_seen: 5, stated_total: 11)
+    end
+
+    it "does not take the total a slice of the hour before was told for what the page before said" do
+      stub_walk_page(1, page([ 110, 109 ], 1, 10, next_page: 2))
+      stub_walk_page(2, page([ 108, 107 ], 3, 10, next_page: 3))
+      stub_walk_page(3, page([ 106, 105 ], 5, 10, next_page: 4))
+      slice!
+      next_hour!
+      # In the hour between, 110 was removed: page 3 read again shows it, and nothing shrank since.
+      stub_walk_page(3, page([ 105, 104 ], 5, 9, next_page: 4), seconds: 60)
+      stub_walk_page(4, page([ 103, 102 ], 7, 9, next_page: 5), seconds: 60)
+      stub_walk_page(5, page([ 101 ], 9, 9), seconds: 60)
+
+      expect(slice!).to have_attributes(outcome: :complete, pages: 3)
+      expect(walk_requests(2)).to have_been_made.once
+      expect(card_ids).to eq((101..110).to_a)
+    end
+  end
+
+  describe "a catalogue whose pages do not end" do
+    def endless(count: nil)
+      stub_request(:get, %r{\Ahttps://www\.fanaticanimestore\.com/shop-all/}).to_return do |request|
+        walk_clock_advance(1)
+        number = (request.uri.query_values || {}).fetch("page", "1").to_i
+        { status: 200, body: walk_page_html([ 110, 109 ], next_page: fnc_catalog_url(number + 1), count: count), headers: { "Content-Type" => "text/html" } }
+      end
+    end
+
+    it "is read for three times the pages its stated number of listings makes and ten more, and then the slice ends in an error" do
+      endless(count: "Showing 1 to 2 of 4")
+
+      expect(slice!).to have_attributes(outcome: :error, error: "Synchronization::IncompleteScanError", pages: 16)
+      expect(walk.reload).to have_attributes(status: "open", pages_read: 16, cards_seen: 2, errors_in_a_row: 1)
+      expect(walk_requests(17)).to have_been_made.once
+      expect(walk_requests(18)).not_to have_been_made
+
+      # Every later slice ends at its first page: the third blocks the walk.
+      2.times do
+        next_hour!
+        slice!
+      end
+      expect(walk.reload).to have_attributes(status: "blocked", pages_read: 16)
+      expect(walk_requests(18)).not_to have_been_made
+    end
+
+    it "is read for as many pages again each time the walk began at the first page again" do
+      endless(count: "Showing 1 to 2 of 4")
+      walk.update!(pages_read: 16, restarts: 1)
+
+      expect(slice!).to have_attributes(outcome: :error, pages: 16)
+      expect(walk.reload.pages_read).to eq(32)
+    end
+
+    it "is read for a fixed number of pages where no page states a number" do
+      stub_const("Synchronization::CatalogueWalk::MAX_PAGES_UNTOLD", 4)
+      endless
+
+      expect(slice!).to have_attributes(outcome: :error, error: "Synchronization::IncompleteScanError", pages: 4)
+      expect(walk.reload).to have_attributes(pages_read: 4, stated_total: nil)
     end
   end
 
@@ -305,6 +468,46 @@ RSpec.describe Synchronization::CatalogueWalk do
       expect(walk.reload).to have_attributes(status: "open", errors_in_a_row: 1, last_error: "NoMethodError", pages_read: 0, cards_seen: 0)
     end
 
+    it "ends the slice in an error where its own row cannot be written, and leaves on the row what the row had" do
+      stub_walk_catalogue(catalogue)
+      failed = false
+      allow(walk).to receive(:update!).and_wrap_original do |original, changes|
+        next original.call(changes) if failed || !changes.key?(:pages_read)
+
+        failed = true
+        walk.assign_attributes(changes)
+        raise ActiveRecord::RangeError, "out of range"
+      end
+
+      result = nil
+      expect { result = slice! }.not_to raise_error
+
+      expect(result).to have_attributes(outcome: :error, error: "ActiveRecord::RangeError", pages: 0)
+      expect(CatalogWalk.find(walk.id)).to have_attributes(status: "open", pages_read: 0, cards_seen: 0, slices: 1, errors_in_a_row: 1, last_error: "ActiveRecord::RangeError")
+      expect(CatalogCard.count).to eq(0)
+    end
+
+    it "is an error, and no exception, where even the slice's end cannot be written" do
+      stub_walk_catalogue(catalogue)
+      allow(walk).to receive(:reload).and_wrap_original do |original|
+        raise ActiveRecord::ConnectionNotEstablished, "gone" if walk.pages_read.positive?
+
+        original.call
+      end
+
+      result = nil
+      expect { result = slice! }.not_to raise_error
+      expect(result).to have_attributes(outcome: :error, error: "ActiveRecord::ConnectionNotEstablished")
+    end
+
+    it "takes a total the column cannot hold for no total, and reads on" do
+      stub_walk_page(1, walk_page_html([ 110, 109 ], next_page: fnc_catalog_url(2), count: "Showing 1 to 2 of 99999999999999999999"))
+      stub_walk_page(2, walk_page_html([ 108, 107 ]))
+
+      expect(slice!).to have_attributes(outcome: :complete, error: nil)
+      expect(walk.reload).to have_attributes(status: "complete", stated_total: nil, cards_seen: 4, bears_absence?: false)
+    end
+
     it "is an error where the pagination loops, and the walk is not complete" do
       stub_walk_page(1, walk_page_html([ 110, 109 ], next_page: fnc_catalog_url(2)))
       stub_walk_page(2, walk_page_html([ 108, 107 ], next_page: fnc_catalog_url(1)), seconds: 1)
@@ -330,6 +533,58 @@ RSpec.describe Synchronization::CatalogueWalk do
 
       expect(slice!).to have_attributes(outcome: :complete)
       expect(walk.reload).to have_attributes(status: "complete", stated_total: 4, cards_seen: 4)
+    end
+
+    # The review's case: page 1 states 2000, page 2 has neither a next link nor a count.
+    it "is not reached far short of what the catalogue said it has, and the walk is no basis for anything" do
+      stub_walk_page(1, walk_page_html((1981..2000).to_a.reverse, next_page: fnc_catalog_url(2), count: "Showing 1 to 20 of 2000"), seconds: 1)
+      stub_walk_page(2, walk_page_html((1961..1980).to_a.reverse), seconds: 1)
+
+      expect(slice!).to have_attributes(outcome: :error, error: "Synchronization::IncompleteScanError")
+      expect(walk.reload).to have_attributes(status: "open", completed_at: nil, cards_seen: 40, stated_total: 2000, errors_in_a_row: 1)
+      expect(CatalogCard.where.not(last_complete_walk_id: nil)).to be_empty
+      expect(CatalogWalk.absence_basis(supplier)).to be_nil
+
+      # The page is no end the next hour either: the third such slice blocks the walk.
+      2.times do
+        next_hour!
+        slice!
+      end
+      expect(walk.reload).to have_attributes(status: "blocked", last_error: "Synchronization::IncompleteScanError")
+    end
+
+    it "is reached with room for the listings published while the walk read: 38 cards of 40, not 37" do
+      last_page = ->(cards) { walk_page_html(cards, count: nil) }
+      stub_walk_page(1, walk_page_html((21..40).to_a.reverse, next_page: fnc_catalog_url(2), count: "Showing 1 to 20 of 40"), seconds: 1)
+      stub_walk_page(2, last_page.call((4..20).to_a.reverse), seconds: 1)
+      expect(slice!).to have_attributes(outcome: :error)
+      expect(walk.reload).to have_attributes(status: "open", cards_seen: 37)
+
+      next_hour!
+      stub_walk_page(2, last_page.call((3..20).to_a.reverse), seconds: 1)
+      expect(slice!).to have_attributes(outcome: :complete)
+      expect(walk.reload).to have_attributes(status: "complete", cards_seen: 38, stated_total: 40)
+    end
+
+    it "counts the cards it could not keep among those it read" do
+      stub_walk_page(1, walk_page_html([ 110, 109, { id: 108, bare: true } ], count: "Showing 1 to 3 of 3"))
+
+      expect(slice!).to have_attributes(outcome: :complete)
+      expect(walk.reload).to have_attributes(cards_seen: 2, cards_not_kept: 1)
+    end
+
+    it "is not reached by a walk a person stopped at that very moment" do
+      stub_walk_catalogue([ [ 110, 109 ] ])
+      allow(Synchronization::CatalogueWalk::Counts).to receive(:known_not_seen).and_call_original
+      allow(EventLog).to receive(:info).and_wrap_original do |original, event, **context|
+        original.call(event, **context)
+        CatalogWalk.where(id: walk.id).update_all(status: "stopped", stopped_at: Time.current, stopped_by: "spec") if event == "walk.page"
+      end
+
+      expect(slice!).to have_attributes(outcome: :stopped)
+      expect(walk.reload).to have_attributes(status: "stopped", completed_at: nil, slices: 0)
+      expect(CatalogCard.where.not(last_complete_walk_id: nil)).to be_empty
+      expect(Synchronization::CatalogueWalk::Counts).not_to have_received(:known_not_seen)
     end
 
     it "is not reached by a walk that ran out of time on its last page but one" do
@@ -491,6 +746,22 @@ RSpec.describe Synchronization::CatalogueWalk do
       )
       expect(CatalogCard.find_by!(external_id: "109")).to have_attributes(first_picture_at: Time.utc(2026, 2, 2), button: "out_of_stock", kind: nil)
       expect(walk.reload).to have_attributes(status: "complete", cards_seen: 2)
+    end
+
+    it "keeps the title, the picture and the address a card no longer shows, and takes the address and the button it shows now" do
+      stub_walk_catalogue([ [ { id: 110, button: "Add To Cart" }, 109 ] ])
+      slice!
+      before = CatalogCard.find_by!(external_id: "110").attributes.slice("title", "thumbnail_url", "url")
+      next_hour!
+      again = CatalogWalk.start!(supplier, by: "spec")
+      bare = walk_card_html(id: 110, button: nil, href: "https://www.fanaticanimestore.com/reze-2.0/").sub(/<h3 class="card-title">.*?<\/h3>/m, "").sub(/<img[^>]*>/, "").sub(/ data-name="[^"]*"/, "")
+      moved = walk_card_html(id: 109, href: "https://www.fanaticanimestore.com/product-109-renamed/")
+      stub_walk_page(1, walk_page_html([]).sub('<ul class="productGrid">', %(<ul class="productGrid">#{bare}#{moved})))
+      slice!(again)
+
+      expect(again.reload).to be_complete
+      expect(CatalogCard.find_by!(external_id: "110")).to have_attributes(**before, button: nil, last_seen_walk_id: again.id)
+      expect(CatalogCard.find_by!(external_id: "109")).to have_attributes(url: "https://www.fanaticanimestore.com/product-109-renamed/")
     end
 
     it "counts a card once in a walk that reads it twice" do

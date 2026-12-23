@@ -5,18 +5,19 @@ module CatalogueWalkHelpers
   WALK_PICTURE_TIME = Time.utc(2026, 11, 1, 12).to_i
 
   # A card: an ID, or a hash with :id and what differs from the plain card
-  # (:title, :categories, :button, :picture_at, and :no_id for a card whose
-  # ID is no number).
+  # (:title, :categories, :button, :picture_at, :no_id for a card whose ID
+  # is no number, :href for another link than the listing's address, and
+  # :bare for a card without the ID's attribute).
   def walk_card_html(card)
     card = { id: card } unless card.is_a?(Hash)
     id = card.fetch(:id).to_s
-    url = "#{FncHelpers::FNC_BASE}/product-#{id}/"
+    url = card.fetch(:href, "#{FncHelpers::FNC_BASE}/product-#{id}/")
     title = card.fetch(:title, "【PRE-ORDER】Stand-in Studio Figure #{id}")
     categories = card.fetch(:categories, "Shop All, Shop All/Pre-Order, PRODUCTS")
     button = card.fetch(:button, "Choose Options")
     picture_at = card.fetch(:picture_at, WALK_PICTURE_TIME + id.to_i).to_i
     <<~HTML
-      <li class="product"><article class="card" data-entity-id="#{card[:no_id] ? 'none' : id}" data-name="#{title}" data-product-category="#{categories}">
+      <li class="product"><article class="card" #{%(data-entity-id="#{card[:no_id] ? 'none' : id}") unless card[:bare]} data-name="#{title}" data-product-category="#{categories}">
         <figure class="card-figure"><a class="card-figure__link" href="#{url}"><div class="card-img-container">
           <img class="card-image" src="https://cdn11.bigcommerce.com/s-5s1ah0hhi7/images/stencil/698x707/products/#{id}/1/a.#{picture_at}.jpg?c=2" alt="#{title}">
         </div></a></figure>
@@ -39,10 +40,14 @@ module CatalogueWalkHelpers
 
   # stub_walk_catalogue([ [ 110, 109 ], [ 108, 107 ] ]): page 1 links page 2,
   # the last page has no next link. Every answer moves the clock on.
-  def stub_walk_catalogue(pages, seconds: 240)
+  # counted: every page states its place ("Showing 3 to 4 of 4").
+  def stub_walk_catalogue(pages, seconds: 240, counted: false)
+    total = pages.sum(&:size)
     pages.each_with_index do |cards, index|
       number = index + 1
-      html = walk_page_html(cards, next_page: (fnc_catalog_url(number + 1) if number < pages.size))
+      first = pages.first(index).sum(&:size) + 1
+      count = "Showing #{first} to #{first + cards.size - 1} of #{total}" if counted
+      html = walk_page_html(cards, next_page: (fnc_catalog_url(number + 1) if number < pages.size), count: count)
       stub_walk_page(number, html, seconds: seconds)
     end
   end
@@ -51,6 +56,16 @@ module CatalogueWalkHelpers
     stub_request(:get, fnc_catalog_url(number)).to_return do
       walk_clock_advance(seconds)
       { status: 200, body: html, headers: { "Content-Type" => "text/html; charset=UTF-8" } }
+    end
+  end
+
+  # A page that answers differently from request to request: the answers in
+  # their order, the last one from then on.
+  def stub_walk_page_in_turn(number, htmls, seconds: 240)
+    answers = htmls.dup
+    stub_request(:get, fnc_catalog_url(number)).to_return do
+      walk_clock_advance(seconds)
+      { status: 200, body: answers.size > 1 ? answers.shift : answers.first, headers: { "Content-Type" => "text/html; charset=UTF-8" } }
     end
   end
 
