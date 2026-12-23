@@ -103,6 +103,145 @@ RSpec.describe "rake suppliers:*" do
     expect(SyncRun.count).to eq(1)
   end
 
+  # #114, part 2: the walk of the whole catalogue. The task opens, stops and
+  # resumes it and says where it stands; only suppliers:sync reads it on.
+  describe "suppliers:catalogue" do
+    # Minute 0: a slice may read. The spec's time stands still, so a slice
+    # reads to the end of the stand-in catalogue.
+    around { |example| travel_to(Time.utc(2026, 12, 23, 10, 0)) { example.run } }
+
+    def no_request = expect(a_request(:any, /.*/)).not_to have_been_made
+
+    it "says that there is no walk yet, and asks the supplier nothing" do
+      expect(invoke("suppliers:catalogue")).to eq("fnc: no walk of the catalogue yet. START=yes BY=<who> opens one.\n")
+      expect(CatalogWalk.count).to eq(0)
+      no_request
+    end
+
+    it "opens a walk with START=yes and BY, reads nothing itself and says who reads it on" do
+      output = invoke("suppliers:catalogue", "fnc", env: { "START" => "yes", "BY" => "owner" })
+
+      expect(CatalogWalk.sole).to have_attributes(status: "open", started_by: "owner", pages_read: 0, supplier_id: supplier.id)
+      expect(output).to include("fnc: walk ##{CatalogWalk.sole.id} open, started 2026-12-23T10:00:00Z", "pages read: 0 in 0 slices",
+                                "The hourly suppliers:sync reads it on after its own run: up to 10 minutes, never past minute 25.",
+                                "\"Not on the catalogue\" cannot be said: not two complete walks of the last 30 days.")
+      expect(output).not_to include("owner")
+      no_request
+      expect([ SyncRun.count, Product.count, CatalogCard.count ]).to eq([ 0, 0, 0 ])
+    end
+
+    it "refuses a start without BY, a second start, and a word that is not yes" do
+      expect { invoke("suppliers:catalogue", env: { "START" => "yes" }) }.to raise_error(SystemExit).and output(/Refused: Say who starts the walk/).to_stderr
+      expect { invoke("suppliers:catalogue", env: { "START" => "1", "BY" => "owner" }) }.to raise_error(SystemExit).and output(/START=yes is the word/).to_stderr
+      expect(CatalogWalk.count).to eq(0)
+
+      invoke("suppliers:catalogue", env: { "START" => "yes", "BY" => "owner" })
+      expect { invoke("suppliers:catalogue", env: { "START" => "yes", "BY" => "owner" }) }
+        .to raise_error(SystemExit).and output(/Refused: A walk of fnc is unfinished already \(open\)/).to_stderr
+      expect(CatalogWalk.count).to eq(1)
+    end
+
+    it "refuses two words at once, and a word without a supplier where several are active" do
+      expect { invoke("suppliers:catalogue", env: { "START" => "yes", "STOP" => "yes", "BY" => "owner" }) }
+        .to raise_error(SystemExit).and output(/one of START=yes, STOP=yes and RESUME=yes/).to_stderr
+
+      create(:supplier, slug: "second")
+      expect { invoke("suppliers:catalogue", env: { "START" => "yes", "BY" => "owner" }) }.to raise_error(SystemExit).and output(/Name the supplier/).to_stderr
+      expect(CatalogWalk.count).to eq(0)
+    end
+
+    it "stops a walk with STOP=yes and BY, and refuses where none is unfinished" do
+      expect { invoke("suppliers:catalogue", env: { "STOP" => "yes", "BY" => "owner" }) }
+        .to raise_error(SystemExit).and output(/Refused: No walk of fnc is unfinished/).to_stderr
+
+      walk = create(:catalog_walk, supplier: supplier)
+      expect { invoke("suppliers:catalogue", env: { "STOP" => "yes" }) }.to raise_error(SystemExit).and output(/Refused: Say who stops the walk/).to_stderr
+      output = invoke("suppliers:catalogue", env: { "STOP" => "yes", "BY" => "owner" })
+
+      expect(walk.reload).to have_attributes(status: "stopped", stopped_by: "owner")
+      expect(output).to include("stopped", "Stopped 2026-12-23T10:00:00Z.")
+      no_request
+    end
+
+    it "resumes a blocked walk with RESUME=yes and BY, and no other" do
+      walk = create(:catalog_walk, supplier: supplier)
+      expect { invoke("suppliers:catalogue", env: { "RESUME" => "yes", "BY" => "owner" }) }
+        .to raise_error(SystemExit).and output(/Refused: The walk is open: only a blocked walk is resumed/).to_stderr
+
+      walk.block!("Http::BlockedError")
+      expect(invoke("suppliers:catalogue")).to include("blocked", "last error: Http::BlockedError", "nothing is read until RESUME=yes BY=<who>")
+      output = invoke("suppliers:catalogue", env: { "RESUME" => "yes", "BY" => "owner" })
+
+      expect(walk.reload).to have_attributes(status: "open", resumed_by: "owner")
+      expect(output).to include("walk ##{walk.id} open")
+      no_request
+    end
+
+    it "says of a complete walk what it counted, and when \"not on the catalogue\" can be said" do
+      create(:catalog_walk, :complete, supplier: supplier, started_at: 9.days.ago, completed_at: 8.days.ago)
+      create(:catalog_walk, :complete, supplier: supplier, started_at: 30.hours.ago, completed_at: 1.day.ago,
+                                       pages_read: 289, slices: 6, cards_seen: 5767, stated_total: 5767, lowest_id: 1200, known_not_seen: 3, dates_out_of_order: 41)
+      output = invoke("suppliers:catalogue", "fnc")
+
+      expect(output).to include("complete", "pages read: 289 in 6 slices", "cards: 5767 of 5767 the catalogue states, lowest ID 1200",
+                                "Known listings read lately that it did not see: 3. Cards dated later than a card with a higher ID: 41.",
+                                "\"Not on the catalogue\" can be said: two complete walks of the last 30 days.")
+      no_request
+    end
+
+    it "is read on by suppliers:sync after the supplier's own run, which goes first" do
+      invoke("suppliers:catalogue", env: { "START" => "yes", "BY" => "owner" })
+      order = []
+      allow(Synchronization::Runner).to receive(:new).and_wrap_original do |original, *arguments, **options|
+        order << :sync
+        original.call(*arguments, **options)
+      end
+      allow(Synchronization::CatalogueWalk).to receive(:after_sync).and_wrap_original do |original, *arguments, **options|
+        order << :walk
+        original.call(*arguments, **options)
+      end
+
+      output = invoke("suppliers:sync")
+
+      expect(order).to eq(%i[sync walk])
+      expect(output).to match(/fnc\s+initial\s+succeeded\s+pages=1 discovered=2 created=2/)
+      expect(output).to match(/fnc\s+catalogue\s+complete\s+slice=complete pages=1 cards=2 read=1 seen=2\n/)
+      expect(CatalogWalk.sole).to have_attributes(status: "complete", cards_seen: 2)
+      expect(CatalogCard.order(:external_id).pluck(:external_id)).to eq(%w[21577 21615])
+      expect(supplier.sync_runs.sole.status).to eq("succeeded")
+    end
+
+    it "exits non-zero when the slice was refused, so that the scheduler log shows it" do
+      create(:catalog_walk, supplier: supplier)
+      page = { status: 200, body: fnc_catalog_html(%w[messmer yagami]), headers: { "Content-Type" => "text/html; charset=UTF-8" } }
+      stub_request(:get, fnc_catalog_url(1)).to_return(page, { status: 403, body: "Forbidden" })
+
+      expect { invoke("suppliers:sync") }.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
+      expect(supplier.sync_runs.sole.status).to eq("succeeded")
+      expect(CatalogWalk.sole).to be_blocked
+    end
+
+    it "is read on by no other task: not by an initial synchronisation, a refresh or a retry" do
+      walk = create(:catalog_walk, supplier: supplier)
+
+      invoke("suppliers:initial_sync", "fnc", env: { "PAGES" => "1" })
+      invoke("suppliers:sync", "fnc", env: { "PAGES" => "1" })
+      invoke("suppliers:refresh_existing")
+      invoke("suppliers:retry_failed")
+
+      expect(walk.reload).to have_attributes(status: "open", pages_read: 0, slices: 0)
+      expect(CatalogCard.count).to eq(0)
+    end
+
+    it "reads no slice from suppliers:sync past minute 25" do
+      walk = create(:catalog_walk, supplier: supplier)
+      travel_to(Time.utc(2026, 12, 23, 10, 25))
+
+      expect(invoke("suppliers:sync")).to match(/catalogue\s+open\s+slice=too_late pages=0/)
+      expect(walk.reload.pages_read).to eq(0)
+    end
+  end
+
   it "suppliers:status prints the state without touching the supplier" do
     invoke("suppliers:sync")
     WebMock.reset!
