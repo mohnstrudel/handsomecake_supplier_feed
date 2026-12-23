@@ -291,6 +291,26 @@ RSpec.describe DailyReportMailer do
     expect(sources.join).not_to match(/\braw\b|html_safe|<%==/)
   end
 
+  # #114.
+  it "tells new listings from those that were older at the supplier, and renders a stored row of version 8 as before" do
+    create_list(:product, 2, first_seen_at: now - 1.hour, first_picture_at: now - 2.hours)
+    create(:product, first_seen_at: now - 1.hour, first_picture_at: now - 30.days)
+    report = stored_report
+    mail = mail_of(report).message
+
+    expect(mail.text_part.body.to_s).to include("NUMBERS OF THE PERIOD\nListings new at the supplier: 2\nListings read for the first time, older at the supplier: 1\nListings the supplier changed: 0")
+    expect(Nokogiri::HTML5(mail.html_part.body.to_s).css("table.rows td").first(4).map(&:text)).to eq(
+      [ "Listings new at the supplier", "2", "Listings read for the first time, older at the supplier", "1" ]
+    )
+
+    numbers = report.content["numbers"].except("listings_new_at_supplier", "listings_old_at_first_sight").merge("listings_first_seen" => 7)
+    older = DailyReport.create!(day: Date.new(2026, 12, 14), period_start: now, period_end: now + 1.day, content: report.content.merge("version" => 8, "numbers" => numbers))
+    mail = mail_of(DailyReport.find(older.id)).message
+    expect(mail.text_part.body.to_s).to include("NUMBERS OF THE PERIOD\nListings first seen: 7\nListings the supplier changed: 0")
+    expect(Nokogiri::HTML5(mail.html_part.body.to_s).css("table.rows td").first(2).map(&:text)).to eq([ "Listings first seen", "7" ])
+    [ mail.text_part, mail.html_part ].each { |part| expect(part.body.to_s).not_to include("new at the supplier") }
+  end
+
   # #76.
   it "tells the changes of owner switches in both parts, a personal one without values, and renders stored reports of versions 4 and 5" do
     owner = create_owner(email: "owner@example.com")
@@ -298,7 +318,7 @@ RSpec.describe DailyReportMailer do
     confirmed_save("SCRAPER_CONTACT", "contact@example.com", owner: owner)
     SettingChange.update_all(created_at: now - 1.hour)
     report = stored_report
-    expect(report.content["version"]).to eq(8)
+    expect(report.content["version"]).to eq(9)
     mail = mail_of(report).message
 
     [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|

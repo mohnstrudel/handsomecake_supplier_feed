@@ -60,7 +60,12 @@ JOINED LISTINGS (<%= joined["total"] %>)
 <% if (numbers = @content["numbers"]) %>
 
 NUMBERS OF THE PERIOD
+<% if numbers.key?("listings_new_at_supplier") %>
+Listings new at the supplier: <%= numbers["listings_new_at_supplier"] %>
+Listings read for the first time, older at the supplier: <%= numbers["listings_old_at_first_sight"] %>
+<% else %>
 Listings first seen: <%= numbers["listings_first_seen"] %>
+<% end %>
 Listings the supplier changed: <%= numbers["listings_changed"] %> (<%= report_counts(numbers["changes_by_kind"]) %>)
 Prepared products taken in: <%= numbers["prepared_taken_in"] %>
 Prepared products prepared again: <%= numbers["prepared_again"] %>
