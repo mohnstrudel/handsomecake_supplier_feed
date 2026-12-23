@@ -48,7 +48,9 @@ RSpec.describe "The controllers of the product page" do
 
     expect(set).to eq(
       "context" => %w[hidden href], "tabs" => %w[aria-labelledby aria-pressed aria-selected data-compare data-tabs-ready hidden role tabindex], "viewer" => [],
-      "changes" => %w[data-changed hidden], "autogrow" => %w[data-value], "copy" => %w[hidden], "menu" => %w[open], "refresh" => []
+      "changes" => %w[data-changed hidden], "autogrow" => %w[data-value], "copy" => %w[hidden], "menu" => %w[open],
+      # The mark of a form that was typed in, which its own reload looks for (#51: the filters of "Shop inventory" while a reading is under way).
+      "refresh" => %w[data-changed]
     )
     # The only property written is the one beforeunload requires.
     expect(PRODUCT_CONTROLLERS.flat_map { |name| code(name).scan(/\b(?!this\.)\w+\.(\w+) = /).flatten }).to eq([ "returnValue" ])
@@ -158,6 +160,15 @@ RSpec.describe "The controllers of the product page" do
   it "does not reload while a form of the page is changed, and looks again after its interval" do
     expect(body("refresh", "reload()")).to eq('if (document.querySelector("form[data-changed]")) return this.schedule() window.Turbo.visit(window.location.href, { action: "replace" })')
     expect(body("refresh", "schedule()")).to eq("this.timer = setTimeout(() => this.reload(), this.intervalValue)")
+  end
+
+  it "lets a form that no other controller watches mark itself, and nothing else" do
+    expect(body("refresh", "changed(event)")).to eq('event.target.form?.setAttribute("data-changed", "")')
+    # Only a filter form says so: a form that writes is changes_controller.js's, or is sent at once.
+    views = Dir[Rails.root.join("app/views/admin/**/*.erb")].select { |path| File.read(path).include?("refresh#") }
+    expect(views.map { |path| Pathname(path).relative_path_from(Rails.root).to_s }).to eq(%w[app/views/admin/shop_inventory/_filters.html.erb])
+    expect(File.read(views.sole).scan(/[\w>-]+refresh#\w+/)).to eq(%w[input->refresh#changed change->refresh#changed])
+    expect(File.read(views.sole)).to include("method: :get")
   end
 
   it "copies a text the server wrote and shows the word the server wrote" do
