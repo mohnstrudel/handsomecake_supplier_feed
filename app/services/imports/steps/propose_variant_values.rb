@@ -130,6 +130,9 @@ module Imports
         prepared.shop_product.nil? && prepared.open_review_reasons.any? { |entry| entry["step"] == step_name && WAITING.include?(entry["code"]) }
       end
 
+      # A doubt of this step nobody accepted yet.
+      def doubted? = prepared.open_review_reasons.any? { |entry| entry["step"] == step_name && entry["code"] == "variant_values_unconfirmed" }
+
       def step_name = self.class.step_name
 
       def description_lines = @description_lines ||= ListingDescription.for(product)
@@ -157,7 +160,7 @@ module Imports
 
       def values = @values ||= ShopValues.new
       def listed = @listed ||= product.variants.to_a
-      def proposal = @proposal ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, description: description_lines)
+      def proposal = @proposal ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, description: description_lines, doubted: doubted?)
       # The values read as before the supplier's letter was filler (#96, BB).
       def earlier = @earlier ||= VariantProposal.new(values: values, listed: listed, prepared: prepared.variants.to_a, labels: false)
 

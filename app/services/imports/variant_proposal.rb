@@ -112,9 +112,11 @@ module Imports
     # (Imports::ListingDescription), for the supplier's own wording of its
     # versions (owner, 2026-12-21, #96); nil where there is none. labels:
     # whether a supplier's letter before a value is filler (#96, BB); false
-    # reads the values as before, for the step's earlier shapes.
-    def initialize(values:, listed:, prepared:, description: nil, labels: true)
+    # reads the values as before, for the step's earlier shapes. doubted:
+    # whether a doubt about the values the variants hold is open.
+    def initialize(values:, listed:, prepared:, description: nil, labels: true, doubted: false)
       @description = description
+      @doubted = doubted
       @labels = labels
       @values = values
       @listed = listed
@@ -445,6 +447,7 @@ module Imports
       combos, plain = entries.partition(&:combination?)
       comparison = described && comparison(plain, described)
       unwritten(option, plain) if described
+      keep_colours(option, plain) if version_options.include?(option) && !pending_options.include?(option)
       used = colours(option, plain)
       used = true if comparison && !apart?(plain, used) && shown_colours(option, plain, comparison)
       combinations(option, combos, used)
@@ -583,6 +586,27 @@ module Imports
       end
       plain.each do |entry|
         entry.edition, entry.edition_origin = held[entry.text] if held.key?(entry.text)
+      end
+    end
+
+    # The colours the versions of an option hold tell them apart, and none
+    # has a letter: they stay too, and a bare letter stays no edition (#101).
+    # Without it a set's Combo, or a person's edition for one version, which
+    # keep the option from being compared again, would turn the others into
+    # letters. Not while a doubt about the values is open: a colour nobody
+    # confirmed is not settled by a later run.
+    def keep_colours(option, plain)
+      return if @doubted
+
+      held = plain.map { |entry| holders(option).find { |text, prepared| text == entry.text && prepared&.color.present? }&.last }
+      return if held.any?(&:nil?) || held.map(&:color).uniq.size < plain.size
+      return if held.any? { |prepared| prepared.edition.to_s.match?(LETTER) }
+
+      plain.zip(held).each do |entry, prepared|
+        entry.color = prepared.color
+        # A person's colour is locked on its variant, whatever is proposed.
+        entry.color_origin = prepared.origin_of("color") == "supplier" ? "supplier" : "model"
+        entry.edition = entry.edition_origin = nil if bare_letter?(entry)
       end
     end
 

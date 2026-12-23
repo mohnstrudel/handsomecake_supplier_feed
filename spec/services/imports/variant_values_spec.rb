@@ -2076,6 +2076,37 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(review_codes(prepared)).to be_empty
       end
 
+      # A set's Combo, and a person's edition for one version, keep the
+      # option from being compared again: what the versions hold stays.
+      it "stay on a later run, also beside a set or a version a person named, and no bare letter comes back" do
+        red_and_blue = { "A" => in_colour("Red"), "B" => in_colour("Blue") }
+        with_set = versions([ "A", "B", "A+B set" ], readings: { "A+B set" => { "combines" => [ 1, 2 ] } }, shown: red_and_blue, external_id: "set")
+        held = rows(with_set)
+        # A run the model refused in between changes nothing of it.
+        AiResult.delete_all
+        stub_model("Pair set") { openai_http(openai_refusal) }
+        prepare(with_set.reload, force: %w[variant_values])
+        expect(rows(with_set).first(2)).to eq(held.first(2))
+        AiResult.delete_all
+        stub_model("Pair set", { "A+B set" => { "combines" => [ 1, 2 ] } })
+        prepare(with_set.reload, force: %w[variant_values])
+        expect(rows(with_set)).to eq(held)
+        expect(with_set.reload.state).to eq("ready")
+
+        by_person = versions(%w[A B], shown: red_and_blue, external_id: "person")
+        Imports::Decisions.new(by_person, by: "owner@example.com").correct_variant(by_person.variants.order(:id).first, "edition" => "Limited")
+        prepare(by_person.reload, force: %w[variant_values])
+        expect(rows(by_person).map { |row| row.first(2) }).to eq([ %w[Limited Red], %w[Regular Blue] ])
+      end
+
+      it "are not settled by a later run while a doubt about them is open" do
+        prepared = versions([ "A", "B", "A+B set" ], readings: { "A+B set" => { "combines" => [ 1, 2 ] } }, shown: { "A" => in_colour("Red"), "B" => in_colour("Blue") })
+        prepared.update_columns(review_reasons: [ { "step" => "variant_values", "code" => "variant_values_unconfirmed", "detail" => "The colour Red is not written." } ])
+        prepare(prepared.reload, force: %w[variant_values])
+
+        expect(rows(prepared).map { |row| row.first(2) }).to eq([ [ "A", nil ], [ "B", nil ], [ "Combo", nil ] ])
+      end
+
       it "are no evidence for a bare letter of a compared option on the words' reading alone" do
         prepared = versions([ "A", "B", "Blue dress" ], readings: { "A" => { "colour" => "White" }, "B" => { "colour" => "Red" }, "Blue dress" => { "colour" => "Blue" } })
 

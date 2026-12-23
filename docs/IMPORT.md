@@ -845,7 +845,10 @@ a first proposal**: once a variant of the option holds an edition, the
 option is not compared again, and the editions it holds are kept on later
 runs, like a letter (the regular edition a variant got because the option
 gave none aside). A later run reads the words again, so a doubt about a
-value the model gave stays a doubt, but does not move them. A version the supplier adds later is
+value the model gave stays a doubt, but does not move them. Colours that tell
+the versions apart are kept in the same way, also where a set's `Combo` or a
+person's edition for one version keeps the option from being compared again,
+unless a doubt about them is open (#101). A version the supplier adds later is
 proposed alone: the next letter beside letters; beside written-out
 editions it waits for a person. Existing proposals made before this rule
 (Caleb's "A" / "With LED" among them) stay as they are; a person corrects
