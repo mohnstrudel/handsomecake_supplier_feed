@@ -1,8 +1,10 @@
 require "rails_helper"
 
-# A listing behind the kept stock whose page was not found is read again the
-# same day, hours apart, until it is found or counts as gone (#110). The
-# threshold is the synchronisation's: this check only adds readings.
+# A listing behind the kept stock whose page was not found is read again
+# hours apart, as soon as an answer counts, until it is found or counts as
+# gone (#110). The threshold and when an answer counts are the
+# synchronisation's (Synchronization::NotFoundCount): this check only adds
+# readings.
 RSpec.describe Stock::NotFoundCheck do
   let(:zone) { FeedSettings.business_time_zone }
   let!(:supplier) { create(:fnc_supplier) }
@@ -41,7 +43,8 @@ RSpec.describe Stock::NotFoundCheck do
   end
 
   # Any other run of the synchronisation asks for the listings: the
-  # morning's job, a refresh by hand.
+  # morning's job, a refresh by hand. It leaves out a listing whose answer
+  # would not count yet, as every run does.
   def asked(*names, time:, day: "2027-01-15")
     travel_to(at(time, day: day))
     Synchronization::Runner.new(supplier, mode: "refresh", trigger: "spec", options: { product_ids: names.map { |name| product(name).id }, detail_limit: names.size }).call
@@ -54,12 +57,13 @@ RSpec.describe Stock::NotFoundCheck do
 
   it "holds the numbers the plan chose: four hours, ten readings a day, more than five at once" do
     expect([ described_class::GAP, described_class::PER_DAY, described_class::MANY ]).to eq([ 4.hours, 10, 5 ])
+    expect(described_class::GAP).to equal(Synchronization::NotFoundCount::GAP)
     # No fewer answers than before: the threshold and its minimum are the synchronisation's.
     expect(FeedSettings.not_found_threshold).to eq(3)
     expect(FeedSettings::Registry["NOT_FOUND_THRESHOLD"].accepts).to eq(2..20)
   end
 
-  it "reads the listing again four hours after its last request, not a minute earlier, through a refresh of the synchronisation" do
+  it "reads the listing again four hours after its answer counted, not a minute earlier, through a refresh of the synchronisation" do
     kept!("yagami")
     gone!("yagami")
     asked("yagami", time: "03:30")
@@ -83,7 +87,7 @@ RSpec.describe Stock::NotFoundCheck do
     expect(supplier_requests).to have_been_made.once
   end
 
-  it "brings a listing that is gone to the threshold on its first day, and the stock rule then says closed" do
+  it "brings a listing that is gone to the threshold eight hours after its first answer, and the stock rule then says closed" do
     variant = kept!("yagami")
     gone!("yagami")
     asked("yagami", time: "03:30")
@@ -136,7 +140,7 @@ RSpec.describe Stock::NotFoundCheck do
     stub_request(:get, fnc_url("yagami")).to_return(status: 503, body: "Unavailable")
     # Not found first, and a server error at the latest reading: the last answer decides.
     gone!("messmer")
-    asked("messmer", time: "01:00")
+    asked("messmer", time: "23:00", day: "2027-01-14")
     stub_request(:get, fnc_url("messmer")).to_return(status: 500, body: "Error")
     asked("ruri", "yagami", "messmer", time: "03:30")
     WebMock::RequestRegistry.instance.reset!
@@ -152,7 +156,7 @@ RSpec.describe Stock::NotFoundCheck do
     kept!("yagami")
     gone!("yagami")
     asked("yagami", time: "03:30")
-    product("yagami").update_columns(consecutive_not_found: 0)
+    product("yagami").update_columns(consecutive_not_found: 0, not_found_counted_at: nil)
     WebMock::RequestRegistry.instance.reset!
 
     expect(check("09:30")).to have_attributes(runs: [], standings: [])
@@ -179,18 +183,37 @@ RSpec.describe Stock::NotFoundCheck do
     expect(product("ruri").consecutive_not_found).to eq(1)
   end
 
-  it "counts the hours from the last request, whoever sent it" do
+  it "counts the hours from the answer counted last: a person's reading in between neither counts nor puts the next one off" do
     kept!("yagami")
     gone!("yagami")
     asked("yagami", time: "03:30")
-    asked("yagami", time: "06:00")
+    travel_to(at("06:00"))
+    Synchronization::ProductSync.new(supplier: supplier).call(product("yagami"))
 
-    expect(check("09:59").runs).to eq([])
-    expect(check("10:00")).to have_attributes(read: 1)
+    expect(product("yagami")).to have_attributes(consecutive_not_found: 1, last_attempted_at: at("06:00"))
+    expect(check("07:29").runs).to eq([])
+    expect(check("07:30")).to have_attributes(read: 1)
+    expect(product("yagami").consecutive_not_found).to eq(2)
     expect(reads("yagami")).to have_been_made.times(3)
   end
 
-  it "reads at most ten listings a business day, those asked longest ago first, and goes on the next day" do
+  it "reads those first whose answer counted longest ago, whatever their IDs" do
+    stub_const("#{described_class}::PER_DAY", 2)
+    fixtures.each do |name|
+      kept!(name)
+      gone!(name)
+    end
+    by_id = fixtures.map { |name| product(name).id }
+    expect(by_id).to eq(by_id.sort)
+    fixtures.reverse.each_with_index { |name, index| asked(name, time: "00:0#{index}") }
+
+    result = check("04:10")
+
+    expect(result.standings.sole.due).to eq(by_id.reverse)
+    expect(result.runs.sole.options["product_ids"]).to eq(by_id.reverse.first(2))
+  end
+
+  it "reads at most ten listings a business day and goes on the next day" do
     fixtures.each do |name|
       kept!(name)
       gone!(name)
@@ -228,10 +251,9 @@ RSpec.describe Stock::NotFoundCheck do
     gone!("yagami")
     stub_const("#{described_class}::PER_DAY", 1)
     asked("yagami", time: "01:00")
-    asked("yagami", time: "02:00")
     stub_fnc_product("yagami")
 
-    expect(check("06:00")).to have_attributes(read: 1, back: 1)
+    expect(check("05:00")).to have_attributes(read: 1, back: 1)
 
     gone!("yagami")
     asked("yagami", time: "07:00")
@@ -239,28 +261,129 @@ RSpec.describe Stock::NotFoundCheck do
     expect(check("11:00").standings.sole).to have_attributes(read: 1, hold: :limit)
   end
 
-  it "reads none again while more than five are open at once, and reads them once fewer are" do
-    stub_const("#{described_class}::MANY", 2)
-    %w[ruri yagami messmer].each do |name|
-      kept!(name)
-      gone!(name)
+  it "counts the day's readings from its own runs of this supplier: every outcome, and one more for a run that broke off at a listing" do
+    kept!("yagami")
+    gone!("yagami")
+    asked("yagami", time: "01:00")
+    stub_const("#{described_class}::PER_DAY", 100)
+    read = -> { described_class.new(now: at("02:00")).standings.sole.read }
+    run = lambda do |of: supplier, trigger: described_class::TRIGGER, status: "succeeded", started: at("01:30"), **counts|
+      of.sync_runs.create!(mode: "refresh", trigger: trigger, status: status, started_at: started, finished_at: (started unless status == "running"), **counts)
     end
-    asked("ruri", "yagami", "messmer", time: "03:30")
-    WebMock::RequestRegistry.instance.reset!
 
-    held = check("09:30")
+    run.call(products_created: 1, products_updated: 2, products_unchanged: 4, products_failed: 8)
+    expect(read.call).to eq(15)
 
-    expect(held.runs).to eq([])
-    expect(held).to have_attributes(open: 3, holds: [ :many ])
-    expect(held.standings.sole).to have_attributes(hold: :many, to_read: [], due: %w[ruri yagami messmer].map { |name| product(name).id })
-    expect(supplier_requests).not_to have_been_made
-    expect(supplier.products.pluck(:consecutive_not_found).sort).to eq([ 0, 1, 1, 1 ])
+    # Not its own, not this supplier's, not today's.
+    run.call(trigger: "daily", products_failed: 1)
+    run.call(of: create(:supplier), products_updated: 1, products_failed: 1)
+    run.call(started: at("23:59", day: "2027-01-14"), products_failed: 1)
+    expect(read.call).to eq(15)
 
-    # The morning's job reads each once a day, as before, and finds one again.
-    stub_fnc_product("ruri")
-    asked("ruri", time: "03:30", day: "2027-01-16")
+    # A run that ended as a run ends read what it counted. One that broke
+    # off (an error, a refusal, a process that died) had asked for one more.
+    run.call(status: "partial", products_failed: 1)
+    run.call(status: "skipped")
+    expect(read.call).to eq(16)
+    %w[failed blocked interrupted running].each_with_index do |status, index|
+      run.call(status: status, products_unchanged: 1)
+      expect(read.call).to eq(16 + (2 * (index + 1)))
+    end
+  end
 
-    expect(check("09:30", day: "2027-01-16")).to have_attributes(read: 2, open: 2, holds: [])
+  it "counts a reading that ended in an unforeseen error towards the ten" do
+    kept!("yagami")
+    gone!("yagami")
+    asked("yagami", time: "01:00")
+    stub_const("#{described_class}::PER_DAY", 1)
+    allow_any_instance_of(Synchronization::ProductSync).to receive(:call).and_raise(NoMethodError, "unforeseen")
+
+    result = check("05:00")
+
+    expect(result.runs.sole).to have_attributes(status: "failed", products_failed: 0)
+    allow_any_instance_of(Synchronization::ProductSync).to receive(:call).and_call_original
+    expect(check("06:00").standings.sole).to have_attributes(read: 1, hold: :limit)
+    expect(check("06:00").runs).to eq([])
+  end
+
+  describe "more than five open at once" do
+    before do
+      stub_const("#{described_class}::MANY", 2)
+      %w[ruri yagami messmer].each do |name|
+        kept!(name)
+        gone!(name)
+      end
+      asked("ruri", "yagami", "messmer", time: "03:30")
+      WebMock::RequestRegistry.instance.reset!
+    end
+
+    it "reads none again, and remembers on the supplier's row when it found that and how many" do
+      held = check("09:30")
+
+      expect(held.runs).to eq([])
+      expect(held).to have_attributes(open: 3, holds: [ :many ])
+      expect(held.standings.sole).to have_attributes(hold: :many, many?: true, to_read: [], due: %w[ruri yagami messmer].map { |name| product(name).id })
+      expect(supplier_requests).not_to have_been_made
+      expect(supplier.products.pluck(:consecutive_not_found).sort).to eq([ 0, 1, 1, 1 ])
+      expect(supplier.reload).to have_attributes(not_found_held_at: at("09:30"), not_found_held_open: 3)
+    end
+
+    it "stays held for the rest of the business day, also once fewer are open, and reads them the next day" do
+      check("09:30")
+      # A reading by hand finds one again: two are left, which is not many.
+      stub_fnc_product("ruri")
+      Synchronization::ProductSync.new(supplier: supplier).call(product("ruri"))
+      WebMock::RequestRegistry.instance.reset!
+
+      later = check("14:30")
+
+      expect(later.runs).to eq([])
+      expect(later.standings.sole).to have_attributes(open: %w[yagami messmer].map { |name| product(name).id }, hold: :many)
+      expect(check("23:59").runs).to eq([])
+      expect(supplier_requests).not_to have_been_made
+      # The first finding of the day stands: a later call moves nothing.
+      expect(supplier.reload).to have_attributes(not_found_held_at: at("09:30"), not_found_held_open: 3)
+
+      expect(check("00:00", day: "2027-01-16")).to have_attributes(read: 2, open: 2, holds: [])
+      expect(supplier.reload.not_found_held_at).to eq(at("09:30"))
+    end
+
+    it "is found by a call alone: where the check stands is read without a write" do
+      before = supplier.reload.attributes
+
+      expect(described_class.new(now: at("09:30")).standings.sole.hold).to eq(:many)
+
+      expect(supplier.reload.attributes).to eq(before)
+    end
+
+    it "is held anew on the next day where many are open again, and names each day's finding for the daily report" do
+      check("09:30")
+      day = at("00:00")..at("23:59")
+
+      expect(described_class.held_in(day)).to eq([ described_class::Held.new(supplier: supplier, at: at("09:30"), open: 3) ])
+      expect(described_class.held_in(at("09:31")..at("23:59"))).to eq([])
+
+      check("09:30", day: "2027-01-16")
+
+      expect(supplier.reload).to have_attributes(not_found_held_at: at("09:30", day: "2027-01-16"), not_found_held_open: 3)
+      expect(described_class.held_in(day)).to eq([])
+    end
+
+    it "comes before every other reason, a refusal before a catalog that could not be read, and that before the day's limit" do
+      stub_const("#{described_class}::PER_DAY", 0)
+      refusal = supplier.sync_runs.create!(mode: "incremental", trigger: "scheduler", status: "blocked", started_at: at("05:00"), finished_at: at("05:00"))
+      hold = -> { described_class.new(now: at("09:30")).standings.sole.hold }
+
+      expect(hold.call).to eq(:many)
+      stub_const("#{described_class}::MANY", 5)
+      expect(hold.call).to eq(:refused)
+      refusal.update_columns(status: "failed")
+      expect(hold.call).to eq(:scan_failed)
+      refusal.update_columns(status: "succeeded")
+      expect(hold.call).to eq(:limit)
+      stub_const("#{described_class}::PER_DAY", 1)
+      expect(hold.call).to be_nil
+    end
   end
 
   it "says of a hold why, in counts, and of no hold what stands" do
@@ -271,13 +394,15 @@ RSpec.describe Stock::NotFoundCheck do
     end
     asked("ruri", time: "03:30")
 
-    expect(check("04:00").standings.sole.detail).to eq("1 listing behind the stock answered \"not found\": read again 4 hours after the last request (0 due), 0 of 10 further readings today")
+    expect(check("04:00").standings.sole.detail).to eq(
+      "1 listing behind the stock answered \"not found\": read again 4 hours after the last answer that counted (0 due), 0 of 10 further readings today"
+    )
 
     asked("yagami", time: "04:30")
 
     expect(check("05:00").standings.sole.detail).to eq(
-      "2 listings behind the stock answered \"not found\"; more than 5 at once, which points to an outage or a change at the supplier: " \
-      "none is read again, each is read once a day as before"
+      "2 listings behind the stock answered \"not found\"; more than 5 were open at once today, which points to an outage or a change at the supplier: " \
+      "none is read again today, each is read once a day as before"
     )
   end
 
@@ -297,6 +422,10 @@ RSpec.describe Stock::NotFoundCheck do
       expect(result.runs.sole).to have_attributes(status: "blocked", trigger: "daily_not_found")
       expect(described_class.refused_since?(at("00:00"))).to be(true)
       expect(described_class.refused_since?(at("05:01"))).to be(false)
+      # Only a refusal of its own runs: one of another run ends its job, which the daily run reads from its rows.
+      result.runs.sole.update_columns(trigger: "daily")
+      expect(described_class.refused_since?(at("00:00"))).to be(false)
+      result.runs.sole.update_columns(trigger: described_class::TRIGGER)
       expect(product("yagami").consecutive_not_found).to eq(1)
       WebMock::RequestRegistry.instance.reset!
       gone!("yagami")
@@ -339,12 +468,63 @@ RSpec.describe Stock::NotFoundCheck do
       expect(check("00:30", day: "2027-01-16").standings.sole.hold).to eq(:refused)
       expect(supplier_requests).not_to have_been_made
 
-      # A run that found the lock taken says nothing about the supplier.
+      # A run that found the lock taken says nothing about the supplier, and
+      # nor does one that is still running.
       supplier.sync_runs.create!(mode: "incremental", trigger: "scheduler", status: "skipped", started_at: at("01:00", day: "2027-01-16"), finished_at: at("01:00", day: "2027-01-16"))
       expect(check("01:30", day: "2027-01-16").standings.sole.hold).to eq(:refused)
+      running = supplier.sync_runs.create!(mode: "refresh", trigger: "cli", status: "running", started_at: at("01:10", day: "2027-01-16"))
+      expect(check("01:30", day: "2027-01-16").standings.sole.hold).to eq(:refused)
+      running.destroy!
 
       supplier.sync_runs.create!(mode: "incremental", trigger: "scheduler", status: "succeeded", started_at: at("02:00", day: "2027-01-16"), finished_at: at("02:00", day: "2027-01-16"))
       expect(check("02:30", day: "2027-01-16")).to have_attributes(read: 1)
+    end
+  end
+
+  describe "while the last scan of the supplier's catalog did not go through" do
+    before do
+      kept!("yagami")
+      gone!("yagami")
+      asked("yagami", time: "01:00")
+      WebMock::RequestRegistry.instance.reset!
+    end
+
+    def scan(status, time, mode: "incremental", day: "2027-01-15")
+      supplier.sync_runs.create!(mode: mode, trigger: "scheduler", status: status, started_at: at(time, day: day), finished_at: at(time, day: day))
+    end
+
+    it "reads none again after a scan that failed, whatever was read since, until a scan went through" do
+      scan("failed", "04:00")
+
+      held = check("05:00")
+
+      expect(held.runs).to eq([])
+      expect(held.standings.sole).to have_attributes(hold: :scan_failed)
+      expect(held.standings.sole.detail).to end_with("the last scan of the supplier's catalog did not go through: none is read again before one does")
+      # A refresh that went through is no scan of the catalog.
+      scan("succeeded", "04:30", mode: "refresh")
+      expect(check("05:00").standings.sole.hold).to eq(:scan_failed)
+      expect(supplier_requests).not_to have_been_made
+
+      scan("succeeded", "05:10")
+      expect(check("05:30")).to have_attributes(read: 1)
+    end
+
+    it "takes a scan the supplier refused on an earlier day for one too, also after a later run of another kind" do
+      scan("blocked", "22:00", day: "2027-01-14")
+      scan("succeeded", "23:00", mode: "refresh", day: "2027-01-14")
+
+      expect(check("05:00").standings.sole.hold).to eq(:scan_failed)
+      expect(supplier_requests).not_to have_been_made
+    end
+
+    it "is not held by a scan that is partial, skipped or still running, nor by a refresh that failed" do
+      scan("partial", "04:00")
+      scan("skipped", "04:10")
+      supplier.sync_runs.create!(mode: "incremental", trigger: "scheduler", status: "running", started_at: at("04:20"))
+      scan("failed", "04:30", mode: "refresh")
+
+      expect(check("05:00")).to have_attributes(read: 1)
     end
   end
 
@@ -390,7 +570,7 @@ RSpec.describe Stock::NotFoundCheck do
     travel_to(at("03:30"))
     error = { "class" => "Http::NotFoundError", "message" => "not found", "status" => 404 }
     Product.where(id: [ product_id = supplier.products.find_by!(external_id: fnc_id("yagami")).id, other.products.sole.id ])
-           .update_all(consecutive_not_found: 1, consecutive_failures: 1, last_attempted_at: at("03:30"), last_error: error)
+           .update_all(consecutive_not_found: 1, consecutive_failures: 1, last_attempted_at: at("03:30"), not_found_counted_at: at("03:30"), last_error: error)
 
     standings = described_class.new(now: at("09:30")).standings
 
@@ -421,7 +601,7 @@ RSpec.describe Stock::NotFoundCheck do
   it "writes nothing to the shop, asks no model, prepares nothing and queues no job, also when the listing counts as gone" do
     kept!("yagami")
     gone!("yagami")
-    asked("yagami", time: "01:00")
+    asked("yagami", time: "22:00", day: "2027-01-14")
     asked("yagami", time: "02:00")
     count = -> { [ PreparedProduct, PreparedVariant, ImportStep, ImportDecision, ShopPush, ShopPushRequest, StockEntry, AiRequest, ShopVariant ].to_h { |model| [ model.name, model.count ] } }
     before = count.call
@@ -449,7 +629,7 @@ RSpec.describe Stock::NotFoundCheck do
   end
 
   describe "what the other readings on a schedule leave alone" do
-    it "keeps the stock's check from a listing that answered \"not found\" less than four hours ago, and from no other" do
+    it "keeps the stock's check from a listing whose \"not found\" counted less than four hours ago, and from no other" do
       %w[ruri yagami messmer].each { |name| kept!(name) }
       gone!("yagami")
       stub_request(:get, fnc_url("messmer")).to_return(status: 500, body: "Error")
@@ -461,14 +641,6 @@ RSpec.describe Stock::NotFoundCheck do
 
       travel_to(at("05:00"))
       expect(Stock::SupplierCheck.new(trigger: "spec").due).to eq([ product("ruri"), product("yagami"), product("messmer") ])
-    end
-
-    it "gives a scope without those listings" do
-      gone!("yagami")
-      asked("yagami", time: "01:00")
-
-      expect(described_class.not_asked_recently(supplier.products, at("04:59")).count).to eq(3)
-      expect(described_class.not_asked_recently(supplier.products, at("05:00")).count).to eq(4)
     end
   end
 end

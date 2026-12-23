@@ -552,7 +552,7 @@ RSpec.describe Daily::Run do
       expect(tick("04:30").not_found).to have_attributes(read: 1, gone: 1)
     end
 
-    it "keeps the morning's jobs from a listing asked less than four hours ago, so that no two answers are closer than that" do
+    it "keeps the morning's jobs from a listing whose answer counted less than four hours ago" do
       kept!("yagami")
       Imports::Intake.call(product("ruri"))
       %w[yagami ruri messmer].each { |name| gone!(name) }
@@ -648,7 +648,7 @@ RSpec.describe Daily::Run do
       expect(result.not_found).to be_nil
     end
 
-    it "breaks no tick when it crashes: the jobs are done, and the error is logged by its class" do
+    it "breaks no job when it crashes: the jobs are done, the error is logged by its class, and the tick is in trouble like one with a failed job" do
       allow(check).to receive(:new).and_raise(ActiveRecord::StatementInvalid, "a statement with a listing's address")
       events = []
       allow(EventLog).to receive(:error) { |event, **payload| events << [ event, payload ] }
@@ -656,9 +656,11 @@ RSpec.describe Daily::Run do
       result = tick("03:30")
 
       expect(states(result.rows)).to eq([ %w[stock_listings done], %w[listings done] ])
-      expect(result.not_found).to be_nil
-      expect(result).not_to be_trouble
+      expect(result).to have_attributes(not_found: nil, not_found_error: "ActiveRecord::StatementInvalid")
+      expect(result).to be_trouble
       expect(events).to eq([ [ "daily.crashed", { day: today.iso8601, job: "not_found", error: "ActiveRecord::StatementInvalid" } ] ])
+      allow(check).to receive(:new).and_call_original
+      expect(tick("04:30")).to have_attributes(not_found_error: nil, trouble?: false)
     end
 
     it "logs counts, and nothing while no such listing is open" do

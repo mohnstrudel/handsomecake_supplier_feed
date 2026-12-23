@@ -37,8 +37,16 @@ RSpec.describe Synchronization::ProductSync, "#reparse" do
     variant
   end
 
-  def reading_fields(product) = product.reload.attributes.slice(*%w[last_scraped_at refetch_requested_at consecutive_failures consecutive_not_found last_error delisted_at])
+  def reading_fields(product) = product.reload.attributes.slice(*%w[last_scraped_at refetch_requested_at consecutive_failures consecutive_not_found not_found_counted_at last_error delisted_at])
   def page_gone = stub_request(:get, fnc_url("messmer")).to_return(status: 404, body: "")
+
+  # As many "not found" answers as make a listing gone, each far enough
+  # from the one before it to count (Synchronization::NotFoundCount).
+  def gone_after_answers(product)
+    FeedSettings.not_found_threshold.times do |attempt|
+      travel_to(read_at + (attempt * Synchronization::NotFoundCount::GAP) + 1.hour) { reading.call(product.reload) }
+    end
+  end
 
   it "leaves the time of the last reading: the stock rule still finds the listing three days old" do
     product = listing_read
@@ -73,7 +81,7 @@ RSpec.describe Synchronization::ProductSync, "#reparse" do
   it "keeps a delisted listing delisted: no relisting, no change of its availability, nothing new for the feeds" do
     product = listing_read
     page_gone
-    FeedSettings.not_found_threshold.times { |attempt| travel_to(read_at + (attempt + 1).hours) { reading.call(product.reload) } }
+    gone_after_answers(product)
     product.reload
     expect(product).to have_attributes(availability: "discontinued", consecutive_not_found: FeedSettings.not_found_threshold)
     expect(product.delisted_at).to be_present
@@ -207,7 +215,7 @@ RSpec.describe Synchronization::ProductSync, "#reparse" do
   it "leaves a reading after it to write what a reading writes" do
     product = listing_read
     page_gone
-    FeedSettings.not_found_threshold.times { reading.call(product.reload) }
+    gone_after_answers(product)
     reparse(product.reload)
     expect(product.reload.delisted_at).to be_present
     recorded = product.changes_log.pluck(:id)

@@ -112,6 +112,32 @@ RSpec.describe DailyReportMailer do
     expect(text).not_to include("Daily jobs")
   end
 
+  # #110.
+  it "names a supplier of which many listings were not found at once, in both parts, and renders a stored report from before without it" do
+    create(:supplier, name: "FNC", last_successful_sync_at: now - 10.minutes, not_found_held_at: now - 2.hours, not_found_held_open: 7)
+    report = stored_report
+    mail = mail_of(report).message
+
+    expect(mail.text_part.body.to_s).to include(
+      "Listings not found, many at once:\n" \
+      "* FNC: 7 listings behind the stock answered \"not found\" at once (13.12.2026 04:30), which points to an outage or a change at the supplier. " \
+      "None was read again that day; each is read once a day as before."
+    )
+    [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|
+      expect(body).to include("Listings not found, many at once:", "FNC: 7 listings behind the stock answered", "at once (13.12.2026 04:30)")
+      expect(body).not_to include("None in the period.")
+    end
+
+    older_content = report.content.merge("version" => 8, "problems" => report.content["problems"].except("not_found_held"))
+    old_row = DailyReport.create!(day: Date.new(2026, 12, 15), period_start: now, period_end: now + 1.day, content: older_content)
+    DailyReport.find(old_row.id).then do |older|
+      [ mail_of(older).message.text_part.body.to_s, mail_of(older).message.html_part.body.to_s ].each do |body|
+        expect(body).to include("None in the period.")
+        expect(body).not_to include("Listings not found")
+      end
+    end
+  end
+
   it "says that there were no problems when the daily jobs were finished" do
     DailyJobRun.create!(day: Date.new(2026, 12, 13), job: "listings", status: "done", due_at: now - 3.hours, attempts: 1, started_at: now - 3.hours, finished_at: now - 2.hours)
 
@@ -298,7 +324,7 @@ RSpec.describe DailyReportMailer do
     confirmed_save("SCRAPER_CONTACT", "contact@example.com", owner: owner)
     SettingChange.update_all(created_at: now - 1.hour)
     report = stored_report
-    expect(report.content["version"]).to eq(8)
+    expect(report.content["version"]).to eq(10)
     mail = mail_of(report).message
 
     [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|
