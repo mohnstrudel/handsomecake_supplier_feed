@@ -76,11 +76,102 @@ RSpec.describe "Admin version lines", type: :request do
       expect(page.at_css("button[form='version-lines-form']")).to be_nil
     end
 
-    it "says that the shop's description is not changed, for a product the shop has" do
+    # Not "its description there is not changed": a product of the shop
+    # without a description gets the prepared one, with its lines, when a
+    # person's push completes it (Shopify::Completion).
+    it "says that a description the shop has is not changed, for a product the shop has" do
       prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7001", origin: "created", linked_by: admin.email)
       get tab(product)
 
-      expect(panel.text.squish).to include("The shop has this product: its description there is not changed by these lines.")
+      expect(panel.text.squish).to include("The shop has this product: a description it has there is not changed by these lines.")
+      expect(panel.text).not_to include("its description there is not changed")
+    end
+
+    it "carries with each field what the page showed in it, in the same form" do
+      prepared
+      get tab(product)
+
+      expect(panel.css("input[type='hidden'][form='version-lines-form']").to_h { |input| [ input["name"], input["value"] ] }).to eq(
+        "version_lines_shown[A]" => "Tokomaki", "version_lines_shown[B]" => nil, "version_lines_shown[Combo]" => "A and B"
+      )
+      expect(panel.css("input[type='hidden'][form='version-lines-form']").map { |input| input["id"] }.compact).to be_empty
+      expect(panel.css("input[type='checkbox']")).to be_empty
+    end
+
+    # A lettered product the step has not run for (prepared before the
+    # deploy): nobody looked, so "Nothing says it" would be wrong.
+    it "says that the lines are not written yet where the step never ran, and nothing else of a letter" do
+      prepared.version_lines.delete_all
+      prepared.steps.where(name: "version_lines").delete_all
+      get tab(product)
+
+      expect(fields.values).to eq([ nil, nil, nil ])
+      expect(panel.css("p.text-xs").map { |hint| hint.text.squish }.uniq).to eq([ "Not written yet: the preparation writes the lines on its next run (“Prepare again”)." ])
+      expect(panel.text).not_to include("Nothing says it")
+    end
+
+    it "says the same where the step's record is the marker of before the step, a failure or a wait" do
+      record = prepared.steps.find_by!(name: "version_lines")
+      prepared.version_lines.delete_all
+      [ { input_fingerprint: Imports::Steps::ExplainVersions::BEFORE }, { status: "failed" }, { status: "blocked" }, { input_fingerprint: nil } ].each do |changes|
+        record.update_columns(status: "succeeded", input_fingerprint: "a" * 64, **changes)
+        get tab(product)
+
+        expect(panel.text).to include("Not written yet"), changes.inspect
+      end
+      record.update_columns(status: "succeeded", input_fingerprint: "a" * 64)
+      get tab(product)
+      expect(panel.text).to include("Nothing says it")
+      expect(panel.text).not_to include("Not written yet")
+    end
+
+    describe "with a person's line whose letter is on other variants than when it was written" do
+      before do
+        Imports::Decisions.new(prepared, by: admin.email).correct_version_lines("A" => "The elder sister")
+        prepared.variants.find_by!(variant_key: "v0").update!(edition: "B")
+        prepared.variants.find_by!(variant_key: "v1").update!(edition: "A")
+      end
+
+      it "says that the line is kept and not sent, and offers “Still right” in the form of the lines" do
+        get tab(product)
+
+        expect(fields["version_lines[A]"]).to eq("The elder sister")
+        expect(panel.text.squish).to include(
+          "Written by a person when A was on other variants than now: it is kept and not sent. Tick “Still right”, change the line, or unlock it."
+        )
+        box = panel.css("input[type='checkbox']").sole
+        expect([ box["name"], box["value"], box["form"], box["checked"] ]).to eq([ "version_lines_keep[]", "A", "version-lines-form", nil ])
+        expect([ box.parent.name, box.parent.text.squish ]).to eq([ "label", "Still right for A" ])
+        expect(panel.css(".origin-locked").size).to eq(1)
+      end
+
+      it "sends the line again once the form says it is still right, and not when the form is saved without the mark" do
+        same = { "A" => "The elder sister", "B" => "", "Combo" => "A and B" }
+        expect(prepared.reload.version_lines_for.map(&:first)).not_to include("A")
+
+        expect { patch save_path(product), params: { version_lines: same, version_lines_shown: same } }.not_to have_enqueued_job
+        expect(prepared.reload.version_lines_for.map(&:first)).not_to include("A")
+
+        expect { patch save_path(product), params: { version_lines: same, version_lines_shown: same, version_lines_keep: %w[A] } }.to have_enqueued_job(ProductPreparationJob)
+        follow_redirect!
+        expect(notice_text).to eq("Saved and locked: line A. Preparing again…")
+        expect(prepared.reload.version_lines_for).to include([ "A", "The elder sister" ])
+        get tab(product)
+        expect(panel.css("input[type='checkbox']")).to be_empty
+        expect(panel.text.squish).to include("Written by a person.")
+      end
+
+      it "takes the mark only for a label a variant holds, and only as a list of texts" do
+        same = { "A" => "The elder sister" }
+
+        [ %w[Z], "A", { "A" => "1" }, [ [ "A" ] ], nil ].each do |keep|
+          patch save_path(product), params: { version_lines: same, version_lines_shown: same, version_lines_keep: keep }.compact
+
+          expect(response).to redirect_to(admin_product_preparation_path(product, anchor: "version-lines")), keep.inspect
+        end
+        # A bare text names one label, as a list of one does.
+        expect(prepared.decisions.where(action: "correct_version_lines").count).to eq(2)
+      end
     end
 
     it "is disabled while the product is being prepared" do
@@ -129,6 +220,29 @@ RSpec.describe "Admin version lines", type: :request do
 
       follow_redirect!
       expect(notice_text).to eq("Nothing was changed.")
+      expect(prepared.decisions).to be_empty
+    end
+
+    # A tab older than a run: the page showed the line the preparation has
+    # since replaced. Saving another line locks only that one.
+    it "locks only what differs from what the page showed, whatever a run wrote since" do
+      prepared.version_lines.find_by!(label: "A").update!(text: "Tokomaki the Elder")
+      shown = { "A" => "Tokomaki", "B" => "", "Combo" => "A and B" }
+
+      patch save_path(product), params: { version_lines: shown.merge("B" => "Sufolaki"), version_lines_shown: shown }
+
+      expect(lines(prepared)).to eq("A" => [ "Tokomaki the Elder", false ], "B" => [ "Sufolaki", true ], "Combo" => [ "A and B", false ])
+      expect(prepared.decisions.sole.details).to eq("labels" => %w[B])
+      # Without what the page showed, a field is compared with the row, as before.
+      patch save_path(product), params: { version_lines: { "A" => "Tokomaki" } }
+      expect(lines(prepared)["A"]).to eq([ "Tokomaki", true ])
+    end
+
+    it "takes what the page showed only for a label a variant holds, and anything else for nothing" do
+      prepared
+      [ "text", [ "A" ], { "Z" => "x" }, { "A" => [ "x" ] } ].each do |shown|
+        expect { patch save_path(product), params: { version_lines: { "A" => "Tokomaki", "B" => "" }, version_lines_shown: shown } }.not_to have_enqueued_job, shown.inspect
+      end
       expect(prepared.decisions).to be_empty
     end
 

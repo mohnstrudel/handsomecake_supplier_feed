@@ -143,6 +143,24 @@ RSpec.describe Admin::ProductHelper, type: :helper do
       expect(helper.version_line_source(line(text: nil, source: "option", locked_fields: %w[text]))).to eq("Left empty by a person: the description gets no line for it.")
     end
 
+    it "says that a person's line is kept and not sent where its letter moved to other variants" do
+      mine = line(text: "Mine", source: "option", locked_fields: %w[text])
+
+      expect(helper.version_line_source(mine, outdated: true)).to eq(
+        "Written by a person when A was on other variants than now: it is kept and not sent. Tick “Still right”, change the line, or unlock it."
+      )
+      expect(helper.version_line_source(mine, outdated: false)).to eq("Written by a person.")
+    end
+
+    it "says that the lines are not written yet where the step never ran, and keeps what it knows of a line that is there" do
+      waiting = "Not written yet: the preparation writes the lines on its next run (“Prepare again”)."
+
+      expect(helper.version_line_source(nil, written: false)).to eq(waiting)
+      expect(helper.version_line_source(line(text: nil), written: false)).to eq(waiting)
+      expect(helper.version_line_source(line(text: "Mine", locked_fields: %w[text]), written: false)).to eq("Written by a person.")
+      expect(helper.version_line_source(nil, written: true)).to start_with("Nothing says it")
+    end
+
     it "says that nothing names the letter where there is no line" do
       nothing = "Nothing says it: neither the supplier's option values nor a labelled line of its description. Write the line."
 

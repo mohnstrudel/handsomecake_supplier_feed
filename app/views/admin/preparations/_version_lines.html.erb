@@ -3,23 +3,33 @@
   field = Admin::ImportsHelper::FIELD_CLASS
   form_id = "version-lines-form"
   rows = prepared.version_lines.index_by(&:label)
+  variants = prepared.active_variants.to_a
 %>
 <section class="card scroll-mt-4 p-4" id="version-lines">
   <h2 class="text-xl font-bold text-ink">What the letters stand for</h2>
   <p class="mt-1 text-sm text-muted">
     The description of a new product ends with one line per letter, under “Versions”: “A: …”. The preparation writes a line from the supplier's words and never invents a name; a line you write is locked and kept.
-    <% if prepared.shop_product %>The shop has this product: its description there is not changed by these lines.<% end %>
+    <% if prepared.shop_product %>The shop has this product: a description it has there is not changed by these lines.<% end %>
   </p>
   <fieldset <%= "disabled" if busy %> class="mt-4 space-y-4">
     <% labels.each_with_index do |label, index| %>
       <% row = rows[label] %>
+      <% outdated = row.present? && Imports::VersionLines.outdated?(row, variants) %>
       <div>
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
           <label for="version-line-<%= index %>" class="field-label"><%= label %></label>
           <%= origin_mark(row, "text", unlock: unlock_version_line_admin_product_preparation_path(@product, label: label), busy: busy) if row %>
         </div>
         <%= text_field_tag "version_lines[#{label}]", row&.text, id: "version-line-#{index}", class: field, form: form_id, maxlength: PreparedVersionLine::LIMIT, aria: { label: "What #{label} stands for" } %>
-        <p class="mt-1 text-xs text-muted"><%= version_line_source(row) %></p>
+        <%# What the page showed: a field left as it is locks nothing, also where a run wrote another line since. %>
+        <%= hidden_field_tag "version_lines_shown[#{label}]", row&.text, id: nil, form: form_id %>
+        <p class="mt-1 text-xs text-muted"><%= version_line_source(row, written: written, outdated: outdated) %></p>
+        <% if outdated %>
+          <label class="mt-1 flex items-center gap-2 text-sm text-ink">
+            <%= check_box_tag "version_lines_keep[]", label, false, id: "version-line-keep-#{index}", form: form_id %>
+            Still right for <%= label %>
+          </label>
+        <% end %>
       </div>
     <% end %>
   </fieldset>

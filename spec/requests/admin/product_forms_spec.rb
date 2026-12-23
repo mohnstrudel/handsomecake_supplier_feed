@@ -126,7 +126,12 @@ RSpec.describe "The forms of a product's page", type: :request do
     [ "patch", "/admin/products/:id/review?state=reopen", %w[_method], nil ],
     # 40, 41: new with #117, no row of the rebuild: "Save lines" of the panel "What the letters stand for", with a
     # field per letter the variants hold, and "Unlock" of a line a person wrote.
-    [ "patch", "/admin/products/:id/preparation/version_lines", %w[_method commit version_lines[A] version_lines[B]], nil ],
+    # With each field goes what the page showed in it; and, once the letter of a person's line is on other variants, the mark "Still right".
+    [ "patch", "/admin/products/:id/preparation/version_lines", %w[_method commit version_lines[A] version_lines[B] version_lines_shown[A] version_lines_shown[B]], nil ],
+    [
+      "patch", "/admin/products/:id/preparation/version_lines",
+      %w[_method commit version_lines[A] version_lines[B] version_lines_keep[] version_lines_shown[A] version_lines_shown[B]], nil
+    ],
     [ "patch", "/admin/products/:id/preparation/version_lines/unlock?label=A", %w[_method], nil ]
   ].freeze
 
@@ -355,6 +360,9 @@ RSpec.describe "The forms of a product's page", type: :request do
 
     # Lettered variants, and a line a person wrote (rows 40, 41).
     with_letters = lettered
+    look_at(admin_product_preparation_path(with_letters), with_letters)
+    # The editions swapped since the person wrote the line of A: the form offers "Still right".
+    PreparedProduct.joins(:sources).find_by!(prepared_product_sources: { product_id: with_letters.id }).variants.each { |variant| variant.update!(edition: variant.edition == "A" ? "B" : "A") }
     look_at(admin_product_preparation_path(with_letters), with_letters)
 
     released do

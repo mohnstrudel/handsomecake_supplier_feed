@@ -107,5 +107,5 @@ class PreparedProduct < ApplicationRecord
   # The lines that say what the letters of its variants stand for, as the
   # shop gets them in a language: [[label, text], …] for the labels its
   # active variants hold (Imports::VersionLines.shown, the one reader).
-  def version_lines_for(language = "en") = Imports::VersionLines.shown(version_lines.to_a, active_variants.map(&:edition), language: language)
+  def version_lines_for(language = "en") = Imports::VersionLines.shown(version_lines.to_a, active_variants.to_a, language: language)
 end

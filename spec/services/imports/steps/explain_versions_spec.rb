@@ -181,7 +181,9 @@ RSpec.describe Imports::Steps::ExplainVersions do
 
       expect(prepare(prepared).ran).to include("version_lines")
 
-      expect(prepared.version_lines.find_by!(label: "A")).to have_attributes(text: "Mine", source: "option", details: { "option" => "Version", "value" => "A: Tokomaki" })
+      expect(prepared.version_lines.find_by!(label: "A")).to have_attributes(
+        text: "Mine", source: "option", details: { "option" => "Version", "value" => "A: Tokomaki", "held_by" => %w[v0] }
+      )
       expect(prepared.version_lines.find_by!(label: "A")).to be_locked("text")
     end
 
@@ -206,6 +208,96 @@ RSpec.describe Imports::Steps::ExplainVersions do
       prepare(prepared)
 
       expect(rows(prepared)["A"]).to eq(%w[Tokomaki option supplier])
+    end
+
+    # The review of 2026-12-24: a person's line stays on its letter when the
+    # editions are swapped, so A would have the other version's words.
+    describe "whose letter moved to other variants" do
+      def swap(prepared, first = "B", second = "A")
+        decisions(prepared).correct_variant(prepared.variants.find_by!(variant_key: "v0"), "edition" => first)
+        decisions(prepared).correct_variant(prepared.variants.find_by!(variant_key: "v1"), "edition" => second)
+        prepare(prepared)
+        prepared.reload
+      end
+
+      def outdated(prepared) = prepared.reload.notes.detect { |entry| entry["code"] == "version_lines_outdated" }
+
+      let(:prepared) do
+        run(named).tap do |row|
+          decisions(row).correct_version_lines("A" => "The elder sister")
+          prepare(row)
+        end
+      end
+
+      it "is kept, not sent, and noted: nothing of the person's is deleted" do
+        expect(prepared.version_lines_for).to eq([ [ "A", "The elder sister" ], %w[B Sufolaki] ])
+
+        swap(prepared)
+
+        expect(editions(prepared)).to eq(%w[B A])
+        expect(rows(prepared)["A"]).to eq([ "The elder sister", "option", "manual" ])
+        expect(prepared.version_lines.find_by!(label: "A")).to be_locked("text")
+        # B is now on the variant whose value states A: code takes no words for it.
+        expect(prepared.version_lines_for).to be_empty
+        expect(outdated(prepared)).to eq(
+          "code" => "version_lines_outdated", "step" => "version_lines",
+          "detail" => "A person wrote the line of A when it was on other variants than now: it is kept and not sent. " \
+                      "Under \"What the letters stand for\", confirm it, change it or unlock it."
+        )
+        expect(note(prepared)["detail"]).to start_with("The description does not say what B stands for")
+        expect(record(prepared).details).to eq("letters" => %w[A B], "option" => "Version", "lines" => {}, "missing" => %w[B], "outdated" => %w[A])
+        expect(prepared).to have_attributes(state: "ready", review_reasons: [])
+        read_shop_references
+        expect(Shopify::ProductPlan.call(prepared).product["descriptionHtml"]).not_to include("The elder sister")
+      end
+
+      it "is sent again once the person confirms it as it is, and then belongs to the variants the letter is on now" do
+        swap(prepared)
+
+        expect(decisions(prepared).correct_version_lines("A" => "The elder sister")).to be(true)
+        prepare(prepared)
+
+        expect(prepared.reload.version_lines_for).to eq([ [ "A", "The elder sister" ] ])
+        expect(prepared.version_lines.find_by!(label: "A").details["held_by"]).to eq(%w[v1])
+        expect(outdated(prepared)).to be_nil
+        expect(record(prepared).details).to eq("letters" => %w[A B], "option" => "Version", "lines" => { "A" => "person" }, "missing" => %w[B])
+      end
+
+      it "is sent again with a new text, or once the editions are back" do
+        swap(prepared)
+        decisions(prepared).correct_version_lines("A" => "The younger sister")
+        prepare(prepared)
+
+        expect(prepared.reload.version_lines_for).to eq([ [ "A", "The younger sister" ] ])
+        expect(outdated(prepared)).to be_nil
+
+        swap(prepared, "A", "B")
+        expect(outdated(prepared)["detail"]).to start_with("A person wrote the line of A when it was on other variants than now")
+        swap(prepared)
+        expect(outdated(prepared)).to be_nil
+        expect(prepared.reload.version_lines_for).to eq([ [ "A", "The younger sister" ] ])
+      end
+
+      it "is the preparation's again once it is handed back" do
+        swap(prepared)
+        decisions(prepared).unlock_version_line("A")
+        prepare(prepared)
+
+        expect(outdated(prepared)).to be_nil
+        expect(rows(prepared)["A"]).to eq([ nil, nil, nil ])
+        expect(note(prepared)["detail"]).to start_with("The description does not say what A and B stand for")
+      end
+
+      it "names several lines, and counts a letter that another variant holds too" do
+        decisions(prepared).correct_version_lines("B" => "The younger sister")
+        swap(prepared)
+
+        expect(outdated(prepared)["detail"]).to eq(
+          "A person wrote the lines of A and B when they were on other variants than now: they are kept and not sent. " \
+          "Under \"What the letters stand for\", confirm them, change them or unlock them."
+        )
+        expect(note(prepared)).to be_nil
+      end
     end
 
     it "does not lock the description, and the description's lock does not keep the lines" do

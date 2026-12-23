@@ -34,9 +34,13 @@ module Imports
       PreparedProduct.where(id: ids).includes(:shop_product, :version_lines, :variants, supplier_product: %i[supplier variants]).find_each.select(&:supplier_product)
     end
 
-    # A person's line stands for the rule's; a line a person emptied is none.
+    # A person's line stands for the rule's; a line a person emptied is
+    # none, and nor is one whose letter moved to other variants since.
     def explained?(prepared, rule)
+      variants = prepared.active_variants.to_a
       written = prepared.version_lines.select { |row| row.locked?("text") }.index_by(&:label)
+      return false if written.values.any? { |row| VersionLines.outdated?(row, variants) }
+
       rule.letters.all? { |letter| written.key?(letter) ? written[letter].text.present? : rule.missing.exclude?(letter) }
     end
   end

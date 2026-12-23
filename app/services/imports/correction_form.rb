@@ -9,7 +9,9 @@ module Imports
   #   form.attributes  # => { "character" => "Satoru Gojo" }
   #
   # .for_version_lines reads the lines that say what a variant's letter
-  # stands for: its attributes are { label => text }.
+  # stands for: its attributes are { label => text }. shown: what the page
+  # showed in each field, { label => text }; keep: the labels of a person's
+  # lines the form confirms as they are.
   class CorrectionForm
     TEXT = %w[title character theme studio material warehouse_location].freeze
     VARIANT_TEXT = %w[name edition color sku].freeze
@@ -32,7 +34,7 @@ module Imports
 
     def self.for_product(prepared, input) = new(prepared, input).tap(&:read_product)
     def self.for_variant(variant, input, values = ShopValues.new) = new(variant, input, values: values).tap(&:read_variant)
-    def self.for_version_lines(prepared, input) = new(prepared, input).tap(&:read_version_lines)
+    def self.for_version_lines(prepared, input, shown: {}, keep: []) = new(prepared, input).tap { |form| form.read_version_lines(shown.to_h.stringify_keys, Array(keep).map(&:to_s)) }
     def self.name_of(field) = NAMES.fetch(field.to_s) { field.to_s.humanize.downcase }
 
     def initialize(record, input, values: nil)
@@ -76,22 +78,33 @@ module Imports
 
     # What the labels of the product's variants stand for (#117): the
     # texts of the labels its active variants hold, { label => text or nil },
-    # only those that differ from the line there is. A text is one line of
-    # at most PreparedVersionLine::LIMIT characters: a longer one is refused,
-    # never cut.
-    def read_version_lines
+    # only those a person changed: a field that holds what the page showed
+    # (shown) was not touched and locks nothing, also where a run wrote
+    # another line since; without that, those that differ from the line
+    # there is. A text is one line of at most PreparedVersionLine::LIMIT
+    # characters: a longer one is refused, never cut.
+    def read_version_lines(shown, keep)
       present = @record.version_lines.index_by(&:label)
-      VersionLines.labels(@record.active_variants.map(&:edition)).each do |label|
+      variants = @record.active_variants.to_a
+      VersionLines.labels(variants.map(&:edition)).each do |label|
         next unless @input.key?(label)
 
-        value = @input[label].is_a?(String) ? @input[label].squish.presence : nil
+        value = line_text(@input[label])
+        row = present[label]
         if value && value.size > PreparedVersionLine::LIMIT
           @errors << "Line #{label}: at most #{PreparedVersionLine::LIMIT} characters (it has #{value.size})."
-        elsif present[label]&.text != value
+        elsif shown.key?(label) && line_text(shown[label]) == value
+          # As the page showed it: nobody touched the field, whatever the
+          # row holds by now. A person's line whose label moved is theirs
+          # again only where the form says so.
+          @attributes[label] = value if row && keep.include?(label) && VersionLines.outdated?(row, variants)
+        elsif row&.text != value
           @attributes[label] = value
         end
       end
     end
+
+    def line_text(value) = value.is_a?(String) ? value.squish.presence : nil
 
     private
 

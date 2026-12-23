@@ -29,13 +29,19 @@ RSpec.describe Imports::VersionLineEvidence do
     # A person's line stands for the rule's; an emptied one is none.
     prepared({ "A" => "A", "B" => "B: Sufolaki" }).version_lines.create!(label: "A", text: "Girl", locked_fields: %w[text])
     prepared({ "A" => "A: Tokomaki", "B" => "B: Sufolaki" }).version_lines.create!(label: "A", text: nil, locked_fields: %w[text])
+    prepared({ "A" => "A", "B" => "B" }).then do |row|
+      row.version_lines.create!(label: "A", text: "Girl", locked_fields: %w[text], details: { "held_by" => %w[v0] })
+      row.version_lines.create!(label: "B", text: "Boy", locked_fields: %w[text], details: { "held_by" => %w[v1] })
+    end
+    # A person's line whose letter moved to other variants since is not sent: it explains nothing.
+    prepared({ "A" => "A: Tokomaki", "B" => "B: Sufolaki" }).version_lines.create!(label: "A", text: "Girl", locked_fields: %w[text], details: { "held_by" => %w[v1] })
     # No letter: not counted. Nor a lettered variant that is not active.
     prepared({ "Regular" => "Regular", "Deluxe" => "Deluxe" })
     prepared({ "Regular" => "Regular", "A" => "A" }).variants.last.update!(status: "withdrawn")
   end
 
   it "counts the lettered products, those with a line for every letter, and of both those the shop has" do
-    expect(described_class.new.counts).to eq(described_class::Counts.new(lettered: 7, explained: 4, in_shop: 2, in_shop_explained: 1))
+    expect(described_class.new.counts).to eq(described_class::Counts.new(lettered: 9, explained: 5, in_shop: 2, in_shop_explained: 1))
   end
 
   it "reads only: no row is written, no step is recorded, no job is queued and nothing is sent" do
@@ -62,9 +68,9 @@ RSpec.describe Imports::VersionLineEvidence do
       $stdout = original
 
       expect(output.string).to eq(<<~TEXT)
-        Prepared products with a lettered variant: 7 (in the shop: 2).
-          a line for every letter: 4 (in the shop: 1)
-          a letter without a line: 3 (in the shop: 1)
+        Prepared products with a lettered variant: 9 (in the shop: 2).
+          a line for every letter: 5 (in the shop: 1)
+          a letter without a line: 4 (in the shop: 1)
       TEXT
     ensure
       $stdout = original

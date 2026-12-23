@@ -84,12 +84,15 @@ module Imports
     # step "version_lines" leaves it as it is, and the description's own
     # lock plays no part. texts: { label => text }, an empty text for no
     # line. Only labels a variant holds, a text of at most
-    # PreparedVersionLine::LIMIT characters, and only lines whose text
-    # differs are touched. Returns nothing where none does.
+    # PreparedVersionLine::LIMIT characters, and only lines are touched
+    # whose text differs, or whose label is on other variants than when a
+    # person wrote the line (the same text given again confirms it). Each
+    # keeps the variants its label is on. Returns nothing where none is.
     def correct_version_lines(texts)
       texts = texts.to_h.to_h { |label, text| [ label.to_s, text.to_s.squish.presence ] }
       change("correct_version_lines") do
-        unknown = texts.keys - VersionLines.labels(@prepared.active_variants.map(&:edition))
+        variants = @prepared.active_variants.to_a
+        unknown = texts.keys - VersionLines.labels(variants.map(&:edition))
         raise Error, "No variant of the product holds #{unknown.map { |label| "\"#{label.truncate(PreparedVersionLine::LABEL_LIMIT)}\"" }.to_sentence}: there is no line to write." if unknown.any?
 
         changed = texts.filter_map do |label, text|
@@ -98,9 +101,13 @@ module Imports
           end
 
           row = @prepared.version_lines.find_or_initialize_by(label: label)
-          next if row.text == text
+          # A line given again as it is counts where its label moved to
+          # other variants since: the person says it still fits.
+          next if row.text == text && !VersionLines.outdated?(row, variants)
 
           row.correct("text" => text)
+          # What the label stood for when the line was written: the variants it was on.
+          row.details = row.details.to_h.merge("held_by" => VersionLines.holders(variants, label))
           row.save!
           label
         end

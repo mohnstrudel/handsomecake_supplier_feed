@@ -34,6 +34,8 @@ module Admin
       @shipping_stated = Array(@prepared.supplier_product&.source_values&.dig("shipping_costs"))
       # The labels the description explains (#117): the letters the active variants hold, and their set.
       @version_labels = Imports::VersionLines.labels(@variants.select(&:active?).map(&:edition))
+      # Until the step wrote them, a letter without a line is not one nothing explains.
+      @version_lines_written = Imports::Steps::ExplainVersions.written?(@steps.detect { |step| step.name == "version_lines" })
       # Through the association, so that the shop's order is read by its
       # one reader (PreparedProduct#shop_images, #80).
       ActiveRecord::Associations::Preloader.new(records: [ @prepared ], associations: { images: :product_image }).call
@@ -127,7 +129,9 @@ module Admin
     # locked alone, apart from the description's own lock.
     def version_lines
       labels = Imports::VersionLines.labels(@prepared.active_variants.map(&:edition))
-      form = Imports::CorrectionForm.for_version_lines(@prepared, params.fetch(:version_lines, {}).permit(*labels).to_h)
+      texts, shown = %i[version_lines version_lines_shown].map { |name| params[name].respond_to?(:permit) ? params[name].permit(*labels).to_h : {} }
+      keep = Array(params[:version_lines_keep]).grep(String) & labels
+      form = Imports::CorrectionForm.for_version_lines(@prepared, texts, shown: shown, keep: keep)
       return redirect_to(lines_path, alert: form.errors.join(" ")) unless form.valid?
       return redirect_to(lines_path, notice: "Nothing was changed.") unless form.attributes.any? && decisions.correct_version_lines(form.attributes)
 

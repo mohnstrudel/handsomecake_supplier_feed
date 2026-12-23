@@ -22,6 +22,30 @@ RSpec.describe Imports::Decisions, "version lines" do
     expect(prepared.reload.locked_fields).to be_empty
   end
 
+  it "keeps with each line the variants its label was on, by the keys of the listing's variants" do
+    decisions.correct_version_lines("A" => "The elder sister", "B" => "Sufolaki", "Combo" => "Both of them")
+
+    expect(prepared.version_lines.reload.to_h { |row| [ row.label, row.details["held_by"] ] }).to eq(
+      "A" => variants.first(2).map(&:variant_key).sort, "B" => [ variants[2].variant_key ], "Combo" => [ variants[3].variant_key ]
+    )
+    # What code noted of the line stays beside it.
+    line.reload
+    expect(line.details.keys).to eq(%w[held_by])
+  end
+
+  it "takes a line given again as it is where its label moved to other variants: the person says it still fits" do
+    decisions.correct_version_lines("A" => "The elder sister")
+    variants[1].update!(edition: "Exclusive B")
+    expect(Imports::VersionLines.outdated?(line.reload, prepared.reload.active_variants.to_a)).to be(true)
+
+    expect(decisions.correct_version_lines("A" => "The elder sister")).to be(true)
+
+    expect(line.reload.details["held_by"]).to eq([ variants[0].variant_key ])
+    expect(Imports::VersionLines.outdated?(line, prepared.reload.active_variants.to_a)).to be(false)
+    expect(prepared.decisions.order(:id).last.details).to eq("labels" => %w[A])
+    expect(decisions.correct_version_lines("A" => "The elder sister")).to be(false)
+  end
+
   it "changes and logs nothing where every line is what it was, and makes no row for an empty text" do
     expect(decisions.correct_version_lines("A" => "Tokomaki", "B" => " ")).to be(false)
 
