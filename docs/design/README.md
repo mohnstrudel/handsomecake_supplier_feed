@@ -473,6 +473,10 @@ or waiting product; and for a ready one the shop's next step: "Push into
 the shop…", "Write the stock and prices…" or "Activate the draft…" (a link
 to the page that confirms it, labelled as in the section "Shop") only where
 `Shopify::Overview#pushable?` says so,
+else, where the latest push was blocked and still shows the product as it
+is, a link to where its first blocker is settled ("Decide what the shop
+has", "Set variant values", …; #97, `blocker_action`, [`SHOPIFY.md`](../SHOPIFY.md),
+"Something in the way"),
 else the dry run that comes first ("Run dry run", "Check draft for
 activation", "Check stock and prices"). Its form is written last in the
 page, after the section "Shop", and its button names it with `form=`. A
@@ -539,7 +543,7 @@ bottom in the order a person acts:
 | --- | --- | --- |
 | The status | "Link": which product of the shop this is, how it was found, by whom, its status when it was last read, and "Remove link" for a product the shop had; the scheduled run's rows (`#scheduled-draft`, `#scheduled-activation`); what is being read or written; a request that never finished or was not taken up, as a `note` | |
 | The action | The write where the latest dry run offers one, as the card's one primary button: a link to the page that confirms it ("Push into the shop…", "Activate the draft…", "Write the stock and prices…"), only where `Shopify::Overview#pushable?` says so; else why not, in a sentence. Then the dry runs in one row, each a secondary button with the `title` it had. A stock in doubt (`#stock-in-doubt`) as a `note` | "What the dry runs do": the three sentences that stood beside the buttons |
-| "Pushes" | The latest push (`_push`): dry run or write, what for, for whom, when, its steps in a line, what stood in the way and its notes. It is what the action above rests on | "What it would send": the list of the confirmation page (`admin/shop/_sends`), for a latest dry run with steps. "Earlier pushes": the four before it |
+| "Pushes" | The latest push (`_push`): dry run or write, what for, for whom, when, its steps in a line, what stood in the way, each blocker with a link to where it is settled while the push still shows the product as it is (#97), and its notes. It is what the action above rests on | "What it would send": the list of the confirmation page (`admin/shop/_sends`), for a latest dry run with steps. "Earlier pushes": the four before it |
 | "What the shop has" | The products the latest reading found, with "This is the product" and "Another statue": one table with its roles written out, laid out as a table from 40rem and stacked below it (the product, then what it was found by, its SKU, what was decided and the two buttons under one another), so that no button is off the screen | |
 | "Said to be other statues" | The list, with "Take back" while the product has no link | |
 

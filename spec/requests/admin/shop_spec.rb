@@ -253,14 +253,19 @@ RSpec.describe "Admin shop section", type: :request do
       preview(prepared)
       shopify_requests.clear
 
-      post shop_path(prepared, "link"), params: { shop_product: ShopifyHelpers::SHOP_PRODUCT_ID }
+      # #97: the dry run that follows is queued by the POST, and no request of the interface asks the shop.
+      expect { post shop_path(prepared, "link"), params: { shop_product: ShopifyHelpers::SHOP_PRODUCT_ID } }.to have_enqueued_job(ShopPreviewJob).exactly(:once)
       follow_redirect!
 
-      expect(flash_text).to eq("Linked to #{ShopifyHelpers::SHOP_PRODUCT_ID} \"#{title}\". Read the shop again to see what it lacks.")
+      expect(flash_text).to eq("Linked to #{ShopifyHelpers::SHOP_PRODUCT_ID} \"#{title}\". The shop is being read again to see what it lacks.")
       expect(prepared.reload.shop_product).to have_attributes(shopify_product_id: ShopifyHelpers::SHOP_PRODUCT_ID, origin: "existing", basis: "title", linked_by: "anna@example.com")
       expect(prepared.decisions.sole).to have_attributes(action: "link_shop_product", decided_by: "anna@example.com")
-      expect(page_text).to include("the shop had it", "this product")
+      expect(page_text).to include("the shop had it", "this product", "reading the shop…")
       expect(shopify_requests).to be_empty
+      expect(prepared.shop_push_requests.order(:id).last).to have_attributes(dry_run: true, activate: false, requested_by: "anna@example.com", started_at: nil)
+
+      read_shop
+      expect(ShopPush.recent.first).to have_attributes(dry_run: true, action: "complete", started_by: "anna@example.com")
 
       delete shop_path(prepared, "link")
       expect(prepared.reload.shop_product).to be_nil
@@ -300,6 +305,67 @@ RSpec.describe "Admin shop section", type: :request do
 
       expect { delete shop_path(prepared, "other_statue"), params: { shop_product: ShopifyHelpers::SHOP_PRODUCT_ID } }.to have_enqueued_job(ProductPreparationJob)
       expect(prepared.reload.other_statues).to be_empty
+    end
+  end
+
+  # #97, the owner on 2026-12-23: "The dry run needs no click. It runs by
+  # itself once the product is ready." It is queued by a person's POST about
+  # the product and by nothing else.
+  describe "the dry run without a click" do
+    it "follows \"Another statue\" where no preparation does: the blocker is lifted, and the shop is read again" do
+      # Found by the studio and the name alone: it shares neither a SKU nor the title.
+      other = shop_product(title: "Messmer the Impaler 1/6 by Dragon Studio", vendor: "Dragon Studio")
+      prepared = prepared_in(products: [ other ])
+      preview(prepared)
+      expect(ShopPush.recent.first.problems).to include(a_hash_including("code" => "similar_in_shop", "blocks" => true))
+
+      expect {
+        expect { post shop_path(prepared, "other_statue"), params: { shop_product: ShopifyHelpers::SHOP_PRODUCT_ID } }.to have_enqueued_job(ShopPreviewJob).exactly(:once)
+      }.not_to have_enqueued_job(ProductPreparationJob)
+      follow_redirect!
+      expect(flash_text).to end_with("is another statue: it no longer stands in the way. The shop is being read again.")
+
+      read_shop
+      expect(ShopPush.recent.first).to have_attributes(dry_run: true, status: "planned", action: "create", started_by: "anna@example.com")
+    end
+
+    it "links what stands in the way to where it is settled, in the section and as the main action" do
+      prepared = prepared_in(products: [ shop_product ])
+      preview(prepared)
+
+      blocker = html.css("#shop p").detect { |line| line.text.include?("title_in_shop") }
+      expect(blocker.at_css("a[href='#shop-has']").text.squish).to eq("Decide what the shop has")
+      expect(html.at_css("#shop-has")).to be_present
+      expect(html.at_css("header a.btn-primary[href='#shop-has'], a.btn-primary[href='#shop-has']").text.squish).to eq("Decide what the shop has")
+      # An earlier push is a record: only the latest is linked.
+      preview(prepared)
+      expect(html.css("#shop a[href='#shop-has']").size).to eq(1)
+    end
+
+    it "no longer links a blocker once a decision was made after the dry run that found it" do
+      prepared = prepared_in(products: [ shop_product ])
+      preview(prepared)
+      Imports::Decisions.new(prepared, by: "anna@example.com").flag("Later.")
+      Imports::Decisions.new(prepared.reload, by: "anna@example.com").finish_review
+
+      get tab(prepared)
+
+      expect(prepared.reload.state).to eq("ready")
+      expect(html.at_css("a[href='#shop-has']")).to be_nil
+      expect(page_text).to include("title_in_shop")
+    end
+
+    it "is not queued by any GET of the product's pages" do
+      prepared = prepared_in
+      product = prepared.supplier_product
+
+      expect {
+        [ tab(prepared), admin_product_path(product), history_admin_product_path(product), "#{shop_path(prepared, 'push')}?preview=0", admin_imports_path, admin_root_path ].each do |path|
+          get path
+          expect(response).to have_http_status(:ok), "GET #{path} answered #{response.status}"
+        end
+      }.not_to have_enqueued_job
+      expect(ShopPushRequest.count).to eq(0)
     end
   end
 

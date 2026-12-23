@@ -44,6 +44,12 @@ RSpec.describe ShopPushJob do
     prepared.shop_push_requests.create!(dry_run: false, confirms: preview, shop_domain: shop, requested_by: by, created_at: Time.current)
   end
 
+  # A further dry run of the product a person confirmed, in the shop the example has.
+  def confirmed_request_of(prepared, by: admin.email)
+    preview = Shopify::Push.new(by: by).call(prepared.reload)
+    prepared.shop_push_requests.create!(dry_run: false, confirms: preview, shop_domain: ShopifyHelpers::SHOP, requested_by: by, created_at: Time.current)
+  end
+
   def write_of(request) = request.prepared_product.shop_pushes.written.sole
   def spy_on_clients
     allow(Shopify::Client).to receive(:new).and_call_original
@@ -151,6 +157,57 @@ RSpec.describe ShopPushJob do
       expect(shop.mutations).to be_empty
       expect(request.prepared_product.reload.shop_product).to be_nil
       expect(ShopReference.where(kind: "location").pluck(:shop_id)).to eq([ "gid://shopify/Location/12" ])
+    end
+  end
+
+  # #97: the dry run of the activation follows a push that left a complete draft, without a click.
+  describe "the dry run of the activation" do
+    include ActiveJob::TestHelper
+
+    it "is queued for the person after a push that created the draft and read back done, and it sends nothing itself" do
+      request = confirmed_request
+      seal_with
+      sent = nil
+
+      with_env("SEAL_API_TOKEN" => SealHelpers::SEAL_TOKEN) do
+        expect { described_class.perform_now(request.id) }.to have_enqueued_job(ShopPreviewJob).exactly(:once)
+        sent = shopify_requests.size
+      end
+
+      expect(write_of(request)).to have_attributes(status: "done", action: "create", product_status: "DRAFT")
+      asked = request.prepared_product.shop_push_requests.where(dry_run: true).sole
+      expect(asked).to have_attributes(activate: true, maintain: false, requested_by: admin.email, started_at: nil)
+      expect(request.reload.finished_at).to be <= asked.created_at
+      expect(shopify_requests.size).to eq(sent)
+      expect(shop.product["status"]).to eq("DRAFT")
+    end
+
+    it "is not queued after a push that left something missing, was blocked or failed" do
+      request = confirmed_request
+      expect { described_class.perform_now(request.id) }.not_to have_enqueued_job(ShopPreviewJob)
+      expect(write_of(request).status).to eq("incomplete")
+
+      blocked = confirmed_request_of(request.prepared_product)
+      Imports::Decisions.new(request.prepared_product, by: admin.email).flag("Wait.")
+      expect { described_class.perform_now(blocked.id) }.not_to have_enqueued_job(ShopPreviewJob)
+      expect(ShopPush.written.order(:id).last.status).to eq("blocked")
+      expect(ShopPushRequest.where(dry_run: true).count).to eq(0)
+    end
+
+    it "is not queued after an activation or a maintenance run" do
+      request = confirmed_request
+      seal_with
+      with_env("SEAL_API_TOKEN" => SealHelpers::SEAL_TOKEN) { described_class.perform_now(request.id) }
+      prepared = request.prepared_product
+      ShopPushRequest.where(dry_run: true).delete_all
+
+      activation = Shopify::Push.new(by: admin.email, activate: true).call(prepared.reload)
+      expect(activation).to have_attributes(status: "planned", action: "activate")
+      activate = prepared.shop_push_requests.create!(dry_run: false, confirms: activation, shop_domain: ShopifyHelpers::SHOP, requested_by: admin.email, created_at: Time.current)
+      expect { described_class.perform_now(activate.id) }.not_to have_enqueued_job(ShopPreviewJob)
+
+      expect(ShopPush.written.order(:id).last).to have_attributes(status: "done", action: "activate", product_status: "ACTIVE")
+      expect(ShopPushRequest.where(dry_run: true).count).to eq(0)
     end
   end
 

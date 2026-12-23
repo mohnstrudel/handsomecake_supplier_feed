@@ -84,6 +84,24 @@ module Shopify
 
     def pushable? = released? && configured? && !busy? && push_refusal.nil?
 
+    # The plan as the database gives it now, built once for the page and
+    # without a request.
+    def plan = @plan ||= ProductPlan.call(prepared, now: now)
+
+    # Whether a push still shows the product as it is: no decision about
+    # the product after it, and the digest of the plan where it recorded one.
+    def current?(push)
+      return false if prepared.decisions.where("created_at >= ?", push.created_at).exists?
+
+      push.plan_digest.nil? || push.plan_digest == plan.digest
+    end
+
+    # What stands in the way by the latest push, while that still shows the
+    # product as it is (#97): the page links each to where it is settled.
+    def in_the_way
+      @in_the_way ||= latest&.blocked? && current?(latest) ? latest.blockers : []
+    end
+
     # The stock (docs/SHOPIFY.md, "Stock"), from the database: one row per
     # variant of the shop's product.
     def stock_rows = @stock_rows ||= (link ? Stock::Status.rows(link.shop_variants, now: now) : [])

@@ -2060,6 +2060,16 @@ in the way, recorded with the reason), or nothing to send.
   unconfirmable. A person who asks for a preview while the schedule's dry
   run of the product is running (a few seconds) gets "The product is being
   worked on right now".
+* **A dry run a person's POST queued counts as a person's** (#97;
+  [`SHOPIFY.md`](SHOPIFY.md), "The dry run without a click"): "Finish
+  review", a decision or the end of a preparation a person queued reads the
+  shop for that person, so the product is left alone for 30 minutes, as
+  after a click on "Read the shop (dry run)". One POST queues at most one,
+  and nothing queues one by itself, so the schedule is kept off a product
+  only as long as a person keeps working on it. In the stages that create
+  drafts, such a dry run that would create makes the product a candidate
+  like one of the schedule's own (`DraftCheck#candidates`), and the run
+  then makes its own dry run before it writes.
 * **A person's write never rests on a dry run of the schedule**
   (`Shopify::Preview`). The confirmation page and the job refuse it ("The
   scheduled run made this dry run: read the shop yourself before a write.");

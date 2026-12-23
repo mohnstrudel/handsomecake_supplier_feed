@@ -149,7 +149,7 @@
       <% if latest %>
         <div class="px-4 py-4">
           <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Pushes</h3>
-          <div class="mt-2"><%= render "admin/preparations/push", push: latest, notes: true %></div>
+          <div class="mt-2"><%= render "admin/preparations/push", push: latest, notes: true, in_the_way: shop.in_the_way %></div>
           <% if latest.dry_run? && latest.steps.any? %>
             <details class="disclosure mt-2">
               <summary><%= icon "chevron-right" %>What it would send</summary>
@@ -169,7 +169,7 @@
         </div>
       <% end %>
 
-      <div class="px-4 py-4">
+      <div class="scroll-mt-4 px-4 py-4" id="shop-has">
         <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">
           What the shop has<% if reading %> <span class="font-normal normal-case tracking-normal">(read <%= timestamp(reading.created_at) %> for <%= reading.started_by %>)</span><% end %>
         </h3>

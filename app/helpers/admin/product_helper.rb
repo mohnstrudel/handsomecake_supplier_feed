@@ -25,6 +25,26 @@ module Admin
     # review a person asked for (Imports::Decisions#finish_review).
     SETTLED_BY_FINISHING = (Imports::State::ACKNOWLEDGEABLE + %w[manual_review]).freeze
 
+    # Where a blocker of the product's latest push is settled (#97): an
+    # anchor of the tab "Prepared data", each a literal id in
+    # app/views/admin/preparations, and the words of the link. A code that
+    # is not here is settled in the shop, or by reading the shop again.
+    BLOCKER_SECTIONS = {
+      "sku_in_shop" => "shop-has", "title_in_shop" => "shop-has", "similar_in_shop" => "shop-has",
+      "franchise_not_in_shop" => "shop-entries", "warehouse_location_not_in_shop" => "shop-entries", "references_missing" => "shop-entries",
+      "references_outdated" => "shop-entries", "option_value_missing" => "shop-entries", "variants_indistinct" => "shop-entries",
+      "no_variant" => "shop-entries", "sku_missing" => "shop-entries", "price_missing" => "shop-entries", "cost_missing" => "shop-entries",
+      "no_image" => "images", "description_missing" => "descriptions", "studio_missing" => "field-studio"
+    }.freeze
+    BLOCKER_WORDS = {
+      "sku_in_shop" => "Decide what the shop has", "title_in_shop" => "Decide what the shop has", "similar_in_shop" => "Decide what the shop has",
+      "franchise_not_in_shop" => "Read the shop\u2019s entries", "warehouse_location_not_in_shop" => "Read the shop\u2019s entries",
+      "references_missing" => "Read the shop\u2019s entries", "references_outdated" => "Read the shop\u2019s entries",
+      "option_value_missing" => "Set variant values", "variants_indistinct" => "Set variant values", "no_variant" => "Check variants",
+      "sku_missing" => "Check SKUs", "price_missing" => "Set price", "cost_missing" => "Enter shipping cost",
+      "no_image" => "Review images", "description_missing" => "Write description", "studio_missing" => "Enter studio"
+    }.freeze
+
     DOUBT = "A doubt: \"Finish review\" accepts it.".freeze
     # The tint of a card by its tone, and the mark at its right (decoration: the line says the result).
     CARD_CLASSES = {
@@ -139,7 +159,8 @@ module Admin
     # The one action beside the title (docs/design/README.md, "The main
     # action"): what is open first, then the shop. A write to the shop is
     # offered only as the link to its confirmation page, and only where the
-    # section "Shop" offers it (Shopify::Overview#pushable?); otherwise the
+    # section "Shop" offers it (Shopify::Overview#pushable?); otherwise where
+    # the first blocker of the latest push is settled (#97), else the
     # matching dry run. nil where there is none.
     def main_action(product, prepared, steps, shop)
       return prepare_product(product) unless prepared
@@ -155,6 +176,21 @@ module Admin
       return nil unless prepared.ready?
 
       shop_action(product, shop)
+    end
+
+    # Where a blocker of a push is settled (#97): a link to the section of
+    # the page or to the supplier's listing, or one of the page's own
+    # buttons; nil where it is settled in the shop or by reading it again.
+    def blocker_action(product, problem)
+      code = problem["code"].to_s
+      if (section = BLOCKER_SECTIONS[code])
+        return Action.new(label: BLOCKER_WORDS.fetch(code), path: "##{section}", method: :get, kind: :link)
+      end
+
+      case code
+      when "stock_undecided" then Action.new(label: "Open the supplier\u2019s listing", path: admin_product_path(product, anchor: "reading"), method: :get, kind: :link)
+      when "preparation_due" then prepare_again(product)
+      end
     end
 
     # ------------------------------------------------------ the open points
@@ -223,6 +259,11 @@ module Admin
         label = if preview.activation? then "Activate the draft\u2026" elsif preview.maintenance? then "Write the stock and prices\u2026" else "Push into the shop\u2026" end
         return Action.new(label: label, path: push_admin_product_shop_path(product, preview: preview.id), method: :get, kind: :link)
       end
+
+      # Something in the way of the latest push, which still shows the
+      # product as it is: where the first of it is settled (#97).
+      settle = shop.in_the_way.filter_map { |problem| blocker_action(product, problem) }.first
+      return settle if settle
 
       disabled = shop.busy? || !shop.configured?
       if shop.link.nil?

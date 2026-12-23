@@ -1,4 +1,4 @@
-<%# One push of the section "Shop": a dry run or a write, what it was for, its steps in a line, what stood in the way, and, for the latest one, its notes. It shows the stored row. %>
+<%# One push of the section "Shop": a dry run or a write, what it was for, its steps in a line, what stood in the way, and, for the latest one, its notes. It shows the stored row. in_the_way: the blockers to link to where each is settled (#97; Shopify::Overview#in_the_way), for the latest push while it still shows the product as it is. %>
 <div class="flex flex-wrap items-center gap-2">
   <%= badge push.status %>
   <span class="font-semibold text-ink"><%= push.dry_run? ? "Dry run" : "Write" %></span>
@@ -18,7 +18,9 @@
                                          end %></p>
 <% end %>
 <% push.blockers.each do |problem| %>
-  <p class="mt-1 text-xs text-error-ink"><code class="font-mono"><%= problem["code"] %></code> <%= problem["detail"] %></p>
+  <% settle = blocker_action(@product, problem) if local_assigns[:in_the_way]&.include?(problem) %>
+  <p class="mt-1 text-xs text-error-ink"><code class="font-mono"><%= problem["code"] %></code> <%= problem["detail"] %>
+    <% if settle&.kind == :link %><%= link_to safe_join([ settle.label, icon("arrow-right") ]), settle.path, class: "ml-1 inline-flex items-center gap-1 font-medium text-primary hover:underline" %><% end %></p>
 <% end %>
 <% if notes %>
   <% push.notes.each do |problem| %>

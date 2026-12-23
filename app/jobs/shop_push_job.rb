@@ -25,13 +25,17 @@
 class ShopPushJob < ApplicationJob
   queue_as :default
 
+  # The runs that create or complete: neither an activation nor a maintenance run.
+  PUSHES = %w[create complete].freeze
   NOT_RELEASED = "Pushes from the admin interface are not released (SHOPIFY_ADMIN_PUSH_ENABLED). Nothing was sent.".freeze
 
   def perform(request_id)
     request = ShopPushRequest.find_by(id: request_id) or return
     return if request.dry_run? || !request.claim!
 
-    request.finish!(write(request))
+    push = write(request)
+    request.finish!(push)
+    read_for_activation(request, push)
   rescue StandardError
     # A push that broke has recorded how far it got; the request is over.
     request.finish!(nil) if request&.started_at && !request.finished?
@@ -39,6 +43,16 @@ class ShopPushJob < ApplicationJob
   end
 
   private
+
+  # A push that left a complete draft the import created is followed by the
+  # dry run of its activation, without a click (#97; Shopify::AutoPreview):
+  # a job of its own that sends queries only. The activation itself stays a
+  # run a person confirms.
+  def read_for_activation(request, push)
+    return unless push&.done? && !push.dry_run? && PUSHES.include?(push.action) && push.product_status == Shopify::ProductState::DRAFT
+
+    Shopify::AutoPreview.request(request.prepared_product.reload, by: request.requested_by, activate: true)
+  end
 
   def write(request)
     prepared = request.prepared_product

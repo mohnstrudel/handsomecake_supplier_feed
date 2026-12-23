@@ -2433,6 +2433,51 @@ one that never started, or never finished, within ten minutes is shown as
 such. A product that is being prepared at that moment is not read
 (`product_busy`).
 
+**The dry run without a click** (#97; owner, 2026-12-23: "The dry run
+needs no click. It runs by itself once the product is ready").
+`Shopify::AutoPreview.request(prepared, by:)` does what the button "Read the
+shop (dry run)" does and nothing else: a row of `shop_push_requests` for the
+person, and `ShopPreviewJob`. It is called by a person's POST about that
+product, and by nothing else:
+
+| The POST | The dry run |
+| --- | --- |
+| "Finish review" that leaves the product `ready` | of a push |
+| "Release" that leaves it `ready` | of a push |
+| "This is the product"; "Another statue" where no preparation follows | of a push |
+| Any POST that queues a preparation (a correction, an unlock, an image, a place, "Prepare again", "Read the shop's entries again", a successor's decision, "Another statue" with a SKU or the title), at the end of that preparation (`ProductPreparationJob`, which is told who asked), where it leaves the product `ready` | of a push |
+| The confirmation of a push that left a draft the import created and read back `done` (`ShopPushJob`) | of the activation |
+
+It queues none where Shopify is not configured; the product is held, not
+`ready` or not eligible, or a preparation of it still waits; a request of
+the product waits or runs; or the product's latest push is a person's dry
+run of the same kind that still shows the product as it is (younger than 30
+minutes, no decision after it, the shop's domain unchanged, the plan's
+digest). So one POST brings at most one dry run. Never a page view (a GET),
+a script, a timer, a webhook or the scheduled run, which makes its own
+(`spec/services/shopify/auto_preview_spec.rb` finds every caller). What it
+costs is what the button costs, since it is the same job.
+
+**Something in the way.** While the product's latest push was blocked and
+still shows the product as it is (no decision after it, the plan's digest;
+`Shopify::Overview#in_the_way`), each blocker that has a place on the page
+links to it (`Admin::ProductHelper#blocker_action`), and the main action is
+the first of them:
+
+| Blocker | Leads to |
+| --- | --- |
+| `sku_in_shop`, `title_in_shop`, `similar_in_shop` | "What the shop has" (`#shop-has`), with "This is the product" and "Another statue" |
+| `franchise_not_in_shop`, `warehouse_location_not_in_shop`, `references_missing`, `references_outdated` | the variants (`#shop-entries`), with "Read the shop's entries again" |
+| `option_value_missing`, `variants_indistinct`, `no_variant`, `sku_missing`, `price_missing`, `cost_missing` | the variants (`#shop-entries`) |
+| `no_image`, `description_missing`, `studio_missing` | the images, the descriptions, the studio's field |
+| `stock_undecided` | the listing on "Supplier data" (`#reading`), with "Re-fetch details" |
+| `preparation_due` | "Prepare again", as the main action |
+
+Settling one is a POST of the table above, so the dry run follows by
+itself; the two exceptions are the listing's "Re-fetch details" and what is
+settled in the shop, after which a person reads the shop with the button.
+A blocker without a row here keeps the dry run as the main action.
+
 **The decisions** are offered on the products of the latest reading and on
 nothing else: no ID of the shop is typed in, and the server takes only an ID
 the reading found. "This is the product" links it

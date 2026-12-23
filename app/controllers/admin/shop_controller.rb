@@ -98,7 +98,9 @@ module Admin
       match = recorded_match or return back(alert: NOT_FOUND)
 
       changed = Shopify::ProductLinks.link_match(@prepared, match, by: current_admin.email)
-      back notice: changed ? "Linked to #{match.product_id} \"#{match.title}\". Read the shop again to see what it lacks." : "The product was linked to it already."
+      return back(notice: "The product was linked to it already.") unless changed
+
+      back notice: "Linked to #{match.product_id} \"#{match.title}\". #{read_again ? 'The shop is being read again to see what it lacks.' : 'Read the shop again to see what it lacks.'}"
     end
 
     def unlink
@@ -120,7 +122,7 @@ module Admin
         queue_run
         back notice: "\"#{match.title}\" is another statue. It has this product's title: the product is prepared again and gets a number."
       else
-        back notice: "\"#{match.title}\" is another statue: it no longer stands in the way. Read the shop again."
+        back notice: "\"#{match.title}\" is another statue: it no longer stands in the way. #{read_again ? 'The shop is being read again.' : 'Read the shop again.'}"
       end
     end
 
@@ -215,12 +217,19 @@ module Admin
       row && Shopify::ExistingProducts::Match.recorded(row)
     end
 
-    # What a decision changes reaches the SKUs with a run, never inside the request.
+    # After a decision that changes what a push would do and queues no
+    # preparation, the shop is read again without a click (#97): a dry run
+    # in a job, queries only. The request, or nil where none was queued.
+    def read_again = Shopify::AutoPreview.request(@prepared.reload, by: current_admin.email)
+
+    # What a decision changes reaches the SKUs with a run, never inside the
+    # request. The run is told who asked: where it leaves the product ready,
+    # the shop is read for them (ProductPreparationJob).
     def queue_run
       return if @prepared.held?
 
       @prepared.update_columns(run_requested_at: Time.current)
-      ProductPreparationJob.perform_later(@prepared.id)
+      ProductPreparationJob.perform_later(@prepared.id, by: current_admin.email)
     end
 
     def back(**flash)
