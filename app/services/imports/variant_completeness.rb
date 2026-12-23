@@ -43,7 +43,7 @@ module Imports
     # them. What the supplier's options read is then no reason to wait.
     def settled?(variants)
       offered = variants.reject { |variant| variant.withdrawn? || variant.excluded? }
-      return false unless offered.any? && offered.all? { |variant| variant.shop_variant.present? || variant.locked?("edition") }
+      return false unless offered.any? && offered.all? { |variant| variant.shop_variant.present? || (variant.locked?("edition") && variant.edition.present?) }
 
       gaps(offered.map { |variant| [ variant.variant_key, FIELDS.keys.index_with { |field| variant.public_send(field) } ] }).empty?
     end

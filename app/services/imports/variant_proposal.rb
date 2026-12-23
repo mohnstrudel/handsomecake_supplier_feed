@@ -1112,7 +1112,7 @@ module Imports
     # not theirs to give (#116): a person set it, the variant is the shop's
     # (#final), or it is left out for its price and nothing is asked about
     # it until it returns. Two options that each give one are no gap then.
-    def own_value?(prepared, field) = prepared.present? && (in_shop?(prepared) || prepared.excluded? || prepared.locked?(field))
+    def own_value?(prepared, field) = prepared.present? && (in_shop?(prepared) || prepared.excluded? || (prepared.locked?(field) && (field != "edition" || prepared.edition.present?)))
 
     # More values than one question takes are a person's to set, and they
     # did: every variant with such a value has its edition from them (#116).

@@ -904,7 +904,7 @@ RSpec.describe "Proposing edition and colour of variants" do
       stub_model("Caleb", with_led, "B (with LED)" => richer.merge("identified_by" => "unclear"))
       prepared = run(caleb)
 
-      expect(editions(prepared)).to eq([ nil, nil ])
+      expect(editions(prepared)).to all(be_blank)
       expect(missing(prepared)).to start_with(
         "Version: the photos do not tell what the versions \"A\" and \"B (with LED)\" contain or which is which (the photos do not say which version is which): a person sets the editions."
       )
@@ -933,7 +933,7 @@ RSpec.describe "Proposing edition and colour of variants" do
         prepared = run(listing(studio: "Some Studio", character: "Pair", external_id: "fault-#{index}", variants: [ [ "a", { "Version" => "A" } ], [ "b", { "Version" => "B" } ] ]))
 
         expect(missing(prepared)).to include(fault)
-        expect(editions(prepared)).to eq([ nil, nil ]), fault
+        expect(editions(prepared)).to all(be_blank), fault
       end
 
       stub_model("Pair") { openai_http(openai_refusal) }
@@ -1024,7 +1024,7 @@ RSpec.describe "Proposing edition and colour of variants" do
         prepared = run(listing(studio: "Some Studio", character: "Fan", variants: [ [ "collector", { "Version" => "Collector" } ], [ "fan", { "Version" => "Fan" } ] ]))
 
         expect(compared).to eq([ 1 ])
-        expect(editions(prepared)).to eq([ nil, nil ])
+        expect(editions(prepared)).to all(be_blank)
         expect(missing(prepared)).to start_with(
           "Version: the model reads \"Collector\" as Exclusive and \"Fan\" as Regular, and the photos show the versions of increasing scope in another order: a person sets the editions."
         )
@@ -1035,7 +1035,7 @@ RSpec.describe "Proposing edition and colour of variants" do
         stub_model("Caleb", { "B (with LED)" => { "edition" => "Deluxe" } }, "B (with LED)" => { "lighting" => "yes" })
         prepared = run(caleb)
 
-        expect(editions(prepared)).to eq([ nil, nil ])
+        expect(editions(prepared)).to all(be_blank)
         expect(origins(prepared)).to eq([ {}, {} ])
         expect(missing(prepared)).to start_with("Version: the model reads \"B (with LED)\" as Deluxe, and the photos show versions of the same scope: a person sets the editions.")
       end
@@ -1044,7 +1044,7 @@ RSpec.describe "Proposing edition and colour of variants" do
         stub_model("Caleb", { "B (with LED)" => { "edition" => "Exclusive" } }, "B (with LED)" => richer.merge("identified_by" => "unclear"))
         prepared = run(caleb)
 
-        expect(editions(prepared)).to eq([ nil, nil ])
+        expect(editions(prepared)).to all(be_blank)
         expect(missing(prepared)).to start_with(
           "Version: the model reads \"B (with LED)\" as Exclusive, and the photos do not tell the versions apart (the photos do not say which version is which): a person sets the editions."
         )
@@ -1120,7 +1120,7 @@ RSpec.describe "Proposing edition and colour of variants" do
       stub_model("Caleb", with_led, "B (with LED)" => richer)
       prepared = run(caleb)
 
-      expect(editions(prepared)).to eq([ nil, nil ])
+      expect(editions(prepared)).to all(be_blank)
       expect(missing(prepared)).to include("the shop has no edition \"Deluxe\": create it in Shopify and read the shop's entries again, or set the variants.")
     end
 
@@ -1137,7 +1137,7 @@ RSpec.describe "Proposing edition and colour of variants" do
       prepared = run(listing(studio: "Some Studio", character: "Pair", variants: [ [ "a", { "Version" => "A" } ], [ "b", { "Version" => "B" } ] ]), model: false)
 
       expect(step(prepared)).to have_attributes(status: "blocked", blocked_reason: "ai_disabled")
-      expect(editions(prepared)).to eq([ nil, nil ])
+      expect(editions(prepared)).to all(be_blank)
       expect(openai_requests).to be_empty
     end
 
@@ -1183,7 +1183,7 @@ RSpec.describe "Proposing edition and colour of variants" do
     it "compares an option whose variants hold only the regular edition code gave by default" do
       stub_model("Pair") { openai_http(openai_refusal) }
       prepared = run(listing(studio: "Some Studio", character: "Pair", variants: [ [ "a", { "Version" => "A" } ], [ "b", { "Version" => "B" } ] ]))
-      expect(editions(prepared)).to eq([ nil, nil ])
+      expect(editions(prepared)).to all(be_blank)
       prepared.variants.each { |variant| variant.prepare("derived", edition: "Regular") && variant.save! }
       expect(origins(prepared)).to eq([ { "edition" => "derived" } ] * 2)
 
@@ -1273,7 +1273,7 @@ RSpec.describe "Proposing edition and colour of variants" do
       it "compares a product with a gap, whose record is of 2026-12-14, once" do
         stub_model("Caleb", with_led, "B (with LED)" => richer.merge("identified_by" => "unclear"))
         prepared = run(caleb)
-        expect(editions(prepared)).to eq([ nil, nil ])
+        expect(editions(prepared)).to all(be_blank)
         proposer = step_of(prepared)
         before = proposer.send(:shape, Imports::VariantProposal::VERSION_BEFORE_SCOPE, scope: false, description: false, read: proposer.send(:earlier))
         step(prepared).update_columns(input_fingerprint: Imports::Fingerprint.digest(before))
@@ -1471,7 +1471,7 @@ RSpec.describe "Proposing edition and colour of variants" do
         prepared = run(pair(external_id: "lines-#{index}"))
 
         expect(missing(prepared)).to include("The model's description of \"B\" (Version) names lines of the description that were not shown."), lines.inspect
-        expect(editions(prepared)).to eq([ nil, nil ]), lines.inspect
+        expect(editions(prepared)).to all(be_blank), lines.inspect
       end
     end
 
@@ -1594,7 +1594,7 @@ RSpec.describe "Proposing edition and colour of variants" do
       prepared = run(listing(studio: "Some Studio", character: "Fan", description: "Collector: statue only\nFan: the deluxe version",
                              variants: [ [ "collector", { "Version" => "Collector" } ], [ "fan", { "Version" => "Fan" } ] ]))
 
-      expect(editions(prepared)).to eq([ nil, nil ])
+      expect(editions(prepared)).to all(be_blank)
       expect(missing(prepared)).to start_with("Version: the model reads \"Fan\" as Deluxe, and the photos and the description show versions of the same scope: a person sets the editions.")
     end
 
@@ -3628,6 +3628,30 @@ RSpec.describe "Proposing edition and colour of variants" do
       expect(prepare(prepared, force: [ "variant_values" ]).ran).to include("variant_values")
       expect(prepared.reload.state).to eq("ready")
       expect(editions(prepared)).to eq(chosen)
+    end
+
+    it "does not end for editions a person emptied, neither with the decision nor after the run" do
+      stub_model("Messmer")
+      prepared = run(scaled)
+      set(prepared, %w[Limited Naughty])
+      prepare(prepared)
+      expect(prepared.reload.state).to eq("ready")
+
+      set(prepared, [ "", "" ])
+      expect(prepare(prepared).ran).to include("variant_values")
+      expect(editions(prepared)).to all(be_blank)
+      expect(prepared.reload.state).to eq("review")
+      expect(review_codes(prepared)).to include("variant_values_missing")
+    end
+
+    it "keeps waiting with the decision where a person emptied the editions before the run read any" do
+      stub_model("Messmer")
+      prepared = run(scaled)
+      set(prepared, %w[Limited Naughty])
+      set(prepared, [ "", "" ])
+
+      expect(review_codes(prepared)).to include("variant_values_missing")
+      expect(prepared.state).to eq("review")
     end
 
     # The variants' gap goes with the decision. The SKUs the variants could
