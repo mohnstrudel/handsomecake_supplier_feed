@@ -6,6 +6,7 @@ module Admin
       scope = scope.joins(:supplier).where(suppliers: { slug: text_param(:supplier) }) if text_param(:supplier)
       @runs = paginate(scope, per_page: 40)
       @suppliers = Supplier.order(:name)
+      @catalogue_walks = Admin::CatalogueWalks.new(@suppliers.select(&:active)).rows
     end
 
     def show
