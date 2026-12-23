@@ -101,13 +101,20 @@ module Synchronization
     end
 
     def not_found(product, error)
-      count = product.consecutive_not_found + 1
+      now = Time.current
+      # An answer closer to the one counted before it than
+      # NotFoundCount::GAP does not count: one outage of the supplier, asked
+      # about several times, is one answer. It is still a failed reading.
+      counted = NotFoundCount.counts?(product, now)
+      count = product.consecutive_not_found + (counted ? 1 : 0)
       attributes = { consecutive_not_found: count, consecutive_failures: product.consecutive_failures + 1, last_error: error_payload(error) }
+      attributes[:not_found_counted_at] = now if counted
 
       # One missing page proves nothing. Only repeated "not found" answers on
-      # separate attempts flag the product as delisted, and nothing is deleted.
-      if count >= FeedSettings.not_found_threshold && !product.delisted?
-        attributes[:delisted_at] = Time.current
+      # separate attempts, hours apart, flag the product as delisted, and
+      # nothing is deleted.
+      if counted && count >= FeedSettings.not_found_threshold && !product.delisted?
+        attributes[:delisted_at] = now
         Product.transaction do
           if product.published?
             product.changes_log.create!(sync_run: @sync_run, change_type: "delisted", field_name: "delisted_at",
@@ -123,7 +130,7 @@ module Synchronization
         product.update!(attributes)
       end
 
-      EventLog.warn("product.not_found", supplier: @supplier.slug, product: product.id, consecutive: count)
+      EventLog.warn("product.not_found", supplier: @supplier.slug, product: product.id, consecutive: count, counted: counted)
       Result.new(outcome: :failed, product: product, changes: [], error: error)
     end
 

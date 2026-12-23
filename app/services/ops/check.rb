@@ -464,11 +464,11 @@ module Ops
 
     # The listings behind the kept stock that answered "not found" and do
     # not count as gone yet (Stock::NotFoundCheck): a line only where there
-    # is one, and a problem where so many are open at once that none is
-    # read again.
+    # is one, and a problem where so many were open at once today that
+    # none is read again, whatever else holds the reading.
     def not_found(standing)
       text = "#{standing.supplier.slug}: #{standing.detail}"
-      standing.hold == :many ? missing("not_found", text, need: :health) : ok("not_found", text)
+      standing.many? ? missing("not_found", text, need: :health) : ok("not_found", text)
     end
 
     def daily_job(entry, zone, ran_before)

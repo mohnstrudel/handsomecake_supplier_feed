@@ -133,7 +133,14 @@ Daily jobs not finished when the report was built:
 * <%= report_daily_job(job) %>
 <% end %>
 <% end %>
-<% if previous.nil? && feeds.empty? && [ runs, syncs, writes, requests ].all? { |list| list.nil? || list["total"].to_i.zero? } && stops.values.all?(&:blank?) && problems["failed_jobs"].blank? && daily_jobs.empty? %>
+<% not_found_held = problems["not_found_held"].to_a %>
+<% if not_found_held.any? %>
+Listings not found, many at once:
+<% not_found_held.each do |item| %>
+* <%= report_not_found_held(item, zone) %>
+<% end %>
+<% end %>
+<% if previous.nil? && feeds.empty? && [ runs, syncs, writes, requests ].all? { |list| list.nil? || list["total"].to_i.zero? } && stops.values.all?(&:blank?) && problems["failed_jobs"].blank? && daily_jobs.empty? && not_found_held.empty? %>
 None in the period.
 <% end %>
 <% end %>

@@ -60,7 +60,7 @@ module Synchronization
       @relisted = @product.delisted?
       @product.assign_attributes(
         last_scraped_at: @now, refetch_requested_at: nil,
-        consecutive_failures: 0, consecutive_not_found: 0, last_error: nil, delisted_at: nil
+        consecutive_failures: 0, consecutive_not_found: 0, not_found_counted_at: nil, last_error: nil, delisted_at: nil
       )
     end
 

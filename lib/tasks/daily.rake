@@ -28,6 +28,7 @@ namespace :daily do
     # only where one is open or was read again in this tick.
     read = result.not_found
     puts format("  %-14s read again now: read=%d back=%d gone=%d requests=%d", "not_found", read.read, read.back, read.gone, read.requests) if read&.runs&.any?
+    puts format("  %-14s broke off with an error (%s): see the log", "not_found", result.not_found_error) if result.not_found_error
     Daily::Status.new(result.day).not_found.each { |standing| puts format("  %-14s %s: %s", "not_found", standing.supplier.slug, standing.detail) }
     # A non-zero exit makes such a tick visible in `heroku logs --process-type scheduler`.
     exit 1 if result.trouble?

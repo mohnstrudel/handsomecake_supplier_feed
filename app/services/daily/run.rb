@@ -23,8 +23,8 @@ module Daily
   #    tick's beginning; with less than MIN_SECONDS left none is begun. What
   #    a tick did not get to is read at the next, and no job reads a
   #    listing twice a day: both leave out the listings whose reading began
-  #    since the first of them began that day, and a listing that answered
-  #    "not found" less than Stock::NotFoundCheck::GAP ago.
+  #    since the first of them began that day, and a listing whose "not
+  #    found" would not count yet (Synchronization::NotFoundCount).
   # 6. After a refusal by the supplier every open supplier job of the day is
   #    blocked: the daily run sends nothing to the supplier again that day
   #    (AGENTS.md, rule 7).
@@ -33,11 +33,13 @@ module Daily
   # 8. Last in every tick, whether a job was due or not, the listings that
   #    answered "not found" are read again (Stock::NotFoundCheck): the one
   #    exception to "once a day", so that a listing that is gone counts as
-  #    gone on its first day and not on the third morning. It has no row
-  #    and no local time: what it may read follows from the database at
-  #    each tick. It takes what is left of the tick's time, is not begun
-  #    with less than MIN_SECONDS of it, and not after a refusal; a refusal
-  #    it meets ends the day's supplier jobs like one of theirs.
+  #    gone some eight to ten hours after its first answer and not on the
+  #    third morning. It has no row and no local time: what it may read
+  #    follows from the database at each tick. It takes what is left of the
+  #    tick's time, is not begun with less than MIN_SECONDS of it, and not
+  #    after a refusal; a refusal it meets ends the day's supplier jobs
+  #    like one of theirs, and an error it breaks off with is the tick's
+  #    trouble like a failed job.
   class Run
     # sync_runs.trigger of the runs it starts.
     TRIGGER = "daily".freeze
@@ -69,13 +71,14 @@ module Daily
     # rows: the day's rows after the tick; ran: those that ended or changed
     # in it; locked: another tick held the lock and nothing was done;
     # not_found: what the reading of the listings that answered "not found"
-    # came to (Stock::NotFoundCheck::Result), nil where it was not begun.
-    Result = Data.define(:day, :rows, :ran, :locked, :not_found) do
-      def initialize(day:, rows:, ran:, locked:, not_found: nil) = super
+    # came to (Stock::NotFoundCheck::Result), nil where it was not begun;
+    # not_found_error: the class of the error that reading broke off with.
+    Result = Data.define(:day, :rows, :ran, :locked, :not_found, :not_found_error) do
+      def initialize(day:, rows:, ran:, locked:, not_found: nil, not_found_error: nil) = super
 
-      # A job ended failed or blocked in this tick, or the supplier refused
-      # the reading of the listings not found.
-      def trouble? = ran.any? { |row| row.failed? || row.blocked? } || not_found&.refused? || false
+      # A job ended failed or blocked in this tick, or the reading of the
+      # listings not found was refused by the supplier or broke off.
+      def trouble? = ran.any? { |row| row.failed? || row.blocked? } || not_found&.refused? || not_found_error.present?
     end
 
     def initialize(now: Time.current, clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
@@ -106,22 +109,23 @@ module Daily
       if due.empty? && today.none?(&:open?)
         EventLog.info("daily.tick", day: @day.iso8601, due: [], open: [])
         @rows = today.index_by(&:job)
-        return Result.new(day: @day, rows: today, ran: [], locked: false, not_found: not_found_listings)
+        return Result.new(day: @day, rows: today, ran: [], locked: false, not_found: not_found_listings, not_found_error: @not_found_error)
       end
 
       add_rows(schedule, due - today.map(&:job))
       @rows = DailyJobRun.where(day: @day).index_by(&:job)
       EventLog.info("daily.tick", day: @day.iso8601, due: due, open: Schedule::JOBS.select { |job| @rows[job]&.open? })
       ran = order.flat_map { |job| @rows.key?(job) ? run(@rows[job]) : [] }
-      Result.new(day: @day, rows: Schedule::JOBS.filter_map { |job| @rows[job] }, ran: ran.uniq, locked: false, not_found: not_found_listings)
+      Result.new(day: @day, rows: Schedule::JOBS.filter_map { |job| @rows[job] }, ran: ran.uniq, locked: false, not_found: not_found_listings, not_found_error: @not_found_error)
     end
 
     # The listings behind the kept stock whose last answer was "not found",
-    # read again some hours after it (Stock::NotFoundCheck, which holds the
-    # rules: the hours between two requests, the day's limit, none where
-    # many are open at once). Not after a refusal of the day, and not with
-    # less than MIN_SECONDS of the tick left. A crash of it is logged and
-    # ends nothing: the jobs of the tick are done by then.
+    # read again once an answer would count (Stock::NotFoundCheck, which
+    # holds the rules: the day's limit, none where many are open at once).
+    # Not after a refusal of the day, and not with less than MIN_SECONDS of
+    # the tick left. A crash of it is logged like a job's and is the tick's
+    # trouble (@not_found_error); the jobs of the tick are done by then,
+    # and the reading it broke off at counts towards the day's limit.
     def not_found_listings
       return nil if supplier_refused? || seconds_left < MIN_SECONDS
 
@@ -133,6 +137,7 @@ module Daily
       result
     rescue StandardError => e
       EventLog.error("daily.crashed", day: @day.iso8601, job: "not_found", error: e.class.name)
+      @not_found_error = e.class.name
       nil
     end
 
@@ -206,12 +211,12 @@ module Daily
 
     # In the refresh's own order (read longest ago first), without the
     # listings read today already: a failed reading keeps its place in the
-    # rotation, and is not read twice in a day. Nor is a listing read that
-    # answered "not found" less than Stock::NotFoundCheck::GAP ago.
+    # rotation, and is not read twice in a day. Nor is a listing read whose
+    # "not found" would not count yet (the refresh leaves it out as well).
     def refresh_ids(supplier, limit:)
-      Stock::NotFoundCheck.not_asked_recently(supplier.products.published.not_delisted, Time.current)
-                          .where("products.last_attempted_at IS NULL OR products.last_attempted_at < ?", reading_since)
-                          .order(Arel.sql("products.last_scraped_at ASC NULLS FIRST, products.id ASC")).limit(limit).pluck(:id)
+      Synchronization::NotFoundCount.countable(supplier.products.published.not_delisted, Time.current)
+                                    .where("products.last_attempted_at IS NULL OR products.last_attempted_at < ?", reading_since)
+                                    .order(Arel.sql("products.last_scraped_at ASC NULLS FIRST, products.id ASC")).limit(limit).pluck(:id)
     end
 
     # Since when the daily run reads the supplier's listings today: the
