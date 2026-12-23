@@ -179,8 +179,8 @@ parameters (`?c=2`) are preserved. Only URLs are stored, never image files.
 ## When a picture was uploaded
 
 FNC states no publication date, on the card or on the product page. The
-address of every product picture ends in the Unix time of its upload, on the
-card as in the gallery, in every rendition:
+address of every product picture on the card and in the gallery ends in the
+Unix time of its upload, in every rendition:
 
 ```
 …/images/stencil/698x707/products/21632/457211/6__90744.1796300199.png   uploaded 2026-12-03 12:16:39 UTC
@@ -189,7 +189,9 @@ card as in the gallery, in every rendition:
 `Suppliers::Fnc::PictureTime` reads it, and gives nothing unless the path is
 `/products/<id>/<image>/<name>.<ten digits>.<extension>`, the ID is the
 listing's own, and the time lies between 2009 and the moment of the reading.
-All 40 cards and every gallery picture of the recorded pages have such a time.
+The page's `og:image` has another form, with a size after the time
+(`…/products/21632/images/457211/6__90744.1796300199.386.513.png`), and gives
+nothing. All 40 cards and every gallery picture of the recorded pages have such a time.
 The earliest one is `products.first_picture_at`
 ([`ARCHITECTURE.md`](ARCHITECTURE.md), "The date of the first picture").
 

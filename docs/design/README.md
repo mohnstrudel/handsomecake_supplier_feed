@@ -345,7 +345,8 @@ place in the supplier's time (`Product::SUPPLIER_TIME`), which is when its
 first picture was uploaded, or when the app first saw it where that is not
 known or earlier. "New at the supplier" (today, 7 or 30 days) filters by the
 same time, and the dashboard's two numbers of new listings count by the same
-scope. "First discovered" stays an order of its own. No page calls the date a
+scope. "Attention: Older when first seen" lists what was old at first sight,
+which the scheduled run leaves to a person; the daily report links to it. "First discovered" stays an order of its own. No page calls the date a
 publication date: the supplier states none.
 
 **The form stands outside the frame.** It is a GET to the page into the

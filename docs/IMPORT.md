@@ -1472,6 +1472,16 @@ before #73 carry `derived` for every edition: until their step ran again,
 and for a variant the shop has, an "A" counts as such a letter. That is the
 careful side.
 
+**A new listing with old pictures is not proposed by itself.** The step
+`successor` runs when the new listing is prepared, and the scheduled run
+does not prepare a listing that was old at first sight (#114, "What a run
+takes"). A listing that comes back under a new URL with old pictures, whose
+addresses still name the time of the first upload, is such a listing. Until a person prepares it from its page,
+which makes the proposal, nothing holds or refills the stock of the shop's
+product: its listing is closed or gone, so the number in the shop only goes
+down, to the owner's own units or 0. The supplier catalog's filter "Older
+when first seen" lists such listings.
+
 How the old listing is known is stored with the pair
 (`basis["former_listing"]["known_as"]`); a row written before #68 has no
 such key, and every one of them was a pre-order
@@ -1874,7 +1884,10 @@ section 13).
   (`Product::OLD_AT_FIRST_SIGHT`; #114; [`ARCHITECTURE.md`](ARCHITECTURE.md),
   "The date of the first picture"). It is one a person imported by its
   address, or an older one the synchronisation met late, and a person
-  prepares it from its page. This only narrows what the run takes: a listing
+  prepares it from its page. The supplier catalog lists them: "More filters",
+  Attention, "Older when first seen"; after a synchronisation that stood
+  still for more than 7 days, what is new from its first days is among them.
+  This only narrows what the run takes: a listing
   without the date of a first picture is taken as before.
 * **Prepared products whose steps are due again**: what a run of the
   pipeline would do something for now (`Imports::Pipeline#due_step`, the
@@ -2054,6 +2067,7 @@ a person:
 | Code | It waits because |
 | --- | --- |
 | `not_ready` | It is no longer ready, is held, or is not eligible (not counted as waiting). |
+| `old_at_first_sight` | Its listing was old at first sight ("What a run takes"). `candidates` leaves it out already (not counted as waiting); asked again under the lock, because the run's own dry run may read the listing again and date its first picture. |
 | `in_shop` | The shop has it: completing it is a person's push (decision D). |
 | `attempted` | The scheduled run set out to create it before: a second attempt is a person's push. |
 | `person_at` | A person is at it: a waiting request, a push of theirs younger than 30 minutes, a queued preparation. |
@@ -2551,9 +2565,9 @@ never filled in.
 | Section | What it says | Read from |
 | --- | --- | --- |
 | Header | The stage of the scheduled run; each active supplier's last successful synchronisation. | `FeedSettings`, `suppliers` |
-| New products | The listings the import took in during the period, newest first: title, state, the reasons a person has to look at (an excluded product's reasons for the exclusion), the first approved image, the supplier's page, the variants with SKU, the supplier's full price in USD and the shop's price where it is calculated, whether the shop has the product and its status as a push last read it, and what the latest dry run says. Also how many listings first seen since `IMPORT_AUTOMATION_SINCE` were not taken in yet. | `prepared_*`, `PreparedImage.first_approved_urls`, `Admin::ShopLinks`, `ShopPush.latest_states`, `Imports::Automation::Selection` |
+| New products | The listings the import took in during the period, newest first: title, state, the reasons a person has to look at (an excluded product's reasons for the exclusion), the first approved image, the supplier's page, the variants with SKU, the supplier's full price in USD and the shop's price where it is calculated, whether the shop has the product and its status as a push last read it, and what the latest dry run says. Also how many listings first seen since `IMPORT_AUTOMATION_SINCE` were not taken in yet, without those that were old at first sight, which no run takes. | `prepared_*`, `PreparedImage.first_approved_urls`, `Admin::ShopLinks`, `ShopPush.latest_states`, `Imports::Automation::Selection` |
 | Joined listings | Each join of a successor listing in the period and each undo, from the log of the product of the shop: the listing it reads now and the one it read before, whether the code joined by itself or a person did, and what it rested on (the same title, identical or similar photos with their numbers, the model's likelihood, a person's decision). Who decided is not part of it. | `import_decisions` (`join_successor`, `undo_join`) |
-| Numbers | Listings first seen in the period, in two numbers (version 9, #114): new at the supplier, and read for the first time but older there (old at first sight, "What a run takes"); a stored report of an earlier version shows its one number; listings changed, by kind of change; products taken in, and products taken up again; the scheduled runs by status, with their counts summed; the writes to the shop by action and status; the stock ledger's entries by reason. | `products.first_seen_at`, `first_picture_at`, `product_changes`, `prepared_products`, `import_steps`, `import_runs`, `shop_pushes`, `stock_entries` |
+| Numbers | Listings the app first saw in the period, and how many of these were older at the supplier (old at first sight, "What a run takes"; version 9, #114; a stored report of an earlier version shows the first number alone), with a link to the supplier catalog's filter "Older when first seen", which lists those of every period, the last seen first; listings changed, by kind of change; products taken in, and products taken up again; the scheduled runs by status, with their counts summed; the writes to the shop by action and status; the stock ledger's entries by reason. | `products.first_seen_at`, `first_picture_at`, `product_changes`, `prepared_products`, `import_steps`, `import_runs`, `shop_pushes`, `stock_entries` |
 | Problems | Scheduled runs that failed, were blocked or were interrupted, and why model work or the dry runs stopped; synchronisations that did not succeed; active suppliers without a successful synchronisation for 2 h 15 min (what `ops:check` allows an hourly entry; `Admin::StatusLine.stale_suppliers`, the reader of the dashboard's status line, so that the two cannot name different suppliers); writes to the shop that failed or are incomplete; requests of the admin interface that never finished; failed jobs; a previous report whose delivery failed, is unknown or never ended; the daily run's jobs of the day that were not finished when the report was built (not finished yet, still running, failed, or stopped because the supplier refused), with an error's class. A run, a synchronisation or a write counts in the period in which it ended. | `import_runs`, `sync_runs`, `shop_pushes`, `shop_push_requests`, Solid Queue's failed executions, `daily_reports`, `daily_job_runs` (`Daily::Status`) |
 | Review cases | The products in state `review` with their open reasons; those in state `failed` with the step that failed and its error's class. | `prepared_products`, `import_steps` |
 | Missing metadata | From each product's latest push that creates or completes it, the problems that name something the shop lacks (an entry for the franchise, scale, edition, colour or warehouse location; the studio, the category, a metafield definition, a translation), by code; and how many products carry an assumed release date. Excluded products are left out. | `shop_pushes.problems` (the codes of `Shopify::ProductPlan`), `prepared_products.notes` |
