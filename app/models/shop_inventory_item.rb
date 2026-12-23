@@ -10,9 +10,6 @@
 # Never changed once written; deleted when a later reading replaces its
 # reading. Read by the page "Shop inventory" alone (Admin::InventoryList).
 class ShopInventoryItem < ApplicationRecord
-  # The two answers of the shop to "sell when out of stock?".
-  POLICIES = %w[DENY CONTINUE].freeze
-
   belongs_to :reading, class_name: "ShopInventoryReading", foreign_key: :shop_inventory_reading_id, inverse_of: :items
 
   # A variant a 0 does not stop: it goes on selling when out of stock, or

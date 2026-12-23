@@ -36,7 +36,7 @@ RSpec.describe Shopify::Inventory do
   it "asks one query, in a fixed order, searches for nothing, and asks for no order and nothing of a customer" do
     expect(Shopify::Document.operations(described_class::QUERY)).to eq(%w[query])
     expect(Shopify::Document.name(described_class::QUERY)).to eq(described_class::OPERATION)
-    expect(described_class::QUERY).to include("sortKey: ID", "first: 100", "productsCount(limit: null)", "productVariantsCount(limit: null)", %(names: ["available", "on_hand", "committed"]))
+    expect(described_class::QUERY).to include("sortKey: ID", "first: 50", "productsCount(limit: null)", "productVariantsCount(limit: null)", %(names: ["available", "on_hand", "committed"]))
     expect(described_class::QUERY).not_to include("query:")
     expect(described_class::QUERY).not_to match(/order|customer|email|address|fulfillment|price|cost/i)
   end

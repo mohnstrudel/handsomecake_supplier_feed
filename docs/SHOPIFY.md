@@ -90,6 +90,7 @@ are ignored.
 | Creating and maintaining products | `write_products`, `write_inventory`, `write_publications`, `write_translations`, `write_purchase_options` |
 | Optional: creating a franchise or studio entry the shop does not have | `write_metaobjects` |
 | Keeping the stock: reading the levels and the webhook `inventory_levels/update`, writing stock, price, compare-at price and cost | `read_inventory`, `write_inventory`, `write_products` (all in the rows above) |
+| The page "Shop inventory": every variant with its product and its numbers at the stock location | `read_products`, `read_inventory`, `read_locations` (all in the first row) |
 
 A write scope includes reading the same resource. The lists are
 `Shopify::Scopes`; the inspection compares them with what the shop granted and
@@ -449,7 +450,9 @@ answers with a first few.
 
 One run of a push makes one reading, and its plans share it. The next run
 makes its own, so a write never rests on the reading of its dry run. No reading
-is kept in a table or a cache.
+is kept in a table or a cache, but for the shop's inventory as the page "Shop
+inventory" last read it, which that page alone reads (see
+[The shop's inventory](#the-shops-inventory)).
 
 A reading is complete or an error (`Shopify::NotReadError`), never "the shop
 has none": where a page is missing or its request failed, a product lacks its
@@ -1718,6 +1721,117 @@ daily report lists it among the variants due. Where the stock is released,
 the scheduled run writes what `Stock::Status` shows as due, within the hour
 ([`IMPORT.md`](IMPORT.md), "The stock, by itself").
 
+### The shop's inventory
+
+The reconciliation above reads the variants the import knows. The page
+"Shop inventory" (`/admin/shop_inventory`, under "Products") shows all of
+them: every product of the shop with its variants and what the stock
+location has of each, as the shop was last read
+([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51),
+the first pull request of its revised plan). It is the list the later steps
+of #51 start from; it classes nothing, matches nothing and writes nothing to
+the shop.
+
+**A person starts a reading**, with the button "Read the shop's inventory".
+The request writes one row (`shop_inventory_readings`: who asked, for which
+shop) and queues `ShopInventoryJob`; the page asks the shop nothing itself.
+One reading at a time: while one is under way the button is not offered, and
+a second request is refused. Nothing schedules a reading, and nothing but
+the button starts one.
+
+**The job reads by queries, with a client built to read**
+(`Shopify::Inventory`, operation `ShopInventory`): the variants to the last
+page, 50 a request, in the order of their IDs and without a search, drafts
+and archived products included. It needs `read_products`, `read_inventory`
+and `read_locations`, which the app has. Per variant it keeps
+
+| | |
+| --- | --- |
+| of its product | the ID, the handle, the title, the vendor, the status |
+| of the variant | the ID, the position, the SKU, the option names and values, the inventory item |
+| whether it sells without stock | `inventoryPolicy` (`DENY`, or `CONTINUE`: "Continue selling when out of stock") and `tracked` (whether the shop counts its stock at all) |
+| at the stock location | `available`, `on_hand` and `committed`, or that the location does not stock the variant |
+
+The numbers are counts. No order is read and nothing of a customer is asked
+for: `committed` says how many units are ordered and not shipped yet, not
+by whom.
+
+The stock location is the one the stored reading of the shop's references
+names (`Shopify::References#stock_location`: exactly one active location of
+the shop's own). The job reads no references itself; it asks the shop for
+that location again in the same query, by its ID, and takes its name from
+the answer.
+
+**A reading is complete or it is not kept** (`Shopify::NotReadError`), as
+[the reading of the shop's products](#how-the-shop-is-asked) is. It is not
+complete where a page is missing or its request failed; where the shop
+counts more variants (`productVariantsCount`) or more products
+(`productsCount`) than were read, or does not count them exactly; where the
+shop no longer knows the stock location, or it is no longer active (every
+variant would then look like "not stocked there"); where a variant lacks its
+ID, its product, its option values or its inventory item; where it does not
+say `DENY` or `CONTINUE`, or whether it is tracked (neither is guessed: a
+variant taken for one that stops at 0 would go on selling unseen); or where
+a level does not state all three numbers. A variant the location does not
+stock is no error: it is kept without a number, which is not a 0.
+
+A complete reading is stored in one transaction: its variants
+(`shop_inventory_items`), its counts and the location on its row, and the
+reading before it loses its variants and stays as a row (`replaced`). A
+reading that was not complete keeps no variant; its row says why (`failed`,
+the reason as a sentence and the error's class), and the page goes on
+showing the complete reading before it. The job takes a reading up once and
+sends nothing again. A reading nobody finished within 15 minutes (the
+background jobs were not running, or the job was broken off) is closed when
+a person asks for the next one; if its job arrives after all, what it read
+is not kept. A reading is of the configured shop: one made for another
+domain is not shown.
+
+**The page reads the database only**, through one reader
+(`Admin::InventoryList`): the reading with its time, who asked for it and
+the location; the figures of the whole reading; and the products, 50 a
+page, each with all its variants.
+
+* **Tabs**, each with the number of products a click on it lists within the
+  filters that are set: "All"; "Older products", none of whose variants the
+  import keeps the stock of; "Stock kept by the import", with a variant
+  whose stock the import keeps (`ShopVariant.managed`, found by the shop's
+  ID of the variant); "Sells without stock".
+* **Sells without stock**: a product with a variant whose `inventoryPolicy`
+  is `CONTINUE` or that is not tracked. A number of 0 does not stop such a
+  variant, so no file and no write of a 0 would either. The page counts
+  them, lists them and marks each variant ("sells when out of stock",
+  "stock not tracked"). The application changes neither setting.
+* **Filters**: a search (title, handle, vendor, or the SKU of a variant), the
+  vendor, the status in the shop, whether a unit is available, and the order
+  (title, vendor, or available, most first). A filter chooses products; a
+  product that matches is listed with all its variants.
+* **Per variant**: its option values and SKU, available, committed and on
+  hand, and what is said of it: the two marks above, "not stocked at this
+  location", "stock kept by the import", or "known to the import, stock not
+  kept" (a paired variant of a product whose stock was not taken over).
+* **Per product**: its title as a link to the shop's admin, its status,
+  vendor and handle, and, where the import knows it, "created by the
+  import" or "linked to a listing" as a link to its page.
+
+A reading more than a day old is marked as such. The numbers are the
+reading's: they are not kept up to date by the webhook or the
+reconciliation, which record what the shop states of the variants the
+import knows (`shop_variants`).
+
+**What a reading stores is read by this page alone.** No plan, dry run,
+write, link or take-over reads it, and `Shopify::ExistingProducts` never
+does: a push still asks the shop itself, in the same run
+(`spec/services/shopify/inventory_readers_spec.rb` finds every file that
+names the reading). The reading writes none of the import's own records
+either: no number on a `shop_variants` row, no stock entry, no link.
+
+Not built yet, and the next pull requests of #51: the comparison of the
+older products with the supplier's catalogue (still listed, no longer
+listed, not clear, not this supplier's), StoreMate's free units beside each
+variant, the file for Shopify's own inventory import, and the take-over for
+many.
+
 ### Chosen where the rule leaves room
 
 Each of these is one place in the code and has tests; a different decision
@@ -2268,7 +2382,9 @@ For the stock:
   already (#107, part 2): the page shows them side by side with what the
   import counts. Taking many products over at once, and a shortfall counted
   against the next purchases, are
-  [#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51).
+  [#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51),
+  whose first step, the reading of the shop's whole inventory and its page,
+  is built (see [The shop's inventory](#the-shops-inventory)).
 * **Taking a pre-order out of the instalment plan** when its goods are in
   stock: the maintenance run says so (`still_in_instalment_plan`), a person
   does it in Seal. The daily report lists these products, and those whose

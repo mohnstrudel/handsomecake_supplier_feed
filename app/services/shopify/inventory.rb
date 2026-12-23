@@ -37,13 +37,16 @@ module Shopify
     FAILURES = [ RequestError, GraphqlError ].freeze
     # The numbers asked for of a level, by the shop's names.
     QUANTITIES = %w[available on_hand committed].freeze
-    POLICIES = ShopInventoryItem::POLICIES
+    # The two answers of the shop to "sell when out of stock?".
+    POLICIES = %w[DENY CONTINUE].freeze
 
-    # A page costs about six points a variant: 100 stay under the 1,000 one
-    # query may cost.
-    PAGE = 100
+    # A variant asks for six objects (itself, its options, its product, its
+    # inventory item, the level and its numbers): 50 a page stay well under
+    # the 1,000 points one query may cost, by Shopify's documented rules.
+    # Not measured against the live shop.
+    PAGE = 50
     # A stop for a reading that does not end: 50,000 variants.
-    MAX_PAGES = 500
+    MAX_PAGES = 1_000
     QUERY = <<~GRAPHQL.freeze
       query ShopInventory($after: String, $location: ID!) {
         location(id: $location) { id name isActive }
