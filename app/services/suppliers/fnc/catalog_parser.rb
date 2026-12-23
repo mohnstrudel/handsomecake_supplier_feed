@@ -10,6 +10,19 @@ module Suppliers
     class CatalogParser
       LISTING_SELECTOR = "#product-listing-container".freeze
       CARD_SELECTOR = "article.card[data-entity-id], article.card[data-product-id]".freeze
+      # What kind of listing a card is: the marker its title begins with,
+      # where the card's category says the same and not the other kind too.
+      # It says nothing about whether the listing can be bought.
+      KINDS = {
+        "pre_order" => { marker: /\A【PRE-ORDER】/i, category: "shop all/pre-order" },
+        "in_stock" => { marker: /\A【IN-STOCK】/i, category: "shop all/in-stock" }
+      }.freeze
+      # The word on the card's button, as the recorded pages show the three.
+      # "Choose Options" does not say whether the listing can be bought: that
+      # depends on the option.
+      BUTTONS = { "add to cart" => "add_to_cart", "choose options" => "choose_options", "out of stock" => "out_of_stock" }.freeze
+      BUTTON_SELECTOR = ".card-btn a.card-figcaption-button".freeze
+      COUNT = /\AShowing (?<first>\d+) to (?<last>\d+) of (?<total>\d+)\z/
 
       def initialize(html, url:, canonicalizer:)
         @html = html.to_s
@@ -35,7 +48,8 @@ module Suppliers
           page_number: page_number(doc),
           entries: dedupe(entries),
           next_page_url: next_page_url(doc),
-          sort: doc.at_css("select#sort option[selected], select[name='sort'] option[selected]")&.[]("value")
+          sort: doc.at_css("select#sort option[selected], select[name='sort'] option[selected]")&.[]("value"),
+          stated: stated(doc)
         )
       end
 
@@ -50,18 +64,40 @@ module Suppliers
         return nil if url.nil?
 
         image = card.at_css("img.card-image") || card.at_css(".card-img-container img") || card.at_css("img")
+        title = Normalization::Text.presence(card.at_css(".card-title")&.text) || Normalization::Text.presence(card["data-name"])
+        categories = card["data-product-category"].to_s.split(",").map { |c| Normalization::Text.squish(c) }.reject(&:empty?)
         CatalogEntry.new(
           external_id: external_id,
-          title: Normalization::Text.presence(card.at_css(".card-title")&.text) || Normalization::Text.presence(card["data-name"]),
+          title: title,
           url: url,
           thumbnail_url: image_url(image),
           position: index,
           raw: {
             "listed_price" => Normalization::Text.presence(card.at_css("[data-product-price-without-tax]")&.text),
-            "categories" => card["data-product-category"].to_s.split(",").map { |c| Normalization::Text.squish(c) }.reject(&:empty?),
-            "summary" => Normalization::Text.presence(card.at_css(".card-summary")&.text)
+            "categories" => categories,
+            "summary" => Normalization::Text.presence(card.at_css(".card-summary")&.text),
+            "kind" => kind(title, categories),
+            "button" => BUTTONS[Normalization::Text.squish(card.at_css(BUTTON_SELECTOR)&.text.to_s).downcase]
           }.compact
         )
+      end
+
+      # nil where the title has no marker, the category does not confirm it,
+      # or the card is in the category of the other kind as well.
+      def kind(title, categories)
+        listed = categories.map(&:downcase)
+        marked = KINDS.select { |_, rule| title.to_s.match?(rule[:marker]) }.keys
+        confirmed = KINDS.select { |_, rule| listed.include?(rule[:category]) }.keys
+        marked.one? && marked == confirmed ? marked.first : nil
+      end
+
+      # "Showing 21 to 40 of 5767", where the page says it in these words.
+      def stated(doc)
+        match = COUNT.match(Normalization::Text.squish(doc.at_css(".pagination-count")&.text.to_s))
+        return nil unless match
+
+        count = CatalogCount.new(first: match[:first].to_i, last: match[:last].to_i, total: match[:total].to_i)
+        count if count.first.between?(1, count.last) && count.last <= count.total
       end
 
       def dedupe(entries)

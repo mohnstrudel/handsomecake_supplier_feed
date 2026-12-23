@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -111,6 +111,65 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_100000) do
     t.datetime "updated_at", null: false
     t.index "((released_at IS NULL))", name: "index_automation_stops_one_in_force", unique: true, where: "(released_at IS NULL)"
     t.check_constraint "(released_by IS NULL) = (released_at IS NULL)", name: "automation_stops_released_by_someone"
+  end
+
+  create_table "catalog_cards", force: :cascade do |t|
+    t.bigint "supplier_id", null: false
+    t.string "external_id", null: false
+    t.string "url", null: false
+    t.string "title"
+    t.string "thumbnail_url"
+    t.datetime "first_picture_at"
+    t.string "kind"
+    t.string "button"
+    t.bigint "first_seen_walk_id", null: false
+    t.bigint "last_seen_walk_id", null: false
+    t.bigint "last_complete_walk_id"
+    t.datetime "last_seen_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["last_complete_walk_id"], name: "index_catalog_cards_on_last_complete_walk_id"
+    t.index ["last_seen_walk_id"], name: "index_catalog_cards_on_last_seen_walk_id"
+    t.index ["supplier_id", "external_id"], name: "index_catalog_cards_on_supplier_id_and_external_id", unique: true
+    t.check_constraint "button::text = ANY (ARRAY['add_to_cart'::character varying, 'choose_options'::character varying, 'out_of_stock'::character varying]::text[])", name: "catalog_cards_button_known"
+    t.check_constraint "kind::text = ANY (ARRAY['pre_order'::character varying, 'in_stock'::character varying]::text[])", name: "catalog_cards_kind_known"
+  end
+
+  create_table "catalog_walks", force: :cascade do |t|
+    t.bigint "supplier_id", null: false
+    t.string "status", default: "open", null: false
+    t.string "started_by", null: false
+    t.string "resumed_by"
+    t.string "stopped_by"
+    t.datetime "started_at", null: false
+    t.datetime "last_read_at"
+    t.datetime "completed_at"
+    t.datetime "blocked_at"
+    t.datetime "resumed_at"
+    t.datetime "stopped_at"
+    t.datetime "waits_until"
+    t.string "last_page_url"
+    t.string "previous_page_url"
+    t.integer "pages_read", default: 0, null: false
+    t.integer "slices", default: 0, null: false
+    t.integer "restarts", default: 0, null: false
+    t.integer "cards_seen", default: 0, null: false
+    t.integer "cards_without_id", default: 0, null: false
+    t.bigint "lowest_id"
+    t.integer "stated_total"
+    t.string "last_error"
+    t.datetime "last_error_at"
+    t.integer "errors_in_a_row", default: 0, null: false
+    t.integer "known_not_seen"
+    t.integer "dates_out_of_order"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["supplier_id", "completed_at"], name: "index_catalog_walks_on_supplier_id_and_completed_at"
+    t.index ["supplier_id"], name: "index_catalog_walks_one_unfinished_per_supplier", unique: true, where: "((status)::text = ANY ((ARRAY['open'::character varying, 'blocked'::character varying])::text[]))"
+    t.check_constraint "(status::text = 'complete'::text) = (completed_at IS NOT NULL)", name: "catalog_walks_complete_has_its_time"
+    t.check_constraint "(status::text = 'stopped'::text) = (stopped_at IS NOT NULL)", name: "catalog_walks_stopped_has_its_time"
+    t.check_constraint "status::text <> 'blocked'::text OR blocked_at IS NOT NULL", name: "catalog_walks_blocked_has_its_time"
+    t.check_constraint "status::text = ANY (ARRAY['open'::character varying, 'complete'::character varying, 'blocked'::character varying, 'stopped'::character varying]::text[])", name: "catalog_walks_status_known"
   end
 
   create_table "daily_job_runs", force: :cascade do |t|
@@ -1264,6 +1323,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_100000) do
   add_foreign_key "ai_requests", "ai_model_prices", on_delete: :nullify
   add_foreign_key "ai_requests", "products", on_delete: :nullify
   add_foreign_key "ai_results", "ai_requests", on_delete: :nullify
+  add_foreign_key "catalog_cards", "catalog_walks", column: "first_seen_walk_id"
+  add_foreign_key "catalog_cards", "catalog_walks", column: "last_complete_walk_id"
+  add_foreign_key "catalog_cards", "catalog_walks", column: "last_seen_walk_id"
+  add_foreign_key "catalog_cards", "suppliers"
+  add_foreign_key "catalog_walks", "suppliers"
   add_foreign_key "description_instructions", "description_instructions", column: "reused_from_id"
   add_foreign_key "discounts", "shop_variants", on_delete: :restrict
   add_foreign_key "franchise_aliases", "franchises", on_delete: :cascade
