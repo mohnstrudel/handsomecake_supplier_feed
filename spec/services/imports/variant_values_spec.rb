@@ -1826,6 +1826,123 @@ RSpec.describe "Proposing edition and colour of variants" do
     end
   end
 
+  # A deploy over what the code of 3d52fd6 recorded (#101): the digests of
+  # the step's input as that code took them (rule 2026-12-21.1), written
+  # down before the order of the proposal changed. The photos have fixed
+  # bytes, so that their hashes, and the digests, are the same in every run.
+  describe "a deploy over the records of 3d52fd6" do
+    let(:digests_3d52fd6) do
+      {
+        "worded by the supplier" => "bbb276fb23f041cae3eec106d56be27de8e8d7068c18e22ee88de0d0aaa8b79a",
+        "lettered and ready" => "fec6e9a85a4e8a5e3b7422670e343cbdb6913836d2e37ac89caeded3f89676aa",
+        "with Regular and Deluxe from the photos" => "efdecb363f87d60ffdbe5f8cdb60ab33047127822895851ceb85fb0795541914",
+        "with colours the description writes" => "520fc84173b2da789cd3af38f03f94b6cc966dfad052206eeb765582b55c1ffd",
+        "in the shop, a variant of which waits" => "05e2180ea3c675b3c659c761934f54bcb083e8677b31311cdb7276ca3d017329",
+        "with a person's edition" => "af10a0a670a8492718ccca719eacbd9bc3782b31aa43cc9d5c22b765ecea4906",
+        "that waits with letters and a doubt" => "1e1b1f7f924e9d405150235e5575b88d12f180062e8ddd35106082fa8551f805",
+        "older than #96" => "c74e67a2d71241b608485e5377c6912820ed408f81eb37e104b705cf71f518fa"
+      }
+    end
+
+    let(:description) { "A: the statue on a simple stand\nB: with a scenic base and a backdrop" }
+    let(:missing) { { "code" => "variant_values_missing", "detail" => "Version: the photos do not tell: a person sets the editions." } }
+    let(:unconfirmed) { { "code" => "variant_values_unconfirmed", "detail" => "The model was not sure of \"Bareleg\" (Version) (medium)." } }
+
+    def pair(values, description: nil, external_id: "record")
+      listing(studio: "Some Studio", character: "Pair", external_id: external_id, description: description,
+              variants: values.each_with_index.map { |value, index| [ "v#{index}", { "Version" => value } ] })
+    end
+
+    def context_of(prepared) = Imports::Context.new(prepared: prepared.reload, product: prepared.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
+    def step_of(prepared) = Imports::Steps::ProposeVariantValues.new(context_of(prepared))
+    def due(prepared) = Imports::Pipeline.new(prepared.reload, ai_blocker: nil).due_step
+
+    # The input in the shape of a rule: that of 3d52fd6 unless another is named.
+    def digest(prepared, rule = "2026-12-21.1", **shape) = Imports::Fingerprint.digest(step_of(prepared).send(:shape, rule, scope: true, description: true, **shape))
+
+    # The product as 3d52fd6 left it: what its variants hold, as [ edition,
+    # its origin, colour, its origin ], the reason the step reported, the
+    # step's record with this digest, every other step's taken on that state.
+    # The block changes the product before the records are taken.
+    def left_by_3d52fd6(product, held, digest:, review: nil)
+      photos = product.images.order(:position).each_with_index.to_h { |image, index| [ image.id, "photo #{index + 1} of the listing" ] }
+      stub_model("Pair")
+      prepared = prepare(product, workspaces: workspaces_with(files: photos)).prepared
+      prepared.variants.order(:id).zip(held).each do |variant, (edition, edition_origin, color, color_origin)|
+        origins = variant.field_origins.except("edition", "color").merge({ "edition" => edition_origin, "color" => color_origin }.compact)
+        variant.update_columns(edition: edition, color: color, field_origins: origins)
+      end
+      yield prepared if block_given?
+      context = context_of(prepared)
+      Imports::Pipeline::STEPS.each do |klass|
+        record = prepared.steps.find_by(name: klass.step_name) or next
+        record.update_columns(input_fingerprint: klass.step_name == "variant_values" ? digest : klass.new(context).fingerprint)
+      end
+      step(prepared).update_columns(result: { "review" => [ review ].compact })
+      Imports::State.refresh!(prepared.reload)
+    end
+
+    def link(prepared, variant)
+      shop = prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{prepared.id}", origin: "created", linked_by: "owner@example.com")
+      shop.shop_variants.create!(
+        prepared_variant: variant, shopify_variant_id: "gid://shopify/ProductVariant/#{variant.id}", inventory_item_id: "gid://shopify/InventoryItem/#{variant.id}",
+        basis: "created", sku: "sku-#{variant.id}"
+      )
+    end
+
+    # name => [ the option values, the description, what the variants held,
+    # the reason the step had reported, what else was done to the product ]
+    records = {
+      "worded by the supplier" => [ %w[Regular Deluxe], nil, [ %w[Regular supplier], %w[Deluxe supplier] ] ],
+      "lettered and ready" => [ %w[A B], nil, [ %w[A supplier], %w[B supplier] ] ],
+      "with Regular and Deluxe from the photos" => [ [ "A", "B (with LED)" ], nil, [ %w[Regular model], %w[Deluxe model] ] ],
+      "with colours the description writes" => [ %w[A B], "A: Red dress\nB: Blue dress", [ %w[Regular derived Red model], %w[Regular derived Blue model] ] ],
+      "in the shop, a variant of which waits" => [ %w[A B], :lines, [ [], [] ], :missing, ->(spec, prepared) { spec.link(prepared, prepared.variants.order(:id).first) } ],
+      "with a person's edition" => [
+        %w[A B], :lines, [ [], %w[B supplier] ], nil,
+        ->(_spec, prepared) { prepared.variants.order(:id).first.tap { |variant| variant.correct("edition" => "Limited") }.save! }
+      ],
+      "that waits with letters and a doubt" => [ [ "Black pantyhose", "Bareleg" ], :lines, [ %w[A derived], %w[B derived] ], :unconfirmed ]
+    }.freeze
+
+    def left(name, record)
+      values, text, held, review, change = record
+      left_by_3d52fd6(pair(values, description: text == :lines ? description : text), held, digest: digests_3d52fd6.fetch(name), review: review && public_send(review)) do |prepared|
+        change&.call(self, prepared)
+      end
+    end
+
+    records.each do |name, record|
+      it "makes nothing due for a listing #{name}, and asks nobody" do
+        prepared = left(name, record)
+        requests = openai_requests.size
+        held = rows(prepared)
+
+        expect(digest(prepared)).to eq(digests_3d52fd6.fetch(name))
+        expect(due(prepared)).to be_nil
+        expect(prepare(prepared.reload).ran).to be_empty
+        expect(openai_requests.size).to eq(requests)
+        expect(rows(prepared)).to eq(held)
+      end
+    end
+
+    it "works on no listing that was joined into a product of the shop" do
+      prepared = left("lettered and ready", records.fetch("lettered and ready"))
+      prepared.update_columns(hold: "joined")
+      step(prepared).update_columns(input_fingerprint: "another input")
+
+      expect(due(prepared)).to be_nil
+    end
+
+    # Older than #96: BF asks it once, whatever came after.
+    it "still asks a waiting listing whose record is older than #96 and whose description leaves a line" do
+      prepared = left_by_3d52fd6(pair(%w[A B], description: description), [ [], [] ], digest: digests_3d52fd6.fetch("older than #96"), review: missing)
+
+      expect(digest(prepared, "2026-12-15.1", description: false)).to eq(digests_3d52fd6.fetch("older than #96"))
+      expect(due(prepared)).to eq("variant_values")
+    end
+  end
+
   # The owner, 2026-12-21 (#96, BB, and on it: "bei 'A: regular' und 'B:
   # deluxe' will ich bei uns schon regular/deluxe sehen. Aber wenn da jetzt
   # A:Tokomaki, B:Sufolaki ist, dann soll er stattdessen nur A/B
