@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_110000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -246,6 +246,28 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_100000) do
     t.index ["franchise_id", "name_key"], name: "index_franchise_characters_on_franchise_id_and_name_key", unique: true
     t.index ["franchise_id"], name: "index_franchise_characters_on_franchise_id"
     t.index ["name_key"], name: "index_franchise_characters_on_name_key"
+  end
+
+  create_table "franchise_pushes", force: :cascade do |t|
+    t.bigint "franchise_id"
+    t.string "franchise_name", null: false
+    t.string "requested_by", null: false
+    t.string "shop_domain", null: false
+    t.jsonb "shown_ids", default: [], null: false
+    t.string "status"
+    t.text "detail"
+    t.string "shopify_metaobject_id"
+    t.jsonb "similar_entries", default: [], null: false
+    t.jsonb "steps", default: [], null: false
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.datetime "created_at", null: false
+    t.index ["franchise_id", "id"], name: "index_franchise_pushes_on_franchise_id_and_id"
+    t.index ["franchise_id"], name: "index_franchise_pushes_one_open_per_franchise", unique: true, where: "(finished_at IS NULL)"
+    t.check_constraint "(finished_at IS NULL) = (status IS NULL)", name: "franchise_pushes_status_when_finished"
+    t.check_constraint "(status::text <> ALL (ARRAY['created'::character varying, 'linked'::character varying]::text[])) OR shopify_metaobject_id IS NOT NULL", name: "franchise_pushes_entry_named"
+    t.check_constraint "jsonb_typeof(shown_ids) = 'array'::text AND jsonb_typeof(similar_entries) = 'array'::text AND jsonb_typeof(steps) = 'array'::text", name: "franchise_pushes_record_shapes"
+    t.check_constraint "status IS NULL OR (status::text = ANY (ARRAY['created'::character varying, 'linked'::character varying, 'similar'::character varying, 'blocked'::character varying, 'refused'::character varying, 'failed'::character varying, 'unknown'::character varying]::text[]))", name: "franchise_pushes_status_known"
   end
 
   create_table "franchises", force: :cascade do |t|
@@ -1269,6 +1291,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_100000) do
   add_foreign_key "discounts", "shop_variants", on_delete: :restrict
   add_foreign_key "franchise_aliases", "franchises", on_delete: :cascade
   add_foreign_key "franchise_characters", "franchises", on_delete: :cascade
+  add_foreign_key "franchise_pushes", "franchises", on_delete: :nullify
   add_foreign_key "image_reviews", "ai_requests", on_delete: :nullify
   add_foreign_key "import_decisions", "prepared_products", on_delete: :cascade
   add_foreign_key "import_steps", "prepared_products", on_delete: :cascade

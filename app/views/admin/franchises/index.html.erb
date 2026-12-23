@@ -11,19 +11,31 @@
   <p class="note note-info mt-3 max-w-3xl">The shop's entries were not read yet: its categories and which franchises it has are not known here. A dry run of a push reads them, or <code class="font-mono">bin/rails shopify:references</code>.</p>
 <% end %>
 
-<section class="card mt-4">
+<p class="mt-2 max-w-3xl text-sm text-muted">
+  <% if @list.creates? %>
+    A franchise the shop has no entry for stops every push of its products. “Confirm”, and “Create in …” for a franchise confirmed before, create the entry in the live shop
+    <span class="font-mono font-semibold text-ink"><%= @list.domain %></span>, with the name in the row and nothing else: the shop is read first, an entry of that name or of a known spelling is linked
+    and not created again, and the request is sent once and not repeated when it fails. The entry's collection is added in Shopify, as for the shop's other franchises.
+  <% else %>
+    A franchise the shop has no entry for stops every push of its products. The app creates none: <%= @list.not_creating %>. Create the entry in Shopify (Content, Metaobjects),
+    then read the shop's entries again on a product's page.
+  <% end %>
+</p>
+
+<%# While an attempt is under way the page reloads, and shows what came of it. %>
+<%= tag.section class: "card mt-4", data: (@list.pending? ? { controller: "refresh", refresh_interval_value: 4000 } : {}) do %>
   <div class="overflow-x-auto">
     <table class="min-w-full text-sm text-ink">
       <thead class="text-left text-xs uppercase tracking-wide text-muted">
         <tr>
           <th class="px-4 py-2 font-medium">Status</th><th class="px-2 py-2 font-medium">Name and official name</th><th class="px-2 py-2 font-medium">Known as</th>
-          <th class="px-2 py-2 text-right font-medium">Products</th><th class="px-2 py-2 font-medium">Category</th><th class="px-4 py-2 font-medium">Decide</th>
+          <th class="px-2 py-2 text-right font-medium">Products</th><th class="px-2 py-2 font-medium">Category</th><th class="px-2 py-2 font-medium">In the shop</th><th class="px-4 py-2 font-medium">Decide</th>
         </tr>
       </thead>
       <tbody class="divide-y divide-line">
         <%= render partial: "row", collection: @list.rows, locals: { list: @list } %>
-        <% if @list.rows.empty? %><tr><td colspan="6" class="px-4 py-8 text-center text-muted">No franchise is known yet. They come with the first prepared products.</td></tr><% end %>
+        <% if @list.rows.empty? %><tr><td colspan="7" class="px-4 py-8 text-center text-muted">No franchise is known yet. They come with the first prepared products.</td></tr><% end %>
       </tbody>
     </table>
   </div>
-</section>
+<% end %>

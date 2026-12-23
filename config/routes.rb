@@ -115,6 +115,8 @@ Rails.application.routes.draw do
       member do
         patch :confirm
         post :merge
+        # Creates the franchise's entry in the shop, in a job (#115).
+        post :entry
       end
     end
     # The instructions the model gets for product descriptions (docs/AI.md,

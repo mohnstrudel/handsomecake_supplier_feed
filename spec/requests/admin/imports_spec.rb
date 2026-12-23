@@ -718,7 +718,8 @@ RSpec.describe "Admin shop import", type: :request do
       follow_redirect!
       # #115: the message claims nothing of the shop it does not know.
       expect(notice_text).to start_with(
-        "\"Bloodborne\" is confirmed in the app. Whether the shop has an entry for it is not known here: the shop's entries were not read yet. 1 prepared product(s) updated"
+        "\"Bloodborne\" is confirmed in the app. Whether the shop has an entry for it is not known here: the shop's entries were not read yet. " \
+        "The app creates none: Pushes from the admin interface are not released (SHOPIFY_ADMIN_PUSH_ENABLED, an owner switch on the settings page). 1 prepared product(s) updated"
       )
       expect(franchise.reload.status).to eq("confirmed")
       expect(prepared.reload.state).to eq("ready")
