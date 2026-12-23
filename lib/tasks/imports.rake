@@ -110,7 +110,7 @@ namespace :imports do
   end
 
   desc "How many listings that wait for a person because of their variants have lines in the supplier's description the variant question carries (#96), " \
-       "and how many have an option of versions that holds nothing (#101). " \
+       "how many have an option of versions that holds nothing (#101), and how many are read once more by code (#116). " \
        "PRODUCT=<supplier product ID> prints those lines for one listing. Reads the database only: asks no model, writes nothing."
   task variant_evidence: :environment do
     if ENV["PRODUCT"].present?
@@ -125,6 +125,8 @@ namespace :imports do
     puts "  with a line of the description after the cut: #{counts.with_lines}"
     puts "  with a line that names one of their option values: #{counts.naming}"
     puts "  with an option of two or three versions that holds nothing (asked again once by #101): #{counts.pending}"
+    puts "  with two options that are put together into editions such as \"Regular A\" (read once more by code, #116): #{counts.pairs}"
+    puts "  with every variant's edition set by a person (read once more by code, #116): #{counts.set}"
   end
 
   desc "How many listings wait for a person because of a concern of the product analysis, and how many of those asked again by version 3 lost theirs (#98). " \

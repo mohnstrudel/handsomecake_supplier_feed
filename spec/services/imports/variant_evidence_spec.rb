@@ -41,6 +41,29 @@ RSpec.describe Imports::VariantEvidence do
     expect(described_class.new.counts).to have_attributes(waiting: 5, pending: 3)
   end
 
+  # #116: the step's own word on what it reads once more by code.
+  it "counts the waiting listings whose two options are put together, and those whose record reports the gap although a person set every edition" do
+    store_shop_values(editions: [ "A", "B", "Regular", "Regular A", "Regular B", "Exclusive A", "Exclusive B" ], colours: %w[Red], scales: %w[1:6])
+    two = lambda do |external_id|
+      product = supplier_listing(
+        supplier: supplier, external_id: external_id, original_title: "Some Studio 1:6 Pair",
+        variants: [ "No DLC", "With DLC" ].product(%w[A B]).each_with_index.map { |(dlc, version), index|
+          { variant_key: "v#{index}", name: "#{dlc} | #{version}", options: { "DLC" => dlc, "Version" => version }, full_price: BigDecimal("300") }
+        }
+      )
+      Imports::Intake.call(product).tap do |row|
+        row.update_columns(review_reasons: [ missing ], state: "review")
+        product.variants.each_with_index { |variant, index| row.variants.create!(variant_key: variant.variant_key, position: index, name: variant.name) }
+      end
+    end
+    two.call("pair")
+    set = two.call("set")
+    set.variants.each_with_index { |variant, index| variant.tap { |row| row.correct("edition" => [ "Regular A", "Regular B", "Exclusive A", "Exclusive B" ][index]) }.save! }
+    set.steps.create!(name: "variant_values", status: "succeeded", result: { "review" => [ missing.except("step") ] })
+
+    expect(described_class.new.counts).to have_attributes(waiting: 5, pairs: 1, set: 1)
+  end
+
   it "gives the lines the question would carry, without the payment plan or the supplier's standing line" do
     expect(described_class.lines(named.supplier_product)).to eq([ "A: statue only", "B: with a backdrop" ])
     expect(described_class.lines(boilerplate.supplier_product)).to eq([])
@@ -81,7 +104,9 @@ RSpec.describe Imports::VariantEvidence do
       expect(invoke).to eq(
         "Listings not in the shop that wait for a person because of their variants: 3.\n" \
         "  with a line of the description after the cut: 2\n  with a line that names one of their option values: 1\n" \
-        "  with an option of two or three versions that holds nothing (asked again once by #101): 3\n"
+        "  with an option of two or three versions that holds nothing (asked again once by #101): 3\n" \
+        "  with two options that are put together into editions such as \"Regular A\" (read once more by code, #116): 0\n" \
+        "  with every variant's edition set by a person (read once more by code, #116): 0\n"
       )
     end
 

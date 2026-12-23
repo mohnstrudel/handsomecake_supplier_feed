@@ -22,7 +22,13 @@ module Imports
   # jsonb column keeps.
   class VariantProposal
     # Part of the step's input: raise it with every change of the rules.
-    VERSION = "2026-12-23.1".freeze
+    VERSION = "2026-12-23.2".freeze
+    # The rule before two options that both give an edition were put
+    # together (#116): a record taken with it holds while what it read is
+    # the same, except for a product not in the shop that waits for a person
+    # because of its variants and that code now reads by itself
+    # (Steps::ProposeVariantValues#alternate_fingerprints).
+    VERSION_BEFORE_PAIR = "2026-12-23.1".freeze
     # The rule before the photos could name an entry or the colours and
     # letters held without a person (#101): a record taken with it holds
     # while what it read is the same, except for a product that waits for a
@@ -75,7 +81,11 @@ module Imports
       def settled? = values.all? { |value| value.reading.read? } && (values.all? { |value| value.reading.edition } || values.all? { |value| value.reading.color })
     end
     # What one variant gets. unresolved: the option values behind a gap.
-    Assignment = Data.define(:edition, :edition_origin, :color, :color_origin, :unresolved)
+    # kept: nothing of it is written, the variant keeps what it holds (a
+    # pair that lacks an entry of the shop is for all variants or for none).
+    Assignment = Data.define(:edition, :edition_origin, :color, :color_origin, :unresolved, :kept) do
+      def initialize(edition:, edition_origin:, color:, color_origin:, unresolved:, kept: false) = super
+    end
     # gaps: sentences of what is missing (variant_values_missing); doubts:
     # of what a person should confirm (variant_values_unconfirmed); used:
     # whether a model's answer was used; lines: what each asked value
@@ -83,11 +93,19 @@ module Imports
     # whether code read the supplier's wording of its versions in the
     # description (#96, BB), which the note names too; doubted: the keys of
     # the variants a doubt is about, unseen: those of them the doubts do not
-    # name, because the variant is left out or no longer listed (#101).
-    Result = Data.define(:assignments, :gaps, :doubts, :used, :lines, :worded, :doubted, :unseen) do
-      def initialize(assignments:, gaps:, doubts:, used:, lines:, worded: false, doubted: [], unseen: []) = super
-      def proposed? = (used || worded) && gaps.empty? && doubts.empty?
+    # name, because the variant is left out or no longer listed (#101);
+    # paired: whether two options were put together by code (#116).
+    Result = Data.define(:assignments, :gaps, :doubts, :used, :lines, :worded, :doubted, :unseen, :paired) do
+      def initialize(assignments:, gaps:, doubts:, used:, lines:, worded: false, doubted: [], unseen: [], paired: false) = super
+      def proposed? = (used || worded || paired) && gaps.empty? && doubts.empty?
     end
+    # Two options read as a tier and a which-one (Imports::VariantPair):
+    # letters: { value of the which-one option => its letter }; crossed:
+    # [ [ value, the letter the order would give it ] ] against a letter the
+    # supplier wrote; wanted: { variant key => the names the two values
+    # give it, as the shop may have them (VariantPair.names) }, nil where
+    # the value takes no letter; lettered: how.
+    Pairing = Data.define(:pair, :letters, :crossed, :wanted, :lettered)
 
     # One value of an option as the rules see it.
     Entry = Struct.new(:option, :value, :edition, :edition_origin, :color, :color_origin, :combines, :answered, :unresolved, :holds, keyword_init: true) do
@@ -122,7 +140,12 @@ module Imports
     # whether a supplier's letter before a value is filler (#96, BB); false
     # reads the values as before, for the step's earlier shapes. doubted:
     # the keys of the variants an open doubt is about, or true for all.
-    def initialize(values:, listed:, prepared:, description: nil, labels: true, doubted: [])
+    # title: the listing's, for two options that both give an edition
+    # (#116); pairs: false reads them one by one as before, for the step's
+    # earlier shapes.
+    def initialize(values:, listed:, prepared:, description: nil, labels: true, doubted: [], title: nil, pairs: true)
+      @title = title
+      @pairs = pairs
       @description = description
       @doubted = doubted
       @labels = labels
@@ -147,8 +170,37 @@ module Imports
     # photos is asked about, also where code reads every value: a letter
     # settles nothing about what a version contains (#79).
     def asked_options
-      @asked_options ||= options.select { |option| (!option.settled? || compared_options.include?(option)) && !worded_settles?(option) && open?(option) }
+      @asked_options ||= by_pair? ? [] : options.select { |option| (!option.settled? || compared_options.include?(option)) && !worded_settles?(option) && open?(option) }
     end
+
+    # Two options that both give an edition, read by code as a tier and a
+    # which-one and put together (owner, 2026-12-23, #116;
+    # Imports::VariantPair): both count as settled, nobody is asked about
+    # them and nothing is compared in the photos. A first proposal: not
+    # where a listed variant is the shop's, holds an edition or a colour
+    # the rule did not give it (a person's value and the regular edition it
+    # got because no option gave one aside), or a doubt is open; the
+    # listing is then read as before.
+    def paired? = pairing.present?
+
+    # The pair gave variants of the listing their names on an earlier run,
+    # and the two options are not read together now (the supplier added a
+    # value nothing shows to be a figure, or a third option; a variant is
+    # the shop's meanwhile): what every variant holds stays, nobody is
+    # asked, and a variant without an edition is a person's to set.
+    def pair_stands?
+      return @pair_stands if defined?(@pair_stands)
+
+      @pair_stands = @pairs && values.read? && !paired? && !doubt_open? && @listed.any? do |variant|
+        prepared = @prepared[variant.variant_key]
+        prepared && pair_name?(prepared) && VariantPair.letter_of(prepared.edition)
+      end
+    end
+
+    def by_pair? = paired? || pair_stands?
+
+    # The names of the two options, the tier first.
+    def pair_names = paired? ? [ pairing.pair.tier, pairing.pair.which ] : []
 
     def asked_count = asked_options.sum { |option| option.values.size }
     def too_many? = asked_count > Ai::Prompts::VariantOptions::MAX_VALUES
@@ -170,7 +222,7 @@ module Imports
     # the shop's entries exactly ("No LED" / "With LED"), nothing is
     # compared (the owner's decision 1).
     def version_options
-      @version_options ||= values.read? ? options.select { |option| version_option?(option) } : []
+      @version_options ||= values.read? && !by_pair? ? options.select { |option| version_option?(option) } : []
     end
 
     # The options of versions none of whose listed variants is the shop's,
@@ -213,7 +265,7 @@ module Imports
 
     # What the input names, whatever is held or compared: the options asked
     # about by their words alone, as before the photos were compared.
-    def asked_by_words = options.select { |option| !option.settled? && open?(option) }
+    def asked_by_words = by_pair? ? [] : options.select { |option| !option.settled? && open?(option) }
     def needs_model_by_words? = values.read? && asked_by_words.any? && asked_by_words.sum { |option| option.values.size } <= Ai::Prompts::VariantOptions::MAX_VALUES
     def mixed_by_words? = asked_by_words.any?(&:mixed?)
 
@@ -238,6 +290,9 @@ module Imports
     # answer: the checked answer of Ai::Tasks::ReadVariantOptions, or nil
     # where none was asked for.
     def result(answer = nil)
+      return pair_result if paired?
+      return standing_result if pair_stands?
+
       @gaps = []
       @lines = []
       @doubts = []
@@ -277,6 +332,8 @@ module Imports
         [ option.number, list ]
       end
       assignments = assign(entries)
+      # Why two options that each give an edition were not put together.
+      @gaps << VariantPair.not_combined(options.map(&:name), @pair_why) if @pair_why && @crowded
       complete(assignments)
       if usable
         @doubts = relevant_doubts(answer, entries)
@@ -326,6 +383,175 @@ module Imports
         @options << option
       end
       @by_name = @options.index_by(&:name)
+    end
+
+    # The two options as a tier and a which-one, with the letters and the
+    # names they give; nil where they are not put together, and
+    # @pair_why says why where the two are not put together.
+    def pairing
+      return @pairing if defined?(@pairing)
+
+      @pairing = @pairs && values.read? && options.size > 1 && !doubt_open? ? pair_reading : nil
+    end
+
+    def doubt_open? = @doubted == true || @doubted.any?
+
+    def pair_reading
+      pair = VariantPair.new(options: options.map { |option| [ option.name, option.values.map(&:text) ] }, title: @title, values: values)
+      return refuse_pair(pair.why) unless pair.read?
+
+      lacking = @listed.reject { |variant| @rows.fetch(variant.variant_key, {}).size == options.size }
+      if lacking.any?
+        return refuse_pair("#{lacking.map { |variant| "the variant \"#{variant.name.presence || variant.variant_key}\"" }.to_sentence} #{lacking.one? ? 'has' : 'have'} " \
+                           "a value for only one of the two")
+      end
+      return refuse_pair("a variant of this listing is in the shop already, or has an edition or a colour that did not come from these options") if held_apart?
+
+      letters, crossed, lettered = pair_letters(pair)
+      wanted = @listed.to_h do |variant|
+        row = @rows.fetch(variant.variant_key)
+        text = row.fetch(pair.which)
+        names = VariantPair.names(pair.tier_of(row.fetch(pair.tier)), letter: letters[text]) if pair.set?(text) || letters[text]
+        [ variant.variant_key, names ]
+      end
+      Pairing.new(pair: pair, letters: letters, crossed: crossed, wanted: wanted, lettered: lettered)
+    end
+
+    def refuse_pair(why)
+      @pair_why = why
+      nil
+    end
+
+    # A listed variant is the shop's, or holds an edition or a colour the
+    # pair did not give it: what a first proposal must not move. Not a
+    # person's value, which stays on its variant whatever is proposed; not
+    # one they handed back; not the regular edition a variant got because no
+    # option gave one; and not a name of the rule's own, which is read anew
+    # from the supplier's words.
+    def held_apart?
+      @listed.any? do |variant|
+        prepared = @prepared[variant.variant_key] or next false
+
+        in_shop?(prepared) || foreign?(prepared, "edition") || foreign?(prepared, "color")
+      end
+    end
+
+    def foreign?(prepared, field)
+      value, origin = prepared.public_send(field), prepared.origin_of(field)
+      return false if value.blank? || prepared.locked?(field) || origin == "manual"
+      return true if field == "color"
+
+      !default_edition?(prepared) && !pair_name?(prepared)
+    end
+
+    # A name the pair gave: code's, and one of those it can give.
+    def pair_name?(prepared) = prepared.origin_of("edition") == "derived" && VariantPair.own_keys.include?(Shopify::References.key(prepared.edition))
+
+    # The letters of the values that are no set, as the letters of an
+    # option are given (checks 9 and 10): the supplier's own where every
+    # value states one and they differ; else A, B, C in the supplier's
+    # order, a letter once given kept (read from the name a variant with
+    # the value holds), a new value taking the next letter no variant of the
+    # product holds. A value whose edition a person set for every variant
+    # with it takes none. [ letters, crossed, how ].
+    def pair_letters(pair)
+      which = @by_name.fetch(pair.which)
+      texts = which.values.map(&:text).reject { |text| pair.set?(text) }
+      kept = texts.filter_map { |text| (letter = pair_letter_held(which, text)) && [ text, letter ] }.to_h
+      texts = texts.reject { |text| !kept.key?(text) && holders(which).select { |held, _prepared| held == text }.all? { |_held, prepared| prepared&.locked?("edition") && prepared.edition.present? } }
+      own = texts.map { |text| pair.letter(text) }
+      return [ texts.zip(own).to_h, [], "as the supplier wrote them" ] if kept.empty? && own.all?(&:present?) && own.uniq.size == own.size
+
+      taken = @all_prepared.filter_map { |variant| variant.edition.to_s[LETTER] || VariantPair.letter_of(variant.edition) }
+      free = ShopValues::LETTERS - taken - kept.values
+      given = texts.to_h { |text| [ text, kept[text] || free.shift ] }
+      crossed = texts.reject { |text| kept.key?(text) }.select { |text| ![ nil, given[text] ].include?(stated_letter(text)) }
+      [ given, crossed.map { |text| [ text, given[text] ] }, "in the supplier's order" ]
+    end
+
+    # The letter of the name a listed variant with the value holds, where
+    # the pair gave it.
+    def pair_letter_held(option, text)
+      holders(option).filter_map { |held, prepared| VariantPair.letter_of(prepared.edition) if held == text && prepared && pair_name?(prepared) }.first
+    end
+
+    # What the pair gives every variant (#116): the tier with the letter, or
+    # the set's name, each an entry of the latest reading; for all variants
+    # or for none. Where an entry is missing, or the order would cross a
+    # letter the supplier wrote, nothing is written, every variant keeps
+    # what it holds, and the gap names the variant, what is missing and what
+    # to do. No colour comes from the pair.
+    def pair_result
+      @gaps = []
+      pair = pairing.pair
+      found = pairing.wanted.transform_values { |names| names&.lazy&.filter_map { |name| values.name("edition", name) }&.first }
+      @gaps.concat(pair_crossed(pair))
+      @gaps.concat(pair_missing(pair, found)) if @gaps.empty?
+      @gaps << "The variants of this listing get their editions together, so until then none has one." if @gaps.any?
+      assignments = @listed.to_h do |variant|
+        key = variant.variant_key
+        behind = @gaps.any? ? @rows.fetch(key).map { |name, text| { "name" => name, "value" => text } } : []
+        kept = @gaps.any? || (found[key].nil? && own_value?(@prepared[key], "edition"))
+        [ key, Assignment.new(edition: found[key], edition_origin: ("derived" if found[key]), color: nil, color_origin: nil, unresolved: behind, kept: kept) ]
+      end
+      complete(assignments) if @gaps.empty?
+      @gaps.clear if set_by_people?(assignments)
+      Result.new(assignments: assignments, gaps: @gaps.uniq, doubts: [], used: false, lines: pair_lines(pair, found), paired: true)
+    end
+
+    # The pair stands (pair_stands?): every variant keeps what it holds,
+    # and a variant that holds no edition is named, with why the options
+    # were not put together for it and what to do.
+    def standing_result
+      @gaps = []
+      bare = @listed.select { |variant| @prepared[variant.variant_key]&.edition.blank? && !own_value?(@prepared[variant.variant_key], "edition") }
+      assignments = @listed.to_h do |variant|
+        prepared = @prepared[variant.variant_key]
+        behind = bare.include?(variant) ? @rows.fetch(variant.variant_key, {}).map { |name, text| { "name" => name, "value" => text } } : []
+        [ variant.variant_key, Assignment.new(edition: prepared&.edition, edition_origin: nil, color: prepared&.color, color_origin: nil, unresolved: behind, kept: true) ]
+      end
+      # Check 12 would say of the bare variants what the sentence says.
+      bare.any? ? @gaps << standing_gap(bare) : complete(assignments)
+      @gaps.clear if set_by_people?(assignments)
+      Result.new(assignments: assignments, gaps: @gaps.uniq, doubts: [], used: false, lines: [])
+    end
+
+    def standing_gap(bare)
+      labels = bare.map { |variant| "\"#{variant.name.presence || variant.variant_key}\"" }
+      "#{labels.one? ? "The variant #{labels.first} has" : "The variants #{labels.to_sentence} have"} no edition yet. " \
+        "The other variants got theirs from two options of the listing put together, which was not done this time#{@pair_why ? ": #{@pair_why}" : ''}. " \
+        "Set the edition of #{labels.one? ? 'this variant' : 'these variants'} yourself; the others keep theirs."
+    end
+
+    def pair_crossed(pair)
+      pairing.crossed.map do |text, letter|
+        "\"#{text}\" (#{pair.which}) would get the letter #{letter} by its place in the supplier's list, but the supplier itself gives it another letter. " \
+          "Set the editions of the variants yourself."
+      end
+    end
+
+    # A name the shop lacks, for every variant that is to get it: not one
+    # whose edition a person set, nor one that is left out for its price.
+    def pair_missing(pair, found)
+      lacking = @listed.select { |variant| found[variant.variant_key].nil? && !own_value?(@prepared[variant.variant_key], "edition") }
+      lacking.group_by { |variant| pairing.wanted[variant.variant_key]&.first }.map do |name, variants|
+        labels = variants.map { |variant| "\"#{variant.name.presence || variant.variant_key}\"" }
+        named = "the #{labels.one? ? 'variant' : 'variants'} #{labels.to_sentence}"
+        row = @rows.fetch(variants.first.variant_key)
+        next "The shop's letters A to Z are used up before \"#{row.fetch(pair.which)}\" (#{pair.which}): set the edition of #{named} yourself." if name.nil?
+
+        "The shop has no edition \"#{name}\", which #{named} would get (\"#{row.fetch(pair.which)}\" with \"#{row.fetch(pair.tier)}\"). " \
+          "Create the edition \"#{name}\" in Shopify and read the shop's entries again, or set the edition of #{labels.one? ? 'this variant' : 'these variants'} yourself."
+      end
+    end
+
+    # What the two options became, for the note.
+    def pair_lines(pair, found)
+      tiers = pair.values_of(pair.tier).map { |text| "\"#{text}\" → #{pair.tier_of(text)}" }
+      ones = pair.values_of(pair.which).map { |text| "\"#{text}\" → #{pair.set?(text) ? 'the set' : (pairing.letters[text] || 'nothing')}" }
+      given = found.values.compact.uniq
+      [ "#{pair.tier}: #{tiers.join(', ')}; #{pair.which}: #{ones.join(', ')}, lettered #{pairing.lettered}; " \
+        "put together#{given.any? ? " as #{given.join(', ')}" : ''}" ]
     end
 
     def read(texts, reader)
@@ -1092,6 +1318,7 @@ module Imports
         label = variant.name.presence || variant.variant_key
         if editions.size > 1 && !own_value?(prepared, "edition")
           @gaps << "Variant \"#{label}\": #{editions.map { |entry| entry.option.name }.join(' and ')} each give an edition; a variant has one."
+          @crowded = true
         end
         if colours.size > 1 && !own_value?(prepared, "color")
           @gaps << "Variant \"#{label}\": #{colours.map { |entry| entry.option.name }.join(' and ')} each give a colour; a variant has one."

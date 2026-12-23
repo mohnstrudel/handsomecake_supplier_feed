@@ -1657,6 +1657,11 @@ RSpec.describe "Proposing edition and colour of variants" do
 
       def record_shape(prepared, index) = step(prepared).update_columns(input_fingerprint: step_of(prepared).alternate_fingerprints.fetch(index))
 
+      # The step's input in the shape of the rule before #116.
+      def before_pair(prepared)
+        Imports::Fingerprint.digest(step_of(prepared).send(:shape, Imports::VariantProposal::VERSION_BEFORE_PAIR, scope: true, description: true, unseen: true))
+      end
+
       it "is not due for a new price in the payment plan, and due for a changed line about the product" do
         stub_model("Pair", {}, "A" => { "lines" => [ 1 ] }, "B" => in_no_photo([ 2 ]))
         prepared = run(pair)
@@ -1687,7 +1692,8 @@ RSpec.describe "Proposing edition and colour of variants" do
         stub_model("Pair") { openai_http(openai_refusal) }
         prepared = run(pair)
         expect(review_codes(prepared)).to include("variant_values_missing")
-        expect(step_of(prepared).alternate_fingerprints).to eq([])
+        # No shape older than that before #116 holds, which this run's is.
+        expect(step_of(prepared).alternate_fingerprints).to eq([ before_pair(prepared) ])
 
         # What the step recorded before #96: in the shape of 2026-12-15.
         stub_model("Pair", {}, "A" => { "lines" => [ 1 ] }, "B" => in_no_photo([ 2 ]))
@@ -1729,7 +1735,7 @@ RSpec.describe "Proposing edition and colour of variants" do
 
         expect(Imports::ListingDescription.for(prepared.supplier_product)).to be_any
         expect(step_of(prepared).input).not_to have_key("description")
-        expect(step_of(prepared).alternate_fingerprints.size).to eq(3)
+        expect(step_of(prepared).alternate_fingerprints.size).to eq(4)
       end
 
       it "does not ask a product in the shop again, also where a variant of it waits" do
@@ -1739,7 +1745,7 @@ RSpec.describe "Proposing edition and colour of variants" do
         link(prepared, [ prepared.variants.first ])
 
         expect(step_of(prepared).input).to have_key("description")
-        expect(step_of(prepared).alternate_fingerprints.size).to eq(3)
+        expect(step_of(prepared).alternate_fingerprints.size).to eq(4)
       end
 
       # A named version beside an unnamed one, in an option that is not
@@ -1758,12 +1764,12 @@ RSpec.describe "Proposing edition and colour of variants" do
         stub_model("Pair", { "Collector" => { "edition" => "Limited", "certainty" => "medium" }, "Fan" => { "edition" => "Naughty" } })
         prepared = run(listing(studio: "Some Studio", character: "Fan", description: "Collector: limited to 300 copies",
                                variants: [ [ "collector", { "Version" => "Collector" } ], [ "fan", { "Version" => "Fan" } ] ]))
-        # Only the shape of the rule before #101 holds: the two older ones do not.
-        expect(step_of(prepared).alternate_fingerprints.size).to eq(1)
+        # Only the shapes of the rules before #101 and before #116 hold: the two older ones do not.
+        expect(step_of(prepared).alternate_fingerprints.size).to eq(2)
         Imports::Decisions.new(prepared, by: "owner@example.com").finish_review
         expect(prepared.reload.open_review_reasons).to be_empty
 
-        expect(step_of(prepared).alternate_fingerprints.size).to eq(3)
+        expect(step_of(prepared).alternate_fingerprints.size).to eq(4)
       end
     end
   end
@@ -3358,7 +3364,8 @@ RSpec.describe "Proposing edition and colour of variants" do
       prepared = run(pair(%w[A B]))
 
       expect(review_codes(prepared)).to include("variant_values_missing")
-      expect(step_of(prepared).alternate_fingerprints).to eq([])
+      # Only the shape before #116 holds, which is this run's: no older one.
+      expect(step_of(prepared).alternate_fingerprints).to eq([ digest(prepared, "2026-12-23.1", unseen: true) ])
       expect(due(prepared)).to be_nil
     end
 
@@ -3547,6 +3554,200 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(editions(prepared)).to eq(%w[Regular Deluxe Combo])
         expect(edition_origins(prepared)).to eq(%w[supplier supplier model])
       end
+    end
+  end
+
+  # A deploy over what the code of 72f0eb9 recorded (#116): the digests of
+  # the step's input as that code took them (rule 2026-12-23.1), computed
+  # with that code and written down here before two options were put
+  # together. Nothing becomes due but the waiting listings the rule serves,
+  # once, and nobody is asked.
+  describe "a deploy over the records of 72f0eb9" do
+    let(:digests_72f0eb9) do
+      {
+        "the issue's, waiting" => "2174d83dfa77ce061a501b3f3aa83897d0e71b23b27b17d240991849d8a1d0fb",
+        "the issue's, waiting with a doubt nobody accepted" => "2174d83dfa77ce061a501b3f3aa83897d0e71b23b27b17d240991849d8a1d0fb",
+        "the issue's, waiting, one variant with an edition of the model's" => "2174d83dfa77ce061a501b3f3aa83897d0e71b23b27b17d240991849d8a1d0fb",
+        "the issue's, every edition a person's, waiting" => "9f02fcd1eea7f3c19bfabf9534fc475142643a6b6eaaccfdcdf46044cf83deec",
+        "the issue's, every edition a person's, ready" => "9f02fcd1eea7f3c19bfabf9534fc475142643a6b6eaaccfdcdf46044cf83deec",
+        "the issue's, in the shop" => "2c7c690c8796ecf89029b4d0bae3f731ef5f891acac911dc8b5d0561439ea886",
+        "with two tiers, waiting" => "b3b86b84966c409c8a9b503dd4eff60f3dcb8a70ca61e585267696d5ecd5aa00",
+        "with the lighting beside two figures, waiting" => "6c94d0856d6ec0056b46998cb03d0f5d3d9df24dce209ee9566173ad58b3d303",
+        "with three options, waiting" => "8c4d0095e8c7fe821004cd9aee2e958104c4f473c4c08ed3c1ffa6934c7d40e4",
+        "with an extra in three choices, waiting" => "e5d71796bed2b88b134cef2c8697ac7488df4b755ac5a329596e584571135796",
+        "with one option of letters, waiting" => "a0e24a8bd7340929153b76afdc12a07fb52f02edbc2bbdcbcee40d83204e5de0",
+        "with one option of letters, ready" => "a0e24a8bd7340929153b76afdc12a07fb52f02edbc2bbdcbcee40d83204e5de0"
+      }
+    end
+
+    let(:missing) { { "code" => "variant_values_missing", "detail" => "Variant \"No | Kim Dokja\": DLC and Version each give an edition; a variant has one." } }
+    let(:unconfirmed) { { "code" => "variant_values_unconfirmed", "detail" => "The model was not sure of \"Extra Kim Dokja Bust\" (DLC) (medium)." } }
+    let(:owner) { "owner@example.com" }
+
+    before { store_shop_values(editions: [ "Exclusive B", "Exclusive Combo" ], colours: [], scales: []) }
+
+    def context_of(prepared) = Imports::Context.new(prepared: prepared.reload, product: prepared.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
+    def step_of(prepared) = Imports::Steps::ProposeVariantValues.new(context_of(prepared))
+    def due(prepared) = Imports::Pipeline.new(prepared.reload, ai_blocker: nil).due_step
+    def editions(prepared) = prepared.variants.reload.order(:id).map(&:edition)
+
+    # The rows of a listing with several options: every combination, the
+    # first option's values outermost.
+    def combined(options, external_id: "record")
+      names = options.keys
+      rows = options.values.reduce([ [] ]) { |all, texts| all.product(texts).map(&:flatten) }
+      listing(studio: "Utopia Studio", character: "Kim Dokja & Yoo Joonghyuk", external_id: external_id,
+              variants: rows.each_with_index.map { |texts, index| [ "v#{index}", names.zip(texts).to_h ] })
+    end
+
+    def link_all(prepared)
+      shop = prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/#{prepared.id}", origin: "created", linked_by: owner)
+      prepared.variants.order(:id).each do |variant|
+        shop.shop_variants.create!(
+          prepared_variant: variant, shopify_variant_id: "gid://shopify/ProductVariant/#{variant.id}", inventory_item_id: "gid://shopify/InventoryItem/#{variant.id}",
+          basis: "created", sku: "sku-#{variant.id}"
+        )
+      end
+    end
+
+    def set_all(prepared, names)
+      prepared.variants.order(:id).zip(names).each { |variant, name| variant.tap { |row| row.correct("edition" => name) }.save! }
+    end
+
+    issue = { "DLC" => [ "No", "Extra Kim Dokja Bust" ], "Version" => [ "Kim Dokja", "Yoo Joonghyuk", "Both" ] }.freeze
+    chosen = [ "Regular A", "Regular B", "Combo", "Exclusive A", "Exclusive B", "Exclusive Combo" ].freeze
+    let(:chosen) { chosen }
+
+    # name => [ the options, what each variant held ([ edition, its origin ];
+    # nothing where one is given for none), the reason the step had
+    # reported, what else was done to the product ]
+    records = {
+      "the issue's, waiting" => [ issue, [], :missing ],
+      "the issue's, waiting with a doubt nobody accepted" => [ issue, [], :unconfirmed ],
+      "the issue's, waiting, one variant with an edition of the model's" => [ issue, [ %w[Limited model] ], :missing ],
+      "the issue's, every edition a person's, waiting" => [ issue, [], :missing, ->(spec, prepared) { spec.set_all(prepared, chosen) } ],
+      "the issue's, every edition a person's, ready" => [ issue, [], nil, ->(spec, prepared) { spec.set_all(prepared, chosen) } ],
+      "the issue's, in the shop" => [ issue, [], :missing, ->(spec, prepared) { spec.link_all(prepared) } ],
+      "with two tiers, waiting" => [ { "DLC" => [ "No", "Extra Bust" ], "Edition" => %w[Regular EX] }, [], :missing ],
+      "with the lighting beside two figures, waiting" => [ { "LED" => [ "No LED", "With LED" ], "Version" => [ "Kim Dokja", "Yoo Joonghyuk" ] }, [], :missing ],
+      "with three options, waiting" => [ issue.merge("Base" => %w[Round Square]), [], :missing ],
+      "with an extra in three choices, waiting" => [ { "DLC" => [ "None", "Bust head", "Bust torso" ], "Version" => [ "Kim Dokja", "Yoo Joonghyuk" ] }, [], :missing ],
+      "with one option of letters, waiting" => [ { "Version" => %w[A B] }, [], :missing ],
+      "with one option of letters, ready" => [ { "Version" => %w[A B] }, [ %w[A supplier], %w[B supplier] ], nil ]
+    }.freeze
+
+    # The product as 72f0eb9 left it: what its variants hold, the reason the
+    # step reported, the step's record with this digest, every other
+    # step's taken on that state. A variant without an edition has no SKU.
+    def left(record, digest:)
+      options, held, review, change = record
+      product = combined(options)
+      photos = product.images.order(:position).each_with_index.to_h { |image, index| [ image.id, "photo #{index + 1} of the listing" ] }
+      stub_model("Kim Dokja & Yoo Joonghyuk")
+      prepared = prepare(product, workspaces: workspaces_with(files: photos)).prepared
+      prepared.variants.order(:id).each_with_index do |variant, index|
+        edition, origin = held[index]
+        variant.update_columns(edition: edition, color: nil, sku: (variant.sku if edition), unresolved_options: [],
+                               field_origins: variant.field_origins.except("edition", "color", *("sku" unless edition)).merge({ "edition" => origin }.compact))
+      end
+      change&.call(self, prepared)
+      context = context_of(prepared)
+      Imports::Pipeline::STEPS.each do |klass|
+        record = prepared.steps.find_by(name: klass.step_name) or next
+        record.update_columns(input_fingerprint: klass.step_name == "variant_values" ? (digest || klass.new(context).fingerprint) : klass.new(context).fingerprint)
+      end
+      step(prepared).update_columns(result: { "review" => [ review && public_send(review) ].compact })
+      Imports::State.refresh!(prepared.reload)
+      prepared
+    end
+
+    let(:records) { records }
+
+    def left_by_72f0eb9(name) = left(records.fetch(name), digest: digests_72f0eb9.fetch(name))
+
+    # The input in the shape of the rule before #116, each option read by itself.
+    def digest_before(prepared)
+      step = step_of(prepared)
+      Imports::Fingerprint.digest(step.send(:shape, "2026-12-23.1", scope: true, description: true, read: step.send(:unpaired), unseen: true))
+    end
+
+    it "has a digest of 72f0eb9 for every record" do
+      expect(digests_72f0eb9.keys).to eq(records.keys)
+    end
+
+    (records.keys - [ "the issue's, waiting", "the issue's, every edition a person's, waiting" ]).each do |name|
+      it "makes nothing due for a listing #{name}, and asks nobody" do
+        prepared = left_by_72f0eb9(name)
+        requests = openai_requests.size
+        held = rows(prepared)
+        state = prepared.state
+
+        expect(digest_before(prepared)).to eq(digests_72f0eb9.fetch(name))
+        expect(due(prepared)).to be_nil
+        expect(prepare(prepared.reload).ran).to be_empty
+        expect(openai_requests.size).to eq(requests)
+        expect(rows(prepared)).to eq(held)
+        expect(prepared.reload.state).to eq(state)
+        expect(Imports::VariantEvidence.new.counts).to have_attributes(pairs: 0, set: 0)
+      end
+    end
+
+    it "reads the issue's listing that waits once more, by code: every variant gets its edition, nobody is asked, and it is not due again" do
+      prepared = left_by_72f0eb9("the issue's, waiting")
+      requests = openai_requests.size
+      expect(prepared.state).to eq("review")
+      expect(digest_before(prepared)).to eq(digests_72f0eb9.fetch("the issue's, waiting"))
+      expect(Imports::VariantEvidence.new.counts).to have_attributes(waiting: 1, pending: 0, pairs: 1, set: 0)
+      expect(due(prepared)).to eq("variant_values")
+
+      expect(prepare(prepared.reload).ran).to include("variant_values")
+
+      expect(openai_requests.size).to eq(requests)
+      expect(editions(prepared)).to eq(chosen)
+      expect(prepared.variants.map { |variant| variant.origin_of("edition") }.uniq).to eq(%w[derived])
+      expect(prepared.reload.state).to eq("ready")
+      expect(due(prepared)).to be_nil
+      expect(prepare(prepared.reload).ran).to be_empty
+      expect(step(prepared).input_fingerprint).to eq(step_of(prepared).fingerprint)
+    end
+
+    # The record was taken with the person's editions and reports the gap
+    # of the two options all the same, as the code before #116 did. The
+    # state leaves the gap out (Imports::State), and the step is read once
+    # more whatever the state shows meanwhile.
+    it "reads a listing once more whose every edition a person set and whose record still reports the gap, by code, and the state does not come and go" do
+      prepared = left_by_72f0eb9("the issue's, every edition a person's, waiting")
+      requests = openai_requests.size
+      expect(digest_before(prepared)).to eq(digests_72f0eb9.fetch("the issue's, every edition a person's, waiting"))
+
+      3.times do
+        Imports::State.refresh!(prepared.reload)
+        expect(prepared.state).to eq("ready")
+        expect(due(prepared)).to eq("variant_values")
+      end
+      expect(step(prepared).reasons("review").map { |entry| entry["code"] }).to eq(%w[variant_values_missing])
+      expect(Imports::VariantEvidence.new.counts).to have_attributes(pairs: 0, set: 0)
+
+      expect(prepare(prepared.reload).ran).to include("variant_values")
+
+      expect(openai_requests.size).to eq(requests)
+      expect(editions(prepared)).to eq(chosen)
+      expect(prepared.variants.map { |variant| variant.origin_of("edition") }.uniq).to eq(%w[manual])
+      expect(step(prepared).reasons("review")).to be_empty
+      expect(prepared.reload.state).to eq("ready")
+      expect(due(prepared)).to be_nil
+    end
+
+    it "leaves the record of a product in the shop alone, also where a person set every edition and it reports the gap" do
+      prepared = left_by_72f0eb9("the issue's, in the shop")
+      set_all(prepared, chosen)
+      held = rows(prepared).map { |row| row.first(3) }
+
+      expect(step_of(prepared).read_again).to be_nil
+      prepare(prepared.reload, force: %w[variant_values])
+      expect(rows(prepared).map { |row| row.first(3) }).to eq(held)
+      expect(prepared.variants.map { |variant| variant.origin_of("edition") }.uniq).to eq(%w[manual])
+      expect(step(prepared).details).not_to have_key("paired")
     end
   end
 
@@ -3739,7 +3940,10 @@ RSpec.describe "Proposing edition and colour of variants" do
       prepare(prepared)
       expect(prepared.reload.state).to eq("review")
       expect(reason(prepared, "variant_values_missing")["detail"]).to eq(
-        "Variant \"Regular | Bikini\": Type and Version each give an edition; a variant has one. \"Regular | Bikini\" has no edition, which other variants have."
+        "Variant \"Regular | Bikini\": Type and Version each give an edition; a variant has one. " \
+        "The options \"Type\" and \"Version\" were not combined into editions such as \"Regular A\": \"Naughty\" (Type) is itself an edition of the shop. " \
+        "Set the edition of each variant yourself. " \
+        "\"Regular | Bikini\" has no edition, which other variants have."
       )
       expect(editions(prepared)).to eq([ "Limited", nil ])
     end
@@ -3862,6 +4066,543 @@ RSpec.describe "Proposing edition and colour of variants" do
     end
   end
 
+  # Owner, 2026-12-23 (#116): "Kim Dokja ohne DLC -> Regular A, Yoo Joon ohne
+  # DLC -> Regular B, Kim mit dem BüstenDLC -> exclusive A, Yoo mit
+  # BüstenDLC -> exclusive B, combo ohne DLC -> combo, combo mit DLC -> combo
+  # (exclusive)". Two options that both give an edition are read by code as
+  # a tier and a which-one and put together (Imports::VariantPair, whose
+  # words have their examples in variant_pair_spec.rb).
+  describe "two options that both give an edition (owner, 2026-12-23, #116)" do
+    let(:owner) { "owner@example.com" }
+    let(:extra) { [ "No", "Extra Kim Dokja Bust" ] }
+    let(:figures) { [ "Kim Dokja", "Yoo Joonghyuk", "Both" ] }
+    let(:names) { [ "Regular A", "Regular B", "Combo", "Exclusive A", "Exclusive B", "Exclusive Combo" ] }
+    let(:prefix) { "utopia-studio-kim-dokja-yoo-joonghyuk" }
+
+    before { store_shop_values(editions: [ "Exclusive B", "Exclusive Combo", "With DLC", "No DLC" ], colours: [], scales: []) }
+
+    # The tier option's values by the which-one's, in that order: all
+    # variants without the extra first.
+    def two(tier, which, studio: "Utopia Studio", character: "Kim Dokja & Yoo Joonghyuk", **changes)
+      (tier_name, tiers), (which_name, ones) = tier.first, which.first
+      variants = tiers.product(ones).each_with_index.map { |(level, one), index| [ "v#{index}", { tier_name => level, which_name => one } ] }
+      listing(studio: studio, character: character, variants: variants, **changes)
+    end
+
+    def reader(**changes) = two({ "DLC" => extra }, { "Version" => figures }, **changes)
+    def editions(prepared) = prepared.variants.reload.order(:id).map(&:edition)
+    def edition_origins(prepared) = prepared.variants.reload.order(:id).map { |variant| variant.origin_of("edition") }
+    def gap(prepared) = reason(prepared, "variant_values_missing")&.fetch("detail")
+    def due(prepared) = Imports::Pipeline.new(prepared.reload, ai_blocker: nil).due_step
+    def without_entry(*names) = ShopReference.where(kind: "entry", name: names).delete_all
+    def set(prepared, key, edition) = Imports::Decisions.new(prepared.reload, by: owner).correct_variant(prepared.variants.find_by!(variant_key: key), "edition" => edition)
+
+    def add(product, key, options, position:)
+      create(:product_variant, product: product, position: position, variant_key: key, name: options.values.join(" | "), options: options, full_price: BigDecimal("300"))
+    end
+
+    it "makes the issue's listing Regular A, Regular B, Combo, Exclusive A, Exclusive B and the set with the extra, by code alone" do
+      stub_model("Kim Dokja & Yoo Joonghyuk")
+      prepared = run(reader)
+
+      expect(editions(prepared)).to eq(names)
+      expect(edition_origins(prepared).uniq).to eq(%w[derived])
+      expect(prepared.variants.order(:id).map(&:color).uniq).to eq([ nil ])
+      expect(prepared.variants.order(:id).map(&:name)).to eq(names.map { |name| "#{name} / 1:6" })
+      expect(prepared.variants.order(:id).map(&:sku)).to eq(%w[regular-a regular-b combo exclusive-a exclusive-b exclusive-combo].map { |slug| "#{prefix}-#{slug}" })
+      expect(prepared.variants.flat_map(&:unresolved_options)).to be_empty
+      expect(variant_requests).to be_empty
+      expect(prepared.state).to eq("ready")
+      expect(review_codes(prepared)).to be_empty
+      expect(reason(prepared, "variant_values_proposed")["detail"]).to eq(
+        "DLC: \"No\" → Regular, \"Extra Kim Dokja Bust\" → Exclusive; Version: \"Kim Dokja\" → A, \"Yoo Joonghyuk\" → B, \"Both\" → the set, " \
+        "lettered in the supplier's order; put together as Regular A, Regular B, Combo, Exclusive A, Exclusive B, Exclusive Combo."
+      )
+      expect(step(prepared).details).to include("asked" => false, "paired" => %w[DLC Version])
+    end
+
+    it "waits neither for the content review nor for model work: nothing is asked and no photo is compared" do
+      stub_model("Kim Dokja & Yoo Joonghyuk")
+      prepared = run(reader, model: false)
+
+      expect(step_states(prepared)).to include("image_review" => "blocked", "variant_values" => "succeeded")
+      expect(editions(prepared)).to eq(names)
+      expect(openai_requests).to be_empty
+      input = Imports::Steps::ProposeVariantValues.new(
+        Imports::Context.new(prepared: prepared.reload, product: prepared.supplier_product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
+      ).input
+      expect(input.keys).to contain_exactly("variants", "prepared", "locked", "rule", "title", "shop")
+    end
+
+    it "keeps the prices the supplier states per variant: nothing is added for the extra" do
+      stub_model("Kim Dokja & Yoo Joonghyuk")
+      product = reader
+      product.variants.order(:position).zip([ 300, 310, 580, 340, 350, 650 ]).each { |variant, price| variant.update!(full_price: BigDecimal(price)) }
+      prepared = run(product)
+
+      expect(prepared.variants.order(:id).map(&:supplier_price_usd)).to eq([ 300, 310, 580, 340, 350, 650 ].map { |price| BigDecimal(price) })
+    end
+
+    describe "the set of a richer tier, as the shop has it" do
+      it "is Combo (Exclusive) where the shop has that and no Exclusive Combo, and Exclusive Combo where it has both" do
+        store_shop_values(editions: [ "Combo (Exclusive)" ], colours: [], scales: [])
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        expect(editions(run(reader)).last).to eq("Exclusive Combo")
+
+        without_entry("Exclusive Combo")
+        prepared = run(reader(external_id: "second"))
+        expect(editions(prepared).last).to eq("Combo (Exclusive)")
+        expect(prepared.variants.order(:id).last.sku).to eq("#{prefix}-2.0-combo-exclusive").or eq("#{prefix}-combo-exclusive")
+      end
+
+      it "is Deluxe Combo for Regular and Deluxe beside figures and both" do
+        store_shop_values(editions: [ "Deluxe A", "Deluxe B", "Deluxe Combo" ], colours: [], scales: [])
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        prepared = run(two({ "Edition" => %w[Regular Deluxe] }, { "Version" => figures }))
+
+        expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Combo", "Deluxe A", "Deluxe B", "Deluxe Combo" ])
+        expect(variant_requests).to be_empty
+      end
+    end
+
+    describe "an entry the shop lacks" do
+      it "is named with its variant and what to do, and no variant gets an edition; created and read, every variant gets one" do
+        without_entry("Exclusive Combo")
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        prepared = run(reader)
+
+        expect(gap(prepared)).to eq(
+          "The shop has no edition \"Exclusive Combo\", which the variant \"Extra Kim Dokja Bust | Both\" would get (\"Both\" with \"Extra Kim Dokja Bust\"). " \
+          "Create the edition \"Exclusive Combo\" in Shopify and read the shop's entries again, or set the edition of this variant yourself. " \
+          "The variants of this listing get their editions together, so until then none has one."
+        )
+        expect(editions(prepared)).to eq([ nil ] * 6)
+        expect(prepared.variants.order(:id).last.unresolved_options).to eq([ { "name" => "DLC", "value" => "Extra Kim Dokja Bust" }, { "name" => "Version", "value" => "Both" } ])
+        expect(variant_requests).to be_empty
+        expect(note_codes(prepared)).not_to include("variant_values_proposed")
+        Imports::Decisions.new(prepared, by: owner).finish_review
+        expect(prepared.reload.state).to eq("review")
+        expect(due(prepared)).to be_nil
+
+        store_shop_values(editions: [ "Exclusive Combo" ], colours: [], scales: [])
+        expect(due(prepared)).to eq("variant_values")
+        prepare(prepared.reload)
+
+        expect(editions(prepared)).to eq(names)
+        expect(prepared.reload.state).to eq("ready")
+        expect(prepared.variants.flat_map(&:unresolved_options)).to be_empty
+        expect(due(prepared)).to be_nil
+        expect(variant_requests).to be_empty
+      end
+
+      it "names every entry that is missing, each with the variants that would get it" do
+        without_entry("Exclusive Combo", "Exclusive B", "Regular A")
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        product = two({ "DLC" => extra }, { "Version" => figures, "Scale" => [] }.slice("Version"), scale: "1:6/1:4")
+        product.variants.destroy_all
+        extra.product(figures, %w[1:6 1:4]).each_with_index { |(dlc, version, scale), index| add(product, "v#{index}", { "DLC" => dlc, "Version" => version, "Scale" => scale }, position: index) }
+        prepared = run(product)
+
+        expect(gap(prepared)).to eq(
+          "The shop has no edition \"Regular A\", which the variants \"No | Kim Dokja | 1:6\" and \"No | Kim Dokja | 1:4\" would get (\"Kim Dokja\" with \"No\"). " \
+          "Create the edition \"Regular A\" in Shopify and read the shop's entries again, or set the edition of these variants yourself. " \
+          "The shop has no edition \"Exclusive B\", which the variants \"Extra Kim Dokja Bust | Yoo Joonghyuk | 1:6\" and \"Extra Kim Dokja Bust | Yoo Joonghyuk | 1:4\" would get " \
+          "(\"Yoo Joonghyuk\" with \"Extra Kim Dokja Bust\"). " \
+          "Create the edition \"Exclusive B\" in Shopify and read the shop's entries again, or set the edition of these variants yourself. " \
+          "The shop has no edition \"Exclusive Combo\", which the variants \"Extra Kim Dokja Bust | Both | 1:6\" and \"Extra Kim Dokja Bust | Both | 1:4\" would get " \
+          "(\"Both\" with \"Extra Kim Dokja Bust\"). " \
+          "Create the edition \"Exclusive Combo\" in Shopify and read the shop's entries again, or set the edition of these variants yourself. " \
+          "The variants of this listing get their editions together, so until then none has one."
+        )
+        expect(editions(prepared).uniq).to eq([ nil ])
+      end
+
+      it "is not asked for once a person set that variant: the others get theirs" do
+        without_entry("Exclusive Combo")
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        prepared = run(reader)
+
+        set(prepared, "v5", "A+B")
+        prepare(prepared.reload)
+
+        expect(editions(prepared)).to eq(names.first(5) + [ "A+B" ])
+        expect(edition_origins(prepared)).to eq(%w[derived] * 5 + %w[manual])
+        expect(prepared.reload.state).to eq("ready")
+      end
+
+      it "leaves the variants what they hold where an entry they got is gone from the shop, and waits" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        prepared = run(reader)
+        without_entry("Exclusive A")
+
+        prepare(prepared.reload)
+
+        expect(gap(prepared)).to include("The shop has no edition \"Exclusive A\", which the variant \"Extra Kim Dokja Bust | Kim Dokja\" would get")
+        expect(editions(prepared)).to eq(names)
+        expect(edition_origins(prepared).uniq).to eq(%w[derived])
+        expect(prepared.variants.order(:id).map(&:sku).compact.size).to eq(6)
+        expect(prepared.reload.state).to eq("review")
+      end
+    end
+
+    describe "scales and other patterns of the supplier's catalogue" do
+      it "leaves a scale option out of the two: twelve variants, the SKUs ending with the scale" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        product = reader(scale: "1:6/1:4")
+        product.variants.destroy_all
+        extra.product(figures, %w[1:6 1:4]).each_with_index { |(dlc, version, scale), index| add(product, "v#{index}", { "DLC" => dlc, "Version" => version, "figure scale" => scale }, position: index) }
+        prepared = run(product)
+
+        expect(rows(prepared).map { |row| row.values_at(0, 2) }).to eq(names.flat_map { |name| [ [ name, "1:6" ], [ name, "1:4" ] ] })
+        expect(prepared.variants.order(:id).map(&:sku)).to eq(
+          %w[regular-a regular-b combo exclusive-a exclusive-b exclusive-combo].flat_map { |slug| [ "#{prefix}-#{slug}-1-to-6", "#{prefix}-#{slug}-1-to-4" ] }
+        )
+        expect(variant_requests).to be_empty
+      end
+
+      it "reads Regular and EX beside an option called Figure, with and without Both" do
+        stub_model("Trio")
+        with = run(two({ "Edition" => %w[Regular EX] }, { "Figure" => %w[Tokomaki Sufolaki Both] }, studio: "Some Studio", character: "Trio"))
+        expect(editions(with)).to eq(names)
+
+        without = run(two({ "Figure" => %w[Tokomaki Sufolaki] }, { "Edition" => %w[EX Regular] }, studio: "Some Studio", character: "Trio", external_id: "second"))
+        expect(editions(without)).to eq([ "Exclusive A", "Regular A", "Exclusive B", "Regular B" ])
+        expect(variant_requests).to be_empty
+      end
+
+      it "takes the supplier's own letters where every figure states one, also listed out of order" do
+        stub_model("Trio")
+        prepared = run(two({ "DLC" => [ "No DLC", "With DLC" ] }, { "Version" => [ "B: Sufolaki", "A: Tokomaki" ] }, studio: "Some Studio", character: "Trio"))
+
+        expect(editions(prepared)).to eq([ "Regular B", "Regular A", "Exclusive B", "Exclusive A" ])
+        expect(edition_origins(prepared).uniq).to eq(%w[derived])
+        expect(reason(prepared, "variant_values_proposed")["detail"]).to include("lettered as the supplier wrote them")
+        expect(variant_requests).to be_empty
+      end
+
+      it "gives no letter against one the supplier wrote: nothing is written, and the sentence says what to do" do
+        stub_model("Trio")
+        prepared = run(two({ "DLC" => extra }, { "Figure" => [ "Tokomaki", "A: Sufolaki" ] }, studio: "Some Studio", character: "Trio"))
+
+        expect(gap(prepared)).to eq(
+          "\"A: Sufolaki\" (Figure) would get the letter B by its place in the supplier's list, but the supplier itself gives it another letter. " \
+          "Set the editions of the variants yourself. The variants of this listing get their editions together, so until then none has one."
+        )
+        expect(editions(prepared).uniq).to eq([ nil ])
+        expect(variant_requests).to be_empty
+      end
+
+      it "leaves With DLC and No DLC, alone in a listing, the shop's entries they are" do
+        stub_model("Solo")
+        prepared = run(listing(studio: "Some Studio", character: "Solo", variants: [ [ "a", { "DLC" => "No DLC" } ], [ "b", { "DLC" => "With DLC" } ] ]))
+
+        expect(editions(prepared)).to eq([ "No DLC", "With DLC" ])
+        expect(edition_origins(prepared)).to eq(%w[supplier supplier])
+        expect(step(prepared).details).not_to have_key("paired")
+      end
+    end
+
+    describe "what stays a person's" do
+      # The option values of each case, and the reason the two are not put together.
+      {
+        "the supplier words Regular and EX and also offers an extra" => [
+          { "DLC" => [ "No", "Extra Bust" ] }, { "Edition" => %w[Regular EX] },
+          "both say how rich a version is (Regular, Deluxe or Exclusive, or an extra that is there or not), and none says which figure or version it is"
+        ],
+        "the extra has three choices" => [
+          { "DLC" => [ "None", "Bust head", "Bust torso" ] }, { "Version" => [ "Kim Dokja", "Yoo Joonghyuk" ] },
+          "\"DLC\" offers an extra, but not in exactly two choices, one with it and one without"
+        ],
+        "the extra is the lighting" => [
+          { "LED" => [ "No LED", "With LED" ] }, { "Version" => [ "Kim Dokja", "Yoo Joonghyuk" ] },
+          "neither says how rich a version is (Regular, Deluxe or Exclusive, or an extra that is there or not)"
+        ],
+        "the other option's names are entries of the shop" => [
+          { "Version" => %w[Regular Deluxe] }, { "Type" => %w[Naughty Bikini] }, "\"Naughty\" (Type) is itself an edition of the shop"
+        ],
+        "nothing shows that the other option's names are figures" => [
+          { "DLC" => [ "No", "Extra Bust" ] }, { "Pose" => %w[Tokomaki Sufolaki] },
+          "nothing shows that \"Tokomaki\" and \"Sufolaki\" (Pose) are figures or versions of equal standing: no letter, not in the listing's title, " \
+          "and the option is not called Figure or Character"
+        ]
+      }.each do |name, (tier, which, why)|
+        it "is a listing where #{name}: read as before, and the sentence says why" do
+          stub_model("Kim Dokja & Yoo Joonghyuk")
+          prepared = run(two(tier, which))
+
+          expect(step(prepared).details).not_to have_key("paired")
+          expect(review_codes(prepared)).to include("variant_values_missing")
+          expect(gap(prepared)).to include("each give an edition; a variant has one.")
+          expect(gap(prepared)).to include(
+            "The options \"#{[ tier.keys.first, which.keys.first ].sort.join('" and "')}\" were not combined into editions such as \"Regular A\": #{why}. " \
+            "Set the edition of each variant yourself."
+          )
+          expect(editions(prepared).uniq).to eq([ nil ])
+        end
+      end
+
+      it "is a listing with a third option, a colour option included: the colours are read as before" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        product = reader
+        product.variants.destroy_all
+        extra.product(%w[A B], %w[Red Blue]).each_with_index { |(dlc, version, colour), index| add(product, "v#{index}", { "DLC" => dlc, "Version" => version, "Colour" => colour }, position: index) }
+        prepared = run(product)
+
+        expect(step(prepared).details).not_to have_key("paired")
+        expect(gap(prepared)).to include(
+          "The options \"Colour\", \"DLC\", and \"Version\" were not combined into editions such as \"Regular A\": that is done for exactly two options, and here 3 have values to read."
+        )
+        expect(editions(prepared).uniq).to eq([ nil ])
+      end
+
+      it "is a variant that has a value for only one of the two options" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        product = reader
+        add(product, "v6", { "Version" => "A" }, position: 6)
+        prepared = run(product)
+
+        expect(step(prepared).details).not_to have_key("paired")
+        expect(editions(prepared)).not_to include("Regular A", "Exclusive A")
+      end
+    end
+
+    describe "what the variants hold" do
+      it "keeps the letters when the supplier withdraws the first figure, and gives a figure added later the next one" do
+        store_shop_values(editions: [ "Regular C", "Exclusive C" ], colours: [], scales: [])
+        stub_model("Trio")
+        product = two({ "DLC" => extra }, { "Figure" => %w[Tokomaki Sufolaki Both] }, studio: "Some Studio", character: "Trio")
+        prepared = run(product)
+        product.variants.where(variant_key: %w[v0 v3]).destroy_all
+        add(product, "v6", { "DLC" => "No", "Figure" => "Third" }, position: 6)
+        add(product, "v7", { "DLC" => "Extra Kim Dokja Bust", "Figure" => "Third" }, position: 7)
+
+        prepare(prepared.reload)
+
+        listed = prepared.variants.reload.select(&:active?).sort_by(&:id).map { |variant| [ variant.variant_key, variant.edition ] }
+        expect(listed).to eq([ [ "v1", "Regular B" ], [ "v2", "Combo" ], [ "v4", "Exclusive B" ], [ "v5", "Exclusive Combo" ], [ "v6", "Regular C" ], [ "v7", "Exclusive C" ] ])
+        expect(prepared.reload.state).to eq("ready")
+        expect(variant_requests).to be_empty
+      end
+
+      # A value nothing shows to be a figure ends the reading of the two
+      # together. What the variants got from it stays; the new ones are a
+      # person's, and their edition ends the wait.
+      it "keeps what the variants hold where a value added later is not read as a figure, names the new variants, and ends with a person's editions" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        product = reader
+        prepared = run(product)
+        skus = prepared.variants.order(:id).map(&:sku)
+        add(product, "v6", { "DLC" => "No", "Version" => "Lantern" }, position: 6)
+        add(product, "v7", { "DLC" => "Extra Kim Dokja Bust", "Version" => "Lantern" }, position: 7)
+
+        prepare(prepared.reload)
+
+        expect(editions(prepared)).to eq(names + [ nil, nil ])
+        expect(edition_origins(prepared).first(6).uniq).to eq(%w[derived])
+        expect(prepared.variants.order(:id).first(6).map(&:sku)).to eq(skus)
+        expect(gap(prepared)).to eq(
+          "The variants \"No | Lantern\" and \"Extra Kim Dokja Bust | Lantern\" have no edition yet. The other variants got theirs from two options of the listing put together, " \
+          "which was not done this time: nothing shows that \"Lantern\" (Version) is one of several figures or versions of equal standing: no letter, not in the listing's title, " \
+          "and the option is not called Figure or Character. Set the edition of these variants yourself; the others keep theirs."
+        )
+        expect(step(prepared).details).not_to have_key("paired")
+        expect(variant_requests).to be_empty
+
+        store_shop_values(editions: [ "Regular C", "Exclusive C" ], colours: [], scales: [])
+        set(prepared, "v6", "Regular C")
+        set(prepared, "v7", "Exclusive C")
+        prepare(prepared.reload)
+
+        expect(editions(prepared)).to eq(names + [ "Regular C", "Exclusive C" ])
+        expect(edition_origins(prepared)).to eq(%w[derived] * 6 + %w[manual manual])
+        expect(prepared.reload.state).to eq("ready")
+        expect(variant_requests).to be_empty
+      end
+
+      it "waits for the entry of a figure added later, names it, and leaves the others what they hold" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        product = two({ "DLC" => extra }, { "Figure" => %w[Tokomaki Sufolaki] }, studio: "Some Studio", character: "Trio")
+        prepared = run(product)
+        expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Exclusive A", "Exclusive B" ])
+        add(product, "v4", { "DLC" => "No", "Figure" => "Third" }, position: 4)
+        add(product, "v5", { "DLC" => "Extra Kim Dokja Bust", "Figure" => "Third" }, position: 5)
+
+        prepare(prepared.reload)
+
+        expect(gap(prepared)).to include("The shop has no edition \"Regular C\", which the variant \"No | Third\" would get", "The shop has no edition \"Exclusive C\"")
+        expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Exclusive A", "Exclusive B", nil, nil ])
+        expect(prepared.variants.order(:id).first(4).map(&:sku).compact.size).to eq(4)
+
+        store_shop_values(editions: [ "Regular C", "Exclusive C" ], colours: [], scales: [])
+        prepare(prepared.reload)
+        expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Exclusive A", "Exclusive B", "Regular C", "Exclusive C" ])
+        expect(prepared.reload.state).to eq("ready")
+      end
+
+      it "leaves a person's value on its variant, names the others, and counts it in the check of the whole" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        prepared = run(reader)
+        set(prepared, "v0", "Limited")
+        prepare(prepared.reload)
+
+        expect(editions(prepared)).to eq([ "Limited" ] + names.drop(1))
+        expect(edition_origins(prepared)).to eq(%w[manual] + %w[derived] * 5)
+        expect(prepared.reload.state).to eq("ready")
+
+        set(prepared, "v0", "Regular B")
+        prepare(prepared.reload)
+        expect(gap(prepared)).to eq("\"No | Kim Dokja\" and \"No | Yoo Joonghyuk\" would be alike: Regular B / 1:6.")
+        expect(editions(prepared)).to eq([ "Regular B" ] + names.drop(1))
+      end
+
+      # An edition a person emptied is not one they set (#116): the variant
+      # is named, the others keep their names and letters.
+      it "waits where a person emptied the editions of a figure's variants, and names those variants" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        prepared = run(reader)
+        set(prepared, "v0", "")
+        set(prepared, "v3", "")
+        prepare(prepared.reload)
+
+        expect(editions(prepared).map(&:presence)).to eq([ nil, "Regular B", "Combo", nil, "Exclusive B", "Exclusive Combo" ])
+        expect(gap(prepared)).to eq(
+          "\"No | Kim Dokja\", \"Extra Kim Dokja Bust | Kim Dokja\" have no edition, which other variants have. " \
+          "\"No | Kim Dokja\" and \"Extra Kim Dokja Bust | Kim Dokja\" would be alike: 1:6."
+        )
+        expect(prepared.reload.state).to eq("review")
+        expect(variant_requests).to be_empty
+
+        set(prepared, "v0", "Limited")
+        set(prepared, "v3", "Naughty")
+        prepare(prepared.reload)
+        expect(editions(prepared)).to eq([ "Limited", "Regular B", "Combo", "Naughty", "Exclusive B", "Exclusive Combo" ])
+        expect(prepared.reload.state).to eq("ready")
+      end
+
+      it "reads a value a person handed back anew from the supplier's words" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        prepared = run(reader)
+        set(prepared, "v0", "Limited")
+        prepare(prepared.reload)
+
+        Imports::Decisions.new(prepared.reload, by: owner).unlock("edition", variant: prepared.variants.find_by!(variant_key: "v0"))
+        prepare(prepared.reload)
+
+        expect(editions(prepared)).to eq(names)
+        expect(edition_origins(prepared).uniq).to eq(%w[derived])
+        expect(prepared.reload.state).to eq("ready")
+      end
+
+      it "gives a variant that is left out for its price its name all the same, and moves nothing when it returns" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        product = reader
+        product.variants.find_by!(variant_key: "v0").update!(full_price: BigDecimal("30"))
+        prepared = run(product)
+        expect(prepared.variants.find_by!(variant_key: "v0")).to be_excluded
+        expect(editions(prepared)).to eq(names)
+
+        product.variants.find_by!(variant_key: "v0").update!(full_price: BigDecimal("300"))
+        prepare(prepared.reload)
+        expect(editions(prepared)).to eq(names)
+        expect(prepared.reload.state).to eq("ready")
+      end
+
+      it "leaves a product of the shop what the rule gave it, asks nobody, and leaves a variant the supplier adds later to a person" do
+        store_shop_values(editions: [ "Regular C", "Exclusive C" ], colours: [], scales: [])
+        stub_model("Trio")
+        product = two({ "DLC" => extra }, { "Figure" => %w[Tokomaki Sufolaki] }, studio: "Some Studio", character: "Trio")
+        prepared = run(product)
+        given = rows(prepared)
+        link = prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7001", origin: "created", linked_by: owner)
+        prepared.variants.each do |variant|
+          link.shop_variants.create!(prepared_variant: variant, shopify_variant_id: "gid://shopify/ProductVariant/#{variant.id}",
+                                     inventory_item_id: "gid://shopify/InventoryItem/#{variant.id}", basis: "created", sku: variant.sku)
+        end
+
+        prepare(prepared.reload, force: %w[variant_values])
+        expect(rows(prepared)).to eq(given)
+        expect(gap(prepared)).to be_nil
+
+        add(product, "v4", { "DLC" => "No", "Figure" => "Third" }, position: 4)
+        add(product, "v5", { "DLC" => "Extra Kim Dokja Bust", "Figure" => "Third" }, position: 5)
+        prepare(prepared.reload)
+
+        expect(rows(prepared).first(4)).to eq(given)
+        expect(editions(prepared).last(2)).to eq([ nil, nil ])
+        expect(gap(prepared)).to eq(
+          "The variants \"No | Third\" and \"Extra Kim Dokja Bust | Third\" have no edition yet. The other variants got theirs from two options of the listing put together, " \
+          "which was not done this time: a variant of this listing is in the shop already, or has an edition or a colour that did not come from these options. " \
+          "Set the edition of these variants yourself; the others keep theirs."
+        )
+
+        set(prepared, "v4", "Regular C")
+        set(prepared, "v5", "Exclusive C")
+        prepare(prepared.reload)
+        expect(gap(prepared)).to be_nil
+        expect(rows(prepared).first(4)).to eq(given)
+        expect(variant_requests).to be_empty
+      end
+
+      it "does not read the two options together where a variant is the shop's: the listing is read as before" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        prepared = Imports::Intake.call(reader)
+        run(prepared)
+        first = prepared.variants.order(:id).first
+        prepared.variants.update_all(edition: nil, field_origins: {})
+        link = prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7001", origin: "created", linked_by: owner)
+        link.shop_variants.create!(prepared_variant: first, shopify_variant_id: "gid://shopify/ProductVariant/7101", inventory_item_id: "gid://shopify/InventoryItem/7201", basis: "created", sku: "sku-7101")
+
+        prepare(prepared.reload, force: %w[variant_values])
+
+        expect(step(prepared).details).not_to have_key("paired")
+        expect(first.reload.edition).to be_nil
+        expect(editions(prepared)).not_to include("Regular A", "Regular B", "Exclusive A")
+      end
+
+      it "does not read them together where a variant holds an edition the rule did not give: the listing is read as before" do
+        stub_model("Kim Dokja & Yoo Joonghyuk", "Extra Kim Dokja Bust" => { "edition" => "Limited" })
+        prepared = Imports::Intake.call(two({ "DLC" => extra }, { "Version" => [ "Kim Dokja" ] }))
+        run(prepared)
+        expect(step(prepared).details).not_to have_key("paired")
+        prepared.variants.order(:id).zip([ %w[Regular derived], %w[Limited model] ]).each do |variant, (edition, origin)|
+          variant.update_columns(edition: edition, field_origins: variant.field_origins.merge("edition" => origin))
+        end
+        add(prepared.supplier_product, "v2", { "DLC" => "No", "Version" => "Yoo Joonghyuk" }, position: 2)
+        add(prepared.supplier_product, "v3", { "DLC" => "Extra Kim Dokja Bust", "Version" => "Yoo Joonghyuk" }, position: 3)
+
+        prepare(prepared.reload)
+
+        expect(step(prepared).details).not_to have_key("paired")
+        expect(editions(prepared).compact - %w[Regular Limited]).to be_empty
+        expect(variant_requests.size).to eq(2)
+      end
+
+      it "does not read them together while a doubt about a variant is open" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        prepared = run(reader)
+        record = step(prepared)
+        record.update_columns(result: record.result.merge("review" => [ { "code" => "variant_values_unconfirmed", "detail" => "The model was not sure." } ]))
+        prepared.variants.update_all(edition: nil, field_origins: {})
+
+        prepare(prepared.reload, force: %w[variant_values])
+
+        expect(step(prepared).details).not_to have_key("paired")
+      end
+
+      it "is not due again by what it wrote, and asks nobody on any later run" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        prepared = run(reader)
+
+        expect(due(prepared)).to be_nil
+        expect(prepare(prepared.reload).ran).to be_empty
+        prepare(prepared.reload, force: %w[variant_values])
+        expect(editions(prepared)).to eq(names)
+        expect(due(prepared)).to be_nil
+        expect(variant_requests).to be_empty
+      end
+    end
+  end
+
   describe "the successor rule" do
     it "never joins a pair by a letter given in the supplier's order" do
       stub_model("Yor")
@@ -3871,6 +4612,20 @@ RSpec.describe "Proposing edition and colour of variants" do
 
       expect(Imports::Successors::Rule::Pair.new(old: named, new: lettered)).not_to be_stated
       expect(Imports::Successors::Rule::Pair.new(old: named, new: named)).to be_stated
+    end
+
+    # #116: "Regular A" of one listing and "Regular A" of another are two
+    # letters given in two orders.
+    it "never joins a pair by a tier with a letter given in the supplier's order, and does by the set's name or a name the supplier wrote" do
+      given = create(:prepared_variant, edition: "Regular A", scale: "1:6", field_origins: { "edition" => "derived" })
+      other = create(:prepared_variant, edition: "Regular A", scale: "1:6", field_origins: { "edition" => "derived" })
+      written = create(:prepared_variant, edition: "Regular A", scale: "1:6", field_origins: { "edition" => "supplier" })
+      set = create(:prepared_variant, edition: "Exclusive Combo", scale: "1:6", field_origins: { "edition" => "derived" })
+
+      expect(Imports::Successors::Rule::Pair.new(old: given, new: other)).not_to be_stated
+      expect(Imports::Successors::Rule::Pair.new(old: written, new: other)).not_to be_stated
+      expect(Imports::Successors::Rule::Pair.new(old: written, new: written)).to be_stated
+      expect(Imports::Successors::Rule::Pair.new(old: set, new: set)).to be_stated
     end
 
     it "joins a pair by the supplier's own letters" do

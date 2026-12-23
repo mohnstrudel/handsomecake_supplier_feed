@@ -652,7 +652,10 @@ only where code does not settle a listing**: one question per listing
 `Ai::Tasks::ReadVariantOptions`), through `Ai::Client` with the product's
 budget, after `context.require_model!` and outside any transaction. Without
 `IMPORT_AI_ENABLED` the step waits (`ai_disabled`) and prices are made all
-the same.
+the same. Two options that both give an edition and that code puts together
+(a tier and a which-one: "No" / "Extra … bust" beside two figures and
+"Both"; #116, `Imports::VariantPair`) are settled by code: nothing is
+asked about them and no photo is compared.
 
 **What is sent:** the listing's title; the options that hold a value code
 did not read (also a value every variant has, which is not taken for the
