@@ -72,10 +72,10 @@ namespace :suppliers do
   end
 
   def walk_action
-    asked = %w[START STOP RESUME].select { |name| ENV[name].present? }
-    abort "Give one of START=yes, STOP=yes and RESUME=yes, not #{asked.join(' and ')}." if asked.size > 1
-    action = asked.first
-    abort "#{action}=yes is the word: #{action}=#{ENV[action]} does nothing." if action && ENV[action] != "yes"
+    asked = { "START" => ENV["START"], "STOP" => ENV["STOP"], "RESUME" => ENV["RESUME"] }.compact_blank
+    abort "Give one of START=yes, STOP=yes and RESUME=yes, not #{asked.keys.join(' and ')}." if asked.size > 1
+    action, word = asked.first
+    abort "#{action}=yes is the word: #{action}=#{word} does nothing." if action && word != "yes"
     action&.downcase
   end
 
