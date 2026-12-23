@@ -102,7 +102,7 @@ it works.
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
 | `app/services/shopify/push.rb`, `maintenance.rb`, `listing_reading.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, the discounts, and for a product the import created its price, cost and warehouse location), `ListingReading` (the supplier's listings a run that would create reads again for the starting stock), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
-| `app/services/stock/`, `app/services/discounts/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `discount.rb`, `stock_webhook_event.rb`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), discounts (table `discounts`, `Discounts::Policy`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`). |
+| `app/services/stock/`, `app/services/stock/storemate/`, `app/services/discounts/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `discount.rb`, `stock_webhook_event.rb`, `storemate_upload.rb`, `storemate_purchase.rb`, `storemate_warehouse.rb`, `app/controllers/admin/storemate_uploads_controller.rb`, `storemate_warehouses_controller.rb`, `app/views/admin/storemate_uploads/`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), discounts (table `discounts`, `Discounts::Policy`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`); StoreMate's purchases export as a person uploads it (`Storemate::Export`, `Units`, `UnlinkedSales`, `Table`, `Intake`, `Lock`: read in the request, kept without a customer's data; `Storemate::Holdings`: the free units per variant, for the page "Purchases" and the proposal at a take-over; tables `storemate_uploads`, `storemate_purchases`, `storemate_warehouses`). |
 | `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, `ReferenceReading`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); how the shop is asked for a product it has (`Catalogue`: every product, read completely; `Likeness`: when a studio and a name agree; `DuplicateReport`, `bin/rails shopify:duplicates`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
 | `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. |
 | `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
@@ -1254,7 +1254,8 @@ Read `docs/SHOPIFY.md` first.
 
   Purchases are a person's entries (the admin interface,
   `bin/rails stock:purchases`) until StoreMate is connected (owner,
-  2026-12-10); a purchase is voided, never deleted.
+  2026-12-10); a purchase is voided, never deleted. StoreMate's export,
+  which a person uploads, records none (the rule on it below).
 * **A discount is a person's amount, and only the maintenance run writes
   it** (owner, 2026-12-10; `Discounts::Policy`, docs/SHOPIFY.md,
   "Discounts"): a fixed amount in euros off one variant of the shop the
@@ -1283,6 +1284,31 @@ Read `docs/SHOPIFY.md` first.
     scope, no discount mutation.
 
   A discount is ended, never deleted.
+* **StoreMate's export is counted unit by unit, and a person confirms it**
+  (#107; docs/SHOPIFY.md, "StoreMate's export"). A unit is free where no
+  sale is linked to it and its warehouse counts; the warehouse for goods
+  sent to customers and "Waiting for Payment" do not (owner, 2026-12-22).
+  Whether a warehouse counts is a person's saved decision per name
+  (`storemate_warehouses`). The file is read in the request that uploads it
+  and is gone with it; kept are the purchase, the variant, the titles, the
+  date, the order reference, the amount and per warehouse the units with
+  and without a sale. For a product the shop had, the free units less the
+  units sold and not linked yet are proposed at "Take the stock over", and
+  a person states the number. An upload and its confirmation write the
+  three tables `storemate_*` and nothing else. Do not add
+  * a customer, a sale's name, a link, a tracking number, a price, the file
+    or its name to a table, a log, an error, a flash or a job's arguments,
+    or a parser's message passed on;
+  * a warehouse that counts without a saved decision, or a built-in list of
+    warehouses beyond the owner's two (`StoremateWarehouse::LEFT_OUT`),
+    which only preselects;
+  * a match by title, by a SKU two variants have or one of another product
+    of the shop than the row names, or of a deactivated variant;
+  * units sold without a variant subtracted by code, without the owner's
+    word, or a proposal where a warehouse has no decision;
+  * a purchase, a take-over, a stock entry, a push, a job, a run or a
+    request from an upload or its confirmation;
+  * an upload on a schedule, or a reading of StoreMate by itself (#21).
 * **The webhook receiver takes, it never acts** (rule 11). It verifies the
   HMAC of the raw body before anything else, takes `inventory_levels/update`
   of the configured shop only, keeps of it the inventory item, the location,

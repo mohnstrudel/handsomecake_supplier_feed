@@ -30,7 +30,23 @@ module Admin
 
     # A decision's details as one line, as the tab always wrote them.
     def decision_details_text(decision)
+      return take_over_details_text(decision.details) if decision.details["variants"].is_a?(Array)
+
       decision.details.map { |key, value| "#{key}: #{value.is_a?(Array) ? value.join(', ') : value}" }.join(" · ").truncate(300)
+    end
+
+    private
+
+    # A take-over by variant, the units a person stated first and never cut
+    # off; behind them what StoreMate's export proposed (#107).
+    def take_over_details_text(details)
+      variants = details["variants"]
+      stated = variants.map { |variant| "#{variant['shop_variant'].to_s[/[^\/]+\z/]}: #{variant['own_units']} (the shop had #{variant['shop_had']})" }
+      proposed = variants.filter_map do |variant|
+        export = variant["export"] or next
+        "#{variant['shop_variant'].to_s[/[^\/]+\z/]}: #{export['proposed'] || 'nothing'} (#{export['free']} free, #{export['unlinked_sales'] || 'not known how many'} sold and not linked)"
+      end
+      [ "the owner's own units: #{stated.join(', ')}", ("proposed by StoreMate's export: #{proposed.join(', ')}" if proposed.any?), "location: #{details['location']}" ].compact.join(" · ")
     end
   end
 end

@@ -1,0 +1,35 @@
+<%# locals: (holdings:) -%>
+<%# The warehouses an upload names, each with a person's decision whether a unit without a sale counts there (StoremateWarehouse). A decision holds for every upload. -%>
+<% undecided = holdings.undecided_warehouses.size %>
+<% first = StoremateWarehouse.none? %>
+<section class="card mt-5" id="warehouses">
+  <h2 class="card-title">Warehouses</h2>
+  <p class="card-subtitle">(a unit is free when no sale is linked to it and its warehouse counts. What you save holds at once and for every upload: the proposals of the export in use change with it)</p>
+  <% if undecided.positive? %>
+    <p class="note note-review mx-4 mb-3"><%= undecided == 1 ? "1 warehouse has" : "#{undecided} warehouses have" %> no decision. Nothing is counted before.</p>
+  <% end %>
+  <% if holdings.warehouses.any? %>
+    <%= form_with url: admin_storemate_warehouses_path, method: :patch do |form| %>
+      <ul class="divide-y divide-line border-y border-line text-sm text-ink">
+        <% holdings.warehouses.each_with_index do |warehouse, index| %>
+          <% chosen = warehouse.decided? ? warehouse.counts : StoremateWarehouse.preselected(warehouse.name, first: first) %>
+          <li class="px-4 py-2">
+            <fieldset class="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <legend class="sr-only"><%= warehouse.name %></legend>
+              <span class="min-w-0 break-words font-medium sm:w-72" aria-hidden="true"><%= warehouse.name %></span>
+              <span class="text-xs tabular-nums text-muted sm:w-48"><%= pluralize(number_with_delimiter(warehouse.units), "unit") %>, <%= number_with_delimiter(warehouse.without_sale) %> without a sale</span>
+              <%= hidden_field_tag "warehouses[#{index}][name]", warehouse.name, id: nil %>
+              <% [ [ true, "counts as the owner's stock" ], [ false, "left out" ] ].each do |value, words| %>
+                <label class="inline-flex items-center gap-1.5"><%= radio_button_tag "warehouses[#{index}][counts]", value.to_s, chosen == value, id: nil %> <%= words %></label>
+              <% end %>
+              <% unless warehouse.decided? %><%= badge "new", :warn %><% end %>
+            </fieldset>
+          </li>
+        <% end %>
+      </ul>
+      <div class="px-4 py-3"><%= form.submit "Save the warehouses", class: "btn btn-secondary" %></div>
+    <% end %>
+  <% else %>
+    <p class="px-4 pb-4 text-sm text-muted">The export names no unit.</p>
+  <% end %>
+</section>

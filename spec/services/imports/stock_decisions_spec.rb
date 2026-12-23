@@ -131,6 +131,26 @@ RSpec.describe Imports::Decisions do
       )
     end
 
+    # #107: the export proposes, the person states. What is taken and written is as without it.
+    it "logs beside the stated units what StoreMate's export in use proposed, for the variants it names" do
+      decide_warehouses
+      variants.each { |variant| shop_stated(variant, 5) }
+      upload = Stock::Storemate::Intake.new(by: by).call(purchases: storemate_file(storemate_csv([ storemate_row_for(variants.first, 1, units: storemate_units(free: 4, linked: 1)) ])),
+                                                         sales: storemate_file(unlinked_sales_csv([ [ 40, 60, 1 ] ])))
+      upload.use!(by: by)
+      # A newer one that only waits says something else, and is not asked.
+      Stock::Storemate::Intake.new(by: by).call(purchases: storemate_file(storemate_csv([ storemate_row_for(variants.last, 1, units: storemate_units(free: 9)) ])))
+
+      decisions(prepared).take_over_stock({ variants.first.id => 2, variants.last.id => 0 }, seen: seen)
+
+      expect(prepared.decisions.sole.details["variants"]).to eq(
+        [ { "shop_variant" => variants.first.shopify_variant_id, "shop_had" => 5, "own_units" => 2, "export" => { "upload" => upload.id, "free" => 4, "unlinked_sales" => 1, "proposed" => 3 } },
+          { "shop_variant" => variants.last.shopify_variant_id, "shop_had" => 5, "own_units" => 0 } ]
+      )
+      expect(variants.first.reload.purchases.sole).to have_attributes(source: "take_over", quantity: 2)
+      expect(variants.last.reload.purchases).to be_empty
+    end
+
     it "does not count again a purchase dated on the day of the take-over: the stated units hold it" do
       shop_stated(variants.first, 2)
       shop_stated(variants.last, 2)

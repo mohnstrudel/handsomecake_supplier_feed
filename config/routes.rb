@@ -138,6 +138,12 @@ Rails.application.routes.draw do
       end
     end
     resources :sync_runs, only: %i[index show create]
+    # StoreMate's purchases export as a person uploads it, and which of its
+    # warehouses count (#107; docs/SHOPIFY.md, "StoreMate's export").
+    resources :storemate_uploads, only: %i[index show create destroy] do
+      member { post :confirmation, action: :confirm }
+    end
+    resource :storemate_warehouses, only: :update
     resources :connected_apps, only: %i[index new create edit update destroy] do
       member { post :revoke }
     end

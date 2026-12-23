@@ -684,6 +684,10 @@ Read on 2026-12-08, with queries only.
 | A listing replaced by another that is not "pre-order to in stock"? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 5) | A ticket of its own, [#68](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/68): a listing that is gone or shown as discontinued gets a successor proposal from a new in-stock listing whatever it was before; its proposal holds the stock only where a photo of the two agrees (owner, 2026-12-13: "if a photo matches, it is the same figure"; see [What the supplier says](#what-the-supplier-says) and [IMPORT.md](IMPORT.md), "A successor listing"). A pre-order rebuilt as a pre-order still gets no proposal. |
 | The words given? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 6) | The person's word is gone; `import_decisions` keeps who said what and when. The two columns are ignored by the model and dropped by a later release. |
 | A listing shown as closed whose last reading failed? ([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51), open decision 7) | Unknown until it is read again, like every listing that could not be read (`Stock::Supply#listing`). |
+| StoreMate's export: units sold and not linked yet where the sale names no variant, or another one? ([#107](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/107), FD) | Shown beside the proposal, never subtracted (`Stock::Storemate::Holdings`). |
+| StoreMate's export: a purchase without a unit, a unit with a cancelled or refunded sale, a purchase of a deactivated variant or of none? (#107, FE) | Not counted as free, and listed. |
+| StoreMate's export: which sales are "sold and not linked yet"? (#107, FF) | Those of the console script under [StoreMate's export](#storemates-export): the active sales of StoreMate, and the ones on hold, pending or shipped in part. |
+| StoreMate's export: who may upload and confirm? (#107, FG) | Every administrator, as for a purchase. |
 
 Decided by the owner on 2026-12-08:
 
@@ -1317,13 +1321,134 @@ there is refused, by hand and from a file, and the day of a take-over is its
 day there. In the first hour of a day in Berlin (two in summer) the UTC day
 is still the one before; it is not the one that counts.
 
+### StoreMate's export
+
+The page "Purchases" (under "Synchronisation", `/admin/storemate_uploads`)
+takes StoreMate's own purchases export
+([#107](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/107)).
+It shows what the owner has, unit by unit, and proposes that number at
+[Taking the stock over](#taking-the-stock-over). It records no purchase and
+writes no stock; recording for the variants the import keeps already is part
+2 of #107 and not built. `bin/rails stock:purchases` refuses this export: it
+would record the whole amounts.
+
+**What a person does.**
+
+1. Makes the two files in StoreMate, right before the upload: the purchases
+   export, and "sold and not linked yet" (below; optional).
+2. Uploads them. The page of the upload shows the numbers and the lists.
+   Nothing counts yet.
+3. Says for each warehouse whether it counts, once per name. What is saved
+   holds at once and for every upload, the one in use as well.
+4. Presses "Use this export". It replaces the one in use.
+5. Takes the stock over on a product's page, where the field has the
+   proposal. The number stated there is the person's.
+
+**An export gets old.** What was sold after it was made is not in it. The
+pages and the line at "Take the stock over" say so with its day, and after
+24 hours as a warning; they count from the older of the two files. Where the
+two are more than a day apart, the upload's page says that too. Neither stops
+anything.
+
+**What is free** (owner, 2026-12-22): a unit no sale is linked to, in a
+warehouse that counts. The warehouse for goods sent to customers and
+"Waiting for Payment" do not count. The page preselects "left out" for these
+two, compared by their letters alone, and, while nobody has decided about any
+warehouse, "counts" for every other; a decision is saved by a person all the same
+(`storemate_warehouses`), and a name without one counts nothing and stops
+the confirmation. A warehouse renamed in StoreMate is a new name.
+
+Per variant (`Stock::Storemate::Holdings`):
+
+    proposal = free units − units sold and not linked yet, at least 0
+
+| Example | Export | Proposal |
+| --- | --- | --- |
+| goods sent without a linked sale | 8 units: 6 sent (4 with a sale, 2 without), 2 on a shelf without a sale | 2 |
+| pre-orders not delivered yet | 4 units on a shelf, 3 with a sale | 1 |
+| more sold than bought | 2 free, 3 sold and not linked yet | 0, "1 owed" |
+| a sale without a variant | 2 free, 1 of the product sold without a variant | 2, with a warning |
+| no second file | 2 free | 2, "sales not linked yet are not known" |
+
+Nothing is proposed where the export names no purchase of the variant, where
+StoreMate has no unit of any of them (the file cannot say what is left of
+them), and while a warehouse has no decision.
+
+**Which variant a purchase belongs to**, the first that applies: a variant
+deactivated in StoreMate, or none, matches nothing; the shop's number of the
+variant (`shopify_variant_id`), where the import knows that variant; without
+such a number the SKU, only where one of StoreMate's variants in the file and
+one variant the import knows have it, the row names no other product of the
+shop (`shopify_product_id`), and no purchase names that variant of the shop by
+its number for another of StoreMate's. A title never matches. A proposal that
+rests on a SKU says so. A row that did not read may name any SKU: where there
+are such rows, the upload's page and the line at the take-over say how many.
+The match is made when a page is shown, so that a product linked later is
+found in the same upload.
+
+**What is kept** (tables `storemate_uploads`, `storemate_purchases`): per
+purchase its number, StoreMate's and the shop's numbers of the product and
+the variant, the SKU, the titles, the date, the order reference, the amount,
+and per warehouse how many units have a sale, a closed sale or none. Not
+kept, not logged and not shown: the file and its name, customers, sales,
+links, tracking numbers, carriers and prices. The files are read in the
+request that uploads them and are gone when it ends. The rows of two uploads
+exist at most, the one in use and one that waits; the row of an older upload
+stays with its counts.
+
+**What is refused.** A file above 20 MB, one that is not UTF-8 or not a
+readable CSV, one without the columns the import reads or without a purchase,
+one with such a column twice, one that names a purchase twice, one with more
+than 20,000 purchases or 50,000 lines, and one with a row of more than 200
+columns or 1 MB; the rows are measured before the parser builds one. A
+row that does not read, or whose units do not agree with the export's own two
+counts (`units_count`, `units_linked_to_sales`), or with a unit that names a
+sale in a form the import does not know, is left out and listed with its
+line. An upload without one purchase that was read cannot be put in use. A wrong value in the second file refuses the upload: a sale that is
+left out would make a unit look free.
+
+**The second file**, `unlinked_sales.csv`: what StoreMate sold and has not
+linked to a unit yet. For StoreMate's production console; it only reads.
+Paste it and save the printed lines:
+
+```ruby
+require "csv"
+ActiveRecord::Base.transaction do
+  ActiveRecord::Base.connection.execute("SET TRANSACTION READ ONLY")
+  statuses = Sale::ACTIVE_STATUSES + %w[on-hold pending partial-shipped]
+  linked = "(SELECT COUNT(*) FROM purchase_items WHERE purchase_items.sale_item_id = sale_items.id)"
+  open = SaleItem.non_installment.joins(:sale, :product)
+    .where(sales: { status: statuses }, products: { non_catalog: false })
+    .where("COALESCE(sale_items.qty, 0) > #{linked}")
+  sums = open.group("sale_items.product_id", "sale_items.variant_id").sum(Arel.sql("COALESCE(sale_items.qty, 0) - #{linked}"))
+  at = Time.current.utc.iso8601
+  puts CSV.generate { |csv|
+    csv << %w[product_id variant_id sold_not_linked exported_at]
+    sums.sort_by { |(product_id, variant_id), _| [ product_id, variant_id.to_i ] }.each do |(product_id, variant_id), units|
+      csv << [ product_id, variant_id, units.to_i, at ]
+    end
+  }
+end
+```
+
+It names no customer, no order and no price, and it writes whole numbers:
+the import refuses any other. As built, it counts the lines of the sales in
+StoreMate's active states (`Sale::ACTIVE_STATUSES`) and in `on-hold`,
+`pending` and `partial-shipped`, which that list lacks: a unit that waits for
+its payment is the customer's already. Completed, cancelled, failed,
+refunded, draft and trashed sales stay out, and so do instalment follow-ups
+and shipping or payment lines. It has not been run yet.
+
 ### Taking the stock over
 
 The stock of a product the shop had stays the shop's until a person takes it
 over (owner, 2026-12-10). A dry run of keeping the stock reads what the shop
 has of each of its variants; within the 30 minutes after it the section
 "Shop" offers "Take the stock over" with the owner's own units for each
-variant (0 where everything on offer is the supplier's pre-order). The
+variant (0 where everything on offer is the supplier's pre-order). Where an
+export of StoreMate is in use, the field has its proposal and a line says
+where the number comes from (see [StoreMate's export](#storemates-export));
+the person states the number, and the log keeps what was proposed. The
 decision rests on exactly the reading the page showed: what the shop had then
 counts as offered, the stated units as bought, and purchases from the next
 day on count as well. From then on the rule keeps the variant's stock. Its
@@ -1889,7 +2014,7 @@ condition, no form and no sentence.
 | The link | Which product of the shop this one is, how it was found, who said so, and the status it had in the shop when a push last read it (`shop_pushes.product_status`), with the time. A link the shop had can be removed; the link of a product the import created stays. |
 | Other statues | The products of the shop a person said are other statues, with what they were found by and their SKUs. Taken back here while the product has no link. |
 | What the shop has | The products the latest reading found, what each was found by, its SKUs, and what was decided about it: this product, another statue, linked to another prepared product, or nothing yet (then it stands in the way). |
-| Stock | For a linked product, per variant: what the supplier says and when it was read, bought, offered, sold, what the shop has (and when, and how it was learned), the rule's number and why, and who keeps the stock since when (`Stock::Status`). The purchases, with "Record the purchase" and "Void"; for a product the shop had, "Take the stock over". For a closed or gone listing a sentence: the shop offers the owner's own units, otherwise 0, and the next run of keeping the stock writes it; where a successor listing is proposed, that the stock stays until it is decided, with a link to the proposal's panel. No button (see [Stock](#stock)). The discounts, for both origins once variants are paired: per variant the regular price as far as the database knows it and the open discount (amount, the price it leaves, last day, who entered it, its state and whether a run is due), with "Save the discount" and "End the discount", and the latest five closed ones (see [Discounts](#discounts)). |
+| Stock | For a linked product, per variant: what the supplier says and when it was read, bought, offered, sold, what the shop has (and when, and how it was learned), the rule's number and why, and who keeps the stock since when (`Stock::Status`). The purchases, with "Record the purchase" and "Void"; for a product the shop had, "Take the stock over", with the proposal of StoreMate's export in use. For a closed or gone listing a sentence: the shop offers the owner's own units, otherwise 0, and the next run of keeping the stock writes it; where a successor listing is proposed, that the stock stays until it is decided, with a link to the proposal's panel. No button (see [Stock](#stock)). The discounts, for both origins once variants are paired: per variant the regular price as far as the database knows it and the open discount (amount, the price it leaves, last day, who entered it, its state and whether a run is due), with "Save the discount" and "End the discount", and the latest five closed ones (see [Discounts](#discounts)). |
 | Pushes | The latest five rows of `shop_pushes`, dry runs and writes, with status, time, who (a person's address, or `scheduled run`), the steps and what stood in the way; the notes of the latest. Under a push that creates the product, one line with the product type and Shopify's standard category it gets. The latest is in sight, directly under the action; where it is a dry run with steps, "What it would send" lists each step with its operation and summary (`Shopify::PushReport.summary`); the four before it are under "Earlier pushes". |
 
 The variants' table of the same page offers the shop's entries for scale,
@@ -2137,7 +2262,13 @@ on the last reading a push, the scheduled run or the task made.
 For the stock:
 
 * **A connection to StoreMate.** It has no interface yet; purchases are a
-  person's entries until it has one.
+  person's entries until it has one. Its export is uploaded by a person (see
+  [StoreMate's export](#storemates-export)).
+* **Recording StoreMate's purchases** for the variants the import keeps
+  already (#107, part 2): the page shows them side by side with what the
+  import counts. Taking many products over at once, and a shortfall counted
+  against the next purchases, are
+  [#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51).
 * **Taking a pre-order out of the instalment plan** when its goods are in
   stock: the maintenance run says so (`still_in_instalment_plan`), a person
   does it in Seal. The daily report lists these products, and those whose

@@ -394,7 +394,7 @@ RSpec.describe "Admin product page", type: :request do
         # The stock and the discounts belong to the section, after everything of its first card.
         expect(page.css("#stock").map { |stock| stock.ancestors("section").first["id"] }).to eq([ "shop" ])
         expect(page.css("#discounts").map { |discounts| discounts.ancestors.map { |node| node["id"] }.compact.first(2) }).to eq([ %w[stock shop] ])
-        marks = places("Read the shop (dry run)", ">Pushes<", "What the shop has", 'id="stock"', ">Purchases<", 'id="discounts"')
+        marks = places("Read the shop (dry run)", ">Pushes<", "What the shop has", 'id="stock"', ">Purchases</h3>", 'id="discounts"')
         expect(marks).to eq(marks.sort)
         expect(section.css("#stock .card > h3.card-title").map { |title| title.text.squish }).to eq(%w[Stock Purchases Discounts])
         expect(section.css("[role='alert'], [role='status']")).to be_empty

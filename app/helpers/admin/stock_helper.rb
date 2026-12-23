@@ -38,5 +38,71 @@ module Admin
       end
       safe_join([ what, why ])
     end
+
+    # --- StoreMate's export (docs/SHOPIFY.md, "StoreMate's export") ---
+
+    STOREMATE_STATES = {
+      "read" => [ "waits for your confirmation", :info ], "in_use" => [ "in use", :good ], "replaced" => [ "replaced", :neutral ], "discarded" => [ "discarded", :neutral ]
+    }.freeze
+    STOREMATE_LISTS = {
+      "proposed" => "Proposed at a take-over", "kept" => "Kept by the import", "not_linked" => "Not linked yet", "no_variant" => "No variant of the shop",
+      "no_units" => "No units", "unreadable" => "Not readable"
+    }.freeze
+
+    def storemate_state(upload) = badge(*STOREMATE_STATES.fetch(upload.state))
+
+    # What does not enter a variant's numbers and a person may want to know:
+    # sales of the product on no variant or on another one, purchases without a unit.
+    def storemate_remarks(holding)
+      [
+        ("#{holding.closed} linked to a cancelled or refunded sale" if holding.closed.positive?),
+        ("#{pluralize(holding.sold_without_variant, 'unit')} of this product sold without a variant" if holding.sold_without_variant.positive?),
+        ("#{pluralize(holding.sold_elsewhere, 'unit')} of this product sold on variants without a purchase here" if holding.sold_elsewhere.positive?),
+        ("#{pluralize(holding.without_units, 'purchase')} without a unit" if holding.without_units.positive?),
+        ("matched by SKU" if holding.by_sku)
+      ].compact
+    end
+
+    # What an upload cannot know, in sentences: the sales since it was made,
+    # and the rows that did not read, which may name any variant or SKU.
+    def storemate_limits(upload)
+      since = "#{upload.old? ? 'Its figures are more than a day old: sales' : 'Sales'} since #{calendar_day(FeedSettings.business_day(upload.as_of))} are not in it."
+      unreadable = "#{pluralize(number_with_delimiter(upload.unreadable_count), 'row')} could not be read and may name this variant or its SKU." if upload.unreadable_count.positive?
+      [ since, unreadable ].compact.join(" ")
+    end
+
+    # At "Take the stock over": where the proposed number comes from, and
+    # what the export cannot know. export: the Holdings of the upload in use;
+    # holding: what they say about the variant, nil where no purchase names it.
+    def take_over_export_text(holding, export)
+      "StoreMate's export of #{calendar_day(export.upload.day)}: #{take_over_export_result(holding, export)}. #{storemate_limits(export.upload)}"
+    end
+
+    def take_over_export_result(holding, export)
+      return "a warehouse of the export has no decision yet, so nothing is proposed" unless export.decided?
+      return "the export names no purchase of this variant" if holding.nil?
+      return "#{pluralize(holding.without_units, 'purchase')} of this variant, none with a unit in StoreMate: nothing is proposed" if holding.units.zero?
+
+      left_out = holding.left_out.values.sum
+      units = "#{pluralize(holding.units, 'unit')}, #{holding.free} free (#{holding.linked} with a sale, #{left_out} left out)"
+      sales = holding.unlinked_sales.nil? ? "sales not linked yet are not known" : "#{holding.unlinked_sales} sold and not linked yet"
+      result = [ "#{holding.proposal} proposed", ("#{holding.owed} owed" if holding.owed.positive?) ].compact.join(", ")
+      apart = ("; #{pluralize(holding.without_units, 'purchase')} without a unit not counted" if holding.without_units.positive?)
+      matched = "; matched by its SKU, not by the shop's number" if holding.by_sku
+      "#{units}, #{sales}: #{result}#{apart}#{matched}"
+    end
+
+    # Sales the export cannot tell the variant of: never subtracted by the import (#107, FD).
+    def take_over_export_warning(holding)
+      sold = holding&.sold_without_variant.to_i
+      return unless sold.positive?
+
+      "#{pluralize(sold, 'unit')} of this product #{sold == 1 ? 'is' : 'are'} sold without a variant in StoreMate: #{sold == 1 ? 'it may be one' : 'they may be some'} of these."
+    end
+
+    # Why a row was left out, in words; an unforeseen error by its class.
+    def storemate_unreadable_text(entry)
+      [ Stock::Storemate::Export::REASONS.fetch(entry["reason"], entry["reason"]), entry["error"] ].compact.join(": ")
+    end
   end
 end

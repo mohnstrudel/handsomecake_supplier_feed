@@ -94,6 +94,12 @@ module Shopify
     # The variants of a product the shop had whose stock is still the shop's.
     def take_over_rows = (link&.existing? ? stock_rows.reject(&:managed?) : [])
 
+    # StoreMate's export in use (#107; docs/SHOPIFY.md, "StoreMate's
+    # export"), or nil, and what it says about a variant (nil where it names
+    # no purchase of it): the units a person may state at the take-over.
+    def export = (@export ||= [ Stock::Storemate::Holdings.current ]).first
+    def holding(row) = export&.for(row.variant)
+
     # Taking over rests on a reading of each of them at the location the
     # import keeps the stock at, made within Preview::MAX_AGE.
     def take_over_ready?

@@ -47,6 +47,14 @@ RSpec.describe "Admin authentication", type: :request do
     DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(audience: "for anyone.", action: "saved", saved_by: "owner@example.com"))
   end
 
+  # An uploaded export of StoreMate that waits for its confirmation, with a warehouse a person may decide about.
+  let!(:storemate_upload) do
+    StoremateUpload.create!(uploaded_by: "owner@example.com", purchases_count: 1).tap do |upload|
+      StorematePurchase.create!(upload: upload, line: 2, storemate_purchase_id: 1, storemate_product_id: 40, title: "Confidential Statue Title", purchased_on: Date.new(2026, 11, 1), amount: 1,
+                                units_count: 1, units: [ { "warehouse" => "Confidential Shelf", "linked" => false, "closed" => false, "count" => 1 } ])
+    end
+  end
+
   # Every page and every action of the admin area except the login form itself.
   admin_pages = %w[
     /admin
@@ -66,6 +74,8 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/settings/:key/confirm
     /admin/sync_runs
     /admin/sync_runs/:sync_run_id
+    /admin/storemate_uploads
+    /admin/storemate_uploads/:upload_id
     /admin/connected_apps
     /admin/connected_apps/new
     /admin/connected_apps/:app_id/edit
@@ -118,6 +128,11 @@ RSpec.describe "Admin authentication", type: :request do
     [ :post, "/admin/settings/:key/confirm" ],
     [ :post, "/admin/settings/takeover" ],
     [ :post, "/admin/sync_runs" ],
+    [ :post, "/admin/storemate_uploads" ],
+    [ :delete, "/admin/storemate_uploads/:upload_id" ],
+    [ :post, "/admin/storemate_uploads/:upload_id/confirmation" ],
+    [ :patch, "/admin/storemate_warehouses" ],
+    [ :put, "/admin/storemate_warehouses" ],
     [ :post, "/admin/connected_apps" ],
     [ :patch, "/admin/connected_apps/:app_id" ],
     [ :put, "/admin/connected_apps/:app_id" ],
@@ -129,7 +144,7 @@ RSpec.describe "Admin authentication", type: :request do
     {
       ":product_id" => product, ":listing_id" => product, ":sync_run_id" => sync_run, ":app_id" => connected_app,
       ":franchise_id" => franchise, ":variant_id" => prepared_variant, ":image_id" => prepared_image, ":purchase_id" => purchase,
-      ":text_id" => description_text, ":candidate_id" => successor_candidate
+      ":text_id" => description_text, ":candidate_id" => successor_candidate, ":upload_id" => storemate_upload
     }.reduce(template) { |path, (placeholder, record)| path.sub(placeholder, record.id.to_s) }.sub(":key", "IMPORT_AUTOMATION")
   end
 
@@ -137,6 +152,9 @@ RSpec.describe "Admin authentication", type: :request do
     case path
     when "/admin/products" then { url: product_url }
     when "/admin/sync_runs" then { supplier: "fnc", mode: "incremental" }
+    when "/admin/storemate_uploads" then { purchases_file: storemate_file(storemate_csv([ storemate_row(2) ])) }
+    when %r{/confirmation\z} then { basis: Stock::Storemate::Holdings.new(storemate_upload).basis }
+    when "/admin/storemate_warehouses" then { warehouses: { "0" => { name: "Confidential Shelf", counts: "true" } } }
     when %r{\A/admin/connected_apps} then { name: "Another app", redirect_uri: "https://chatgpt.com/connector/oauth/another" }
     when %r{/preparation/hold\z} then { state: "exclude", note: "No." }
     when %r{/preparation/unlock\z} then { field: "title" }
@@ -169,6 +187,7 @@ RSpec.describe "Admin authentication", type: :request do
       decisions: ImportDecision.count,
       shop: [ ShopProduct, OtherStatue, ShopPush, ShopPushRequest ].map { |model| model.order(:id).map(&:attributes) },
       stock: [ ShopVariant, StockEntry, Purchase, Discount, StockWebhookEvent ].map { |model| model.order(:id).map(&:attributes) },
+      storemate: [ StoremateUpload, StorematePurchase, StoremateWarehouse ].map { |model| model.order(:id).map(&:attributes) },
       description_instructions: DescriptionInstruction.order(:id).map(&:attributes),
       import_runs: ImportRun.order(:id).map(&:attributes),
       automation: [ AutomationStop, ScheduledDraft ].map { |model| model.order(:id).map(&:attributes) },
@@ -209,7 +228,7 @@ RSpec.describe "Admin authentication", type: :request do
         [ route.verb.downcase.to_sym, route.path.spec.to_s.delete_suffix("(.:format)") ]
       end
       listed = admin_pages.map { |path| [ :get, path ] } + admin_actions
-      normalised = listed.map { |verb, path| [ verb, path.sub(/:(product|sync_run|app|franchise)_id/, ":id").sub(":listing_id", ":product_id") ] }
+      normalised = listed.map { |verb, path| [ verb, path.sub(/:(product|sync_run|app|franchise|upload)_id/, ":id").sub(":listing_id", ":product_id") ] }
 
       expect(normalised).to match_array(routed)
     end

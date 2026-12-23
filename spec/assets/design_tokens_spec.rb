@@ -152,6 +152,15 @@ RSpec.describe "The design tokens" do
     expect(files.select { |file| file.read.match?(palette) }.map { |file| file.relative_path_from(Rails.root).to_s }).to eq([])
   end
 
+  # The page "Purchases" (#107) names the tokens from its first line.
+  it "finds no colour of Tailwind's own palette in the page of StoreMate's purchases" do
+    palette = /\b(?:zinc|slate|gray|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/
+    views = Rails.root.glob("app/views/admin/storemate_uploads/*.erb")
+
+    expect(views.size).to eq(4)
+    expect(views.select { |file| file.read.match?(palette) }.map { |file| file.basename.to_s }).to eq([])
+  end
+
   # No view under the product's pages is left out of that list: a new partial is rebuilt from its first line.
   it "lists every view of the product's pages among the rebuilt ones" do
     palette = /\b(?:zinc|slate|gray|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/

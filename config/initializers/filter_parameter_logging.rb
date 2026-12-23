@@ -18,5 +18,9 @@ Rails.application.config.filter_parameters += [
   # change. A personal value (REPORT_TO, MAIL_FROM, SCRAPER_CONTACT) is in
   # the table `settings` and on the settings page, nowhere else. The
   # password a confirmation asks for is covered by :passw.
-  /\A(value|old_value|new_value)\z/
+  /\A(value|old_value|new_value)\z/,
+  # StoreMate's exports as a person uploads them (#107): the files, whose
+  # names Rails would log with the parameters, and the names of StoreMate's
+  # warehouses.
+  /\A(purchases_file|sales_file|warehouses)\z/
 ]
