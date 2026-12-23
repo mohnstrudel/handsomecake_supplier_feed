@@ -147,7 +147,16 @@
       <% end %>
     </ul>
   <% end %>
-  <% if previous.nil? && feeds.empty? && [ runs, syncs, writes, requests ].all? { |list| list.nil? || list["total"].to_i.zero? } && stops.values.all?(&:blank?) && problems["failed_jobs"].blank? && daily_jobs.empty? %>
+  <% not_found_held = problems["not_found_held"].to_a %>
+  <% if not_found_held.any? %>
+    <p>Listings not found, many at once:</p>
+    <ul>
+      <% not_found_held.each do |item| %>
+        <li><%= report_not_found_held(item, zone) %></li>
+      <% end %>
+    </ul>
+  <% end %>
+  <% if previous.nil? && feeds.empty? && [ runs, syncs, writes, requests ].all? { |list| list.nil? || list["total"].to_i.zero? } && stops.values.all?(&:blank?) && problems["failed_jobs"].blank? && daily_jobs.empty? && not_found_held.empty? %>
     <p>None in the period.</p>
   <% end %>
 <% end %>

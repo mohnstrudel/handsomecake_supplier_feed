@@ -53,14 +53,15 @@ RSpec.describe "A closed or gone listing and the stock" do
   it "makes nothing due on one or two \"not found\" answers, and is due for 0 on the third, when the listing is gone" do
     page_gone
 
-    read_again
+    # An answer counts four hours after the one before it (Synchronization::NotFoundCount).
+    travel_to(8.hours.ago) { read_again }
     expect(listing).to have_attributes(consecutive_not_found: 1, delisted_at: nil)
     expect(row.supplier).to be_unknown
     expect(row).not_to be_due
     expect(row.decision).to have_attributes(target: nil, reason: "supplier_unknown")
     expect(row).not_to be_listing_closed
 
-    read_again
+    travel_to(4.hours.ago) { read_again }
     expect(listing).to have_attributes(consecutive_not_found: 2, delisted_at: nil)
     expect(row.supplier).to be_unknown
     expect(row).not_to be_due

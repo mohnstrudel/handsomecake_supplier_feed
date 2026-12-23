@@ -105,13 +105,14 @@ it works.
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/` | `Directory`: the shop's franchises, their spellings and characters. |
 | `app/services/shopify/push.rb`, `maintenance.rb`, `listing_reading.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, the discounts, and for a product the import created its price, cost and warehouse location), `ListingReading` (the supplier's listings a run that would create reads again for the starting stock), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
-| `app/services/stock/`, `app/services/stock/storemate/`, `app/services/discounts/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `discount.rb`, `stock_webhook_event.rb`, `storemate_upload.rb`, `storemate_purchase.rb`, `storemate_warehouse.rb`, `app/controllers/admin/storemate_uploads_controller.rb`, `storemate_warehouses_controller.rb`, `app/views/admin/storemate_uploads/`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), discounts (table `discounts`, `Discounts::Policy`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`); StoreMate's purchases export as a person uploads it (`Storemate::Export`, `Units`, `UnlinkedSales`, `Table`, `Intake`, `Lock`: read in the request, kept without a customer's data; `Storemate::Holdings`: the free units per variant, for the page "Purchases" and the proposal at a take-over; tables `storemate_uploads`, `storemate_purchases`, `storemate_warehouses`). |
+| `app/services/stock/`, `app/services/stock/storemate/`, `app/services/discounts/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `discount.rb`, `stock_webhook_event.rb`, `storemate_upload.rb`, `storemate_purchase.rb`, `storemate_warehouse.rb`, `app/controllers/admin/storemate_uploads_controller.rb`, `storemate_warehouses_controller.rb`, `app/views/admin/storemate_uploads/`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `NotFoundCheck` (a listing that was not found, read again once an answer counts), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), discounts (table `discounts`, `Discounts::Policy`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`); StoreMate's purchases export as a person uploads it (`Storemate::Export`, `Units`, `UnlinkedSales`, `Table`, `Intake`, `Lock`: read in the request, kept without a customer's data; `Storemate::Holdings`: the free units per variant, for the page "Purchases" and the proposal at a take-over; tables `storemate_uploads`, `storemate_purchases`, `storemate_warehouses`). |
 | `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, `ReferenceReading`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); how the shop is asked for a product it has (`Catalogue`: every product, read completely; `Likeness`: when a studio and a name agree; `DuplicateReport`, `bin/rails shopify:duplicates`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
 | `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. |
+| `app/services/shopify/inventory.rb`, `app/jobs/shop_inventory_job.rb`, `app/models/shop_inventory_reading.rb`, `shop_inventory_item.rb`, `app/services/admin/inventory_list.rb`, `app/controllers/admin/shop_inventory_controller.rb`, `app/helpers/admin/inventory_helper.rb`, `app/views/admin/shop_inventory/` | The page "Shop inventory" (#51; docs/SHOPIFY.md, "The shop's inventory"): `Shopify::Inventory` (every variant of the shop with its product, whether it sells without stock, and its numbers at the stock location: queries only, complete or an error), `ShopInventoryJob` (the reading a person's button queues, with a client built to read; it keeps a complete reading and nothing of another), tables `shop_inventory_readings` (one row a reading, kept) and `shop_inventory_items` (the variants of the complete one, replaced by the next), `Admin::InventoryList` (the one reader of the variants and of the reading the page shows: the rows, the tabs' numbers, the figures), and the page, whose controller asks the readings' table itself only for the reading under way and the last that was not kept. Nothing here writes to the shop, and nothing else reads what a reading stores. |
 | `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
 | `app/services/imports/decisions.rb`, `correction_form.rb`, `app/controllers/admin/preparations_controller.rb`, `imports_controller.rb`, `franchises_controller.rb`, `app/jobs/product_preparation_job.rb` | A person's work on prepared products: `Imports::Decisions` (the only way a decision is made, logged), the form values, the admin tabs, and the job a run is queued as. |
-| `app/services/synchronization/` | `Runner`, `CatalogSync`, `ProductSync`, `ProductPersister`, `ChangeDetector`, `ContentState`, `Checkpoint`, `ProductIdentity`, `Lock`, `ManualImport`, `FirstPicture` (`products.first_picture_at`: reading, writing and the backfill `bin/rails suppliers:picture_dates`). Supplier-independent. |
+| `app/services/synchronization/` | `Runner`, `CatalogSync`, `ProductSync`, `ProductPersister`, `ChangeDetector`, `ContentState`, `Checkpoint`, `ProductIdentity`, `Lock`, `ManualImport`, `FirstPicture` (`products.first_picture_at`: reading, writing and the backfill `bin/rails suppliers:picture_dates`), `NotFoundCount` (when a "not found" counts). Supplier-independent. |
 | `app/controllers/api/v1/`, `app/serializers/` | Read-only JSON API. |
 | `app/services/api/` | `ProductQuery` (filters, product lookup), `CursorPaginator`, `Timestamp`: shared by the REST API and the MCP tools. |
 | `app/controllers/mcp_controller.rb`, `app/services/feed_mcp/` | MCP endpoint: `Server`, `TokenVerifier`, `Tools::*` (one class per tool). |
@@ -234,6 +235,18 @@ Both must be clean.
   what counts. `content_changed_at` moves only for meaningful changes. The
   stock quantity is deliberately not part of it: a unit sold at the supplier
   must not deliver the product to every feed consumer again.
+* **A "not found" counts only four hours after the one counted before it**
+  (#110; `Synchronization::NotFoundCount`, applied in `ProductSync`, which
+  every reading goes through; `docs/SHOPIFY.md`, "A listing that was not
+  found"). So one outage of the supplier, asked about several times, is one
+  answer towards `NOT_FOUND_THRESHOLD` (rule 9), whoever asked. An answer
+  that comes earlier is a failed reading and moves neither the count nor
+  `products.not_found_counted_at`; a reading that finds the listing, and
+  the catalog showing it, clear both. Every scope of `Runner` leaves out a
+  listing whose answer would not count yet, a fetch that was asked for
+  included: it stays queued. Do not add a path that counts a "not found"
+  outside `ProductSync`, a caller whose answers count sooner, a shorter
+  `GAP`, a setting for it, or a scope that asks such a listing in a batch.
 
 * **The date of the first picture is read from an address, and is no
   publication date** (#114; docs/ARCHITECTURE.md, "The date of the first
@@ -1305,7 +1318,14 @@ Read `docs/SHOPIFY.md` first.
   * a reading of the shop's products that keeps a maintenance run from
     lowering;
   * a write that rests on a reading it did not make itself, or a reading kept
-    in a table or a cache;
+    in a table or a cache, but for the shop's inventory as the page "Shop
+    inventory" last read it (`shop_inventory_readings`,
+    `shop_inventory_items`; #51): complete or not kept, replaced by the
+    next, and read by that list alone. No plan, dry run, write, link or
+    take-over reads it, and `Shopify::ExistingProducts` never does
+    (`spec/services/shopify/inventory_readers_spec.rb`). A person starts
+    such a reading; do not add one on a schedule, a second reader of its
+    tables, or a customer, an order or a price to what it keeps;
   * `similar_beside_link` in a `NOTES_THAT_PASS`, or a blocker for it,
     without the owner's word;
   * a sign in `Likeness::COLLABORATION`, a word in `Likeness::STUDIO` or in
@@ -1624,7 +1644,7 @@ Read `docs/IMPORT.md`, "The daily report", first.
   step and queues no job.
 * **The numbers come from the readers the admin interface uses**
   (`Admin::ShopLinks`, `Admin::ShopNumbers`, `Admin::StatusLine`,
-  `Stock::Status`, `Ai::Budget`,
+  `Stock::Status`, `Stock::NotFoundCheck`, `Ai::Budget`,
   `Imports::Automation::Selection`, `Imports::Automation::DraftCheck`,
   `Imports::Automation::MaintenanceCheck`,
   `Imports::Automation::ActivationCheck`,
@@ -1676,17 +1696,42 @@ it, and when", first.
 * **It reads and reports.** The listings are read through the
   synchronisation (`Stock::SupplierCheck`, `Synchronization::Runner`, with
   their lock, throttle and robots policy), within
-  `DAILY_MAX_RUNTIME_SECONDS` a tick and each listing at most once a day;
-  the shop's stock by queries (`Stock::Reconciliation`).
+  `DAILY_MAX_RUNTIME_SECONDS` a tick and each listing at most once a day,
+  with the one exception below; the shop's stock by queries
+  (`Stock::Reconciliation`).
+* **A listing behind the kept stock that was not found is read again as
+  soon as an answer counts** (#110, which the owner agreed to on
+  2026-12-23; the numbers are the plan's, not his words; `docs/SHOPIFY.md`,
+  "A listing that was not found"). `Stock::NotFoundCheck`, which
+  `Daily::Run` calls last in every tick and nothing else calls, reads such
+  a listing again through a refresh of the synchronisation: only where its
+  last answer was "not found" (404, 410) and it does not count as gone
+  yet; once four hours have passed since the answer counted last
+  (`Synchronization::NotFoundCount`, see "Changing the synchronisation");
+  at most `PER_DAY` (ten) readings a business day, one that broke off
+  included; none for the rest of a business day once more than `MANY`
+  (five) were open at once (kept on the supplier's row,
+  `not_found_held_at`, and named in the daily report); none while the
+  supplier's last catalog scan failed or was refused; and none on a
+  business day on which a run of any kind met a refusal, nor while the
+  supplier's last run did. The threshold and its minimum stay as they are
+  (rule 9), and the 0 stays the scheduled run's to write. An error the
+  check breaks off with is the tick's trouble like a failed job.
 
 Do not add to it a write to a shop or to Seal (the scheduled run keeps the
 stock and activates its drafts; the daily run never does either), a push
 or a dry run, a
 preparation, a model call, a queued job, a retry after a refusal by the
 supplier on the same day, a time in UTC, or a recurring Solid Queue task
-for one of its jobs. `spec/services/daily/run_spec.rb` checks what it
-leaves alone. Update `docs/HEROKU_DEPLOYMENT.md` and `docs/IMPORT.md` in
-the same change.
+for one of its jobs. Nor, to the reading of the listings not found: a
+setting for its numbers, a higher `PER_DAY` or `MANY`; a second reading
+after a timeout, a 5xx, a refusal or a page that could not be parsed; a
+reading while one of its holds stands, or a hold for many at once that
+ends before the business day does; a change of `NOT_FOUND_THRESHOLD` or
+its minimum for it; a listing no kept stock is behind; a second caller, a
+task or a job. `spec/services/daily/run_spec.rb`
+checks what it leaves alone. Update `docs/HEROKU_DEPLOYMENT.md` and
+`docs/IMPORT.md` in the same change.
 
 ## Changing the look of the admin interface
 

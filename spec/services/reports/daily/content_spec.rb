@@ -373,6 +373,21 @@ RSpec.describe Reports::Daily::Content do
       ])
     end
 
+    # #110: found by the daily run (Stock::NotFoundCheck), kept on the supplier's row.
+    it "name the suppliers of which many listings behind the stock were not found at once in the period, and none found outside it" do
+      expect(content["problems"]["not_found_held"]).to eq([])
+
+      create(:supplier, name: "Later", not_found_held_at: now - 2.hours, not_found_held_open: 7)
+      create(:supplier, name: "First", not_found_held_at: start, not_found_held_open: 6)
+      create(:supplier, name: "Before", not_found_held_at: start - 1.second, not_found_held_open: 9)
+      create(:supplier, name: "Never")
+
+      expect(content["problems"]["not_found_held"]).to eq([
+        { "supplier" => "First", "at" => start.iso8601, "open" => 6 },
+        { "supplier" => "Later", "at" => (now - 2.hours).iso8601, "open" => 7 }
+      ])
+    end
+
     it "name no daily job when the daily run finished them, or has no rows for the day" do
       expect(content["problems"]["daily_jobs"]).to eq([])
 
@@ -683,7 +698,7 @@ RSpec.describe Reports::Daily::Content do
     report = with_env("IMPORT_AUTOMATION" => "dry_run") { content }
 
     expect(report.slice("version", "day", "period", "time_zone")).to eq(
-      "version" => 9, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
+      "version" => 10, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
     )
     expect(report["header"]).to eq("stage" => "dry_run", "suppliers" => [ { "name" => "FNC", "last_successful_sync_at" => (now - 40.minutes).iso8601 } ])
   end

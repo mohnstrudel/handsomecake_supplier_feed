@@ -1,0 +1,24 @@
+<%# locals: (reading:, open:, failure:, configured:) -%>
+<%# Where the reading stands: the complete one the page shows, one that is under way or did not finish in time, and the last that was not kept, with its reason. -%>
+<section class="card mt-5" id="reading">
+  <h2 class="card-title">The reading</h2>
+  <div class="space-y-2 px-4 pb-4 text-sm text-ink">
+    <% if reading %>
+      <p>Read <%= timestamp(reading.finished_at) %> for <%= reading.requested_by %>, at the location “<%= reading.location_name %>”:
+        <%= pluralize(number_with_delimiter(reading.products_count), "product") %> with <%= pluralize(number_with_delimiter(reading.variants_count), "variant") %>, drafts and archived products included.</p>
+      <% if reading.old? %><p class="note note-review">This reading is more than a day old. What was sold, shipped or changed in the shop since then is not in it: read the shop again before you rely on a number.</p><% end %>
+    <% else %>
+      <p class="text-muted">The shop's inventory was never read completely.</p>
+    <% end %>
+
+    <% if open&.pending? %>
+      <p class="note note-info" role="status">Reading the shop's inventory, asked for by <%= open.requested_by %> <%= timestamp(open.created_at) %>. The page reloads by itself; what stands here is the reading before it.</p>
+    <% elsif open %>
+      <p class="note note-review">The reading asked for by <%= open.requested_by %> <%= timestamp(open.created_at) %> has not finished after <%= ShopInventoryReading::WAIT.inspect %>: it takes longer than expected, the background jobs are not running, or its job was broken off. If it finishes after all, this page shows it when it is opened again. You can start a new one, which takes its place: nothing of this one is kept then.</p>
+    <% elsif failure %>
+      <p class="note note-error">The last reading, asked for by <%= failure.requested_by %> <%= timestamp(failure.created_at) %>, was not kept. <%= failure.failure %></p>
+    <% end %>
+
+    <% unless configured %><p class="note note-review">Shopify is not configured: the shop cannot be read. See docs/SHOPIFY.md.</p><% end %>
+  </div>
+</section>

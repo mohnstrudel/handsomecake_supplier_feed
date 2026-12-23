@@ -149,9 +149,14 @@ module Synchronization
       end
     end
 
+    # A listing whose "not found" would not count yet (NotFoundCount) is
+    # asked by no scope: a fetch that was asked for stays queued, and a
+    # listing that failed keeps its place, until an answer would count.
     def requested_scope
-      @supplier.products.where.not(refetch_requested_at: nil).order(:refetch_requested_at, :id)
+      countable(@supplier.products.where.not(refetch_requested_at: nil)).order(:refetch_requested_at, :id)
     end
+
+    def countable(scope) = NotFoundCount.countable(scope, Time.current)
 
     def pending_scope
       @supplier.products.not_delisted.pending.where(refetch_requested_at: nil)
@@ -160,14 +165,14 @@ module Synchronization
 
     # Failed products come back automatically with exponential spacing (1h, 2h, 4h, ...).
     def backoff_retry_scope
-      @supplier.products.not_delisted.failed.where(refetch_requested_at: nil)
+      countable(@supplier.products.not_delisted.failed.where(refetch_requested_at: nil))
                .where("consecutive_failures < ?", FeedSettings.product_max_failures)
                .where("last_attempted_at IS NULL OR last_attempted_at < CAST(? AS timestamp) - (INTERVAL '1 hour' * POWER(2, GREATEST(consecutive_failures - 1, 0)))", Time.current)
                .order(Arel.sql("last_attempted_at ASC NULLS FIRST, id ASC"))
     end
 
     def retry_scope
-      scope = @supplier.products.not_delisted.where("extraction_status = 'failed' OR consecutive_failures > 0")
+      scope = countable(@supplier.products.not_delisted.where("extraction_status = 'failed' OR consecutive_failures > 0"))
       scope = scope.where("consecutive_failures < ?", FeedSettings.product_max_failures) unless @options[:force]
       scope.order(Arel.sql("last_attempted_at ASC NULLS FIRST, id ASC"))
     end
@@ -176,7 +181,7 @@ module Synchronization
     # product_ids: the listings a caller wants read again, of those the
     # refresh would read at all (the stock check passes them).
     def refresh_scope
-      scope = @supplier.products.published.not_delisted
+      scope = countable(@supplier.products.published.not_delisted)
       scope = scope.where(id: Array(@options[:product_ids])) if @options.key?(:product_ids)
       scope.order(Arel.sql("last_scraped_at ASC NULLS FIRST, id ASC"))
     end

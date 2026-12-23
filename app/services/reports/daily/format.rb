@@ -186,6 +186,11 @@ module Reports
         parts.join("; ")
       end
 
+      def report_not_found_held(item, zone)
+        "#{item['supplier']}: #{item['open']} listings behind the stock answered \"not found\" at once (#{report_time(item['at'], zone)}), " \
+          "which points to an outage or a change at the supplier. None was read again that day; each is read once a day as before."
+      end
+
       def report_daily_job(job)
         what = "#{DAILY_JOBS.fetch(job['job'], report_code(job['job']))}: #{DAILY_STATUSES.fetch(job['status'], report_code(job['status']))}"
         job["error_class"] ? "#{what} (#{job['error_class']})" : what

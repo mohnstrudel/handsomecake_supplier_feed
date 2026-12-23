@@ -90,6 +90,7 @@ are ignored.
 | Creating and maintaining products | `write_products`, `write_inventory`, `write_publications`, `write_translations`, `write_purchase_options` |
 | Optional: creating a franchise or studio entry the shop does not have | `write_metaobjects` |
 | Keeping the stock: reading the levels and the webhook `inventory_levels/update`, writing stock, price, compare-at price and cost | `read_inventory`, `write_inventory`, `write_products` (all in the rows above) |
+| The page "Shop inventory": every variant with its product and its numbers at the stock location | `read_products`, `read_inventory`, `read_locations` (all in the first row) |
 
 A write scope includes reading the same resource. The lists are
 `Shopify::Scopes`; the inspection compares them with what the shop granted and
@@ -449,7 +450,9 @@ answers with a first few.
 
 One run of a push makes one reading, and its plans share it. The next run
 makes its own, so a write never rests on the reading of its dry run. No reading
-is kept in a table or a cache.
+is kept in a table or a cache, but for the shop's inventory as the page "Shop
+inventory" last read it, which that page alone reads (see
+[The shop's inventory](#the-shops-inventory)).
 
 A reading is complete or an error (`Shopify::NotReadError`), never "the shop
 has none": where a page is missing or its request failed, a product lacks its
@@ -1113,10 +1116,14 @@ successor listing is proposed, but no photo of the two agrees: the stock
 follows the rule." The stock code reads the rows and never compares photos
 or titles itself. A state that delivers or is unknown is never marked.
 
-The deleted listing of a pre-order is gone on about the third morning: a
-"not found" does not move `last_scraped_at`, so the daily run reads it
-again each morning; a listing shown as closed is seen within a day. Until
-it counts as gone its stock stays and is not refilled.
+A deleted listing behind stock the import keeps is gone eight to ten hours
+after its first "not found" answer: on the same day where that answer came
+in the morning, on the next where it came later (see
+[A listing that was not found](#a-listing-that-was-not-found)). Any other
+deleted listing is gone on about the third morning: a "not found" does not
+move `last_scraped_at`, so the daily run reads it again each morning. A
+listing shown as closed is seen within a day. Until a listing counts as
+gone its stock stays and is not refilled.
 
 **After a successor listing was joined** ([`IMPORT.md`](IMPORT.md), "A
 successor listing"; owner, 2026-12-13): a pre-order that returns in stock
@@ -1174,6 +1181,73 @@ outside any transaction; when that fails, there is no refill. A push that
 would create a product reads a listing older than
 `STOCK_SUPPLIER_MAX_AGE_HOURS` the same way (see
 [The starting stock](#the-starting-stock)).
+
+### A listing that was not found
+
+A listing whose page answers "not found" counts as gone only after
+`NOT_FOUND_THRESHOLD` such answers in a row (3 by default, never fewer than
+2; `AGENTS.md`, rule 9). Until then what the supplier has is unknown and
+the stock stays. Read once a day, the third answer comes on the third
+morning, and the shop offers the units for two days more
+([#110](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/110),
+which the owner agreed to on 2026-12-23; the numbers are the plan's). Two
+things change that, and neither lowers the threshold.
+
+**An answer counts only four hours after the one counted before it**
+(`Synchronization::NotFoundCount`, in `Synchronization::ProductSync`,
+which every reading of a listing goes through). That holds whoever asks:
+the hourly synchronisation, the daily run, a task, a person's button. An
+answer that comes earlier is recorded as a failed reading and changes
+neither the count nor its moment (`products.not_found_counted_at`); a
+reading that finds the listing, or the catalog showing it, begins the count
+anew. Whatever reads listings in a batch leaves out a listing whose answer
+would not count yet: the hourly synchronisation (a fetch that was asked for
+stays queued until then, and so does its own retry of a failed listing),
+`suppliers:retry_failed`, `suppliers:refresh_existing`,
+`stock:check_suppliers` and the daily run's two jobs. Only a person's own
+reading of one listing (the button that reads it again, a fetch asked for
+in the admin interface) asks at once; its "not found" counts like any
+other, so not within the four hours. Before, a listing asked three times
+within two hours, by a queued fetch during an outage for instance, counted
+as gone.
+
+**A listing behind a variant whose stock the import keeps is read again as
+soon as an answer counts** (`Stock::NotFoundCheck`), not the next morning:
+
+| | |
+| --- | --- |
+| Which listing | Behind a variant whose stock the import keeps, not gone yet, and its last answer was "not found" (404 or 410). Not after a timeout, a 5xx or a page that could not be parsed: the morning's job reads such a listing the next day, as before. |
+| When | At a tick of the daily run (every hour at :30), last in the tick, once four hours have passed since the answer that counted last (`GAP`). The ticks are an hour apart, so it is four to five hours. |
+| How | A refresh of the synchronisation (`sync_runs.trigger` is `daily_not_found`): its lock, its throttle, the robots policy. One request while the answer stays "not found"; a listing that is back is read like any other. |
+| How many | At most ten readings a business day (`PER_DAY`), the listing whose answer counted longest ago first. A reading that broke off with an error counts as one. |
+| Many at once | Once more than five such listings are open at a tick (`MANY`), none is read again for the rest of that business day, also when fewer are open later: that points to an outage or a change at the supplier, not to sales. Each is read once a day by the morning's job, as before. The supplier's row keeps when that was found and how many they were (`not_found_held_at`, `not_found_held_open`); the daily report names it under "Problems", `bin/rails ops:check` shows `!!  not_found`, and `daily:run` prints it. |
+| A catalog that cannot be read | Nothing while the supplier's last catalog scan failed or was refused, whatever was read since: a supplier whose catalog cannot be read is not asked whether single listings are gone. The next scan that goes through (the hourly synchronisation) ends it. |
+| After a refusal | Nothing on a business day on which a run of any kind met a refusal (401, 403, 451, a CAPTCHA, robots.txt, 429), and nothing while the supplier's last run met one (rule 7). Where the check itself is blocked (not on a 429), the day's supplier jobs of the daily run end like after a block of their own. |
+
+Why four hours: the issue recommends at least four. The distance decides
+how long a page must have been missing before its listing counts as gone:
+eight hours with three answers, four with the smallest threshold, however
+often it was asked in between. An outage shorter than that delists
+nothing. One that lasts longer can, as it could before over two days; the
+holds for many at once and for a catalog that cannot be read are what
+stands against that, and a listing that returns is relisted by the next
+catalog scan or reading that finds it. A longer distance would push the
+third answer of a listing first not found in the morning into the next
+day.
+
+With the default threshold, where the morning's job gets the first answer
+at about 03:30: the second follows between 07:30 and 08:30 and the third
+between 11:30 and 13:30. A first answer in the evening leads into the next
+day: after one at 18:00 the second comes at 22:30 and the third at 02:30
+or 03:30. From then the listing is gone, the rule says the owner's own
+units, otherwise 0, and the scheduled run writes it at its next start
+where the stock is released (`IMPORT_AUTOMATION_STOCK`); otherwise it is
+due for a person's maintenance run. Before, the third answer came 48 hours
+after the first.
+
+The check writes nothing to the shop, asks no model, prepares nothing and
+queues no job; what it remembers is on the supplier's row. The numbers are
+constants, not settings.
 
 ### The starting stock
 
@@ -1717,6 +1791,133 @@ that will go to 0 needs no line of its own: it is not at the rule's number,
 daily report lists it among the variants due. Where the stock is released,
 the scheduled run writes what `Stock::Status` shows as due, within the hour
 ([`IMPORT.md`](IMPORT.md), "The stock, by itself").
+
+### The shop's inventory
+
+The reconciliation above reads the variants the import knows. The page
+"Shop inventory" (`/admin/shop_inventory`, under "Products") shows all of
+them: every product of the shop with its variants and what the stock
+location has of each, as the shop was last read
+([#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51),
+the first pull request of its revised plan). It is the list the later steps
+of #51 start from; it classes nothing, matches nothing and writes nothing to
+the shop.
+
+**A person starts a reading**, with the button "Read the shop's inventory".
+The request writes one row (`shop_inventory_readings`: who asked, for which
+shop) and queues `ShopInventoryJob`; the page asks the shop nothing itself.
+One reading at a time: while one is under way the button is not offered, and
+a second request is refused. Nothing schedules a reading, and nothing but
+the button starts one.
+
+**The job reads by queries, with a client built to read**
+(`Shopify::Inventory`, operation `ShopInventory`): the variants to the last
+page, 50 a request, in the order of their IDs and without a search, drafts
+and archived products included. It needs `read_products`, `read_inventory`
+and `read_locations`, which the app has. The query was tried against the
+live shop on 2026-12-23: a page cost less than a tenth of what one query may
+cost, the shop counted its variants and its products exactly, and both
+counts agreed with what the list gave. Per variant it keeps
+
+| | |
+| --- | --- |
+| of its product | the ID, the handle, the title, the vendor, the status |
+| of the variant | the ID, the position, the SKU, the option names and values, the inventory item |
+| whether it sells without stock | `inventoryPolicy` (`DENY`, or `CONTINUE`: "Continue selling when out of stock") and `tracked` (whether the shop counts its stock at all) |
+| at the stock location | `available`, `on_hand` and `committed`, or that the location does not stock the variant |
+
+The numbers are counts. No order is read and nothing of a customer is asked
+for: `committed` says how many units are ordered and not shipped yet, not
+by whom.
+
+The stock location is the one the stored reading of the shop's references
+names (`Shopify::References#stock_location`: exactly one active location of
+the shop's own). The job reads no references itself; it asks the shop for
+that location again in the same query, by its ID, and takes its name from
+the answer. Where the stored reading names no such location, or the shop no
+longer knows it, the reading says so and where to read the shop's entries
+again: the button of that name on a product's page (tab "Prepared data", at
+the variants; see [The shop's references](#the-shops-references)).
+
+**A reading is complete or it is not kept** (`Shopify::NotReadError`), as
+[the reading of the shop's products](#how-the-shop-is-asked) is. It is not
+complete where a page is missing or its request failed; where the shop
+counts more variants (`productVariantsCount`) or more products
+(`productsCount`) than were read, or does not count them exactly; where the
+shop no longer knows the stock location, or it is no longer active (every
+variant would then look like "not stocked there"); where a variant lacks its
+ID, its product, its option values or its inventory item; where it does not
+say `DENY` or `CONTINUE`, or whether it is tracked (neither is guessed: a
+variant taken for one that stops at 0 would go on selling unseen); or where
+a level does not state all three numbers. A variant the location does not
+stock is no error: it is kept without a number, which is not a 0.
+
+A complete reading is stored in one transaction: its variants
+(`shop_inventory_items`), its counts and the location on its row, and the
+reading before it loses its variants and stays as a row (`replaced`). A
+reading that was not complete keeps no variant; its row says why (`failed`,
+the reason as a sentence and the error's class), and the page goes on
+showing the complete reading before it. The job takes a reading up once and
+sends nothing again.
+
+The page waits five minutes for a reading (`ShopInventoryReading::WAIT`):
+meanwhile it reloads by itself, though not while a person has typed in its
+filters, and offers no second one. A reading that has not finished by then
+takes longer than expected, or the background jobs are not running, or its
+job was broken off (a deploy in the middle of it, say); the page cannot tell
+which, says so, and offers the button again. If the reading finishes before
+anybody asks for the next one, it is kept. Once a person asks for the next
+one, it is closed, and what its job reads after that is not kept. A reading
+is of the configured shop: one made for another domain is not shown.
+
+**The page reads the database only.** The variants, and the reading they
+belong to, have one reader (`Admin::InventoryList`): the reading with its
+time, who asked for it and the location; the figures of the whole reading;
+and the products, 50 a page, each with all its variants. The controller
+asks the readings' table itself for two rows more: the reading that is
+under way, and the last that was not kept.
+
+* **Tabs**, each with the number of products a click on it lists within the
+  filters that are set: "All"; "Older products", none of whose variants the
+  import keeps the stock of; "Stock kept by the import", with a variant
+  whose stock the import keeps (`ShopVariant.managed`, found by the shop's
+  ID of the variant); "Sells without stock".
+* **Sells without stock**: a product with a variant whose `inventoryPolicy`
+  is `CONTINUE` or that is not tracked. A number of 0 does not stop such a
+  variant, so no file and no write of a 0 would either. The page counts
+  them, lists them and marks each variant ("sells when out of stock",
+  "stock not tracked"). The application changes neither setting. The
+  warning counts the whole reading, and its link leads to the tab without
+  the other filters, so that a click lists as many as it says.
+* **Filters**: a search (title, handle, vendor, or the SKU of a variant), the
+  vendor, the status in the shop, whether a unit is available, and the order
+  (title, vendor, or available, most first). A filter chooses products; a
+  product that matches is listed with all its variants.
+* **Per variant**: its option values and SKU, available, committed and on
+  hand, and what is said of it: the two marks above, "not stocked at this
+  location", "stock kept by the import", or "known to the import, stock not
+  kept" (a paired variant of a product whose stock was not taken over).
+* **Per product**: its title as a link to the shop's admin, its status,
+  vendor and handle, and, where the import knows it, "created by the
+  import" or "linked to a listing" as a link to its page.
+
+A reading more than a day old is marked as such. The numbers are the
+reading's: they are not kept up to date by the webhook or the
+reconciliation, which record what the shop states of the variants the
+import knows (`shop_variants`).
+
+**What a reading stores is read by this page alone.** No plan, dry run,
+write, link or take-over reads it, and `Shopify::ExistingProducts` never
+does: a push still asks the shop itself, in the same run
+(`spec/services/shopify/inventory_readers_spec.rb` finds every file that
+names the reading). The reading writes none of the import's own records
+either: no number on a `shop_variants` row, no stock entry, no link.
+
+Not built yet, and the next pull requests of #51: the comparison of the
+older products with the supplier's catalogue (still listed, no longer
+listed, not clear, not this supplier's), StoreMate's free units beside each
+variant, the file for Shopify's own inventory import, and the take-over for
+many.
 
 ### Chosen where the rule leaves room
 
@@ -2268,7 +2469,9 @@ For the stock:
   already (#107, part 2): the page shows them side by side with what the
   import counts. Taking many products over at once, and a shortfall counted
   against the next purchases, are
-  [#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51).
+  [#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51),
+  whose first step, the reading of the shop's whole inventory and its page,
+  is built (see [The shop's inventory](#the-shops-inventory)).
 * **Taking a pre-order out of the instalment plan** when its goods are in
   stock: the maintenance run says so (`still_in_instalment_plan`), a person
   does it in Seal. The daily report lists these products, and those whose

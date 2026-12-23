@@ -40,6 +40,7 @@ approved, a name the app does not have), the rule holds.
 | the section "Shop" of that tab, the stock, a successor panel | `admin/preparations/_shop` (the status, the action, the pushes, what the shop has), `_push` (one push), `_stock` (the stock, the purchases, the discounts), `_successors`; the words of a stock row in `Admin::StockHelper`; every condition in `Shopify::Overview` | `product_forms_spec.rb`, `product_page_spec.rb`, `shop_spec.rb`, `successors_spec.rb` |
 | the page that confirms a write | `admin/shop/confirm`, and `admin/shop/_sends` (the list of what a dry run would send, which the section "Shop" shows too) | `product_forms_spec.rb` (one form, its three controls, the red button), `shop_spec.rb`, `frame_spec.rb` |
 | the page "Purchases" (StoreMate's export, #107) | `admin/storemate_uploads/index`, `show`, `_warehouses`, `_list` (the tabs); the words in `Admin::StockHelper`; every number and list in `Stock::Storemate::Holdings` | `spec/requests/admin/storemate_uploads_spec.rb`, `spec/services/stock/storemate/holdings_spec.rb` |
+| the page "Shop inventory" (the shop's products and their stock as last read, #51) | `admin/shop_inventory/show`, `_reading`, `_figures`, `_filters`, `_list`; the words of a status and of a variant's marks in `Admin::InventoryHelper`; every number, tab and row in `Admin::InventoryList`. One table with its roles written out, laid out by utilities in `_list`: from 640 px a table, below that a block per product and a grid per variant, where each number shows its column's name from the cell's `data-label` | `spec/requests/admin/shop_inventory_spec.rb`, `spec/services/admin/inventory_list_spec.rb` |
 | the tab "Supplier data" | `admin/products/show` | `spec/requests/admin/products_spec.rb` (the words), `product_page_spec.rb` (where the buttons stand, the gallery's addresses, what is folded) |
 | the tab "History" | `Admin::HistoryHelper` (the order and the grouping of the timeline), `admin/products/history`, `_history_entry` (one entry) | `spec/helpers/admin/history_helper_spec.rb`, `product_page_spec.rb`, `imports_spec.rb` |
 
@@ -644,7 +645,7 @@ markup, setting no style and sending no request:
 | `autogrow_controller.js` | Copies a textarea's text into `data-value`, so that the grid of `field-grow` grows with it. |
 | `copy_controller.js` | Copies the key and shows "Copied" in an `aria-live` text the server wrote. |
 | `menu_controller.js` | Closes "More" by Escape or a click outside. |
-| `refresh_controller.js` | Reloads a page that waits for a run, never while a form is changed. |
+| `refresh_controller.js` | Reloads a page that waits for a run, never while a form is changed: one `changes_controller.js` marks, or one that marks itself with `input->refresh#changed` (the filters of "Shop inventory", while a reading is under way). |
 | `gallery_controller.js` | On "Supplier data": puts the stored addresses of the chosen small picture into the large picture, its link and its caption. |
 
 **Where the page differs from the mockup.** The mockup draws every field

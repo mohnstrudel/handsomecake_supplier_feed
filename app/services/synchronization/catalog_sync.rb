@@ -246,7 +246,7 @@ module Synchronization
       updates[:original_title] = entry.title if !product.published? && entry.title.present?
       # A delisted product that shows up in the catalog again deserves a fresh look too.
       updates[:refetch_requested_at] = @scan_started_at if (card_changed || product.delisted?) && product.refetch_requested_at.nil?
-      updates[:consecutive_not_found] = 0 if product.consecutive_not_found.positive?
+      updates.merge!(consecutive_not_found: 0, not_found_counted_at: nil) if product.consecutive_not_found.positive?
       product.update!(updates)
       FirstPicture.note(product, picture_time(entry))
     end

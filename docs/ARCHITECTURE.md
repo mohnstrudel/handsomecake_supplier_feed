@@ -61,7 +61,7 @@ what exists. (The diagram leaves out the shop: its receiver of webhooks,
 | Images | `app/services/images/` | Downloads a gallery image to a temporary file and records its SHA-256; scales images and builds numbered contact sheets for a model; makes the visual fingerprint of a photo (`Images::Fingerprint`). Nothing but the hashes is kept. |
 | Model work | `app/services/ai/`, `config/ai_model_prices.yml` | The import layer's calls to a model API: prompts with strict answer schemas, result cache, cost record, budgets, content review of images, product analysis, descriptions, translations. Writes only its own tables (`ai_*`, `image_reviews`). See [`AI.md`](AI.md). |
 | Preparation | `app/services/imports/`, `app/services/pricing/`, `app/services/franchises/` | The import layer's deterministic part: prepared products and variants, the steps of a preparation and their state, prices with the ECB rate, titles, SKUs, the franchise directory. Writes only its own tables (`prepared_*`, `import_steps`, `franchise*`, `exchange_rates`). See [`IMPORT.md`](IMPORT.md). |
-| Shop | `app/services/shopify/`, `app/services/stock/`, `app/services/seal/` | The shop's GraphQL Admin API and Seal's Merchant API: client, access token, inspection of the shop's setup, the shop's references, what a prepared product would be in the shop (the plan), the push that writes it, and the stock of the shop's products. Reads only, unless who, which products and which shop were said for that run (`Shopify::WriteConfirmation`). Writes only its own tables (`shop_references`, `shop_products`, `other_statues`, `shop_pushes`, `shop_push_requests`, `shop_variants`, `stock_entries`, `purchases`, `discounts`, `stock_webhook_events`, `storemate_uploads`, `storemate_purchases`, `storemate_warehouses`). See [`SHOPIFY.md`](SHOPIFY.md). |
+| Shop | `app/services/shopify/`, `app/services/stock/`, `app/services/seal/` | The shop's GraphQL Admin API and Seal's Merchant API: client, access token, inspection of the shop's setup, the shop's references, what a prepared product would be in the shop (the plan), the push that writes it, and the stock of the shop's products. Reads only, unless who, which products and which shop were said for that run (`Shopify::WriteConfirmation`). Writes only its own tables (`shop_references`, `shop_products`, `other_statues`, `shop_pushes`, `shop_push_requests`, `shop_variants`, `stock_entries`, `purchases`, `discounts`, `stock_webhook_events`, `storemate_uploads`, `storemate_purchases`, `storemate_warehouses`, `shop_inventory_readings`, `shop_inventory_items`). See [`SHOPIFY.md`](SHOPIFY.md). |
 | Synchronisation | `app/services/synchronization/` | Supplier-independent orchestration: scanning, checkpoints, identity, persistence, change detection, locking. |
 | Delivery | `app/controllers/api/v1`, `app/serializers`, `app/services/api`, `app/services/feeds`, `app/controllers/admin`, `app/services/admin` | Read-only JSON API, feeds and the admin interface. |
 | MCP | `app/controllers/mcp_controller.rb`, `app/services/feed_mcp`, `app/controllers/oauth`, `app/services/oauth` | Read-only MCP endpoint for AI clients and the OAuth authorization server that protects it. |
@@ -94,7 +94,7 @@ reading would: `content_changed_at` moves for a meaningful change, the
 warnings, `extraction_status` and `needs_review` follow the parser, and a
 change ends a review (`reviewed_at`). It leaves what only a reading can tell:
 `last_scraped_at`, `refetch_requested_at`, `consecutive_failures`,
-`consecutive_not_found`, `last_error` and `delisted_at`, which the refresh
+`consecutive_not_found`, `not_found_counted_at`, `last_error` and `delisted_at`, which the refresh
 rotation, the retries, the stock rule and the API go by. The stored page is
 as old as the reading that stored it, and parsing it again undoes nothing that
 happened at the supplier since: a delisted product stays delisted, keeps the
@@ -390,7 +390,7 @@ product to API and MCP consumers again. The API does not expose the quantity.
 | 401/403/451, CAPTCHA or bot challenge | `Http::BlockedError`: **no retry, no workaround**, run ends `blocked` and exits non-zero. |
 | robots.txt disallows and no permission is recorded | `Http::RobotsDisallowedError` before any request; run ends `blocked`. |
 | One product fails (HTTP, parsing, identity conflict) | Recorded on the product (`failed`, `last_error`), counted, run continues (`partial`). Existing data is kept. |
-| Product page 404/410 | Counted. Only after `NOT_FOUND_THRESHOLD` (3) consecutive answers on separate attempts is the product flagged `delisted_at` / `discontinued`. Nothing is ever deleted; it is relisted automatically if it returns. |
+| Product page 404/410 | Counted. Only after `NOT_FOUND_THRESHOLD` (3) consecutive answers on separate attempts is the product flagged `delisted_at` / `discontinued`. Nothing is ever deleted; it is relisted automatically if it returns. An answer counts only four hours after the one counted before it, whoever asked (`Synchronization::NotFoundCount`), so that one outage is one answer; a listing whose answer would not count yet is left out of every batch. A listing behind stock the import keeps is asked again as soon as an answer counts (`Stock::NotFoundCheck`, `docs/SHOPIFY.md`, "A listing that was not found"); every other once a day. |
 | Empty or malformed catalog | Scan fails, checkpoint untouched, no product is delisted. |
 
 ## MCP endpoint
@@ -979,6 +979,7 @@ Lograge for requests). Domain events use `EventLog` with an `event` key, e.g.
 `oauth.access_revoked`, `oauth.client_deleted`, `report.built`,
 `report.sent`, `report.not_sent`, `report.failed`, `report.unknown`,
 `report.skipped`, `daily.tick`, `daily.job`, `daily.crashed`,
+`daily.not_found`,
 `settings.changed` (the key, the action, the administrator's ID, and the old
 and new value of a setting that is not personal), `settings.reauth_failed`
 (the administrator's ID alone), `admin.owner` (the administrator's ID).

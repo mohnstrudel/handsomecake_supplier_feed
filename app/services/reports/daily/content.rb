@@ -31,7 +31,8 @@ module Reports
       # 7: "scheduled_stock", the stock the scheduled run keeps by itself (#30).
       # 8: "scheduled_activations", the activations of the stage activate (#29).
       # 9: "listings_old_at_first_sight", how many of "listings_first_seen" were older at the supplier (#114).
-      VERSION = 9
+      # 10: problems.not_found_held, the suppliers of which many listings behind the stock answered "not found" at once (#110).
+      VERSION = 10
       # A draft that becomes due within this time after the report is named
       # with its hour, so that a person can pause it: the next report.
       NEXT_REPORT = 1.day
@@ -224,7 +225,8 @@ module Reports
           "requests" => interrupted_requests,
           "failed_jobs" => SolidQueue::FailedExecution.where(created_at: @period).joins(:job).group("solid_queue_jobs.class_name").count.sort.to_h,
           "previous_report" => previous_report,
-          "daily_jobs" => daily_jobs
+          "daily_jobs" => daily_jobs,
+          "not_found_held" => not_found_held
         }
       end
 
@@ -422,6 +424,14 @@ module Reports
       # daily run's rows, as for a report sent by hand without it.
       def daily_jobs
         ::Daily::Status.new(@day).unfinished.map { |row| { "job" => row.job, "status" => row.status, "error_class" => row.error&.dig("class") } }
+      end
+
+      # The suppliers of which more listings behind the kept stock answered
+      # "not found" at once than the daily run reads again
+      # (Stock::NotFoundCheck.held_in): found in the period, and none of
+      # them was read again that day.
+      def not_found_held
+        Stock::NotFoundCheck.held_in(@period).map { |held| { "supplier" => held.supplier.name, "at" => time(held.at), "open" => held.open } }
       end
 
       def blocked_dry_runs(ids)

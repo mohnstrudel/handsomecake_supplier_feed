@@ -106,6 +106,10 @@ Rails.application.routes.draw do
       # Reads the shop's stock of every variant in a job: queries only.
       post :reconcile_stock, on: :collection
     end
+    # The shop's whole inventory as a reading a person starts finds it (#51;
+    # docs/SHOPIFY.md, "The shop's inventory"): the POST asks for a
+    # reading, which a job makes by queries. Nothing is written to the shop.
+    resource :shop_inventory, only: %i[show create], controller: "shop_inventory"
     # The scheduled runs of the import, as they recorded themselves. Nothing
     # here starts one: Heroku Scheduler does, in the stage the owner set.
     resources :import_runs, only: :index
