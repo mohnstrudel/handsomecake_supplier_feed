@@ -125,6 +125,30 @@ namespace :imports do
     puts "  with a line that names one of their option values: #{counts.naming}"
   end
 
+  desc "How many listings wait for a person because of a concern of the product analysis, and how many of those asked again by version 3 lost theirs (#98). " \
+       "LIST=yes prints the concerns before and after, and what the model said of the versions. Reads the database only: asks no model, writes nothing."
+  task concerns: :environment do
+    evidence = Imports::ConcernEvidence.new
+    counts = evidence.counts
+    puts "Listings not in the shop that wait for a person because of a concern of the analysis: #{counts.waiting}."
+    puts "  with no other open reason: #{counts.alone}"
+    version = Ai::Prompts::ProductAnalysis::VERSION
+    puts "Listings version #{Imports::ConcernEvidence::EARLIER} of the question named a concern of: #{counts.earlier}."
+    puts "  answered by version #{version}, without a concern: #{counts.lost}"
+    puts "  answered by version #{version}, with a concern: #{counts.kept}"
+    puts "  not answered by version #{version} yet (to be asked, waiting, failed or refused): #{counts.unanswered}"
+    puts "  not asked again by itself (in the shop, excluded, held, accepted, or nothing left to ask about): #{counts.left}"
+    next unless ENV["LIST"] == "yes"
+
+    evidence.comparisons.each do |row|
+      puts "", "Supplier product #{row.product.id}: #{row.product.title.to_s.truncate(80)}"
+      row.before.each { |concern| puts "  before:   #{concern}" }
+      row.after.each { |concern| puts "  now:      #{concern}" }
+      puts "  now:      no concern" if row.lost?
+      puts "  versions: #{row.versions_seen}" if row.versions_seen.present?
+    end
+  end
+
   desc "Where the prepared products stand"
   task status: :environment do
     puts "Prepared products: #{PreparedProduct.count}"

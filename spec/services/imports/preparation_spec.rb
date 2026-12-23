@@ -495,6 +495,57 @@ RSpec.describe "Preparing a product for the shop" do
       expect(prepared.review_reasons.sole).to include("code" => "model_concerns", "detail" => "The base may be sold separately.")
     end
 
+    # What must still reach a person (#98): the step passes on every concern as it stands, and what the model says of
+    # the versions stands in for none.
+    describe "the model's concerns (#98)" do
+      let(:seen) { "Two versions: one on a plain base, one on a ship's deck. The Ex parts are in none of these photos." }
+      let(:letters) { [ { variant_key: "a", options: { "Version" => "A" } }, { variant_key: "b", options: { "Version" => "B" } } ] }
+
+      def refusal(prepared) = Imports::Automation::DraftCheck.new.refusal(prepared.reload, nil)&.code
+
+      {
+        "another character or product" => [ "The photos show Rellana, the listing names Messmer.", {} ],
+        "more statues than the listing offers versions" => [ "The photos show three visibly different statues, the listing offers two versions.", :letters ],
+        "contents no photo matches, said of every version" => [ "The title names an LED flame; the photos show the whole statue without one.", {} ],
+        "several products the options do not offer" => [ "The listing sells a statue and a separate display case.", {} ],
+        "anything else to check" => [ "A size chart in photo 4 says 1/4, the listing says 1/6.", {} ],
+        "a doubt about the product type" => [ "The joints in photo 2 may belong to an action figure.", {} ],
+        # A concern that names versions, a photo or an edition is passed on like any other: no code reads its text.
+        "a sentence about versions all the same" => [ "The listing offers Regular and Ex variants, but the photos show another character.", {} ]
+      }.each do |name, (sentence, variants)|
+        it "leave the product to a person: #{name}" do
+          store_shop_values(editions: %w[Regular Deluxe A B], colours: [])
+          stub_openai_pipeline("product_analysis" => analysis(concerns: [ sentence ], versions_seen: seen))
+
+          prepared = prepare(variants == :letters ? listing(variants: letters) : listing).prepared
+
+          expect(prepared.review_reasons).to include(a_hash_including("code" => "model_concerns", "detail" => sentence, "step" => "analysis"))
+          expect(prepared.state).to eq("review")
+          expect(refusal(prepared)).to eq("not_ready")
+          expect(prepared.notes).to include(a_hash_including("code" => "versions_in_photos", "detail" => seen))
+        end
+      end
+
+      it "are all named in one reason, with the note beside them" do
+        stub_openai_pipeline("product_analysis" => analysis(concerns: [ "Another character is shown.", "A display case is sold with it." ], versions_seen: seen))
+
+        prepared = prepare(listing).prepared
+
+        expect(prepared.review_reasons.sole).to include("code" => "model_concerns", "detail" => "Another character is shown. | A display case is sold with it.")
+        expect(note_codes(prepared)).to eq(%w[versions_in_photos])
+      end
+
+      it "are none where the model only says what it saw of the versions: the product is ready" do
+        stub_openai_pipeline("product_analysis" => analysis(versions_seen: seen))
+
+        prepared = prepare(listing).prepared
+
+        expect(prepared).to have_attributes(state: "ready", review_reasons: [], exclusion_reasons: [])
+        expect(prepared.notes.sole).to eq("code" => "versions_in_photos", "detail" => seen, "step" => "analysis")
+        expect(refusal(prepared)).to eq("no_dry_run")
+      end
+    end
+
     it "is a case for a person when the model refuses" do
       stub_openai_pipeline("product_analysis" => openai_http(openai_refusal))
 
@@ -1324,7 +1375,10 @@ RSpec.describe "Preparing a product for the shop" do
                                   sha256: Digest::SHA256.hexdigest("pinned file #{index}"), status: status, reviewed_status: status)
         end
         context = Imports::Context.new(prepared: other.reload, product: analysed, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)
-        expect(Imports::Steps::Analyze.new(context).fingerprint).to eq("3e2edb2877c764ec2fce0db90b9a6b166d4167074023aa55e5281748f1b96153")
+        # The shape of version 2, which a record may still have (#98): the present input is another.
+        analysis = Imports::Steps::Analyze.new(context)
+        expect(analysis.alternate_fingerprints).to eq(%w[3e2edb2877c764ec2fce0db90b9a6b166d4167074023aa55e5281748f1b96153])
+        expect(analysis.fingerprint).not_to eq("3e2edb2877c764ec2fce0db90b9a6b166d4167074023aa55e5281748f1b96153")
       end
 
       it "are sent outside a database transaction, as every model call is" do
