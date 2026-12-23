@@ -59,6 +59,77 @@ RSpec.describe FranchisePush do
     end
   end
 
+  # Review of #115: what the page shows as "never taken up" is never taken up.
+  describe "the time a request may be taken up in" do
+    it "is ten minutes from the click, to the second the page calls it never taken up" do
+      now = Time.current.change(usec: 0)
+      inside = request_entry
+      described_class.where(id: inside.id).update_all(created_at: now - 10.minutes + 1.second)
+      expect(inside.reload.unclaimed?(now)).to be(false)
+      expect(inside.claim!(now: now)).to be(true)
+
+      outside = request_entry(franchise: create(:franchise, name: "Kaiju No. 8"), franchise_name: "Kaiju No. 8")
+      described_class.where(id: outside.id).update_all(created_at: now - 10.minutes)
+      expect(outside.reload.unclaimed?(now)).to be(true)
+      expect(outside.claim!(now: now)).to be(false)
+      expect(outside.reload).to have_attributes(started_at: nil, finished_at: nil)
+    end
+
+    it "ends a request that is past it with the page's sentence, once, and no other request" do
+      old = request_entry
+      described_class.where(id: old.id).update_all(created_at: 3.days.ago)
+
+      expect(old.expire!).to be(true)
+      expect(old).to have_attributes(status: "failed", detail: FranchisePush::NEVER_TAKEN_UP, started_at: nil, finished_at: be_present)
+      expect { old.expire! }.not_to change { old.reload.finished_at }
+
+      fresh = request_entry
+      expect(fresh.expire!).to be(false)
+      expect(fresh.reload.finished_at).to be_nil
+      fresh.claim!
+      described_class.where(id: fresh.id).update_all(created_at: 1.hour.ago)
+      expect(fresh.expire!).to be(false)
+      expect(fresh.reload).to have_attributes(status: nil, finished_at: nil)
+    end
+  end
+
+  describe ".under_way?" do
+    it "is true while a request waits or is being worked on, and for that franchise only" do
+      other = create(:franchise, name: "Kaiju No. 8")
+      expect(described_class.under_way?(franchise)).to be(false)
+
+      push = request_entry
+      expect(described_class.under_way?(franchise)).to be(true)
+      expect(described_class.under_way?(other)).to be(false)
+
+      push.claim!
+      expect(described_class.under_way?(franchise)).to be(true)
+      push.finish!(outcome("failed"))
+      expect(described_class.under_way?(franchise)).to be(false)
+    end
+
+    it "is false for a request that was dropped or broke off: nothing is at work on it any more" do
+      push = request_entry
+      described_class.where(id: push.id).update_all(created_at: 11.minutes.ago)
+      expect(described_class.under_way?(franchise)).to be(false)
+
+      described_class.where(id: push.id).update_all(started_at: 11.minutes.ago)
+      expect(described_class.under_way?(franchise)).to be(false)
+    end
+  end
+
+  describe ".written" do
+    it "is the attempts after which the shop may hold an entry the app created: created, and not known" do
+      statuses = described_class::STATUSES.to_h do |status|
+        push = request_entry
+        push.finish!(outcome(status, id: ("gid://shopify/Metaobject/5" if %w[created linked].include?(status))))
+        [ push.id, status ]
+      end
+
+      expect(described_class.written.pluck(:id).map { |id| statuses.fetch(id) }).to contain_exactly("created", "unknown")
+    end
+  end
+
   describe "#finish!" do
     it "writes the outcome once: what an attempt was ended with stays" do
       push = request_entry

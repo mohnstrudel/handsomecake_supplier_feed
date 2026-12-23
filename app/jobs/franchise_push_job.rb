@@ -14,20 +14,24 @@
 # recorded as a blocked attempt, and nothing is sent, not even a query.
 # What is read and sent then is Franchises::ShopEntry's, under its lock.
 #
-# An attempt is taken up once (FranchisePush#claim!): a job that runs
-# again, because a worker stopped and Solid Queue handed it back, sends
-# nothing. It is never retried: an attempt that broke ends as it stands,
-# "unknown" where the creation had left this process, and a person asks
-# again, which reads the shop before anything is sent.
+# An attempt is taken up once (FranchisePush#claim!), and only within ten
+# minutes of the click: a job that runs again, because a worker stopped and
+# Solid Queue handed it back, sends nothing, and neither does one that
+# finds a request the page has long shown as never taken up. It is never
+# retried: an attempt that broke ends as it stands, "unknown" where the
+# creation had left this process, and a person asks again, which reads the
+# shop before anything is sent.
 class FranchisePushJob < ApplicationJob
   queue_as :default
 
-  NOT_RELEASED = "Pushes from the admin interface are not released (SHOPIFY_ADMIN_PUSH_ENABLED). Nothing was sent.".freeze
-  BROKE = "The attempt broke off (%s).".freeze
+  NOT_RELEASED = "The app may not write to the shop from its pages right now: the owner's switch for it is off (Settings, SHOPIFY_ADMIN_PUSH_ENABLED). Nothing was sent.".freeze
+  NO_ONE = "The request does not say who asked for it. Nothing was sent.".freeze
+  BROKE = "The work on this request broke off (%s).".freeze
 
   def perform(push_id)
     push = FranchisePush.find_by(id: push_id) or return
-    return unless push.claim!
+    # Too old to be taken up: it ends with the sentence the page showed for it.
+    return push.expire! unless push.claim!
 
     finish(push, write(push))
   rescue StandardError => e
@@ -48,7 +52,7 @@ class FranchisePushJob < ApplicationJob
     # Built here, for this request only, once all of it was said again.
     confirmed = FeedSettings.shopify_admin_push_enabled? && admin?(by) && confirmation.confirmed?
     @entry = Franchises::ShopEntry.new(client: Shopify::Client.new(allow_mutations: confirmed))
-    @entry.call(franchise, shown: push.shown_ids)
+    @entry.call(franchise, name: push.franchise_name, shown: push.shown_ids)
   end
 
   # The franchise the button named, while it is still what the person
@@ -60,21 +64,22 @@ class FranchisePushJob < ApplicationJob
   # A sentence when the write may not go ahead; nil when it may.
   def refusal(push, franchise, confirmation)
     return NOT_RELEASED unless FeedSettings.shopify_admin_push_enabled?
-    return "#{push.requested_by} is not an administrator (any more). Nothing was sent." unless admin?(push.requested_by)
+    return NO_ONE if push.requested_by.blank?
+    return "#{push.requested_by} is not an administrator any more. Nothing was sent." unless admin?(push.requested_by)
 
     case confirmation.missing
-    when :name then "The request names no one who asked for it. Nothing was sent."
+    when :name then NO_ONE
     when :franchise then not_confirmable(push, franchise)
-    when :shop then "The creation was confirmed for #{push.shop_domain}, and the shop configured now is #{confirmation.domain || 'none'}. Nothing was sent."
+    when :shop then "The button named the shop #{push.shop_domain}, and the app is connected to #{confirmation.domain || 'no shop'} now. Nothing was sent."
     end
   end
 
   def not_confirmable(push, franchise)
     name = push.franchise_name
-    if franchise.nil? then "\"#{name}\" is no longer a franchise of the directory. Nothing was sent."
+    if franchise.nil? then "\"#{name}\" is no longer in the list of franchises: it was merged into another one. Nothing was sent."
     elsif !franchise.confirmed? then "\"#{name}\" is not confirmed. Nothing was sent."
-    elsif franchise.shopify_metaobject_id.present? then "\"#{franchise.name}\" has its entry in the shop already (#{franchise.shopify_metaobject_id}). Nothing was sent."
-    else "\"#{name}\" was renamed to \"#{franchise.name}\" since the button was pressed, which named \"#{name}\". Nothing was sent: look at the row again."
+    elsif franchise.shopify_metaobject_id.present? then "\"#{franchise.name}\" has its entry in the shop already. Nothing was sent."
+    else "The button named \"#{name}\", and the franchise is called \"#{franchise.name}\" now. Nothing was sent."
     end
   end
 
@@ -84,7 +89,7 @@ class FranchisePushJob < ApplicationJob
     reason = format(BROKE, error.class.name)
     return Franchises::ShopEntry.result("failed", "#{reason} Nothing was sent.") unless @entry&.sent?
 
-    Franchises::ShopEntry.result("unknown", "#{reason} The creation had been sent: whether the shop created the entry is not known here. #{Franchises::ShopEntry::LOOK}")
+    Franchises::ShopEntry.result("unknown", "#{reason} The request to create the entry had been sent, so the app does not know whether the shop created it. #{Franchises::ShopEntry::LOOK}")
   end
 
   def finish(push, result)

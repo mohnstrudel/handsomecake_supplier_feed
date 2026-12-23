@@ -117,6 +117,11 @@ Rails.application.routes.draw do
         post :merge
         # Creates the franchise's entry in the shop, in a job (#115).
         post :entry
+        # The franchise is an entry of the shop the row names, and the link
+        # to an entry the shop no longer has is forgotten: the app's
+        # directory only.
+        post :same
+        post :unlink
       end
     end
     # The instructions the model gets for product descriptions (docs/AI.md,

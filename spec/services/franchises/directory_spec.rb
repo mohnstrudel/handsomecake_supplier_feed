@@ -104,6 +104,79 @@ RSpec.describe Franchises::Directory do
     end
   end
 
+  # #115 and its review: the shop's entry is the franchise's, by a creation, by the reading before it, or by a person's word.
+  describe "#link_entry" do
+    let(:franchise) { create(:franchise, name: "Sakamoto Days", status: "confirmed") }
+    let(:id) { "gid://shopify/Metaobject/77" }
+
+    it "links the franchise, remembers the shop's spelling, and adds the entry to the stored references with its mark" do
+      directory.link_entry(franchise, id: id, name: "SAKAMOTO DAYS: The Series", handle: "sakamoto-days", type: "franchise", created: true)
+
+      expect(franchise.reload).to have_attributes(shopify_metaobject_id: id, status: "confirmed", name: "Sakamoto Days")
+      expect(directory.find("Sakamoto Days - the series")).to eq(franchise)
+      expect(ShopReference.find_by!(shop_id: id)).to have_attributes(kind: "entry", reference_type: "franchise", handle: "sakamoto-days", name: "SAKAMOTO DAYS: The Series", data: { "created_by_import" => true })
+    end
+
+    it "marks an entry it did not create as found, and leaves a row the references already have as it is" do
+      directory.link_entry(franchise, id: id, name: "Sakamoto Days", type: "franchise")
+      expect(ShopReference.find_by!(shop_id: id).data).to eq("created_by_import" => false)
+
+      other = create(:franchise, name: "Kaiju No. 8", status: "confirmed")
+      stored = ShopReference.create!(kind: "entry", reference_type: "franchise", shop_id: "gid://shopify/Metaobject/78", handle: "kaiju", name: "Kaiju No. 8", name_key: "kaijuno8",
+                                     data: { "category" => "Anime and Manga" }, read_at: 1.day.ago)
+      directory.link_entry(other, id: stored.shop_id, name: "Kaiju No. 8", type: "franchise", created: true)
+
+      expect(other.reload.shopify_metaobject_id).to eq(stored.shop_id)
+      expect(ShopReference.where(shop_id: stored.shop_id).sole).to have_attributes(data: { "category" => "Anime and Manga" }, read_at: stored.reload.read_at)
+    end
+
+    it "is one step: a link that cannot be stored leaves nothing behind" do
+      allow(Shopify::References).to receive(:add_entry).and_raise(ActiveRecord::RecordInvalid)
+
+      expect { directory.link_entry(franchise, id: id, name: "Sakamoto Day", type: "franchise") }.to raise_error(ActiveRecord::RecordInvalid)
+
+      expect(franchise.reload.shopify_metaobject_id).to be_nil
+      expect(directory.find("Sakamoto Day")).to be_nil
+    end
+  end
+
+  describe "#unlink_entry" do
+    it "takes the link away and nothing else: the franchise, its spellings and its category stay" do
+      franchise = create(:franchise, name: "Sakamoto Days", status: "confirmed", category: "Anime and Manga", shopify_metaobject_id: "gid://shopify/Metaobject/77")
+      directory.add_alias(franchise, "SakaDays")
+
+      directory.unlink_entry(franchise)
+
+      expect(franchise.reload).to have_attributes(shopify_metaobject_id: nil, status: "confirmed", category: "Anime and Manga")
+      expect(directory.find("SakaDays")).to eq(franchise)
+    end
+  end
+
+  describe "#merge" do
+    let(:person) { { category_set_by: "anna@example.com", category_set_at: Time.zone.local(2026, 12, 20, 9) } }
+
+    # Review of #115: a person's category is not lost with the row.
+    it "keeps the category a person chose where the remaining franchise has none, with who chose it and when" do
+      proposal = create(:franchise, name: "Sakamoto Days", status: "confirmed", category: "Anime and Manga", **person)
+      remaining = create(:franchise, name: "Sakamoto", status: "confirmed")
+
+      directory.merge(proposal, into: remaining)
+
+      expect(remaining.reload).to have_attributes(category: "Anime and Manga", **person)
+      expect(directory.find("Sakamoto Days")).to eq(remaining)
+    end
+
+    it "leaves the remaining franchise's own category, and gives it none where neither has one" do
+      proposal = create(:franchise, name: "Sakamoto Days", category: "Anime and Manga", **person)
+      remaining = create(:franchise, name: "Sakamoto", category: "Computer Games", category_set_by: "ben@example.com")
+      directory.merge(proposal, into: remaining)
+      expect(remaining.reload).to have_attributes(category: "Computer Games", category_set_by: "ben@example.com")
+
+      directory.merge(create(:franchise, name: "Kaiju"), into: (bare = create(:franchise, name: "Kaiju No. 8")))
+      expect(bare.reload).to have_attributes(category: nil, category_set_by: nil, category_set_at: nil)
+    end
+  end
+
   describe "characters" do
     it "finds the franchise of a character, whichever way round the name is written" do
       franchise = create(:franchise, name: "Jujutsu Kaisen")

@@ -119,6 +119,8 @@ RSpec.describe "Admin authentication", type: :request do
     [ :patch, "/admin/franchises/:franchise_id/confirm" ],
     [ :post, "/admin/franchises/:franchise_id/merge" ],
     [ :post, "/admin/franchises/:franchise_id/entry" ],
+    [ :post, "/admin/franchises/:franchise_id/same" ],
+    [ :post, "/admin/franchises/:franchise_id/unlink" ],
     [ :post, "/admin/description_instructions" ],
     [ :post, "/admin/description_instructions/reuse/:text_id" ],
     [ :post, "/admin/description_instructions/built_in" ],
@@ -170,7 +172,8 @@ RSpec.describe "Admin authentication", type: :request do
     when %r{/shop/discount\z} then { shop_variant: shop_variant.id, amount: "10", ends_on: Date.current.iso8601 }
     when %r{/preparation\z} then { prepared: { title: "Changed", character: "Changed" } }
     when %r{/admin/franchises/:franchise_id/merge\z} then { target_id: other_franchise.id }
-    when %r{/admin/franchises/:franchise_id/(confirm|entry)\z} then { category: "Anime and Manga", shop: "test-shop.myshopify.com" }
+    when %r{/admin/franchises/:franchise_id/(confirm|entry)\z} then { category: "Anime and Manga", shop: "test-shop.myshopify.com", name: franchise.name }
+    when %r{/admin/franchises/:franchise_id/same\z} then { entry_id: "gid://shopify/Metaobject/101" }
     when %r{\A/admin/franchises} then { franchise: { name: "Changed", category: "Anime and Manga" } }
     when %r{\A/admin/settings} then { value: "drafts", password: password, basis: "0", shop: "test-shop.myshopify.com" }
     when "/admin/description_instructions" then { description_instruction: Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(audience: "for someone else.") }

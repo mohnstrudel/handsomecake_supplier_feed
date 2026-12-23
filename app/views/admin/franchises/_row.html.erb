@@ -1,7 +1,8 @@
 <%# locals: (row:, list:) -%>
-<%# One franchise of the directory (Admin::FranchiseList::Row). No form here contacts the shop: "Confirm" and "Create in …" ask for the franchise's entry,
-    which FranchisePushJob creates after it checked everything again (#115). The one button that leads to a write is the row's btn-danger button, which names the shop's domain
-    and carries it, with the similar entries the row named, in its POST. A cell names itself where the row is laid out as a block (the heading row is out of sight then). %>
+<%# One franchise of the directory (Admin::FranchiseList::Row). No form here contacts the shop: "Confirm" and "Create … in …" ask for the franchise's entry,
+    which FranchisePushJob creates after it checked everything again (#115). The one button that leads to a write is the row's btn-danger button, which names the franchise
+    and the shop's domain and carries both, with a digest of the similar entries the row named, in its POST. "It is …" and "Forget the link" change the app's directory only.
+    A cell names itself where the row is laid out as a block (the heading row is out of sight then). %>
 <%
   franchise = row.franchise
   small = "btn btn-secondary btn-sm"
@@ -19,8 +20,8 @@
   </td>
   <td class="<%= cell %>" role="cell">
     <%= form_with url: admin_franchise_path(franchise), method: :patch, scope: :franchise, class: "flex max-w-md flex-col items-start gap-1.5" do |form| %>
-      <%= form.text_field :name, value: franchise.name, class: "field field-sm w-full", required: true, aria: { label: "Name" } %>
-      <%= form.text_field :official_name, value: franchise.official_name, placeholder: "Official name", class: "field field-sm w-full", aria: { label: "Official name" } %>
+      <%= form.text_field :name, value: franchise.name, class: "field field-sm w-full", required: true, id: nil, aria: { label: "Name" } %>
+      <%= form.text_field :official_name, value: franchise.official_name, placeholder: "Official name", class: "field field-sm w-full", id: nil, aria: { label: "Official name" } %>
       <%= form.submit "Rename", class: small %>
     <% end %>
     <% if franchise.aliases.any? || franchise.characters.any? %>
@@ -40,7 +41,7 @@
       <span class="text-xs text-muted"><%= categories.any? ? "chosen with “Confirm”" : "—" %></span>
     <% elsif categories.any? %>
       <%= form_with url: admin_franchise_path(franchise), method: :patch, scope: :franchise, class: "flex max-w-xs items-center gap-1.5" do |form| %>
-        <%= form.select :category, options_for_select(categories, franchise.category), { include_blank: "Category …" }, class: "field field-sm min-w-0 flex-1", required: true, aria: { label: "Category of #{franchise.name}" } %>
+        <%= form.select :category, options_for_select(categories, franchise.category), { include_blank: "Category …" }, class: "field field-sm min-w-0 flex-1", required: true, id: nil, aria: { label: "Category of #{franchise.name}" } %>
         <%= form.submit "Save", class: small %>
       <% end %>
       <% if franchise.category.present? && franchise.category_set_by.present? %>
@@ -55,57 +56,96 @@
     <% if row.entry %>
       <div class="text-sm">Entry “<%= row.entry.name %>”</div>
     <% elsif row.in_shop? %>
-      <div class="text-sm">Linked to an entry</div><div class="text-muted">that the latest reading does not have</div>
+      <div class="text-sm">Linked to an entry the shop no longer shows</div>
+      <div class="text-muted"><% if list.read_at %>The reading of <%= timestamp(list.read_at) %> does not have it.<% else %>The shop's entries were not read yet.<% end %></div>
+    <% elsif row.spelled.any? %>
+      <div class="text-sm">Not linked yet</div>
+      <div class="text-muted">The shop has <%= row.spelled.map { |entry| "“#{entry['name']}”" }.to_sentence %>, a spelling of it.</div>
     <% else %>
       <div class="text-sm text-muted"><%= list.read? ? "No entry" : "Not read" %></div>
     <% end %>
-    <% if (push = row.push) %>
+    <% push = row.push %>
+    <% case attempt_shown(row) %>
+    <% when :settled %>
+      <p class="mt-1 max-w-sm text-muted" data-attempt>Created for <%= push.requested_by %>, <%= timestamp(push.finished_at) %>. A later reading of the shop shows it.</p>
+    <% when :all %>
       <div class="mt-1 flex flex-wrap items-center gap-1.5" data-attempt>
         <%= attempt_badge(push) %>
         <span class="text-muted">for <%= push.requested_by %>, <%= timestamp(push.finished_at || push.started_at || push.created_at) %></span>
       </div>
       <% if push.created? %>
-        <p class="mt-1 max-w-sm text-muted">Created in <span class="whitespace-nowrap"><%= push.shop_domain %></span> with its name alone: add its collection in Shopify, as for the shop's other franchises.</p>
+        <p class="mt-1 max-w-sm text-muted">Created in <span class="break-all"><%= push.shop_domain %></span> with its name alone: add its collection in Shopify, as for the shop's other franchises.</p>
       <% elsif (detail = attempt_detail(push)) && !push.linked? %>
         <p class="mt-1 max-w-sm break-words <%= push.finished? && push.similar? ? 'text-muted' : 'text-error-ink' %>"><%= detail %></p>
+        <% if (hint = attempt_hint(row, list)) %><p class="mt-1 max-w-sm text-muted" data-hint><%= hint %></p><% end %>
       <% end %>
     <% end %>
     <% if renamed_since_created?(row) %>
-      <p class="mt-1 max-w-sm text-muted">The shop's entry is called “<%= row.entry.name %>”: rename it in Shopify. A rename here changes the directory only.</p>
+      <p class="mt-1 max-w-sm text-muted">The shop's entry is called “<%= row.entry.name %>”: rename it in Shopify. A rename here changes this list only.</p>
     <% end %>
   </td>
   <td class="<%= cell %> @5xl:pr-4" role="cell" data-decide>
     <div class="flex max-w-sm flex-col items-start gap-2">
       <% needs_category = categories.any? && row.category.nil? %>
-      <% asks = !row.in_shop? && !row.pending? && (franchise.proposed? || list.creates?) %>
-      <% if asks && row.similar.any? %>
-        <p class="text-xs text-ink" data-similar>
-          The shop has <%= row.similar.one? ? "a similar entry" : "similar entries" %>: <%= row.similar.map { |entry| "“#{entry['name']}”" }.to_sentence %>.
-          If “<%= franchise.name %>” is <%= row.similar.one? ? "that franchise" : "one of them" %>, choose it under “is the same as …”: nothing is created then.
-        </p>
+      <% undecided = !row.in_shop? && !row.pending? %>
+      <%# An entry under a spelling of the franchise is linked, by the person here or by the job: there is nothing to create. %>
+      <% asks = undecided && row.spelled.empty? && (franchise.proposed? || list.creates?) %>
+      <% candidates = undecided ? row.candidates : [] %>
+      <% if candidates.any? %>
+        <%# A person says which entry of the shop the franchise is. The list may be long: the first names stand in the sentence, the rest behind "and … more". %>
+        <% names = candidates.map { |entry| "“#{entry['name']}”" } %>
+        <div class="w-full text-xs text-ink" data-similar>
+          <p>
+            <% if row.spelled.any? %>
+              The shop has <%= names.first(6).to_sentence %>, which this list knows as a spelling of “<%= franchise.name %>”.
+            <% else %>
+              The shop has <%= candidates.one? ? "an entry with a similar name" : "entries with a similar name" %>: <%= names.first(6).join(", ") %><%= "." if names.size <= 6 %>
+            <% end %>
+          </p>
+          <% if names.size > 6 %>
+            <details class="mt-0.5"><summary class="cursor-pointer underline">and <%= names.size - 6 %> more</summary><p class="mt-0.5"><%= names.drop(6).join(", ") %>.</p></details>
+          <% end %>
+          <%= form_with url: same_admin_franchise_path(franchise), method: :post, class: "mt-1.5 flex w-full max-w-xs flex-wrap items-center gap-1.5", data: { same_form: true } do %>
+            <% if candidates.one? %>
+              <%= hidden_field_tag :entry_id, candidates.first["id"], id: nil %>
+              <%= button_tag type: "submit", class: "#{small} max-w-full whitespace-normal text-left" do %>It is <%= names.first %><% end %>
+            <% else %>
+              <%= select_tag :entry_id, options_for_select(candidates.map { |entry| [ entry["name"], entry["id"] ] }), include_blank: "It is …", class: "field field-sm min-w-0 flex-1", required: true, id: nil, aria: { label: "The entry of the shop that #{franchise.name} is" } %>
+              <%= submit_tag "It is this one", class: small %>
+            <% end %>
+          <% end %>
+          <p class="mt-1 text-muted">Then “<%= franchise.name %>” <%= "is confirmed and " if franchise.proposed? %>belongs to that entry. Nothing is created, and nothing is sent to the shop.</p>
+        </div>
       <% end %>
       <% if asks %>
         <%= form_with url: (franchise.proposed? ? confirm_admin_franchise_path(franchise) : entry_admin_franchise_path(franchise)), method: (franchise.proposed? ? :patch : :post),
                       class: "flex w-full flex-col items-start gap-1.5", data: { entry_form: true } do %>
           <% if franchise.proposed? ? categories.any? : needs_category %>
-            <%= select_tag :category, options_for_select(categories, franchise.category), include_blank: "Category …", class: "field field-sm w-full max-w-xs", required: true, aria: { label: "Category of #{franchise.name}" } %>
+            <%= select_tag :category, options_for_select(categories, franchise.category), include_blank: "Category …", class: "field field-sm w-full max-w-xs", required: true, id: nil, aria: { label: "Category of #{franchise.name}" } %>
           <% end %>
           <% if list.creates? %>
-            <%# The shop this row named: nothing is created when another one is configured by then. %>
+            <%# What this button named: the shop, the franchise's name and the similar entries of the row. Nothing is created where one of them is another by then. %>
             <%= hidden_field_tag :shop, list.domain, id: nil %>
-            <% row.similar.each do |entry| %><%= hidden_field_tag "similar[]", entry["id"], id: nil %><% end %>
-            <%# The label may wrap; the domain stays in one piece. %>
-            <%= button_tag type: "submit", class: "btn btn-danger btn-sm max-w-full flex-wrap gap-x-1 gap-y-0 whitespace-normal" do %><span><%= entry_action(row) %></span> <span class="whitespace-nowrap"><%= list.domain %></span><% end %>
+            <%= hidden_field_tag :name, franchise.name, id: nil %>
+            <%= hidden_field_tag :seen, row.seen, id: nil %>
+            <%# The label may wrap, and a long domain breaks inside the button. %>
+            <%= button_tag type: "submit", class: "btn btn-danger btn-sm max-w-full flex-wrap gap-x-1 gap-y-0 whitespace-normal text-left" do %><span class="min-w-0 break-words"><%= entry_action(row) %></span> <span class="min-w-0 break-all"><%= list.domain %></span><% end %>
           <% else %>
             <%= submit_tag "Confirm", class: "btn btn-primary btn-sm" %>
           <% end %>
+        <% end %>
+      <% end %>
+      <% if row.gone && !row.pending? %>
+        <%= form_with url: unlink_admin_franchise_path(franchise), method: :post, class: "w-full", data: { unlink_form: true } do %>
+          <p class="mb-1.5 text-xs text-ink">If the entry was deleted in Shopify, forget the link: the row then says how “<%= franchise.name %>” gets an entry again. Nothing is sent to the shop.</p>
+          <%= submit_tag "Forget the link", class: small %>
         <% end %>
       <% end %>
       <% others = list.rows.map(&:franchise).reject { |other| other == franchise } %>
       <% if others.any? %>
         <% entry_stays = " Its entry in the shop stays there: remove it in Shopify if it is not needed." if franchise.shopify_metaobject_id.present? %>
         <%= form_with url: merge_admin_franchise_path(franchise), method: :post, class: "flex w-full max-w-xs items-center gap-1.5", data: { turbo_confirm: "Make \"#{franchise.name}\" a spelling of the chosen franchise? Its products go over.#{entry_stays} This cannot be undone." } do %>
-          <%= select_tag :target_id, options_for_select(others.map { |other| [ other.name, other.id ] }), include_blank: "is the same as …", class: "field field-sm min-w-0 flex-1", aria: { label: "The franchise it belongs to" } %>
+          <%= select_tag :target_id, options_for_select(others.map { |other| [ other.name, other.id ] }), include_blank: "is the same as …", class: "field field-sm min-w-0 flex-1", id: nil, aria: { label: "The franchise it belongs to" } %>
           <%= submit_tag "Merge", class: small %>
         <% end %>
       <% end %>

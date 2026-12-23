@@ -8,10 +8,14 @@ module Admin
   class FranchiseList
     # entry: the shop's entry (a ShopReference), nil where the reading has
     # none. shop_category: what more than half of the shop's products of
-    # the franchise carry; it comes before a person's category. similar:
-    # the shop's entries with a similar name ([{ "id", "name" }]), for a
-    # franchise without an entry. push: its latest attempt (FranchisePush).
-    Row = Data.define(:franchise, :products, :entry, :shop_category, :similar, :push) do
+    # the franchise carry; it comes before a person's category. spelled:
+    # the shop's entries under the official name or a known spelling of a
+    # franchise without an entry ([{ "id", "name", "handle" }]): the
+    # reading has them and no link was made yet. similar: its entries with
+    # a similar name, likewise. gone: the franchise is linked to an entry
+    # the latest reading does not have. push: its latest attempt
+    # (FranchisePush).
+    Row = Data.define(:franchise, :products, :entry, :shop_category, :spelled, :similar, :gone, :push) do
       # What a product of the franchise gets, and whose word it is.
       def category = shop_category || franchise.category.presence
       # The franchise has its entry: by its link, or by its name in the reading.
@@ -20,6 +24,11 @@ module Admin
       def pending? = push&.pending? == true
       # The latest attempt ended, or was dropped, without an entry.
       def tried? = !push.nil? && !pending? && !push.in_shop?
+      # The entries of the shop a person may say the franchise is.
+      def candidates = spelled + similar
+      # What the row's button carries of the similar entries it named: the
+      # request holds only where the row still names the same ones.
+      def seen = Digest::SHA256.hexdigest(similar.map { |found| found["id"] }.sort.join("\n")).first(32)
     end
 
     attr_reader :categories, :domain
@@ -34,12 +43,18 @@ module Admin
     # nothing is known of the shop's entries or its categories.
     def read? = !@references.empty?
 
+    # When the shop's entries were last read (nil: never).
+    def read_at = @references.read_at
+
+    # The kind of entry the shop's franchises are (nil: not read).
+    def franchise_type = @references.franchise_type
+
     # Why the page creates no entry now, as a sentence; nil where it does.
     # The switch is the owner's, as for every push from the admin interface.
     def not_creating
-      return "Pushes from the admin interface are not released (SHOPIFY_ADMIN_PUSH_ENABLED, an owner switch on the settings page)" unless FeedSettings.shopify_admin_push_enabled?
+      return "the owner's switch for writing to the shop from these pages is off (Settings, SHOPIFY_ADMIN_PUSH_ENABLED)" unless FeedSettings.shopify_admin_push_enabled?
 
-      "Shopify is not configured" unless FeedSettings.shopify_configured?
+      "the app is not connected to a shop" unless FeedSettings.shopify_configured?
     end
 
     def creates? = not_creating.nil?
@@ -64,9 +79,12 @@ module Admin
 
     def row(franchise, products, push)
       entry = @references.franchise_entry(franchise)
-      in_shop = franchise.shopify_metaobject_id.present? || entry.present?
+      linked = franchise.shopify_metaobject_id.present?
+      in_shop = linked || entry.present?
+      spelled = in_shop ? [] : spelled_as(franchise)
+      similar = in_shop ? [] : similar_to(franchise, push).reject { |found| spelled.any? { |known| known["id"] == found["id"] } }
       Row.new(franchise: franchise, products: products, entry: entry, shop_category: entry&.data&.dig("category").presence,
-              similar: in_shop ? [] : similar_to(franchise, push), push: push)
+              spelled: spelled, similar: similar, gone: linked && entry.nil? && read?, push: push)
     end
 
     def place(row)
@@ -75,15 +93,30 @@ module Admin
       row.in_shop? ? 2 : 1
     end
 
+    # The shop's entries under the official name or a spelling of the
+    # franchise, where none has its name: the creation would link such an
+    # entry (Franchises::ShopEntry), so the row offers the link, not a
+    # creation.
+    def spelled_as(franchise)
+      keys = ([ Imports::Names.title_key(franchise.official_name) ] + franchise.aliases.map(&:name_key)).compact_blank.uniq
+      keys.flat_map { |key| entries_by_key.fetch(key, []) }.uniq.map { |entry| named(entry) }
+    end
+
     # The shop's entries with a similar name: those of the latest reading,
     # and those the latest attempt's own reading found, which the stored
     # reading may lack. Naming them is what lets the next attempt pass.
     def similar_to(franchise, push)
-      names = [ franchise.name, franchise.official_name ].compact
-      stored = shop_entries.select { |entry| names.any? { |name| Franchises::Similarity.similar?(name, entry.name) } }.map { |entry| { "id" => entry.shop_id, "name" => entry.name } }
-      (stored + Array(push&.similar_entries).grep(Hash).map { |entry| entry.slice("id", "name") }).uniq { |entry| entry["id"] }
+      names = [ franchise.name, franchise.official_name ].compact.map { |name| Franchises::Similarity.read(name) }
+      stored = read_entries.select { |_entry, read| names.any? { |name| Franchises::Similarity.similar?(name, read) } }.map { |entry, _read| named(entry) }
+      (stored + Array(push&.similar_entries).grep(Hash).map { |entry| entry.slice("id", "name", "handle") }).uniq { |entry| entry["id"] }
     end
 
+    def named(entry) = { "id" => entry.shop_id, "name" => entry.name, "handle" => entry.handle }
+
     def shop_entries = @shop_entries ||= @references.entries(@references.franchise_type)
+    def entries_by_key = @entries_by_key ||= shop_entries.group_by(&:name_key)
+    # Each entry with its name as the similarity rule reads it, read once
+    # for all franchises of the page.
+    def read_entries = @read_entries ||= shop_entries.map { |entry| [ entry, Franchises::Similarity.read(entry.name) ] }
   end
 end

@@ -15,28 +15,64 @@ RSpec.describe Franchises::Lock do
     connection&.close
   end
 
-  def hold_lock(connection) = connection.exec("SELECT pg_advisory_lock(#{described_class::NAMESPACE}, #{described_class::KEY})")
+  def key = "#{described_class::NAMESPACE}, #{described_class::KEY}"
+  # Without waiting: an example that left the lock behind makes the next one fail, not hang.
+  def hold_lock(connection) = expect(connection.exec("SELECT pg_try_advisory_lock(#{key})").getvalue(0, 0)).to eq("t")
+  def give_back(connection) = connection.exec("SELECT pg_advisory_unlock(#{key})")
+  def free?(connection) = connection.exec("SELECT pg_try_advisory_lock(#{key})").getvalue(0, 0) == "t" && give_back(connection).getvalue(0, 0) == "t"
+  def no_wait = { wait: 0, sleeper: ->(_seconds) { raise "slept" } }
 
-  it "grants the lock when nobody holds it and releases it afterwards" do
-    expect(2.times.map { described_class.with_entries { |acquired| acquired } }).to eq([ true, true ])
+  it "grants the lock when nobody holds it and gives it back afterwards: another session gets it at once" do
+    expect(described_class.with_entries(**no_wait) { |acquired| acquired }).to be(true)
+
+    other_session { |connection| expect(free?(connection)).to be(true) }
+    expect(described_class.with_entries(**no_wait) { |acquired| acquired }).to be(true)
   end
 
   it "does not grant the lock while another session holds it, and grants it once that session gave it back" do
     other_session do |connection|
       hold_lock(connection)
-      expect(described_class.with_entries { |acquired| acquired }).to be(false)
+      expect(described_class.with_entries(**no_wait) { |acquired| acquired }).to be(false)
 
       # Given back by the session itself: a closed connection gives it back too, but not before the server noticed.
-      connection.exec("SELECT pg_advisory_unlock(#{described_class::NAMESPACE}, #{described_class::KEY})")
-      expect(described_class.with_entries { |acquired| acquired }).to be(true)
+      give_back(connection)
+      expect(described_class.with_entries(**no_wait) { |acquired| acquired }).to be(true)
     end
   end
 
-  it "releases the lock when the block raises" do
-    expect { described_class.with_entries { raise "boom" } }.to raise_error("boom")
+  it "gives the lock back when the block raises" do
+    expect { described_class.with_entries(**no_wait) { raise "boom" } }.to raise_error("boom")
 
+    other_session { |connection| expect(free?(connection)).to be(true) }
+  end
+
+  # Review of #115: two confirmations seconds apart are both created. The
+  # second waits for the first instead of ending as "not created".
+  it "waits for a creation under way, and is granted the lock once that one gave it back" do
     other_session do |connection|
-      expect(connection.exec("SELECT pg_try_advisory_lock(#{described_class::NAMESPACE}, #{described_class::KEY})").getvalue(0, 0)).to eq("t")
+      hold_lock(connection)
+      pauses = []
+      sleeper = lambda do |seconds|
+        pauses << seconds
+        give_back(connection) if pauses.size == 2
+      end
+
+      expect(described_class.with_entries(sleeper: sleeper) { |acquired| acquired }).to be(true)
+      expect(pauses).to eq([ 0.5, 0.5 ])
+    end
+  end
+
+  it "gives up after its time, and not before: 45 seconds" do
+    other_session do |connection|
+      hold_lock(connection)
+      times = [ 0, 0.5, 44.9, 45 ]
+      pauses = []
+
+      granted = described_class.with_entries(sleeper: ->(seconds) { pauses << seconds }, clock: -> { times.shift || raise("asked for the time once more") }) { |acquired| acquired }
+
+      expect(granted).to be(false)
+      expect(pauses).to eq([ 0.5, 0.5 ])
+      expect(described_class::WAIT).to eq(45.seconds)
     end
   end
 
@@ -53,6 +89,7 @@ RSpec.describe Franchises::Lock do
     Shopify::ReferenceSync.call(client: shopify_client)
     shopify_requests.clear
     franchise = create(:franchise, name: "Sakamoto Days", status: "confirmed")
+    stub_const("Franchises::Lock::WAIT", 0)
 
     other_session do |connection|
       hold_lock(connection)

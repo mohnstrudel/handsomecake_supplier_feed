@@ -28,16 +28,46 @@ module Admin
       push.started_at ? FranchisePush::NEVER_FINISHED : FranchisePush::NEVER_TAKEN_UP
     end
 
+    # How much of the latest attempt the row shows. All of it while the
+    # franchise has no entry, and while its entry is the one the attempt
+    # gave it. Nothing where the entry came another way since (made by
+    # hand and read, or a person said which one it is), or where a person
+    # forgot the link the attempt made: the attempt's sentence would be
+    # about something that no longer holds. :settled where the attempt did
+    # not know what the shop did, the franchise is linked to its entry, and
+    # a later reading of the shop shows that entry under the name.
+    def attempt_shown(row)
+      push = row.push or return :none
+      return (push.in_shop? ? :none : :all) unless row.in_shop?
+      return :all if push.pending?
+      return :none unless push.shopify_metaobject_id.present? && push.shopify_metaobject_id == row.franchise.shopify_metaobject_id
+      return :all unless push.unknown?
+
+      read_since?(row) ? :settled : :all
+    end
+
+    # What a person can do after an attempt whose outcome is not known,
+    # from what holds now: a stored sentence names no button.
+    def attempt_hint(row, list)
+      push = row.push
+      return nil if push.nil? || push.pending? || row.in_shop? || !(push.unknown? || push.interrupted?)
+      return "\"Try again\" is safe: it reads the shop first, and links the entry if it is there." if list.creates?
+
+      "If it is there, open a product's page and press \"Read the shop's entries again\": it is linked then."
+    end
+
     # The words of the one button that writes to the shop, which the view
-    # ends with the shop's domain: "Confirm and create in ‹domain›". "Not
-    # the same" where the row names similar entries of the shop: pressing
-    # it is the person's word that it is none of them.
+    # ends with the shop's domain: "Confirm and create "Sakamoto Days" in
+    # ‹domain›". It names what is created: the name the franchise has, not
+    # one typed into the field beside it and not saved. "Not the same"
+    # where the row names similar entries of the shop: pressing it is the
+    # person's word that it is none of them.
     def entry_action(row)
-      action = if row.franchise.proposed? then "confirm and create in"
-      elsif row.tried? then "try again in"
-      else "create in"
-      end
-      row.similar.any? ? "Not the same: #{action}" : action.upcase_first
+      name = "“#{row.franchise.name}”"
+      action = row.franchise.proposed? ? "confirm and create #{name} in" : "create #{name} in"
+      return "Not the same: #{action}" if row.similar.any?
+
+      row.tried? && !row.franchise.proposed? ? "Try again: #{action}" : action.upcase_first
     end
 
     # The shop's entry was created under another name than the franchise
@@ -45,6 +75,14 @@ module Admin
     # value of the shop, which the app never replaces).
     def renamed_since_created?(row)
       row.push&.created? && row.entry.present? && row.entry.name != row.franchise.name
+    end
+
+    private
+
+    # The entry's row comes from a reading of the shop, not from the
+    # attempt that added it, and has the franchise's name.
+    def read_since?(row)
+      row.entry.present? && !row.entry.data.key?(Shopify::References::ADDED) && Franchises::Similarity.same?(row.entry.name, row.franchise.name)
     end
   end
 end

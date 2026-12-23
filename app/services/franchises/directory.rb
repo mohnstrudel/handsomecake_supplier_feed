@@ -90,6 +90,32 @@ module Franchises
       true
     end
 
+    # The shop's entry is the franchise's (#115): the link, the shop's
+    # spelling as another one of the franchise, and the entry's row in the
+    # stored references, so that the next plan finds it without another
+    # reading. What a reading of the references does for an entry of the
+    # franchise's name (Franchises::ShopSync), without a request: for the
+    # entry the app has just created or found in the shop
+    # (Franchises::ShopEntry), and for the one a person says it is (the
+    # page "Franchises"). created: whether the app created the entry.
+    def link_entry(franchise, id:, name:, type:, handle: nil, created: false, now: Time.current)
+      Franchise.transaction do
+        franchise.update!(shopify_metaobject_id: id)
+        add_alias(franchise, name)
+        Shopify::References.add_entry(type: type, shop_id: id, handle: handle, name: name, created: created, now: now) unless ShopReference.exists?(shop_id: id)
+      end
+      franchise
+    end
+
+    # A person says the entry the franchise is linked to is gone from the
+    # shop (deleted there): the franchise is without an entry again, and
+    # the page offers what it offers for one. Nothing is sent, and a new
+    # entry is created only after the shop was read (Franchises::ShopEntry).
+    def unlink_entry(franchise)
+      franchise.update!(shopify_metaobject_id: nil)
+      franchise
+    end
+
     # A person names the franchise. The old names stay as spellings, so that
     # it is still found under them.
     def rename(franchise, name:, official_name: nil)
@@ -108,10 +134,15 @@ module Franchises
 
     # A proposed franchise turns out to be one the directory already has:
     # its spellings, characters and products go over, and it is removed.
+    # The category a person chose for it goes over too where the remaining
+    # franchise has none: their word is not lost with the row.
     def merge(franchise, into:)
       raise ArgumentError, "A franchise cannot be merged into itself." if franchise == into
 
       Franchise.transaction do
+        if into.category.blank? && franchise.category.present?
+          into.update!(category: franchise.category, category_set_by: franchise.category_set_by, category_set_at: franchise.category_set_at)
+        end
         FranchiseAlias.where(franchise_id: franchise.id).update_all(franchise_id: into.id)
         known = FranchiseCharacter.where(franchise_id: into.id).pluck(:name_key)
         FranchiseCharacter.where(franchise_id: franchise.id).where.not(name_key: known).update_all(franchise_id: into.id)

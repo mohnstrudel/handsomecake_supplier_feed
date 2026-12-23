@@ -34,7 +34,7 @@ RSpec.describe Franchises::ShopEntry do
       result = give_entry
 
       entry = shop.entries.sole
-      expect(result).to have_attributes(status: "created", shopify_metaobject_id: entry["id"], similar: [], detail: "The entry \"Sakamoto Days\" was created and read back.")
+      expect(result).to have_attributes(status: "created", shopify_metaobject_id: entry["id"], similar: [], detail: "The entry \"Sakamoto Days\" was created, and the shop shows it.")
       expect(created).to eq([ { "metaobject" => { "type" => "franchise", "fields" => [ { "key" => "name", "value" => "Sakamoto Days" } ], "capabilities" => { "publishable" => { "status" => "ACTIVE" } } } } ])
       expect(entry).to include("displayName" => "Sakamoto Days", "type" => "franchise", "status" => "ACTIVE")
       expect(franchise.reload).to have_attributes(shopify_metaobject_id: entry["id"], status: "confirmed")
@@ -67,7 +67,7 @@ RSpec.describe Franchises::ShopEntry do
       result = give_entry
 
       expect(result).to have_attributes(status: "unknown", shopify_metaobject_id: shop.entries.sole["id"])
-      expect(result.detail).to include("does not show it as a franchise entry named \"Sakamoto Days\" (it shows \"Something else\")", "The franchise is linked to it.")
+      expect(result.detail).to eq("The shop accepted the entry and does not show it as a franchise named \"Sakamoto Days\" (it shows \"Something else\"). The franchise is linked to it: look at the entry in Shopify (Content, Metaobjects).")
       expect(statuses(result).last).to eq(%w[read_back failed])
       expect(franchise.reload.shopify_metaobject_id).to eq(shop.entries.sole["id"])
     end
@@ -78,7 +78,7 @@ RSpec.describe Franchises::ShopEntry do
       result = give_entry
 
       expect(result.status).to eq("unknown")
-      expect(result.detail).to start_with("The shop accepted the entry (gid://shopify/Metaobject/").and include("look at it in Shopify")
+      expect(result.detail).to eq("The shop accepted the entry and does not show it as a franchise named \"Sakamoto Days\". The franchise is linked to it: look at the entry in Shopify (Content, Metaobjects).")
       expect(created.size).to eq(1)
     end
   end
@@ -91,7 +91,7 @@ RSpec.describe Franchises::ShopEntry do
 
       result = give_entry
 
-      expect(result).to have_attributes(status: "linked", shopify_metaobject_id: entry["id"], detail: "The shop had the entry \"SAKAMOTO-DAYS\" already: it is linked, and nothing was created.")
+      expect(result).to have_attributes(status: "linked", shopify_metaobject_id: entry["id"], detail: "The shop already had the entry \"SAKAMOTO-DAYS\": it is linked now, and nothing was created.")
       expect(shop.mutations).to be_empty
       expect(shopify_operations).to eq(%w[PushScopes PushEntryType PushEntries])
       expect(franchise.reload.shopify_metaobject_id).to eq(entry["id"])
@@ -118,8 +118,8 @@ RSpec.describe Franchises::ShopEntry do
 
       expect(result.status).to eq("blocked")
       expect(result.detail).to eq(
-        "The shop has 2 entries of the name or a spelling of \"Sakamoto Days\" (\"Sakamoto Days\", \"sakamoto days\"): which one is meant is not guessed. " \
-        "Remove one in Shopify, then read the shop's entries again. Nothing was sent."
+        "The shop has 2 entries that could be \"Sakamoto Days\" (\"Sakamoto Days\", \"sakamoto days\"), and the app does not guess which one is meant. " \
+        "Remove one of them in Shopify, then open a product's page and press \"Read the shop's entries again\". Nothing was sent."
       )
       expect(shop.mutations).to be_empty
       expect(franchise.reload.shopify_metaobject_id).to be_nil
@@ -131,7 +131,8 @@ RSpec.describe Franchises::ShopEntry do
 
       result = give_entry
 
-      expect(result).to have_attributes(status: "blocked", detail: "The shop's entry \"Sakamoto Days\" is the entry of \"Sakamoto\" in the directory: say that \"Sakamoto Days\" is the same as it. Nothing was sent.")
+      expect(result).to have_attributes(status: "blocked", detail: "The shop's entry \"Sakamoto Days\" already belongs to \"Sakamoto\" in this list. If \"Sakamoto Days\" is the same franchise, " \
+                                                                 "choose \"Sakamoto\" under \"is the same as …\" in the row of \"Sakamoto Days\". Nothing was sent.")
       expect(shop.mutations).to be_empty
       expect(franchise.reload.shopify_metaobject_id).to be_nil
     end
@@ -153,8 +154,8 @@ RSpec.describe Franchises::ShopEntry do
     it "creates nothing on a reading that does not end, comes without its end, or fails" do
       endless = shopify_ok({ "metaobjects" => ShopifyHelpers.page([], more: true, cursor: "again") })
       cut = shopify_ok({ "metaobjects" => { "nodes" => [] } })
-      { endless => "The shop's list of franchise entries did not end after 40 pages. Nothing was sent.",
-        cut => "The shop's list of franchise entries came without its end. Nothing was sent.",
+      { endless => "The shop's list of franchises did not end after 40 pages. Nothing was sent.",
+        cut => "The shop's list of franchises came without its end. Nothing was sent.",
         { status: 500, body: "" } => "Reading the shop failed: Shopify answered HTTP 500 (RequestError). Nothing was sent." }.each do |answer, detail|
         shop.respond("PushEntries", answer)
 
@@ -182,8 +183,9 @@ RSpec.describe Franchises::ShopEntry do
       result = give_entry
 
       expect(result.status).to eq("similar")
-      expect(result.similar).to eq([ { "id" => near["id"], "name" => "Sakamoto Day" }, { "id" => part["id"], "name" => "Sakamoto" } ])
-      expect(result.detail).to start_with("The shop has similar entries the page had not shown: \"Sakamoto Day\", \"Sakamoto\".").and end_with("Nothing was sent.")
+      expect(result.similar).to eq([ { "id" => near["id"], "name" => "Sakamoto Day", "handle" => "sakamoto-day" }, { "id" => part["id"], "name" => "Sakamoto", "handle" => "sakamoto" } ])
+      # What happened, and no button: the page says what to do, from what holds when it is read.
+      expect(result.detail).to eq("The shop has entries with a similar name that the page had not shown yet: \"Sakamoto Day\", \"Sakamoto\". Nothing was sent.")
       expect(shop.mutations).to be_empty
       expect(franchise.reload.shopify_metaobject_id).to be_nil
     end
@@ -195,7 +197,7 @@ RSpec.describe Franchises::ShopEntry do
       result = give_entry(shown: [ near["id"] ])
 
       expect(result.status).to eq("similar")
-      expect(result.detail).to start_with("The shop has a similar entry the page had not shown: \"Sakamoto\".")
+      expect(result.detail).to eq("The shop has an entry with a similar name that the page had not shown yet: \"Sakamoto\". Nothing was sent.")
       expect(result.similar.map { |entry| entry["id"] }).to eq([ near["id"], part["id"] ])
       expect(shop.mutations).to be_empty
     end
@@ -206,7 +208,8 @@ RSpec.describe Franchises::ShopEntry do
 
       result = give_entry(shown: [ part["id"], near["id"], "gid://shopify/Metaobject/1" ])
 
-      expect(result).to have_attributes(status: "created", similar: [ { "id" => near["id"], "name" => "Sakamoto Day" }, { "id" => part["id"], "name" => "Sakamoto" } ])
+      expect(result).to have_attributes(status: "created")
+      expect(result.similar.map { |entry| entry["name"] }).to eq([ "Sakamoto Day", "Sakamoto" ])
       expect(created.size).to eq(1)
     end
 
@@ -227,8 +230,8 @@ RSpec.describe Franchises::ShopEntry do
 
       expect(result).to have_attributes(
         status: "blocked",
-        detail: "A franchise entry needs more than a name (required: collection, seo_image): create \"Sakamoto Days\" in Shopify (Content, Metaobjects), " \
-                "then read the shop's entries again. Nothing was sent."
+        detail: "The shop wants more than a name for a new franchise (it requires: collection, seo_image), and the app fills in the name only. " \
+                "Create \"Sakamoto Days\" in Shopify (Content, Metaobjects), then open a product's page and press \"Read the shop's entries again\". Nothing was sent."
       )
       expect(shopify_operations).to eq(%w[PushScopes PushEntryType])
       expect(shop.mutations).to be_empty
@@ -244,7 +247,7 @@ RSpec.describe Franchises::ShopEntry do
     it "is a type without a field for the name, or one the shop does not know" do
       open_shop
       shop.name_field = nil
-      expect(give_entry.detail).to start_with("A franchise entry needs more than a name (the shop names no such kind of entry, or no field for its name)")
+      expect(give_entry.detail).to start_with("The app could not find out how the shop names a franchise: the shop has no such list, or the list has no field for the name. Create \"Sakamoto Days\" in Shopify")
 
       shop.respond("PushEntryType", shopify_ok({ "metaobjectDefinitionByType" => nil }))
       expect(give_entry.status).to eq("blocked")
@@ -256,7 +259,7 @@ RSpec.describe Franchises::ShopEntry do
 
       result = give_entry
 
-      expect(result).to have_attributes(status: "blocked", detail: "The shop has not granted the app write_metaobjects: release a version of the app with it and approve it in the shop. Nothing was sent.")
+      expect(result).to have_attributes(status: "blocked", detail: "The app may not create entries in the shop yet: the shop has to grant it the permission write_metaobjects (approve the app's new version in Shopify). Nothing was sent.")
       expect(shopify_operations).to eq(%w[PushScopes])
     end
 
@@ -266,7 +269,7 @@ RSpec.describe Franchises::ShopEntry do
       expect(give_entry).to have_attributes(status: "blocked", detail: "\"Sakamoto Days\" is not confirmed. Nothing was sent.")
 
       franchise.update!(status: "confirmed", shopify_metaobject_id: "gid://shopify/Metaobject/9")
-      expect(give_entry).to have_attributes(status: "blocked", detail: "\"Sakamoto Days\" has its entry in the shop already (gid://shopify/Metaobject/9). Nothing was sent.")
+      expect(give_entry).to have_attributes(status: "blocked", detail: "\"Sakamoto Days\" has its entry in the shop already. Nothing was sent.")
       expect(shopify_requests).to be_empty
     end
 
@@ -306,7 +309,7 @@ RSpec.describe Franchises::ShopEntry do
       result = give_entry(client: shopify_client)
 
       expect(result.status).to eq("failed")
-      expect(result.detail).to start_with("The shop did not carry the creation out: This client only reads.")
+      expect(result.detail).to start_with("The shop did not carry the request out: This client only reads.")
       expect(shop.mutations).to be_empty
       expect(franchise.reload.shopify_metaobject_id).to be_nil
     end
@@ -332,7 +335,7 @@ RSpec.describe Franchises::ShopEntry do
       result = give_entry
 
       expect(result.status).to eq("failed")
-      expect(result.detail).to start_with("The shop did not carry the creation out: Access denied for metaobjectCreate field.").and end_with("Nothing was created.")
+      expect(result.detail).to start_with("The shop did not carry the request out: Access denied for metaobjectCreate field.").and end_with("Nothing was created.")
       expect(created.size).to eq(1)
     end
   end
@@ -348,7 +351,7 @@ RSpec.describe Franchises::ShopEntry do
       result = give_entry
 
       expect(result.status).to eq("unknown")
-      expect(result.detail).to include("whether the shop created it is not known here. Nothing is sent again by itself.", "Look in Shopify (Content, Metaobjects)")
+      expect(result.detail).to start_with("The request to create the entry failed (").and end_with("so the app does not know whether the shop created it. Nothing is sent again by itself. Look in Shopify (Content, Metaobjects) whether the entry is there.")
       expect(created.size).to eq(1)
       expect(a_request(:post, shopify_url).with { |request| request.body.include?("metaobjectCreate") }).to have_been_made.once
       expect(statuses(result).last).to eq(%w[create_entry unknown])
@@ -382,7 +385,7 @@ RSpec.describe Franchises::ShopEntry do
     it "is an answer without an ID" do
       shop.respond("CreateEntry", shopify_ok({ "metaobjectCreate" => { "metaobject" => nil, "userErrors" => [] } }))
 
-      expect(give_entry).to have_attributes(status: "unknown", detail: "The shop accepted the entry and named no ID. #{described_class::LOOK}")
+      expect(give_entry).to have_attributes(status: "unknown", detail: "The shop accepted the request and did not say which entry it created. Look in Shopify (Content, Metaobjects) whether the entry is there.")
       expect(franchise.reload.shopify_metaobject_id).to be_nil
     end
 
@@ -392,9 +395,114 @@ RSpec.describe Franchises::ShopEntry do
       result = give_entry
 
       expect(result.status).to eq("unknown")
-      expect(result.detail).to include("reading it back failed (Shopify answered HTTP 500 (RequestError).)", "The franchise is linked to it.")
+      expect(result.detail).to eq("The shop accepted the entry, and reading it back failed (Shopify answered HTTP 500 (RequestError).). The franchise is linked to it: look at the entry in Shopify (Content, Metaobjects).")
       expect(franchise.reload.shopify_metaobject_id).to eq(shop.entries.sole["id"])
       expect(created.size).to eq(1)
+    end
+  end
+
+  # Reading the shop takes time (review of #115): the franchise is read from
+  # the database once more right before the one request, and before a link.
+  describe "the franchise, read once more right before the request" do
+    before { open_shop }
+
+    def during_the_reading(&change) = shop.on("PushEntries") { change.call }
+    def now = Franchise.find(franchise.id)
+
+    it "sends nothing for a franchise that was renamed while the shop was read: the name a person confirmed is not the franchise's any more" do
+      during_the_reading { Franchises::Directory.new.rename(now, name: "Sakamoto Days Remix") }
+
+      result = give_entry
+
+      expect(result).to have_attributes(status: "blocked", detail: "The button named \"Sakamoto Days\", and the franchise is called \"Sakamoto Days Remix\" now. Nothing was sent.")
+      expect(shopify_operations).to eq(%w[PushScopes PushEntryType PushEntries])
+      expect(shop.mutations).to be_empty
+      expect(now.shopify_metaobject_id).to be_nil
+    end
+
+    it "sends nothing for a franchise that was merged into another, given an entry or is no longer confirmed by then" do
+      other = create(:franchise, name: "Hitman Stories", status: "confirmed")
+      { -> { Franchise.where(id: franchise.id).update_all(shopify_metaobject_id: "gid://shopify/Metaobject/9") } => "\"Sakamoto Days\" has its entry in the shop already. Nothing was sent.",
+        -> { Franchise.where(id: franchise.id).update_all(shopify_metaobject_id: nil, status: "proposed") } => "\"Sakamoto Days\" is not confirmed. Nothing was sent.",
+        -> { Franchises::Directory.new.merge(now, into: other) } => "\"Sakamoto Days\" is no longer in the list of franchises: it was merged into another one. Nothing was sent." }.each do |change, detail|
+        Franchise.where(id: franchise.id).update_all(shopify_metaobject_id: nil, status: "confirmed")
+        during_the_reading(&change)
+
+        expect(give_entry).to have_attributes(status: "blocked", detail: detail)
+      end
+      expect(shop.mutations).to be_empty
+      expect(shop.entries).to be_empty
+    end
+
+    it "links nothing either for a franchise that changed while the shop was read" do
+      shop.add_entry("franchise", "Sakamoto Days")
+      during_the_reading { Franchises::Directory.new.rename(now, name: "Sakamoto Days Remix") }
+
+      expect(give_entry).to have_attributes(status: "blocked", shopify_metaobject_id: nil)
+      expect(now.shopify_metaobject_id).to be_nil
+    end
+
+    it "takes the name the button named: a franchise called something else by now gets no request at all" do
+      result = described_class.new(client: shopify_client(allow_mutations: true)).call(franchise, name: "Sakamoto Day")
+
+      expect(result).to have_attributes(status: "blocked", detail: "The button named \"Sakamoto Day\", and the franchise is called \"Sakamoto Days\" now. Nothing was sent.")
+      expect(shopify_requests).to be_empty
+    end
+  end
+
+  # What the review's mutations of the link and the read-back survived.
+  describe "what a link and a read-back rest on" do
+    before { open_shop }
+
+    it "links no entry whose ID is not an entry's: the shop's answer is not taken on trust" do
+      shop.respond("PushEntries", shopify_ok({ "metaobjects" => ShopifyHelpers.page([ { "id" => "gid://shopify/Product/5", "handle" => "sakamoto-days", "displayName" => "Sakamoto Days" } ]) }))
+
+      result = give_entry
+
+      expect(result).to have_attributes(status: "blocked", detail: "The shop named the entry \"Sakamoto Days\" in a way the app does not understand. Nothing was sent.", shopify_metaobject_id: nil)
+      expect(franchise.reload.shopify_metaobject_id).to be_nil
+      expect(ShopReference.where(shop_id: "gid://shopify/Product/5")).to be_empty
+      expect(shop.mutations).to be_empty
+    end
+
+    it "is \"created\" only where the shop shows the entry as one of its franchises: another kind of entry under that ID is not known" do
+      shop.on("CreateEntry") { shop.entries.last["type"] = "studio" }
+
+      result = give_entry
+
+      expect(result.status).to eq("unknown")
+      expect(statuses(result).last).to eq(%w[read_back failed])
+    end
+
+    it "keeps the row the stored references have of an entry it links, and adds none beside it" do
+      entry = shop.add_entry("franchise", "SAKAMOTO DAYS")
+      stored = ShopReference.create!(kind: "entry", reference_type: "franchise", shop_id: entry["id"], handle: "sakamoto-days", name: "SAKAMOTO DAYS",
+                                     name_key: Shopify::References.key("SAKAMOTO DAYS"), data: { "category" => "Anime and Manga" }, read_at: 1.hour.ago)
+
+      expect(give_entry).to have_attributes(status: "linked", shopify_metaobject_id: entry["id"])
+
+      expect(ShopReference.where(shop_id: entry["id"]).sole).to have_attributes(id: stored.id, data: { "category" => "Anime and Manga" }, read_at: stored.reload.read_at)
+    end
+
+    it "marks the row it adds: created by the app, or found in the shop" do
+      give_entry
+      expect(ShopReference.find_by!(shop_id: franchise.reload.shopify_metaobject_id).data).to eq("created_by_import" => true)
+
+      other = create(:franchise, name: "Kaiju No. 8", status: "confirmed")
+      found = shop.add_entry("franchise", "Kaiju No. 8")
+      described_class.new(client: shopify_client(allow_mutations: true)).call(other)
+      expect(ShopReference.find_by!(shop_id: found["id"]).data).to eq("created_by_import" => false)
+    end
+
+    it "remembers the shop's spelling of an entry it links as a spelling of the franchise" do
+      directory = Franchises::Directory.new
+      # The official name as a person set it on the row before this build: no spelling of it is kept yet.
+      other = create(:franchise, name: "Tensura", status: "confirmed")
+      other.update!(official_name: "That Time I Got Reincarnated as a Slime")
+      shop.add_entry("franchise", "That time I got reincarnated as a SLIME!")
+      expect(directory.find("That time I got reincarnated as a SLIME!")).to be_nil
+      expect(described_class.new(client: shopify_client(allow_mutations: true)).call(other).status).to eq("linked")
+      expect(other.aliases.reload.map(&:name)).to include("That time I got reincarnated as a SLIME!")
     end
   end
 

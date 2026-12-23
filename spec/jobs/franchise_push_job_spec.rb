@@ -81,7 +81,7 @@ RSpec.describe FranchisePushJob do
 
     unseen = request_entry
     described_class.perform_now(unseen.id)
-    expect(unseen.reload).to have_attributes(status: "similar", similar_entries: [ { "id" => near["id"], "name" => "Sakamoto Day" } ])
+    expect(unseen.reload).to have_attributes(status: "similar", similar_entries: [ { "id" => near["id"], "name" => "Sakamoto Day", "handle" => "sakamoto-day" } ])
     expect(shop.mutations).to be_empty
 
     seen = request_entry(shown: [ near["id"] ])
@@ -99,6 +99,39 @@ RSpec.describe FranchisePushJob do
 
     expect(shop.sent("CreateEntry").size).to eq(1)
     expect(shopify_requests.size).to eq(sent)
+  end
+
+  # Review of #115: a request the page has long shown as "never taken up"
+  # creates nothing when a job gets to it after all.
+  it "takes up no request older than ten minutes: it ends as the page showed it, and nothing is read or sent" do
+    late = request_entry
+    FranchisePush.where(id: late.id).update_all(created_at: 3.days.ago)
+    spy_on_clients
+
+    described_class.perform_now(late.id)
+
+    expect(late.reload).to have_attributes(status: "failed", detail: FranchisePush::NEVER_TAKEN_UP, started_at: nil, finished_at: be_present, steps: [])
+    expect(Shopify::Client).not_to have_received(:new)
+    expect(shopify_requests).to be_empty
+    expect(shop.mutations).to be_empty
+    expect(franchise.reload.shopify_metaobject_id).to be_nil
+
+    # Just inside the time it is taken up as usual.
+    timely = request_entry
+    FranchisePush.where(id: timely.id).update_all(created_at: (FranchisePush::WAIT - 5.seconds).ago)
+    described_class.perform_now(timely.id)
+    expect(timely.reload.status).to eq("created")
+  end
+
+  it "passes the name the button named on to the write, which sends nothing for a franchise called something else" do
+    push = request_entry
+    entry = instance_double(Franchises::ShopEntry, sent?: false)
+    allow(Franchises::ShopEntry).to receive(:new).and_return(entry)
+    allow(entry).to receive(:call).and_return(Franchises::ShopEntry.result("blocked", "stopped"))
+
+    described_class.perform_now(push.id)
+
+    expect(entry).to have_received(:call).with(franchise, name: "Sakamoto Days", shown: [])
   end
 
   it "leaves alone a request that was taken up and never finished, and one a person's new request ended" do
@@ -143,7 +176,7 @@ RSpec.describe FranchisePushJob do
 
       described_class.perform_now(push.id)
 
-      expect_nothing_sent(push, "anna@example.com is not an administrator (any more). Nothing was sent.")
+      expect_nothing_sent(push, "anna@example.com is not an administrator any more. Nothing was sent.")
     end
 
     it "writes nothing when the shop configured now is not the one the button named" do
@@ -152,7 +185,7 @@ RSpec.describe FranchisePushJob do
 
       described_class.perform_now(push.id)
 
-      expect_nothing_sent(push, "The creation was confirmed for another-shop.myshopify.com, and the shop configured now is #{ShopifyHelpers::SHOP}. Nothing was sent.")
+      expect_nothing_sent(push, "The button named the shop another-shop.myshopify.com, and the app is connected to #{ShopifyHelpers::SHOP} now. Nothing was sent.")
     end
 
     it "writes nothing where no shop is configured any more" do
@@ -161,7 +194,7 @@ RSpec.describe FranchisePushJob do
 
       with_env("SHOPIFY_SHOP_DOMAIN" => "") { described_class.perform_now(push.id) }
 
-      expect_nothing_sent(push, "The creation was confirmed for #{ShopifyHelpers::SHOP}, and the shop configured now is none. Nothing was sent.")
+      expect_nothing_sent(push, "The button named the shop #{ShopifyHelpers::SHOP}, and the app is connected to no shop now. Nothing was sent.")
     end
 
     it "writes nothing for a franchise that is no longer confirmed" do
@@ -181,7 +214,7 @@ RSpec.describe FranchisePushJob do
 
       described_class.perform_now(push.id)
 
-      expect(push.reload).to have_attributes(status: "blocked", detail: "\"Sakamoto Days\" has its entry in the shop already (gid://shopify/Metaobject/55). Nothing was sent.")
+      expect(push.reload).to have_attributes(status: "blocked", detail: "\"Sakamoto Days\" has its entry in the shop already. Nothing was sent.")
       expect(Shopify::Client).not_to have_received(:new)
       expect(shopify_requests).to be_empty
     end
@@ -193,7 +226,7 @@ RSpec.describe FranchisePushJob do
 
       described_class.perform_now(push.id)
 
-      expect_nothing_sent(push, "\"Sakamoto Days\" was renamed to \"Sakamoto Days 2\" since the button was pressed, which named \"Sakamoto Days\". Nothing was sent: look at the row again.")
+      expect_nothing_sent(push, "The button named \"Sakamoto Days\", and the franchise is called \"Sakamoto Days 2\" now. Nothing was sent.")
     end
 
     it "writes nothing for a franchise that was merged into another: the request keeps its name" do
@@ -203,7 +236,7 @@ RSpec.describe FranchisePushJob do
 
       described_class.perform_now(push.id)
 
-      expect(push.reload).to have_attributes(status: "blocked", franchise_id: nil, franchise_name: "Sakamoto Days", detail: "\"Sakamoto Days\" is no longer a franchise of the directory. Nothing was sent.")
+      expect(push.reload).to have_attributes(status: "blocked", franchise_id: nil, franchise_name: "Sakamoto Days", detail: "\"Sakamoto Days\" is no longer in the list of franchises: it was merged into another one. Nothing was sent.")
       expect(Shopify::Client).not_to have_received(:new)
       expect(shopify_requests).to be_empty
     end
@@ -215,7 +248,7 @@ RSpec.describe FranchisePushJob do
 
       described_class.perform_now(push.id)
 
-      expect(push.reload).to have_attributes(status: "blocked", detail: "  is not an administrator (any more). Nothing was sent.")
+      expect(push.reload).to have_attributes(status: "blocked", detail: "The request does not say who asked for it. Nothing was sent.")
       expect(Shopify::Client).not_to have_received(:new)
     end
   end
@@ -228,12 +261,12 @@ RSpec.describe FranchisePushJob do
       spy_on_clients
     end
 
-    def expect_a_reading_client(push)
+    def expect_a_reading_client(push, status: "failed", detail: "The shop did not carry the request out: This client only reads.")
       expect(Shopify::Client).to have_received(:new).with(allow_mutations: false).once
       expect(Shopify::Client).not_to have_received(:new).with(allow_mutations: true)
       expect(shop.mutations).to be_empty
-      expect(push.reload.status).to eq("failed")
-      expect(push.detail).to start_with("The shop did not carry the creation out: This client only reads.")
+      expect(push.reload.status).to eq(status)
+      expect(push.detail).to start_with(detail)
       expect(franchise.reload.shopify_metaobject_id).to be_nil
     end
 
@@ -262,13 +295,16 @@ RSpec.describe FranchisePushJob do
       expect_a_reading_client(push)
     end
 
-    it "only reads for a franchise that is no longer the one the button named" do
+    # Here the write has a third check of its own: it is given the name the
+    # button named, and reads nothing for a franchise called something else.
+    it "only reads for a franchise that is no longer the one the button named, and the write stops at the name before any request" do
       push = request_entry
       Franchises::Directory.new.rename(franchise, name: "Sakamoto Days 2")
 
       described_class.perform_now(push.id)
 
-      expect_a_reading_client(push)
+      expect_a_reading_client(push, status: "blocked", detail: "The button named \"Sakamoto Days\", and the franchise is called \"Sakamoto Days 2\" now. Nothing was sent.")
+      expect(shopify_requests).to be_empty
     end
   end
 
@@ -287,7 +323,7 @@ RSpec.describe FranchisePushJob do
 
       expect { described_class.perform_now(push.id) }.to raise_error(RuntimeError, "boom")
 
-      expect(push.reload).to have_attributes(status: "failed", detail: "The attempt broke off (RuntimeError). Nothing was sent.", finished_at: be_present)
+      expect(push.reload).to have_attributes(status: "failed", detail: "The work on this request broke off (RuntimeError). Nothing was sent.", finished_at: be_present)
       expect(shop.mutations).to be_empty
       expect(ActiveJob::Base.queue_adapter.enqueued_jobs).to be_empty
       described_class.perform_now(push.id)
@@ -297,14 +333,15 @@ RSpec.describe FranchisePushJob do
     it "ends an attempt that broke after the creation left the process as unknown, and sends nothing again" do
       push = request_entry
       calls = 0
-      allow_any_instance_of(Franchises::ShopEntry).to receive(:take).and_wrap_original do |original, *arguments|
-        (calls += 1) == 1 ? raise(ActiveRecord::StatementInvalid, "connection lost") : original.call(*arguments)
+      allow_any_instance_of(Franchises::ShopEntry).to receive(:take).and_wrap_original do |original, *arguments, **keywords|
+        (calls += 1) == 1 ? raise(ActiveRecord::StatementInvalid, "connection lost") : original.call(*arguments, **keywords)
       end
 
       expect { described_class.perform_now(push.id) }.to raise_error(ActiveRecord::StatementInvalid)
 
       expect(push.reload.status).to eq("unknown")
-      expect(push.detail).to start_with("The attempt broke off (ActiveRecord::StatementInvalid). The creation had been sent: whether the shop created the entry is not known here.")
+      expect(push.detail).to eq("The work on this request broke off (ActiveRecord::StatementInvalid). The request to create the entry had been sent, so the app does not know whether the shop created it. " \
+                              "Look in Shopify (Content, Metaobjects) whether the entry is there.")
       expect(shop.sent("CreateEntry").size).to eq(1)
       described_class.perform_now(push.id)
       expect(shop.sent("CreateEntry").size).to eq(1)

@@ -14,12 +14,14 @@ class FranchisePush < ApplicationRecord
   #          next attempt reads the shop before it sends anything
   STATUSES = %w[created linked similar blocked refused failed unknown].freeze
   IN_SHOP = %w[created linked].freeze
+  # The attempts after which the shop may hold an entry the app created.
+  WRITTEN = %w[created unknown].freeze
   # An attempt that has not started, or not finished, within this time is
   # taken to have been dropped or broken off (as ShopPushRequest::WAIT).
   WAIT = 10.minutes
-  NEVER_TAKEN_UP = "The attempt was never taken up: the background jobs may not have been running. Nothing was sent.".freeze
-  NEVER_FINISHED = "The attempt started and never finished: whether the entry was created is not known here. Look in Shopify (Content, Metaobjects); " \
-                   "another attempt reads the shop first and links the entry where it is there.".freeze
+  NEVER_TAKEN_UP = "Nobody worked on this request within 10 minutes: the background jobs may not have been running. Nothing was sent.".freeze
+  NEVER_FINISHED = "The work on this request started and did not finish, so the app does not know whether the entry was created. " \
+                   "Look in Shopify (Content, Metaobjects) whether it is there.".freeze
 
   belongs_to :franchise, optional: true
 
@@ -27,6 +29,9 @@ class FranchisePush < ApplicationRecord
   validates :status, inclusion: { in: STATUSES }, allow_nil: true
 
   scope :unfinished, -> { where(finished_at: nil) }
+  # What counts as a write to the shop, for the guard of its domain
+  # (FeedSettings::Save): an entry the app created, or may have.
+  scope :written, -> { where(status: WRITTEN) }
 
   STATUSES.each { |name| define_method(:"#{name}?") { status == name } }
 
@@ -51,12 +56,30 @@ class FranchisePush < ApplicationRecord
     end
   end
 
-  # Marks the attempt as started, once. False when it was started or ended
-  # before: the job then leaves it alone.
+  # Whether an attempt of the franchise waits for its job or is being
+  # worked on: its name and its row must stay as the button named them.
+  def self.under_way?(franchise, now: Time.current)
+    unfinished.where(franchise_id: franchise.id).any? { |push| push.pending?(now) }
+  end
+
+  # Marks the attempt as started, once, and only within WAIT of the click:
+  # a request the jobs did not get to in that time is shown as never taken
+  # up, and a person may have gone on since (asked again, renamed, merged),
+  # so a job that finds it later leaves it alone. False when it was started
+  # or ended before, or is too old.
   def claim!(now: Time.current)
-    claimed = self.class.where(id: id, started_at: nil, finished_at: nil).update_all(started_at: now) == 1
+    claimed = self.class.where(id: id, started_at: nil, finished_at: nil).where("created_at > ?", now - WAIT).update_all(started_at: now) == 1
     reload
     claimed
+  end
+
+  # Ends an attempt no job took up in time, with the sentence the page
+  # showed for it. False where it was started or ended meanwhile.
+  def expire!(now: Time.current)
+    expired = self.class.where(id: id, started_at: nil, finished_at: nil).where("created_at <= ?", now - WAIT)
+                  .update_all(finished_at: now, status: "failed", detail: NEVER_TAKEN_UP) == 1
+    reload
+    expired
   end
 
   # result: a Franchises::ShopEntry::Result. Once: an attempt that was
