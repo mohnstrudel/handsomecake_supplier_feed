@@ -365,6 +365,51 @@ RSpec.describe Imports::Steps::ExplainVersions do
     end
   end
 
+  # What the rule reads of the listing beyond the lettered variants is part of the input.
+  describe "what the listing says beside the letters" do
+    it "takes the set's line back once the listing offers another version" do
+      prepared = run(listing([ "A: Tokomaki", "B: Sufolaki", "Combo" ]))
+      expect(editions(prepared)).to eq(%w[A B Combo])
+      expect(prepared.version_lines_for).to eq([ %w[A Tokomaki], %w[B Sufolaki], [ "Combo", "A and B" ] ])
+      before = record(prepared).input_fingerprint
+
+      # A version the import does not offer: its variant is withdrawn.
+      create(:product_variant, product: prepared.supplier_product, position: 3, variant_key: "v3", name: "C: Mirokami", options: { "Version" => "C: Mirokami" }, full_price: BigDecimal("300"))
+      prepare(prepared)
+      prepared.variants.find_by!(variant_key: "v3").update!(status: "withdrawn")
+      prepare(prepared, force: %w[version_lines])
+
+      expect(record(prepared).input_fingerprint).not_to eq(before)
+      expect(prepared.reload.version_lines_for).to eq([ %w[A Tokomaki], %w[B Sufolaki] ])
+      expect(Imports::VersionLines.for(prepared).offered).to eq([ "A: Tokomaki", "B: Sufolaki", "C: Mirokami", "Combo" ])
+    end
+
+    it "is due when a value the lettered variants do not have changes: the set may now hold another version" do
+      prepared = run(listing([ "A: Tokomaki", "B: Sufolaki", "Combo" ]))
+      create(:product_variant, product: prepared.supplier_product, position: 3, variant_key: "v3", name: "C: Mirokami", options: { "Version" => "C: Mirokami" }, full_price: BigDecimal("300"))
+      prepare(prepared)
+      prepared.variants.find_by!(variant_key: "v3").update!(status: "withdrawn")
+      prepare(prepared)
+      expect(due(prepared)).to be_nil
+
+      prepared.supplier_product.variants.find_by!(variant_key: "v3").update!(options: { "Version" => "C: Mirokami the Third" })
+
+      expect(Imports::Pipeline.new(PreparedProduct.find(prepared.id), ai_blocker: nil).due?("version_lines")).to be(true)
+    end
+
+    it "takes the description's lines back once it labels a line with a letter the listing does not know" do
+      prepared = run(listing(%w[A B], description: "A: Girl in the red kimono\nB: Boy with the wooden sword"))
+      expect(prepared.version_lines_for).to eq([ [ "A", "Girl in the red kimono" ], [ "B", "Boy with the wooden sword" ] ])
+
+      prepared.supplier_product.update!(description: "A: Girl in the red kimono\nB: Boy with the wooden sword\nC: Effect parts")
+      expect(Imports::Pipeline.new(PreparedProduct.find(prepared.id), ai_blocker: nil).due?("version_lines")).to be(true)
+      prepare(prepared)
+
+      expect(prepared.reload.version_lines_for).to be_empty
+      expect(note(prepared)["detail"]).to start_with("The description does not say what A and B stand for")
+    end
+  end
+
   it "is due again with a new version of the rule only for a product that holds a letter" do
     lettered = run(named)
     plain = run(listing(%w[Regular Deluxe], external_id: "plain"))

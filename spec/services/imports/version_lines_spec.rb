@@ -127,7 +127,7 @@ RSpec.describe Imports::VersionLines do
       "- A: Tokomaki" => "Tokomaki",
       # Separators the label forms do not know, the letter in brackets first, and a capital letter alone before or behind the words.
       "A：Tokomaki" => "Tokomaki", "A_Tokomaki" => "Tokomaki", "【A】Tokomaki" => "Tokomaki", "(A) Tokomaki" => "Tokomaki", "[A] - Tokomaki" => "Tokomaki",
-      "（A）Tokomaki" => "Tokomaki", "A Tokomaki" => "Tokomaki", "A with LED" => "with LED", "Tokomaki A" => "Tokomaki", "Tokomaki - A" => "Tokomaki",
+      "（A）Tokomaki" => "Tokomaki", "A Tokomaki" => "Tokomaki", "a version with LED" => "with LED", "a ver Bikini" => "Bikini", "A with LED" => "with LED", "Tokomaki A" => "Tokomaki", "Tokomaki - A" => "Tokomaki",
       # A word that says nothing alone stands beside one that does.
       "Dr. No" => "Dr. No", "A: With LED" => "With LED", "A: Type 2 armour" => "Type 2 armour", "A: The Only One" => "The Only One", "A: Android 18" => "Android 18",
       "A: Orange dress" => "Orange dress", "a red dress" => "a red dress"
