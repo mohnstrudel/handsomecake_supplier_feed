@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_22_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_150000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -830,6 +830,55 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_100000) do
     t.check_constraint "key::text ~ '^[A-Z][A-Z0-9_]*$'::text", name: "settings_key_is_a_name"
   end
 
+  create_table "shop_inventory_items", force: :cascade do |t|
+    t.bigint "shop_inventory_reading_id", null: false
+    t.string "shopify_product_id", null: false
+    t.string "handle", null: false
+    t.string "product_title", null: false
+    t.string "vendor", null: false
+    t.string "product_status", null: false
+    t.string "shopify_variant_id", null: false
+    t.integer "position", null: false
+    t.string "sku"
+    t.jsonb "options", default: [], null: false
+    t.string "inventory_policy", null: false
+    t.boolean "tracked", null: false
+    t.string "inventory_item_id", null: false
+    t.boolean "stocked", null: false
+    t.integer "available"
+    t.integer "on_hand"
+    t.integer "committed"
+    t.index ["shop_inventory_reading_id", "shopify_product_id"], name: "index_shop_inventory_items_on_reading_and_product"
+    t.index ["shop_inventory_reading_id", "shopify_variant_id"], name: "index_shop_inventory_items_once_per_reading", unique: true
+    t.check_constraint "inventory_item_id::text ~ '^gid://shopify/InventoryItem/[0-9]+$'::text", name: "shop_inventory_items_item_is_an_inventory_item"
+    t.check_constraint "inventory_policy::text = ANY (ARRAY['DENY'::character varying, 'CONTINUE'::character varying]::text[])", name: "shop_inventory_items_policy_known"
+    t.check_constraint "shopify_product_id::text ~ '^gid://shopify/Product/[0-9]+$'::text", name: "shop_inventory_items_product_is_a_product"
+    t.check_constraint "shopify_variant_id::text ~ '^gid://shopify/ProductVariant/[0-9]+$'::text", name: "shop_inventory_items_variant_is_a_variant"
+    t.check_constraint "stocked = (available IS NOT NULL AND on_hand IS NOT NULL AND committed IS NOT NULL) AND (stocked OR available IS NULL AND on_hand IS NULL AND committed IS NULL)", name: "shop_inventory_items_stocked_has_its_numbers"
+  end
+
+  create_table "shop_inventory_readings", force: :cascade do |t|
+    t.string "requested_by", null: false
+    t.string "shop_domain", null: false
+    t.string "state", default: "reading", null: false
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.string "location_id"
+    t.string "location_name"
+    t.integer "products_count"
+    t.integer "variants_count"
+    t.string "failure", limit: 500
+    t.string "error_class"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["state"], name: "index_shop_inventory_readings_one_open_one_complete", unique: true, where: "((state)::text = ANY ((ARRAY['reading'::character varying, 'complete'::character varying])::text[]))"
+    t.check_constraint "(state::text = 'failed'::text) = (failure IS NOT NULL)", name: "shop_inventory_readings_failed_says_why"
+    t.check_constraint "(state::text = 'reading'::text) = (finished_at IS NULL)", name: "shop_inventory_readings_finished_has_its_time"
+    t.check_constraint "(state::text = ANY (ARRAY['complete'::character varying, 'replaced'::character varying]::text[])) = (products_count IS NOT NULL AND variants_count IS NOT NULL AND location_id IS NOT NULL AND location_name IS NOT NULL)", name: "shop_inventory_readings_complete_has_its_counts"
+    t.check_constraint "location_id IS NULL OR location_id::text ~ '^gid://shopify/Location/[0-9]+$'::text", name: "shop_inventory_readings_location_is_a_location"
+    t.check_constraint "state::text = ANY (ARRAY['reading'::character varying, 'complete'::character varying, 'replaced'::character varying, 'failed'::character varying]::text[])", name: "shop_inventory_readings_state_known"
+  end
+
   create_table "shop_products", force: :cascade do |t|
     t.bigint "prepared_product_id", null: false
     t.string "shopify_product_id", null: false
@@ -1305,6 +1354,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_100000) do
   add_foreign_key "scheduled_maintenances", "prepared_products", on_delete: :restrict
   add_foreign_key "scheduled_maintenances", "shop_pushes", column: "preview_id", on_delete: :restrict
   add_foreign_key "scheduled_maintenances", "shop_pushes", on_delete: :nullify
+  add_foreign_key "shop_inventory_items", "shop_inventory_readings", on_delete: :cascade
   add_foreign_key "shop_products", "prepared_products", on_delete: :restrict
   add_foreign_key "shop_push_requests", "prepared_products", on_delete: :cascade
   add_foreign_key "shop_push_requests", "shop_pushes", column: "confirms_id", on_delete: :cascade
