@@ -24,9 +24,11 @@ module Synchronization
   # page again. That closes the gap listings removed between two slices would
   # open. Within a slice, a page that says the catalogue has fewer listings
   # than the page before it said tells that listings were removed between
-  # the two requests: cards may have moved up into the page before, so the
-  # walk reads that page again and goes on from it. A card seen twice is
-  # harmless.
+  # the two requests: cards may have moved up into the pages the walk has
+  # read, so that page is not kept and the walk finds its place again, the
+  # same way. So what the walk has seen is always the catalogue from its top
+  # down to one place, and a page that shows a card it has seen leaves no
+  # gap. A card seen twice is harmless.
   #
   # A refusal (401/403/451, a challenge, robots.txt) blocks the walk until a
   # person resumes it (rule 7); a 429 lets it wait for the next business day;
@@ -91,12 +93,8 @@ module Synchronization
       @pages = 0
       @cards = 0
       @visited = Set.new
-      # What the page read just before, in this slice, said the catalogue
-      # has, and the most cards a page of this slice showed.
+      # What the page kept just before, in this slice, said the catalogue has.
       @told = nil
-      @page_size = 0
-      # The address a slice stepped back to, until it is read.
-      @stepped_back_to = nil
     end
 
     def call
@@ -122,23 +120,30 @@ module Synchronization
       return :stopped unless @walk.reload.open?
 
       @adapter ||= @supplier.adapter_instance
-      page = @walk.last_page_url.present? ? find_place : nil
-      return :stopped if page == :stopped
-
-      url = page ? page.next_page_url.presence : @walk.start_url
-      return complete(page) if url.nil?
+      page, url = @walk.last_page_url.present? ? find_place : [ nil, @walk.start_url ]
 
       loop do
+        return :stopped if page == :stopped
+        return complete(page) if url.nil?
         return :read if @clock.call >= @deadline
         return :stopped unless CatalogWalk.where(id: @walk.id, status: "open").exists?
         raise IncompleteScanError, "The catalogue's pagination loops back to a page of this slice" if @visited.include?(url)
 
-        told_before = @told
-        page = @adapter.discover_products(url)
-        return :stopped unless record(page, url)
+        read = @adapter.discover_products(url)
+        if shrank?(read)
+          # Listings were removed since the page before: this page is not
+          # kept, and the walk finds its place again before it reads on.
+          count_page
+          EventLog.info("walk.stepped_back", supplier: @supplier.slug, walk: @walk.id, removed: @told - told_by(read))
+          return :read if @clock.call >= @deadline
 
-        url = step_back(url, told_before) || page.next_page_url.presence
-        return complete(page) if url.nil?
+          page, url = find_place
+        elsif record(read, url)
+          page = read
+          url = read.next_page_url.presence
+        else
+          return :stopped
+        end
       end
     rescue *REFUSALS => e
       @error = e.class.name
@@ -159,21 +164,27 @@ module Synchronization
       :error
     end
 
-    # The page the walk goes on from: the page read last, where it still
-    # shows a card the walk has seen; else the page before it, under the same
-    # condition; else none, and the walk begins at the first page again.
-    # Both are addresses the site gave. A page that lists nothing any more,
-    # or is gone, shows no such card.
+    # The page the walk goes on from, and the address after it: the page
+    # read last, where it still shows a card the walk has seen; else the
+    # page before it, under the same condition; else none, and the walk
+    # begins at the first page again. Both are addresses the site gave. A
+    # page that lists nothing any more, or is gone, shows no such card.
+    #
+    # Why a seen card is enough: the walk keeps a page only where nothing
+    # was removed since the page before, so what it has seen is the
+    # catalogue from its top down to one place. A page with a seen card
+    # begins at or above that place, and everything after the card is read
+    # now or on the pages that follow.
     def find_place
       [ @walk.last_page_url, @walk.previous_page_url ].compact.each do |address|
         page = read_again(address)
-        return (record(page, address) ? page : :stopped) if page && seen?(page)
+        return (record(page, address) ? [ page, page.next_page_url.presence ] : [ :stopped, nil ]) if page && seen?(page)
 
         count_page
       end
 
       restart
-      nil
+      [ nil, @walk.start_url ]
     end
 
     def read_again(address)
@@ -188,46 +199,23 @@ module Synchronization
       @walk.with_lock { @walk.update!(last_page_url: nil, previous_page_url: nil, restarts: @walk.restarts + 1) if @walk.open? }
       @visited.clear
       @told = nil
-      @stepped_back_to = nil
       EventLog.warn("walk.restarted", supplier: @supplier.slug, walk: @walk.id)
     end
 
-    # The address to read next where the page just read said the catalogue
-    # has fewer listings than the page before it said: listings were removed
-    # between the two requests, and as many cards may have moved up across
-    # the boundary into the page before, where the walk has been. That page
-    # is read again, and the walk goes on from it (so the page just read is
-    # read once more as well). Where more were removed than a page shows, or
-    # no page before is known, it begins at the first page again. nil where
-    # nothing shrank, and after the page that was stepped back to: the walk
-    # reads on from there in any case.
+    # Whether the page says the catalogue has fewer listings than the page
+    # kept before it, in this slice, said: listings were removed between the
+    # two requests, and as many cards may have moved up across the boundary
+    # into pages the walk has read.
     #
     # Listings published meanwhile appear before the first page and move
     # cards down: a card seen twice. So the number can only hide a card that
     # moved up while a listing was published below the walk's place in the
-    # same seconds; the second walk is what stands against that.
-    def step_back(address, told_before)
-      if address == @stepped_back_to
-        @stepped_back_to = nil
-        return nil
-      end
-      removed = told_before && @told && (told_before - @told)
-      return nil unless removed&.positive?
-
-      before = @walk.previous_page_url
-      if before.blank? || removed > @page_size
-        restart
-        return @walk.start_url
-      end
-
-      # The walk's place is the page before from now on, so that a slice that
-      # ends here (its time is up, an error) is taken up from that page.
-      @walk.with_lock { @walk.update!(last_page_url: before, previous_page_url: nil) if @walk.open? }
-      @visited.delete(before)
-      @visited.delete(address)
-      @stepped_back_to = before
-      EventLog.info("walk.stepped_back", supplier: @supplier.slug, walk: @walk.id, removed: removed)
-      before
+    # same seconds (one the supplier began long ago stands by its ID); and a
+    # page that states no number says nothing. The second walk is what
+    # stands against both.
+    def shrank?(page)
+      told = told_by(page)
+      @told.present? && told.present? && told < @told
     end
 
     # A page that was read and proves no place: its cards are not kept.
@@ -281,7 +269,6 @@ module Synchronization
         EventLog.info("walk.page", supplier: @supplier.slug, walk: @walk.id, page: page.page_number, cards: kept.size, fresh: fresh)
       end
       @told = told
-      @page_size = [ @page_size, page.cards ].max
       true
     end
 

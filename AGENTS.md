@@ -277,9 +277,10 @@ Both must be clean.
   where that page says it does not show the last listing, nor where the walk
   saw fewer than 95 of 100 cards of what the catalogue said it has
   (`CatalogWalk::COMPLETE_FROM_PERCENT`). Where a page says the catalogue has
-  fewer listings than the page before it said, the walk reads the page before
-  again; a walk that read more pages than the catalogue can have ends in an
-  error. A card is listed where a complete walk of the last 30 days saw it
+  fewer listings than the page before it said, the walk does not keep that
+  page and finds its place again, so that what it has seen is always the
+  catalogue from its top down to one place; a walk that read more pages than
+  the catalogue can have ends in an error. A card is listed where a complete walk of the last 30 days saw it
   (`CatalogCard.listed`). "Not on the catalogue" (`CatalogCard.absent?`) may
   move stock, so in doubt it is `nil`: it is said only on two complete walks
   of the last 30 days that began at the same address, were told how many
@@ -306,7 +307,9 @@ Both must be clean.
     gives an ID when it creates a listing, not when it publishes it); a
     product marked gone from a card or its absence (rule 9);
   * a walk that completes far short of the stated total, a share of it as a
-    setting, or a card without an ID left uncounted;
+    setting, or a card without an ID left uncounted; a page kept although
+    the catalogue lost listings since the page before, or a place taken
+    from a card another walk has seen;
   * a price, a deposit or a number of units from a card (rule 4), or stock
     written from its button: `choose_options` does not say whether the
     listing can be bought;

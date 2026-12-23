@@ -46,9 +46,10 @@ Independent of the policy, the application never works around access controls:
   walk") costs one request per catalogue page, in the same 10 s spacing, in the
   ten minutes after an hourly run: at most about 60 pages an hour, one of them
   the page read last, read again. The recorded pages state 5,767 listings,
-  which are 289 pages: about six hourly slices. A page is read a second time
-  where the catalogue said it lost a listing since the page before (two
-  requests more). It asks for no product page, no price lookup and no image.
+  which are 289 pages: about six hourly slices. Where a page says the
+  catalogue lost a listing since the page before, the page before is read
+  again and then this one (two requests more). It asks for no product page,
+  no price lookup and no image.
 
 ## Site facts
 

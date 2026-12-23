@@ -1,10 +1,10 @@
 require "rails_helper"
 
 # A catalogue that changes while two walks read it (#114, part 2, and its
-# review): between any two requests, and between two slices, listings are
-# published at the top, removed anywhere, or both. The supplier is WebMock
-# over a list this spec keeps, so every page goes through the real client
-# and the real parser.
+# review): between any two requests, and in the hour between two slices,
+# listings are published at the top, removed anywhere, or both. The supplier
+# is WebMock over a list this spec keeps, so every page goes through the real
+# client and the real parser.
 #
 # What it shows, for every listing there ever was:
 #   * "not on the catalogue" is never said of a listing the catalogue shows,
@@ -45,8 +45,8 @@ RSpec.describe "A catalogue that changes during two walks" do
     stub_fnc_robots
     # Even IDs are on the catalogue; the odd ones between them are begun and
     # not published. Twenty more were removed the day before.
-    @listed = (1000..1238).step(2).to_a.reverse
-    @unpublished = (1001..1237).step(2).to_a
+    @listed = (1000..1398).step(2).to_a.reverse
+    @unpublished = (1001..1397).step(2).to_a
     @published = @listed.index_with { long_ago }
     @removed = {}
     (900..919).each do |id|
@@ -71,20 +71,34 @@ RSpec.describe "A catalogue that changes during two walks" do
     end
   end
 
-  def change(chances, random)
-    now = walk_clock.call
-    if random.rand < chances[:removal] && @listed.size > 20
-      @removed[@listed.delete_at(random.rand(@listed.size))] = now
-    end
-    if random.rand < chances[:arrival]
-      @listed.unshift(@next_id += 1)
-      @published[@next_id] = now
-    end
-    return unless random.rand < chances[:late] && @unpublished.any?
+  def remove(random) = (@removed[@listed.delete_at(random.rand(@listed.size))] = walk_clock.call if @listed.size > 20)
+
+  def publish
+    @listed.unshift(@next_id += 1)
+    @published[@next_id] = walk_clock.call
+  end
+
+  def publish_late(random)
+    return if @unpublished.empty?
 
     id = @unpublished.delete_at(random.rand(@unpublished.size))
     @listed.insert(@listed.index { |listed| listed < id } || @listed.size, id)
-    @published[id] = now
+    @published[id] = walk_clock.call
+  end
+
+  # What may happen before a request.
+  def change(chances, random)
+    remove(random) if random.rand < chances[:removal]
+    publish if random.rand < chances[:arrival]
+    publish_late(random) if random.rand < chances[:late]
+  end
+
+  # What may happen in the hour between two slices: up to sixteen listings
+  # removed, more than three pages show, and up to two published.
+  def between_slices(chances, random)
+    random.rand(17).times { remove(random) } if chances[:removal].positive?
+    random.rand(3).times { publish } if chances[:arrival].positive?
+    publish_late(random) if random.rand < chances[:late]
   end
 
   # One walk, slice by slice, an hour apart, with changes in between; nil
@@ -96,7 +110,7 @@ RSpec.describe "A catalogue that changes during two walks" do
       break unless walk.reload.open?
 
       walk_clock_advance(3600 - (@walk_elapsed.to_i % 3600))
-      random.rand(4).times { change(chances, random) }
+      between_slices(chances, random)
     end
     walk.stop!(by: "spec", now: walk_clock.call) if walk.unfinished?
     walk.complete? ? walk : nil
@@ -129,7 +143,7 @@ RSpec.describe "A catalogue that changes during two walks" do
         expect(complete.size).to eq(2)
         # After both walks: more is published and removed.
         walk_clock_advance(3600)
-        12.times { change(chances.merge(arrival: 0.5, removal: chances[:removal].zero? ? 0.0 : 0.5), random) }
+        6.times { between_slices(chances.merge(arrival: 1), random) }
 
         now = walk_clock.call
         basis = CatalogWalk.absence_basis(supplier, now: now)

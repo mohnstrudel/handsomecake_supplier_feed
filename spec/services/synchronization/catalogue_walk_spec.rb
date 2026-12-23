@@ -210,6 +210,18 @@ RSpec.describe Synchronization::CatalogueWalk do
       expect(walk_requests(1)).to have_been_made.once
     end
 
+    it "begins again at the address the walk was started with" do
+      elsewhere = create(:catalog_walk, supplier: create(:fnc_supplier, slug: "other", name: "Other"), started_at: t0, start_url: fnc_catalog_url(2),
+                                        last_page_url: fnc_catalog_url(4), previous_page_url: fnc_catalog_url(3))
+      stub_walk_catalogue(catalogue, seconds: 60)
+
+      described_class.new(elsewhere.supplier, elsewhere, clock: walk_clock).call
+
+      expect(elsewhere.reload).to have_attributes(restarts: 1, status: "complete")
+      expect(walk_requests(1)).not_to have_been_made
+      expect(walk_requests(2)).to have_been_made.once
+    end
+
     it "takes only a card this walk has seen for a place, not one an earlier walk kept" do
       # 110 to 107 are gone; another walk once kept 104 and 103, which page 3 shows now.
       earlier = create(:catalog_walk, :complete, supplier: supplier, started_at: t0 - 3.days, completed_at: t0 - 3.days + 5.hours)
@@ -245,7 +257,7 @@ RSpec.describe Synchronization::CatalogueWalk do
   describe "listings removed while a slice reads" do
     def page(cards, first, total, next_page: nil) = walk_page_html(cards, next_page: next_page && fnc_catalog_url(next_page), count: "Showing #{first} to #{first + cards.size - 1} of #{total}")
 
-    it "reads the page before again where a page says the catalogue has fewer listings than the page before it said, and misses no card" do
+    it "finds its place again where a page says the catalogue has fewer listings than the page before it said, and misses no card" do
       # 110 is removed after page 1 was read: 108 moves up into page 1.
       stub_walk_page_in_turn(1, [ page([ 110, 109 ], 1, 10, next_page: 2), page([ 109, 108 ], 1, 9, next_page: 2) ], seconds: 60)
       stub_walk_page(2, page([ 107, 106 ], 3, 9, next_page: 3), seconds: 60)
@@ -262,23 +274,35 @@ RSpec.describe Synchronization::CatalogueWalk do
       expect(walk.reload).to have_attributes(status: "complete", cards_seen: 10, stated_total: 9, restarts: 0, pages_read: 7)
     end
 
-    it "steps back again where listings are removed again, and not for what the page it stepped back to says" do
-      # 110 goes after page 1, 109 while the walk is back on page 1, 108 after that.
-      stub_walk_page_in_turn(1, [ page([ 110, 109 ], 1, 10, next_page: 2), page([ 108, 107 ], 1, 8, next_page: 2), page([ 107, 106 ], 1, 7, next_page: 2) ], seconds: 30)
-      stub_walk_page_in_turn(2, [ page([ 107, 106 ], 3, 9, next_page: 3), page([ 105, 104 ], 3, 7, next_page: 3) ], seconds: 30)
-      stub_walk_page(3, page([ 103, 102 ], 5, 7, next_page: 4), seconds: 30)
-      stub_walk_page(4, page([ 101 ], 7, 7), seconds: 30)
+    it "keeps nothing of the page that told it, so that what it has seen stays one run from the top" do
+      stub_walk_page(1, page([ 110, 109 ], 1, 10, next_page: 2))
+      stub_walk_page(2, page([ 107, 106 ], 3, 9, next_page: 3))
+      # Page 1 cannot be read again this hour.
+      stub_request(:get, fnc_catalog_url(1)).to_return({ status: 200, body: page([ 110, 109 ], 1, 10, next_page: 2) }, { status: 500, body: "Oops" })
+
+      expect(slice!).to have_attributes(outcome: :error)
+
+      expect(card_ids).to eq([ 109, 110 ])
+      expect(walk.reload).to have_attributes(last_page_url: fnc_catalog_url(1), previous_page_url: nil, cards_seen: 2, pages_read: 2, stated_total: 10)
+    end
+
+    it "finds its place again each time listings are removed, also while it turns back" do
+      # 110 goes after page 1, 109 after the walk was back on page 1.
+      stub_walk_page_in_turn(1, [ page([ 110, 109 ], 1, 10, next_page: 2), page([ 109, 108 ], 1, 9, next_page: 2), page([ 108, 107 ], 1, 8, next_page: 2) ], seconds: 30)
+      stub_walk_page_in_turn(2, [ page([ 107, 106 ], 3, 9, next_page: 3), page([ 106, 105 ], 3, 8, next_page: 3) ], seconds: 30)
+      stub_walk_page(3, page([ 104, 103 ], 5, 8, next_page: 4), seconds: 30)
+      stub_walk_page(4, page([ 102, 101 ], 7, 8), seconds: 30)
 
       expect(slice!).to have_attributes(outcome: :complete)
 
-      # Page 1, page 2 (9 < 10: back), page 1 (8, no step: the walk reads on from here), page 2 (7 < 8: back), page 1, page 2, 3, 4.
+      # Page 1, page 2 (9 < 10), page 1 again, page 2 (8 < 9), page 1 again, page 2, 3, 4.
       expect(walk_requests(1)).to have_been_made.times(3)
       expect(walk_requests(2)).to have_been_made.times(3)
-      expect(card_ids).to eq([ *(101..107), 108, 109, 110 ])
+      expect(card_ids).to eq((101..110).to_a)
       expect(walk.reload).to have_attributes(status: "complete", restarts: 0, pages_read: 8)
     end
 
-    it "is taken up from the page before by the next slice where the slice's time was up before it could read it again" do
+    it "is taken up from its place by the next slice where the slice's time was up" do
       stub_walk_page(1, page([ 110, 109 ], 1, 10, next_page: 2))
       stub_walk_page_in_turn(2, [ page([ 108, 107 ], 3, 10, next_page: 3), page([ 107, 106 ], 3, 9, next_page: 3) ])
       # 110 is removed before the third page is read, and the slice ends with it.
@@ -287,7 +311,8 @@ RSpec.describe Synchronization::CatalogueWalk do
       stub_walk_page(5, page([ 101 ], 9, 9))
 
       expect(slice!).to have_attributes(outcome: :read, pages: 3)
-      expect(walk.reload).to have_attributes(last_page_url: fnc_catalog_url(2), previous_page_url: nil, cards_seen: 6)
+      expect(walk.reload).to have_attributes(last_page_url: fnc_catalog_url(2), previous_page_url: fnc_catalog_url(1), cards_seen: 4)
+      expect(walk_requests(2)).to have_been_made.once
 
       2.times do
         next_hour!
@@ -299,7 +324,7 @@ RSpec.describe Synchronization::CatalogueWalk do
       expect(card_ids).to eq((101..110).to_a)
     end
 
-    it "begins at the first page again where more listings were removed than a page shows, and once" do
+    it "begins at the first page again where so many were removed that no page shows a card it has seen, and once" do
       # 110, 109 and 108 go after page 1; 101 goes while the walk turns back.
       stub_walk_page_in_turn(1, [ page([ 110, 109 ], 1, 10, next_page: 2), page([ 107, 106 ], 1, 6, next_page: 2) ], seconds: 60)
       stub_walk_page_in_turn(2, [ page([ 105, 104 ], 3, 7, next_page: 3), page([ 105, 104 ], 3, 6, next_page: 3) ], seconds: 60)
@@ -307,14 +332,15 @@ RSpec.describe Synchronization::CatalogueWalk do
 
       expect(slice!).to have_attributes(outcome: :complete)
 
-      expect(walk.reload).to have_attributes(status: "complete", restarts: 1, pages_read: 5)
-      expect(walk_requests(1)).to have_been_made.twice
+      # Page 1, page 2 (7 < 10), page 1 (no card it has seen), then from page 1: 1, 2, 3.
+      expect(walk.reload).to have_attributes(status: "complete", restarts: 1, pages_read: 6)
+      expect(walk_requests(1)).to have_been_made.times(3)
       expect(walk_requests(2)).to have_been_made.twice
       # 108 and 101 were removed before the walk came to them.
       expect(card_ids).to eq([ *(102..107), 109, 110 ])
     end
 
-    it "does not step back where the catalogue grew, or says the same" do
+    it "reads on where the catalogue grew, or says the same" do
       stub_walk_page(1, page([ 110, 109 ], 1, 10, next_page: 2))
       stub_walk_page(2, page([ 109, 108 ], 3, 11, next_page: 3))
       stub_walk_page(3, page([ 107, 106 ], 5, 11, next_page: 4))

@@ -1264,8 +1264,8 @@ run` takes the flag once ("Flag --env can only be specified once").
   synchronisation page (`/admin/sync_runs`) shows the same and has no
   control. Each hourly run prints a line `fnc catalogue …` after its own, and
   logs `walk.page` and `walk.slice` (`walk.stepped_back` where listings were
-  removed between two pages and the page before was read again,
-  `walk.restarted` where it began at the first page again). `ops:check` names
+  removed between two pages and it found its place again, `walk.restarted`
+  where it began at the first page again). `ops:check` names
   a walk that is blocked, or open and has not moved for a day.
 * **How long.** One catalogue page is one request, 10 seconds apart, so a
   slice reads at most about 60 pages (one of them the page read last, again).

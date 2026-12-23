@@ -272,31 +272,35 @@ as it is while the hourly run itself reads, and is started again once the
 panel's "last read" stands still. A push that would read a listing again for
 a starting stock finds the lock taken as well and says so.
 
-**Resuming.** A slice begins by reading the page it read last again and goes
-on only where that page shows a card the walk has seen; otherwise it reads the
-page before it, and where that shows none either (or lists nothing any more),
-the walk begins at the first page again. Listings removed between two slices
-move every later card towards the first page; without this, the cards that
-moved across the walk's position would be missed. A card seen twice is
-harmless.
+**Finding its place.** A slice begins by reading the page it read last again
+and goes on only where that page shows a card the walk has seen; otherwise it
+reads the page before it, and where that shows none either (or lists nothing
+any more), the walk begins at the first page again. Listings removed between
+two slices move every later card towards the first page; without this, the
+cards that moved across the walk's position would be missed. A card seen
+twice is harmless.
 
 **Listings removed while a slice reads.** The supplier's pages say how many
 listings the catalogue has ("Showing 21 to 40 of 5767"). Where a page says
-fewer than the page before it said, listings were removed between the two
-requests, and as many cards may have moved up across the boundary into the
-page before, where the walk has been. The walk then reads that page again and
-goes on from it; its place is that page from then on, so that a slice whose
-time is up at that moment is taken up from there. Where more were removed
-than a page shows, it begins at the first page again. A listing published
-meanwhile appears before the first page and moves cards down, which shows a
-card twice and hides none. What the number cannot show is a card that moved
-up while, in the same seconds, a listing was published *below* the walk's
-place (one the supplier began long ago: it stands by its ID); and a page that
-states no number shows nothing. The second walk stands against both.
-`spec/services/synchronization/catalogue_walk_simulation_spec.rb` lets a
-catalogue change between every two requests of two walks and checks that a
-complete walk saw every listing that was there all along, and that nothing
-the catalogue shows is called absent.
+fewer than the page kept before it said, listings were removed between the
+two requests, and as many cards may have moved up across the boundary into
+pages the walk has read. That page is then not kept, and the walk finds its
+place again, as at the start of a slice, before it reads on (or the next
+slice does, where the time is up). So a page is kept only where it follows
+on what was kept before, and what the walk has seen is always the catalogue
+from its top down to one place; that is why a page that shows one card the
+walk has seen leaves no gap.
+
+A listing published meanwhile appears before the first page and moves cards
+down, which shows a card twice and hides none. What the number cannot show is
+a card that moved up while, in the same seconds, a listing was published
+*below* the walk's place (one the supplier began long ago: it stands by its
+ID); and a page that states no number shows nothing. The second walk stands
+against both. `spec/services/synchronization/catalogue_walk_simulation_spec.rb`
+lets a catalogue change between every two requests of two walks, and by more
+than a page between two slices, and checks that a complete walk saw every
+listing that was there all along, and that nothing the catalogue shows is
+called absent.
 
 | Situation | Behaviour |
 | --- | --- |
