@@ -28,13 +28,14 @@ module Admin
       push.started_at ? FranchisePush::NEVER_FINISHED : FranchisePush::NEVER_TAKEN_UP
     end
 
-    # The one button that writes to the shop: it names what it does and
-    # the shop's domain. "Not the same" where the row names similar entries
-    # of the shop: pressing it is the person's word that it is none of them.
-    def entry_button(row, domain)
-      action = if row.franchise.proposed? then "confirm and create in #{domain}"
-      elsif row.tried? then "try again in #{domain}"
-      else "create in #{domain}"
+    # The words of the one button that writes to the shop, which the view
+    # ends with the shop's domain: "Confirm and create in ‹domain›". "Not
+    # the same" where the row names similar entries of the shop: pressing
+    # it is the person's word that it is none of them.
+    def entry_action(row)
+      action = if row.franchise.proposed? then "confirm and create in"
+      elsif row.tried? then "try again in"
+      else "create in"
       end
       row.similar.any? ? "Not the same: #{action}" : action.upcase_first
     end

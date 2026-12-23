@@ -40,7 +40,7 @@ approved, a name the app does not have), the rule holds.
 | the section "Shop" of that tab, the stock, a successor panel | `admin/preparations/_shop` (the status, the action, the pushes, what the shop has), `_push` (one push), `_stock` (the stock, the purchases, the discounts), `_successors`; the words of a stock row in `Admin::StockHelper`; every condition in `Shopify::Overview` | `product_forms_spec.rb`, `product_page_spec.rb`, `shop_spec.rb`, `successors_spec.rb` |
 | the page that confirms a write | `admin/shop/confirm`, and `admin/shop/_sends` (the list of what a dry run would send, which the section "Shop" shows too) | `product_forms_spec.rb` (one form, its three controls, the red button), `shop_spec.rb`, `frame_spec.rb` |
 | the page "Purchases" (StoreMate's export, #107) | `admin/storemate_uploads/index`, `show`, `_warehouses`, `_list` (the tabs); the words in `Admin::StockHelper`; every number and list in `Stock::Storemate::Holdings` | `spec/requests/admin/storemate_uploads_spec.rb`, `spec/services/stock/storemate/holdings_spec.rb` |
-| the page "Franchises" (#115) | `admin/franchises/index`, `_row` (one franchise); the words of an attempt and of the button in `Admin::FranchisesHelper`; every row, the categories and whether the app creates an entry in `Admin::FranchiseList` | `spec/requests/admin/franchises_spec.rb` (the cells by `data-category`, `data-shop`, `data-similar`, `data-attempt`; the form by `data-entry-form`) |
+| the page "Franchises" (#115) | `admin/franchises/index`, `_row` (one franchise); the words of an attempt and of the button in `Admin::FranchisesHelper`; every row, the categories and whether the app creates an entry in `Admin::FranchiseList` | `spec/requests/admin/franchises_spec.rb` (the cells by `data-status`, `data-products`, `data-known-as`, `data-category`, `data-shop`, `data-similar`, `data-attempt`; the form by `data-entry-form`; the roles and the two layouts) |
 | the tab "Supplier data" | `admin/products/show` | `spec/requests/admin/products_spec.rb` (the words), `product_page_spec.rb` (where the buttons stand, the gallery's addresses, what is folded) |
 | the tab "History" | `Admin::HistoryHelper` (the order and the grouping of the timeline), `admin/products/history`, `_history_entry` (one entry) | `spec/helpers/admin/history_helper_spec.rb`, `product_page_spec.rb`, `imports_spec.rb` |
 
@@ -644,10 +644,20 @@ mockup does not show.
 ## The page "Franchises"
 
 One table of the directory, rebuilt with the tokens for #115: the franchise
-with its state and origin, its products, its category, what the shop has,
-and the three things a person decides (a rename, a merge, "Confirm"). It
-reads the database only (`Admin::FranchiseList`); no request of the page
+with its state, origin and number of products, its name and official name
+with its spellings and characters under them, its category, what the shop
+has, and the three things a person decides (a rename, a merge, "Confirm").
+It reads the database only (`Admin::FranchiseList`); no request of the page
 contacts the shop.
+
+One markup in two layouts, chosen by the width of the card (`@container`,
+`@5xl:`), not of the window: a table with fixed columns where the card is
+64 rem wide or more (1440 px with the sidebar open), and narrower each
+franchise a block with its cells under one another, "Category" and "In the
+shop" under a small heading of their own. Nothing scrolls sideways at any
+width. The roles are written out (`role="table"`, `"row"`, `"cell"`), so
+that it stays a table for a screen reader, and the heading row is out of
+sight in the blocks, not out of reach.
 
 * **Category**: the shop's category as text where the shop's products
   agree, otherwise a `<select>` of the shop's categories with "Set", and
@@ -661,7 +671,8 @@ contacts the shop.
   shop's domain ("Confirm and create in ‹domain›", "Create in ‹domain›",
   "Try again in ‹domain›", each with "Not the same: " before it where the
   row names similar entries) and stands in a form that carries the domain:
-  no dialog, no script, one such button a row. While the app creates no
+  no dialog, no script, one such button a row. Its label may wrap in the
+  column; the domain stays in one piece. While the app creates no
   entry (the switch is off, or Shopify is not configured) the button is the
   plain "Confirm" it was, and no `btn-danger` is on the page.
 * **While an attempt is under way** the card reloads every four seconds

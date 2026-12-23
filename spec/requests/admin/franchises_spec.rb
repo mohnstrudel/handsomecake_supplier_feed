@@ -20,8 +20,10 @@ RSpec.describe "Admin franchises", type: :request do
 
   def page = Nokogiri::HTML(response.body)
   def row(franchise) = page.at_css("#franchise-#{franchise.id}")
-  def category_cell(franchise) = row(franchise).at_css("[data-category]")
-  def shop_cell(franchise) = row(franchise).at_css("[data-shop]")
+  # A cell without the name it carries for the layout as blocks.
+  def cell(franchise, name) = row(franchise).at_css("[data-#{name}]").tap { |node| node.css("[aria-hidden='true']").each(&:remove) }
+  def category_cell(franchise) = cell(franchise, "category")
+  def shop_cell(franchise) = cell(franchise, "shop")
   def options(node) = node.css("option").map(&:text)
   def shop_requests = WebMock::RequestRegistry.instance.requested_signatures.hash.keys
 
@@ -31,6 +33,34 @@ RSpec.describe "Admin franchises", type: :request do
     read_shop_references
     WebMock.reset_executed_requests!
     shopify_requests.clear
+  end
+
+  # One table in one markup, laid out by the card's width (docs/design/README.md,
+  # "The page \"Franchises\""): nothing scrolls sideways.
+  describe "the table" do
+    before { read_shop }
+
+    it "stays a table for a screen reader whatever the layout, and names its cells where the heading row is out of sight" do
+      franchise = create(:franchise, name: "Sakamoto Days", status: "proposed", origin: "model", confidence: "medium")
+      Franchises::Directory.new.add_alias(franchise, "SakaDays")
+      Franchises::Directory.new.add_character(franchise, "Taro Sakamoto", origin: "model")
+
+      get admin_franchises_path
+
+      table = page.at_css("section.card table[role='table']")
+      expect(page.at_css("section.card")["class"].split).to include("@container")
+      expect(table.css("thead[role='rowgroup'] th[role='columnheader']").map { |heading| heading.text.squish }).to eq([ "Status", "Name and official name", "Category", "In the shop", "Decide" ])
+      expect(table.at_css("thead")["class"].split).to include("sr-only", "@5xl:not-sr-only")
+      expect(table.css("tbody[role='rowgroup'] > tr").map { |found| found["role"] }.uniq).to eq(%w[row])
+      expect(row(franchise).css("> td").map { |found| found["role"] }).to eq(%w[cell] * 5)
+      expect(row(franchise).css("[aria-hidden='true']").map { |label| [ label.text, label["class"].split.include?("@5xl:hidden") ] }).to eq([ [ "Category", true ], [ "In the shop", true ] ])
+      # No frame that scrolls sideways, and no width in a style attribute.
+      expect(page.css(".overflow-x-auto, [style]")).to be_empty
+
+      expect(row(franchise).at_css("[data-status]").text.squish).to eq("proposed model · medium 0 products")
+      expect(row(franchise).at_css("[data-known-as]").text.squish).to eq("Known as: SakaDays · Sakamoto Days Characters: Taro Sakamoto")
+      expect(row(Franchise.find_by!(name: "Elden Ring")).at_css("[data-products]").text).to eq("0 products")
+    end
   end
 
   describe "the category" do
@@ -167,7 +197,8 @@ RSpec.describe "Admin franchises", type: :request do
     before { read_shop }
 
     def entry_form(franchise) = row(franchise).at_css("form[data-entry-form]")
-    def button(franchise) = entry_form(franchise)&.at_css("input[type='submit']")
+    def button(franchise) = entry_form(franchise)&.at_css("button[type='submit']")
+    def button_words(franchise) = button(franchise)&.text&.squish
     def jobs = enqueued_jobs.select { |job| job["job_class"] == "FranchisePushJob" }
     def shop_entry(id, name) = ShopReference.create!(kind: "entry", reference_type: "franchise", shop_id: "gid://shopify/Metaobject/#{id}", handle: name.parameterize, name: name,
                                                      name_key: Shopify::References.key(name), data: {}, read_at: Time.current)
@@ -180,7 +211,10 @@ RSpec.describe "Admin franchises", type: :request do
         expect(form["action"]).to eq(confirm_admin_franchise_path(proposed))
         expect(form["method"]).to eq("post")
         expect(form.at_css("input[name='_method']")["value"]).to eq("patch")
-        expect(button(proposed).to_h).to include("value" => "Confirm and create in #{ShopifyHelpers::SHOP}", "class" => "btn btn-danger btn-sm")
+        expect(button_words(proposed)).to eq("Confirm and create in #{ShopifyHelpers::SHOP}")
+        expect(button(proposed)["class"].split).to include("btn", "btn-danger", "btn-sm")
+        # The label may wrap in a narrow column; the domain stays in one piece.
+        expect(button(proposed).at_css("span.whitespace-nowrap").text).to eq(ShopifyHelpers::SHOP)
         expect(form.at_css("input[type='hidden'][name='shop']")["value"]).to eq(ShopifyHelpers::SHOP)
         expect(form.css("input[name='similar[]']")).to be_empty
         expect(row(proposed).css(".btn-danger").size).to eq(1)
@@ -188,7 +222,7 @@ RSpec.describe "Admin franchises", type: :request do
         earlier = entry_form(waiting)
         expect(earlier["action"]).to eq(entry_admin_franchise_path(waiting))
         expect(earlier.at_css("input[name='_method']")).to be_nil
-        expect(button(waiting)["value"]).to eq("Create in #{ShopifyHelpers::SHOP}")
+        expect(button_words(waiting)).to eq("Create in #{ShopifyHelpers::SHOP}")
         expect(earlier.at_css("input[name='shop']")["value"]).to eq(ShopifyHelpers::SHOP)
         # A franchise without a category is asked for one with the same button.
         expect(options(earlier.at_css("select[name='category'][required]"))).to eq([ "Category …", "Anime and Manga", "Computer Games" ])
@@ -218,9 +252,9 @@ RSpec.describe "Admin franchises", type: :request do
         expect(row(proposed).at_css("[data-similar]").text.squish).to eq(
           "The shop has a similar entry: “Sakamoto Day”. If “Sakamoto Days” is that franchise, choose it under “is the same as …”: nothing is created then."
         )
-        expect(button(proposed)["value"]).to eq("Not the same: confirm and create in #{ShopifyHelpers::SHOP}")
+        expect(button_words(proposed)).to eq("Not the same: confirm and create in #{ShopifyHelpers::SHOP}")
         expect(entry_form(proposed).css("input[name='similar[]']").map { |input| input["value"] }).to eq([ near.shop_id ])
-        expect(button(waiting)["value"]).to eq("Not the same: create in #{ShopifyHelpers::SHOP}")
+        expect(button_words(waiting)).to eq("Not the same: create in #{ShopifyHelpers::SHOP}")
         expect(entry_form(waiting).css("input[name='similar[]']").map { |input| input["value"] }).to eq([ part.shop_id ])
       end
     end
@@ -419,7 +453,7 @@ RSpec.describe "Admin franchises", type: :request do
 
         expect(shop_cell(proposed).text.squish).to start_with("No entry not created for #{admin.email},")
           .and include("A franchise entry needs more than a name (required: collection): create \"Sakamoto Days\" in Shopify (Content, Metaobjects)")
-        expect(button(proposed)["value"]).to eq("Try again in #{ShopifyHelpers::SHOP}")
+        expect(button_words(proposed)).to eq("Try again in #{ShopifyHelpers::SHOP}")
         expect(entry_form(proposed)["action"]).to eq(entry_admin_franchise_path(proposed))
         expect(shop.mutations).to be_empty
       end
@@ -432,7 +466,7 @@ RSpec.describe "Admin franchises", type: :request do
         expect(shop.mutations).to be_empty
         expect(shop_cell(proposed).at_css("[data-attempt]").text.squish).to start_with("not created: similar entry")
         expect(row(proposed).at_css("[data-similar]").text.squish).to start_with("The shop has a similar entry: “Sakamoto Day”.")
-        expect(button(proposed)["value"]).to eq("Not the same: try again in #{ShopifyHelpers::SHOP}")
+        expect(button_words(proposed)).to eq("Not the same: try again in #{ShopifyHelpers::SHOP}")
         shown = entry_form(proposed).css("input[name='similar[]']").map { |input| input["value"] }
         expect(shown).to eq([ near["id"] ])
 
@@ -451,7 +485,7 @@ RSpec.describe "Admin franchises", type: :request do
 
         expect(shop_cell(proposed).text.squish).to start_with("No entry not known: look in Shopify for #{admin.email},")
           .and include("whether the shop created it is not known here. Nothing is sent again by itself.")
-        expect(button(proposed)["value"]).to eq("Try again in #{ShopifyHelpers::SHOP}")
+        expect(button_words(proposed)).to eq("Try again in #{ShopifyHelpers::SHOP}")
         expect(enqueued_jobs).to be_empty
 
         shop.on("CreateEntry") { }
@@ -468,7 +502,7 @@ RSpec.describe "Admin franchises", type: :request do
         FranchisePush.update_all(created_at: 11.minutes.ago)
         get admin_franchises_path
         expect(shop_cell(proposed).text.squish).to include("not created: never taken up", FranchisePush::NEVER_TAKEN_UP)
-        expect(button(proposed)["value"]).to eq("Try again in #{ShopifyHelpers::SHOP}")
+        expect(button_words(proposed)).to eq("Try again in #{ShopifyHelpers::SHOP}")
 
         FranchisePush.update_all(started_at: 11.minutes.ago)
         get admin_franchises_path

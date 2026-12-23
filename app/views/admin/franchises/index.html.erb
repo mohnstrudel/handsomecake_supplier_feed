@@ -22,20 +22,20 @@
   <% end %>
 </p>
 
-<%# While an attempt is under way the page reloads, and shows what came of it. %>
-<%= tag.section class: "card mt-4", data: (@list.pending? ? { controller: "refresh", refresh_interval_value: 4000 } : {}) do %>
-  <div class="overflow-x-auto">
-    <table class="min-w-full text-sm text-ink">
-      <thead class="text-left text-xs uppercase tracking-wide text-muted">
-        <tr>
-          <th class="px-4 py-2 font-medium">Status</th><th class="px-2 py-2 font-medium">Name and official name</th><th class="px-2 py-2 font-medium">Known as</th>
-          <th class="px-2 py-2 text-right font-medium">Products</th><th class="px-2 py-2 font-medium">Category</th><th class="px-2 py-2 font-medium">In the shop</th><th class="px-4 py-2 font-medium">Decide</th>
-        </tr>
-      </thead>
-      <tbody class="divide-y divide-line">
-        <%= render partial: "row", collection: @list.rows, locals: { list: @list } %>
-        <% if @list.rows.empty? %><tr><td colspan="7" class="px-4 py-8 text-center text-muted">No franchise is known yet. They come with the first prepared products.</td></tr><% end %>
-      </tbody>
-    </table>
-  </div>
+<%# While an attempt is under way the page reloads, and shows what came of it. One table in one markup: a table where the card is 64 rem wide or more, and narrower each
+    franchise a block with its cells under one another, so that nothing scrolls sideways. Its roles are written out, so that it stays a table for a screen reader. %>
+<%= tag.section class: "card @container mt-4", data: (@list.pending? ? { controller: "refresh", refresh_interval_value: 4000 } : {}) do %>
+  <table class="block w-full text-sm text-ink @5xl:table @5xl:table-fixed" role="table" aria-label="Franchises">
+    <thead class="sr-only text-left text-xs uppercase tracking-wide text-muted @5xl:not-sr-only @5xl:table-header-group" role="rowgroup">
+      <tr class="@5xl:table-row" role="row">
+        <th class="px-2 py-2 pl-4 font-medium @5xl:w-28" role="columnheader">Status</th><th class="px-2 py-2 font-medium @5xl:w-52" role="columnheader">Name and official name</th>
+        <th class="px-2 py-2 font-medium @5xl:w-64" role="columnheader">Category</th><th class="px-2 py-2 font-medium @5xl:w-60" role="columnheader">In the shop</th>
+        <th class="px-2 py-2 pr-4 font-medium" role="columnheader">Decide</th>
+      </tr>
+    </thead>
+    <tbody class="block divide-y divide-line @5xl:table-row-group" role="rowgroup">
+      <%= render partial: "row", collection: @list.rows, locals: { list: @list } %>
+      <% if @list.rows.empty? %><tr class="block @5xl:table-row" role="row"><td colspan="5" class="block px-4 py-8 text-center text-muted @5xl:table-cell" role="cell">No franchise is known yet. They come with the first prepared products.</td></tr><% end %>
+    </tbody>
+  </table>
 <% end %>

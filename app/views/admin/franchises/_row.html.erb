@@ -1,27 +1,37 @@
 <%# locals: (row:, list:) -%>
 <%# One franchise of the directory (Admin::FranchiseList::Row). No form here contacts the shop: "Confirm" and "Create in …" ask for the franchise's entry,
     which FranchisePushJob creates after it checked everything again (#115). The one button that leads to a write is the row's btn-danger button, which names the shop's domain
-    and carries it, with the similar entries the row named, in its POST. %>
+    and carries it, with the similar entries the row named, in its POST. A cell names itself where the row is laid out as a block (the heading row is out of sight then). %>
 <%
   franchise = row.franchise
   small = "btn btn-secondary btn-sm"
   categories = list.categories
+  cell = "block py-1.5 @5xl:table-cell @5xl:px-2 @5xl:py-3"
+  label = "mb-1 text-xs font-medium uppercase tracking-wide text-muted @5xl:hidden"
 %>
-<tr class="align-top" id="franchise-<%= franchise.id %>">
-  <td class="whitespace-nowrap px-4 py-2"><%= badge franchise.status %><div class="mt-1 text-xs text-muted"><%= franchise.origin %><%= " · #{franchise.confidence}" if franchise.confidence %></div></td>
-  <td class="px-2 py-2">
-    <%= form_with url: admin_franchise_path(franchise), method: :patch, scope: :franchise, class: "flex flex-wrap items-center gap-2" do |form| %>
-      <%= form.text_field :name, value: franchise.name, class: "field w-44", required: true, aria: { label: "Name" } %>
-      <%= form.text_field :official_name, value: franchise.official_name, placeholder: "Official name", class: "field w-64", aria: { label: "Official name" } %>
+<tr class="block px-4 py-2 align-top @5xl:table-row @5xl:p-0" id="franchise-<%= franchise.id %>" role="row">
+  <td class="<%= cell %> @5xl:pl-4" role="cell" data-status>
+    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 @5xl:block">
+      <%= badge franchise.status %>
+      <div class="text-xs text-muted @5xl:mt-1"><%= franchise.origin %><%= " · #{franchise.confidence}" if franchise.confidence %></div>
+      <div class="text-xs text-muted @5xl:mt-1" data-products><%= pluralize(row.products, "product") %></div>
+    </div>
+  </td>
+  <td class="<%= cell %>" role="cell">
+    <%= form_with url: admin_franchise_path(franchise), method: :patch, scope: :franchise, class: "flex max-w-md flex-col items-start gap-1.5" do |form| %>
+      <%= form.text_field :name, value: franchise.name, class: "field field-sm w-full", required: true, aria: { label: "Name" } %>
+      <%= form.text_field :official_name, value: franchise.official_name, placeholder: "Official name", class: "field field-sm w-full", aria: { label: "Official name" } %>
       <%= form.submit "Rename", class: small %>
     <% end %>
+    <% if franchise.aliases.any? || franchise.characters.any? %>
+      <div class="mt-1.5 max-w-md text-xs text-muted" data-known-as>
+        <% if franchise.aliases.any? %><div>Known as: <%= franchise.aliases.map(&:name).sort.join(" · ") %></div><% end %>
+        <% if franchise.characters.any? %><div>Characters: <%= franchise.characters.map(&:name).sort.first(12).join(", ") %><%= " …" if franchise.characters.size > 12 %></div><% end %>
+      </div>
+    <% end %>
   </td>
-  <td class="px-2 py-2 text-xs text-muted">
-    <%= franchise.aliases.map(&:name).sort.join(" · ") %>
-    <% if franchise.characters.any? %><div class="mt-1">Characters: <%= franchise.characters.map(&:name).sort.first(12).join(", ") %><%= " …" if franchise.characters.size > 12 %></div><% end %>
-  </td>
-  <td class="px-2 py-2 text-right tabular-nums"><%= row.products %></td>
-  <td class="px-2 py-2" data-category>
+  <td class="<%= cell %>" role="cell" data-category>
+    <div class="<%= label %>" aria-hidden="true">Category</div>
     <% if row.shop_category %>
       <%# The shop's own products come first: there is nothing to choose. %>
       <div><%= row.shop_category %></div>
@@ -29,18 +39,19 @@
     <% elsif franchise.proposed? %>
       <span class="text-xs text-muted"><%= categories.any? ? "chosen with “Confirm”" : "—" %></span>
     <% elsif categories.any? %>
-      <%= form_with url: admin_franchise_path(franchise), method: :patch, scope: :franchise, class: "flex flex-wrap items-center gap-1.5" do |form| %>
-        <%= form.select :category, options_for_select(categories, franchise.category), { include_blank: "Category …" }, class: "field field-sm", required: true, aria: { label: "Category of #{franchise.name}" } %>
+      <%= form_with url: admin_franchise_path(franchise), method: :patch, scope: :franchise, class: "flex max-w-xs items-center gap-1.5" do |form| %>
+        <%= form.select :category, options_for_select(categories, franchise.category), { include_blank: "Category …" }, class: "field field-sm min-w-0 flex-1", required: true, aria: { label: "Category of #{franchise.name}" } %>
         <%= form.submit "Save", class: small %>
       <% end %>
-      <% if franchise.category.present? %>
+      <% if franchise.category.present? && franchise.category_set_by.present? %>
         <div class="mt-1 text-xs text-muted">chosen by <%= franchise.category_set_by %><% if franchise.category_set_at %>, <%= timestamp(franchise.category_set_at) %><% end %><%= " · not a category of the shop any more" if categories.exclude?(franchise.category) %></div>
       <% end %>
     <% else %>
       <span class="text-xs text-muted"><%= franchise.category.presence || "—" %></span>
     <% end %>
   </td>
-  <td class="px-2 py-2 text-xs" data-shop>
+  <td class="<%= cell %> text-xs" role="cell" data-shop>
+    <div class="<%= label %>" aria-hidden="true">In the shop</div>
     <% if row.entry %>
       <div class="text-sm">Entry “<%= row.entry.name %>”</div>
     <% elsif row.in_shop? %>
@@ -54,36 +65,37 @@
         <span class="text-muted">for <%= push.requested_by %>, <%= timestamp(push.finished_at || push.started_at || push.created_at) %></span>
       </div>
       <% if push.created? %>
-        <p class="mt-1 max-w-xs text-muted">Created in <%= push.shop_domain %> with its name alone: add its collection in Shopify, as for the shop's other franchises.</p>
+        <p class="mt-1 max-w-sm text-muted">Created in <span class="whitespace-nowrap"><%= push.shop_domain %></span> with its name alone: add its collection in Shopify, as for the shop's other franchises.</p>
       <% elsif (detail = attempt_detail(push)) && !push.linked? %>
-        <p class="mt-1 max-w-xs <%= push.finished? && push.similar? ? 'text-muted' : 'text-error-ink' %>"><%= detail %></p>
+        <p class="mt-1 max-w-sm break-words <%= push.finished? && push.similar? ? 'text-muted' : 'text-error-ink' %>"><%= detail %></p>
       <% end %>
     <% end %>
     <% if renamed_since_created?(row) %>
-      <p class="mt-1 max-w-xs text-muted">The shop's entry is called “<%= row.entry.name %>”: rename it in Shopify. A rename here changes the directory only.</p>
+      <p class="mt-1 max-w-sm text-muted">The shop's entry is called “<%= row.entry.name %>”: rename it in Shopify. A rename here changes the directory only.</p>
     <% end %>
   </td>
-  <td class="px-4 py-2">
-    <div class="flex flex-wrap items-center gap-2">
+  <td class="<%= cell %> @5xl:pr-4" role="cell" data-decide>
+    <div class="flex max-w-sm flex-col items-start gap-2">
       <% needs_category = categories.any? && row.category.nil? %>
       <% asks = !row.in_shop? && !row.pending? && (franchise.proposed? || list.creates?) %>
       <% if asks && row.similar.any? %>
-        <p class="basis-full max-w-md text-xs text-ink" data-similar>
+        <p class="text-xs text-ink" data-similar>
           The shop has <%= row.similar.one? ? "a similar entry" : "similar entries" %>: <%= row.similar.map { |entry| "“#{entry['name']}”" }.to_sentence %>.
           If “<%= franchise.name %>” is <%= row.similar.one? ? "that franchise" : "one of them" %>, choose it under “is the same as …”: nothing is created then.
         </p>
       <% end %>
       <% if asks %>
         <%= form_with url: (franchise.proposed? ? confirm_admin_franchise_path(franchise) : entry_admin_franchise_path(franchise)), method: (franchise.proposed? ? :patch : :post),
-                      class: "flex flex-wrap items-center gap-1.5", data: { entry_form: true } do %>
+                      class: "flex w-full flex-col items-start gap-1.5", data: { entry_form: true } do %>
           <% if franchise.proposed? ? categories.any? : needs_category %>
-            <%= select_tag :category, options_for_select(categories, franchise.category), include_blank: "Category …", class: "field field-sm", required: true, aria: { label: "Category of #{franchise.name}" } %>
+            <%= select_tag :category, options_for_select(categories, franchise.category), include_blank: "Category …", class: "field field-sm w-full max-w-xs", required: true, aria: { label: "Category of #{franchise.name}" } %>
           <% end %>
           <% if list.creates? %>
             <%# The shop this row named: nothing is created when another one is configured by then. %>
             <%= hidden_field_tag :shop, list.domain, id: nil %>
             <% row.similar.each do |entry| %><%= hidden_field_tag "similar[]", entry["id"], id: nil %><% end %>
-            <%= submit_tag entry_button(row, list.domain), class: "btn btn-danger btn-sm" %>
+            <%# The label may wrap; the domain stays in one piece. %>
+            <%= button_tag type: "submit", class: "btn btn-danger btn-sm max-w-full flex-wrap gap-x-1 gap-y-0 whitespace-normal" do %><span><%= entry_action(row) %></span> <span class="whitespace-nowrap"><%= list.domain %></span><% end %>
           <% else %>
             <%= submit_tag "Confirm", class: "btn btn-primary btn-sm" %>
           <% end %>
@@ -92,8 +104,8 @@
       <% others = list.rows.map(&:franchise).reject { |other| other == franchise } %>
       <% if others.any? %>
         <% entry_stays = " Its entry in the shop stays there: remove it in Shopify if it is not needed." if franchise.shopify_metaobject_id.present? %>
-        <%= form_with url: merge_admin_franchise_path(franchise), method: :post, class: "flex items-center gap-1.5", data: { turbo_confirm: "Make \"#{franchise.name}\" a spelling of the chosen franchise? Its products go over.#{entry_stays} This cannot be undone." } do %>
-          <%= select_tag :target_id, options_for_select(others.map { |other| [ other.name, other.id ] }), include_blank: "is the same as …", class: "field py-1 text-xs", aria: { label: "The franchise it belongs to" } %>
+        <%= form_with url: merge_admin_franchise_path(franchise), method: :post, class: "flex w-full max-w-xs items-center gap-1.5", data: { turbo_confirm: "Make \"#{franchise.name}\" a spelling of the chosen franchise? Its products go over.#{entry_stays} This cannot be undone." } do %>
+          <%= select_tag :target_id, options_for_select(others.map { |other| [ other.name, other.id ] }), include_blank: "is the same as …", class: "field field-sm min-w-0 flex-1", aria: { label: "The franchise it belongs to" } %>
           <%= submit_tag "Merge", class: small %>
         <% end %>
       <% end %>

@@ -21,13 +21,15 @@ RSpec.describe Franchises::Lock do
     expect(2.times.map { described_class.with_entries { |acquired| acquired } }).to eq([ true, true ])
   end
 
-  it "does not grant the lock while another session holds it, and grants it once that session is gone" do
+  it "does not grant the lock while another session holds it, and grants it once that session gave it back" do
     other_session do |connection|
       hold_lock(connection)
-
       expect(described_class.with_entries { |acquired| acquired }).to be(false)
+
+      # Given back by the session itself: a closed connection gives it back too, but not before the server noticed.
+      connection.exec("SELECT pg_advisory_unlock(#{described_class::NAMESPACE}, #{described_class::KEY})")
+      expect(described_class.with_entries { |acquired| acquired }).to be(true)
     end
-    expect(described_class.with_entries { |acquired| acquired }).to be(true)
   end
 
   it "releases the lock when the block raises" do
