@@ -794,6 +794,22 @@ RSpec.describe "Admin dashboard", type: :request do
       tiles.except("Sync failures (7 days)").each { |label, (number, href, _)| expect(listed(href)).to eq(number.to_i), "#{label}: #{href} listed another number" }
     end
 
+    # #114.
+    it "does not count a listing as new that was old when the app first saw it, and its links list the same" do
+      create(:product, supplier: fnc, first_seen_at: now - 1.minute, first_picture_at: now - 100.days)
+      create(:product, supplier: fnc, first_seen_at: now - 1.minute, first_picture_at: now - 2.days)
+      create(:product, supplier: fnc, first_seen_at: now - 1.minute, first_picture_at: now - 2.minutes)
+      create(:product, supplier: fnc, first_seen_at: now - 1.minute)
+
+      get "/admin"
+
+      new_today, new_week = at("new-today"), tiles["New in the last 7 days"]
+      expect(text_of("new-today")).to eq("New today 2 UTC day")
+      expect(new_week.first).to eq("3")
+      expect(listed(new_today["href"])).to eq(2)
+      expect(listed(new_week.second)).to eq(3)
+    end
+
     it "does not count old failures or skipped runs as recent sync failures" do
       run("failed", at: t0 - 8.days)
       run("skipped", at: t0)

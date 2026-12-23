@@ -608,7 +608,7 @@ RSpec.describe "Admin product page", type: :request do
         retry_images_admin_product_path(product) => [ "Retry image extraction", false ]
       )
       expect(run_buttons[reparse_admin_product_path(product)]["title"]).to eq("Parses the stored snapshot again without contacting the supplier. The time of the last reading stays.")
-      expect(reading.css("dt").map { |term| term.text.squish }).to eq([ "First discovered", "Last seen in catalog", "Last scraped", "Content last changed" ])
+      expect(reading.css("dt").map { |term| term.text.squish }).to eq([ "First picture", "First discovered", "Last seen in catalog", "Last scraped", "Content last changed" ])
       expect(reading.text.squish).to include('No stored snapshot. "Re-run parser" becomes available after the next fetch.')
       # The review is the tab's main action: in the head, beside the name, and not in the card.
       review = page.css("main form").select { |form| form["action"].start_with?(review_admin_product_path(product)) }

@@ -70,8 +70,41 @@ RSpec.describe Admin::CatalogList do
     expect(titles("sort" => "price", "direction" => "asc").last(3)).to match_array(titles("sort" => "price", "direction" => "desc").last(3))
     expect(titles("sort" => "title", "direction" => "asc")).to eq([ "Alpha Messmer", "Bravo Naruto", "Charlie Bust", "Delta Pending", "Echo Failed" ])
     expect(titles("sort" => "images", "direction" => "desc").first(2)).to match_array([ "Alpha Messmer", "Charlie Bust" ])
-    expect(list("sort" => "nonsense", "direction" => "sideways")).to have_attributes(sort: "first_seen", direction: "desc")
-    expect(list("sort" => [ "title" ], "direction" => [ "asc" ])).to have_attributes(sort: "first_seen", direction: "desc")
+    expect(list("sort" => "nonsense", "direction" => "sideways")).to have_attributes(sort: "first_picture", direction: "desc")
+    expect(list("sort" => [ "title" ], "direction" => [ "asc" ])).to have_attributes(sort: "first_picture", direction: "desc")
+  end
+
+  # #114. The first picture's date where there is one, the first sight where there is none, and never later than that.
+  it "puts a listing at its place in the supplier's time by default, ties in one fixed order" do
+    old = listing("Old at first sight", first_seen_at: now - 1.hour, first_picture_at: now - 200.days)
+    newest = listing("Newest", first_seen_at: now - 5.hours, first_picture_at: now - 6.hours)
+    undated = listing("Undated", first_seen_at: now - 8.hours)
+    replaced = listing("Pictures all replaced since", first_seen_at: now - 300.days, first_picture_at: now - 1.minute)
+    tied = Array.new(3) { |index| listing("Tied #{index}", first_seen_at: now - 7.hours - index.minutes, first_picture_at: now - 9.hours) }
+
+    expected = [ newest, undated, *tied.reverse, old, replaced ].map(&:id)
+    expect(list.scope.map(&:id)).to eq(expected)
+    expect((0..6).flat_map { |page| list.scope.offset(page).limit(1).map(&:id) }).to eq(expected)
+    expect(list("direction" => "asc").scope.map(&:id)).to eq([ replaced, old, *tied.reverse, undated, newest ].map(&:id))
+    expect(list("sort" => "first_seen").scope.map(&:id).first(2)).to eq([ old.id, newest.id ])
+    expect(list("days" => "7").scope.map(&:id)).to eq(expected.first(5))
+    expect(list("days" => "today").total).to eq(5).and eq(Admin::CatalogNumbers.new.new_today)
+    expect(Admin::CatalogNumbers.new.new_week).to eq(list("days" => "7").total)
+  end
+
+  it "reads its default order and a period from the index" do
+    fnc
+    Product.insert_all(Array.new(3000) do |index|
+      { supplier_id: fnc.id, external_id: (50_000 + index).to_s, source_url: "https://example.com/#{index}/", first_seen_at: now - index.hours, last_seen_at: now,
+        first_picture_at: (now - index.hours - 1.minute if index.odd?), created_at: now, updated_at: now }
+    end)
+    Product.connection.execute("ANALYZE products")
+    plan = ->(scope) { scope.explain.inspect }
+
+    default = plan.call(list.scope.except(:includes).limit(25))
+    expect(default).to include("index_products_on_supplier_time_and_id")
+    expect(default).not_to include("Sort")
+    expect(plan.call(Product.new_at_supplier_since(now.beginning_of_day))).to include("index_products_on_supplier_time_and_id")
   end
 
   # Owner, decision W.
@@ -141,7 +174,8 @@ RSpec.describe Admin::CatalogList do
       .to eq("q" => "messmer", "status" => "failed")
     expect(list("sort" => "title", "direction" => "desc").query).to eq("sort" => "title", "direction" => "desc")
     expect(list("sort" => "first_seen", "direction" => "asc").query).to eq("sort" => "first_seen", "direction" => "asc")
-    expect(list("sort" => "first_seen", "direction" => "desc", "days" => "7abc").query).to eq("days" => "7")
+    expect(list("sort" => "first_seen", "direction" => "desc").query).to eq("sort" => "first_seen", "direction" => "desc")
+    expect(list("sort" => "first_picture", "direction" => "desc", "days" => "7abc").query).to eq("days" => "7")
   end
 
   it "finds the listings of a page that would be listed as missing images or with an unknown full price, by the filters' scopes" do

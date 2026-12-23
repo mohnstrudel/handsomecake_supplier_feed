@@ -5,8 +5,11 @@ module Admin
   # a second way. It reads the database alone. A value it does not know is
   # ignored, and so is an array or a hash: only a String counts.
   class CatalogList
-    # The sort orders the list offers, each by its parameter.
+    # The sort orders the list offers, each by its parameter; the first is
+    # the default. "First picture" is the listing's place in the supplier's
+    # time: without a first picture, it is placed by its first sight.
     SORTS = {
+      "first_picture" => Product::SUPPLIER_TIME,
       "first_seen" => "products.first_seen_at",
       "title" => "lower(products.original_title)",
       "studio" => "lower(products.studio)",
@@ -17,6 +20,7 @@ module Admin
       "images" => "images_count",
       "status" => "products.extraction_status"
     }.freeze
+    DEFAULT_SORT = "first_picture".freeze
     DIRECTIONS = %w[desc asc].freeze
     FLAGS = %w[needs_review missing_images unknown_price delisted].freeze
     SHOP = %w[yes no].freeze
@@ -27,7 +31,7 @@ module Admin
     # The words of the tabs, the selects and the chips, by value.
     STATUS_WORDS = { "complete" => "Complete", "partial" => "Partial", "pending" => "Pending", "failed" => "Failed" }.freeze
     SORT_WORDS = {
-      "first_seen" => "First discovered", "title" => "Title", "studio" => "Studio", "franchise" => "Franchise", "price" => "Full price",
+      "first_picture" => "First picture", "first_seen" => "First discovered", "title" => "Title", "studio" => "Studio", "franchise" => "Franchise", "price" => "Full price",
       "variants" => "Variants", "availability" => "Availability", "images" => "Images", "status" => "Extraction"
     }.freeze
     DAYS_WORDS = { "today" => "Today", "7" => "Last 7 days", "30" => "Last 30 days" }.freeze
@@ -51,7 +55,7 @@ module Admin
       @availability = known(params["availability"], Product::AVAILABILITIES)
       @flag = known(params["flag"], FLAGS)
       @shop = known(text(params["shop"]), SHOP)
-      @sort = known(params["sort"], SORTS.keys) || "first_seen"
+      @sort = known(params["sort"], SORTS.keys) || DEFAULT_SORT
       @direction = params["direction"] == "asc" ? "asc" : "desc"
     end
 
@@ -97,7 +101,7 @@ module Admin
     # a sort link and a page link start from, so that none carries a value
     # the list ignored. The order only where it is not the default.
     def query
-      order = { "sort" => @sort, "direction" => @direction } unless @sort == "first_seen" && @direction == "desc"
+      order = { "sort" => @sort, "direction" => @direction } unless @sort == DEFAULT_SORT && @direction == "desc"
       active.merge("status" => @status).merge(order || {}).compact
     end
 
@@ -125,8 +129,8 @@ module Admin
       scope = scope.where(availability: @availability) if @availability
       scope = scope.where("products.studio ILIKE ?", "%#{Product.sanitize_sql_like(@studio)}%") if @studio
       scope = scope.where("products.franchise ILIKE ?", "%#{Product.sanitize_sql_like(@franchise)}%") if @franchise
-      scope = scope.where(first_seen_at: @days.to_i.days.ago(@now)..) if @days.to_i.positive?
-      scope = scope.where(first_seen_at: @now.beginning_of_day..) if @days == "today"
+      scope = scope.new_at_supplier_since(@days.to_i.days.ago(@now)) if @days.to_i.positive?
+      scope = scope.new_at_supplier_since(@now.beginning_of_day) if @days == "today"
       scope = ShopLinks.products(scope, in_shop: @shop == "yes") if @shop
 
       case @flag

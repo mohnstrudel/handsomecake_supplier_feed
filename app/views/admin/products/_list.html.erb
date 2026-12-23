@@ -5,7 +5,7 @@
     "q" => [ "Search", nil ], "supplier" => [ "Supplier", @suppliers.to_h { |supplier| [ supplier.slug, supplier.name ] } ],
     "availability" => [ "Availability", Product::AVAILABILITIES.to_h { |value| [ value, value.tr("_", " ").capitalize ] } ],
     "studio" => [ "Studio", nil ], "franchise" => [ "Franchise", nil ],
-    "days" => [ "Discovered", { @list.days => @list.days_words } ],
+    "days" => [ "New at the supplier", { @list.days => @list.days_words } ],
     "flag" => [ "Attention", Admin::CatalogList::FLAG_WORDS ], "shop" => [ "In the shop", { "yes" => "Yes", "no" => "No" } ]
   }
 %>
@@ -27,7 +27,7 @@
             <%= tag.th sort_link("Full price", "price"), role: "columnheader", scope: "col", class: "text-right", data: { cell: "price" }, aria: { sort: sort_state("price") } %>
             <%= tag.th sort_link("Extraction", "status"), role: "columnheader", scope: "col", data: { cell: "state" }, aria: { sort: sort_state("status") } %>
             <th role="columnheader" scope="col" data-cell="shop">Shop</th>
-            <%= tag.th sort_link("First discovered", "first_seen"), role: "columnheader", scope: "col", data: { cell: "time" }, aria: { sort: sort_state("first_seen") } %>
+            <%= tag.th sort_link("First picture", "first_picture"), role: "columnheader", scope: "col", data: { cell: "time" }, aria: { sort: sort_state("first_picture") } %>
           </tr>
         </thead>
         <tbody role="rowgroup">

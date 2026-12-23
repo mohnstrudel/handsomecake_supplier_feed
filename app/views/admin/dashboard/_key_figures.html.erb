@@ -3,7 +3,7 @@
     Admin::ShopNumbers); the icon tile is decoration. -%>
 <%
   figures = [
-    [ "new-today", "stat-info", "box", "New today", catalog.new_today, admin_products_path(days: "today"), "UTC day", "Supplier listings first seen since midnight UTC" ],
+    [ "new-today", "stat-info", "box", "New today", catalog.new_today, admin_products_path(days: "today"), "UTC day", "Supplier listings whose first picture was uploaded since midnight UTC; without its date, first seen since then" ],
     [ "needs-review", "stat-review", "search", "Needs review", shop.review, admin_imports_path(state: "review"), nil, "Prepared products a person has to look at" ],
     [ "preparation-failed", "stat-error", "triangle-exclamation-point", "Preparation failed", shop.failed, admin_imports_path(state: "failed"), nil, "Prepared products a step failed on" ],
     [ "ready-not-in-the-shop", "stat-success", "check", "Ready · Not in shop", shop.ready_not_in_shop, admin_imports_path(state: "ready", shop: "no"), nil, "ready and without a link" ]

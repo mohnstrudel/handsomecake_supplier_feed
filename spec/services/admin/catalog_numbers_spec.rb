@@ -42,6 +42,19 @@ RSpec.describe Admin::CatalogNumbers do
     expect(described_class.new.new_week).to eq(2)
   end
 
+  # #114.
+  it "counts by the first picture where a listing has its date: one that is old at first sight is never new" do
+    midnight = now.beginning_of_day
+    listing(first_seen_at: now, first_picture_at: midnight)
+    listing(first_seen_at: now, first_picture_at: midnight - 1.second)
+    listing(first_seen_at: now, first_picture_at: now - 7.days - 1.second)
+    listing(first_seen_at: now, first_picture_at: now - 1.year)
+    # Its pictures were all replaced today; the app has seen it for a month.
+    listing(first_picture_at: now)
+
+    expect(described_class.new).to have_attributes(new_today: 1, new_week: 2)
+  end
+
   it "counts the listings that await their details and those whose details could not be read" do
     listing
     listing
