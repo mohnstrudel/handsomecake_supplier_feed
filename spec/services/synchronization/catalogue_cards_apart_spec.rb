@@ -5,7 +5,7 @@ require "rails_helper"
 # tool, no preparation and no count of "new", it has no key to products, and
 # one place writes it.
 RSpec.describe "The catalogue's cards stay apart" do
-  NAMES = /CatalogCard|CatalogWalk|CatalogueWalk|catalog_cards|catalog_walks/
+  def names = /CatalogCard|CatalogWalk|CatalogueWalk|catalog_cards|catalog_walks/
 
   def sources(*patterns) = patterns.flat_map { |pattern| Rails.root.glob(pattern) }
   def relative(files) = files.map { |file| file.relative_path_from(Rails.root).to_s }.sort
@@ -20,7 +20,7 @@ RSpec.describe "The catalogue's cards stay apart" do
     ).select(&:file?)
 
     expect(delivering.size).to be > 100
-    expect(relative(delivering.select { |file| file.read.match?(NAMES) })).to eq([])
+    expect(relative(delivering.select { |file| file.read.match?(names) })).to eq([])
   end
 
   # A line that applies a writing method of Active Record to a card, a walk
@@ -29,7 +29,7 @@ RSpec.describe "The catalogue's cards stay apart" do
   it "and the walks are written by the walk, and by nothing else" do
     writing = /(?:CatalogCard|CatalogWalk|catalog_cards|catalog_walks|\bwalk|\bcard)\b.*\.(?:upsert(?:_all)?|insert(?:_all)?|update_all|update_columns?|delete_all|destroy_all|create!?|update!?|save!?|delete|destroy!?|increment!?|touch)\b/
     code = sources("app/**/*.{rb,erb}", "lib/**/*.{rb,rake}", "db/seeds.rb")
-    writers = code.select { |file| file.read.match?(NAMES) && file.each_line.any? { |line| line.match?(writing) } }
+    writers = code.select { |file| file.read.match?(names) && file.each_line.any? { |line| line.match?(writing) } }
 
     expect(relative(writers)).to eq(%w[app/services/synchronization/catalogue_walk.rb app/services/synchronization/catalogue_walk/cards.rb])
   end
@@ -39,7 +39,7 @@ RSpec.describe "The catalogue's cards stay apart" do
   # No page, no job and no schedule does either.
   it "are started, stopped and resumed by the task alone, and blocked by the walk alone" do
     code = sources("app/**/*.{rb,erb}", "lib/**/*.{rb,rake}", "config/**/*.{rb,yml}", "db/seeds.rb").reject { |file| file.to_s.end_with?("app/models/catalog_walk.rb") }
-    callers = ->(methods) { relative(code.select { |file| file.read.match?(NAMES) && file.read.match?(/\.(?:#{methods})\(/) }) }
+    callers = ->(methods) { relative(code.select { |file| file.read.match?(names) && file.read.match?(/\.(?:#{methods})\(/) }) }
 
     expect(callers.call("start!|stop!|resume!")).to eq(%w[lib/tasks/suppliers.rake])
     expect(callers.call("block!|wait!")).to eq(%w[app/services/synchronization/catalogue_walk.rb])
