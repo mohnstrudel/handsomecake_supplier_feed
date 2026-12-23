@@ -94,7 +94,7 @@ it works.
 | `app/services/http/` | `Client` (`for_supplier`, `for_service`), `UrlGuard` (SSRF), `RobotsTxt`, `RobotsPolicy`, `Throttle`. The only code that opens connections. |
 | `app/services/suppliers/` | `BaseAdapter`, `Registry` and one directory per supplier (`fnc/`: `Adapter`, `CatalogParser`, `ProductParser`, `VariantParser`, `ImageParser`, `PictureTime`, `PageDocument`). No database access here. |
 | `app/services/normalization/` | Pure functions: `Dimensions`, `Scale`, `ReleaseDate`, `Availability`, `Currency`, `Quantity`. |
-| `app/services/images/`, `lib/tasks/images.rake` | `Download`: fetches a gallery image to a temporary file and records its SHA-256 (`record: false` leaves the row as it is). `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory. `Fingerprint`: the visual fingerprint of a photo (a dHash and 48 colour values, `prepared_images.visual_hash`), made by `Processor#fingerprint` from the file the content review fetched, or by `bin/rails imports:fingerprints` (`Imports::Fingerprints`) for photos reviewed before. `Check` (`bin/rails images:check`): that work on the approved images of one listing, on the machine it runs on, without a model and keeping no file. |
+| `app/services/images/`, `lib/tasks/images.rake` | `Download`: fetches a gallery image to a temporary file and records its SHA-256 (`record: false` leaves the row as it is). `ReviewedFile`: whether a fetched file is the one a verdict is of, by its bytes or by the origin's hash (#120). `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory. `Fingerprint`: the visual fingerprint of a photo (a dHash and 48 colour values, `prepared_images.visual_hash`), made by `Processor#fingerprint` from the file the content review fetched, or by `bin/rails imports:fingerprints` (`Imports::Fingerprints`) for photos reviewed before. `Check` (`bin/rails images:check`): that work on the approved images of one listing, on the machine it runs on, without a model and keeping no file. |
 | `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `MoneyAmounts` (a money amount in a description, found by code), `Photos` (the approved photos a model is shown), `Prompts::*`, `Tasks::*`, `Benchmark`. |
 | `app/models/description_instruction.rb`, `app/controllers/admin/description_instructions_controller.rb`, `app/views/admin/description_instructions/` | The wording of the description prompt an administrator saves, with the model of the descriptions and their translations (table `description_instructions`: rows only added, the latest in use), and its page under "Shop import". |
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. `ConcernEvidence`: the free count of `bin/rails imports:concerns`, and the analysis' answers of version 2 and version 3 side by side (#98). |
@@ -409,6 +409,28 @@ Read `docs/AI.md` first.
   image. The analysis, the description, the listing comparison and the
   image framing use it; a later task that shows a model photos uses it too. Do not turn a
   refusal, a missing answer or an error into an approval.
+* **Whether a fetched file is the reviewed one is one rule**
+  (`Images::ReviewedFile`, #120; docs/AI.md, "The reviewed file"): its
+  bytes have the reviewed SHA-256, or the verdict keeps the hash the origin
+  stated for the reviewed file (`prepared_images.origin_hash`) and the
+  response that delivered this file states the same, strong or weak. The
+  supplier's CDN compresses a file again: such a file is the reviewed
+  picture, shown under the SHA-256 it was reviewed under. Anything else is
+  another picture (`Images::ChangedError`): it is not shown, the pipeline
+  makes the content review due, and the step waits (`picture_changed`). Do
+  not add
+  * a second way to tell the file (a size, a content type, a similar
+    fingerprint, a model's word), or a threshold;
+  * an origin hash from anything but the response that delivered the
+    reviewed bytes, or the listing's `content_hash` where the review's
+    record proves the review ran with it;
+  * an acceptance where the response states no hash, another one, or the
+    verdict keeps none, and the bytes differ;
+  * a rescue that leaves a changed photo out and asks with the others, or
+    that turns `Images::ChangedError` into a failure that is given up;
+  * a write of `prepared_images.sha256` because other bytes of the same
+    picture arrived: cached answers, step inputs, the image places and the
+    fingerprints are keyed by it.
 * **The analysis looks at the product; it does not sort versions** (the
   owner's wish, 2026-12-21, #98: "Das sollte nicht zum Issue werden, auch
   wenn auf den Bildern nicht mit Worten markiert ist, dass eins "regular"
@@ -562,6 +584,11 @@ Read `docs/IMPORT.md` first.
   `review`, `exclusion` and `notes`, or raises `Imports::Blocked` when it
   cannot run now. It does not set a state, skip another step or retry itself.
   A new reason code gets a row in `docs/IMPORT.md`.
+* **A wait keeps the record** (#120). A step that waited for a step it
+  requires and has the same input stands again as it was (`Pipeline`,
+  `:restore`): it is not executed. Do not let a wait empty a record's
+  result or input, and do not restore a record that failed, was blocked for
+  a reason of its own, was skipped or was forced.
 * **No model call inside a transaction**, and none without
   `context.require_model!` before it: that is what keeps the import silent
   until the operator switched model work on (`IMPORT_AI_ENABLED`).

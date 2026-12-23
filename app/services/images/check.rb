@@ -30,7 +30,8 @@ module Images
 
     # outcome: :processed; :failed (libvips could not process it);
     # :fetch_failed (the download, not libvips); :changed (not the file the
-    # review approved: not processed); :unhashed (the review saw no file of
+    # review approved, by its bytes and by the origin's hash,
+    # Images::ReviewedFile: not processed); :unhashed (the review saw no file of
     # it: not fetched); :unsupported (not a format the application reads, on
     # any machine).
     Image = Data.define(:number, :id, :outcome, :detail, :byte_size, :info, :fetch_seconds, :scale_seconds, :sizes) do

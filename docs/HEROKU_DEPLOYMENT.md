@@ -1320,8 +1320,9 @@ is downloaded from the supplier's image host into a temporary file, at the
 host's rate (two requests a second at most, plus the download), and nothing
 of it is kept. It prints what it made, what it took from another row, and
 what it could not do: gone at the supplier (the listing's photos were taken
-down), changed since the review (nothing is stored; the next review makes
-it), unreadable, or the download failed. A refusal by the image host ends
+down), changed since the review (another picture by its bytes and by the
+origin's hash, `Images::ReviewedFile`; nothing is stored; the next review
+makes it), unreadable, or the download failed. A refusal by the image host ends
 it with status 1; do not run it again until you know why. It asks no model
 and changes nothing but the fingerprints. Identical files are found without
 them. `heroku run bin/rails ops:check` says how many photos have one.

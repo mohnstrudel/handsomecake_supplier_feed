@@ -145,6 +145,20 @@ RSpec.describe "rake images:check" do
     expect(a_request(:any, /openai/)).not_to have_been_made
   end
 
+  # #120: other bytes of the reviewed picture, named by the origin's hash.
+  it "processes a file the CDN compressed again, where the origin names it by the hash the verdict keeps" do
+    url = gallery_image(1, served: ImageFixtures.png(900, 1200, top: [ 0, 0, 0 ]))
+    stub_request(:get, url).to_return(status: 200, body: ImageFixtures.png(900, 1200, top: [ 0, 0, 0 ]), headers: { "Content-Type" => "image/png", "ETag" => 'W/"957f4a68"' })
+    prepared.images.sole.update_columns(origin_hash: "957f4a68")
+
+    output, status = check
+
+    expect(status).to eq(0)
+    expect(output).not_to include("changed at the supplier")
+    expect(output).to include("Contact sheet")
+    expect(prepared.images.sole.reload.sha256).to eq(Digest::SHA256.hexdigest(picture))
+  end
+
   it "does not process a file that is not the one the content review approved" do
     gallery_image(1, served: ImageFixtures.png(900, 1200, top: [ 0, 0, 0 ]))
 

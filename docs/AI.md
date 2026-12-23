@@ -293,9 +293,17 @@ shown. Per image, in this order:
 
 1. An image whose file was reviewed before (same SHA-256, vision model, prompt
    version and rule version) keeps its verdict from `image_reviews`: no
-   download, no call.
+   download, no call. Where the product has a verdict of the image and the
+   last download delivered another file than that verdict is of, or the
+   verdict keeps no hash of the origin, the file is fetched all the same:
+   the steps of the run then see the file the review saw.
 2. The others are downloaded once (`Images::Workspace`). The same file twice in
-   a gallery, or in another product, is reviewed once.
+   a gallery, or in another product, is reviewed once. A file that is the
+   picture the product's verdict is of
+   ([The reviewed file](#the-reviewed-file)) keeps that verdict and the
+   SHA-256 it was reviewed under, whatever its bytes are now: the same
+   picture is not paid for twice, and under new rules it is reviewed under
+   that hash as well.
 3. What is left goes to the vision model on **contact sheets**: up to nine
    images, three to a row, in gallery order, each 512 px tile showing its image
    completely with its number in the top left corner. A single remaining image
@@ -341,6 +349,60 @@ product's images, or only one, are approved, a person looks at the images
 before the product goes on (`few_images_left`; owner, 2026-12-11). With none
 approved, there is nothing to analyse (below).
 
+### The reviewed file
+
+The supplier's image host is a CDN that compresses a file again after it was
+first asked for (#120): one address delivers other bytes at other times and
+from other edges, and goes back to the first ones too. The picture is the
+same, and so is the hash the origin states for its file, the response's
+`ETag`, which the synchronisation stores as `product_images.content_hash`.
+A verdict belongs to the origin's file, so the import keeps the origin's
+hash with it (`prepared_images.origin_hash`, written by the content review
+from the response that delivered the bytes it looked at).
+
+`Images::ReviewedFile.same?` is the one rule that says whether a fetched
+file is the file a verdict is of:
+
+1. its bytes have the reviewed SHA-256; or
+2. the verdict keeps an origin hash, and the response that delivered this
+   file states the same one. A weak tag (`W/"…"`) and a strong one of the
+   same value are the same file here: weak means the picture is the same
+   and the bytes may differ, which is what a recompression is.
+
+Anything else is another picture (`Images::ChangedError`): a response that
+states another hash, a response that states none where the bytes differ, or
+a verdict without an origin hash where the bytes differ. `Ai::Photos`,
+`bin/rails images:check` and `bin/rails imports:fingerprints` ask this rule
+and no other.
+
+Why the origin's hash can be trusted for this. The question is whether a
+wrong picture could be shown, not whether somebody forges a header: the
+host is the supplier's own, reached over https through the allow-list. The
+origin's hash is a digest of the origin's file; a picture the supplier
+replaces has another one, and at this supplier a new upload gets a new
+address as well, which makes the review due by itself. The same value is
+what the synchronisation trusts already to say that a file was replaced
+(`ProductImage#file_replaced?`). What the rule does not cover: a host that
+states the same hash for another picture. Then the bytes differ, the tag
+agrees, and the picture would be shown unreviewed; nothing measured at this
+host does that, and the rule would have to go back to bytes alone for a
+host that did.
+
+A verdict taken before the column existed got its origin hash by a
+migration, only where the record of the step `image_review` proves it: the
+record succeeded for the input as it is now, and that input names every
+image's `content_hash`. So no reading of the listing stated another hash
+since the review ran with this one. What that does not prove is that the
+bytes the review fetched were of the file that hash names: the supplier
+would have had to replace the picture at the same address between the
+synchronisation's reading and the review's download, and put the old one
+back since. Every other verdict has no origin hash, and its bytes decide
+alone, as before.
+
+What a changed picture leads to is the pipeline's
+([`IMPORT.md`](IMPORT.md), "A picture that changed"): it is never shown,
+and its content review becomes due by itself.
+
 ### The content rules
 
 Version `2026-12-07.1`. The wording the model receives is `Ai::ContentRules::TEXT`.
@@ -377,8 +439,9 @@ images in gallery order, the first five, each named by the SHA-256 of the file
 the content review approved, scaled to 768 px and sent at high detail. A part
 is made of an approved image only (it refuses any other), and its file is
 fetched when the request is sent, which a request answered from the cache never
-is; a file whose SHA-256 is no longer the one that was reviewed is refused
-(`Images::Error`) and has to be reviewed again. The description is shown the
+is; a file that is no longer the one that was reviewed
+([The reviewed file](#the-reviewed-file)) is refused
+(`Images::ChangedError`) and is reviewed again by the next run. The description is shown the
 same photos where the text in use says so; it gets them from `Ai::Photos` as
 well, and in one run the files are fetched and scaled once for both.
 `Ai::Photos.sheets` builds the numbered contact sheets of the image framing
@@ -488,9 +551,10 @@ close-up's subject, a `detail` without one) is dropped; `closer_view_of`
 counts only where it names another photo that was shown and is itself the
 whole statue or most of it. A photo without a usable entry has no facts,
 and a kind other than `statue` is never first or second. A refusal, an
-answer that was cut off or garbled, or a photo that is gone or changed since
-its review places nothing: the supplier's order stays, as a note
-(`image_order_kept`). An error of the provider or the image host fails the
+answer that was cut off or garbled, or a photo that is gone places nothing:
+the supplier's order stays, as a note (`image_order_kept`). A photo that
+changed since its review is not shown either; the step waits, and the
+content review is due again ([The reviewed file](#the-reviewed-file)). An error of the provider or the image host fails the
 step, and a used-up budget lets it wait, like every model step; the step is
 optional, so the product is `ready` without it, in the supplier's order
 ([`IMPORT.md`](IMPORT.md), "States"). The facts are kept in the step's result for the page,
@@ -1172,13 +1236,13 @@ The following are choices of that change:
 9. **Without a photo to show, the request is the text's without photos**:
    instructions, version and cache key, so that the version recorded is the
    one of what was sent.
-10. **A photo whose file changed since its review fails the step**, as it
-    does for the analysis, instead of being left out: the description would
-    otherwise rest on fewer photos than the analysis without anyone knowing.
-    It fails on every attempt, before anything is reserved or sent, until the
-    new file is reviewed: when the image's entry in the listing changes (its
-    key, URL or content hash, which the review reads), or when a person runs
-    `image_review` again.
+10. **A photo whose file changed since its review is not left out**: the
+    description would otherwise rest on fewer photos than the analysis
+    without anyone knowing. Nothing is reserved or sent; the step waits
+    (`picture_changed`), the content review of the product is due again by
+    itself, and the next run reviews the new file and goes on (#120;
+    [The reviewed file](#the-reviewed-file)). Until #120 the step failed
+    until it was given up.
 11. **The step records how many photos it showed** (`photos` in its details),
     and the input names them by the SHA-256 of their files, as the
     analysis' input does.
