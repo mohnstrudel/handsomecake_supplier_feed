@@ -74,7 +74,6 @@
         <% shop.pending.each do |request| %>
           <% step = shop.chain_step if request.combined? %>
           <% waiting = if step then "Push & activate: step #{step.first} of 4"
-                       elsif request.combined? then "Push & activate…"
                        elsif request.dry_run? then request.maintenance? ? "reading the shop's stock…" : "reading the shop…"
                        elsif request.activation? then "activating the draft…"
                        elsif request.maintenance? then "writing the stock…"

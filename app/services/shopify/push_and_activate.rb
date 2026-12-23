@@ -168,9 +168,11 @@ module Shopify
       # it ends, so the step under way is the one after it.
       def step(request, made)
         last = made || request.confirms
-        return last.dry_run? && (made || by_person?(last, request)) ? 4 : 3 if last.activation?
-        return 3 unless last.dry_run?
-        return 1 unless made || by_person?(last, request)
+        # A dry run the next write may rest on: one of the chain, or the person's.
+        rests = last.dry_run? && (made.present? || by_person?(last, request))
+        return rests ? 4 : 3 if last.activation?
+        return 3 if made && !made.dry_run?
+        return 1 unless rests
 
         Preview.sends?(last) ? 2 : 3
       end
@@ -296,7 +298,7 @@ module Shopify
     def dry_run(activate: false)
       return nil if ended?
 
-      made = @last = Push.new(by: @by, client: @reader, seal: @seal_reader, activate: activate, now: @now).call(@prepared)
+      made = @last = Push.new(by: @by, client: @reader, seal: @seal_reader, activate: activate, now: @now, sleeper: @sleeper).call(@prepared)
       made if carries?(made, activate: activate)
     end
 

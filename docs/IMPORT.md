@@ -453,6 +453,16 @@ steps", "Finish review", "Mark for review", "Pause" and "Exclude from the
 import", or "Release" for a held product: the decisions that were the card
 "Decisions" are there now, each the form it was.
 
+For a ready product the main action is the shop's next step (#97): "Push &
+activate in <domain>" (or "Complete & activate…", "Activate…") where the
+section "Shop" offers it, the one button for the dry run, the push and the
+activation, which is its own confirmation; else where the first thing in
+the way is settled; else a dry run. With the dry run that follows "Finish
+review" by itself, a new product takes two clicks: "Finish review", and
+"Push & activate" once the shop was read
+([`SHOPIFY.md`](SHOPIFY.md), "The dry run without a click" and "Pushing
+from the admin interface").
+
 * **Prepared data** (`/admin/products/:id/preparation`): the open points in
   four groups (excluded, to settle, the model's findings, technical errors),
   each with a hint how it is settled and a link to the field or the section
@@ -2073,7 +2083,12 @@ in the way, recorded with the reason), or nothing to send.
 * **A person's write never rests on a dry run of the schedule**
   (`Shopify::Preview`). The confirmation page and the job refuse it ("The
   scheduled run made this dry run: read the shop yourself before a write.");
-  a person reads the shop in the section "Shop" and confirms that. The other
+  a person reads the shop in the section "Shop" and confirms that. "Push &
+  activate" (#97; [`SHOPIFY.md`](SHOPIFY.md), "Pushing from the admin
+  interface") may be offered on a dry run of the schedule, since that is
+  what the page showed: the job then makes the person's own dry run first,
+  and the write rests on that one, and only where it shows what the
+  schedule's showed. The other
   way round, the scheduled run's write in the stages `drafts` and `activate` rests on a dry
   run it made itself, and never on a person's ("A person made this dry run:
   the scheduled run writes on its own dry runs only.").

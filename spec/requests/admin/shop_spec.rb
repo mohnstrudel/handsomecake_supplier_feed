@@ -311,6 +311,214 @@ RSpec.describe "Admin shop section", type: :request do
   # #97, the owner on 2026-12-23: "The dry run needs no click. It runs by
   # itself once the product is ready." It is queued by a person's POST about
   # the product and by nothing else.
+  # #97: one button for the dry run, the push and the activation. The page offers it from the product's latest push,
+  # and its POST is the confirmation: it names the shop and carries what the page showed.
+  describe "\"Push & activate\"" do
+    let(:scheduled) { Imports::Automation::BY }
+    let(:label) { "Push & activate in #{ShopifyHelpers::SHOP}" }
+
+    around { |example| with_env("SHOPIFY_ADMIN_PUSH_ENABLED" => "true", "SEAL_API_TOKEN" => SealHelpers::SEAL_TOKEN) { example.run } }
+
+    # A ready product the scheduled run read: nothing in the way.
+    def read_by_the_schedule(seal: true, **options)
+      prepared = prepared_in(**options)
+      seal_with if seal
+      Shopify::Push.new(by: scheduled).call(prepared)
+      shopify_requests.clear
+      prepared.reload
+    end
+
+    def form = html.at_css("#shop form#push-and-activate-form")
+    def fields = form.css("input[type='hidden']").to_h { |input| [ input["name"], input["value"] ] }.slice("basis_id", "digest", "shop")
+    def click(prepared, **other) = post(shop_path(prepared, "push_and_activate"), params: fields.merge(other.transform_keys(&:to_s)))
+    def work = perform_enqueued_jobs(only: ShopPushJob)
+    def main_action = html.at_css("button[form='push-and-activate-form']")
+    def outcome = html.at_css("#push-and-activate-outcome")&.text&.squish
+
+    it "is one form with one button that names the shop, in the section and as the main action, and one click creates and activates the product" do
+      prepared = read_by_the_schedule
+      basis = prepared.shop_pushes.sole
+
+      get tab(prepared)
+
+      expect(fields).to eq("basis_id" => basis.id.to_s, "digest" => basis.plan_digest, "shop" => ShopifyHelpers::SHOP)
+      expect(form.css("input[type='submit'], button").map { |button| [ button["value"], button["class"] ] }).to eq([ [ label, "btn btn-danger" ] ])
+      expect(form.text.squish).to include("Creates the product as a draft with its starting stock, adds what it lacks, and then makes it visible to customers in the live shop #{ShopifyHelpers::SHOP}.")
+      expect([ main_action.text.squish, main_action["class"], main_action["type"] ]).to eq([ label, "btn btn-danger", "submit" ])
+      expect(html.css("form[action$='/shop/push_and_activate']").size).to eq(1)
+      expect(html.at_css("details#step-by-step")["open"]).to be_nil
+      expect(html.at_css("details#step-by-step").text).to include("Read the shop (dry run)", SCHEDULED_WORDS)
+
+      expect { click(prepared) }.to have_enqueued_job(ShopPushJob).exactly(:once)
+      expect(shopify_requests).to be_empty
+      request = prepared.shop_push_requests.sole
+      expect(request).to have_attributes(dry_run: false, combined: true, confirms: basis, plan_digest: basis.plan_digest, shop_domain: ShopifyHelpers::SHOP, requested_by: "anna@example.com")
+      follow_redirect!
+      expect(flash_text).to start_with("#{label}…")
+
+      # Under way: the step, and no button anywhere.
+      expect(form).to be_nil
+      expect(main_action).to be_nil
+      expect(html.at_css("#shop").text.squish).to include("Push & activate: step 1 of 4", "waiting for the worker")
+      request.claim!
+      get tab(prepared)
+      expect(html.at_css("#shop").text.squish).to include("Push & activate: step 1 of 4", "reading the shop…")
+      expect(page_text).to include("Push & activate: step 1 of 4…")
+      request.update_columns(started_at: nil)
+
+      work
+
+      expect(shop.product["status"]).to eq("ACTIVE")
+      expect(prepared.shop_pushes.where("id > ?", basis.id).order(:id).map { |push| [ push.dry_run?, push.action, push.status, push.started_by ] }).to eq(
+        [ [ true, "create", "planned" ], [ false, "create", "done" ], [ true, "activate", "planned" ], [ false, "activate", "done" ] ].map { |run| run + [ "anna@example.com" ] }
+      )
+      get tab(prepared)
+      expect(outcome).to start_with("Active in the shop read back")
+      expect(form).to be_nil
+      expect(main_action).to be_nil
+      expect(html.css("button[form='main-action-form']").map { |button| button.text.squish }).to eq([ "Check stock and prices" ])
+    end
+
+    SCHEDULED_WORDS = "The scheduled run made this dry run: read the shop yourself before a write.".freeze
+
+    it "starts nothing where the switch is off, nothing was read, the page is out of date, or it named another shop" do
+      prepared = prepared_in
+      seal_with
+      refused = lambda do |params, words|
+        expect { post shop_path(prepared, "push_and_activate"), params: params }.not_to have_enqueued_job
+        follow_redirect!
+        expect(flash_text).to eq("Not started. #{words}")
+        expect(ShopPushRequest.where(dry_run: false).count).to eq(0)
+      end
+
+      refused.call({ shop: ShopifyHelpers::SHOP }, Shopify::PushAndActivate::NO_PUSH)
+      expect(form).to be_nil
+      expect(html.at_css("#push-and-activate-refusal").text.squish).to end_with(Shopify::PushAndActivate::NO_PUSH)
+
+      first = Shopify::Push.new(by: scheduled).call(prepared)
+      basis = Shopify::Push.new(by: scheduled).call(prepared.reload)
+      shopify_requests.clear
+      good = { basis_id: basis.id, digest: basis.plan_digest, shop: ShopifyHelpers::SHOP }
+      with_environment("SHOPIFY_ADMIN_PUSH_ENABLED" => "false") do
+        refused.call(good, Admin::ShopController::NOT_RELEASED)
+        expect(form).to be_nil
+        expect(main_action).to be_nil
+      end
+      refused.call(good.merge(basis_id: first.id), Shopify::PushAndActivate::NOT_LATEST)
+      refused.call(good.except(:basis_id), Shopify::PushAndActivate::NOT_LATEST)
+      refused.call(good.merge(digest: "another"), Shopify::PushAndActivate::PLAN_CHANGED)
+      refused.call(good.merge(shop: "another-shop.myshopify.com"), "The page named another shop than the one configured now (#{ShopifyHelpers::SHOP}). Look at it again.")
+      refused.call(good.except(:shop), "The page named another shop than the one configured now (#{ShopifyHelpers::SHOP}). Look at it again.")
+
+      Imports::Decisions.new(prepared, by: "anna@example.com").pause("Wait.")
+      refused.call(good, Shopify::PushAndActivate::NOT_READY_PRODUCT)
+      expect(shopify_requests).to be_empty
+      expect(prepared.shop_pushes.count).to eq(2)
+    end
+
+    it "is not offered for a product the shop had before, and its POST starts nothing" do
+      prepared = prepared_in(products: [ shop_product ])
+      seal_with
+      preview(prepared)
+      post shop_path(prepared, "link"), params: { shop_product: ShopifyHelpers::SHOP_PRODUCT_ID }
+      read_shop
+      get tab(prepared)
+      latest = prepared.shop_pushes.order(:id).last
+      expect(latest).to have_attributes(status: "planned", action: "complete")
+
+      expect(form).to be_nil
+      expect(html.at_css("#push-and-activate-refusal").text.squish).to end_with(Shopify::PushAndActivate::NOT_OURS)
+      expect { post shop_path(prepared, "push_and_activate"), params: { basis_id: latest.id, digest: latest.plan_digest, shop: ShopifyHelpers::SHOP } }.not_to have_enqueued_job(ShopPushJob)
+      expect(ShopPushRequest.where(dry_run: false).count).to eq(0)
+    end
+
+    it "takes one click for one push shown: a second click starts nothing, while the first runs or after it was never taken up" do
+      prepared = read_by_the_schedule
+      get tab(prepared)
+      params = fields
+
+      expect { post shop_path(prepared, "push_and_activate"), params: params }.to have_enqueued_job(ShopPushJob).exactly(:once)
+      expect { post shop_path(prepared, "push_and_activate"), params: params }.not_to have_enqueued_job
+      follow_redirect!
+      expect(flash_text).to eq("Not started. #{Admin::ShopController::BUSY}")
+
+      travel 11.minutes do
+        expect { post shop_path(prepared, "push_and_activate"), params: params }.not_to have_enqueued_job
+        follow_redirect!
+        expect(flash_text).to eq("Not started. This was confirmed already: one click, one run. If nothing happens, read the shop again.")
+      end
+      expect(prepared.shop_push_requests.count).to eq(1)
+
+      work
+      work
+      expect(shop.sent("CreateProduct").size).to eq(1)
+      expect(shop.products.size).to eq(1)
+    end
+
+    it "stops where reading the shop again notes something the page had not shown, says what, and rests the button on that dry run" do
+      prepared = read_by_the_schedule
+      get tab(prepared)
+      shop.scopes.delete("write_publications")
+
+      click(prepared)
+      work
+      get tab(prepared)
+
+      stopped = prepared.shop_pushes.order(:id).last
+      expect(stopped).to have_attributes(dry_run: true, status: "planned", started_by: "anna@example.com")
+      expect(shop.mutations).to be_empty
+      expect(outcome).to eq("Nothing was written: reading the shop again noted something the page had not shown (scopes_missing). The button now rests on this dry run.")
+      expect(fields["basis_id"]).to eq(stopped.id.to_s)
+      expect(main_action.text.squish).to eq(label)
+      expect(html.at_css("#latest-push").text).to include("scopes_missing")
+    end
+
+    it "leaves a draft where the push left something missing, says so, and offers to complete and activate it" do
+      with_environment("SEAL_API_TOKEN" => nil) do
+        prepared = read_by_the_schedule(seal: false)
+        get tab(prepared)
+
+        click(prepared)
+        work
+        get tab(prepared)
+
+        expect(shop.product["status"]).to eq("DRAFT")
+        expect(outcome).to eq("Created as a draft, not activated: something is still missing.")
+        expect(form.at_css("input[type='submit']")["value"]).to eq("Complete & activate in #{ShopifyHelpers::SHOP}")
+        expect(form.text.squish).to include("Adds what the draft lacks and then makes it visible to customers in the live shop")
+        expect(main_action.text.squish).to eq("Complete & activate in #{ShopifyHelpers::SHOP}")
+        expect(html.at_css("#latest-push").text).to include("still_missing")
+      end
+    end
+
+    it "offers only the dry run after a write that failed, and the button again once a person read the shop" do
+      prepared = read_by_the_schedule
+      get tab(prepared)
+      shop.refuse("CreateProduct", "Title is invalid")
+
+      click(prepared)
+      work
+      get tab(prepared)
+
+      expect(prepared.shop_pushes.order(:id).last).to have_attributes(dry_run: false, status: "failed")
+      expect(html.at_css("#push-and-activate-outcome.note-error").text.squish).to eq(Shopify::PushAndActivate::DOUBT)
+      expect(form).to be_nil
+      expect(main_action).to be_nil
+      expect(html.at_css("details#step-by-step")["open"]).not_to be_nil
+      expect(html.css("button[form='main-action-form']").map { |button| button.text.squish }).to eq([ "Run dry run" ])
+
+      # The scheduled run's dry run brings nothing back; the person's does.
+      Shopify::Push.new(by: scheduled).call(prepared.reload)
+      get tab(prepared)
+      expect(form).to be_nil
+      expect(html.at_css("#push-and-activate-refusal.note-error").text.squish).to eq(Shopify::PushAndActivate::DOUBT)
+
+      shop.instance_variable_get(:@refused).clear
+      preview(prepared)
+      expect(form.at_css("input[type='submit']")["value"]).to eq(label)
+    end
+  end
+
   describe "the dry run without a click" do
     it "follows \"Another statue\" where no preparation does: the blocker is lifted, and the shop is read again" do
       # Found by the studio and the name alone: it shares neither a SKU nor the title.

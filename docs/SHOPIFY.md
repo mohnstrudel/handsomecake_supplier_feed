@@ -1137,8 +1137,14 @@ in a note (`channels_pending`): a channel may take a while, or want something
 of its own first.
 
 A run activates or replaces SKUs, never both, and an activation is never part
-of a push that creates or completes: a person can look at the draft in
-between. By itself, only the scheduled run activates, in the stage
+of a push that creates or completes: it is a run of its own, with a dry run
+of its own, after the push was read back. Step by step, a person can look
+at the draft in between; "Push & activate" (owner, 2026-12-21 and
+2026-12-23, #97; see
+[Pushing from the admin interface](#pushing-from-the-admin-interface))
+makes the two runs one after another in one job, and nobody looks at the
+draft in between: what stays in the way of a product that should not be
+seen is the conditions above, unchanged. By itself, only the scheduled run activates, in the stage
 `activate` (owner, 2026-12-17, #29): the drafts it created itself, after
 their waiting time, on a dry run of the same run, with these conditions
 unchanged ([`IMPORT.md`](IMPORT.md), "The activations").
@@ -2571,7 +2577,8 @@ The same switch releases the one write of the page "Franchises"
 words, it has no switch of its own.
 
 With it on, a push is one product, and it rests on the dry run a person
-looked at:
+looked at. Step by step (the way under "Step by step" on the page; the one
+button for all of it, "Push & activate", is described after it):
 
 1. **Offered** only from the product's latest push, when that is a dry run
    a person asked for (one of the scheduled run is a report: "The scheduled
@@ -2628,6 +2635,8 @@ What the jobs record when they do not go ahead:
 | `push_not_released` | `ShopPushJob` | `SHOPIFY_ADMIN_PUSH_ENABLED` was off when the job ran. |
 | `push_not_confirmed` | `ShopPushJob` | The person is no administrator any more, the dry run is of another product, or the confirmed shop is not the configured one. |
 | `preview_outdated` | `Shopify::Push` | The dry run no longer holds (see [The push](#the-push)). |
+| `chain_outdated` | `Shopify::PushAndActivate` | What the click confirmed no longer holds: the push shown is not the latest, the plan is another, a decision or a preparation came after the click, or the click was taken up later than ten minutes. Nothing was sent by that step. |
+| `chain_out_of_time` | `Shopify::PushAndActivate` | The next run would begin later than seven minutes after the job took the request. |
 
 **Activating a draft** goes the same way, with a dry run of its own (owner,
 2026-12-10). For a product the import created, and that was not active when
@@ -2662,6 +2671,106 @@ number and the products with a closed or gone listing that are still on
 offer, and "Read the
 shop's stock" queues the reconciliation (`StockReconciliationJob`, queries
 only).
+
+**"Push & activate"** (owner, 2026-12-21: "Finish review und Push to shop -
+das soll alles machen, anlegen, aktivieren"; 2026-12-23: one button for the
+dry run, the push and the activation, which always activates; #97) is one
+click for all of it, for one product: a ready product the shop has no
+product for, or a draft the import created, a draft of the scheduled run
+included. Not a product the shop had, not a maintenance run, not several
+products. The steps one by one stay on the page, under "Step by step".
+
+*Offered* (`Shopify::PushAndActivate.offer`, from the database alone) where
+the switch is on, nothing waits or runs for the product, the product is
+ready, not held and not being prepared, its link is none or one the import
+created, the shop's product was not active (nor anything but a draft) when
+last read, no decision and no change of the shop's domain came after the
+product's latest push, no write is in doubt (below), and that latest push
+is one of:
+
+| The product's latest push | The button |
+| --- | --- |
+| A dry run of a push that found nothing in the way and has the digest of the plan as it is now: a person's or the scheduled run's, of any age | "Push & activate in <domain>" without a link; with one, "Complete & activate…" where it would send something, else "Activate…" |
+| A push that left the draft: `done`, or `incomplete` | "Activate in <domain>", or "Complete & activate…" where something is missing |
+| A dry run of the activation that would activate, or that nothing but `images_not_ready` blocked | "Activate in <domain>" |
+
+*Confirmed* by that button: one form in the section "Shop", with one
+`btn-danger` button that names the shop's domain, shown a second time as
+the page's main action. Nothing is typed and no dialog opens. The form
+carries the push the page showed (`basis_id`), the digest of the plan
+(`digest`) and the domain (`shop`). `POST …/shop/push_and_activate` checks
+the switch, the configuration, that nothing is under way, the offer again,
+that `basis_id` is still the product's latest push, that the digest is the
+plan's now, and that the domain is the configured one. Then one row of
+`shop_push_requests` (`combined`, `confirms` the push shown, `plan_digest`)
+and `ShopPushJob`. `confirms` is unique as before: one push shown, one
+click.
+
+*Written* by `ShopPushJob`, which checks as in 4. and builds its one pair of
+writing clients, and then by `Shopify::PushAndActivate` with them: up to
+four runs of `Shopify::Push`, each a row of `shop_pushes` for that person.
+
+1. **The dry run of the push**, with clients built to read. Not made where
+   the push shown is a person's dry run a write may rest on as it is
+   (`Shopify::Preview`). The chain goes on only where it found nothing in
+   the way, has the digest the person confirmed, and notes no code the push
+   shown did not note. Otherwise it ends here: that dry run is the
+   product's latest push, the page says what is new, and the next click
+   confirms it. So a note is never passed over, and no list of harmless
+   notes is needed: every note the page showed is confirmed, a studio that
+   is created with the product included.
+2. **The push**, with `confirms:` that dry run, checked by `Shopify::Preview`
+   under the product's lock like every write. Not made where the dry run
+   found nothing to send.
+3. **The dry run of the activation**, after a push that read back `done`, or
+   `incomplete` for nothing but images the shop is still processing
+   (`images_processing`): then the job waits a minute
+   (`PushAndActivate::IMAGES_WAIT`) and looks once, in the same job. It has
+   to plan the status, with the plan's digest (after a creation: the plan's
+   as it is right after that push, which now names the product) and no note
+   the push shown did not note.
+4. **The activation**, with `confirms:` that dry run: `Shopify::Push` with
+   `activate`, with every condition of [Activating a draft](#activating-a-draft).
+
+Before each run the chain looks again: no decision about the product, no
+preparation that ran or waits since the click, and not later than seven
+minutes after the job took the request (`BUDGET`; a request counts as
+broken off after ten). Before each write the job says again whether it may
+write: the switch, the administrator, the product, the domain, with the
+settings as they are then. Nothing is queued for later, nothing is tried a
+second time, and the request is taken up once, like every write's.
+
+| It ends | The page shows | The person |
+| --- | --- | --- |
+| Active: the status read back | "Active in the shop", with the time | nothing; "Check stock and prices" as before |
+| Its dry run found something in the way | the blockers, each with its link | settles it; the shop is read again (above) |
+| Its dry run noted something new, or planned something else | that dry run, and what is new | looks at it and clicks again: the button rests on it |
+| The push left something missing (`incomplete`) | "Created as a draft, not activated", and what is missing | "Complete & activate in <domain>" |
+| The shop is still processing images after the minute | "Created as a draft. The shop is still processing its images" | "Activate in <domain>", later |
+| The activation's dry run was blocked (`draft_differs`, `not_a_draft`, …) | what differs | settles the difference: in the prepared product, in the draft, or activates in the shop |
+| The switch was taken back, the person is no administrator, a decision or a preparation came in between, or the time ran out (`push_not_released`, `push_not_confirmed`, `chain_outdated`, `chain_out_of_time`, `product_busy`) | a blocked write that sent nothing, with the reason; what was written before it stays | reads the shop, and clicks again |
+| A write failed, or the job stopped and never finished | "What it sent is not known here…", and only the dry runs | looks at the product in the shop, then "Read the shop (dry run)" |
+
+**A write in doubt.** After a write of the product that failed, a request
+for a write that started and has no recorded outcome, or an attempt of the
+scheduled run that is under way, failed or has no known outcome, "Push &
+activate" is not offered and its POST and its job refuse, until a person
+asked for a dry run that finished after it (`PushAndActivate.doubt`). The
+chain's own dry runs and the scheduled run's lift nothing.
+
+**No second product.** The guards are the push's: the link is written right
+after the creating call, and a linked product is only completed; a product
+that was created and could not be linked is found by the next dry run by
+its SKU and title, which then stops; a request is claimed once and no job
+is retried; one push shown takes one click, and a click while a request
+waits or runs is refused.
+
+**No dry run, and no chain, starts by itself**: both begin with a person's
+POST. The scheduled run leaves a product alone while a request of a person
+waits or runs and for 30 minutes after a person's push, so the two do not
+write the same product at once; an attempt of the scheduled run that is
+under way is a doubt for the chain, and the product's lock keeps one run
+at a time in any case.
 
 Not in the interface: a write on a schedule, several products at once, and
 `REPLACE_OWN_SKUS`, which stays an option of the task.

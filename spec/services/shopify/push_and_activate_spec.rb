@@ -505,4 +505,53 @@ RSpec.describe Shopify::PushAndActivate do
       expect(offer(prepared).refusal).to be_nil
     end
   end
+
+  # What the page says while a request is under way and once it is over: from the stored rows alone.
+  describe "the step and the outcome" do
+    let(:prepared) { create(:prepared_product, state: "ready", eligibility: "eligible") }
+
+    def row(by: self.by, dry_run: true, action: "create", status: "planned", steps: [ { "name" => "create_product", "status" => "planned" } ], problems: [])
+      prepared.shop_pushes.create!(dry_run: dry_run, action: action, status: status, started_by: by, steps: dry_run ? steps : [], problems: problems, finished_at: Time.current)
+    end
+
+    def note(code) = { "code" => code, "detail" => "…", "blocks" => false }
+    def blocker(code) = { "code" => code, "detail" => "…", "blocks" => true }
+    def asked(basis) = prepared.shop_push_requests.build(dry_run: false, combined: true, confirms: basis, plan_digest: "d", shop_domain: "x", requested_by: by)
+
+    it "names the step under way by the last run that finished, or by the push the click confirmed" do
+      scheduled_run = asked(row(by: scheduled))
+      expect(described_class.step(scheduled_run, nil)).to eq(1)
+      expect(described_class.step(scheduled_run, row)).to eq(2)
+      expect(described_class.step(scheduled_run, row(steps: []))).to eq(3)
+      expect(described_class.step(scheduled_run, row(dry_run: false, status: "done"))).to eq(3)
+      expect(described_class.step(scheduled_run, row(action: "activate", steps: [ { "name" => "activate", "status" => "planned" } ]))).to eq(4)
+
+      expect(described_class.step(asked(row), nil)).to eq(2)
+      expect(described_class.step(asked(row(dry_run: false, status: "incomplete")), nil)).to eq(1)
+      expect(described_class.step(asked(row(action: "activate")), nil)).to eq(4)
+      expect(described_class.step(asked(row(by: scheduled, action: "activate")), nil)).to eq(3)
+      expect(described_class::STEPS.size).to eq(4)
+    end
+
+    it "says what a finished chain came to, for each way it ends" do
+      request = asked(row(by: scheduled, problems: [ note("seen") ]))
+      says = ->(**attributes) { described_class.outcome(request, row(**attributes)) }
+
+      expect(says.call(dry_run: false, action: "activate", status: "done")).to eq("Active in the shop.")
+      expect(says.call(dry_run: false, action: "activate", status: "incomplete")).to start_with("The status was sent, and the shop's product did not read back as active")
+      expect(says.call(dry_run: false, status: "incomplete")).to eq("Created as a draft, not activated: something is still missing.")
+      expect(says.call(dry_run: false, action: "complete", status: "incomplete")).to eq("The draft was completed, not activated: something is still missing.")
+      expect(says.call(dry_run: false, status: "failed")).to eq(described_class::DOUBT)
+      expect(says.call(dry_run: false, action: nil, status: "blocked", problems: [ blocker("chain_outdated").merge("detail" => "A decision was made.") ]))
+        .to eq("\"Push & activate\" ended before its next step. A decision was made.")
+      expect(says.call(status: "blocked", problems: [ blocker("title_in_shop") ])).to eq("Nothing was written: reading the shop again found something in the way.")
+      expect(says.call(problems: [ note("seen"), note("new_one") ])).to eq(
+        "Nothing was written: reading the shop again noted something the page had not shown (new_one). The button now rests on this dry run."
+      )
+      expect(says.call(problems: [ note("seen") ])).to start_with("Nothing was written: reading the shop again gave another plan than the page showed.")
+      expect(says.call(action: "activate", status: "blocked", problems: [ blocker("images_not_ready") ])).to start_with("Created as a draft. The shop is still processing its images")
+      expect(says.call(action: "activate", status: "blocked", problems: [ blocker("draft_differs") ])).to start_with("The draft was not activated: it is not what the plan says")
+      expect(says.call(action: "activate", problems: [ note("new_one") ])).to eq("The draft was not activated: reading it again noted something the page had not shown (new_one).")
+    end
+  end
 end
