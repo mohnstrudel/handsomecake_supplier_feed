@@ -220,6 +220,58 @@ RSpec.describe FranchisePushJob do
     end
   end
 
+  # The client is built from the same three answers a second time: were a
+  # refusal passed over, it would still be a client that only reads.
+  describe "the client it builds" do
+    before do
+      allow_any_instance_of(described_class).to receive(:refusal).and_return(nil)
+      spy_on_clients
+    end
+
+    def expect_a_reading_client(push)
+      expect(Shopify::Client).to have_received(:new).with(allow_mutations: false).once
+      expect(Shopify::Client).not_to have_received(:new).with(allow_mutations: true)
+      expect(shop.mutations).to be_empty
+      expect(push.reload.status).to eq("failed")
+      expect(push.detail).to start_with("The shop did not carry the creation out: This client only reads.")
+      expect(franchise.reload.shopify_metaobject_id).to be_nil
+    end
+
+    it "only reads while the switch is off" do
+      push = request_entry
+
+      with_env(released.merge("SHOPIFY_ADMIN_PUSH_ENABLED" => "")) { described_class.perform_now(push.id) }
+
+      expect_a_reading_client(push)
+    end
+
+    it "only reads for a person who is no administrator" do
+      push = request_entry
+      admin.destroy!
+
+      described_class.perform_now(push.id)
+
+      expect_a_reading_client(push)
+    end
+
+    it "only reads for another shop than the configured one" do
+      push = request_entry(shop: "another-shop.myshopify.com")
+
+      described_class.perform_now(push.id)
+
+      expect_a_reading_client(push)
+    end
+
+    it "only reads for a franchise that is no longer the one the button named" do
+      push = request_entry
+      Franchises::Directory.new.rename(franchise, name: "Sakamoto Days 2")
+
+      described_class.perform_now(push.id)
+
+      expect_a_reading_client(push)
+    end
+  end
+
   describe "never retried" do
     it "has no retry of its own, and queues nothing" do
       expect(described_class.rescue_handlers).to be_empty

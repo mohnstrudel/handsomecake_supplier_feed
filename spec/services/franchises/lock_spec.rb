@@ -1,0 +1,66 @@
+require "rails_helper"
+
+# One creation of a franchise's entry at a time (#115). A second database
+# session plays the part of another worker that is creating one.
+RSpec.describe Franchises::Lock do
+  include ShopifyHelpers
+
+  def other_session
+    config = ActiveRecord::Base.connection_db_config.configuration_hash
+    connection = PG.connect(
+      { dbname: config[:database], host: config[:host], port: config[:port], user: config[:username], password: config[:password] }.compact
+    )
+    yield connection
+  ensure
+    connection&.close
+  end
+
+  def hold_lock(connection) = connection.exec("SELECT pg_advisory_lock(#{described_class::NAMESPACE}, #{described_class::KEY})")
+
+  it "grants the lock when nobody holds it and releases it afterwards" do
+    expect(2.times.map { described_class.with_entries { |acquired| acquired } }).to eq([ true, true ])
+  end
+
+  it "does not grant the lock while another session holds it, and grants it once that session is gone" do
+    other_session do |connection|
+      hold_lock(connection)
+
+      expect(described_class.with_entries { |acquired| acquired }).to be(false)
+    end
+    expect(described_class.with_entries { |acquired| acquired }).to be(true)
+  end
+
+  it "releases the lock when the block raises" do
+    expect { described_class.with_entries { raise "boom" } }.to raise_error("boom")
+
+    other_session do |connection|
+      expect(connection.exec("SELECT pg_try_advisory_lock(#{described_class::NAMESPACE}, #{described_class::KEY})").getvalue(0, 0)).to eq("t")
+    end
+  end
+
+  it "shares its number with no other lock of the application" do
+    others = Dir[Rails.root.join("app/**/*.rb")].flat_map { |file| File.read(file).scan(/NAMESPACE = (\d[\d_]*)/).flatten }.map { |number| number.delete("_").to_i }
+
+    expect(others.count(described_class::NAMESPACE)).to eq(1)
+  end
+
+  # What the lock is for: while another worker creates an entry, this one
+  # reads nothing and sends nothing.
+  it "keeps a second creation from reading or sending while one is under way" do
+    shop = WritableShop.new(self)
+    Shopify::ReferenceSync.call(client: shopify_client)
+    shopify_requests.clear
+    franchise = create(:franchise, name: "Sakamoto Days", status: "confirmed")
+
+    other_session do |connection|
+      hold_lock(connection)
+
+      result = Franchises::ShopEntry.new(client: shopify_client(allow_mutations: true)).call(franchise)
+
+      expect(result).to have_attributes(status: "blocked", detail: Franchises::ShopEntry::BUSY)
+    end
+    expect(shopify_requests).to be_empty
+    expect(shop.mutations).to be_empty
+    expect(franchise.reload.shopify_metaobject_id).to be_nil
+  end
+end

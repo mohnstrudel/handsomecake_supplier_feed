@@ -34,6 +34,36 @@ RSpec.describe Shopify::WriteConfirmation do
     expect(confirmation(shop: nil, domain: nil).confirmed?).to be(false)
   end
 
+  # The fourth place that writes names one franchise where the others name
+  # products (#115).
+  describe "for a franchise's entry" do
+    def of_franchise(by: "anna@example.com", franchise: 7, shop: "test-shop.myshopify.com", domain: "test-shop.myshopify.com")
+      described_class.new(by: by, franchise: franchise, shop: shop, domain: domain)
+    end
+
+    it "is confirmed when a person said who, which franchise and which shop" do
+      expect(of_franchise).to be_confirmed
+      expect(of_franchise).to have_attributes(franchise: 7, products: [], missing: nil)
+    end
+
+    it "needs the name, the franchise and the configured shop, exactly as a push does" do
+      expect(of_franchise(by: " ").missing).to eq(:name)
+      expect(of_franchise(franchise: nil).missing).to eq(:franchise)
+      expect(of_franchise(shop: "other-shop.myshopify.com").missing).to eq(:shop)
+      expect(of_franchise(shop: "").missing).to eq(:shop)
+      expect(of_franchise(domain: nil).missing).to eq(:shop)
+      expect(of_franchise(domain: "").confirmed?).to be(false)
+    end
+
+    it "is of products or of one franchise, never of both, and of nothing is not confirmed" do
+      expect { described_class.new(by: "Anna", products: [ 1 ], franchise: 7, shop: "test-shop.myshopify.com", domain: "test-shop.myshopify.com") }.to raise_error(ArgumentError, /not of both/)
+      expect { described_class.new(by: "Anna", products: [], franchise: 7, shop: "test-shop.myshopify.com", domain: "test-shop.myshopify.com") }.to raise_error(ArgumentError)
+      expect(described_class.new(by: "Anna", shop: "test-shop.myshopify.com", domain: "test-shop.myshopify.com").missing).to eq(:franchise)
+      # A push that names a franchise as well is not let through by the franchise: products are still asked for.
+      expect(confirmation(products: []).missing).to eq(:products)
+    end
+  end
+
   it "reads the configured shop when it is asked, not when the code was loaded" do
     with_env("SHOPIFY_SHOP_DOMAIN" => "test-shop.myshopify.com") do
       expect(described_class.new(by: "Anna", products: [ 1 ], shop: "test-shop.myshopify.com")).to be_confirmed
