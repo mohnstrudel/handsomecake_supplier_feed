@@ -71,15 +71,20 @@ RSpec.describe RecordVersionLinesBefore do
     expect(lines_step(ran).attributes).to eq(before)
   end
 
-  it "takes back the records it wrote, and only those" do
+  # The code before the step counts a step it does not know as required
+  # (Imports::State): a record of it that waits or failed would keep its
+  # product from ready after a rollback.
+  it "takes back every record of the step, the marker's and a run's, and no other step's" do
     ran = product_with([ [ "Regular" ] ], %w[variant_values succeeded], %w[version_lines succeeded])
+    waiting = product_with([ [ "A" ] ], %w[variant_values blocked], %w[version_lines blocked])
     plain = product_with([ [ "Regular" ] ], %w[variant_values succeeded])
     migration.up
 
     migration.down
 
-    expect(lines_step(plain)).to be_nil
-    expect(lines_step(ran)).to be_present
+    expect([ plain, ran, waiting ].map { |prepared| lines_step(prepared) }).to eq([ nil, nil, nil ])
+    expect(ImportStep.pluck(:name).uniq).to eq(%w[variant_values])
+    expect(ImportStep.count).to eq(3)
   end
 
   # End to end: products as the code before the step left them (every other

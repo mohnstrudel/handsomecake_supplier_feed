@@ -40,7 +40,10 @@ class RecordVersionLinesBefore < ActiveRecord::Migration[8.1]
     SQL
   end
 
+  # Every record of the step, not only the markers: the code before the
+  # step does not know it, and Imports::State would count a record it does
+  # not know as a required step that is not done.
   def down
-    execute "DELETE FROM import_steps WHERE name = 'version_lines' AND input_fingerprint = '#{MARKER}'"
+    execute "DELETE FROM import_steps WHERE name = 'version_lines'"
   end
 end

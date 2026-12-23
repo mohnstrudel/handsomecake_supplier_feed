@@ -57,6 +57,13 @@ module Imports
 
     def self.optional?(name) = OPTIONAL.include?(name.to_s)
 
+    # The steps whose result is sent with the write that creates a product
+    # and that nothing adds to a product the shop has afterwards: the lines
+    # of the letters, which are part of the description (#117). A creation
+    # waits while one of them would run. Not every step: any due step would
+    # hold back every product whenever the shop's entries were read again.
+    CREATED_WITH = %w[version_lines].freeze
+
     def self.ai_blocker
       return "ai_disabled" unless FeedSettings.import_ai_enabled?
 
@@ -104,24 +111,45 @@ module Imports
     # required_only: an optional step that would run is not named (it keeps
     # no product from ready, and a push does not wait for it).
     def due_step(required_only: false)
+      survey do |step|
+        return step.class.step_name unless required_only && step.class.optional?
+      end
+      nil
+    end
+
+    # Whether a run would execute this one step now, whatever is due before
+    # it: the same walk, with the records as they are. For what must not
+    # be sent without what the step writes (the lines of the letters with
+    # the description of a new product, #117), where waiting for every step
+    # would hold back products the step has nothing to write for.
+    def due?(name)
+      survey(only: [ name.to_s ]) { return true }
+      false
+    end
+
+    # The first of CREATED_WITH a run would execute now, or nil: a product
+    # is not created while it is due (Shopify::Push, Automation::DraftCheck).
+    def due_for_creation = CREATED_WITH.detect { |name| due?(name) }
+
+    private
+
+    # Yields every step a run would execute now, in the pipeline's order:
+    # the walk of a run, with the records as they are. It reads and changes
+    # nothing, and asks nobody. only: the names of the steps that are asked
+    # about; the input of no other step is read.
+    def survey(only: nil)
       product = @prepared.supplier_product
-      return nil if product.nil? || @prepared.held?
+      return if product.nil? || @prepared.held?
 
       records = @prepared.steps.index_by(&:name)
       context = Context.new(
         prepared: @prepared, product: product, client: nil, workspace: nil, ai_blocker: @ai_blocker, now: @now, random: @random, directory: nil
       )
-      walk(context, [], ->(name) { records[name] }) do |verdict, record, step, fingerprint, _reason|
-        if verdict == :run && !stays_blocked?(record, fingerprint) && !(required_only && step.class.optional?)
-          return step.class.step_name
-        end
-
+      walk(context, [], ->(name) { records[name] }, only: only) do |verdict, record, step, fingerprint, _reason|
+        yield step if verdict == :run && !stays_blocked?(record, fingerprint)
         record
       end
-      nil
     end
-
-    private
 
     def work(product, force)
       ran = []
@@ -152,7 +180,9 @@ module Imports
     # for its present input), :given_up (it failed as often as allowed for
     # that input) or :run. The block returns the step's record as it stands
     # afterwards. records: the record of a step by its name.
-    def walk(context, force, records)
+    # only: the steps whose verdict is asked for (a survey of some steps);
+    # the record of any other counts as it is, and its input is not read.
+    def walk(context, force, records, only: nil)
       done = {}
       ended = false
 
@@ -163,15 +193,17 @@ module Imports
         missing = step_class.required.find { |name| !done[name] }
         next yield(:wait, record, nil, nil, "waiting_for_#{missing}") if missing
 
-        step = step_class.new(context)
-        fingerprint = held(record, step) || step.fingerprint
-        verdict =
-          if record&.succeeded? && record.input_fingerprint == fingerprint && !force.include?(record.name) then :current
-          elsif record && given_up?(record, fingerprint, force) then :given_up
-          else :run
-          end
-        record = yield(verdict, record, step, fingerprint, nil)
-        break if @supplier_refused || @held_now
+        if only.nil? || only.include?(step_class.step_name)
+          step = step_class.new(context)
+          fingerprint = held(record, step) || step.fingerprint
+          verdict =
+            if record&.succeeded? && record.input_fingerprint == fingerprint && !force.include?(record.name) then :current
+            elsif record && given_up?(record, fingerprint, force) then :given_up
+            else :run
+            end
+          record = yield(verdict, record, step, fingerprint, nil)
+          break if @supplier_refused || @held_now
+        end
         next unless record&.succeeded?
 
         done[record.name] = true
