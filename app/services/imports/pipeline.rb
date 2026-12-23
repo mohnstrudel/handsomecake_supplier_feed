@@ -32,8 +32,9 @@ module Imports
   # before it creates a product.
   class Pipeline
     STEPS = [
-      Steps::CheckEligibility, Steps::ReadVariants, Steps::CalculatePrices, Steps::ReviewImages, Steps::ProposeVariantValues, Steps::CompareSuccessor,
-      Steps::Analyze, Steps::FindFranchise, Steps::BuildIdentity, Steps::WriteDescription, Steps::TranslateDescription, Steps::OrderImages
+      Steps::CheckEligibility, Steps::ReadVariants, Steps::CalculatePrices, Steps::ReviewImages, Steps::ProposeVariantValues, Steps::ExplainVersions,
+      Steps::CompareSuccessor, Steps::Analyze, Steps::FindFranchise, Steps::BuildIdentity, Steps::WriteDescription, Steps::TranslateDescription,
+      Steps::OrderImages
     ].freeze
     STEP_NAMES = STEPS.map(&:step_name).freeze
     # Steps whose state never keeps a product from ready (Steps::Base.optional).

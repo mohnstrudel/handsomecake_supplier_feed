@@ -39,6 +39,9 @@ class PreparedProduct < ApplicationRecord
   has_many :supplier_products, through: :sources, source: :product
   has_many :variants, -> { order(:position, :id) }, class_name: "PreparedVariant", dependent: :destroy, inverse_of: :prepared_product
   has_many :images, -> { order(:position, :id) }, class_name: "PreparedImage", dependent: :destroy, inverse_of: :prepared_product
+  # What the letters of its variants stand for (#117; docs/IMPORT.md, "What
+  # the letters stand for"). Read through #version_lines_for only.
+  has_many :version_lines, -> { order(:label, :id) }, class_name: "PreparedVersionLine", dependent: :destroy, inverse_of: :prepared_product
   # In the order the pipeline created them, which is the order they run in:
   # reasons are listed in that order.
   has_many :steps, -> { order(:id) }, class_name: "ImportStep", dependent: :destroy, inverse_of: :prepared_product
@@ -100,4 +103,9 @@ class PreparedProduct < ApplicationRecord
   # (Imports::ImageOrder.arrange, the one reader of that order).
   def shop_images = Imports::ImageOrder.arrange(images.to_a, first: first_image_sha256, second: second_image_sha256)
   def active_variants = variants.select(&:active?)
+
+  # The lines that say what the letters of its variants stand for, as the
+  # shop gets them in a language: [[label, text], …] for the labels its
+  # active variants hold (Imports::VersionLines.shown, the one reader).
+  def version_lines_for(language = "en") = Imports::VersionLines.shown(version_lines.to_a, active_variants.map(&:edition), language: language)
 end
