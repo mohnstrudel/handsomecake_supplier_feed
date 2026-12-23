@@ -691,7 +691,9 @@ sight in the blocks, not out of reach.
   has. Neither is a write to the shop, and neither looks like one.
 * **While an attempt is under way** the card reloads every four seconds
   (`refresh_controller.js`, as the section "Shop" of a product does) and
-  the row offers no second button.
+  the row offers no second button. It does not reload while a person is at
+  a field of a row (a name being typed, a category being chosen): the
+  field's form marks itself changed (`input->refresh#changed`).
 * No two fields of the page share an `id`: a field of a row has none, and
   its accessible name is its `aria-label`.
 

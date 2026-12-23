@@ -550,10 +550,18 @@ RSpec.describe "Admin franchises", type: :request do
         patch confirm_admin_franchise_path(proposed), params: carried(proposed, category: "Anime and Manga")
         get admin_franchises_path
 
-        expect(page.at_css("section[data-controller='refresh'][data-refresh-interval-value='4000']")).to be_present
+        section = page.at_css("section[data-controller='refresh'][data-refresh-interval-value='4000']")
+        expect(section).to be_present
+        # Review of #115: the reload leaves a row alone that a person is at. A field of the card marks its form as changed, and every field of a row is in a form.
+        expect(section["data-action"]).to eq("input->refresh#changed change->refresh#changed")
+        expect(section.css("input:not([type='hidden']), select").reject { |field| field.ancestors("form").any? }).to be_empty
         expect(shop_cell(proposed).at_css("[data-attempt]").text.squish).to start_with("creating… for #{admin.email},")
         expect(entry_form(proposed)).to be_nil
         expect(same_form(proposed)).to be_nil
+
+        FranchisePush.sole.finish!(Franchises::ShopEntry.result("failed", "The request failed. Nothing was sent."))
+        get admin_franchises_path
+        expect(page.at_css("section.card").to_h.keys).not_to include("data-controller", "data-action")
       end
 
       it "says created, by whom and when, and what is left to do in Shopify; the franchise is one of the shop's then" do
