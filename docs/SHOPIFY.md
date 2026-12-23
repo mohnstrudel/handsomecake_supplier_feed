@@ -1113,8 +1113,9 @@ successor listing is proposed, but no photo of the two agrees: the stock
 follows the rule." The stock code reads the rows and never compares photos
 or titles itself. A state that delivers or is unknown is never marked.
 
-A deleted listing behind stock the import keeps is gone on the day it is
-first not found, some eight to ten hours after that answer (see
+A deleted listing behind stock the import keeps is gone eight to ten hours
+after its first "not found" answer: on the same day where that answer came
+in the morning, on the next where it came later (see
 [A listing that was not found](#a-listing-that-was-not-found)). Any other
 deleted listing is gone on about the third morning: a "not found" does not
 move `last_scraped_at`, so the daily run reads it again each morning. A
@@ -1184,48 +1185,66 @@ A listing whose page answers "not found" counts as gone only after
 `NOT_FOUND_THRESHOLD` such answers in a row (3 by default, never fewer than
 2; `AGENTS.md`, rule 9). Until then what the supplier has is unknown and
 the stock stays. Read once a day, the third answer comes on the third
-morning, and the shop offers the units for two days more. So a listing
-behind a variant whose stock the import keeps is read again on the same
-day (`Stock::NotFoundCheck`;
-[#110](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/110),
-which the owner agreed to on 2026-12-23; the numbers are the plan's). It
-adds readings and changes no rule: the threshold, its minimum and what
-counts as an answer are the synchronisation's.
+morning, and the shop offers the units for two days more
+([#110](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/110),
+which the owner agreed to on 2026-12-23; the numbers are the plan's). Two
+things change that, and neither lowers the threshold.
+
+**An answer counts only four hours after the one counted before it**
+(`Synchronization::NotFoundCount`, in `Synchronization::ProductSync`,
+which every reading of a listing goes through). That holds whoever asks:
+the hourly synchronisation, the daily run, a task, a person's button. An
+answer that comes earlier is recorded as a failed reading and changes
+neither the count nor its moment (`products.not_found_counted_at`); a
+reading that finds the listing, or the catalog showing it, begins the count
+anew. Whatever reads listings in a batch leaves out a listing whose answer
+would not count yet: the hourly synchronisation (a fetch that was asked for
+stays queued until then, and so does its own retry of a failed listing),
+`suppliers:retry_failed`, `suppliers:refresh_existing`,
+`stock:check_suppliers` and the daily run's two jobs. Only a person's own
+reading of one listing (the button that reads it again, a fetch asked for
+in the admin interface) asks at once; its "not found" counts like any
+other, so not within the four hours. Before, a listing asked three times
+within two hours, by a queued fetch during an outage for instance, counted
+as gone.
+
+**A listing behind a variant whose stock the import keeps is read again as
+soon as an answer counts** (`Stock::NotFoundCheck`), not the next morning:
 
 | | |
 | --- | --- |
 | Which listing | Behind a variant whose stock the import keeps, not gone yet, and its last answer was "not found" (404 or 410). Not after a timeout, a 5xx or a page that could not be parsed: the morning's job reads such a listing the next day, as before. |
-| When | At a tick of the daily run (every hour at :30), last in the tick, at least four hours after the last request for the listing, whoever sent it (`GAP`). The ticks are an hour apart, so it is four to five hours. |
-| How | A refresh of the synchronisation (`sync_runs.trigger` is `daily_not_found`): its lock, its throttle, the robots policy. One request while the answer stays "not found"; a listing that is back is read like any other, and its count begins anew. |
-| How many | At most ten readings a business day (`PER_DAY`), the listing asked longest ago first. |
-| Many at once | While more than five such listings are open (`MANY`), none is read again: that points to an outage or a change at the supplier, not to sales. Each is read once a day by the morning's job, as before. `bin/rails ops:check` names it (`!!  not_found`), and `daily:run` prints it. |
+| When | At a tick of the daily run (every hour at :30), last in the tick, once four hours have passed since the answer that counted last (`GAP`). The ticks are an hour apart, so it is four to five hours. |
+| How | A refresh of the synchronisation (`sync_runs.trigger` is `daily_not_found`): its lock, its throttle, the robots policy. One request while the answer stays "not found"; a listing that is back is read like any other. |
+| How many | At most ten readings a business day (`PER_DAY`), the listing whose answer counted longest ago first. A reading that broke off with an error counts as one. |
+| Many at once | Once more than five such listings are open at a tick (`MANY`), none is read again for the rest of that business day, also when fewer are open later: that points to an outage or a change at the supplier, not to sales. Each is read once a day by the morning's job, as before. The supplier's row keeps when that was found and how many they were (`not_found_held_at`, `not_found_held_open`); the daily report names it under "Problems", `bin/rails ops:check` shows `!!  not_found`, and `daily:run` prints it. |
+| A catalog that cannot be read | Nothing while the supplier's last catalog scan failed or was refused, whatever was read since: a supplier whose catalog cannot be read is not asked whether single listings are gone. The next scan that goes through (the hourly synchronisation) ends it. |
 | After a refusal | Nothing on a business day on which a run of any kind met a refusal (401, 403, 451, a CAPTCHA, robots.txt, 429), and nothing while the supplier's last run met one (rule 7). Where the check itself is blocked (not on a 429), the day's supplier jobs of the daily run end like after a block of their own. |
 
-Why four hours: the distance is what keeps one outage from counting as
-several answers. A deploy, a maintenance window or a catalogue being
-rebuilt at the supplier takes minutes, at most an hour or two; with four
-hours between two answers, a listing counts as gone only where its page
-was not found over at least eight hours (three answers), or four with the
-smallest threshold. A shorter distance would let a single morning's outage
-delist a listing; a longer one would push the third answer into the next
+Why four hours: the issue recommends at least four. The distance decides
+how long a page must have been missing before its listing counts as gone:
+eight hours with three answers, four with the smallest threshold, however
+often it was asked in between. An outage shorter than that delists
+nothing. One that lasts longer can, as it could before over two days; the
+holds for many at once and for a catalog that cannot be read are what
+stands against that, and a listing that returns is relisted by the next
+catalog scan or reading that finds it. A longer distance would push the
+third answer of a listing first not found in the morning into the next
 day.
 
-With the default threshold: the morning's job gets the first answer at
-about 03:30, the second follows between 07:30 and 08:30 and the third
-between 11:30 and 13:30. From then the listing is gone, the rule says the
-owner's own units, otherwise 0, and the scheduled run writes it at its
-next start where the stock is released (`IMPORT_AUTOMATION_STOCK`);
-otherwise it is due for a person's maintenance run. Before, the third
-answer came 48 hours after the first.
+With the default threshold, where the morning's job gets the first answer
+at about 03:30: the second follows between 07:30 and 08:30 and the third
+between 11:30 and 13:30. A first answer in the evening leads into the next
+day: after one at 18:00 the second comes at 22:30 and the third at 02:30
+or 03:30. From then the listing is gone, the rule says the owner's own
+units, otherwise 0, and the scheduled run writes it at its next start
+where the stock is released (`IMPORT_AUTOMATION_STOCK`); otherwise it is
+due for a person's maintenance run. Before, the third answer came 48 hours
+after the first.
 
-So that no reading on a schedule comes closer to a "not found" than four
-hours, the daily run's two jobs leave out a listing that answered "not
-found" less than four hours ago (the stock's check by hand does too). A
-person's own request (the button that reads a listing again, a fetch asked
-for in the admin interface) is not held back and counts as an answer, as
-before. The check writes nothing to the shop, asks no model, prepares
-nothing and queues no job, and the three numbers are constants, not
-settings.
+The check writes nothing to the shop, asks no model, prepares nothing and
+queues no job; what it remembers is on the supplier's row. The numbers are
+constants, not settings.
 
 ### The starting stock
 
