@@ -43,14 +43,19 @@ module Ai
       # "option", "value", "text" }. photos: how many were shown. versions:
       # { option => [ { "value", "photos", "identified_by", "base",
       # "backdrop", "extra_figures", "extra_parts", "lighting", "exceeds",
-      # "certainty", "lines", "stated" } ] } for the options compared; empty
-      # without. description: how many lines of the supplier's description
+      # "certainty", "lines", "stated", "colour_only", "colour", "edition" } ]
+      # } for the options compared; empty without. The last three are what
+      # the photos may name for versions of the same contents (#101), as the
+      # model wrote them, squished: whether a name is used, and whether it
+      # is an entry at all, is Imports::VariantDifference's, and one that is
+      # not is no fault. description: how many lines of the supplier's description
       # were shown. described_colours: [option, value] whose colour code
       # found right after the value's label in the description (#96, BD).
       Result = Data.define(:values, :faults, :doubts, :cached, :photos, :versions, :description, :described_colours) do
         def initialize(values:, faults:, doubts:, cached:, photos:, versions: {}, description: 0, described_colours: []) = super
       end
       VERSION_FIELDS = %w[identified_by base backdrop extra_figures extra_parts lighting certainty].freeze
+      NAMED_FIELDS = %w[colour edition].freeze
 
       def initialize(client:, model: FeedSettings.ai_variant_model)
         @client = client
@@ -153,8 +158,13 @@ module Ai
           fields = VERSION_FIELDS.index_with { |field| version[field].to_s }
           stated = stated?(compared.value(value), lines)
           fields["identified_by"] = "unclear" if fields["identified_by"] == "description" && !stated
-          (result[option] ||= []) << { "value" => value, "photos" => shown, "exceeds" => exceeds, **fields, "lines" => lines, "stated" => stated }
+          (result[option] ||= []) << { "value" => value, "photos" => shown, "exceeds" => exceeds, **fields, "lines" => lines, "stated" => stated, **shown_difference(version) }
         end
+      end
+
+      # What the model says the photos show of the difference (#101).
+      def shown_difference(version)
+        { "colour_only" => version["colour_only"].to_s, **NAMED_FIELDS.index_with { |field| version[field].to_s.squish.presence } }
       end
 
       # Check 17: one of the lines the model named was shown and names the
