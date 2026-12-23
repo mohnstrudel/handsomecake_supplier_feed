@@ -14,6 +14,7 @@
 #   bin/rails "suppliers:catalogue[fnc]" START=yes BY=<who>    # opens a walk; the hourly suppliers:sync reads it on
 #   bin/rails "suppliers:catalogue[fnc]" STOP=yes BY=<who>     # ends it
 #   bin/rails "suppliers:catalogue[fnc]" RESUME=yes BY=<who>   # lets a blocked walk go on
+#     on Heroku the two words go into one -e: heroku run -e 'START=yes;BY=<who>' -- bin/rails "suppliers:catalogue[fnc]"
 #   bin/rails suppliers:status
 namespace :suppliers do
   def sync_suppliers(slug)
@@ -57,6 +58,8 @@ namespace :suppliers do
     exit 1 if runs.any? { |run| %w[failed blocked].include?(run.status) } || walks.compact.any? { |slice| slice.walk.blocked? }
   end
 
+  # What goes wrong with the walk is the walk's: the supplier's run, and the
+  # entry's exit status for it, stay what they were.
   def walk_on(supplier, run)
     slice = Synchronization::CatalogueWalk.after_sync(supplier, run)
     return nil if slice.nil?
@@ -69,6 +72,10 @@ namespace :suppliers do
     )
     puts "  ! #{slice.error}: bin/rails \"suppliers:catalogue[#{supplier.slug}]\" says where the walk stands" if slice.error
     slice
+  rescue StandardError => e
+    EventLog.error("walk.crashed", supplier: supplier.slug, error: e.class.name, backtrace: e.backtrace&.first(5))
+    puts format("%-10s catalogue   ! %s: the walk was not read on", supplier.slug, e.class.name)
+    nil
   end
 
   def walk_action
@@ -79,28 +86,48 @@ namespace :suppliers do
     action&.downcase
   end
 
+  # The suppliers the task speaks of: the one named, active or not (a walk of
+  # a deactivated supplier can still be stopped and looked at); without a
+  # name, the active ones and any other that has an unfinished walk.
+  def walk_suppliers(slug)
+    scope = slug.present? ? Supplier.where(slug: slug) : Supplier.where(active: true).or(Supplier.where(id: CatalogWalk.unfinished.select(:supplier_id)))
+    suppliers = scope.order(:id).to_a
+    abort "No supplier#{" with slug #{slug.inspect}" if slug.present?} found. Run bin/rails db:seed first." if suppliers.empty?
+    suppliers
+  end
+
+  # How a word of the task is given: here, and on Heroku, where both words
+  # go into one -e (a second -e is refused).
+  def walk_words(supplier, word)
+    "#{word}=yes BY=<who> (on Heroku: heroku run -e '#{word}=yes;BY=<who>' -- bin/rails \"suppliers:catalogue[#{supplier.slug}]\")"
+  end
+
   def print_walk(supplier)
     walk = CatalogWalk.latest_for(supplier)
-    return puts("#{supplier.slug}: no walk of the catalogue yet. START=yes BY=<who> opens one.") if walk.nil?
+    return puts("#{supplier.slug}: no walk of the catalogue yet. #{walk_words(supplier, 'START')} opens one.") if walk.nil?
 
     time = ->(value) { value&.utc&.iso8601 || "-" }
-    puts "#{supplier.slug}: walk ##{walk.id} #{walk.status}, started #{time.call(walk.started_at)}"
+    puts "#{supplier.slug}: walk ##{walk.id} #{walk.status}, started #{time.call(walk.started_at)} at #{walk.start_url}"
     puts "  pages read: #{walk.pages_read} in #{walk.slices} slices (#{walk.restarts} began at the first page again), last #{time.call(walk.last_read_at)}"
-    puts "  cards: #{walk.cards_seen}#{" of #{walk.stated_total} the catalogue states" if walk.stated_total}, lowest ID #{walk.lowest_id || '-'}#{", without an ID #{walk.cards_without_id}" if walk.cards_without_id.positive?}"
+    puts "  cards: #{walk.cards_seen}#{" of #{walk.stated_total} the catalogue states" if walk.stated_total}, lowest ID #{walk.lowest_id || '-'}#{", not kept (no ID could be read) #{walk.cards_not_kept}" if walk.cards_not_kept.positive?}"
     puts "  waits until #{time.call(walk.waits_until)}: the supplier limited the rate" if walk.open? && walk.waiting?
     puts "  last error: #{walk.last_error} at #{time.call(walk.last_error_at)}" if walk.last_error
     case walk.status
-    when "open" then puts "  The hourly suppliers:sync reads it on after its own run: up to #{Synchronization::CatalogueWalk::SLICE.in_minutes.to_i} minutes, never past minute #{Synchronization::CatalogueWalk::LAST_MINUTE}."
-    when "blocked" then puts "  Blocked since #{time.call(walk.blocked_at)}: nothing is read until RESUME=yes BY=<who>, once the reason is known."
+    when "open"
+      puts "  The hourly suppliers:sync reads it on after its own run: up to #{Synchronization::CatalogueWalk::SLICE.in_minutes.to_i} minutes, never past minute #{Synchronization::CatalogueWalk::LAST_MINUTE}."
+      puts "  #{supplier.slug} is not an active supplier: nothing reads it on. #{walk_words(supplier, 'STOP')} ends it." unless supplier.active
+    when "blocked" then puts "  Blocked since #{time.call(walk.blocked_at)}: nothing is read until #{walk_words(supplier, 'RESUME')}, once the reason is known."
     when "stopped" then puts "  Stopped #{time.call(walk.stopped_at)}."
     when "complete"
       puts "  Complete #{time.call(walk.completed_at)}. Known listings read lately that it did not see: #{walk.known_not_seen}. " \
            "Cards dated later than a card with a higher ID: #{walk.dates_out_of_order}."
+      puts "  It cannot bear \"not on the catalogue\": #{walk.stated_total ? 'it read cards it could not keep' : 'no page said how many listings the catalogue has'}." unless walk.bears_absence?
     end
     complete = CatalogWalk.latest_complete_for(supplier)
     puts "  latest complete walk: ##{complete.id}, #{time.call(complete.completed_at)}" if complete && complete != walk
     basis = CatalogWalk.absence_basis(supplier)
-    puts "  \"Not on the catalogue\" can#{basis ? '' : 'not'} be said: #{basis ? 'two' : 'not two'} complete walks of the last #{CatalogWalk::CURRENT_FOR.in_days.to_i} days."
+    puts "  \"Not on the catalogue\" can#{basis ? '' : 'not'} be said: #{basis ? 'two' : 'not two'} complete walks of the last #{CatalogWalk::CURRENT_FOR.in_days.to_i} days " \
+         "that began at the same address, were told how many listings there are and kept every card#{'; and only of a listing known before the older of them began' if basis}."
   end
 
   desc "Incremental synchronisation (all active suppliers, or one: suppliers:sync[fnc])"
@@ -147,7 +174,7 @@ namespace :suppliers do
   desc "The walk of the whole catalogue, cards only: where it stands; START=yes, STOP=yes or RESUME=yes with BY=<who>"
   task :catalogue, [ :slug ] => :environment do |_, args|
     action = walk_action
-    suppliers = sync_suppliers(args[:slug])
+    suppliers = walk_suppliers(args[:slug])
     if action
       abort "Name the supplier: bin/rails \"suppliers:catalogue[<slug>]\" #{action.upcase}=yes BY=<who>." if suppliers.size > 1
       supplier = suppliers.first

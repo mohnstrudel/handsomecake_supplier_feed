@@ -113,7 +113,9 @@ RSpec.describe "rake suppliers:*" do
     def no_request = expect(a_request(:any, /.*/)).not_to have_been_made
 
     it "says that there is no walk yet, and asks the supplier nothing" do
-      expect(invoke("suppliers:catalogue")).to eq("fnc: no walk of the catalogue yet. START=yes BY=<who> opens one.\n")
+      expect(invoke("suppliers:catalogue")).to eq(
+        "fnc: no walk of the catalogue yet. START=yes BY=<who> (on Heroku: heroku run -e 'START=yes;BY=<who>' -- bin/rails \"suppliers:catalogue[fnc]\") opens one.\n"
+      )
       expect(CatalogWalk.count).to eq(0)
       no_request
     end
@@ -122,9 +124,10 @@ RSpec.describe "rake suppliers:*" do
       output = invoke("suppliers:catalogue", "fnc", env: { "START" => "yes", "BY" => "owner" })
 
       expect(CatalogWalk.sole).to have_attributes(status: "open", started_by: "owner", pages_read: 0, supplier_id: supplier.id)
-      expect(output).to include("fnc: walk ##{CatalogWalk.sole.id} open, started 2026-12-23T10:00:00Z", "pages read: 0 in 0 slices",
+      expect(output).to include("fnc: walk ##{CatalogWalk.sole.id} open, started 2026-12-23T10:00:00Z at #{fnc_catalog_url(1)}", "pages read: 0 in 0 slices",
                                 "The hourly suppliers:sync reads it on after its own run: up to 10 minutes, never past minute 25.",
-                                "\"Not on the catalogue\" cannot be said: not two complete walks of the last 30 days.")
+                                "\"Not on the catalogue\" cannot be said: not two complete walks of the last 30 days that began at the same address, " \
+                                "were told how many listings there are and kept every card.\n")
       expect(output).not_to include("owner")
       no_request
       expect([ SyncRun.count, Product.count, CatalogCard.count ]).to eq([ 0, 0, 0 ])
@@ -169,7 +172,10 @@ RSpec.describe "rake suppliers:*" do
         .to raise_error(SystemExit).and output(/Refused: The walk is open: only a blocked walk is resumed/).to_stderr
 
       walk.block!("Http::BlockedError")
-      expect(invoke("suppliers:catalogue")).to include("blocked", "last error: Http::BlockedError", "nothing is read until RESUME=yes BY=<who>")
+      expect(invoke("suppliers:catalogue")).to include(
+        "blocked", "last error: Http::BlockedError",
+        "nothing is read until RESUME=yes BY=<who> (on Heroku: heroku run -e 'RESUME=yes;BY=<who>' -- bin/rails \"suppliers:catalogue[fnc]\"), once the reason is known."
+      )
       output = invoke("suppliers:catalogue", env: { "RESUME" => "yes", "BY" => "owner" })
 
       expect(walk.reload).to have_attributes(status: "open", resumed_by: "owner")
@@ -183,10 +189,62 @@ RSpec.describe "rake suppliers:*" do
                                        pages_read: 289, slices: 6, cards_seen: 5767, stated_total: 5767, lowest_id: 1200, known_not_seen: 3, dates_out_of_order: 41)
       output = invoke("suppliers:catalogue", "fnc")
 
-      expect(output).to include("complete", "pages read: 289 in 6 slices", "cards: 5767 of 5767 the catalogue states, lowest ID 1200",
+      expect(output).to include("complete", "pages read: 289 in 6 slices", "cards: 5767 of 5767 the catalogue states, lowest ID 1200\n",
                                 "Known listings read lately that it did not see: 3. Cards dated later than a card with a higher ID: 41.",
-                                "\"Not on the catalogue\" can be said: two complete walks of the last 30 days.")
+                                "\"Not on the catalogue\" can be said: two complete walks of the last 30 days that began at the same address, " \
+                                "were told how many listings there are and kept every card; and only of a listing known before the older of them began.\n")
+      expect(output).not_to include("It cannot bear")
       no_request
+    end
+
+    it "says of a complete walk that read a card it could not keep, or was told no total, that it cannot bear \"not on the catalogue\"" do
+      create(:catalog_walk, :complete, supplier: supplier, started_at: 9.days.ago, completed_at: 8.days.ago)
+      lossy = create(:catalog_walk, :complete, supplier: supplier, started_at: 30.hours.ago, completed_at: 1.day.ago, cards_not_kept: 2)
+
+      output = invoke("suppliers:catalogue", "fnc")
+      expect(output).to include("lowest ID -, not kept (no ID could be read) 2\n", "It cannot bear \"not on the catalogue\": it read cards it could not keep.",
+                                "\"Not on the catalogue\" cannot be said")
+
+      lossy.update!(cards_not_kept: 0, stated_total: nil)
+      expect(invoke("suppliers:catalogue", "fnc")).to include("It cannot bear \"not on the catalogue\": no page said how many listings the catalogue has.")
+    end
+
+    it "stops the walk of a supplier that is no longer active, and names it without being asked; it opens and resumes none" do
+      walk = create(:catalog_walk, :blocked, supplier: supplier)
+      supplier.update!(active: false)
+      create(:supplier, slug: "second")
+
+      expect(invoke("suppliers:catalogue")).to include("fnc: walk ##{walk.id} blocked", "second: no walk of the catalogue yet.")
+      expect { invoke("suppliers:catalogue", "fnc", env: { "RESUME" => "yes", "BY" => "owner" }) }
+        .to raise_error(SystemExit).and output(/Refused: fnc is not an active supplier/).to_stderr
+      expect { invoke("suppliers:catalogue", "fnc", env: { "START" => "yes", "BY" => "owner" }) }
+        .to raise_error(SystemExit).and output(/Refused: fnc is not an active supplier/).to_stderr
+
+      output = invoke("suppliers:catalogue", "fnc", env: { "STOP" => "yes", "BY" => "owner" })
+      expect(walk.reload).to have_attributes(status: "stopped", stopped_by: "owner")
+      expect(output).to include("fnc: walk ##{walk.id} stopped")
+      expect(invoke("suppliers:catalogue")).not_to include("fnc:")
+      expect { invoke("suppliers:catalogue", "nobody") }.to raise_error(SystemExit).and output(/No supplier with slug "nobody" found/).to_stderr
+      no_request
+    end
+
+    it "says of an open walk of a supplier that is not active that nothing reads it on" do
+      create(:catalog_walk, supplier: supplier)
+      supplier.update!(active: false)
+
+      expect(invoke("suppliers:catalogue")).to include("fnc is not an active supplier: nothing reads it on. STOP=yes BY=<who>")
+    end
+
+    it "leaves the hour's synchronisation and its exit status as they were where the walk raises" do
+      create(:catalog_walk, supplier: supplier)
+      allow(Synchronization::CatalogueWalk).to receive(:after_sync).and_raise(ActiveRecord::ConnectionNotEstablished, "gone")
+
+      output = nil
+      expect { output = invoke("suppliers:sync") }.not_to raise_error
+
+      expect(output).to match(/fnc\s+initial\s+succeeded/)
+      expect(output).to match(/fnc\s+catalogue\s+! ActiveRecord::ConnectionNotEstablished: the walk was not read on\n/)
+      expect(output).not_to include("gone")
     end
 
     it "is read on by suppliers:sync after the supplier's own run, which goes first" do
