@@ -60,7 +60,8 @@ module Imports
       # first saw on or after IMPORT_AUTOMATION_SINCE (in BUSINESS_TIME_ZONE,
       # as Selection takes new listings): a product a person prepared before
       # the start date, and may have left unpushed on purpose, is not the
-      # schedule's. Without a start date there are none. Newest listing
+      # schedule's; nor is one whose listing is old at first sight
+      # (Product::OLD_AT_FIRST_SIGHT). Without a start date there are none. Newest listing
       # first, since a fresh pre-order matters most.
       def candidates
         return PreparedProduct.none unless @since
@@ -71,6 +72,7 @@ module Imports
                                "AND primary_sources.role = 'primary'")
                         .joins("JOIN products primary_listings ON primary_listings.id = primary_sources.product_id")
                         .where("primary_listings.first_seen_at >= ?", @since.in_time_zone(FeedSettings.business_time_zone))
+                        .where("primary_listings.id IN (?)", Product.new_at_first_sight.select(:id))
                         .order(Arel.sql("primary_listings.first_seen_at DESC"), "prepared_products.id")
       end
 

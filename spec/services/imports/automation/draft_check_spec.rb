@@ -143,6 +143,18 @@ RSpec.describe Imports::Automation::DraftCheck do
     expect(check.ids_with("draft_would_lack")).to eq([ lacking.id ])
   end
 
+  # #114: such a product was prepared by a person, or before its date was known.
+  it "leaves a product to a person whose listing was old at first sight" do
+    seen = now - 1.day
+    old, week, undated = [ seen - 7.days - 1.second, seen - 7.days, nil ].map do |picture|
+      ready(first_seen: seen).tap { |prepared| prepared.supplier_product.update_columns(first_picture_at: picture) && dry_run(prepared) }
+    end
+
+    expect(check.candidates.pluck(:id)).to eq([ week.id, undated.id ])
+    expect(check.summary).to include("would_create" => 2, "waiting" => {})
+    expect(check.qualifying).not_to include(old.id)
+  end
+
   # Like the new listings the run prepares: from the start date on, in the business time zone (#28).
   it "takes only listings the feed first saw on or after IMPORT_AUTOMATION_SINCE, and none without it" do
     before = ready(first_seen: Time.utc(2026, 11, 30, 22, 59)) # 23:59 on 30 November in Berlin

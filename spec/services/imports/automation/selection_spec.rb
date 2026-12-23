@@ -44,6 +44,17 @@ RSpec.describe Imports::Automation::Selection do
       expect(batch).to have_attributes(listings_waiting: 0, prepared: [], prepared_waiting: 0, left_to_person: 0, since: since)
     end
 
+    # #114: one a person imported, or an older one the synchronisation met late, is a person's to prepare.
+    it "are not those that were old at first sight; one without a date, or of exactly seven days, is new" do
+      seen = midnight + 1.hour
+      listing(1, first_seen_at: seen, first_picture_at: seen - 7.days - 1.second)
+      week = listing(2, first_seen_at: seen, first_picture_at: seen - 7.days)
+      undated = listing(3, first_seen_at: seen)
+
+      expect(select.listings).to contain_exactly(week, undated)
+      expect(described_class.new(since: since).new_listings.count).to eq(2)
+    end
+
     it "are none without a start date: what is due is still taken up" do
       listing(1, first_seen_at: 1.minute.ago)
       taken_in = Imports::Intake.call(listing(2))
