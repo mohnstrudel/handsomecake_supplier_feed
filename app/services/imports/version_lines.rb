@@ -6,7 +6,7 @@ module Imports
   # also where several variants share it ("Regular A" and "Exclusive A"),
   # written by code from the supplier's words and never by a model.
   #
-  #   rule = Imports::VersionLines.new(variants: [ Variant.new(edition: "A", options: { "Version" => "A: Tokomaki" }), … ], description: cut)
+  #   rule = Imports::VersionLines.new(variants: [ Variant.new(variant_key: "a", edition: "A", options: { "Version" => "A: Tokomaki" }), … ], description: cut)
   #   rule.letters  # => ["A", "B"]
   #   rule.option   # => "Version"
   #   rule.lines    # => [ Line(label: "A", text: "Tokomaki", source: "option", origin: "supplier", …), … ]
