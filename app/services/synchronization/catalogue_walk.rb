@@ -220,6 +220,9 @@ module Synchronization
         return @walk.start_url
       end
 
+      # The walk's place is the page before from now on, so that a slice that
+      # ends here (its time is up, an error) is taken up from that page.
+      @walk.with_lock { @walk.update!(last_page_url: before, previous_page_url: nil) if @walk.open? }
       @visited.delete(before)
       @visited.delete(address)
       @stepped_back_to = before

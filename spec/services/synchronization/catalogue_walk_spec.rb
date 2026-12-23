@@ -278,6 +278,27 @@ RSpec.describe Synchronization::CatalogueWalk do
       expect(walk.reload).to have_attributes(status: "complete", restarts: 0, pages_read: 8)
     end
 
+    it "is taken up from the page before by the next slice where the slice's time was up before it could read it again" do
+      stub_walk_page(1, page([ 110, 109 ], 1, 10, next_page: 2))
+      stub_walk_page_in_turn(2, [ page([ 108, 107 ], 3, 10, next_page: 3), page([ 107, 106 ], 3, 9, next_page: 3) ])
+      # 110 is removed before the third page is read, and the slice ends with it.
+      stub_walk_page(3, page([ 105, 104 ], 5, 9, next_page: 4))
+      stub_walk_page(4, page([ 103, 102 ], 7, 9, next_page: 5))
+      stub_walk_page(5, page([ 101 ], 9, 9))
+
+      expect(slice!).to have_attributes(outcome: :read, pages: 3)
+      expect(walk.reload).to have_attributes(last_page_url: fnc_catalog_url(2), previous_page_url: nil, cards_seen: 6)
+
+      2.times do
+        next_hour!
+        slice!
+      end
+
+      expect(walk.reload).to have_attributes(status: "complete", cards_seen: 10, restarts: 0)
+      expect(walk_requests(2)).to have_been_made.twice
+      expect(card_ids).to eq((101..110).to_a)
+    end
+
     it "begins at the first page again where more listings were removed than a page shows" do
       stub_walk_page_in_turn(1, [ page([ 110, 109 ], 1, 10, next_page: 2), page([ 107, 106 ], 1, 7, next_page: 2) ], seconds: 60)
       stub_walk_page(2, page([ 105, 104 ], 3, 7, next_page: 3), seconds: 60)
