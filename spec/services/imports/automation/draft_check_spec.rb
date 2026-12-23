@@ -34,6 +34,7 @@ RSpec.describe Imports::Automation::DraftCheck do
   it "holds a product back for each reason, in the order of CODES" do
     cases = {
       "not_ready" => ->(prepared) { prepared.update!(hold: "paused") },
+      "old_at_first_sight" => ->(prepared) { prepared.supplier_product.update_columns(first_picture_at: now - 1.year) },
       "in_shop" => ->(prepared) { ShopProduct.create!(prepared_product: prepared, shopify_product_id: "gid://shopify/Product/9#{prepared.id}", origin: "existing", linked_by: "owner@example.com") },
       "attempted" => lambda do |prepared|
         run = ImportRun.create!(stage: "drafts", status: "running", trigger: "cli", started_at: now, batch_limit: 1)
@@ -153,6 +154,20 @@ RSpec.describe Imports::Automation::DraftCheck do
     expect(check.candidates.pluck(:id)).to eq([ week.id, undated.id ])
     expect(check.summary).to include("would_create" => 2, "waiting" => {})
     expect(check.qualifying).not_to include(old.id)
+    expect(described_class.filters).to eq([ "would_create" ] + described_class::CODES - described_class::NO_CANDIDATE)
+  end
+
+  # The run's own dry run may read the listing again, and that may date it.
+  it "refuses a product whose listing was dated as old after it became a candidate" do
+    prepared = ready
+    preview = dry_run(prepared)
+    expect(check.candidates.pluck(:id)).to eq([ prepared.id ])
+    expect(check.write_refusal(prepared.reload, preview)).to be_nil
+
+    prepared.supplier_product.update_columns(first_picture_at: now - 1.day - 7.days)
+    expect(check.write_refusal(prepared.reload, preview)).to be_nil
+    prepared.supplier_product.update_columns(first_picture_at: now - 1.day - 7.days - 1.second)
+    expect(check.write_refusal(prepared.reload, preview).code).to eq("old_at_first_sight")
   end
 
   # Like the new listings the run prepares: from the start date on, in the business time zone (#28).

@@ -14,11 +14,15 @@ module Imports
       Refusal = Data.define(:code, :detail)
 
       # The refusals, in the order they are asked; the first that holds is
-      # the reason. not_ready is no candidate and never counted as waiting.
+      # the reason.
       CODES = %w[
-        not_ready in_shop attempted person_at person_write_failed successor_open variant_values_from_model
+        not_ready old_at_first_sight in_shop attempted person_at person_write_failed successor_open variant_values_from_model
         no_dry_run dry_run_blocked not_a_creation step_not_planned draft_would_lack
       ].freeze
+      # What #candidates leaves out, never counted as waiting and no filter.
+      # They are asked again under the lock: the run's own dry run may read
+      # the listing again, which may date its first picture (#114).
+      NO_CANDIDATE = %w[not_ready old_at_first_sight].freeze
       # What each reason says, in a few words, on the pages that count them.
       LABELS = {
         "would_create" => "would be created", "in_shop" => "the shop has it", "attempted" => "attempted before",
@@ -81,6 +85,7 @@ module Imports
       # replaces where it is not the run's and fresh (#write_refusal).
       def refusal(prepared, preview)
         return refuse("not_ready", "The product is not ready, is held, or is not eligible.") if !prepared.ready? || prepared.held? || prepared.eligibility != "eligible"
+        return refuse("old_at_first_sight", "Its listing was old when the app first saw it: creating it is a person's push.") if prepared.supplier_product&.old_at_first_sight?
         return refuse("in_shop", "The shop has the product: completing it is a person's push.") if prepared.shop_product
         return refuse("attempted", "The scheduled run set out to create it before: a second attempt is a person's push.") if attempted?(prepared)
         return refuse("person_at", "A person is at the product.") if Automation.person_at?(prepared, now: now)
@@ -104,7 +109,7 @@ module Imports
       def summary
         verdicts = self.verdicts
         taken = verdicts.filter_map { |id, found| id if found.nil? }
-        waiting = verdicts.filter_map { |_id, found| found.code if found && found.code != "not_ready" }.tally
+        waiting = verdicts.filter_map { |_id, found| found.code if found && NO_CANDIDATE.exclude?(found.code) }.tally
         { "would_create" => taken.size, "waiting" => CODES.filter_map { |code| [ code, waiting[code] ] if waiting[code] }.to_h,
           "first" => taken.first(FeedSettings.import_automation_drafts_per_run) }
       end
@@ -112,7 +117,7 @@ module Imports
       # The reasons a list of prepared products filters by: what the run
       # would create (CREATE), and each refusal of a candidate.
       CREATE = "would_create".freeze
-      def self.filters = [ CREATE, *CODES.drop(1) ]
+      def self.filters = [ CREATE, *(CODES - NO_CANDIDATE) ]
 
       # The IDs of the candidates the run would create (CREATE), or that wait
       # for the refusal with the code.
@@ -124,7 +129,7 @@ module Imports
       # [[candidate ID, its refusal or nil]], in the order of the candidates.
       def verdicts
         ids = candidates.pluck(:id)
-        loaded = PreparedProduct.where(id: ids).includes(:shop_product, :variants).index_by(&:id)
+        loaded = PreparedProduct.where(id: ids).includes(:shop_product, :variants, :supplier_product).index_by(&:id)
         latest = ShopPush.latest_of(ShopPush.where(prepared_product_id: ids)).index_by(&:prepared_product_id)
         ids.filter_map { |id| [ id, refusal(loaded[id], latest[id]) ] if loaded[id] }
       end
