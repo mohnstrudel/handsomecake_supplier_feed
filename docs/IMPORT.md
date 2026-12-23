@@ -494,7 +494,8 @@ import", or "Release" for a held product: the decisions that were the card
   proposal.
 * **Supplier data** (`/admin/products/:id`): what the supplier's page
   said, as the feed stores it. First the card "Supplier reading": the
-  extraction status, the four times (first discovered, last seen in the
+  extraction status, the five times (first picture, with the sentence that
+  the supplier states no publication date; first discovered, last seen in the
   catalog, last scraped, content last changed), the three runs of the
   listing ("Re-fetch details", "Re-run parser" on the stored snapshot,
   "Retry image extraction") and what the stored snapshot is. The review of
@@ -1866,8 +1867,15 @@ section 13).
   were extracted, which can be much later than the listing appeared. Without
   the start date no new listing is taken in, and the run says so. A
   `suppliers:initial_sync` reads older catalog pages, and the listings it
-  finds are first seen then: move the start date past such a sync, or they
-  count as new.
+  finds are first seen then: move the start date past such a sync, or those
+  of them that are not old at first sight count as new.
+  A listing that was **old at first sight** is not taken: its first picture
+  was uploaded more than 7 days before the feed first saw it
+  (`Product::OLD_AT_FIRST_SIGHT`; #114; [`ARCHITECTURE.md`](ARCHITECTURE.md),
+  "The date of the first picture"). It is one a person imported by its
+  address, or an older one the synchronisation met late, and a person
+  prepares it from its page. This only narrows what the run takes: a listing
+  without the date of a first picture is taken as before.
 * **Prepared products whose steps are due again**: what a run of the
   pipeline would do something for now (`Imports::Pipeline#due_step`, the
   same walk over the steps and their fingerprints as a run, without running
@@ -2036,7 +2044,8 @@ saw on or after `IMPORT_AUTOMATION_SINCE` (in the business time zone, as the
 new listings the run prepares) and whose latest dry run would create
 (`Imports::Automation::DraftCheck#candidates`), newest listing first. A
 product prepared from an older listing, which a person may have left
-unpushed on purpose, is not the schedule's, and without a start date no
+unpushed on purpose, is not the schedule's, nor is one whose listing was old
+at first sight ("What a run takes"), and without a start date no
 product is created. The page of the scheduled runs and the daily report
 count by the same rule.
 For each, under the product's lock, `DraftCheck` says whether it waits for
@@ -2544,7 +2553,7 @@ never filled in.
 | Header | The stage of the scheduled run; each active supplier's last successful synchronisation. | `FeedSettings`, `suppliers` |
 | New products | The listings the import took in during the period, newest first: title, state, the reasons a person has to look at (an excluded product's reasons for the exclusion), the first approved image, the supplier's page, the variants with SKU, the supplier's full price in USD and the shop's price where it is calculated, whether the shop has the product and its status as a push last read it, and what the latest dry run says. Also how many listings first seen since `IMPORT_AUTOMATION_SINCE` were not taken in yet. | `prepared_*`, `PreparedImage.first_approved_urls`, `Admin::ShopLinks`, `ShopPush.latest_states`, `Imports::Automation::Selection` |
 | Joined listings | Each join of a successor listing in the period and each undo, from the log of the product of the shop: the listing it reads now and the one it read before, whether the code joined by itself or a person did, and what it rested on (the same title, identical or similar photos with their numbers, the model's likelihood, a person's decision). Who decided is not part of it. | `import_decisions` (`join_successor`, `undo_join`) |
-| Numbers | Listings first seen; listings changed, by kind of change; products taken in, and products taken up again; the scheduled runs by status, with their counts summed; the writes to the shop by action and status; the stock ledger's entries by reason. | `products.first_seen_at`, `product_changes`, `prepared_products`, `import_steps`, `import_runs`, `shop_pushes`, `stock_entries` |
+| Numbers | Listings first seen in the period, in two numbers (version 9, #114): new at the supplier, and read for the first time but older there (old at first sight, "What a run takes"); a stored report of an earlier version shows its one number; listings changed, by kind of change; products taken in, and products taken up again; the scheduled runs by status, with their counts summed; the writes to the shop by action and status; the stock ledger's entries by reason. | `products.first_seen_at`, `first_picture_at`, `product_changes`, `prepared_products`, `import_steps`, `import_runs`, `shop_pushes`, `stock_entries` |
 | Problems | Scheduled runs that failed, were blocked or were interrupted, and why model work or the dry runs stopped; synchronisations that did not succeed; active suppliers without a successful synchronisation for 2 h 15 min (what `ops:check` allows an hourly entry; `Admin::StatusLine.stale_suppliers`, the reader of the dashboard's status line, so that the two cannot name different suppliers); writes to the shop that failed or are incomplete; requests of the admin interface that never finished; failed jobs; a previous report whose delivery failed, is unknown or never ended; the daily run's jobs of the day that were not finished when the report was built (not finished yet, still running, failed, or stopped because the supplier refused), with an error's class. A run, a synchronisation or a write counts in the period in which it ended. | `import_runs`, `sync_runs`, `shop_pushes`, `shop_push_requests`, Solid Queue's failed executions, `daily_reports`, `daily_job_runs` (`Daily::Status`) |
 | Review cases | The products in state `review` with their open reasons; those in state `failed` with the step that failed and its error's class. | `prepared_products`, `import_steps` |
 | Missing metadata | From each product's latest push that creates or completes it, the problems that name something the shop lacks (an entry for the franchise, scale, edition, colour or warehouse location; the studio, the category, a metafield definition, a translation), by code; and how many products carry an assumed release date. Excluded products are left out. | `shop_pushes.problems` (the codes of `Shopify::ProductPlan`), `prepared_products.notes` |

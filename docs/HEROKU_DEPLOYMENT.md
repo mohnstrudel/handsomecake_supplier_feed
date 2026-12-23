@@ -218,7 +218,9 @@ heroku config:set AI_DAILY_BUDGET_USD=<amount> AI_MONTHLY_BUDGET_USD=<amount>   
   `BUSINESS_TIME_ZONE`, Europe/Berlin by default) is new to the run. Without
   it, no new listing is taken in; what is due again still is. After a
   `suppliers:initial_sync`, move it past that sync: the older listings it
-  found count as first seen on the day of that sync.
+  found count as first seen on the day of that sync. Those whose first
+  picture is more than 7 days older than that are left to a person anyway
+  (`docs/IMPORT.md`, "What a run takes").
 * **Model work.** Without it the content review waits, so no product
   becomes ready and the run makes no dry run.
 * **The budgets.** 3 USD a day, 30 USD a month and 0.50 USD a product
@@ -832,6 +834,7 @@ heroku run bin/rails "suppliers:sync[fnc]"                # one supplier
 heroku run bin/rails suppliers:refresh_existing
 heroku run -e FORCE=1 -- bin/rails suppliers:retry_failed # also products that exceeded the failure limit
 heroku run bin/rails suppliers:status
+heroku run bin/rails suppliers:picture_dates              # the date of the first picture, from the stored addresses: no request
 heroku run bin/rails daily:run                            # the daily jobs that are due and open, as the Scheduler's call does
 ```
 
@@ -1207,6 +1210,25 @@ became). Before a push may rest on them by itself, read those notes and
 the products with `variant_values_missing` or `variant_values_unconfirmed`
 in `/admin/imports`: the reading has met no real listing beyond the owner's
 three examples.
+
+**After the deploy of #114, part 1.** The release phase runs one migration (a
+column and an index on `products`). Then, once, the date of the first picture
+for the listings the app has:
+
+```bash
+heroku run bin/rails suppliers:picture_dates
+```
+
+It reads the addresses the app stored and asks the supplier nothing. It prints
+how many listings have a date, how many have none, and how many were old when
+the app first saw them. It changes nothing but that date: no change is
+recorded, no feed delivers anything again, and no prepared product becomes
+due. Run again, it changes nothing. Until it ran, a listing without a date
+stands where it stood, by its first discovery, and the synchronisation dates
+the listings it meets. Nothing to set, no Scheduler entry. From the
+deploy on, a listing whose first picture is more than 7 days older than its
+first discovery counts as new nowhere, and the scheduled run leaves it to a
+person; that holds for the listings the app has once they are dated.
 
 **The fingerprints of photos reviewed before the deploy.** The content
 review makes the visual fingerprint of every file it fetches from now on.

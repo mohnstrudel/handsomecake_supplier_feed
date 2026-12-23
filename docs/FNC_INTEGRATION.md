@@ -176,6 +176,23 @@ and "related products" never appear. Images are de-duplicated by BigCommerce
 image ID, kept in gallery order, the first one is primary, and CDN query
 parameters (`?c=2`) are preserved. Only URLs are stored, never image files.
 
+## When a picture was uploaded
+
+FNC states no publication date, on the card or on the product page. The
+address of every product picture ends in the Unix time of its upload, on the
+card as in the gallery, in every rendition:
+
+```
+…/images/stencil/698x707/products/21632/457211/6__90744.1796300199.png   uploaded 2026-12-03 12:16:39 UTC
+```
+
+`Suppliers::Fnc::PictureTime` reads it, and gives nothing unless the path is
+`/products/<id>/<image>/<name>.<ten digits>.<extension>`, the ID is the
+listing's own, and the time lies between 2009 and the moment of the reading.
+All 40 cards and every gallery picture of the recorded pages have such a time.
+The earliest one is `products.first_picture_at`
+([`ARCHITECTURE.md`](ARCHITECTURE.md), "The date of the first picture").
+
 ## Normalisation examples
 
 | Source | Normalised |
@@ -199,6 +216,9 @@ parameters (`?c=2`) are preserved. Only URLs are stored, never image files.
   reports the same base variant ID; such shared IDs are not exposed as
   `external_id` (the stable `key` built from option IDs identifies the variant).
 * **Variant-specific images** are not published by FNC's gallery markup.
+* **No publication date** is stated. `first_picture_at` is the upload of the
+  first picture; where the supplier replaced every picture before the app first
+  saw the listing, it is the time of the replacement.
 * **No "last modified" timestamp** is exposed by the storefront;
   `source_updated_at` stays empty and change detection relies on comparing content.
 * More than 24 option combinations per product are not enumerated

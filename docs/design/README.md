@@ -202,7 +202,7 @@ page asks no model, the shop, Seal or the supplier, and writes nothing.
 | --- | --- | --- | --- |
 | Header | `show` | "Dashboard", the business day as a pill (`BUSINESS_TIME_ZONE`, written by the server: it is the day the budgets and the daily report count, not the viewer's), the button "Import by URL" | `FeedSettings` |
 | Status line | `_status_line` | The last synchronisation, the last scheduled run, the last reading of the shop's stock, each with its date and time and a word where it is partly done, failed, out of date or unknown; and the mode pill. The entry of the scheduled run tells the run only ("Last run …", "No run recorded"): that the scheduled run is off is said once, by the pill | `Admin::StatusLine`, `Imports::Automation::Mode` |
-| Key figures | `_key_figures` | New today (the UTC day, as the list behind it filters, and it says so), Needs review, Preparation failed, Ready · Not in shop | `Admin::CatalogNumbers`, `Admin::ShopNumbers` |
+| Key figures | `_key_figures` | New today (new at the supplier, by the date of the first picture; the UTC day, as the list behind it filters, and it says so), Needs review, Preparation failed, Ready · Not in shop | `Admin::CatalogNumbers`, `Admin::ShopNumbers` |
 | Needs attention | `_attention` | Up to nine reasons with their number, each a row that leads to its list; a reason with 0 is left out, and without any the card says "Nothing needs attention." The card is as high as its rows, not as the card beside it. The stock's numbers are not among them: they stay on Shop import, which counts them | `Admin::ShopNumbers`, `Admin::CatalogNumbers` |
 | AI usage & cost | `_ai`, `_cost_chart` | Today and the month against their budgets, each as text and as a meter; whether model work is on, and why not; the estimated cost per day for 7 or 30 days as a chart, and the same days as a table | `Ai::Budget#summary`, `#daily` |
 | Latest products | `_latest_products` | The three newest listings whose details were read, with the supplier's own thumbnail at its stored URL and the supplier's price. A title is cut after two lines; the row's `title` has all of it | `Product` |
@@ -337,8 +337,16 @@ its release, "Read the shop's stock") and post what they posted.
 | Form | `_filters` | The search, wide; the catalog's order ("Sort by", the direction); the switch "List · Grid"; "More filters", folded, with the rarer fields and "Apply" | the list's reader |
 | Tabs | `Admin::FiltersHelper#filter_tabs` | The main status filter: "All" and each status, with the number a click on it lists within the other filters (decision W) | `ImportList#state_counts`, `CatalogList#status_counts` |
 | Chips | `Admin::FiltersHelper#filter_chips`, `#clear_all` | Every other filter that is set; Shop import's `#draft-filter`, `#stock-filter` and `#activation-filter`, which the page of the scheduled runs links to, among them | the list's reader (`#active`) |
-| List | `_list`, `_row` | Shop import: picture, product (name, studio · franchise, key, three SKUs and how many more), state, the one reason that is open (decision V), price in EUR, the shop's status, the time of the change. The catalog: picture, product (title, studio · franchise, supplier ID · supplier), attention, full price, extraction (with availability and counts), the shop, the first discovery | the list's reader, `PreparedImage.first_approved_urls`, `Admin::ShopLinks` |
+| List | `_list`, `_row` | Shop import: picture, product (name, studio · franchise, key, three SKUs and how many more), state, the one reason that is open (decision V), price in EUR, the shop's status, the time of the change. The catalog: picture, product (title, studio · franchise, supplier ID · supplier), attention, full price, extraction (with availability and counts), the shop, the date of the first picture ("no date" where none is known) with the first discovery under it | the list's reader, `PreparedImage.first_approved_urls`, `Admin::ShopLinks` |
 | Pages | `admin/shared/_pagination`, `live: true` | "N results · page x of y", announced (`role="status"`) when a search changes it | `Admin::BaseController#paginate` |
+
+**The catalog's order** is "First picture" by default (#114): the listing's
+place in the supplier's time (`Product::SUPPLIER_TIME`), which is when its
+first picture was uploaded, or when the app first saw it where that is not
+known or earlier. "New at the supplier" (today, 7 or 30 days) filters by the
+same time, and the dashboard's two numbers of new listings count by the same
+scope. "First discovered" stays an order of its own. No page calls the date a
+publication date: the supplier states none.
 
 **The form stands outside the frame.** It is a GET to the page into the
 frame (`data-turbo-frame`, `advance`), so that typing keeps the focus and

@@ -167,6 +167,7 @@ bin/rails suppliers:refresh_existing               # re-check a batch of known p
 bin/rails suppliers:retry_failed                   # retry failed extractions
 bin/rails daily:run                                # the daily jobs that are due: listings, the shop's stock, the daily report
 bin/rails "suppliers:import[https://www.fanaticanimestore.com/pre-order-singularity-studio-messmer-with-led/]"
+bin/rails suppliers:picture_dates                  # date the stored listings by their first picture, from the stored addresses: no request
 bin/rails suppliers:status
 ```
 
