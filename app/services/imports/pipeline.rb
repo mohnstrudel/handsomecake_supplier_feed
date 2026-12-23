@@ -16,6 +16,13 @@ module Imports
   #   that do not depend on it still run: a price needs no model.
   # * A step that fails is tried again on later runs, IMPORT_STEP_MAX_ATTEMPTS
   #   times for the same input. Then it waits for a person.
+  # * A step that waited because a step it requires was not done keeps the
+  #   input its record was taken with and what it reported. Once that step
+  #   is done and the input is the same, the record stands again as it
+  #   was: nothing is executed and nobody is asked (#120). A wait is no
+  #   reason to do the work twice: a record of an earlier shape of the
+  #   input holds across it, and so does the record of the products
+  #   prepared before the image order.
   # * A step that was to show a model a photo and found another file than
   #   the one the content review approved (Images::ChangedError) has not
   #   failed: the picture is not shown, the content review of the product
@@ -58,6 +65,8 @@ module Imports
     # again, and where the picture still is another, the review is due
     # once more.
     PICTURE_CHANGED = "picture_changed".freeze
+    # The parts of a result only a step that succeeded leaves (Steps::Outcome#to_h).
+    OUTCOME = %w[review exclusion notes].freeze
 
     # ran: the names of the steps that were executed. locked: another
     # process is working on the product. ai_stop: why no model can be asked
@@ -122,9 +131,8 @@ module Imports
         prepared: @prepared, product: product, client: nil, workspace: nil, ai_blocker: @ai_blocker, now: @now, random: @random, directory: nil
       )
       walk(context, [], ->(name) { records[name] }) do |verdict, record, step, fingerprint, _reason|
-        if verdict == :run && !stays_blocked?(record, fingerprint) && !(required_only && step.class.optional?)
-          return step.class.step_name
-        end
+        due = verdict == :restore || (verdict == :run && !stays_blocked?(record, fingerprint))
+        return step.class.step_name if due && !(required_only && step.class.optional?)
 
         record
       end
@@ -145,6 +153,7 @@ module Imports
           case verdict
           when :skip then skip(record, step)
           when :wait then wait(record, reason)
+          when :restore then restore(record)
           when :run
             execute(step, record, fingerprint)
             ran << record.name
@@ -159,9 +168,11 @@ module Imports
     # Goes through the steps in their order and yields what a run does with
     # each: :skip (an earlier step excluded the product), :wait (a step it
     # requires is not done; the reason says which), :current (it succeeded
-    # for its present input), :given_up (it failed as often as allowed for
-    # that input) or :run. The block returns the step's record as it stands
-    # afterwards. records: the record of a step by its name.
+    # for its present input), :restore (it had succeeded for its present
+    # input and waited since for a step that is done now), :given_up (it
+    # failed as often as allowed for that input) or :run. The block returns
+    # the step's record as it stands afterwards. records: the record of a
+    # step by its name.
     def walk(context, force, records)
       done = {}
       ended = false
@@ -177,6 +188,7 @@ module Imports
         fingerprint = held(record, step) || step.fingerprint
         verdict =
           if record&.succeeded? && record.input_fingerprint == fingerprint && !force.include?(record.name) then :current
+          elsif record && waited?(record, step_class, fingerprint) && !force.include?(record.name) then :restore
           elsif record && given_up?(record, fingerprint, force) then :given_up
           else :run
           end
@@ -213,8 +225,29 @@ module Imports
       record.update!(status: "skipped", blocked_reason: nil, error: nil, result: { "details" => step.carried_details }.compact_blank)
     end
 
+    # The record keeps its input and its result: what #waited? reads.
     def wait(record, reason)
       record.update!(status: "blocked", blocked_reason: reason, error: nil) unless record.blocked? && record.blocked_reason == reason
+    end
+
+    # Whether the record is one that succeeded for the present input and
+    # was then made to wait by #wait, for a step this one requires: the
+    # reason names such a step, the input is the one recorded, and the
+    # result is a whole outcome. Only a success leaves one: a run that
+    # starts a step empties its result first, and so does a skip, so a
+    # record that failed, was blocked for a reason of its own or never ran
+    # has none.
+    def waited?(record, step_class, fingerprint)
+      return false unless record.blocked? && fingerprint.present? && record.input_fingerprint == fingerprint
+      return false unless step_class.required.any? { |name| record.blocked_reason == "waiting_for_#{name}" }
+
+      OUTCOME.all? { |part| record.result[part].is_a?(Array) } && record.finished_at.present?
+    end
+
+    # The record stands again as it stood before the wait. Nothing is
+    # executed: the step succeeded for exactly this input.
+    def restore(record)
+      record.update!(status: "succeeded", blocked_reason: nil)
     end
 
     # No uncontrolled retries: after the last attempt the step stays failed

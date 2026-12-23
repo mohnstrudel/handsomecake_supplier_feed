@@ -369,6 +369,25 @@ RSpec.describe Imports::Steps::Analyze do
       expect(due(prepared)).to eq("analysis")
     end
 
+    # #120: a run in which a step the analysis requires could not run made its record wait. The record of
+    # version 2 holds across that: before, the next run asked with the present question and paid for it.
+    it "holds across a wait for the content review: nothing is asked once the review is done" do
+      prepared = as_version_2_left_it(run(listing))
+      prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7102", origin: "created", linked_by: admin)
+      before = record(prepared).attributes.except("updated_at")
+      run(prepared, model: false, force: %w[image_review])
+      expect(record(prepared)).to have_attributes(status: "blocked", blocked_reason: "waiting_for_image_review", input_fingerprint: old)
+      AiResult.where.not(purpose: "content_review").delete_all
+      openai_requests.clear
+
+      run(prepared.reload)
+
+      expect(openai_requests).to be_empty
+      expect(record(prepared).attributes.except("updated_at")).to eq(before)
+      expect(prepared.reload.analysis).not_to have_key("versions_seen")
+      expect(due(prepared)).to be_nil
+    end
+
     it "asks again where what a record read changed, with the present question" do
       product = listing
       prepared = as_version_2_left_it(run(product))
