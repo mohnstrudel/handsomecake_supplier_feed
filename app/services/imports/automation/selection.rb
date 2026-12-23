@@ -5,7 +5,9 @@ module Imports
     #
     # * New: a listing that is extracted (published), not delisted, not taken
     #   into the import yet, and that the feed first saw (first_seen_at) on or
-    #   after the start date, a day in BUSINESS_TIME_ZONE. Without a start
+    #   after the start date, a day in BUSINESS_TIME_ZONE. A listing that is
+    #   old at first sight (Product::OLD_AT_FIRST_SIGHT) is not new: a
+    #   person prepares it from its page. Without a start
     #   date no new listing is taken. Newest first: the latest catalog scan
     #   first, and within it the supplier's own order, as the synchronisation
     #   reads details.
@@ -62,7 +64,7 @@ module Imports
       def new_listings
         return nil unless @since
 
-        Product.published.not_delisted.includes(:supplier, :variants, :images)
+        Product.published.not_delisted.new_at_first_sight.includes(:supplier, :variants, :images)
                .where(first_seen_at: @since.in_time_zone(FeedSettings.business_time_zone)..)
                .where.not(id: PreparedProductSource.select(:product_id))
                .order(first_seen_at: :desc, discovery_position: :asc, id: :asc)

@@ -53,6 +53,10 @@ module Reports
       # its listing is left; links use the mailer's host (APP_HOST).
       def report_admin_url(item) = (admin_product_preparation_url(item["listing_id"]) if item["listing_id"])
 
+      # The supplier catalog with the listings that were old at first sight,
+      # those of every period, the last seen first.
+      def report_old_listings_url = admin_products_url(flag: "old_at_first_sight", sort: "first_seen")
+
       def report_shop(shop, zone_name)
         return "not in the shop" if shop.nil?
 

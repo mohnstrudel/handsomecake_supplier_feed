@@ -424,6 +424,34 @@ RSpec.describe "Feeds", type: :request do
       expect(json_ids).to eq(%w[fnc:1004 fnc:1003 fnc:1002 fnc:1001])
     end
 
+    # #114: an older listing the app reads for the first time takes its place in time and is nobody's news.
+    it "puts a listing that was old at first sight at its place in time, in the feeds, the latest products and `since`" do
+      read_at = Time.utc(2027, 1, 10, 10)
+      published(read_at - 1.day, supplier: fnc, external_id: "1001")
+      published(Time.utc(2026, 11, 1), supplier: fnc, external_id: "1002")
+      old = create(:product, supplier: fnc, external_id: fnc_id("messmer"), source_url: fnc_url("messmer"), first_seen_at: read_at)
+      recent = create(:product, supplier: fnc, external_id: fnc_id("ruri"), source_url: fnc_url("ruri"), first_seen_at: Time.utc(2026, 12, 3, 13))
+      travel_to(read_at) do
+        Synchronization::ProductPersister.new(old, parse_fnc_product("messmer")).save!
+        Synchronization::ProductPersister.new(recent, parse_fnc_product("ruri")).save!
+
+        get "/feed.xml", headers: api_headers
+        expect(rss_guids).to eq(%w[fnc:21632 fnc:1001 fnc:21577 fnc:1002])
+        expect(rss.at_xpath("/rss/channel/item[3]/pubDate").text).to eq(Time.utc(2026, 11, 30, 13, 56, 14).rfc2822)
+        get "/feed.json", headers: api_headers
+        expect(json_ids).to eq(%w[fnc:21632 fnc:1001 fnc:21577 fnc:1002])
+
+        %w[/api/v1/products /api/v1/products/latest].each do |path|
+          get path, headers: api_headers
+          expect(json["data"].map { |product| product["external_id"] }).to eq(%w[21632 1001 21577 1002])
+          get path, params: { since: (read_at - 2.days).iso8601 }, headers: api_headers
+          expect(json["data"].map { |product| product["external_id"] }).to eq(%w[21632 1001])
+        end
+        get "/api/v1/products/updated", params: { updated_since: (read_at - 1.minute).iso8601 }, headers: api_headers
+        expect(json["data"].map { |product| product["external_id"] }).to contain_exactly("21632", "21577")
+      end
+    end
+
     describe "supplier filter" do
       before do
         published(t0, external_id: "1001")

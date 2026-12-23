@@ -215,7 +215,7 @@ module Synchronization
         attributes: {
           original_title: entry.title, thumbnail_url: entry.thumbnail_url, discovery_position: position,
           first_seen_at: @scan_started_at, last_seen_at: @scan_started_at, extraction_status: "pending",
-          raw_data: { "catalog" => card(entry) }
+          first_picture_at: picture_time(entry), raw_data: { "catalog" => card(entry) }
         }
       )
       refresh_known(product, entry) unless created
@@ -226,6 +226,11 @@ module Synchronization
     # never against the detail page, whose wording may legitimately differ.
     def card(entry)
       entry.raw.merge("title" => entry.title).compact
+    end
+
+    # When the card's picture was uploaded, as its address says; nil where it does not.
+    def picture_time(entry)
+      FirstPicture.read(@supplier, external_id: entry.external_id, urls: [ entry.thumbnail_url ])
     end
 
     # A known product seen again: note the sighting, and if the catalog card
@@ -243,6 +248,7 @@ module Synchronization
       updates[:refetch_requested_at] = @scan_started_at if (card_changed || product.delisted?) && product.refetch_requested_at.nil?
       updates[:consecutive_not_found] = 0 if product.consecutive_not_found.positive?
       product.update!(updates)
+      FirstPicture.note(product, picture_time(entry))
     end
   end
 end

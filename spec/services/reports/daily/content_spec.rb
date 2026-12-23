@@ -234,7 +234,8 @@ RSpec.describe Reports::Daily::Content do
       started_with(stocked.shop_variants.first, at: start - 1.minute)
 
       expect(content["numbers"]).to eq(
-        "listings_first_seen" => 2,
+        # Neither has the date of a first picture, as before the backfill.
+        "listings_first_seen" => 2, "listings_old_at_first_sight" => 0,
         "listings_changed" => 2, "changes_by_kind" => { "price_change" => 2 },
         # The stocked product was taken in at the end of the period, which is not part of it.
         "prepared_taken_in" => 1,
@@ -244,6 +245,16 @@ RSpec.describe Reports::Daily::Content do
         "shop_writes" => { "complete" => { "incomplete" => 1 }, "create" => { "done" => 1 }, "none" => { "blocked" => 1 } },
         "stock_entries" => { "starting_stock" => 2 }
       )
+    end
+
+    # #114.
+    it "tell how many of the listings first seen in the period were old at first sight" do
+      at = now - 1.hour
+      [ nil, at - 1.minute, at - 7.days, at - 7.days - 1.second, at - 1.year ].each { |picture| listing(first_seen_at: at, first_picture_at: picture) }
+      listing(first_seen_at: start - 1.second, first_picture_at: start - 1.year)
+      listing(first_seen_at: start - 1.second, first_picture_at: start - 1.minute)
+
+      expect(content["numbers"]).to include("listings_first_seen" => 5, "listings_old_at_first_sight" => 2)
     end
 
     it "show each row once when one report follows the other" do
@@ -672,7 +683,7 @@ RSpec.describe Reports::Daily::Content do
     report = with_env("IMPORT_AUTOMATION" => "dry_run") { content }
 
     expect(report.slice("version", "day", "period", "time_zone")).to eq(
-      "version" => 8, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
+      "version" => 9, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
     )
     expect(report["header"]).to eq("stage" => "dry_run", "suppliers" => [ { "name" => "FNC", "last_successful_sync_at" => (now - 40.minutes).iso8601 } ])
   end

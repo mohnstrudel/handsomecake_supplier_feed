@@ -89,7 +89,7 @@ it works.
 | Path | What lives there |
 | --- | --- |
 | `app/services/http/` | `Client` (`for_supplier`, `for_service`), `UrlGuard` (SSRF), `RobotsTxt`, `RobotsPolicy`, `Throttle`. The only code that opens connections. |
-| `app/services/suppliers/` | `BaseAdapter`, `Registry` and one directory per supplier (`fnc/`: `Adapter`, `CatalogParser`, `ProductParser`, `VariantParser`, `ImageParser`, `PageDocument`). No database access here. |
+| `app/services/suppliers/` | `BaseAdapter`, `Registry` and one directory per supplier (`fnc/`: `Adapter`, `CatalogParser`, `ProductParser`, `VariantParser`, `ImageParser`, `PictureTime`, `PageDocument`). No database access here. |
 | `app/services/normalization/` | Pure functions: `Dimensions`, `Scale`, `ReleaseDate`, `Availability`, `Currency`, `Quantity`. |
 | `app/services/images/`, `lib/tasks/images.rake` | `Download`: fetches a gallery image to a temporary file and records its SHA-256 (`record: false` leaves the row as it is). `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory. `Fingerprint`: the visual fingerprint of a photo (a dHash and 48 colour values, `prepared_images.visual_hash`), made by `Processor#fingerprint` from the file the content review fetched, or by `bin/rails imports:fingerprints` (`Imports::Fingerprints`) for photos reviewed before. `Check` (`bin/rails images:check`): that work on the approved images of one listing, on the machine it runs on, without a model and keeping no file. |
 | `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `MoneyAmounts` (a money amount in a description, found by code), `Photos` (the approved photos a model is shown), `Prompts::*`, `Tasks::*`, `Benchmark`. |
@@ -109,7 +109,7 @@ it works.
 | `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
 | `app/services/imports/decisions.rb`, `correction_form.rb`, `app/controllers/admin/preparations_controller.rb`, `imports_controller.rb`, `franchises_controller.rb`, `app/jobs/product_preparation_job.rb` | A person's work on prepared products: `Imports::Decisions` (the only way a decision is made, logged), the form values, the admin tabs, and the job a run is queued as. |
-| `app/services/synchronization/` | `Runner`, `CatalogSync`, `ProductSync`, `ProductPersister`, `ChangeDetector`, `ContentState`, `Checkpoint`, `ProductIdentity`, `Lock`, `ManualImport`. Supplier-independent. |
+| `app/services/synchronization/` | `Runner`, `CatalogSync`, `ProductSync`, `ProductPersister`, `ChangeDetector`, `ContentState`, `Checkpoint`, `ProductIdentity`, `Lock`, `ManualImport`, `FirstPicture` (`products.first_picture_at`: reading, writing and the backfill `bin/rails suppliers:picture_dates`). Supplier-independent. |
 | `app/controllers/api/v1/`, `app/serializers/` | Read-only JSON API. |
 | `app/services/api/` | `ProductQuery` (filters, product lookup), `CursorPaginator`, `Timestamp`: shared by the REST API and the MCP tools. |
 | `app/controllers/mcp_controller.rb`, `app/services/feed_mcp/` | MCP endpoint: `Server`, `TokenVerifier`, `Tools::*` (one class per tool). |
@@ -231,6 +231,29 @@ Both must be clean.
   what counts. `content_changed_at` moves only for meaningful changes. The
   stock quantity is deliberately not part of it: a unit sold at the supplier
   must not deliver the product to every feed consumer again.
+
+* **The date of the first picture is read from an address, and is no
+  publication date** (#114; docs/ARCHITECTURE.md, "The date of the first
+  picture"). Owner, 2026-12-23: "Würde eigentlich gerne vermeiden, dass alte
+  Artikel jetzt plötzlich als neue in der Feed App erscheinen. Dann können
+  wir schön nach FNC Datum sortieren und nicht nach unserem "zuerst entdeckt"
+  dautm". The supplier states no date; `products.first_picture_at` is the
+  earliest upload time in the addresses of the listing's own pictures. The
+  rest of this rule is built as the plan of #114 recommends, not the owner's
+  words: a listing whose first picture is more than 7 days older than
+  `first_seen_at` is old at first sight; it is published with that picture's
+  date, counted as new nowhere, and left to a person by the scheduled run.
+  Do not add
+  * a guess where no address says a time, a time from a picture of another
+    product or of a description, or a request for it;
+  * a page, field or document that calls it a publication date;
+  * a write that moves it later, a change row or a `content_changed_at` for
+    it, or the date in `ContentState` or in a step's input;
+  * a second wording of "old at first sight" beside
+    `Product::OLD_AT_FIRST_SIGHT` and `#old_at_first_sight?`, or of "new at
+    the supplier" beside `Product::SUPPLIER_TIME`; or the 7 days as a setting;
+  * a change of `first_seen_at` for it (the checkpoint goes by it), or of a
+    `published_at` that is set.
 
 ## Changing the API
 
@@ -804,7 +827,8 @@ Read `docs/IMPORT.md` first.
   Heroku Scheduler starts every hour, does nothing while `IMPORT_AUTOMATION`
   is off, its default, or set to anything that is not a stage of this
   version. In the stage `dry_run` it prepares what is new since
-  `IMPORT_AUTOMATION_SINCE` and what is due again, and reads what a push
+  `IMPORT_AUTOMATION_SINCE`, but for a listing that was old at first sight
+  (#114; "Changing the synchronisation"), and what is due again, and reads what a push
   would do: `Shopify::Push` without a write, with clients that read,
   recorded in `shop_pushes` with `scheduled run` as who. Its dry runs may
   read a listing again for a starting stock, as every run that would create
@@ -857,7 +881,8 @@ Read `docs/IMPORT.md` first.
   `IMPORT_AUTOMATION_SHOP` names the configured shop; no administrator
   stopped it (`automation_stops`); the product is `ready`, not held, has no
   product in the shop and no open successor proposal, its listing was first
-  seen on or after `IMPORT_AUTOMATION_SINCE` (none without it), and nobody
+  seen on or after `IMPORT_AUTOMATION_SINCE` (none without it) and was not
+  old at first sight (#114), and nobody
   is at it (`Imports::Automation.person_at?`); its dry run is one this run
   made, minutes old, would create, found nothing in the way, plans every
   step and notes nothing but what `DraftCheck::NOTES_THAT_PASS` names; and

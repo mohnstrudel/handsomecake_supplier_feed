@@ -69,6 +69,7 @@ module Synchronization
       if other.external_id.blank?
         # `other` is a URL-only stub of the same product: fold it into the row that has the ID.
         keep.update_columns(first_seen_at: [ keep.first_seen_at, other.first_seen_at ].min)
+        FirstPicture.note(keep, other.first_picture_at)
         other.destroy!
         EventLog.info("identity.merged", supplier: @supplier.slug, kept: keep.id, removed: other.id)
       else

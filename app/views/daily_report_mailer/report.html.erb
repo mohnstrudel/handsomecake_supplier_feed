@@ -69,6 +69,9 @@
   <h2>Numbers of the period</h2>
   <table class="rows">
     <tr><td>Listings first seen</td><td><%= numbers["listings_first_seen"] %></td></tr>
+    <% if numbers.key?("listings_old_at_first_sight") %>
+      <tr><td>Of these, older at the supplier</td><td><%= numbers["listings_old_at_first_sight"] %><% if numbers["listings_old_at_first_sight"].positive? %>: <%= link_to "all such listings", report_old_listings_url %>, left to a person<% end %></td></tr>
+    <% end %>
     <tr><td>Listings the supplier changed</td><td><%= numbers["listings_changed"] %> (<%= report_counts(numbers["changes_by_kind"]) %>)</td></tr>
     <tr><td>Prepared products taken in</td><td><%= numbers["prepared_taken_in"] %></td></tr>
     <tr><td>Prepared products prepared again</td><td><%= numbers["prepared_again"] %></td></tr>

@@ -93,6 +93,18 @@ RSpec.describe "MCP endpoint", type: :request do
       end
     end
 
+    # #114: a client must not take the date for the supplier's publication date.
+    it "announces the date of the first picture in both product tools, as what it is" do
+      schemas = tools.to_h { |tool| [ tool["name"], tool["outputSchema"]["properties"] ] }
+      products = [ schemas.dig("get_product", "product"), schemas.dig("list_product_changes", "products", "items") ]
+
+      products.each do |product|
+        expect(product["properties"]["first_picture_at"]).to match(
+          "type" => %w[string null], "format" => "date-time", "description" => a_string_including("Not a publication date", "Null when no address says it")
+        )
+      end
+    end
+
     it "offers nothing that writes, synchronises or fetches" do
       names = tools.map { |tool| tool["name"] }
       expect(names).to all(match(/\A(list|get)_/))

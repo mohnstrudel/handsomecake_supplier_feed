@@ -50,6 +50,8 @@ paths:
       summary: List products, newest first
       description: >-
         Products whose details have been extracted, ordered by published_at descending.
+        A listing whose first picture was uploaded more than 7 days before the feed first saw it is published
+        with the date of that picture, so it stands at its place in time and not at the top.
         Pass extraction_status=pending or failed to list products that are known but not yet extracted.
         A listing that includes pending or failed products is ordered by first_seen_at instead;
         meta.order states the ordering in use.
@@ -76,7 +78,8 @@ paths:
       summary: Newly discovered products
       description: >-
         Same as listProducts with a default limit of 20. Use since=<time of your last check>
-        to receive only products that became available after that moment.
+        to receive only products that became available after that moment. An older listing the feed reads for
+        the first time is not among them: its published_at is the date of its first picture.
       parameters:
         - $ref: "#/components/parameters/supplier"
         - $ref: "#/components/parameters/since"
@@ -278,7 +281,7 @@ components:
     since:
       name: since
       in: query
-      description: Only products published (details first extracted) at or after this UTC ISO 8601 time.
+      description: Only products published (published_at) at or after this UTC ISO 8601 time.
       schema: { type: string, format: date-time, examples: ["2026-12-01T00:00:00Z"] }
     updated_since:
       name: updated_since
@@ -459,7 +462,13 @@ components:
           type: array
           description: Warning codes only.
           items: { type: string }
-        published_at: { type: [string, "null"], format: date-time }
+        first_picture_at:
+          type: [string, "null"]
+          format: date-time
+          description: >-
+            When the listing's first picture was uploaded, read from the picture's address. Not a publication date:
+            the supplier states none. Null when no address says it.
+        published_at: { type: [string, "null"], format: date-time, description: "When the feed first published the product; for one that was old when the feed first saw it, first_picture_at." }
         content_changed_at: { type: [string, "null"], format: date-time }
         changes_since:
           type: array
@@ -507,7 +516,13 @@ components:
           items: { $ref: "#/components/schemas/Warning" }
         needs_review: { type: boolean }
         first_seen_at: { type: [string, "null"], format: date-time }
-        published_at: { type: [string, "null"], format: date-time }
+        first_picture_at:
+          type: [string, "null"]
+          format: date-time
+          description: >-
+            When the listing's first picture was uploaded, read from the picture's address. Not a publication date:
+            the supplier states none. Null when no address says it.
+        published_at: { type: [string, "null"], format: date-time, description: "When the feed first published the product; for one that was old when the feed first saw it, first_picture_at." }
         content_changed_at: { type: [string, "null"], format: date-time }
         last_scraped_at: { type: [string, "null"], format: date-time }
         delisted_at:
