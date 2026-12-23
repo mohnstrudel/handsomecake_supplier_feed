@@ -10,6 +10,9 @@ module FeedMcp
       NULLABLE_INTEGER = { type: %w[integer null] }.freeze
       NULLABLE_TIMESTAMP = { type: %w[string null], format: "date-time" }.freeze
       NULLABLE_MONEY = { type: %w[string null], pattern: '^\d+\.\d{2}$', description: "Decimal string such as \"609.00\", never a float. Null when unknown." }.freeze
+      # products.first_picture_at, in every tool that delivers it.
+      FIRST_PICTURE = "When the listing's first picture was uploaded, read from the picture's address. Not a publication date: the supplier states none. " \
+                      "Null when no address says it.".freeze
       NULLABLE_OBJECT = { type: %w[object null] }.freeze
 
       class << self
