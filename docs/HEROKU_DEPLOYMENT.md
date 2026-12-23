@@ -193,6 +193,11 @@ report's section "Stock" says what `stock:status` prints.
   listing again while the sync or the daily run holds that lock, which the
   daily run does on up to three early hours a day; and the requests to the
   supplier keep their spacing across dynos.
+* **The catalogue walk** has no entry: while a person's walk of the
+  supplier's whole catalogue is open ("After the deploy of #114, part 2"
+  below), `suppliers:sync` reads it on after its own run, under the
+  supplier's lock, for at most 10 minutes and never past :25, so that the
+  entries of :30 find the lock free.
 * **The dyno size.** On an app with Eco or Basic dynos, every one-off dyno,
   the Scheduler's included, is of that type: "Other dyno types are not
   available." On an app with Standard or Performance dynos, a one-off dyno
@@ -835,6 +840,7 @@ heroku run bin/rails suppliers:refresh_existing
 heroku run -e FORCE=1 -- bin/rails suppliers:retry_failed # also products that exceeded the failure limit
 heroku run bin/rails suppliers:status
 heroku run bin/rails suppliers:picture_dates              # the date of the first picture, from the stored addresses: no request
+heroku run bin/rails "suppliers:catalogue[fnc]"           # where the walk of the whole catalogue stands: no request
 heroku run bin/rails daily:run                            # the daily jobs that are due and open, as the Scheduler's call does
 ```
 
@@ -1229,6 +1235,50 @@ the listings it meets. Nothing to set, no Scheduler entry. From the
 deploy on, a listing whose first picture is more than 7 days older than its
 first discovery counts as new nowhere, and the scheduled run leaves it to a
 person; that holds for the listings the app has once they are dated.
+
+**After the deploy of #114, part 2: the supplier's whole catalogue, from its
+cards.** The release phase runs one migration (two tables, `catalog_walks`
+and `catalog_cards`). Nothing happens until a walk is started; nothing is to
+be set, and there is no Scheduler entry of its own: the hourly
+`bin/rails suppliers:sync` reads an open walk on after its own run, for at
+most 10 minutes and never past minute 25.
+
+```bash
+heroku run -e START=yes -e BY=<your name> -- bin/rails "suppliers:catalogue[fnc]"    # opens a walk; it reads nothing itself
+heroku run bin/rails "suppliers:catalogue[fnc]"                                        # where it stands: no request
+heroku run -e STOP=yes -e BY=<your name> -- bin/rails "suppliers:catalogue[fnc]"     # ends it for good; what it read stays
+heroku run -e RESUME=yes -e BY=<your name> -- bin/rails "suppliers:catalogue[fnc]"   # lets a blocked walk go on where it stood
+```
+
+* **Watching.** The command without a word prints the walk's status, pages,
+  cards ("of" what the catalogue states), the lowest ID and the last error;
+  the panel "Catalogue walk" on the synchronisation page
+  (`/admin/sync_runs`) shows the same and has no control. Each hourly run
+  prints a line `fnc catalogue …` after its own, and logs `walk.page` and
+  `walk.slice`.
+* **How long.** One catalogue page is one request, 10 seconds apart, so a
+  slice reads at most about 60 pages (one of them the page read last, again).
+  The recorded pages of December 2026 state 5,767 listings, 289 pages: about
+  six hourly slices, **within a working day**. The first slice comes with the
+  next hourly run after the start.
+* **A refusal.** A 401, 403 or 451, a challenge page or robots.txt without a
+  recorded permission, met by the walk or by the hour's synchronisation, sets
+  the walk to `blocked`: one request, no retry, and nothing more is read. The
+  hourly run exits 1 that hour, and the panel and the command name the error's
+  class. Find the reason first (the supplier's word, the logs: `walk.blocked`,
+  `sync.refused`); then `RESUME=yes` lets it go on, or `STOP=yes` ends it. A
+  429 is no such refusal: the walk waits until the next business day begins,
+  by itself. Three slices in a row that end in another error (a timeout, a
+  page that is no catalogue) block it too.
+* **The end.** A walk is complete at a page without a next link. The panel
+  then shows its cards, the known listings it did not see (near 0 where "Shop
+  All" holds every listing) and the cards dated later than a card with a
+  higher ID.
+* **Two walks.** "Not on the catalogue" is said of a listing only after two
+  complete walks of the last 30 days, neither of which saw it: start the
+  second once the first is complete, by the same command. A card is no
+  product: nothing appears in the feeds, the API, the MCP endpoint, the
+  preparation or as "new", and no product page is read for it.
 
 **The fingerprints of photos reviewed before the deploy.** The content
 review makes the visual fingerprint of every file it fetches from now on.

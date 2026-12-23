@@ -149,7 +149,9 @@ the boundary by the next run.
 
 The historical catalog is imported only on explicit request:
 `bin/rails "suppliers:initial_sync[fnc]" PAGES=5` or `UNTIL=<id or URL>`. The
-very first sync of a supplier scans `SYNC_INITIAL_PAGES` (1) page.
+very first sync of a supplier scans `SYNC_INITIAL_PAGES` (1) page. The
+catalogue walk below reads every catalogue page, and makes no product of what
+it reads.
 
 ### Product identity
 
@@ -220,6 +222,86 @@ Known limits: a listing whose pictures were all replaced before the app first
 saw it has the date of the replacement; and after a synchronisation that stood
 still for more than 7 days, what the supplier listed at its beginning counts
 as old at first sight.
+
+### The catalogue walk
+
+The incremental scan stops at its boundary, so the app knows the supplier's
+listings from the day it began. The catalogue walk (#114, part 2; owner,
+2026-12-23) reads the supplier's **whole catalogue once, from its cards**:
+every catalogue page from the first to the last, and no product page.
+
+| | |
+| --- | --- |
+| `catalog_walks` | One reading from the first page to the last: `open`, `complete`, `blocked` or `stopped`; who started it, its place (the page read last and the one before it, addresses the site gave), pages, cards, the lowest ID, what the catalogue states as its size, the class of the last error. At most one per supplier is unfinished. |
+| `catalog_cards` | What a card showed, one row per listing: ID, address, title, picture, the upload time of that picture (`first_picture_at`, earlier only), `kind`, `button`, the walk that saw it first, the one that saw it last, the latest complete one, and when. No price (the card's price is the deposit), no summary, no number of units. Never deleted. |
+
+**A card is no product.** There is no foreign key between the two tables and
+`products`, and `Product` has no association. A card is in no feed, no API
+answer, no MCP tool, no preparation, not in the daily report and in no count
+of "new". A walk writes these two tables and nothing else: no `products` row,
+no `sync_runs` row, no change, no checkpoint, no not-found count, no
+`delisted_at`. A listing becomes a product as before: by the synchronisation,
+or by `Synchronization::ManualImport` for one address.
+
+**What a card says about its state** is read by code
+(`Suppliers::Fnc::CatalogParser`): `kind` is the title's marker where the
+card's category confirms it (`pre_order`, `in_stock`, else nothing), `button`
+the word on its button. "Sold out" is `out_of_stock` and nothing else, "can be
+bought" is `add_to_cart`, and `choose_options` does not say: it depends on the
+option. Nothing writes stock from a card; where a number depends on the state,
+the product page is read as before.
+
+**Who starts it, who reads.** A person opens a walk
+(`bin/rails "suppliers:catalogue[fnc]" START=yes BY=<who>`), which reads
+nothing. The hourly `suppliers:sync` entry reads it on
+(`Synchronization::CatalogueWalk.after_sync`), and nothing else does: after the
+supplier's own run, where that run succeeded (or was partial without a
+refusal), under the supplier's lock, for at most 10 minutes and never past
+minute 25 of the hour. So the synchronisation always goes first and is never
+delayed, the walk does not hold the lock when the entries of :30 or the next
+hour start (a request under way at the last minute is finished, with the
+client's retries), and no second process asks the supplier. The requests go
+through `Http::Client.for_supplier` with the interval and the robots policy as
+they are, along the page's own next link.
+
+**Resuming.** A slice begins by reading the page it read last again and goes
+on only where that page shows a card the walk has seen; otherwise it reads the
+page before it, and where that shows none either (or lists nothing any more),
+the walk begins at the first page again. Listings removed between two slices
+move every later card towards the first page; without this, the cards that
+moved across the walk's position would be missed. A card seen twice is
+harmless.
+
+| Situation | Behaviour |
+| --- | --- |
+| 401/403/451, a challenge, robots.txt without a permission | The walk is `blocked`, with one request and no retry. Nothing is read until a person resumes it (`RESUME=yes`), once the reason is known (rule 7). |
+| The hour's synchronisation was refused | The same: the supplier refused the application, not one of its tasks. No slice, no request. |
+| 429 (the walk's or the synchronisation's) | The slice ends and the walk waits until the next business day begins (`waits_until`). |
+| The hour's synchronisation failed, was skipped or interrupted | No slice that hour. |
+| Any other error (a timeout after the retries, a page that is no catalogue, a pagination that loops) | The slice ends, the walk stays open; the third slice in a row that ends so blocks it. |
+| Another run holds the supplier's lock, or the minute is past | No slice that hour. |
+| A person stops it (`STOP=yes`) | It ends for good, also during a slice: the page under way is not kept. What it read stays. |
+| A page without a next link | The walk is `complete`. Where that page itself says it does not show the catalogue's last listing ("Showing 21 to 40 of 5767"), it is an error and not the end. |
+
+**Completeness.** A walk is a snapshot taken over hours, and a listing removed
+above its position during a slice pulls one card across a page boundary, where
+it can be missed. So a card is *listed* where a complete walk of the last 30
+days saw it (`CatalogCard.listed`), and "not on the catalogue" is said of a
+listing only where two complete walks of the last 30 days exist and neither
+they nor anything since saw its card (`CatalogCard.absent?`, which answers
+`nil` without the two; `CatalogWalk.absence_basis`). An open, blocked or
+stopped walk says nothing of what is missing. Nothing here marks a product as
+gone: that stays `NOT_FOUND_THRESHOLD` answers for its own page.
+
+When a walk completes it counts two checks once
+(`Synchronization::CatalogueWalk::Counts`), which the panel of the
+synchronisation page shows beside its cards: the listings the app knew before
+the walk, whose page it read and found in the 7 days before, that the walk did
+not see (near 0 where the catalogue the walk reads holds every listing); and
+the cards whose picture is later than that of a card with a higher ID (the
+known limit of `first_picture_at`: their pictures were replaced).
+
+A walk is repeated by the same command, never on a schedule of its own.
 
 ### Stock quantity
 

@@ -220,6 +220,14 @@ the chart names fewer days (Tailwind's `@container` on the card, `@sm:` and
 two columns below 1280 px, and below 640 px in two compact columns: the tile
 above the label, the figure at 28 px (owner, decision S).
 
+**The panel "Catalogue walk"** (`admin/sync_runs/_catalogue_walk`, #114, part
+2) stands on the synchronisation page, which is not rebuilt yet; the panel
+itself is: a `card` with `card-title` and `card-subtitle`, the walk's status
+as a `badge` with its word, an error as a `note`, the figures as a `<dl>`, and
+no colour of Tailwind's palette. It reads `Admin::CatalogueWalks` (the
+database alone) and has no control: no form, no button, no link. It shows
+nobody's name.
+
 **Days and times.** A time is written by the server in UTC and turned by
 `local_time_controller.js` into the viewer's zone, in one fixed wording
 whatever the browser's language is: "03 Dec 2026, 19:47" (`en-GB`, 24
