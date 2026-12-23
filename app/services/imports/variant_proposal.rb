@@ -87,7 +87,13 @@ module Imports
       def combination? = combines.any? || COMBO_KEYS.include?(Shopify::References.key(edition))
       def text = value.text
       def letter = value.reading.letter
+      def number = value.number
     end
+    # What the answer says of the versions of a compared option: the
+    # description of each plain entry, in their order; whether they are told
+    # apart (VariantScope); what the photos may name for them (#101,
+    # VariantDifference).
+    Comparison = Data.define(:versions, :verdict, :difference)
 
     # The supplier's options of a variant as the step's input names them:
     # by name, so that the order a jsonb column keeps plays no part.
@@ -198,8 +204,16 @@ module Imports
     def reads_description? = needs_model_by_words? || version_options.any? { |option| open?(option) }
 
     # The values of mixed options code read as an edition: their colour may
-    # come from the photos.
-    def edition_values = asked_options.select(&:mixed?).flat_map { |option| option.values.select { |value| value.reading.edition }.map { |value| [ option.number, value.number ] } }
+    # come from the photos. Not a bare letter of a compared option: it names
+    # no edition, and the colours the photos show of the versions are asked
+    # for apart (#101).
+    def edition_values
+      asked_options.select(&:mixed?).flat_map do |option|
+        named = option.values.select { |value| value.reading.edition }
+        named = named.reject { |value| letter?(value) } if compared_options.include?(option)
+        named.map { |value| [ option.number, value.number ] }
+      end
+    end
 
     # answer: the checked answer of Ai::Tasks::ReadVariantOptions, or nil
     # where none was asked for.
@@ -210,11 +224,16 @@ module Imports
       @unused = {}
       @lettered = {}
       @scoped = {}
+      # Compared options: what the photos named and was used, and what was
+      # not (#101).
+      @shown = {}
+      @not_used = {}
+      @shown_colours = []
       # Whether the question carried lines of the supplier's description:
       # the sentences then name both sources.
       @described = answer.respond_to?(:description) && answer.description.to_i.positive?
-      @described_colours = answer.respond_to?(:described_colours) ? answer.described_colours : []
       usable = answer && answer.faults.empty?
+      @unwritten = usable ? answer.doubts.select { |doubt| doubt["kind"] == "colour" }.map { |doubt| [ doubt["option"], doubt["value"] ] } : []
       @gaps.concat(answer.faults) if answer && !usable
       no_reading = !values.read? && options.any? { |option| option.values.any? { |value| open_rows(option, value).any? } }
       @gaps << "The shop's editions and colours have not been read: read the shop's entries again." if no_reading
@@ -414,42 +433,82 @@ module Imports
         entry
       end
       combos, plain = entries.partition(&:combination?)
+      comparison = described && comparison(plain, described)
+      unwritten(option, plain) if described
       used = colours(option, plain)
+      used = true if comparison && !apart?(plain, used) && shown_colours(option, plain, comparison)
       combinations(option, combos, used)
       plainer(plain, used)
       unletter(option, plain, used)
       keep(option, plain) if (version_options.include?(option) && !pending_options.include?(option)) || (@labels && unlabelled?(option))
-      decided = described && scope(option, plain, used, described)
+      decided = described && scope(option, plain, used, comparison)
       editions(option, plain, used) unless decided
       entries.each { |entry| entry.unresolved = true unless entry.answered }
       entries
     end
+
+    # The versions of a compared option as the photos have them; nil where
+    # there are not two or three, or one is not described.
+    def comparison(plain, described)
+      versions = plain.map { |entry| described.detect { |version| version["value"] == entry.number } }
+      return nil if versions.any?(&:nil?) || !VariantScope::COUNTS.cover?(plain.size)
+
+      verdict = VariantScope.call(versions, description: @described)
+      own = plain.select { |entry| entry.edition && !entry.edition.match?(LETTER) }.to_h { |entry| [ entry.number, entry.edition ] }
+      difference = VariantDifference.new(
+        versions, verdict: verdict, values: values, labels: plain.to_h { |entry| [ entry.number, entry.text ] }, own: own,
+        colours: plain.to_h { |entry| [ entry.number, entry.color ] }
+      )
+      Comparison.new(versions: versions, verdict: verdict, difference: difference)
+    end
+
+    # A colour of a compared option that is not written (check 6) is not
+    # used, and so none of the option's is (check 7): what the photos show
+    # of the versions' colours is asked for apart (#101, check 21). A colour
+    # a variant with the value holds already is no new one: it stays, with
+    # its doubt.
+    def unwritten(option, plain)
+      return if plain.all? { |entry| entry.color.nil? || written_colour?(entry) || holds_colour?(entry) }
+
+      no_colours(option, plain)
+    end
+
+    # The colours the photos show, where check 21 bore them out (owner,
+    # 2026-12-21, #101): true where they are used.
+    def shown_colours(option, plain, comparison)
+      given = comparison.difference.finding.colours or return false
+
+      plain.each { |entry| entry.color, entry.color_origin = given.fetch(entry.number), "model" }
+      @unused.delete(option.number)
+      @shown_colours << option.number
+      @shown[option.number] = "the photos show the same contents in different colours (#{photos(comparison)})"
+      true
+    end
+
+    # Whether the colours tell the values of an option apart.
+    def apart?(plain, used) = used && plain.map(&:color).uniq.size == plain.size
 
     # Where the colours tell the versions of an option apart, a bare letter
     # code read is no edition (owner, 2026-12-21, #96, BD): "A" / "B" with
     # the colours red and blue are the regular edition in two colours, as
     # "A: Red apple" / "B: Blue apple" are. Only for an option not held (a
     # letter a variant holds stays), and only where every colour is written
-    # (check 6): in the option values, or right after the value's label in
-    # the description. Colours from the photos alone keep the letters
-    # (#101 decides that case).
+    # (check 6) or borne out by the photos (check 21; owner, 2026-12-21,
+    # #101).
     def unletter(option, plain, used)
-      return unless used && pending_options.include?(option) && plain.map(&:color).uniq.size == plain.size
-      return unless plain.all? { |entry| written_colour?(entry) }
+      return unless pending_options.include?(option) && apart?(plain, used)
+      return unless @shown_colours.include?(option.number) || plain.all? { |entry| written_colour?(entry) }
 
-      plain.each do |entry|
-        next unless entry.edition_origin == "supplier" && entry.edition.to_s.match?(LETTER) && letter?(entry.value)
-
-        entry.edition = entry.edition_origin = nil
-      end
+      plain.each { |entry| entry.edition = entry.edition_origin = nil if bare_letter?(entry) }
     end
 
-    # Check 6 found the colour in the option values, or right after the
-    # value's label in the description (Ai::Tasks::ReadVariantOptions, its
-    # described_colours).
-    def written_colour?(entry)
-      entry.color_origin == "supplier" || @described_colours.to_a.include?([ entry.option.number, entry.value.number ])
-    end
+    # The edition code read from a value that is nothing but a letter.
+    def bare_letter?(entry) = entry.edition_origin == "supplier" && entry.edition.to_s.match?(LETTER) && letter?(entry.value)
+
+    def holds_colour?(entry) = holders(entry.option).any? { |text, prepared| text == entry.text && prepared&.color == entry.color }
+
+    # Check 6 found the colour written in the listing.
+    def written_colour?(entry) = entry.color_origin == "supplier" || !@unwritten.include?([ entry.option.number, entry.number ])
 
     # A colour is used only where every value of the option that is no
     # combination has one and, where there are several, they are not all
@@ -457,12 +516,14 @@ module Imports
     def colours(option, plain)
       given = plain.map(&:color)
       used = plain.any? && given.all?(&:present?) && (plain.size == 1 || given.uniq.size > 1)
-      unless used
-        dropped = plain.select(&:color)
-        @unused[option.number] = dropped.map { |entry| "#{entry.color} (\"#{entry.text}\")" } if dropped.any?
-        dropped.each { |entry| entry.color = entry.color_origin = nil }
-      end
+      no_colours(option, plain) unless used
       used
+    end
+
+    def no_colours(option, plain)
+      dropped = plain.select(&:color)
+      @unused[option.number] = dropped.map { |entry| "#{entry.color} (\"#{entry.text}\")" } if dropped.any?
+      dropped.each { |entry| entry.color = entry.color_origin = nil }
     end
 
     # A combination gets the colour "Combo (both)" where the option's
@@ -518,28 +579,29 @@ module Imports
     # then the colours stand. Regular, Deluxe or Exclusive a model reads in
     # the words is a claim about the scope, not the supplier's word (review
     # of #79, F1): it stands only where the photos show versions of
-    # increasing scope in the same order; otherwise the option waits.
-    def scope(option, plain, used, described)
+    # increasing scope in the same order; otherwise the option waits. For
+    # versions of the same scope the photos may name entries of the shop
+    # (owner, 2026-12-21, #101; VariantDifference).
+    def scope(option, plain, used, comparison)
       claims = plain.select { |entry| entry.edition_origin == "model" && SCOPE_KEYS.include?(Shopify::References.key(entry.edition)) }
-      return unverified(option, plain, claims, "the photos were not compared for them") unless VariantScope::COUNTS.cover?(plain.size)
-      return false if claims.empty? && used && plain.map(&:color).uniq.size == plain.size
+      return unverified(option, plain, claims, "the photos were not compared for them") unless comparison
+      return false if claims.empty? && apart?(plain, used)
 
-      versions = plain.map { |entry| described.detect { |version| version["value"] == entry.value.number } }
-      return unverified(option, plain, claims, "the photos were not compared for them") if versions.any?(&:nil?)
-
-      verdict = VariantScope.call(versions, description: @described)
+      versions, verdict = comparison.versions, comparison.verdict
       @scoped[option.number] = { verdict: verdict, versions: versions.zip(plain) }
       letters = plain.map { |entry| letter?(entry.value) }
       if verdict.tiers?
-        tiers(option, plain, verdict, claims)
+        tiers(option, plain, comparison, claims)
       elsif claims.any?
         unverified(option, plain, claims, verdict.level? ? "#{sources} show versions of the same scope" : "#{not_told} the versions apart (#{verdict.reason})")
       elsif verdict.level?
-        # Versions of the same scope follow the words as before, and the
-        # note says nothing of the photos, unless the LED pair decided.
-        led(option, plain, versions, letters) || (@scoped.delete(option.number) && false)
+        # Versions of the same scope follow the words where neither the LED
+        # pair nor the photos' entries decide; the note then says only what
+        # the photos named and was not used.
+        led(option, plain, versions, letters) || named(option, plain, comparison) || not_used(option, comparison)
       elsif letters.none?
-        @scoped[option.number][:note] = "#{not_told(past: true)} the versions apart (#{verdict.reason}), so they follow the words"
+        not_used(option, comparison)
+        @shown[option.number] = "#{not_told(past: true)} the versions apart (#{verdict.reason}), so they follow the words"
         false
       else
         wait(option, plain, "#{not_told} what the versions #{quoted(plain)} contain or which is which (#{verdict.reason}): a person sets the editions")
@@ -560,10 +622,35 @@ module Imports
       end
     end
 
+    # The shop's entries the photos name for the versions the words do not,
+    # where checks 18 to 20 pass (owner, 2026-12-21, #101): a bare letter
+    # gives way to them. false where they do not.
+    def named(option, plain, comparison)
+      given = comparison.difference.finding.editions or return false
+
+      plain.each { |entry| entry.edition, entry.edition_origin = given[entry.number], "model" if given.key?(entry.number) }
+      @scoped.delete(option.number)
+      @shown[option.number] = "the photos show the same contents (#{photos(comparison)})"
+      true
+    end
+
+    # What the photos named and code does not use goes into the note; the
+    # versions follow the words: false.
+    def not_used(option, comparison)
+      @scoped.delete(option.number)
+      @not_used[option.number] = comparison.difference.finding.unused
+      false
+    end
+
+    # The photos a proposal rests on, version by version: "photos 1, 4 / 2, 5".
+    def photos(comparison) = "photos #{comparison.versions.map { |version| version['photos'].join(', ') }.join(' / ')}"
+
     # Regular, Deluxe and, for a third, Exclusive in the order of the
     # chain, each the shop's entry; all of them or none. What a model read
-    # in the words must be what the chain gives.
-    def tiers(option, plain, verdict, claims)
+    # in the words must be what the chain gives. An entry the photos name
+    # for a version gives way, like a feature the words name.
+    def tiers(option, plain, comparison, claims)
+      verdict = comparison.verdict
       by_value = plain.index_by { |entry| entry.value.number }
       names = ShopValues::SCOPE_EDITIONS_BY_COUNT.fetch(plain.size)
       given = verdict.order.zip(names).to_h
@@ -576,7 +663,8 @@ module Imports
         return wait(option, plain, "#{sources} show #{plain.size} versions of increasing scope, and the shop has no edition #{missing.map { |name| "\"#{name}\"" }.join(' or ')}: create it in Shopify and read the shop's entries again, or set the variants")
       end
 
-      @scoped[option.number][:replaced] = plain.filter_map { |entry| entry.edition if entry.edition && !entry.edition.match?(LETTER) }.uniq
+      worded = plain.filter_map { |entry| entry.edition if entry.edition && !entry.edition.match?(LETTER) }
+      @scoped[option.number][:replaced] = (worded + comparison.versions.filter_map { |version| comparison.difference.name(version) }).uniq
       verdict.order.zip(found).each do |number, edition|
         entry = by_value.fetch(number)
         entry.edition, entry.edition_origin = edition, "model"
@@ -796,10 +884,12 @@ module Imports
       proposed
     end
 
-    # A colour doubt counts only where the colour is used.
+    # A colour doubt counts only where the colour is used, and not where the
+    # photos bore the colour out (check 21).
     def relevant_doubts(doubts, entries)
       doubts.select do |doubt|
         next true unless doubt["kind"] == "colour"
+        next false if @shown_colours.include?(doubt["option"])
 
         entry = entries.fetch(doubt["option"], []).detect { |candidate| candidate.value.number == doubt["value"] }
         entry&.color.present? && entry.color_origin == "model"
@@ -815,6 +905,8 @@ module Imports
         end
         extra = []
         extra.concat(scope_lines(option)) if @scoped.key?(option.number)
+        extra << @shown[option.number] if @shown.key?(option.number)
+        extra.concat(@not_used.fetch(option.number, []))
         extra << "no edition of the shop fits, lettered #{@lettered[option.number]}" if @lettered.key?(option.number)
         extra << "as the description words them (#{worded_lines(option)})" if worded.key?(option.number)
         extra << "the colours were not used: #{@unused[option.number].join(', ')}" if @unused.key?(option.number)
@@ -832,7 +924,7 @@ module Imports
     def scope_lines(option)
       scoped = @scoped.fetch(option.number)
       verdict = scoped[:verdict]
-      return [ scoped[:note] ].compact unless verdict.told?
+      return [] unless verdict.told?
 
       shown = scoped[:versions].map { |version, entry| "\"#{entry.text}\" #{contents(version)}#{cited(version)}" }
       described = scoped[:versions].any? { |version, _entry| Array(version["lines"]).any? }

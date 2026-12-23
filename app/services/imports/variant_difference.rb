@@ -39,9 +39,11 @@ module Imports
     end
 
     def finding
-      editions = named_editions unless edition_fault
-      colours = shown_colours unless colour_fault
-      Finding.new(editions: editions, colours: colours, unused: [ *(unused_editions unless editions), *(unused_colours unless colours) ])
+      @finding ||= begin
+        editions = named_editions unless edition_fault
+        colours = shown_colours unless colour_fault
+        Finding.new(editions: editions, colours: colours, unused: [ *(unused_editions unless editions), *(unused_colours unless colours) ])
+      end
     end
 
     # The shop's entry a version's name from the photos is, or nil (check

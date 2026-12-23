@@ -355,13 +355,27 @@ RSpec.describe "Proposing edition and colour of variants" do
       expect(prepared.reload.state).to eq("ready")
     end
 
+    # Without photos: nothing is compared, and the doubt is a person's.
     it "doubts a colour that is not written in the listing" do
+      yor.images.destroy_all
+      yor.reload
       prepared = yor_with("Black pantyhose" => { "colour" => "Black" }, "Bareleg" => { "colour" => "Beige" })
 
-      expect(review_codes(prepared)).to eq(%w[variant_values_unconfirmed])
+      expect(review_codes(prepared)).to include("variant_values_unconfirmed")
       expect(reason(prepared, "variant_values_unconfirmed")["detail"]).to include("The colour Beige of \"Bareleg\" (Version) is not written in the listing.")
       expect(reason(prepared, "variant_values_unconfirmed")["detail"]).not_to include("The colour Black")
       expect(rows(prepared).map { |row| row[1] }).to eq(%w[Black Black Beige Beige])
+    end
+
+    # The owner, 2026-12-21 (#101): of a compared option a colour is
+    # written, or the photos bear it out (check 21), or it is not used.
+    it "does not use such a colour where the versions were compared, and says so" do
+      prepared = yor_with("Black pantyhose" => { "colour" => "Black" }, "Bareleg" => { "colour" => "Beige" })
+
+      expect(review_codes(prepared)).to be_empty
+      expect(rows(prepared).map { |row| row.first(2) }).to eq([ [ "A", nil ], [ "A", nil ], [ "B", nil ], [ "B", nil ] ])
+      expect(reason(prepared, "variant_values_proposed")["detail"]).to include("the colours were not used: Black (\"Black pantyhose\"), Beige (\"Bareleg\")")
+      expect(prepared.state).to eq("ready")
     end
 
     it "uses no colour where a value of the option has none, or where they are all the same" do
@@ -1291,28 +1305,29 @@ RSpec.describe "Proposing edition and colour of variants" do
       end
     end
 
-    it "doubts a colour from a line with two colours, from a line that names no value, or from a colour later in the line" do
-      {
-        "A: Red or blue dress\nB: Blue dress" => "\"A\"", "The dress is red\nB: Blue dress" => "\"A\"",
-        "A: Regular statue on a red base\nB: Blue dress" => "\"A\""
-      }.each_with_index do |(description, value), index|
+    # Not written, and not borne out by the photos: not used (#101).
+    it "uses no colour from a line with two colours, from a line that names no value, or from a colour later in the line" do
+      [
+        "A: Red or blue dress\nB: Blue dress", "The dress is red\nB: Blue dress", "A: Regular statue on a red base\nB: Blue dress"
+      ].each_with_index do |description, index|
         stub_model("Pair #{index}", colours)
         prepared = run(pair(description, external_id: "doubt-#{index}", character: "Pair #{index}"))
 
-        expect(review_codes(prepared)).to eq(%w[variant_values_unconfirmed]), description
-        expect(reason(prepared, "variant_values_unconfirmed")["detail"]).to include("The colour Red of #{value} (Version) is not written in the listing."), description
+        expect(rows(prepared).map { |row| row.first(2) }).to eq([ [ "A", nil ], [ "B", nil ] ]), description
+        expect(reason(prepared, "variant_values_proposed")["detail"]).to include("the colours were not used: Red (\"A\"), Blue (\"B\")"), description
+        expect(review_codes(prepared)).to be_empty, description
       end
     end
 
-    # The review of #96 (probe_unletter_spec.rb): colours the photos alone
-    # give do not take the letters away; #101 decides that case.
-    it "keeps the letters where the colours come from the photos alone, or from a base the line names later" do
+    # Colours read into the words alone, which neither the listing writes
+    # nor the description of the versions bears out (#101, check 21).
+    it "keeps the letters, without a colour and without a doubt, where the colours are not written and the photos do not bear them out" do
       { nil => "photos", "A: Regular statue on a red base\nB: Deluxe statue on a blue base" => "base" }.each do |description, name|
         stub_model("Photos #{name}", colours)
         prepared = run(pair(description, external_id: "photos-#{name}", character: "Photos #{name}"))
 
-        expect(rows(prepared).map { |row| row.first(2) }).to eq([ %w[A Red], %w[B Blue] ]), name
-        expect(review_codes(prepared)).to eq(%w[variant_values_unconfirmed]), name
+        expect(rows(prepared).map { |row| row.first(2) }).to eq([ [ "A", nil ], [ "B", nil ] ]), name
+        expect(review_codes(prepared)).to be_empty, name
       end
     end
 
@@ -1823,6 +1838,216 @@ RSpec.describe "Proposing edition and colour of variants" do
       expect(prepared.images.count).to eq(8)
       expect(Imports::Steps::ProposeVariantValues.new(context_of(prepared)).fingerprint).not_to eq(step(prepared).input_fingerprint)
       expect(due(prepared)).to be_nil
+    end
+  end
+
+  # The owner, 2026-12-21 (#101): the supplier's words first; where they
+  # name no entry of the shop, the photos, in which the model may name any
+  # entry of the shop's list or the versions' colours; letters last. Tables
+  # A to D of the plan. A version a row says nothing of is
+  # AiHelpers::PLAIN_VERSION, so the versions are of the same scope.
+  describe "the order of a proposal (owner, 2026-12-21, #101)" do
+    let(:richer) { { "base" => "scenic", "backdrop" => "yes", "exceeds" => [ 1 ] } }
+
+    def versions(values, readings: {}, shown: {}, description: nil, external_id: "order", model: nil, **changes)
+      stub_model("Pair", readings, shown, &model)
+      run(listing(studio: "Some Studio", character: "Pair", external_id: external_id, description: description,
+                  variants: values.each_with_index.map { |value, index| [ "v#{index}", { "Version" => value } ] }, **changes))
+    end
+
+    def editions(prepared) = rows(prepared).map(&:first)
+    def colours(prepared) = rows(prepared).map(&:second)
+    def edition_origins(prepared) = origins(prepared).map { |origin| origin["edition"] }
+    def proposed(prepared) = reason(prepared, "variant_values_proposed")&.dig("detail")
+    def missing(prepared) = reason(prepared, "variant_values_missing")&.dig("detail")
+    def draft_refusal(prepared) = Imports::Automation::DraftCheck.new(since: Date.new(2026, 12, 1)).refusal(prepared.reload, nil)&.code
+    def names(edition, **facts) = { "edition" => edition }.merge(facts.transform_keys(&:to_s))
+    def in_colour(colour, **facts) = { "colour_only" => "yes", "colour" => colour }.merge(facts.transform_keys(&:to_s))
+
+    # No variant holds an edition, the step's gap is open, the product waits.
+    def expect_nothing_written(prepared, message = nil)
+      expect(editions(prepared).compact).to be_empty, message
+      expect(prepared.state).not_to eq("ready"), message
+    end
+
+    describe "an entry of the shop's editions from the photos (table A)" do
+      it "gives \"A\" / \"B\" the entries the photos name, the model's, and leaves the draft to a person while a model's variants wait" do
+        prepared = versions(%w[A B], shown: { "A" => names("Naughty"), "B" => names("Bikini", photos: [ 1, 2 ]) })
+
+        expect(rows(prepared)).to eq([ [ "Naughty", nil, "1:6", "some-studio-pair-naughty" ], [ "Bikini", nil, "1:6", "some-studio-pair-bikini" ] ])
+        expect(origins(prepared)).to eq([ { "edition" => "model" } ] * 2)
+        expect(proposed(prepared)).to eq("Version: \"A\" → edition Naughty, \"B\" → edition Bikini; the photos show the same contents (photos 1 / 1, 2).")
+        expect(prepared.state).to eq("ready")
+        expect(draft_refusal(prepared)).to eq("variant_values_from_model")
+        with_env("IMPORT_AUTOMATION_MODEL_VARIANTS" => "true") { expect(draft_refusal(prepared)).not_to eq("variant_values_from_model") }
+      end
+
+      it "keeps them on a later run and asks nobody again" do
+        prepared = versions(%w[A B], shown: { "A" => names("Naughty"), "B" => names("Bikini") })
+        AiResult.delete_all
+        requests = variant_requests.size
+        prepare(prepared.reload, force: %w[variant_values])
+
+        expect(variant_requests.size).to eq(requests)
+        expect(editions(prepared)).to eq(%w[Naughty Bikini])
+        expect(edition_origins(prepared)).to eq(%w[model model])
+      end
+
+      # [ the values, the model's reading of the words, what it says of the
+      # versions, the editions, their origins, the reason ]
+      {
+        "names of the supplier's own" => [ %w[Tokomaki Sufolaki], {}, { "Tokomaki" => { edition: "Naughty" }, "Sufolaki" => { edition: "Bikini" } }, %w[Naughty Bikini], %w[model model] ],
+        "No LED beside With LED, as the photos light them" => [
+          %w[A B], {}, { "A" => { edition: "No LED" }, "B" => { edition: "With LED", lighting: "yes" } }, [ "No LED", "With LED" ], %w[model model]
+        ],
+        "an entry beside the supplier's own" => [ [ "Tokomaki", "Naughty ver." ], {}, { "Tokomaki" => { edition: "Bikini" } }, %w[Bikini Naughty], %w[model supplier] ],
+        "the words before the photos" => [
+          %w[Collector Fan], { "Collector" => { "edition" => "Limited" } }, { "Collector" => { edition: "Naughty" }, "Fan" => { edition: "Bikini" } }, %w[Limited Bikini], %w[model model]
+        ],
+        "three versions" => [ %w[A B C], {}, { "A" => { edition: "Naughty" }, "B" => { edition: "Bikini" }, "C" => { edition: "Limited" } }, %w[Naughty Bikini Limited], %w[model] * 3 ],
+        "a set beside them" => [
+          [ "A", "B", "A+B set" ], { "A+B set" => { "combines" => [ 1, 2 ] } }, { "A" => { edition: "Naughty" }, "B" => { edition: "Bikini" } }, %w[Naughty Bikini Combo], %w[model model derived]
+        ]
+      }.each do |name, (values, readings, shown, wanted, wanted_origins)|
+        it "is used: #{name}" do
+          prepared = versions(values, readings: readings, shown: shown.transform_values(&:stringify_keys))
+
+          expect(editions(prepared)).to eq(wanted)
+          expect(edition_origins(prepared)).to eq(wanted_origins)
+          expect(review_codes(prepared)).to be_empty
+          expect(prepared.state).to eq("ready")
+        end
+      end
+
+      # Each of these ends with the supplier's letters, and the note says
+      # what was not used.
+      {
+        "one version has no name" => [ { "A" => { edition: "Naughty" } }, "the photos name Naughty for \"A\" and nothing for \"B\": not used" ],
+        "both have the same" => [ { "A" => { edition: "Naughty" }, "B" => { edition: "Naughty" } }, "not used (two versions would have the same)" ],
+        "the names say a scope" => [ { "A" => { edition: "Regular" }, "B" => { edition: "Deluxe" } }, "the photos name Regular for \"A\" and Deluxe for \"B\": not used" ],
+        "the name is the shop's Ex" => [ { "A" => { edition: "Ex" }, "B" => { edition: "Bikini" } }, "the photos name Ex for \"A\" and Bikini for \"B\": not used" ],
+        "the names are a letter and an entry that joins others" => [ { "A" => { edition: "C" }, "B" => { edition: "A+B" } }, "not used" ],
+        "a name is no entry" => [ { "A" => { edition: "Sparkly" }, "B" => { edition: "Bikini" } }, "the photos name Sparkly for \"A\" and Bikini for \"B\": not used" ],
+        "With LED is not lit" => [ { "A" => { edition: "No LED" }, "B" => { edition: "With LED" } }, "not used (the lighting the photos show says otherwise)" ],
+        "the model contradicts itself" => [
+          { "A" => { edition: "Naughty", colour_only: "yes", colour: "Red" }, "B" => { edition: "Bikini", colour_only: "yes", colour: "Blue" } },
+          "the colours Red (\"A\"), Blue (\"B\") were not used: the model also names editions"
+        ]
+      }.each do |name, (shown, note)|
+        it "is not used where #{name}: the versions keep the supplier's letters" do
+          prepared = versions(%w[A B], shown: shown.transform_values(&:stringify_keys))
+
+          expect(rows(prepared).map { |row| row.first(2) }).to eq([ [ "A", nil ], [ "B", nil ] ])
+          expect(edition_origins(prepared)).to eq(%w[supplier supplier])
+          expect(proposed(prepared)).to include(note)
+          expect(proposed(prepared)).not_to include("create it in Shopify")
+          expect(review_codes(prepared)).to be_empty
+        end
+      end
+
+      it "is not used for a version told by the description alone: no photo shows it" do
+        prepared = versions(%w[A B], description: "A: the statue\nB: the statue in a swimsuit",
+                            shown: { "A" => names("Naughty"), "B" => names("Bikini", photos: [], identified_by: "unclear", lines: [ 2 ]) })
+
+        expect(editions(prepared)).to eq(%w[A B])
+        expect(proposed(prepared)).to include("not used (a version is in no photo, or not known there)")
+        expect(review_codes(prepared)).to be_empty
+      end
+
+      it "gives way to Regular and Deluxe where the versions are of increasing scope" do
+        prepared = versions(%w[A B], shown: { "A" => names("Naughty"), "B" => names("Bikini").merge(richer) })
+
+        expect(editions(prepared)).to eq(%w[Regular Deluxe])
+        expect(proposed(prepared)).to end_with("versions of increasing scope; Naughty, Bikini were not used.")
+      end
+
+      # GB: an entry of the supplier's beside a value nothing names.
+      it "is not the entry the supplier's words gave another version: the unnamed one waits for a person" do
+        prepared = versions([ "Tokomaki", "Naughty ver." ], shown: { "Tokomaki" => names("Naughty") })
+
+        expect(editions(prepared)).to eq([ nil, "Naughty" ])
+        expect(missing(prepared)).to include("\"Naughty ver.\" names an edition of the shop, \"Tokomaki\" does not")
+        expect(prepared.state).to eq("review")
+      end
+    end
+
+    describe "colours from the photos (table B)" do
+      it "makes \"A\" / \"B\" the regular edition in two colours, the model's, without a doubt" do
+        prepared = versions(%w[A B], shown: { "A" => in_colour("Red"), "B" => in_colour("Blue", photos: [ 2 ]) })
+
+        expect(rows(prepared)).to eq([ [ "Regular", "Red", "1:6", "some-studio-pair-red" ], [ "Regular", "Blue", "1:6", "some-studio-pair-blue" ] ])
+        expect(origins(prepared)).to eq([ { "edition" => "derived", "color" => "model" } ] * 2)
+        expect(proposed(prepared)).to eq("Version: \"A\" → colour Red, \"B\" → colour Blue; the photos show the same contents in different colours (photos 1 / 2).")
+        expect(prepared.state).to eq("ready")
+        expect(draft_refusal(prepared)).to eq("variant_values_from_model")
+      end
+
+      it "does so for the supplier's own names, and where the words were read with the same colours" do
+        prepared = versions(%w[Tokomaki Sufolaki], readings: { "Tokomaki" => { "colour" => "Red" }, "Sufolaki" => { "colour" => "Blue" } },
+                                                   shown: { "Tokomaki" => in_colour("Red"), "Sufolaki" => in_colour("Blue") })
+
+        expect(rows(prepared).map { |row| row.first(2) }).to eq([ %w[Regular Red], %w[Regular Blue] ])
+        expect(edition_origins(prepared)).to eq(%w[derived derived])
+        expect(review_codes(prepared)).to be_empty
+      end
+
+      it "gives a set beside them Combo and Combo (both)" do
+        prepared = versions([ "A", "B", "A+B set" ], readings: { "A+B set" => { "combines" => [ 1, 2 ] } }, shown: { "A" => in_colour("Red"), "B" => in_colour("Blue") })
+
+        expect(rows(prepared).map { |row| row.first(2) }).to eq([ %w[Regular Red], %w[Regular Blue], [ "Combo", "Combo (both)" ] ])
+        expect(review_codes(prepared)).to be_empty
+      end
+
+      {
+        "one version differs in more than a colour" => { "A" => { colour_only: "yes", colour: "Red" }, "B" => { colour_only: "no", colour: "Blue" } },
+        "both have the same" => { "A" => { colour_only: "yes", colour: "Red" }, "B" => { colour_only: "yes", colour: "Red" } },
+        "one is no colour of the shop" => { "A" => { colour_only: "yes", colour: "Teal" }, "B" => { colour_only: "yes", colour: "Blue" } },
+        "one version is lit" => { "A" => { colour_only: "yes", colour: "Red" }, "B" => { colour_only: "yes", colour: "Blue", lighting: "yes" } }
+      }.each do |name, shown|
+        it "are not used where #{name}: the versions keep the supplier's letters, without a colour" do
+          prepared = versions(%w[A B], shown: shown.transform_values(&:stringify_keys))
+
+          expect(rows(prepared).map { |row| row.first(2) }).to eq([ [ "A", nil ], [ "B", nil ] ])
+          expect(edition_origins(prepared)).to eq(%w[supplier supplier])
+          expect(proposed(prepared)).to match(/the colours \w+ \("A"\), \w+ \("B"\) were not used: /)
+          expect(review_codes(prepared)).to be_empty
+        end
+      end
+
+      it "are not used where the words were read with other colours" do
+        prepared = versions(%w[A B], readings: { "A" => { "colour" => "Red" }, "B" => { "colour" => "Blue" } }, shown: { "A" => in_colour("Blue"), "B" => in_colour("Red") })
+
+        expect(rows(prepared).map { |row| row.first(2) }).to eq([ [ "A", nil ], [ "B", nil ] ])
+        expect(review_codes(prepared)).to be_empty
+      end
+
+      it "are not asked for where the listing writes them: the description's colours stand as before" do
+        prepared = versions(%w[A B], description: "A: Red dress\nB: Blue dress", readings: { "A" => { "colour" => "Red" }, "B" => { "colour" => "Blue" } })
+
+        expect(rows(prepared).map { |row| row.first(2) }).to eq([ %w[Regular Red], %w[Regular Blue] ])
+        expect(review_codes(prepared)).to be_empty
+      end
+
+      it "take the bare letter away also where one value writes its colour itself and the description the other's" do
+        prepared = versions([ "A", "Blue dress" ], description: "A: Red dress", readings: { "A" => { "colour" => "Red" }, "Blue dress" => { "colour" => "Blue" } })
+
+        expect(rows(prepared).map { |row| row.first(2) }).to eq([ %w[Regular Red], %w[Regular Blue] ])
+        expect(review_codes(prepared)).to be_empty
+      end
+
+      it "are no evidence for a bare letter of a compared option on the words' reading alone" do
+        prepared = versions([ "A", "B", "Blue dress" ], readings: { "A" => { "colour" => "White" }, "B" => { "colour" => "Red" }, "Blue dress" => { "colour" => "Blue" } })
+
+        expect(colours(prepared)).to eq([ nil, nil, nil ])
+      end
+
+      it "stay a person's to confirm where the option is not compared: four values" do
+        prepared = versions(%w[A B C Tokomaki], readings: { "A" => { "colour" => "Red" }, "B" => { "colour" => "Blue" }, "C" => { "colour" => "Black" }, "Tokomaki" => { "colour" => "White" } })
+
+        expect(variant_options_compared(variant_requests.sole)).to be_empty
+        expect(colours(prepared)).to eq(%w[Red Blue Black White])
+        expect(prepared.state).to eq("review")
+      end
     end
   end
 
