@@ -1,7 +1,8 @@
 module Daily
   # What the jobs of a business day came to, from the database alone: the
   # task, ops:check and the daily report read it. A job without a row was not
-  # due yet, or no tick ran after it was due.
+  # due yet, or no tick ran after it was due. And, for the task and
+  # ops:check, where the reading of the listings not found stands.
   class Status
     # A job is finished for the day when it is done, or cannot run here.
     FINISHED = %w[done not_configured].freeze
@@ -77,6 +78,11 @@ module Daily
       schedule = Schedule.new(day: day)
       Schedule::JOBS.map { |job| Entry.new(job: job, due_at: rows[job]&.due_at || schedule.due_at(job), row: rows[job]) }
     end
+
+    # Where the reading of the listings that answered "not found" stands at
+    # a moment (Stock::NotFoundCheck::Standing, one per supplier with such a
+    # listing behind the kept stock): it is no job and has no row.
+    def not_found(now = Time.current) = Stock::NotFoundCheck.new(now: now).standings
 
     # The jobs of the day other than the report that are not finished: what
     # the report names under "Problems".

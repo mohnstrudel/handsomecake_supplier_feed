@@ -21,6 +21,12 @@ module Stock
   # it each runner keeps its own limit (SYNC_MAX_RUNTIME_SECONDS).
   # not_attempted_since: a listing whose reading was begun at or after this
   # moment is left out, so that a check that goes on later reads none twice.
+  #
+  # A listing that answered "not found" less than Stock::NotFoundCheck::GAP
+  # ago is left out: its answers count towards NOT_FOUND_THRESHOLD, and no
+  # reading on a schedule comes closer to the last one than that (#110).
+  # Stock::NotFoundCheck reads it again the same day where the import keeps
+  # stock behind it; otherwise it is read on a later day.
   class SupplierCheck
     # A runner is never given less: a limit of 0 would be none at all.
     MIN_RUNTIME = 0.001
@@ -69,6 +75,7 @@ module Stock
       scope = Product.where(id: ids).published.not_delisted.includes(:supplier)
                      .where("products.last_scraped_at IS NULL OR products.last_scraped_at < ?", @now - @after)
       scope = scope.where("products.last_attempted_at IS NULL OR products.last_attempted_at < ?", @not_attempted_since) if @not_attempted_since
+      scope = NotFoundCheck.not_asked_recently(scope, @now)
       scope.order(Arel.sql("products.last_scraped_at ASC NULLS FIRST, products.id ASC"))
     end
   end

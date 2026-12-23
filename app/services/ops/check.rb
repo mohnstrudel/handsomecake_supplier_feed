@@ -459,6 +459,16 @@ module Ops
       whole("DAILY_MAX_RUNTIME_SECONDS", FeedSettings.daily_max_runtime_seconds, "60 to 3000", "s")
       ran_before = DailyJobRun.exists?
       entries.each { |entry| daily_job(entry, zone, ran_before) }
+      status.not_found(@now).each { |standing| not_found(standing) }
+    end
+
+    # The listings behind the kept stock that answered "not found" and do
+    # not count as gone yet (Stock::NotFoundCheck): a line only where there
+    # is one, and a problem where so many are open at once that none is
+    # read again.
+    def not_found(standing)
+      text = "#{standing.supplier.slug}: #{standing.detail}"
+      standing.hold == :many ? missing("not_found", text, need: :health) : ok("not_found", text)
     end
 
     def daily_job(entry, zone, ran_before)
