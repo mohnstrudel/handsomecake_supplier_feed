@@ -124,6 +124,13 @@ RSpec.describe Imports::Steps::ExplainVersions do
     expect(editions(prepared)).to eq(%w[A B Combo])
     expect(rows(prepared)["Combo"]).to eq([ "A and B", "letters", "derived" ])
     expect(prepared.version_lines_for("de")).to eq([ %w[A Tokomaki], %w[B Sufolaki], [ "Combo", "A und B" ] ])
+
+    read_shop_references
+    plan = Shopify::ProductPlan.call(prepared)
+    expect(plan.product["descriptionHtml"]).to include("<li>Combo: A and B</li>")
+    expect(plan.translations.map { |translation| translation.values_at("locale", "descriptionHtml") }).to match([
+      [ "de", include("<h4>Versionen</h4>", "<li>Combo: A und B</li>") ], [ "fr", include("<h4>Versions</h4>", "<li>Combo: A et B</li>") ]
+    ])
   end
 
   it "writes nothing and notes nothing for a product without a lettered variant" do
@@ -165,6 +172,17 @@ RSpec.describe Imports::Steps::ExplainVersions do
       expect(rows(prepared)).to eq("A" => [ "Girl", nil, "manual" ], "B" => [ "Boy", nil, "manual" ])
       expect(note(prepared)).to be_nil
       expect(prepared.version_lines_for).to eq([ %w[A Girl], %w[B Boy] ])
+    end
+
+    it "is left alone, row and all, when the supplier's words change" do
+      prepared = run(named)
+      decisions(prepared).correct_version_lines("A" => "Mine")
+      prepared.supplier_product.variants.find_by!(variant_key: "v0").update!(options: { "Version" => "A: Tokomaki the Elder" }, name: "A: Tokomaki the Elder")
+
+      expect(prepare(prepared).ran).to include("version_lines")
+
+      expect(prepared.version_lines.find_by!(label: "A")).to have_attributes(text: "Mine", source: "option", details: { "option" => "Version", "value" => "A: Tokomaki" })
+      expect(prepared.version_lines.find_by!(label: "A")).to be_locked("text")
     end
 
     it "that is emptied stays empty: no line, and no note for it" do
