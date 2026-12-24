@@ -4,10 +4,9 @@
 <% tones = { "open" => :info, "complete" => :good, "blocked" => :bad, "stopped" => :neutral } %>
 <% rows.each do |row| %>
   <% walk = row.walk %>
-  <section class="card mt-4" id="catalogue-walk-<%= row.supplier.slug %>" aria-labelledby="catalogue-walk-title-<%= row.supplier.slug %>">
+  <section class="card mt-5" id="catalogue-walk-<%= row.supplier.slug %>" aria-labelledby="catalogue-walk-title-<%= row.supplier.slug %>">
     <h2 class="card-title" id="catalogue-walk-title-<%= row.supplier.slug %>">Catalogue walk <span class="text-sm font-normal text-muted"><%= row.supplier.slug %></span></h2>
-    <p class="card-subtitle">The supplier's whole catalogue, read once from its cards: no product page, no product, nothing new in the feeds.
-      Started, stopped and resumed by <span class="font-mono">bin/rails "suppliers:catalogue[<%= row.supplier.slug %>]"</span>; the hourly synchronisation reads it on after its own run.</p>
+    <p class="card-subtitle">The app reads the supplier's whole catalogue once, from its lists, to learn which listings are no longer there. It opens no product page, changes no product and puts nothing new into the feeds.</p>
     <div class="space-y-3 px-4 pb-4 text-sm text-ink">
       <% if walk.nil? %>
         <p class="text-muted">No walk yet.</p>
@@ -34,24 +33,24 @@
         <% if walk.last_error && !walk.complete? %>
           <p class="note <%= walk.blocked? ? "note-error" : "note-review" %>">Last error: <span class="font-mono"><%= walk.last_error %></span>, <%= timestamp(walk.last_error_at) %><%= ", #{walk.errors_in_a_row} slices in a row" if walk.errors_in_a_row > 1 %>.</p>
         <% end %>
-        <dl class="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
-          <div><dt class="text-xs text-muted">Pages read</dt><dd class="font-semibold tabular-nums" id="walk-pages-<%= row.supplier.slug %>"><%= number_with_delimiter(walk.pages_read) %></dd></div>
-          <div><dt class="text-xs text-muted">Cards</dt><dd class="font-semibold tabular-nums" id="walk-cards-<%= row.supplier.slug %>"><%= number_with_delimiter(walk.cards_seen) %><% if walk.stated_total %> <span class="font-normal text-muted">of <%= number_with_delimiter(walk.stated_total) %> the catalogue states</span><% end %></dd></div>
-          <div><dt class="text-xs text-muted">Lowest ID reached</dt><dd class="font-semibold tabular-nums" id="walk-lowest-<%= row.supplier.slug %>"><%= walk.lowest_id || "—" %></dd></div>
+        <dl class="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4 xl:grid-cols-5">
+          <div><dt class="label-text">Pages read</dt><dd class="font-medium tabular-nums" id="walk-pages-<%= row.supplier.slug %>"><%= number_with_delimiter(walk.pages_read) %></dd></div>
+          <div><dt class="label-text">Cards</dt><dd class="font-medium tabular-nums" id="walk-cards-<%= row.supplier.slug %>"><%= number_with_delimiter(walk.cards_seen) %><% if walk.stated_total %> <span class="font-normal text-muted">of <%= number_with_delimiter(walk.stated_total) %> the catalogue states</span><% end %></dd></div>
+          <div><dt class="label-text">Lowest ID reached</dt><dd class="font-medium tabular-nums" id="walk-lowest-<%= row.supplier.slug %>"><%= walk.lowest_id || "—" %></dd></div>
           <% if walk.cards_not_kept.positive? %>
-            <div><dt class="text-xs text-muted">Cards not kept</dt><dd class="font-semibold tabular-nums" id="walk-not-kept-<%= row.supplier.slug %>"><%= number_with_delimiter(walk.cards_not_kept) %> <span class="font-normal text-muted">no ID could be read</span></dd></div>
+            <div><dt class="label-text">Cards not kept</dt><dd class="font-medium tabular-nums" id="walk-not-kept-<%= row.supplier.slug %>"><%= number_with_delimiter(walk.cards_not_kept) %> <span class="font-normal text-muted">no ID could be read</span></dd></div>
           <% end %>
-          <div><dt class="text-xs text-muted">Slices</dt><dd class="font-semibold tabular-nums"><%= walk.slices %><% if walk.restarts.positive? %> <span class="font-normal text-muted">(<%= walk.restarts %> from the first page again)</span><% end %></dd></div>
+          <div><dt class="label-text">Slices</dt><dd class="font-medium tabular-nums"><%= walk.slices %><% if walk.restarts.positive? %> <span class="font-normal text-muted">(<%= walk.restarts %> from the first page again)</span><% end %></dd></div>
         </dl>
       <% end %>
 
       <% if (counted = row.counted) %>
         <div id="walk-check-<%= row.supplier.slug %>">
-          <h3 class="label-text">The complete walk of <%= timestamp(counted.completed_at) %>, as a check</h3>
+          <h3 class="font-medium">The complete walk of <%= timestamp(counted.completed_at) %>, as a check</h3>
           <dl class="mt-2 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-3">
-            <div><dt class="text-xs text-muted">Cards</dt><dd class="font-semibold tabular-nums"><%= number_with_delimiter(counted.cards_seen) %></dd></div>
-            <div><dt class="text-xs text-muted">Known listings, read lately, that it did not see</dt><dd class="font-semibold tabular-nums"><%= number_with_delimiter(counted.known_not_seen) %> <span class="font-normal text-muted">near 0 where the catalogue holds every listing</span></dd></div>
-            <div><dt class="text-xs text-muted">Cards dated later than a card with a higher ID</dt><dd class="font-semibold tabular-nums"><%= number_with_delimiter(counted.dates_out_of_order) %> <span class="font-normal text-muted">their pictures were replaced</span></dd></div>
+            <div><dt class="label-text">Cards</dt><dd class="font-medium tabular-nums"><%= number_with_delimiter(counted.cards_seen) %></dd></div>
+            <div><dt class="label-text">Known listings, read lately, that it did not see</dt><dd class="font-medium tabular-nums"><%= number_with_delimiter(counted.known_not_seen) %> <span class="font-normal text-muted">near 0 where the catalogue holds every listing</span></dd></div>
+            <div><dt class="label-text">Cards dated later than a card with a higher ID</dt><dd class="font-medium tabular-nums"><%= number_with_delimiter(counted.dates_out_of_order) %> <span class="font-normal text-muted">their pictures were replaced</span></dd></div>
           </dl>
           <% unless counted.bears_absence? %>
             <p class="note note-review mt-2">This walk cannot bear “not on the catalogue”: <%= counted.stated_total ? "it read #{pluralize(counted.cards_not_kept, 'card')} it could not keep, and such a card may be any listing" : "no page said how many listings the catalogue has" %>.</p>
@@ -67,6 +66,10 @@
           “Not on the catalogue” is said of nothing: that takes two complete walks of the last <%= CatalogWalk::CURRENT_FOR.in_days.to_i %> days that began at the same address, were told how many listings there are and kept every card.
         <% end %>
       </p>
+      <details class="disclosure text-xs text-muted">
+        <summary><%= icon "chevron-right" %>How a walk is started</summary>
+        <p class="mt-1">Started, stopped and resumed by <span class="break-all font-mono">bin/rails "suppliers:catalogue[<%= row.supplier.slug %>]"</span>. The hourly synchronisation reads it on after its own run.</p>
+      </details>
     </div>
   </section>
 <% end %>

@@ -1,4 +1,373 @@
 /*
- * The further pages: settings, purchases, runs, franchises, connected apps.
+ * The further pages: settings, purchases, runs, franchises, connected apps,
+ * the instructions for descriptions, the stock file and the vendors.
  */
 
+@layer components {
+  /* --------------------------------------------------------- wide tables */
+
+  /*
+   * A table of up to ten columns (`table-tile table-stack` in a
+   * `table-frame`): a table where the frame is 52 rem wide or more. Narrower,
+   * each row is a block of its own: the first cell over the others, which
+   * stand beside each other as far as there is room, each under its column's
+   * name (the cell's `data-label`). Nothing scrolls sideways. The table's
+   * roles are written out in the view (role="table", "row", "cell", ...), so
+   * that it stays a table for a screen reader; `cell-wide` takes the whole
+   * width of a block.
+   */
+  .table-frame {
+    container: table-frame / inline-size;
+    overflow: clip;
+  }
+
+  .table-stack th.number,
+  .table-stack td.number {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .table-tile tbody th {
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--color-line);
+    color: inherit;
+    font: inherit;
+    letter-spacing: normal;
+    vertical-align: middle;
+  }
+
+  .table-tile tbody:last-child > tr:last-child > th {
+    border-bottom: 0;
+  }
+
+  @container table-frame (width < 52rem) {
+    .table-stack,
+    .table-stack tbody {
+      display: block;
+    }
+
+    .table-stack thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .table-stack tbody tr {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+      gap: 0.625rem 1rem;
+      padding: 0.875rem 1rem;
+      border-top: 1px solid var(--color-line);
+    }
+
+    .table-stack tbody th,
+    .table-stack tbody td,
+    .table-stack tbody td.number {
+      display: block;
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      text-align: start;
+    }
+
+    .table-stack tbody tr > :first-child,
+    .table-stack tbody tr > .cell-wide {
+      grid-column: 1 / -1;
+    }
+
+    .table-stack [data-label]::before {
+      content: attr(data-label);
+      display: block;
+      color: var(--color-muted);
+      font-family: var(--font-display);
+      font-size: 0.875rem;
+      font-weight: 600;
+      line-height: 1.125rem;
+      letter-spacing: 0.035em;
+    }
+  }
+
+  /*
+   * The tables of the runs, up to 15 columns (`table-tile table-runs` in a
+   * `table-scroll`): they scroll sideways inside their tile, and the first
+   * column stays in sight. The frame is a region with a name and takes the
+   * focus, so that the arrow keys scroll it. While something is out of sight
+   * at an edge, a shadow lies there: it is the frame's own ground, and the
+   * two covers of the tile's colour travel with the content.
+   */
+  .table-scroll {
+    --edge: color-mix(in srgb, var(--color-ink) 22%, transparent);
+
+    overflow-x: auto;
+    background:
+      linear-gradient(90deg, var(--color-card) 40%, transparent) 0 0 / 3rem 100% no-repeat local,
+      linear-gradient(270deg, var(--color-card) 40%, transparent) 100% 0 / 3rem 100% no-repeat local,
+      linear-gradient(90deg, var(--edge), transparent) 0 0 / 0.75rem 100% no-repeat scroll,
+      linear-gradient(270deg, var(--edge), transparent) 100% 0 / 0.75rem 100% no-repeat scroll,
+      var(--color-card);
+  }
+
+  /* Inside the tile, so that its round corners do not cut the ring off. */
+  .table-scroll:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .table-runs tr > :first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background-color: var(--color-card);
+  }
+
+  .table-runs tbody > tr:hover,
+  .table-runs tbody > tr:hover > :first-child {
+    background-color: var(--color-subtle);
+  }
+
+  .table-runs td {
+    vertical-align: top;
+  }
+
+  .table-runs th.number,
+  .table-runs td.number {
+    padding-inline: 0.5rem;
+    text-align: end;
+    white-space: nowrap;
+  }
+
+  .table-runs td.number {
+    font-family: var(--font-display);
+    font-size: 1.0625rem;
+    font-weight: 600;
+  }
+
+  /* What a run counted (Admin::RunsHelper#run_counts): something, or a failure; a count of 0 stays quiet. */
+  .count-some {
+    color: var(--color-ink);
+    font-weight: 500;
+  }
+
+  .count-bad {
+    color: var(--color-error-ink);
+    font-weight: 600;
+  }
+
+  /* ---------------------------------------------------- what a page says */
+
+  /* A list of facts: the name at the left, what holds at the right, a hairline between two; on a narrow screen over one another. */
+  .facts {
+    font-size: 0.9375rem;
+    line-height: 1.375rem;
+  }
+
+  .facts > div {
+    padding-block: 0.5625rem;
+    border-block-start: 1px solid var(--color-line);
+  }
+
+  .facts > div:first-child {
+    border-block-start: 0;
+  }
+
+  .facts dt {
+    color: var(--color-muted);
+    font-family: var(--font-display);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    letter-spacing: 0.035em;
+  }
+
+  .facts dd {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  @media (width >= 40rem) {
+    .facts > div {
+      display: grid;
+      grid-template-columns: 11rem minmax(0, 1fr);
+      column-gap: 1.25rem;
+    }
+  }
+
+  /* Text to copy or to read letter by letter: an address, an ID, a command, what is sent to a model. */
+  .code-box {
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    background-color: var(--color-canvas-deep);
+    color: var(--color-ink);
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    overflow-wrap: anywhere;
+  }
+
+  /* Steps a person takes one after the other, each with its number in a disc. */
+  .steps {
+    display: grid;
+    gap: 0.875rem;
+    counter-reset: step;
+  }
+
+  .steps > li {
+    position: relative;
+    min-height: 1.625rem;
+    padding-inline-start: 2.375rem;
+    counter-increment: step;
+  }
+
+  .steps > li::before {
+    content: counter(step);
+    position: absolute;
+    inset: 0 auto auto 0;
+    display: grid;
+    place-items: center;
+    width: 1.625rem;
+    height: 1.625rem;
+    border: 2px solid var(--color-ink);
+    border-radius: 9999px;
+    font-family: var(--font-display);
+    font-size: 0.9375rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  /* --------------------------------------------- what a run would do now */
+
+  /* A large figure with its words, as a link to the products behind it. */
+  .run-figure {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.625rem;
+    min-height: 2.75rem;
+    border-radius: 0.375rem;
+    color: var(--color-ink);
+    font-family: var(--font-display);
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+  }
+
+  .run-figure > :last-child {
+    order: -1;
+    font-size: 2.75rem;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .run-figure:hover > :first-child {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  /* Why the others wait: a row for each reason with its number, a link to those products. */
+  .wait-list {
+    border-top: 1.5px solid var(--color-ink);
+  }
+
+  .wait-list > li + li {
+    border-top: 1px solid var(--color-line);
+  }
+
+  .wait-list a {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.4375rem 0.25rem;
+    line-height: 1.25rem;
+  }
+
+  .wait-list a:hover {
+    background-color: var(--color-subtle);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .wait-list a > :last-child {
+    font-family: var(--font-display);
+    font-size: 1.1875rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A finger needs 44 px. */
+  @media (width < 48rem) or (pointer: coarse) {
+    .wait-list a {
+      align-items: center;
+      min-height: 2.75rem;
+    }
+
+    .page-jumps a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 2.75rem;
+    }
+
+    .choice {
+      min-height: 2.75rem;
+    }
+
+    .table-tile .row-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 2.75rem;
+      margin-block: -0.6875rem;
+    }
+  }
+
+  /* ----------------------------------------------------- settings, forms */
+
+  /* The groups of a long page, as links to them. */
+  .page-jumps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.125rem 1.125rem;
+    font-size: 0.90625rem;
+  }
+
+  .page-jumps a {
+    color: var(--color-primary);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  /* A radio button or a checkbox with its words: the whole line can be pressed. */
+  .choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .choice > input {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+
+  /* The part of the instructions a person does not edit: on the deep ground, so that the fields stand out as theirs. */
+  .prompt-frame {
+    padding: 1rem;
+    border-radius: var(--radius-control);
+    background-color: var(--color-canvas-deep);
+    color: var(--color-ink);
+    font-size: 0.9375rem;
+    line-height: 1.75rem;
+  }
+
+  /* With more contrast, or in the system's own colours, what only a ground marks gets a border. */
+  @media (prefers-contrast: more) or (forced-colors: active) {
+    .code-box,
+    .prompt-frame {
+      border: 1px solid var(--color-line-strong);
+    }
+
+    .table-scroll {
+      border: 1px solid var(--color-line-strong);
+    }
+  }
+}

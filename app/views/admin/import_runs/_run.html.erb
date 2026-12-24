@@ -1,0 +1,60 @@
+<%# locals: (run:) -%>
+<%# One scheduled run as it recorded itself (ImportRun): a dash where its stage or its switch did not include the work. -%>
+<tr>
+  <td class="min-w-44">
+    <span class="font-medium"><%= timestamp(run.started_at) %></span>
+    <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1"><%= badge run.status %> <span class="whitespace-nowrap text-xs tabular-nums"><%= duration(run.duration && (run.duration * 1000).round) %></span></div>
+    <div class="mt-1 max-w-52 text-xs text-muted"><%= run.trigger %> · <%= run.stage.tr("_", " ") %> · <span class="whitespace-nowrap">limit <%= run.batch_limit %></span><% if run.since %> · <span class="whitespace-nowrap">since <%= run.since.iso8601 %></span><% end %></div>
+  </td>
+  <% if run.skipped? %>
+    <td colspan="6" class="text-muted">—</td>
+  <% else %>
+    <td class="min-w-36 text-xs text-muted">
+      <%= run_counts([ [ run.number(:listings_new) + run.number(:listings_waiting), "#{run.number(:listings_new)} new (#{run.number(:listings_waiting)} wait)" ], [ run.number(:products_again) + run.number(:products_waiting), "#{run.number(:products_again)} again (#{run.number(:products_waiting)} wait)" ] ]) %>
+      <%= run_counts([ run_count(run, :products_left, "left to a person"), run_count(run, :products_failed, "failed", :bad), run_count(run, :steps_run, "steps") ]) %>
+    </td>
+    <td class="min-w-24 text-xs text-muted">
+      <%= run_counts([ run_count(run, :ai_requests, "calls") ]) %>
+      <div class="whitespace-nowrap tabular-nums"><%= usd(run.ai_cost_usd) %></div>
+      <% if run.ai_stop %><div class="mt-1"><%= badge run.ai_stop, :warn %></div><% end %>
+    </td>
+    <td class="min-w-40 text-xs text-muted">
+      <%= run_counts([ run_count(run, :dry_runs_create, "create"), run_count(run, :dry_runs_complete, "complete"), run_count(run, :dry_runs_blocked, "blocked"), run_count(run, :dry_runs_nothing, "nothing") ]) %>
+      <%= run_counts([ run_count(run, :dry_runs_left, "left to a person"), run_count(run, :dry_runs_waiting, "wait") ]) %>
+      <%= run_counts([ [ run.number(:listings_read), "#{pluralize(run.number(:listings_read), "listing")} read again" ] ]) %>
+      <% if run.shop_stop %><div class="mt-1"><%= badge run.shop_stop, Imports::Automation::DryRuns::STOPS_THAT_BLOCK.include?(run.shop_stop) ? :bad : :warn %></div><% end %>
+      <% if (reading = run.notes.detect { |note| Imports::Automation::DryRuns::NO_FURTHER_READING.key?(note["code"]) }) %>
+        <div class="mt-1"><%= badge reading["code"], reading["code"] == "reading_refused" ? :bad : :warn %></div>
+      <% end %>
+    </td>
+    <td class="min-w-36 text-xs text-muted">
+      <% if run.creates_drafts? %>
+        <%= run_counts([ run_count(run, :drafts_created, "created"), run_count(run, :drafts_incomplete, "incomplete"), run_count(run, :drafts_failed, "failed", :bad), run_count(run, :drafts_blocked, "blocked") ]) %>
+        <%= run_counts([ run_count(run, :drafts_left, "left to a person"), run_count(run, :drafts_waiting, "wait") ]) %>
+        <% if run.number(:drafts_spaced).positive? %><div data-spaced><%= pluralize(run.number(:drafts_spaced), "side product") %> passed over, not their turn</div><% end %>
+        <% if run.write_stop %><div class="mt-1"><%= badge run.write_stop, %w[write_failed doubt_today].include?(run.write_stop) ? :bad : :warn %></div><% end %>
+      <% else %>
+        —
+      <% end %>
+    </td>
+    <td class="min-w-36 text-xs text-muted">
+      <% if run.keeps_stock %>
+        <%= run_counts([ run_count(run, :stock_written, "written"), run_count(run, :stock_incomplete, "incomplete"), run_count(run, :stock_failed, "failed", :bad), run_count(run, :stock_blocked, "blocked") ]) %>
+        <%= run_counts([ run_count(run, :stock_nothing, "nothing"), run_count(run, :stock_left, "left"), run_count(run, :stock_waiting, "wait") ]) %>
+        <% if run.stock_stop %><div class="mt-1"><%= badge run.stock_stop, %w[write_failed write_differs doubts_today supplier_refused stock_error].include?(run.stock_stop) ? :bad : :warn %></div><% end %>
+      <% else %>
+        —
+      <% end %>
+    </td>
+    <td class="min-w-36 text-xs text-muted">
+      <% if run.activates? %>
+        <%= run_counts([ run_count(run, :activations_done, "activated"), run_count(run, :activations_incomplete, "incomplete"), run_count(run, :activations_failed, "failed", :bad), run_count(run, :activations_blocked, "blocked") ]) %>
+        <%= run_counts([ run_count(run, :activations_nothing, "nothing"), run_count(run, :activations_left, "left"), run_count(run, :activations_waiting, "wait") ]) %>
+        <% if run.activate_stop %><div class="mt-1"><%= badge run.activate_stop, %w[write_failed doubt_today supplier_refused activation_error].include?(run.activate_stop) ? :bad : :warn %></div><% end %>
+      <% else %>
+        —
+      <% end %>
+    </td>
+  <% end %>
+  <td class="min-w-48 text-xs"><%= safe_join(run.notes.map { |note| tag.div(note["detail"], class: "[&+&]:mt-1") }) %></td>
+</tr>

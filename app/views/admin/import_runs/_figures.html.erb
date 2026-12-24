@@ -1,0 +1,14 @@
+<%# locals: (figures:, waiting:, labels:, filter:) -%>
+<%# What a run would take now, each number a link to those products in Shop import, and why the others wait. figures: [ [ words, number, code ], … ]; waiting: { code => number }; filter: the parameter of the list. -%>
+<div class="flex flex-wrap gap-x-8 gap-y-1">
+  <% figures.each do |words, number, code| %>
+    <%= link_to admin_imports_path(filter => code), class: "run-figure" do %><span><%= words %></span> <span><%= number %></span><% end %>
+  <% end %>
+</div>
+<% if waiting.any? %>
+  <ul class="wait-list mt-3 text-sm">
+    <% waiting.each do |code, number| %>
+      <li><%= link_to admin_imports_path(filter => code), title: code do %><span>Waits: <%= labels.fetch(code, code) %></span> <span><%= number %></span><% end %></li>
+    <% end %>
+  </ul>
+<% end %>

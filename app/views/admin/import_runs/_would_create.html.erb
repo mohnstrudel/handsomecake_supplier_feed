@@ -1,0 +1,31 @@
+<%# locals: (summary:, today:) -%>
+<%# What the scheduled run would create now (Imports::Automation::DraftCheck). The exact rule, with the settings by their names, is folded. -%>
+<%
+  creates = FeedSettings.import_automation_creates_drafts?
+  named = FeedSettings.import_automation_shop_named?
+  since = FeedSettings.import_automation_since
+%>
+<section class="card p-4" id="stage-two" aria-labelledby="stage-two-title">
+  <h2 class="card-title p-0" id="stage-two-title">What the scheduled run would create now</h2>
+  <p class="mt-1 text-sm text-muted">New products that nothing stands in the way of. The run creates them as drafts, at most <%= FeedSettings.import_automation_drafts_per_run %> a run and <%= FeedSettings.import_automation_drafts_per_day %> a business day (<%= today %> attempted today).</p>
+  <% if !creates %>
+    <p class="note note-info mt-2">The stage is “<%= stage_name(FeedSettings.import_automation_stage) %>”, so no draft is created. The numbers show what the run would start with.</p>
+  <% elsif !named %>
+    <p class="note note-review mt-2">No draft is created: no shop is released for the run's writes.</p>
+  <% end %>
+  <% unless since %><p class="note note-review mt-2">No product is created: the first day of new listings is not set.</p><% end %>
+  <div class="mt-2"><%= render "admin/import_runs/figures", figures: [ [ "Would be created", summary["would_create"], Imports::Automation::DraftCheck::CREATE ] ], waiting: summary["waiting"], labels: Imports::Automation::DraftCheck::LABELS, filter: :draft %></div>
+  <details class="disclosure mt-3 text-xs text-muted">
+    <summary><%= icon "chevron-right" %>The exact rule</summary>
+    <p class="mt-1">
+      In the stage drafts the run creates, after its dry runs, the new products nothing stands in the way of, as drafts, each on a dry run it made itself minutes before, and nothing else.
+      The limits count attempts.
+      <% if since %>Only listings the feed first saw on or after <%= since.iso8601 %> (IMPORT_AUTOMATION_SINCE).<% else %>IMPORT_AUTOMATION_SINCE is not set: no product is created.<% end %>
+      <% if creates %>
+        <%= named ? "The writes are released for the configured shop (IMPORT_AUTOMATION_SHOP)." : "IMPORT_AUTOMATION_SHOP does not name the configured shop: no draft is created." %>
+      <% else %>
+        The stage now is <span class="font-mono"><%= FeedSettings.import_automation_stage %></span>: no draft is created.
+      <% end %>
+    </p>
+  </details>
+</section>

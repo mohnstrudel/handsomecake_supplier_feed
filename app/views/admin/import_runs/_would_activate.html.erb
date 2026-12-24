@@ -1,0 +1,43 @@
+<%# locals: (summary:, today:, products:) -%>
+<%# What the scheduled run would activate now (Imports::Automation::ActivationCheck), the first it takes, and when the others are due. products: the prepared products it names, by their ID. -%>
+<%
+  activates = FeedSettings.import_automation_activates?
+  named = FeedSettings.import_automation_shop_named?
+  hours = FeedSettings.import_automation_activate_after_hours
+%>
+<section class="card p-4" id="stage-three" aria-labelledby="stage-three-title">
+  <h2 class="card-title p-0" id="stage-three-title">What the scheduled run would activate now</h2>
+  <p class="mt-1 text-sm text-muted">Drafts the run created itself, once they are <%= hours %> hours old: at most <%= FeedSettings.import_automation_activations_per_run %> a run and <%= FeedSettings.import_automation_activations_per_day %> a business day (<%= today %> attempted today), oldest first. To keep a draft back, pause its product.</p>
+  <% if !activates %>
+    <p class="note note-info mt-2">The stage is “<%= stage_name(FeedSettings.import_automation_stage) %>”, so no draft is activated. The numbers show what the run would start with.</p>
+  <% elsif !named %>
+    <p class="note note-review mt-2">No draft is activated: no shop is released for the run's writes.</p>
+  <% end %>
+  <div class="mt-2"><%= render "admin/import_runs/figures", figures: [ [ "Would be activated", summary["would_activate"], Imports::Automation::ActivationCheck::ACTIVATE ] ], waiting: summary["waiting"], labels: Imports::Automation::ActivationCheck::LABELS, filter: :activation %></div>
+  <% if summary["first"].any? %>
+    <p class="mt-3 text-sm" id="activation-first">
+      The next run takes first: prepared <%= summary["first"].size == 1 ? "product" : "products" %>
+      <%= safe_join(summary["first"].map { |id| link_to(id, prepared_product_path(products.fetch(id)), class: "underline") }, ", ") %>.
+    </p>
+  <% end %>
+  <% if summary["due"].any? %>
+    <ul class="mt-3 space-y-0.5 text-sm" id="activation-due">
+      <% summary["due"].first(20).each do |id, at| %>
+        <li>Prepared product <%= link_to id, prepared_product_path(products.fetch(id)), class: "underline" %>: due from <%= timestamp(at) %></li>
+      <% end %>
+    </ul>
+  <% end %>
+  <details class="disclosure mt-3 text-xs text-muted">
+    <summary><%= icon "chevron-right" %>The exact rule</summary>
+    <p class="mt-1">
+      In the stage activate the run activates the drafts it created itself once they have waited
+      (<%= link_to "IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS", admin_setting_path("IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS"), class: "break-all font-mono underline" %>) and are what was planned,
+      each on an activation dry run it made itself minutes before, with the status and nothing else. The limits count attempts.
+      <% if activates %>
+        <%= named ? "The activations are released for the configured shop (IMPORT_AUTOMATION_SHOP)." : "IMPORT_AUTOMATION_SHOP does not name the configured shop: no draft is activated." %>
+      <% else %>
+        The stage now is <span class="font-mono"><%= FeedSettings.import_automation_stage %></span>: no draft is activated.
+      <% end %>
+    </p>
+  </details>
+</section>

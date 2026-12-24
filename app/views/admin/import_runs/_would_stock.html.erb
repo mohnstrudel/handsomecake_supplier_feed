@@ -1,0 +1,38 @@
+<%# locals: (summary:, doubts:, today:) -%>
+<%# What the scheduled run would write of the stock now (Imports::Automation::MaintenanceCheck), and the products whose last write is in doubt. -%>
+<%
+  check = Imports::Automation::MaintenanceCheck
+  keeps = FeedSettings.import_automation_keeps_stock?
+  named = FeedSettings.import_automation_shop_named?
+%>
+<section class="card p-4" id="scheduled-stock" aria-labelledby="scheduled-stock-title">
+  <h2 class="card-title p-0" id="scheduled-stock-title">What the scheduled run would write of the stock now</h2>
+  <p class="mt-1 text-sm text-muted">Products whose number in the shop is not the one the stock rule wants. The run changes the stock and nothing else, at most <%= FeedSettings.import_automation_stock_per_run %> products a run and <%= FeedSettings.import_automation_stock_per_day %> a business day. What has to go down comes first; a cut to 0 is not counted (<%= today.count %> attempted today, <%= today.counted.count %> of them counted).</p>
+  <% if !keeps %>
+    <p class="note note-info mt-2"><%= FeedSettings.import_automation_stock? ? "The stock is switched on, but the stage is off: no stock is written." : "The run does not keep the stock: its switch is off. The numbers show what it would start with." %></p>
+  <% elsif !named %>
+    <p class="note note-review mt-2">No stock is written: no shop is released for the run's writes.</p>
+  <% end %>
+  <% if doubts.any? %>
+    <p class="note note-error mt-2" id="stock-doubts">
+      The stock in the shop may be wrong, because the app cannot tell whether its last change worked: prepared <%= doubts.size == 1 ? "product" : "products" %>
+      <%= safe_join(doubts.map { |prepared| link_to(prepared.id, prepared_product_path(prepared), class: "underline") }, ", ") %>. Press "Check stock and prices (dry run)" on the page of each.
+    </p>
+  <% end %>
+  <div class="mt-2"><%= render "admin/import_runs/figures", figures: [ check::LOWERS, check::RAISES ].map { |code| [ check::LABELS.fetch(code).capitalize, summary[code], code ] }, waiting: summary["waiting"], labels: check::LABELS, filter: :stock %></div>
+  <details class="disclosure mt-3 text-xs text-muted">
+    <summary><%= icon "chevron-right" %>The exact rule</summary>
+    <p class="mt-1">
+      Where an owner switched the stock on (<%= link_to "IMPORT_AUTOMATION_STOCK", admin_setting_path("IMPORT_AUTOMATION_STOCK"), class: "break-all font-mono underline" %>), a run in any stage
+      first keeps the stock of the variants the import keeps, by the stock rule: what lowers first (a cut to 0 before anything else), each product on a maintenance dry run of the
+      stock alone it made minutes before, and nothing else (no price, cost, warehouse location or discount). The limits count attempts.
+      <% if keeps %>
+        <%= named ? "The stock writes are released for the configured shop (IMPORT_AUTOMATION_SHOP)." : "IMPORT_AUTOMATION_SHOP does not name the configured shop: no stock is written." %>
+      <% elsif FeedSettings.import_automation_stock? %>
+        The switch is on, but the stage is off: no stock is written.
+      <% else %>
+        The switch is off: no stock is written; these are the numbers it would start from.
+      <% end %>
+    </p>
+  </details>
+</section>
