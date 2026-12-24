@@ -15,7 +15,7 @@ person.
 | 2 | the dashboard's new arrangement |
 | 3 | the lists' |
 | 4 | the product page's |
-| 5 | the further pages, and the end of the bridge for `zinc` |
+| 5 | the further pages, and the end of the `zinc` classes |
 
 The stylesheet has one file per area (`components/base`, `frame`,
 `dashboard`, `lists`, `product`, `rest`), so that the steps do not touch one
@@ -115,13 +115,10 @@ anything: the tape against a tile, a tile against the ground, a hairline, and
 the chart's two bar colours against each other (today's bar also has its
 word in bold). `disabled` does not stand on `canvas-deep`.
 
-**The bridge.** The pages not yet rebuilt name Tailwind's `zinc` scale.
-`tokens.css` re-points its steps at the neutrals, in `@theme inline`: the
-variable then stands in the class itself, so that such a page follows the
-ground. A rebuilt page names token classes (`text-ink`, `text-muted`,
-`border-line`) and no `zinc` class; the spec counts the files that still do
-(`VIEWS_THAT_NAME_ZINC`), and the number only goes down. No view names any
-other colour of Tailwind's palette. The last step of #111 removes the block.
+**No palette.** No view and no helper names a colour of Tailwind's own
+palette (`zinc-500`, `red-600`): a view names the tokens (`text-ink`,
+`text-muted`, `border-line`), so that it follows the ground
+(`design_tokens_spec.rb`).
 
 ## The ground
 

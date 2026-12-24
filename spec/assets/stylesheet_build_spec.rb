@@ -68,15 +68,13 @@ RSpec.describe "The stylesheet", type: :request do
     end
   end
 
-  # The bridge for `zinc` writes the variable into the class, so that a page not yet rebuilt follows the ground.
-  it "sets a ground's six colours on <body>, and lets a zinc class follow them" do
+  it "sets a ground's six colours on <body>, and holds no class of Tailwind's zinc scale" do
     %w[sage mist].each do |ground|
       block = declarations("body[data-ground='#{ground}']") + declarations(%(body[data-ground="#{ground}"]))
       ground_tokens(ground).each { |name, value| expect(block.join).to match(/#{name}: #{value};/i), "#{name} of #{ground}" }
     end
     expect(declarations("body").join).to include("background-color: var(--color-canvas);")
-    expect(css).to match(/\.border-zinc-200\s*\{\s*border-color: var\(--color-line\);/)
-    expect(css).not_to include("--color-zinc")
+    expect(css).not_to include("zinc")
   end
 
   it "holds the components and the state of the frame" do
