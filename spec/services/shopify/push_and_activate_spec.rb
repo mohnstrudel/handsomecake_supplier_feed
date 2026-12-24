@@ -680,7 +680,9 @@ RSpec.describe Shopify::PushAndActivate do
       stated.call(2)
       expect(in_place.call).to be(true)
       expect(offer(prepared).refusal).to be_nil
-      # A statement older than the product's creation says nothing of it.
+      # A number nobody knows the reading of, or a statement older than the product's creation, says nothing of it.
+      variant.update_columns(shop_read_at: nil, shop_read_via: nil)
+      expect(in_place.call).to be(false)
       stated.call(2, at: created.read_at - 1.second)
       expect(in_place.call).to be(false)
       # A number the stock rule would change: more than it offers, or nothing where the supplier delivers.

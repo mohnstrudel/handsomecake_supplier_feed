@@ -288,7 +288,12 @@ module Admin
       return Action.new(label: "the shop is being read or written\u2026", kind: :badge) if shop.busy?
       return Action.new(label: shop.chain.label(shop.domain), path: CHAIN_FORM, kind: :confirm) if shop.chain_offered?
 
-      if shop.pushable?
+      # Not for a draft where the sentence of "Push & activate" sends a person
+      # to a dry run first (what the shop did not keep, a stock that is not
+      # there): the write of the latest dry run stays under "Step by step".
+      # A stock dry run's write is what such a sentence leads to.
+      first = shop.link&.created? && shop.chain_next && !shop.preview&.maintenance?
+      if shop.pushable? && !first
         preview = shop.preview
         label = if preview.activation? then "Activate the draft\u2026" elsif preview.maintenance? then "Write the stock and prices\u2026" else "Push into the shop\u2026" end
         return Action.new(label: label, path: push_admin_product_shop_path(product, preview: preview.id), method: :get, kind: :link)

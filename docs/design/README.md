@@ -477,7 +477,9 @@ or waiting product; and for a ready one the shop's next step: while "Push
 with `form=`, which names the shop as that one does; else "Push into
 the shop…", "Write the stock and prices…" or "Activate the draft…" (a link
 to the page that confirms it, labelled as in the section "Shop") only where
-`Shopify::Overview#pushable?` says so,
+`Shopify::Overview#pushable?` says so, and for a draft the import created
+not while the sentence of "Push & activate" sends to a dry run first (that
+dry run is the main action then; the write of a stock dry run stays one),
 else, where the latest push was blocked and still shows the product as it
 is, a link to where its first blocker is settled ("Decide what the shop
 has", "Set variant values", …; #97, `blocker_action`, [`SHOPIFY.md`](../SHOPIFY.md),

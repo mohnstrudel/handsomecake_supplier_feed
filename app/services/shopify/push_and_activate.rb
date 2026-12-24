@@ -699,7 +699,7 @@ module Shopify
         entries = basis.steps.select { |step| step["name"] == ENTRY && step["status"] == "failed" }
         # A dry run that broke, or never began (the product's lock was held),
         # may have no plan: that says nothing of a change of the product.
-        return UNREADABLE if basis.blocked? && broke?(basis) && entries.empty? && !basis.maintenance?
+        return UNREADABLE if basis.blocked? && broke?(basis) && entries.empty?
         return "The latest dry run read nothing: #{basis.blockers.first&.dig('detail')} #{READ}" if basis.action.nil?
         return CHANGED if Preview.changed?(basis, plan)
         return OTHER_KIND if basis.maintenance?

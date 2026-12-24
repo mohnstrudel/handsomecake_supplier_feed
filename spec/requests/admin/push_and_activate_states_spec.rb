@@ -26,9 +26,11 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
   CONTROLS = (CHAIN + [ READ_SHOP, CHECK_STOCK, CHECK_DRAFT, WRITE_STOCK, "Step by step", "Read the shop's entries again", "Prepare again" ]).freeze
   # A button a sentence promises for later is not on the page yet.
   LATER = /"[^"]+" is offered/
+  # The page's main action where a sentence sends a person to a dry run.
+  MAIN = { read: READ_SHOP, stock: "Check stock and prices", check: "Check draft for activation" }.freeze
   DRY_RUNS = { READ_SHOP => {}, CHECK_STOCK => { maintain: "1" }, CHECK_DRAFT => { activate: "1" } }.freeze
 
-  Shown = Struct.new(:outcome, :refusal, :form, :button, :labels, :active, :latest, keyword_init: true) do
+  Shown = Struct.new(:outcome, :refusal, :form, :button, :main, :labels, :active, :latest, keyword_init: true) do
     def said = [ outcome, refusal ].compact
     def offered? = !form.nil?
   end
@@ -128,7 +130,7 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
     Shown.new(
       outcome: page.at_css("#push-and-activate-outcome")&.text&.squish, refusal: page.at_css("#push-and-activate-refusal")&.text&.squish,
       form: form && form.css("input[type='hidden']").to_h { |field| [ field["name"], field["value"] ] }.slice("basis_id", "digest", "shop"),
-      button: form&.at_css("button")&.text&.squish, labels: page.css("button, a, summary, input[type='submit']").map { |node| (node["value"] || node.text).squish },
+      button: form&.at_css("button")&.text&.squish, main: page.at_css("button[form='main-action-form']")&.text&.squish, labels: page.css("button, a, summary, input[type='submit']").map { |node| (node["value"] || node.text).squish },
       active: ShopPush.latest_state(prepared)&.product_status == Shopify::ProductState::ACTIVE, latest: page.at_css("#latest-push")&.text&.squish
     )
   end
@@ -156,6 +158,11 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
     refusal = Shopify::PushAndActivate.offer(prepared).refusal
     if state.outcome && refusal && (first = Shopify::PushAndActivate.next_step(state.outcome))
       expect(Shopify::PushAndActivate.next_step(refusal)).to eq(first), "the outcome and the refusal name different dry runs: #{state.outcome} / #{refusal}"
+    end
+    # For a draft the page's main action is that dry run. (A blocked push links to what stands in the way, and a stock dry run to its write.)
+    latest = prepared.shop_pushes.order(:id).last
+    if prepared.shop_product && refusal && !latest.blocked? && !(latest.dry_run? && latest.maintenance?)
+      expect(state.main).to eq(MAIN[Shopify::PushAndActivate.next_step(refusal)]), "the main action is #{state.main.inspect}, and the page says: #{refusal}"
     end
     state
   end
@@ -678,6 +685,15 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
       expect(walk(prepared)).to have_attributes(active: true)
     end
 
+    it "says which later request the shop refused, of a product that was read back" do
+      prepared = read
+      state = clicked(prepared, calm: -> { shop.accept("RegisterTranslations") }) { shop.refuse("RegisterTranslations", "No") }
+
+      expect(rows(prepared).last).to eq("write/create/failed")
+      expect(state.outcome).to eq("The product was created as a draft, not activated: translations did not go through (No). Settle what it names, then read the shop (the button \"#{READ_SHOP}\").")
+      expect(walk(prepared)).to have_attributes(active: true)
+    end
+
     it "is no doubt where the shop refused the product, and says what the shop said" do
       prepared = read
 
@@ -923,6 +939,32 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
       expect(state.refusal).to include("could not find out everything a push would send (selling plan: Seal rejected the token (HTTP 401).)")
       walk(prepared, steps: 2)
       expect(shop.product["status"]).to eq("DRAFT")
+    end
+
+    it "says after a push step by step that Seal has the product and the shop does not show the plan, and only then" do
+      prepared = drafted
+      lose = lambda do
+        shop.product["sellingPlanGroups"]["nodes"].clear
+        shop.product["resourcePublicationsV2"]["nodes"].clear
+        travel 2.seconds
+        press(prepared, READ_SHOP)
+      end
+
+      # The push adds the channels; for the instalment plan it has nothing to send, and the shop does not show it.
+      lose.call
+      confirm(prepared)
+      expect(rows(prepared).last).to eq("write/complete/incomplete")
+      expect(shown(prepared).refusal).to include("The draft lacks something the app does not add: #{Shopify::PushAndActivate::LISTED}")
+
+      # The shop shows it by the time the push reads the draft back: nothing is left to do by hand.
+      lose.call
+      shop.on("Publish") { shop.join_group(shop.product["id"], SealHelpers::SEAL_GROUP) }
+      confirm(prepared)
+      written = prepared.shop_pushes.written.order(:id).last
+      expect(written).to have_attributes(action: "complete", status: "done")
+      expect(written.steps.last).to include("name" => "selling_plan", "operation" => "seal: nothing to do")
+      expect(Shopify::PushAndActivate.by_hand(written)).to be_empty
+      expect(shown(prepared)).to have_attributes(button: "Activate in #{SHOP}")
     end
 
     it "is not offered for a draft whose variant a person deleted in the shop, and names it" do
