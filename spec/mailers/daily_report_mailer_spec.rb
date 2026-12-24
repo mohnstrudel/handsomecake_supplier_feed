@@ -254,9 +254,9 @@ RSpec.describe DailyReportMailer do
     end
 
     text, html = render.call({ "listings" => 5, "total" => 3, "items" => [ "Anime", "<b>Maid</b>" ] }, Date.new(2026, 12, 14))
-    expect(text).to include(%(New since the last report: 3 option words the shop has no entry for have come up in 5 listings or more: "Anime", "<b>Maid</b>" and 1 more. http://www.example.com/admin/option_words))
+    expect(text).to include(%(Since the last report, 3 option words the shop has no entry for reached 5 listings: "Anime", "<b>Maid</b>" and 1 more. http://www.example.com/admin/option_words))
     expect(html).to include("&lt;b&gt;Maid&lt;/b&gt;", %(<a href="http://www.example.com/admin/option_words">))
-    expect(render.call({ "listings" => 5, "total" => 1, "items" => [ "Anime" ] }, Date.new(2026, 12, 15)).first).to include(%(1 option word the shop has no entry for has come up in 5 listings or more: "Anime".))
+    expect(render.call({ "listings" => 5, "total" => 1, "items" => [ "Anime" ] }, Date.new(2026, 12, 15)).first).to include(%(1 option word the shop has no entry for reached 5 listings: "Anime".))
     expect(render.call({ "listings" => 5, "total" => 0, "items" => [] }, Date.new(2026, 12, 16))).to all(satisfy { |body| body.exclude?("option word") })
 
     older = DailyReport.create!(day: Date.new(2026, 12, 17), period_start: now, period_end: now + 1.day,

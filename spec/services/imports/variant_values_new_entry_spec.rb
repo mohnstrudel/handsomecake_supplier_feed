@@ -55,7 +55,7 @@ RSpec.describe "An edition the owner added for an option word" do
     expect(editions(held)).to eq(%w[Anime Realistic])
   end
 
-  # The page says so: add all words of a listing.
+  # The page says so: add all words of a listing. Here the model names no edition for the other word.
   it "leaves a lettered listing to a person where only one of its two words was added" do
     lettered = prepared("Anime ver.", "Bareleg")
     add("Anime")
@@ -63,6 +63,17 @@ RSpec.describe "An edition the owner added for an option word" do
 
     expect(editions(lettered)).to eq([ "Anime", nil ])
     expect(lettered.reload.review_reasons.map { |entry| entry["code"] }).to include("variant_values_missing")
+  end
+
+  it "leaves the other word to the model where only one was added: with an edition from it the listing does not wait" do
+    store_shop_values(editions: %w[Naughty])
+    lettered = prepared("Anime ver.", "Bareleg")
+    add("Anime")
+    stub_openai_pipeline("variant_options" => ->(body) { openai_variant_options(body, { "Bareleg" => { "edition" => "Naughty" } }, {}) })
+    again(lettered)
+
+    expect(editions(lettered)).to eq(%w[Anime Naughty])
+    expect(lettered.reload.state).to eq("ready")
   end
 
   it "moves no letter of values the supplier lettered, and is read in a listing that holds nothing yet" do

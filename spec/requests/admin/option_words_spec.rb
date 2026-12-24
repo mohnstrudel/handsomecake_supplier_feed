@@ -46,6 +46,7 @@ RSpec.describe "Admin option words", type: :request do
     end
     expect(writes).to be_empty
     expect(html.at_css("main").text.squish).to include("The app adds nothing to the shop: create an edition yourself in Shopify (Content, Metaobjects), then open a product's page and press “Read the shop's entries again”.")
+    expect(html.at_css("main").text.squish).to include("With only one, the AI may choose another edition for the other word, or the listing waits for you.", "by the scheduled run, a few with each run, if it is switched on, or when you press “Prepare again” on its page")
     expect(html.css("main form, .card button, .card input, .card select")).to be_empty
     expect(a_request(:any, /.*/)).not_to have_been_made
   end

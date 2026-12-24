@@ -37,6 +37,23 @@ RSpec.describe Admin::OptionWords do
     listing("A", "Version B", "2")
     listing("S plus", "1:6", "Combo", "Maid + Swimsuit", "Full set", "Both")
 
+    listing("A", "B", "A & B")
+    listing("A", "B", "A/B ver.", "A-B")
+    listing("Regular", "Deluxe", "Regular / Deluxe")
+    expect(words).to be_empty
+
+    listing("Anime", "Realistic", "Anime & Realistic", "Hat & Sword", "X-Mas ver.", "Mas")
+    expect(counts.keys).to contain_exactly("Anime", "Realistic", "Hat & Sword", "X-Mas", "Mas")
+  end
+
+  # An entry "DX" would be given in place of "Deluxe".
+  it "leaves out every short word the app knows for Regular, Deluxe and Exclusive, also where the shop lacks the edition" do
+    listing(*Imports::VariantProposal::SCOPE_ABBREVIATIONS.keys.flat_map { |word| [ word.upcase, "#{word} ver." ] })
+    listing("A: DX", "B: Reg.")
+    expect(words).to be_empty
+
+    ShopReference.where(name: "Exclusive").delete_all
+    listing("EX")
     expect(words).to be_empty
   end
 

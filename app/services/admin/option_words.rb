@@ -9,9 +9,11 @@ module Admin
   # holds nothing yet (Imports::VariantProposal, Imports::VariantReading): the
   # scale, the filler words and a supplier's letter are taken off, and what
   # the shop's latest reading has as an edition or a colour is read and not
-  # counted. Nor are bare letters and numbers, a value that names a set of
-  # the others (the shop's Combo is for it), and the two options code reads
-  # together as a tier and a figure (#116).
+  # counted. Nor are bare letters and numbers, the supplier's short words for
+  # Regular, Deluxe and Exclusive ("DX": an entry of that name would take the
+  # place of Deluxe), a value that names a set of the others (the shop's Combo
+  # is for it), and the two options code reads together as a tier and a
+  # figure (#116).
   #
   # The listing a prepared product is read from counts, once per word; an
   # excluded product does not, it never reaches the shop.
@@ -21,6 +23,10 @@ module Admin
     # The two lists: words at least two listings use, and the rest.
     USED = %w[recurring once].freeze
     RECURRING = 2
+    # The supplier's abbreviations of editions the shop has, by key.
+    KNOWN = Imports::VariantProposal::SCOPE_ABBREVIATIONS.keys.freeze
+    # Letters joined: "A/B", "A & B", "A-B".
+    LETTERS = /\A[a-z](?:\s*[&+,\/\-–—]\s*[a-z])+\z/i
 
     # taken_in: when the import took the listing in. in_shop: whether the
     # shop has the product: a new entry changes nothing of it by itself.
@@ -113,12 +119,25 @@ module Admin
     end
 
     def unread_values(option)
+      words = option.values.to_h { |value| [ value.text, Imports::VariantReading.word(value.text) ] }
       option.values.filter_map do |value|
-        next if value.reading.read? || value.text.match?(Imports::VariantProposal::SET)
+        word = words[value.text]
+        next if word.nil? || value.reading.read? || KNOWN.include?(Shopify::References.key(word)) || set?(value.text, word, words)
 
-        word = Imports::VariantReading.word(value.text)
-        [ option.name, value.text, word ] if word
+        [ option.name, value.text, word ]
       end
+    end
+
+    # A set of the option's versions: by the step's own words for one, or
+    # nothing but letters, or other values of the option, joined.
+    def set?(text, word, words)
+      return true if text.match?(Imports::VariantProposal::SET) || word.match?(LETTERS)
+
+      parts = word.split(Imports::VariantPair::JOIN).map { |part| Shopify::References.key(part) }.reject(&:blank?)
+      return false unless parts.many?
+
+      others = words.except(text).values.compact.map { |other| Shopify::References.key(other) }
+      parts.all? { |part| others.include?(part) }
     end
 
     # The editions the listing's variants with this value have now, whoever gave them.

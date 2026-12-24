@@ -32,17 +32,21 @@ module Imports
     # again: "A: Regular" -> "Regular".
     LABEL = /\A[A-Za-z]\s*[:.)\-–—]\s*/
 
-    # What a value says beside the supplier's letter and the filler words, by
-    # the rules #call reads it: for the count of the words the shop has no
-    # entry for (Admin::OptionWords, #99), where #call read nothing.
-    #   "Anime ver." -> "Anime", "A: Tokomaki" -> "Tokomaki"
+    # What a value says beside the supplier's letter and the filler words, to
+    # name and group the words the shop has no entry for (Admin::OptionWords,
+    # #99), where #call read nothing.
+    #   "Anime ver." -> "Anime", "A: Tokomaki" -> "Tokomaki", "X-Mas ver." -> "X-Mas"
+    # A person reads it, so it keeps a word whole that #call takes apart: a
+    # letter is a label only as Imports::VariantPair takes one ("D - Silver",
+    # not "T-Shirt"), and a colour joined to a word stays ("Full-color").
     # nil where no word is left: nothing, a single letter, or numbers alone.
     def self.word(text)
-      text = text.to_s.squish
-      text = text.sub(LABEL, "") if text.match?(LETTER)
-      word = text.gsub(FILLER, " ").gsub(/\(\s*\)|\[\s*\]/, " ").squish
+      word = text.to_s.squish.sub(VariantPair::LABEL, "").gsub(WORD_FILLER, " ").gsub(/\(\s*\)|\[\s*\]/, " ")
+      word = word.gsub(/\s+(?=[)\]])|(?<=[(\[])\s+/, "").squish.gsub(/\A[\s:,;.|\/\-–—]+|[\s:,;|\/\-–—]+\z/, "")
       word if word.match?(/\p{L}/) && !letter?(word)
     end
+    WORD_FILLER = /(?<![\p{L}\d][\-–—])\b(?i:colou?r)\b|\b(?i:ver(?:sion)?|edition)\b\.?/
+    private_constant :WORD_FILLER
 
     # Nothing but a single letter, or nothing.
     def self.letter?(text) = Shopify::References.key(text).to_s.match?(/\A[a-z]?\z/)

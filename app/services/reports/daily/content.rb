@@ -35,7 +35,7 @@ module Reports
       # 11: "side_products", the distance of side products: how many wait their turn, which waited out, the franchises not sorted (#121).
       # 12: missing_metadata.option_words, the option words the shop has no entry for that came up in a fifth listing (#99).
       VERSION = 12
-      # From how many listings on the report names an option word, once.
+      # From how many listings on the report names an option word.
       OPTION_WORD_LISTINGS = 5
       # A draft that becomes due within this time after the report is named
       # with its hour, so that a person can pause it: the next report.
@@ -266,8 +266,9 @@ module Reports
       end
 
       # The option words without an entry of the shop whose fifth listing the
-      # import took in during the period, so that a word is named in one
-      # report. nil: the shop's entries were never read, nothing is known.
+      # import took in during the period, by the listings that count now: a
+      # word is named again only where listings left the count (excluded,
+      # joined, changed) and a new one makes it five again. nil: the shop's entries were never read, nothing is known.
       def option_words
         reader = Admin::OptionWords.new
         return unless reader.read?

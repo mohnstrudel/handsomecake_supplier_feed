@@ -249,7 +249,7 @@ module Reports
         return unless total.positive?
 
         more = total - words["items"].size
-        "New since the last report: #{total} option #{'word'.pluralize(total)} the shop has no entry for #{total == 1 ? 'has' : 'have'} come up in #{words['listings']} listings or more: " \
+        "Since the last report, #{total} option #{'word'.pluralize(total)} the shop has no entry for reached #{words['listings']} listings: " \
           "#{words['items'].map { |name| "\"#{name}\"" }.join(', ')}#{" and #{more} more" if more.positive?}."
       end
 

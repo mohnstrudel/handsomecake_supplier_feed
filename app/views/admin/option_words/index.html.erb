@@ -9,13 +9,13 @@
 
 <div class="card mt-5 p-4 text-sm">
   <p class="max-w-3xl">The app adds nothing to the shop: create an edition yourself in Shopify (Content, Metaobjects), then open a product's page and press “Read the shop's entries again”.</p>
-  <p class="mt-2 max-w-3xl">Where the words of one listing belong together, such as “Anime” and “Realistic”, add all of them. With only one, a listing that has letters now waits for you.</p>
+  <p class="mt-2 max-w-3xl">Where the words of one listing belong together, such as “Anime” and “Realistic”, add all of them. With only one, the AI may choose another edition for the other word, or the listing waits for you.</p>
   <details class="disclosure mt-2 text-xs text-muted">
     <summary><%= icon "chevron-right" %>What is counted, and what a new edition changes</summary>
     <div class="mt-1 max-w-3xl space-y-1.5">
       <p>Counted are the listings of all prepared products that are not excluded. The scale, words like “version” and a letter in front (“A: …”) are left out, so “Anime ver.” and “A: Anime” are one word.
-        Not counted: single letters and numbers, sets of several versions, and two options the app already reads together.</p>
-      <p>After the shop's entries were read again, the scheduled run prepares the listings again, a few with each run, and gives a product that is not in the shop the new edition.
+        Not counted: single letters and numbers, sets of a listing's versions (“A &amp; B”), short words for Regular, Deluxe and Exclusive (“DX”), and two options the app already reads together.</p>
+      <p>After the shop's entries were read again, a product gets the new edition when it is prepared again: by the scheduled run, a few with each run, if it is switched on, or when you press “Prepare again” on its page.
         A product in the shop, an edition you set, and a listing whose values begin with letters (“A: Anime”) and that already has letters keep what they have.
         Any change of the shop's editions, colours or scales can also make the app ask the AI again about listings it cannot read by itself; that costs a little.</p>
     </div>
