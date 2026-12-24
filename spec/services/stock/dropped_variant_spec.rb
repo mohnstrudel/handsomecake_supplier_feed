@@ -25,7 +25,7 @@ RSpec.describe "A kept variant the supplier's listing no longer has" do
   def row = Stock::Status.rows.sole
   def automate = with_env(stock_released) { Imports::Automation::Run.new(workspaces: import_workspaces).call }
 
-  it "keeps its stock while the listing is open, and is counted" do
+  it "keeps its stock while the listing is open, and is counted, also where nobody confirmed what its pair was made with" do
     automate
     expect(shop.stock_of("mira")).to eq(2)
     expect(row).to have_attributes(dropped?: true, supplier: have_attributes(kind: :unknown, detail: Stock::Supply::DROPPED, stale: []))

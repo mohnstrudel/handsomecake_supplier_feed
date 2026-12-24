@@ -369,6 +369,24 @@ module Imports
       end
     end
 
+    # Says which variant of the listing a variant of the shop is, after the
+    # supplier's row it was paired with is gone (OlderProducts::PairAgain).
+    # Only for a product taken in for its stock: every other one is paired by
+    # its preparation. Which prepared variant it is stays, and so does what
+    # the import knows of its stock.
+    def pair_again(shop_variant, key:)
+      change("pair_again") do
+        raise Error, "This product was not taken in for its stock alone: its preparation pairs its variants." unless @prepared.stock_only?
+
+        again = OlderProducts::PairAgain.new(@prepared)
+        raise Error, "This variant is paired with the listing already. Load the page again." unless again.lost.include?(shop_variant)
+        listed = again.free.detect { |variant| variant.variant_key == key.to_s } or raise Error, "Choose a variant of the listing that is still free. Load the page again."
+
+        shop_variant.prepared_variant.sources.create!(product_variant: listed, role: "base")
+        { "shop_variant" => shop_variant.shopify_variant_id, "listed" => listed.variant_key, "options" => listed.options }
+      end
+    end
+
     # Says that a product of the shop is another statue than this one
     # (owner, 2026-12-09): that the shop has it no longer stands in the way
     # of creating this product (docs/SHOPIFY.md). Nothing else lifts that.

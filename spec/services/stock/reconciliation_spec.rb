@@ -45,7 +45,7 @@ RSpec.describe Stock::Reconciliation do
     expect(rows.map { |row| [ row.sku, row.due?, row.decision&.target, row.decision&.reason ] }).to eq(
       [ [ "messmer-regular", true, 2, "refill" ], [ "messmer-deluxe", false, 2, "on_offer" ], [ "light-yagami", false, nil, nil ] ]
     )
-    expect(Stock::Status.counts(rows)).to eq("variants" => 3, "managed" => 2, "not_at_target" => 1, "not_read" => 0, "listings_closed" => 0, "raised_elsewhere" => 0, "dropped" => 0)
+    expect(Stock::Status.counts(rows)).to eq("variants" => 3, "managed" => 2, "not_at_target" => 1, "not_read" => 0, "listings_closed" => 0, "raised_elsewhere" => 0, "dropped" => 0, "unanswered" => 0)
     expect(Stock::Status.line(rows.first)).to include("messmer-regular", "shop 0", "offered 2, bought 0", "supplier can_deliver", "WRITE 0 -> 2 (refill)")
     expect(Stock::Status.line(rows.last)).to include("light-yagami", "shop 7", "the shop's stock: not taken over")
   end

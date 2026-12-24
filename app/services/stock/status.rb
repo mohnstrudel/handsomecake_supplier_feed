@@ -12,6 +12,8 @@ module Stock
       def available = variant.shop_available
       # A maintenance run would write this variant's stock.
       def due? = !decision.nil? && decision.write?(available)
+      # The shop did not answer the last write, and no reading settled it yet: nothing is written until then.
+      def unanswered? = variant.stock_unanswered?
       # The supplier's listing is closed or gone, and the shop does not state
       # 0 for the variant (units on offer, or a number not known). At 0 the
       # product leaves the count by itself: no word takes it off any more.
@@ -20,7 +22,7 @@ module Stock
       # cancelled order), or a person or another program raised it. A sale
       # behind such a number is not seen.
       def raised_elsewhere? = managed? && !variant.giving_back? && !available.nil? && !last_written.nil? && available > last_written
-      # The supplier's listing is open and no longer has the variant: what the supplier has is not known, and the stock stays.
+      # The listing is open, and which of its variants this one is was lost with the supplier's row: what the supplier has is not known, and the stock stays.
       def dropped? = managed? && !variant.giving_back? && supplier.unknown? && supplier.detail.include?(Supply::DROPPED)
       def sku = variant.sku || variant.shopify_variant_id
     end
@@ -71,8 +73,9 @@ module Stock
 
     # The numbers the admin interface shows: variants a maintenance run
     # would write, products whose listing is closed or gone and that are
-    # still on offer, variants with more than the import last wrote, and
-    # variants their open listing no longer has.
+    # still on offer, variants with more than the import last wrote, those
+    # not paired with their open listing any more, and those whose last write
+    # got no answer yet.
     def self.counts(rows = self.rows)
       managed = rows.select(&:managed?)
       {
@@ -80,7 +83,8 @@ module Stock
         "not_read" => managed.count { |row| row.available.nil? },
         "listings_closed" => managed.select(&:listing_closed?).map { |row| row.variant.shop_product_id }.uniq.size,
         "raised_elsewhere" => managed.count(&:raised_elsewhere?),
-        "dropped" => managed.count(&:dropped?)
+        "dropped" => managed.count(&:dropped?),
+        "unanswered" => managed.count(&:unanswered?)
       }
     end
 

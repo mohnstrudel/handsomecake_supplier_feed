@@ -110,6 +110,8 @@ Rails.application.routes.draw do
         delete "purchases/:purchase_id", action: :void_purchase, as: :purchase
         post :take_over
         post :give_back
+        # Which variant of the listing a variant is, after the pair was lost (#51).
+        post :pair_again
         # A discount on a variant of the shop (docs/SHOPIFY.md, "Discounts"):
         # entered, changed and ended here, written by a maintenance run.
         post :discount, action: :set_discount

@@ -140,7 +140,9 @@ RSpec.describe "The forms of a product's page", type: :request do
     # 43, new with #121: "Main or side" of this product alone, "Save". A form of its own beside the franchise; row 5 is as it was.
     [ "patch", "/admin/products/:id/preparation/standing", %w[_method commit standing], nil ],
     # 44, new with #51: "Give the stock back", the undo of a take-over.
-    [ "post", "/admin/products/:id/shop/give_back", [], "Give the stock back to the shop? The stock rule no longer applies to this product." ]
+    [ "post", "/admin/products/:id/shop/give_back", [], "Give the stock back to the shop? The stock rule no longer applies to this product." ],
+    # 45, new with #51: "Pair", for a variant that lost its pair with the listing.
+    [ "post", "/admin/products/:id/shop/pair_again", %w[commit listed shop_variant], "Pair these two variants? From then on the stock follows this variant of the listing." ]
   ].freeze
 
   before do
@@ -410,6 +412,14 @@ RSpec.describe "The forms of a product's page", type: :request do
       look_at(tab(had), had)
       taken_over(had)
       look_at(tab(had), had)
+
+      # A product taken in for its stock, one variant of which lost its pair with the listing (row 45).
+      taken_in = stocked_product(skus: %w[lost-pair])
+      taken_in.update!(hold: "stock_only")
+      PreparedVariantSource.where(prepared_variant: taken_in.variants).delete_all
+      get tab(taken_in.supplier_product)
+      # Its other forms are pinned in spec/requests/admin/stock_take_ins_spec.rb.
+      seen.concat(forms_of(taken_in.supplier_product).select { |_, path, _, _| path.end_with?("/pair_again") })
 
       # A successor listing proposed, on the pages of both listings (rows 31, 32), and joined (row 33).
       old, successor, candidate = proposal

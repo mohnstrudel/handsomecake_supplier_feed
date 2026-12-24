@@ -382,8 +382,8 @@ module Shopify
       step(name, errors.empty? ? "ok" : "refused", operation: operation, variables: variables, errors: errors, about: about)
       data if errors.empty?
     rescue Shopify::Error => e
-      # A token or an access the shop turns down before it runs a request: nothing was written.
-      @refused_unheard = e.is_a?(AuthenticationError) || e.is_a?(AccessDeniedError)
+      # What the shop turns down before it runs a request (a token, an access, THROTTLED): nothing was written.
+      @refused_unheard = [ AuthenticationError, AccessDeniedError, ThrottledError ].any? { |kind| e.is_a?(kind) } && !e.is_a?(RateLimitedError)
       step(name, "failed", operation: operation, variables: variables, errors: [ { "message" => e.message } ], about: about)
       nil
     end

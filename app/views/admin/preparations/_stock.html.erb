@@ -49,6 +49,26 @@
       <% if (lost = stock_answer_text(row.variant)) %><p class="note note-review mx-5 mb-4" data-answer-lost="<%= row.variant.id %>"><span class="font-mono text-xs font-medium"><%= row.sku %></span>: <%= lost %></p><% end %>
     <% end %>
 
+    <% if shop.lost_pairs.any? %>
+      <%# Taken in for its stock (#51): the supplier's row behind a variant is gone, and nothing prepares the product. %>
+      <div class="border-t border-line px-5 py-4" id="pair-again">
+        <h4 class="part-title">Pair with the listing again</h4>
+        <p class="mt-1 text-xs text-muted">The supplier changed the listing, and the app no longer knows which of its variants this is. While the listing is open, the stock stays as it is.</p>
+        <% shop.lost_pairs.each do |variant| %>
+          <% if shop.free_listed.any? %>
+            <%= form_with url: pair_again_admin_product_shop_path(@product), method: :post, class: "mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm", data: { turbo_confirm: "Pair these two variants? From then on the stock follows this variant of the listing." } do |form| %>
+              <%= hidden_field_tag :shop_variant, variant.id, id: nil %>
+              <%= label_tag "listed_#{variant.id}", variant.sku || variant.shopify_variant_id, class: "font-mono text-xs font-medium wrap-anywhere text-ink sm:w-56" %>
+              <%= select_tag :listed, options_for_select([ [ "Choose…", "" ], *shop.free_listed.map { |listed| [ free_listed_words(listed), listed.variant_key ] } ], shop.pair_again.certain(variant)&.variant_key), required: true, id: "listed_#{variant.id}", class: "field field-sm" %>
+              <%= form.submit "Pair", class: "btn btn-secondary btn-sm" %>
+            <% end %>
+          <% else %>
+            <p class="mt-2 text-sm text-ink"><span class="font-mono text-xs font-medium wrap-anywhere"><%= variant.sku || variant.shopify_variant_id %></span>: the listing has no free variant to pair it with. If the supplier no longer sells it, set its stock to 0 in Shopify.</p>
+          <% end %>
+        <% end %>
+      </div>
+    <% end %>
+
     <% if (holds = shop.successor_holds).any? %>
       <p class="note note-info mx-5 mb-4">
         A successor listing is proposed for this product: the stock stays as it is and is not refilled until that is decided

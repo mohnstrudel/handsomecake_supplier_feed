@@ -187,9 +187,20 @@ module Admin
     def give_back
       changed = decisions.give_stock_back
       return back(notice: "Nothing was changed: the app keeps no stock of this product, or it is being given back already.") unless changed
-      return back(notice: "The stock is the shop's again. The app had changed nothing of it, so nothing is written.") if @prepared.shop_variants.reload.none?(&:managed?)
+      kept = @prepared.shop_variants.reload.to_a
+      if kept.none?(&:managed?)
+        return back(notice: "The stock is the shop's again, and nothing is written. The shop did not answer the app's last write: compare the number below in Shopify.") if kept.any?(&:stock_answer_lost?)
+        return back(notice: "The stock is the shop's again. The app had changed nothing of it, so nothing is written.")
+      end
 
       back notice: "The stock is being given back. The shop does not have the numbers yet. #{PlainWords.write_stock}"
+    end
+
+    # A variant whose pair with the supplier's listing was lost (#51).
+    def pair_again
+      variant = shop_variant or return back(alert: "That variant does not belong to this product. Load the page again.")
+      decisions.pair_again(variant, key: text_param(:listed))
+      back notice: "The variant is paired with the listing again. #{PlainWords.write_stock}"
     end
 
     # A fixed amount off a variant's price (owner, 2026-12-10). Nothing is

@@ -89,6 +89,18 @@ RSpec.describe "Giving a stock that was taken over back" do
     expect(shop.stock_of("mira")).to eq(1)
   end
 
+  { 0 => 1, 1 => 11 }.each do |had, now|
+    it "leaves units alone that the app never touched: #{had} at the take-over, #{now} now" do
+      prepared = mira(had, own: had, says: { availability: "out_of_stock" })
+      automate
+      shop.stock!("mira", now)
+      Stock::Reconciliation.new(client: shopify_client).call
+      give_back(prepared)
+      automate
+      expect([ shop.stock_of("mira"), written, variant.managed? ]).to eq([ now, [], false ])
+    end
+  end
+
   it "is done as soon as the shop states the number, whoever set it" do
     prepared = mira(6)
     automate

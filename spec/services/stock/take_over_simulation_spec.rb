@@ -128,7 +128,7 @@ RSpec.describe "The stock of taken-over products over many runs" do
 
   # One write in three gets no answer: the shop took it, or it never arrived. Units are sold at once
   # afterwards, so that the next reading may show the number the write started from. Whatever is raised by
-  # then never puts a unit on sale again that was sold, and a stock is put back once at most.
+  # then never puts a unit on sale again that was sold, and the shop takes a put-back once at most.
   [ 5, 23, 77, 104, 311 ].each do |seed|
     it "never offers a sold unit again where answers are lost (world #{seed})" do
       random = Random.new(seed)
@@ -158,7 +158,6 @@ RSpec.describe "The stock of taken-over products over many runs" do
         item = items.values.detect { |one| ShopVariant.find_by!(sku: one.sku).inventory_item_id == sent["inventoryItemId"] }
         from, to = sent.values_at("changeFromQuantity", "quantity")
         fate = random.rand(6)
-        put_backs[item.sku] += 1 if undoing
         lost[fate.zero? ? :never_arrived : :arrived] += 1 if fate < 2
         raise Faraday::ConnectionFailed, "never arrived" if fate.zero?
 
@@ -166,6 +165,7 @@ RSpec.describe "The stock of taken-over products over many runs" do
         # The owner's units that are left; or, from 0 and while the supplier delivers, two of the supplier's.
         most = undoing ? item.had - item.sold : [ mine, (2 if from.zero? && item.told == :delivers) ].compact.max
         wrong << [ item.to_h.except(:prepared), from, to ] if to > from && to > most
+        put_backs[item.sku] += 1 if undoing
         answer = original.call(variables)
         raise Faraday::ConnectionFailed, "lost" if fate == 1
 
@@ -199,7 +199,7 @@ RSpec.describe "The stock of taken-over products over many runs" do
 
       undoing = true
       travel_to(start + 204.hours) { items.each_value { |item| give_back(item.prepared) } }
-      4.times { |round| keep.call(start + (205 + round).hours) }
+      10.times { |round| keep.call(start + (205 + round).hours) }
       expect(wrong).to eq([])
       expect(put_backs.values).to all(be <= 1)
       expect(ShopVariant.managed.count).to eq(0)

@@ -251,9 +251,12 @@ module Shopify
       about = { "sku" => label(variant), "rule" => decision.reason, "from" => available, "to" => decision.target }
       Intent.new(name: "stock", document: Mutations::SET_STOCK, variables: variables, payload: "inventorySetQuantities", about: about,
                  before: -> { variant.stock_sent!(from: available, to: decision.target, reason: ENTRY_REASONS.fetch(decision.reason), run_id: @run_id, by: @by, now: @now.call) }, after: lambda do |answer|
-        ShopVariant.transaction do
-          variant.stock_answered!
-          enter(variant, decision, available, location) if answer
+        variant.with_lock do
+          # A reading may have settled the write before its answer came (ShopVariant#settle_stock_sent):
+          # a row of this run is not entered twice, and stays explained where the shop refused the write after all.
+          entered = variant.stock_entries.exists?(run_id: @run_id)
+          variant.stock_answered! if answer || !entered
+          enter(variant, decision, available, location) if answer && !entered
         end
       end)
     end

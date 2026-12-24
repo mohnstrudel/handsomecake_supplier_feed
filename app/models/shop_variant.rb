@@ -29,8 +29,7 @@ class ShopVariant < ApplicationRecord
   READ_VIA = %w[reading webhook push].freeze
 
   # How long after a stock write without an answer the shop is asked what
-  # became of it: longer than a request takes. And how far the shop's clock
-  # may be off when its time says that nothing changed since.
+  # became of it: longer than a request takes.
   SETTLES_AFTER = 1.minute
 
   belongs_to :prepared_variant
@@ -97,9 +96,10 @@ class ShopVariant < ApplicationRecord
   # --- a stock write and its answer (docs/SHOPIFY.md, "A write without an answer") ---
 
   # Right before a stock write is sent, committed on its own: what came of
-  # it is not known until the shop answered.
+  # it is not known until the shop answered. at: since when the shop had the
+  # number the write starts from, by the shop's own clock.
   def stock_sent!(from:, to:, reason:, run_id:, by:, now:)
-    update!(stock_sent: { "from" => from, "to" => to, "reason" => reason, "run_id" => run_id, "by" => by }, stock_sent_at: now)
+    update!(stock_sent: { "from" => from, "to" => to, "reason" => reason, "run_id" => run_id, "by" => by, "at" => shop_available_at&.utc&.iso8601(6) }, stock_sent_at: now)
   end
 
   # The shop answered: it took the write, or refused it and wrote nothing.
@@ -114,12 +114,13 @@ class ShopVariant < ApplicationRecord
   def stock_answer_lost? = !stock_sent.nil?
 
   # What the import changed nothing of since the take-over, by the ledger,
-  # by the shop's number read after its last write, and with no write open:
-  # giving it back needs no write.
+  # with the shop's number read after its last write, and with no write open:
+  # giving it back needs no write, whatever the shop has now. More than at
+  # the take-over is not the import's: a unit came back, or somebody added some.
   def as_taken_over?
     had = had_at_take_over
     last = stock_entries.where.not(reason: "take_over").counting.maximum(:created_at)
-    !had.nil? && offered == had && !stock_unanswered? && !shop_available.nil? && shop_available <= had && (last.nil? || (!shop_read_at.nil? && shop_read_at >= last))
+    !had.nil? && offered == had && !stock_unanswered? && !shop_available.nil? && (last.nil? || (!shop_read_at.nil? && shop_read_at >= last))
   end
 
   # The stock is the shop's again: nothing is left to put back.
@@ -137,7 +138,8 @@ class ShopVariant < ApplicationRecord
   # number it is to get, whoever set it.
   #
   # A reading, not a webhook (one may come late), also settles a write that
-  # got no answer (#settle_stock_sent).
+  # got no answer (#settle_stock_sent), by the newest number known: also
+  # where that is a webhook's, whose time the reading does not reach.
   #
   # Under the row's lock: a webhook and a reading of the same variant may
   # arrive at once.
@@ -145,16 +147,17 @@ class ShopVariant < ApplicationRecord
     raise ArgumentError, "unknown source #{via}" unless READ_VIA.include?(via)
 
     with_lock do
-      if at.nil? || (shop_available_at && at < shop_available_at) || (managed? && location && location != location_id)
-        false
-      else
+      next false if at.nil? || (managed? && location && location != location_id)
+
+      newest = shop_available_at.nil? || at >= shop_available_at
+      if newest
         attributes = { shop_available: available, shop_available_at: at, shop_read_at: read_at, shop_read_via: via }
         attributes[:location_id] = location if location && !managed?
         update!(attributes)
-        settle_stock_sent(available, at: at, read_at: read_at) if stock_unanswered? && via != "webhook" && read_at >= stock_sent_at + SETTLES_AFTER
-        given_back! if giving_back? && !stock_unanswered? && !decision(nil).write?(available)
-        true
       end
+      settle_stock_sent if stock_unanswered? && via != "webhook" && read_at >= stock_sent_at + SETTLES_AFTER
+      given_back! if giving_back? && !stock_unanswered? && (as_taken_over? || !decision(nil).write?(shop_available))
+      newest
     end
   end
 
@@ -163,12 +166,14 @@ class ShopVariant < ApplicationRecord
 
   private
 
-  # What became of a write without an answer, from the number the shop
-  # states now and since when it has it.
+  # What became of a write without an answer, from the newest number the
+  # shop stated and since when it has it.
   #
-  # * A write that puts a stock back is sent once, whatever became of it:
+  # * The shop has the number the write started from, and has had it since
+  #   the same moment, both by the shop's own clock: nothing arrived. The
+  #   rule decides anew, and a put-back is sent again.
+  # * A write that puts a stock back and may have arrived is not sent again:
   #   the stock is the shop's now, and the page says what was sent.
-  # * The shop's number is older than the write: nothing arrived.
   # * A raise counts as offered. Either the shop has more than before, so it
   #   arrived; or it has not, and the units may have arrived and been sold.
   #   Counted as offered they count as sold, and are not offered again.
@@ -176,20 +181,21 @@ class ShopVariant < ApplicationRecord
   #   fewer, what it may have taken away counts as sold.
   #   Both ways the import may offer too few of the owner's units, never too
   #   many; the page says so.
-  def settle_stock_sent(available, at:, read_at:)
-    from, to = stock_sent.values_at("from", "to")
-    EventLog.warn("stock.answer_lost", shop_variant: shopify_variant_id, from: from, to: to, shop: available)
+  def settle_stock_sent
+    from, to, at = stock_sent.values_at("from", "to", "at")
+    EventLog.warn("stock.answer_lost", shop_variant: shopify_variant_id, from: from, to: to, shop: shop_available)
+    return stock_answered! if shop_available == from && at == shop_available_at.utc.iso8601(6)
+
     if stock_sent["reason"] == "put_back"
       update!(stock_sent: stock_sent.merge("settled" => "once"))
       return given_back!
     end
-    return stock_answered! if at < stock_sent_at - SETTLES_AFTER
 
     if to > from
       stock_entries.create!(reason: stock_sent["reason"], quantity_before: from, quantity_after: to, change: to - from, location_id: location_id, run_id: stock_sent["run_id"],
-                            recorded_by: stock_sent["by"], details: { "answer" => "lost", "shop" => available }, created_at: stock_sent_at)
-      return stock_answered! if available > from
-    elsif available > to
+                            recorded_by: stock_sent["by"], details: { "answer" => "lost", "shop" => shop_available }, created_at: stock_sent_at)
+      return stock_answered! if shop_available > from
+    elsif shop_available > to
       return stock_answered!
     end
     update!(stock_sent: stock_sent.merge("settled" => "assumed"))

@@ -255,5 +255,16 @@ RSpec.describe "Admin shop inventory: taking the stock of many products over", t
       follow_redirect!
       expect(flash_text).to start_with("Nothing was changed")
     end
+
+    it "says at the button's answer that the last write got none" do
+      variant = variant_of("ava")
+      variant.update!(stock_sent: { "from" => 5, "to" => 2, "reason" => "cut_back", "settled" => "assumed" }, stock_sent_at: 1.hour.ago, shop_available: 2, shop_available_at: 1.hour.ago)
+      get product_page
+      expect(html.at_css("#give-back li").text.squish).to include("the shop had 5 at the take-over", "taken away by a write the shop did not answer: 2 stays")
+      post give_back_admin_product_shop_path(@waiting["Ava"].supplier_product)
+      follow_redirect!
+      expect(flash_text).to include("The shop did not answer the app's last write: compare the number below in Shopify.")
+      expect(html.at_css("[data-answer-lost]").text.squish).to include("The shop had 5 at the take-over and has 2 now.")
+    end
   end
 end

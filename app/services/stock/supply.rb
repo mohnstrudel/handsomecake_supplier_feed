@@ -42,7 +42,8 @@ module Stock
   # product's primary listing where that is closed or gone (#51): nothing
   # there delivers it any more. While the listing is open, or its last
   # reading failed, what the supplier has of the variant is unknown, and the
-  # detail says why (DROPPED).
+  # detail says why (DROPPED). A row that comes back is a new one: the pair is
+  # made again (OlderProducts::PairAgain), here nothing guesses it.
   #
   # Stated units that several prepared variants draw from are shared out:
   # each gets the stated number divided by how many active prepared variants
@@ -70,7 +71,7 @@ module Stock
     # Which kinds a proposed successor marks (Stock::Policy::HELD holds them).
     PROPOSABLE = Policy::HELD
 
-    DROPPED = "The supplier's listing no longer has this variant.".freeze
+    DROPPED = "The variant is not paired with the supplier's listing any more.".freeze
 
     # What is read of a listing behind a variant: these columns and no whole
     # rows, since a page asks about every variant at once and a listing's row

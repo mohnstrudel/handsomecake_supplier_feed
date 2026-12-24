@@ -9,7 +9,8 @@
         <span><span class="font-display text-2xl font-bold tabular-nums"><%= @stock["not_at_target"] %></span> variants not at the rule's number</span>
         <span><span class="font-display text-2xl font-bold tabular-nums"><%= @stock["listings_closed"] %></span> products with a closed or gone listing that are still on offer</span>
         <span><span class="font-display text-2xl font-bold tabular-nums"><%= @stock["raised_elsewhere"] %></span> variants with more units in the shop than the app last wrote</span>
-        <% if @stock["dropped"].positive? %><span><span class="font-display text-2xl font-bold tabular-nums"><%= @stock["dropped"] %></span> variants the supplier's open listing no longer has: their stock stays</span><% end %>
+        <% if @stock["dropped"].positive? %><span><span class="font-display text-2xl font-bold tabular-nums"><%= @stock["dropped"] %></span> variants not paired with the supplier's open listing any more: their stock stays</span><% end %>
+        <% if @stock["unanswered"].positive? %><span><span class="font-display text-2xl font-bold tabular-nums"><%= @stock["unanswered"] %></span> variants whose last write the shop did not answer: read the shop's stock</span><% end %>
         <span class="text-xs text-muted"><%= @stock["managed"] %> of <%= @stock["variants"] %> variants kept by the import<%= ", #{@stock['not_read']} of them not read" if @stock["not_read"].positive? %></span>
       </div>
       <p class="mt-1 text-xs text-muted">

@@ -21,8 +21,8 @@ RSpec.describe "A stock write without an answer" do
     with_env(stock_released) { Imports::Automation::Run.new(workspaces: import_workspaces).call.run }
   end
 
-  # The next write gets no answer; arrives: whether the shop took it.
-  def lose_answer(arrives: true)
+  # The next write gets no answer; arrives: whether the shop took it; error: what the app gets instead.
+  def lose_answer(arrives: true, error: Faraday::ConnectionFailed.new("lost"))
     original = shop.method(:set_stock)
     once = true
     shop.define_singleton_method(:set_stock) do |variables|
@@ -30,7 +30,7 @@ RSpec.describe "A stock write without an answer" do
 
       once = false
       original.call(variables) if arrives
-      raise Faraday::ConnectionFailed, "lost"
+      raise error
     end
   end
 
@@ -71,14 +71,42 @@ RSpec.describe "A stock write without an answer" do
     end
   end
 
-  it "does not put a stock back again that never arrived: a person sets the number" do
+  it "puts a stock back again that never arrived: the shop has the same number since the same moment" do
     mira(6)
     automate
     give_back(@prepared)
     lose_answer(arrives: false)
+    person
+    expect(variant).to be_stock_unanswered
+    travel(5.minutes)
     2.times { automate }
-    expect([ shop.stock_of("mira"), variant.managed? ]).to eq([ 2, false ])
-    expect(written).to eq([ [ 6, 2 ], [ 2, 6 ] ])
+    expect(shop.stock_of("mira")).to eq(6)
+    expect(variant).to have_attributes(managed?: false, stock_sent: nil)
+    expect(written).to eq([ [ 6, 2 ], [ 2, 6 ], [ 2, 6 ] ])
+  end
+
+  it "puts a stock back that a process died on before the shop took it" do
+    mira(6)
+    automate
+    give_back(@prepared)
+    lose_answer(arrives: false, error: Interrupt.new)
+    expect { person }.to raise_error(Interrupt)
+    travel(1.day)
+    Stock::Reconciliation.new(client: shopify_client).call
+    automate
+    expect([ shop.stock_of("mira"), variant.managed? ]).to eq([ 6, false ])
+  end
+
+  it "takes THROTTLED for a refusal, since Shopify never ran the request, and a bare HTTP 429 for no answer" do
+    mira(6)
+    automate
+    give_back(@prepared)
+    lose_answer(arrives: false, error: Shopify::ThrottledError.new("throttled"))
+    person
+    expect(variant).to have_attributes(giving_back?: true, stock_sent: nil)
+    lose_answer(arrives: false, error: Shopify::RateLimitedError.new("429"))
+    person
+    expect(variant).to be_stock_unanswered
   end
 
   it "sends a put-back again that the shop refused because of a sale" do
@@ -170,5 +198,110 @@ RSpec.describe "A stock write without an answer" do
     travel(31.minutes)
     person
     expect([ shop.stock_of("mira"), variant.managed? ]).to eq([ 0, false ])
+  end
+
+  [ :person, :automate ].each do |by|
+    [ 0, 1 ].each do |sold|
+      it "cuts to 0 anew what never arrived, with #{sold} sold meanwhile, once the shop was read (#{by})" do
+        mira(2)
+        automate
+        sold_out
+        lose_answer(arrives: false)
+        send(by)
+        shop.sell("mira", sold) if sold.positive?
+        travel(1.day)
+        Stock::Reconciliation.new(client: shopify_client).call
+        sold_out
+        automate
+        # The scheduled run's own doubt (decision D of #30) waits for a person where the shop shows another number.
+        if by == :automate && sold.positive?
+          expect(shop.stock_of("mira")).to eq(1)
+          expect(Imports::Automation::MaintenanceCheck.new.summary["waiting"]).to eq("stock_in_doubt" => 1)
+          person
+        end
+        expect([ shop.stock_of("mira"), variant.stock_sent ]).to eq([ 0, nil ])
+      end
+    end
+  end
+
+  # The webhook's time can lie after the one the shop gives with the quantity: no later reading is newer than it then.
+  it "is settled by a reading whose time a webhook's is ahead of, by the newest number known, and that number stays" do
+    mira(0, own: 3)
+    sold_out
+    lose_answer
+    person
+    read = Time.iso8601(shop.instance_eval { stock_row("mira") }["updatedAt"])
+    travel(10.seconds)
+    variant.record_shop_quantity!(2, at: read + 1, via: "webhook", read_at: Time.current)
+    expect(Stock::Status.counts).to include("unanswered" => 1, "not_at_target" => 0)
+    expect(Reports::Daily::Content.new(period_start: 1.day.ago, period_end: Time.current).call.dig("stock", "counts", "unanswered")).to eq(1)
+
+    travel(1.day)
+    expect(variant.record_shop_quantity!(3, at: read, via: "reading")).to be(false)
+    expect(variant).to have_attributes(stock_unanswered?: false, stock_sent: nil, shop_available: 2, shop_available_at: read + 1, offered: 3)
+    expect(Stock::Status.counts).to include("unanswered" => 0)
+  end
+
+  it "does not take an old reading's word that nothing arrived against a newer number" do
+    mira(0, own: 3)
+    before = variant.shop_available_at
+    sold_out
+    lose_answer
+    person
+    travel(5.minutes)
+    variant.record_shop_quantity!(0, at: Time.current, via: "webhook")
+    variant.record_shop_quantity!(0, at: before, via: "reading")
+    expect(variant).to have_attributes(offered: 3, stock_sent: include("settled" => "assumed"))
+  end
+
+  # The app's clock and the shop's are never compared (Q6 of the review: own units sold and offered again).
+  [ -300, 0, 300 ].each do |skew|
+    it "offers no sold unit again where the shop's clock is #{skew} seconds off" do
+      shop_clock = -> { (Time.current + skew).utc.iso8601 }
+      @prepared = waiting_products({ "Mira" => { "mira" => 0 } }, supplier: supplier).values.sole
+      shop.define_singleton_method(:tick) { shop_clock.call }
+      read_waiting
+      take_over(@prepared, own: { "mira" => 3 })
+      travel(1.minute)
+      sold_out
+      lose_answer
+      person
+      travel(90.seconds)
+      shop.sell("mira", 3)
+      2.times { automate }
+      expect([ shop.stock_of("mira"), written ]).to eq([ 0, [ [ 0, 3 ] ] ])
+    end
+  end
+
+  it "enters a write once that a reading settled before its answer came" do
+    mira(0, own: 3)
+    sold_out
+    original = shop.method(:set_stock)
+    example = self
+    shop.define_singleton_method(:set_stock) do |variables|
+      original.call(variables).tap do
+        example.travel(2.minutes)
+        Stock::Reconciliation.new(client: example.shopify_client).call
+      end
+    end
+    person
+    expect(variant.stock_entries.pluck(:reason, :change)).to eq([ [ "take_over", 0 ], [ "own_goods", 3 ] ])
+    expect(variant).to have_attributes(offered: 3, stock_sent: nil)
+    automate
+    expect(written.size).to eq(1)
+  end
+
+  it "says what the shop had where a cut without an answer is given back: nobody knows whether the units were sold" do
+    mira(6)
+    lose_answer
+    automate
+    travel(5.minutes)
+    Stock::Reconciliation.new(client: shopify_client).call
+    helpers = ApplicationController.helpers.extend(Admin::StockHelper)
+    expect(helpers.give_back_text(variant)).to eq("the shop had 6 at the take-over, 4 sold since, or taken away by a write the shop did not answer: 2 stays")
+    give_back(@prepared)
+    automate
+    expect([ shop.stock_of("mira"), variant.managed?, written.size ]).to eq([ 2, false, 1 ])
+    expect(lost_note).to include("The shop had 6 at the take-over and has 2 now. Check the number in Shopify")
   end
 end

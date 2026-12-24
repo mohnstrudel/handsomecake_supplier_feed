@@ -1286,9 +1286,27 @@ The supplier can take a variant out of a listing; its row goes, and with it
 the base of the prepared variant, whether add-ons are left or not. Such a variant follows the product's
 primary listing where that is closed or gone: own units, otherwise 0. While
 that listing is open, or its last reading failed, what the supplier has of the
-variant is unknown and its stock stays. The product's page says so, and "Shop
-import", `stock:status` and the daily report count these variants (`dropped`;
+variant is unknown and its stock stays. The product's page says so ("not
+paired with the supplier's listing any more"), and "Shop import",
+`stock:status` and the daily report count these variants (`dropped`;
 `Stock::Supply::DROPPED`).
+
+A row that comes back is a new one. A product that is prepared gets its pair
+again from its preparation. One [taken in for its stock](#taken-in-for-the-stock)
+is prepared by nothing, so `OlderProducts::PairAgain` does it:
+
+* by code, where exactly one variant of the listing has the options and the
+  scale the pair was confirmed with (`stock_take_ins.shown`), exactly one had
+  them then, and nothing here is paired with it. The scheduled run does this
+  while it keeps the stock, before it asks what is due; it leaves out a
+  product somebody is working on, a listing whose last reading failed, and a
+  variant a person paired again;
+* otherwise by a person, on the product's page: "Pair with the listing again"
+  offers the free variants of the listing. Where there is none, the page says
+  to set the stock to 0 in Shopify if the supplier no longer sells it.
+
+Both are the decision `pair_again`. It writes import tables only; the stock
+follows the listing from the next run on.
 
 A refusal by the supplier (401, 403, 451, robots.txt, a challenge) stops
 the run before anything is recorded on the listing, so the listing stays as
@@ -1584,25 +1602,32 @@ A request can be lost after the shop took it: the app then does not know
 whether its number is there. So each stock write is recorded on the variant
 before it is sent (`ShopVariant#stock_sent!`) and taken back once the shop
 answered: with a ledger row where it took the write, with none where it
-refused it (a sale in between, a token it turned down). Without an answer
-nothing more is written for the variant until a reading of the shop, at least
-a minute later, settles it. A webhook does not: it may come late.
+refused it (a sale in between, a token it turned down, `THROTTLED`, which
+Shopify answers before it runs a request; a bare HTTP 429 proves nothing).
+Without an answer nothing more is written for the variant until a reading of
+the shop, at least a minute later, settles it. A webhook does not: it may come
+late. Where a webhook's number is newer than the reading's, it stays, and the
+reading settles the write by it. "Shop import", `stock:status` and the daily
+report count the variants whose last write is still open (`unanswered`).
+
+Whether anything arrived is read from the shop's own clock alone: the time the
+shop gave for the number the write started from is kept with the write, and
+compared with the time it gives now. The app's clock plays no part.
 
 | The reading shows | What the app makes of it |
 | --- | --- |
-| a number older than the write (by a minute or more) | Nothing arrived. The rule decides anew. |
+| the number the write started from, since the same moment | Nothing arrived. The rule decides anew; a `put_back` is sent again. |
 | after a raise: more than before it | It arrived: the ledger gets its row, with `answer: lost`. |
 | after a raise: as much as before, or less, and changed since | Not known: it may have arrived and been sold. It is entered as above, so its units count as sold and are not offered a second time. |
 | after a lowering: more than it asked for | The rule decides anew, from the number that is there. |
 | after a lowering: as few as it asked for, or fewer | Not known: the units may have been sold. No ledger row, so they count as sold. |
-| after a `put_back`: anything | It is sent once and never again. The stock is the shop's; a person sets the number in Shopify if needed. |
+| after a `put_back`: anything else | It may have arrived, so it is not sent again. The stock is the shop's; a person sets the number in Shopify if needed. |
 
 Where it is not known, the app may offer too few of the owner's units, never
 units that were sold. The product's page names the write and says what to do:
-units that are still there are recorded as a purchase. The simulation
+units that are still there are recorded as a purchase. An answer that comes
+after a reading settled the write enters nothing a second time. The simulation
 (`take_over_simulation_spec.rb`) loses one write in three.
-
-
 
 ### Purchases
 
@@ -1861,11 +1886,17 @@ take-over, less what was sold since (`Stock::Policy.put_back`), never below 0
 and never more than it had. With 5 in the shop, cut to 2, and one sold: 4.
 
 * Where the app changed nothing, the stock is the shop's again at once: by the
-  ledger, by the shop's number read after the app's last write, and with no
-  write [without an answer](#a-write-without-an-answer).
+  ledger, with the shop's number read after the app's last write, and with no
+  write [without an answer](#a-write-without-an-answer) still open. Whatever
+  the shop has then stays, also more than at the take-over: those units are
+  not the app's.
+* After a cut without an answer that the shop's number may show, nobody knows
+  whether the units were taken away or sold. They count as sold, so the number
+  stays, and the page says what the shop had and to compare it in Shopify.
 * Otherwise the next maintenance run writes the number, a person's or the
   scheduled run's, as a compare-and-set, and enters it in the ledger as
-  `put_back`. It is sent again only where the shop refused it. Until then the variant is still kept, the rule no longer
+  `put_back`. It is sent again only where the shop refused it, or where its
+  number shows that nothing arrived. Until then the variant is still kept, the rule no longer
   applies to it, and the page says "given back, not written yet". It is also
   done once the shop shows that number by itself.
 * The units stated at the take-over no longer count (their purchase is

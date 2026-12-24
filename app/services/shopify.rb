@@ -22,6 +22,9 @@ module Shopify
 
   # Shopify kept answering "throttled" although the client waited.
   class ThrottledError < Error; end
+  # An HTTP 429. THROTTLED is Shopify's own answer before it runs a request;
+  # a bare 429 may come from anywhere on the way, so it proves nothing.
+  class RateLimitedError < ThrottledError; end
 
   # The request did not get a usable answer: network, HTTP status, or a body
   # that is not what the API promises.

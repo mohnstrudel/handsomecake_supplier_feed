@@ -44,12 +44,14 @@ module Admin
     def give_back_text(variant)
       had = variant.had_at_take_over
       return "the app does not know what the shop had before" if had.nil?
-      return "the app changed nothing, so nothing is written" if variant.as_taken_over?
+      return "the app changed nothing, so nothing is written" if variant.as_taken_over? && !variant.stock_answer_lost?
 
       back = Stock::Policy.put_back(had: had, offered: variant.offered, available: variant.shop_available)
       return "the shop had #{had} at the take-over; its number now is not known yet" if back.leaves?
 
-      "the shop had #{had} at the take-over, #{back.sold} sold since: #{back.write?(variant.shop_available) ? "#{variant.shop_available} → #{back.target}" : "#{back.target} stays"}"
+      # A cut without an answer is not in the ledger: its units are among the sold ones, and nobody knows whether they are.
+      since = variant.stock_answer_lost? ? "sold since, or taken away by a write the shop did not answer" : "sold since"
+      "the shop had #{had} at the take-over, #{back.sold} #{since}: #{back.write?(variant.shop_available) ? "#{variant.shop_available} → #{back.target}" : "#{back.target} stays"}"
     end
 
     # A stock write the shop did not answer: what was sent, what the app makes
@@ -64,9 +66,17 @@ module Admin
       when nil then "#{sent} Nothing is written until the shop's number was read again."
       when "once" then "#{sent} The app sends this only once and writes nothing more. The last reading showed #{variant.shop_available}. Check the number in Shopify and correct it there if needed."
       else
+        unless variant.managed?
+          return "#{sent} It is not known whether it arrived or the units were sold. The shop had #{variant.had_at_take_over} at the take-over and has #{variant.shop_available} now. " \
+                 "Check the number in Shopify and correct it there if needed."
+        end
+
         "#{sent} It is not known whether it arrived, so the app counts #{units} as sold. If you still have units of your own that are not on offer, record them as a purchase."
       end
     end
+
+    # A variant of the listing a lost pair may be made with again.
+    def free_listed_words(listed) = [ listed.name.presence || listed.variant_key, listed.scale.presence, listed.availability&.tr("_", " ") ].compact.uniq.join(" · ")
 
     # --- StoreMate's export (docs/SHOPIFY.md, "StoreMate's export") ---
 
