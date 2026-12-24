@@ -543,6 +543,7 @@ RSpec.describe "Admin shop section", type: :request do
         expect(form).to be_nil
         expect(html.at_css("#push-and-activate-refusal").text.squish).to eq(
           "“Push & activate” is not offered. The app cannot add everything the plan names, so the button would leave a draft it could not activate: #{by_hand} " \
+          "That is done in the shop's Seal Subscriptions app: add the product to the subscription rule of that name. " \
           "Create the draft under \"Step by step\", settle that by hand, then read the shop (the button \"Read the shop (dry run)\")."
         )
         # The push shows what its step said, not only that it was skipped.
@@ -556,7 +557,10 @@ RSpec.describe "Admin shop section", type: :request do
         get tab(prepared)
         expect(shop.product["status"]).to eq("DRAFT")
         expect(form).to be_nil
-        expect(html.at_css("#push-and-activate-refusal").text.squish).to include("The draft lacks something the app does not add: #{by_hand} Settle that by hand, then read the shop")
+        expect(html.at_css("#push-and-activate-refusal").text.squish).to include(
+          "The draft lacks something the app does not add: #{by_hand} That is done in the shop's Seal Subscriptions app: add the product to the subscription rule of that name. " \
+          "Settle that by hand, then read the shop"
+        )
 
         shop.join_group(shop.product["id"], SealHelpers::SEAL_GROUP)
         travel(1.second) do

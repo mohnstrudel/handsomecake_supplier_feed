@@ -63,7 +63,6 @@ RSpec.describe Shopify::PushAndActivate do
     last
   end
 
-  # What the page says of the chain that ended, read from the rows (Shopify::Overview#chain_outcome).
   # A write one of whose requests the shop did not answer: what it did is not known.
   def in_doubt(prepared, operation = "CreateProduct")
     shop.respond(operation, status: 502, body: "")
@@ -72,6 +71,7 @@ RSpec.describe Shopify::PushAndActivate do
     shop.respond(operation, nil)
   end
 
+  # What the page says of the chain that ended, read from the rows (Shopify::Overview#chain_outcome).
   def page_says(prepared) = Shopify::Overview.new(prepared.reload).chain_outcome&.first
 
   READ = described_class::READ
@@ -148,6 +148,13 @@ RSpec.describe Shopify::PushAndActivate do
 
       expect(rows(prepared, after: basis.id)).to eq([ %w[dry\ run complete planned], %w[dry\ run activate planned], %w[write activate done] ])
       expect(shop.mutations).to eq([ [ "UpdateProduct", { "product" => { "id" => shop.product["id"], "status" => "ACTIVE" } } ] ])
+    end
+
+    it "lets the dry run of an activation plan the status and nothing else, whatever the push shown had planned" do
+      like = ->(action, *names) { ShopPush.new(dry_run: true, action: action, steps: names.map { |name| { "name" => name, "status" => "planned" } }) }
+
+      expect(described_class.unseen(like.call("activate", "activate"), like.call("create", "images"))).to be_empty
+      expect(described_class.unseen(like.call("activate", "activate", "images"), like.call("create", "images"))).to eq(%w[images])
     end
 
     it "goes straight to the activation from a person's dry run of the activation that still holds" do
@@ -336,7 +343,7 @@ RSpec.describe Shopify::PushAndActivate do
       expect(described_class.by_hand(last)).to eq([ "Seal is not configured (SEAL_API_TOKEN): \"Partial Payments\" has to be assigned by hand." ])
       expect(shop.mutations).to be_empty
       said = "The app cannot add everything the plan names, so the button would leave a draft it could not activate: Seal is not configured (SEAL_API_TOKEN): " \
-             "\"Partial Payments\" has to be assigned by hand. Create the draft under \"Step by step\", settle that by hand, then read the shop (the button \"Read the shop (dry run)\")."
+             "\"Partial Payments\" has to be assigned by hand. That is done in the shop's Seal Subscriptions app: add the product to the subscription rule of that name. Create the draft under \"Step by step\", settle that by hand, then read the shop (the button \"Read the shop (dry run)\")."
       expect(page_says(prepared)).to eq("Nothing was written. #{said}")
       expect(offer(prepared).refusal).to eq(said)
     end
@@ -397,7 +404,7 @@ RSpec.describe Shopify::PushAndActivate do
       expect(rows(prepared, after: basis.id)).to eq([ %w[write create incomplete] ])
       expect(codes(last)).to include("still_missing")
       missing = "The shop did not show publication when the draft was read back, although the push sent it. Read the shop (the button \"Read the shop (dry run)\"): that dry run says " \
-                "what a push would send now, and \"Complete & activate\" is offered from it. What the shop still lacks after a second write is added in the shop by hand."
+                "whether the shop shows it by now, what a push would still send, or what is added in the shop by hand."
       expect(page_says(prepared)).to eq("#{CREATED}, not activated. #{missing}")
       expect(shop.product["status"]).to eq("DRAFT")
       expect(waits).to be_empty
@@ -422,10 +429,40 @@ RSpec.describe Shopify::PushAndActivate do
       end
     end
 
+    it "sends what is left of a request the shop kept in part: another request than the one it did not keep" do
+      prepared = prepared_in
+      draft(prepared)
+      lacking = %w[scale edition_size]
+      shop.product["metafields"]["nodes"].reject! { |field| lacking.include?(field["key"]) }
+      shop.forget("SetMetafields")
+      expect(draft(prepared)).to have_attributes(action: "complete", status: "incomplete")
+
+      dry_run(prepared)
+      expect(offer(prepared).refusal).to start_with("The last write sent metafields, and")
+      # A person adds one of the two in the shop: what a push sends now was not sent before.
+      field = Shopify::ProductPlan.call(prepared.reload).metafields.detect { |entry| entry["key"] == "scale" }
+      shop.product["metafields"]["nodes"] << { "key" => "scale", "type" => field["type"], "value" => Shopify::Mutations.metafield_value(field) }
+      expect(described_class.planned(dry_run(prepared))).to eq(%w[metafields])
+      expect(offer(prepared)).to have_attributes(kind: :complete, refusal: nil)
+    end
+
+    it "does not send a request again the shop did not keep where another one of that write was refused" do
+      prepared = prepared_in
+      shop.forget("Publish")
+      shop.refuse("RegisterTranslations", "No")
+      failed = draft(prepared)
+      shop.accept("RegisterTranslations")
+
+      expect(failed).to have_attributes(action: "create", status: "failed")
+      expect(described_class.planned(dry_run(prepared))).to eq(%w[translations sales_channels])
+      expect(offer(prepared).refusal).to start_with("The last write sent sales channels, and the shop did not show it")
+    end
+
     it "is not offered where the push shown names something no push adds, until a reading finds it in place" do
       prepared = prepared_in(seal: false)
       basis = dry_run(prepared)
       by_hand = "Seal is not configured (SEAL_API_TOKEN): \"Partial Payments\" has to be assigned by hand."
+      in_seal = "That is done in the shop's Seal Subscriptions app: add the product to the subscription rule of that name."
 
       expect(described_class.by_hand(basis)).to eq([ by_hand ])
       expect(offer(prepared)).to have_attributes(kind: :push, refusal: a_string_starting_with("The app cannot add everything the plan names, so the button would leave a draft it could not activate: #{by_hand}"))
@@ -433,7 +470,7 @@ RSpec.describe Shopify::PushAndActivate do
       # Pushed on its own, the draft lacks the plan: a write says so as its dry run does.
       last = draft(prepared)
       expect(last).to have_attributes(status: "incomplete")
-      lacking = "The draft lacks something the app does not add: #{by_hand} Settle that by hand, then read the shop (the button \"Read the shop (dry run)\"): " \
+      lacking = "The draft lacks something the app does not add: #{by_hand} #{in_seal} Settle that by hand, then read the shop (the button \"Read the shop (dry run)\"): " \
                 "once that dry run no longer names it, the button is offered again."
       expect(offer(prepared).refusal).to eq(lacking)
       expect(described_class.next_step(lacking)).to eq(:read)
@@ -651,6 +688,9 @@ RSpec.describe Shopify::PushAndActivate do
       expect(in_place.call).to be(false)
       stated.call(0)
       expect(in_place.call).to be(false)
+      # A reading without a number states none.
+      stated.call(nil)
+      expect(in_place.call).to be(false)
       # One unit left: the rule leaves what is on offer.
       stated.call(1)
       expect(in_place.call).to be(true)
@@ -663,6 +703,72 @@ RSpec.describe Shopify::PushAndActivate do
       expect(in_place.call).to be(true)
       stated.call(3)
       expect(in_place.call).to be(true)
+      stated.call(nil)
+      expect(in_place.call).to be(false)
+    end
+
+    it "takes no 0 for in place of a variant whose starting stock the import does not know: the rule says nothing of it" do
+      prepared = prepared_in
+      prepared.supplier_product.update_columns(last_scraped_at: Time.current, availability: "preorder", last_error: nil)
+      written = draft(prepared)
+      # The process was killed between the creating call and the variants' rows: a reading pairs the variant, and it is not managed.
+      StockEntry.where(shop_variant_id: prepared.shop_variants.select(:id)).delete_all
+      ShopVariant.where(id: prepared.shop_variants.select(:id)).delete_all
+      ShopPush.where(id: written.id).delete_all
+      sku = prepared.variants.sole.sku
+      shop.stock!(sku, 0)
+
+      travel(1.second) do
+        dry_run(prepared, maintain: true)
+        expect(prepared.shop_variants.reload.sole).to have_attributes(managed_since: nil, shop_available: 0)
+        expect(offer(prepared).refusal).to include("The app writes no stock for #{sku} (the shop states 0 at its location) now")
+        shop.stock!(sku, 1)
+        dry_run(prepared, maintain: true)
+        dry_run(prepared)
+        expect(offer(prepared)).to have_attributes(kind: :activate, refusal: nil)
+      end
+    end
+
+    context "of two variants" do
+      before do
+        attributes[:variants] = [
+          { variant_key: "regular", name: "Regular", options: { "Edition" => "Regular" }, full_price: BigDecimal("300") },
+          { variant_key: "naughty", name: "Naughty", options: { "Edition" => "Naughty" }, full_price: BigDecimal("520") }
+        ]
+      end
+
+      it "asks for the stock of every variant of the plan, also of one the import cannot tell in the shop's product" do
+        # The shop's editions are read before the product is prepared: the variants get theirs from it.
+        @shop = WritableShop.new(self)
+        @seal = seal_with
+        Shopify::ReferenceSync.call(client: shopify_client)
+        prepared = prepare(supplier_listing(**attributes)).prepared.reload
+        expect(prepared).to be_ready
+        prepared.supplier_product.update_columns(last_scraped_at: Time.current, availability: "preorder", last_error: nil)
+        written = draft(prepared)
+        expect(prepared.shop_variants.count).to eq(2)
+        ShopPush.where(id: written.id).delete_all
+        gone = prepared.shop_variants.order(:id).last
+        node = shop.product["variants"]["nodes"].detect { |variant| variant["id"] == gone.shopify_variant_id }
+        StockEntry.where(shop_variant_id: gone.id).delete_all
+        ShopVariant.where(id: gone.id).delete_all
+        shop.product["variants"]["nodes"].delete(node)
+
+        travel(1.second) do
+          dry_run(prepared, maintain: true)
+          # The other variant's number is in place, and that is not enough.
+          expect(prepared.shop_variants.reload.sole).to have_attributes(shop_available: 2)
+          expect(offer(prepared).refusal).to eq(
+            "#{described_class::UNVERIFIED}: activated now, it could be visible without that stock. " \
+            "The app cannot tell which variant of the shop's product is #{gone.sku}, so it does not know its stock. " \
+            "See that the shop's product has that variant, with that SKU, then read the stock again (the button \"Check stock and prices (dry run)\")."
+          )
+          shop.product["variants"]["nodes"] << node
+          dry_run(prepared, maintain: true)
+          dry_run(prepared)
+          expect(offer(prepared)).to have_attributes(kind: :activate, refusal: nil)
+        end
+      end
     end
 
     it "where the shop cannot be read for the activation: the sentence says so, and not that the draft differs" do

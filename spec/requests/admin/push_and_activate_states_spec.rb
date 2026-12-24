@@ -215,9 +215,19 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
     end
   end
 
+  # What happens after the POST and before the job looks at the product.
+  def at_job
+    allow(Shopify::PushAndActivate).to receive(:new).and_wrap_original do |original, *arguments, **options|
+      yield
+      original.call(*arguments, **options)
+    end
+  end
+
   def age(prepared) = ShopPush.where(id: prepared.shop_pushes.last.id).update_all(created_at: 31.minutes.ago)
   def failing(operation) = shop.respond(operation, status: 502, body: "")
   def working(*operations) = -> { operations.each { |operation| shop.respond(operation, nil) } }
+  # Seal does not answer, whatever it is asked (seal_with: it does again).
+  def seal_down(status: 502) = stub_request(:any, /\A#{Regexp.escape(SealHelpers::SEAL_BASE)}/).to_return(status: status, body: "")
 
   # --- a new product ------------------------------------------------------------------
 
@@ -285,7 +295,8 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
 
       expect(state).not_to be_offered
       expect(state.refusal).to include("The app cannot add everything the plan names, so the button would leave a draft it could not activate",
-                                       "Seal is not configured (SEAL_API_TOKEN): \"Partial Payments\" has to be assigned by hand.",
+                                       "Seal is not configured (SEAL_API_TOKEN): \"Partial Payments\" has to be assigned by hand. " \
+                                       "That is done in the shop's Seal Subscriptions app: add the product to the subscription rule of that name.",
                                        "Create the draft under \"Step by step\", settle that by hand, then read the shop (the button \"#{READ_SHOP}\").")
       # The push says so itself: the page shows what a step says.
       expect(state.latest).to include("selling plan: Seal is not configured (SEAL_API_TOKEN): \"Partial Payments\" has to be assigned by hand.")
@@ -305,6 +316,99 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
       travel 2.seconds
       press(prepared, READ_SHOP)
       expect(shown(prepared)).to have_attributes(button: "Activate in #{SHOP}")
+      expect(walk(prepared)).to have_attributes(active: true)
+    end
+
+    it "is not offered where Seal has no rule of the plan's name, and says what to look at in Seal" do
+      prepared = prepared_in
+      seal_with(name: "Another rule")
+      press(prepared, READ_SHOP)
+
+      state = expect_a_next_step(prepared)
+
+      expect(state).not_to be_offered
+      expect(state.refusal).to include("Seal has no rule, or more than one, with the name \"Partial Payments\": it has to be assigned by hand. That is done in the shop's Seal Subscriptions app: " \
+                                       "see that exactly one subscription rule has that name, and add the product to it.")
+      seal_with
+      travel 2.seconds
+      press(prepared, READ_SHOP)
+      expect(walk(prepared)).to have_attributes(active: true)
+    end
+
+    it "is not offered on a dry run that could not ask Seal, and is once Seal answers" do
+      prepared = prepared_in
+      seal_down
+      press(prepared, READ_SHOP)
+
+      # Nothing stands in the way of the push, and what it would do about the instalment plan is not known.
+      expect(rows(prepared).last).to eq("dry/create/planned")
+      state = expect_a_next_step(prepared)
+      expect(state).not_to be_offered
+      expect(state.refusal).to end_with("The dry run could not find out everything a push would send (selling plan: Seal answered HTTP 502.). " \
+                                        "Read the shop again (the button \"#{READ_SHOP}\"): once that dry run reads it all, the button is offered from it.")
+      walk(prepared, steps: 2)
+      expect(sent).to be_empty
+
+      seal_with
+      expect(walk(prepared)).to have_attributes(active: true)
+    end
+
+    it "says of a dry run that could not read the shop, or did not begin, that and not that the product changed" do
+      prepared = read
+
+      # Broken before it had a plan, and after it.
+      { "ExistingVariants" => "dry/-/blocked", "PushScopes" => "dry/create/blocked" }.each do |operation, row|
+        failing(operation)
+        press(prepared, READ_SHOP)
+        shop.respond(operation, nil)
+        expect(rows(prepared).last).to eq(row)
+        state = expect_a_next_step(prepared)
+        expect(state).not_to be_offered
+        expect(state.refusal).to end_with(Shopify::PushAndActivate::UNREADABLE)
+      end
+      # Another run held the product's lock.
+      allow(Imports::Lock).to receive(:with_prepared_product).and_yield(false)
+      press(prepared, READ_SHOP)
+      allow(Imports::Lock).to receive(:with_prepared_product).and_call_original
+      expect(expect_a_next_step(prepared).refusal).to include("The latest dry run read nothing: The product is being worked on right now.").and end_with(Shopify::PushAndActivate::READ)
+
+      expect(walk(prepared)).to have_attributes(active: true)
+    end
+
+    it "ends before it creates anything where its own dry run could not ask Seal" do
+      prepared = read
+
+      state = clicked(prepared, calm: -> { seal_with }) do
+        age(prepared)
+        seal_down
+      end
+
+      expect(rows(prepared).last(2)).to eq(%w[dry/create/planned dry/create/planned])
+      expect(sent).to be_empty
+      expect(state.outcome).to start_with("Nothing was written. The dry run could not find out everything a push would send (selling plan: Seal answered HTTP 502.).")
+      expect(state).not_to be_offered
+      expect(walk(prepared)).to have_attributes(active: true)
+    end
+
+    it "does not offer \"Activate\" where Seal lists the product and the shop does not show the plan on it, until it does" do
+      prepared = read
+      # Seal takes the product into its rule, and its group in the shop does not get it.
+      allow(shop).to receive(:join_group)
+
+      state = clicked(prepared)
+
+      expect(rows(prepared).last).to eq("write/create/incomplete")
+      expect(state.outcome).to include("The shop did not show selling plan when the draft was read back")
+      press(prepared, READ_SHOP)
+      expect(prepared.reload.shop_pushes.last.steps.sole).to include("name" => "selling_plan", "status" => "ok", "operation" => "seal: nothing to do")
+      state = expect_a_next_step(prepared)
+      expect(state).not_to be_offered
+      expect(state.refusal).to include("The draft lacks something the app does not add: Seal's rule lists the product already, and the shop does not show the instalment plan on it")
+      walk(prepared, steps: 2)
+      expect(shop.product["status"]).to eq("DRAFT")
+
+      allow(shop).to receive(:join_group).and_call_original
+      shop.join_group(shop.product["id"], SealHelpers::SEAL_GROUP)
       expect(walk(prepared)).to have_attributes(active: true)
     end
 
@@ -409,6 +513,42 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
       expect(shop.product["status"]).to eq("DRAFT")
     end
 
+    it "counts a starting stock as lost where the push was stopped right after it created the product" do
+      prepared = read
+
+      # The shop does not show the product it has just created yet: the push stops, and compared nothing.
+      state = clicked(prepared, calm: working("ProductState")) do
+        shop.lose_stock!
+        shop.on("CreateProduct") { shop.respond("ProductState", shopify_ok({ "product" => nil })) }
+      end
+
+      expect(rows(prepared).last).to eq("write/create/blocked")
+      expect(state.outcome).to start_with("The product was created as a draft, not activated: it could not be read back (the push was stopped")
+                           .and end_with("so its starting stock is not known to be in the shop. #{Shopify::PushAndActivate::STOCK_READ}")
+      press(prepared, READ_SHOP)
+      state = expect_a_next_step(prepared)
+      expect(state).not_to be_offered
+      expect(state.refusal).to include(Shopify::PushAndActivate::UNVERIFIED)
+      walk(prepared, steps: 3)
+      expect(shop.product["status"]).to eq("DRAFT")
+
+      shop.stock!(prepared.variants.sole.sku, 2)
+      expect(walk(prepared, steps: 6)).to have_attributes(active: true)
+    end
+
+    it "sends to the stock's dry run again where that one could not read the stock" do
+      prepared = read
+      clicked(prepared) { shop.lose_stock! }
+      failing("StockLevels")
+      press(prepared, CHECK_STOCK)
+      shop.respond("StockLevels", nil)
+
+      expect(rows(prepared).last).to eq("dry/maintain/blocked")
+      state = expect_a_next_step(prepared)
+      # It says nothing of what the app would write: nobody is told to set the number by hand.
+      expect(state.refusal).to end_with("activated now, it could be visible without that stock. #{Shopify::PushAndActivate::STOCK_READ}")
+    end
+
     it "leaves a draft with an image the shop gave up on" do
       prepared = read
 
@@ -454,6 +594,23 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
       # Published in the shop by hand, the draft lacks nothing.
       shop.product["resourcePublicationsV2"]["nodes"] = Shopify::ProductPlan.call(prepared.reload).publications.map { |channel| { "isPublished" => false, "publication" => { "id" => channel["id"] } } }
       expect(walk(prepared)).to have_attributes(active: true)
+    end
+
+    it "does not send the same translations a second time where the shop did not keep them" do
+      prepared = read
+
+      clicked(prepared) { shop.forget("RegisterTranslations") }
+
+      expect(rows(prepared).last).to eq("write/create/incomplete")
+      press(prepared, READ_SHOP)
+      state = expect_a_next_step(prepared)
+      expect(prepared.reload.shop_pushes.last.steps).to match([ a_hash_including("name" => "translations", "status" => "planned") ])
+      expect(state).not_to be_offered
+      expect(state.refusal).to include("The last write sent translations, and the shop did not show it when the draft was read back")
+      registered = sent.count("RegisterTranslations")
+      walk(prepared)
+      expect(sent.count("RegisterTranslations")).to eq(registered)
+      expect(shop.product["status"]).to eq("DRAFT")
     end
 
     it "ends before the activation where the switch was turned off meanwhile" do
@@ -578,6 +735,42 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
       expect(Shopify::PushAndActivate.doubt(prepared)).to be_nil
       expect(sent.count("UpdateProduct")).to eq(1)
       expect(walk(prepared)).to have_attributes(active: true)
+    end
+
+    it "says where the shop took the status and the product could not be read back, and is no doubt" do
+      prepared = read
+
+      state = clicked(prepared, calm: working("ProductState")) do
+        shop.on("UpdateProduct") { |variables| failing("ProductState") if variables.dig("product", "status") }
+      end
+
+      expect(rows(prepared).last).to eq("write/activate/failed")
+      expect(state.outcome).to eq("The product was created as a draft. The status was sent and the shop accepted it, and reading the product back failed. " \
+                                  "Read the shop (the button \"#{READ_SHOP}\"): it says whether the product is active.")
+      expect(Shopify::PushAndActivate.doubt(prepared)).to be_nil
+      walk(prepared, steps: 1)
+      expect(shown(prepared)).to have_attributes(active: true, form: nil)
+    end
+
+    it "says what the shop said where it refused the status, and is no doubt" do
+      prepared = read
+
+      state = clicked(prepared, calm: -> { shop.accept("UpdateProduct") }) { shop.on("Publish") { shop.refuse("UpdateProduct", "Not now") } }
+
+      expect(rows(prepared).last).to eq("write/activate/failed")
+      expect(state.outcome).to eq("The product was created as a draft. The draft was not activated: the shop refused the status (Not now). #{Shopify::PushAndActivate::READ}")
+      expect(Shopify::PushAndActivate.doubt(prepared)).to be_nil
+      expect(walk(prepared)).to have_attributes(active: true)
+    end
+
+    it "says once why it ended where that still keeps the button away" do
+      prepared = read
+
+      state = clicked(prepared) { at_job { prepared.update_columns(run_requested_at: Time.current) } }
+
+      expect(rows(prepared).last).to eq("write/-/blocked")
+      expect(state.outcome).to eq("Nothing was sent. #{Shopify::PushAndActivate::BEING_PREPARED}")
+      expect(state).to have_attributes(form: nil, refusal: nil)
     end
 
     it "says where the status was sent and the product did not read back as active" do
@@ -715,6 +908,34 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
       expect(state).not_to be_offered
       walk(prepared, steps: 2)
       expect(shop.product["status"]).to eq("ARCHIVED")
+    end
+
+    it "is not offered while Seal cannot be asked about a draft that lacks the instalment plan: its activation would be refused" do
+      prepared = drafted
+      shop.product["sellingPlanGroups"]["nodes"].clear
+      seal_down(status: 401)
+      press(prepared, READ_SHOP)
+
+      state = expect_a_next_step(prepared)
+
+      expect(rows(prepared).last).to eq("dry/complete/planned")
+      expect(state).not_to be_offered
+      expect(state.refusal).to include("could not find out everything a push would send (selling plan: Seal rejected the token (HTTP 401).)")
+      walk(prepared, steps: 2)
+      expect(shop.product["status"]).to eq("DRAFT")
+    end
+
+    it "is not offered for a draft whose variant a person deleted in the shop, and names it" do
+      prepared = drafted
+      shop.product["variants"]["nodes"].clear
+      press(prepared, READ_SHOP)
+
+      state = expect_a_next_step(prepared)
+
+      expect(state).not_to be_offered
+      expect(state.refusal).to include("The draft lacks something the app does not add: Variant ", "was not found among the 0 variants of the shop's product")
+      walk(prepared, steps: 2)
+      expect(shop.product["status"]).to eq("DRAFT")
     end
 
     it "sends nothing where a person activated it meanwhile" do
