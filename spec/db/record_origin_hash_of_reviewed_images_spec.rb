@@ -1,5 +1,5 @@
 require "rails_helper"
-require Rails.root.join("db/migrate/20261223100100_record_origin_hash_of_reviewed_images")
+require Rails.root.join("db/migrate/20261223180100_record_origin_hash_of_reviewed_images")
 
 # The verdicts taken before prepared_images.origin_hash existed (#120): the
 # origin's hash is content_hash where the record of the step "image_review"

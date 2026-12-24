@@ -1,5 +1,5 @@
 require "rails_helper"
-require Rails.root.join("db/migrate/20261223100200_retry_steps_given_up_for_a_recompressed_picture")
+require Rails.root.join("db/migrate/20261223180200_retry_steps_given_up_for_a_recompressed_picture")
 
 # The steps given up because the supplier's CDN had compressed a picture
 # again (#120) are taken up by the scheduled run by itself.
