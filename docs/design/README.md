@@ -7,19 +7,13 @@ soft shadow, buttons can be pressed, words of state are pills, headings and
 figures are set narrow, and a strip of masking tape lies on what waits for a
 person.
 
-#111 is built in five pull requests, and this file says what is there:
-
-| Step | Brings |
-| --- | --- |
-| 1, the foundation | the colours and the three grounds, the fonts, the components, the frame, the sign-in page. Every page wears the new look in the arrangement #77 gave it |
-| 2, the dashboard | the page a day starts on, arranged as the preview has it: the strip of figures, who waits with their names, what is still on offer though the supplier no longer delivers, the automation with its limits, the model cost |
-| 3 | the lists' |
-| 4 | the product page's |
-| 5 | the further pages, and the end of the `zinc` classes |
+#111 was built in five steps: the foundation (the colours and the three
+grounds, the fonts, the components, the frame, the sign-in page), the
+dashboard, the lists, the product page, and the further pages.
 
 The stylesheet has one file per area (`components/base`, `frame`,
-`dashboard`, `lists`, `product`, `rest`), so that the steps do not touch one
-another's files. What more than one area uses belongs in `base`.
+`dashboard`, `lists`, `product`, `rest`), so that work on
+one area does not touch another's file. What more than one area uses belongs in `base`.
 
 ## The preview and the mockups
 
@@ -102,10 +96,6 @@ state is petrol (`accent-soft`).
 | `--shadow-card` | a hairline of shade, an edge of 1 px, a soft shadow below | tiles |
 | `--font-sans`, `--font-display` | Barlow; Barlow Condensed | text; headings, figures, buttons, labels |
 | `--spacing-rail`, `--spacing-phonebar` | 116 px, 62 px | the frame |
-
-`*-strong` and `*-solid` are second names of a tone's `-ink` that a few views
-of #77 still use. A page that is rebuilt names the `-ink`; the last step of
-#111 removes them.
 
 **Contrast.** Text reaches 4.5:1 on every surface it stands on, and a mark
 (the border of a field, a bar of the chart, the focus ring) 3:1, on all three
@@ -203,7 +193,7 @@ where it stands.
 | --- | --- | --- |
 | Button | `btn` with `btn-primary`, `btn-secondary`, `btn-danger`, `btn-ghost`, `btn-main`; `btn-sm` (32 px instead of 38), `btn-icon` (square, for an icon alone) | An ink border on a tile. `btn-primary` is petrol with an ink edge below, which gives way when pressed; `btn-danger` the same in the error colour, for a confirmation that writes; `btn-main` the same in yellow and larger, for the one main action of a page where it is a person's turn, one per page and never on a confirmation. `btn-ghost` is an underlined word. Disabled, or in a form that is being sent (`form[data-sending]`, the mark of `submit_controller.js`), a button is flat, in the colour `disabled`. |
 | Badge | `Admin::UiHelper#badge(text, tone = nil, icon: nil)` → `badge badge-success`, `-review`, `-error`, `-info`, `-ai`, `-accent`, `-neutral` | A pill. A status is always text; the colour and an icon only support it. `ai` is for a model's work alone, `accent` (petrol) for a word that is no state. |
-| Tile | `card`, `card-title`, `card-subtitle`, `card-link` | `card` sets the surface, never the padding. `card-title` has the room of a tile without padding; in one that has its own (`p-4`) it takes `p-0`. `card-subtitle` is a sentence that belongs to the title, directly under it (the bracketed sentences of Stock, Purchases and Discounts). |
+| Tile | `card`, `card-title`, `card-subtitle` | `card` sets the surface, never the padding. `card-title` has the room of a tile without padding; in one that has its own (`p-4`) it takes `p-0`. `card-subtitle` is a sentence that belongs to the title, directly under it (the bracketed sentences of Stock, Purchases and Discounts). |
 | Tape | `tape` on a title, `tape-inside` in a tile with its own padding, `tape-note`; `Admin::UiHelper#tape_title` | "Tape" above. |
 | Marker | `mark-wait` | A stroke of the tape's soft yellow under a line that waits, one per row. |
 | Label | `label-text` | A small label over a value or a column: Condensed, muted, no capitals. |
@@ -214,10 +204,8 @@ where it stands.
 | Logo | `admin/shared/_logo` (`variant: :rail`, `:mark`) | The one logo; the favicon is the same file. |
 | Navigation | `rail`, `nav-item`, `nav-item-child`; `phonebar`, `phonebar-item`; `Admin::NavigationHelper` | The page's entry carries `aria-current="page"`; an item of the phone bar also `"true"` on the other pages it stands for. |
 | Pill | `pill` | A small rounded label that is no status. |
-| Status line | `status-line` | Shop import's status bar: one card, a list of entries, from 768 px in a row with a divider between two of them. No row starts with a divider, a wrapped row neither: every entry draws its divider at its start, and the list is moved left by a divider and its room and cut off there (`clip-path`), so no entry is told apart by its place. |
 | Key figure | `stats` (the list), `stat`, `stat-wait`; inside it `stat-value`, `stat-label`, `stat-note` | A tile that is a link: a large figure in Condensed, its label beside it and a sentence under both. `stat-wait` is the tape's yellow, for the one figure that waits for a person, and only while it is above 0. |
 | Row link | `list-row` | A row of a card's list that is one link, as a grid; the view gives the columns (`grid-cols-[…]`) and the lines (`divide-y divide-line`). |
-| Icon tile | `icon-tile` with `icon-tile-info`, `-review`, `-error`, `-success`, `-ai`, `-accent`, `-neutral` | A soft square behind an icon, 36 px. |
 | Switch of two or three | `segmented`, `segmented-item` | Links or buttons beside each other, each with its border; the chosen one is petrol and carries `aria-current="true"` or `aria-pressed="true"`. Where they replace a Turbo frame they are in, `segmented_controller.js` on the frame puts the focus back on the chosen link once the frame has rendered (the link that was followed is gone by then); it moves no focus on a page that is loaded. |
 | Table in a tile | `table-tile` | Hairlines between the rows, an ink line under the head, a row turns `subtle` under the pointer; the room at the sides is the table's own. On the dashboard `dash-table` beside it makes blocks of the rows below 768 px, with the table's roles written out, so that nothing scrolls sideways and a row still reads as one. |
 | Label strip | `label-strip` | A `<dl>` in cells: a small label over its value, lines between them. How many stand beside each other is the view's; `numbers-strip` beside it writes the values as figures and links ("More numbers" of the dashboard). |

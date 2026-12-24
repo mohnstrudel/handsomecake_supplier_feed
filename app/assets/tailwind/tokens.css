@@ -63,15 +63,6 @@
   /* The chart: an earlier day's bar; today's is primary-deep */
   --color-chart-bar: #45838B;
 
-  /* Older names of the tones that a few views still use. They go with the last step of #111. */
-  --color-ai-strong: #7A4E00;
-  --color-success-strong: #2A6418;
-  --color-success-solid: #2A6418;
-  --color-review-strong: #874800;
-  --color-review-solid: #874800;
-  --color-error-strong: #A5261B;
-  --color-info-strong: #3344A8;
-
   /* The three grounds as samples, for the discs of the choice: each is that ground's canvas */
   --color-ground-cream: #F3EAD6;
   --color-ground-sage: #E1EADC;

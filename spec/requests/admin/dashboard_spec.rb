@@ -864,7 +864,7 @@ RSpec.describe "Admin dashboard", type: :request do
       expect(body.at_css("turbo-frame")["id"]).to eq("ai-usage")
       # What the frame's controller puts the focus on once the frame has rendered: the link chosen now.
       expect(body.css("[data-segmented-target='chosen']").map { |link| [ link.text, link["href"], link["aria-current"] ] }).to eq([ [ "30D", "/admin?days=30", "true" ] ])
-      expect(body.css("h1, nav, aside, header, .stat, .status-line")).to be_empty
+      expect(body.css("h1, nav, aside, header, .stat")).to be_empty
       expect(body.css("#ai-days tbody tr").size).to eq(30)
       expect(body.at_css("#ai-today").text.squish).to eq("Today 0.1412 of 3.00 USD 2.8588 USD left")
       expect(response.body).not_to include("<html", "Waits for a person", "Latest products")
