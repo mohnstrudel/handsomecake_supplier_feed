@@ -156,6 +156,15 @@ RSpec.describe "The design tokens" do
     expect(Admin::ImportsHelper::REASON_TONES.values.join(" ")).not_to match(PALETTE)
   end
 
+  # Step 3 of #111: the marker lies where a person is asked for something, and what a finger presses in a list is 44 px high.
+  it "draws the lists' links 44 px high for a finger, and the marker nowhere in their stylesheet: a reason carries it" do
+    lists = Rails.root.join("app/assets/tailwind/components/lists.css").read
+
+    expect(lists).to match(/@media \(width < 48rem\) or \(pointer: coarse\) \{(?:(?!\n  \}\n).)*\.list-link,.*?min-height: 2\.75rem;/m)
+    expect(lists).not_to include("--color-tape")
+    expect(Admin::ImportsHelper::Reason.members).to include(:waits)
+  end
+
   # The product page is rebuilt (#77, PR 4a and 4b): its head with the label, the work area of the tab "Prepared data" with the section
   # "Shop", the stock and the successor panels, the page that confirms a write, the tabs "Supplier data" and "History",
   # the page that imports one product, and the helpers that word them.

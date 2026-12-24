@@ -1,39 +1,36 @@
-<%# The status bar of Shop import: what the scheduled run may write (the mode pill), its last run, the last reading of
-    the shop's stock, the model work where it is off, what needs a look, and two folded parts with the whole of the
-    scheduled run and of the stock. Every number is a reader's (Admin::StatusLine, Admin::ShopNumbers,
-    Stock::Status); a stock that was not read is said to be unknown, never 0. -%>
+<%# The status line of Shop import (#111): what the scheduled run may write (the mode pill), its last run, the last reading
+    of the shop's stock, the model work where it is off, what needs a look, and two folded parts with the whole of the
+    scheduled run and of the stock. One line on the page and no tile, so that the list starts high; it wraps where there
+    is more to say. Every number is a reader's (Admin::StatusLine, Admin::ShopNumbers, Stock::Status); a stock that was
+    not read is said to be unknown, never 0. -%>
 <% model_work, model_tone = model_work_note(@ai_blocker, @budget) %>
-<section class="card mt-6" aria-labelledby="import-status">
+<section class="list-status" aria-labelledby="import-status">
   <h2 id="import-status" class="sr-only">Status</h2>
-  <div class="status-line">
-    <ul>
-      <li id="mode"><%= mode_pill(@mode) %></li>
-      <li id="status-run"><%= status_entry(:run, @status.run) %></li>
-      <li id="status-shop"><%= status_entry(:shop, @status.shop) %></li>
-      <% if @stock["not_at_target"].positive? %>
-        <li><%= link_to badge(pluralize(@stock["not_at_target"], "variant") + " not at the rule's number", :warn), "#stock", class: "rounded-lg" %></li>
-      <% end %>
-      <% if @stock["listings_closed"].positive? %>
-        <li><%= link_to badge(pluralize(@stock["listings_closed"], "product") + " with a closed or gone listing still on offer", :warn), "#stock", class: "rounded-lg" %></li>
-      <% end %>
-      <% if @stock["not_read"].positive? %>
-        <li><%= link_to badge("stock unknown for #{pluralize(@stock['not_read'], 'variant')}", :neutral), "#stock", class: "rounded-lg" %></li>
-      <% end %>
-      <% if @successors_proposed.positive? %>
-        <li><%= link_to "#{@successors_proposed} with a successor proposed", admin_imports_path(successor: "proposed"), class: "rounded text-info-ink underline" %></li>
-      <% end %>
-      <li id="not-prepared" class="whitespace-nowrap text-muted"><%= pluralize(@not_taken_in, "supplier listing") %> not prepared</li>
-    </ul>
-  </div>
+  <ul>
+    <li id="mode"><%= mode_pill(@mode) %></li>
+    <li id="status-run"><%= status_entry(:run, @status.run) %></li>
+    <li id="status-shop"><%= status_entry(:shop, @status.shop) %></li>
+    <% if @stock["not_at_target"].positive? %>
+      <li><%= link_to badge(pluralize(@stock["not_at_target"], "variant") + " not at the rule's number", :warn), "#stock", class: "rounded-lg" %></li>
+    <% end %>
+    <% if @stock["listings_closed"].positive? %>
+      <li><%= link_to badge(pluralize(@stock["listings_closed"], "product") + " with a closed or gone listing still on offer", :warn, icon: "triangle-exclamation-point"), "#stock", class: "rounded-lg" %></li>
+    <% end %>
+    <% if @stock["not_read"].positive? %>
+      <li><%= link_to badge("stock unknown for #{pluralize(@stock['not_read'], 'variant')}", :neutral), "#stock", class: "rounded-lg" %></li>
+    <% end %>
+    <% if @successors_proposed.positive? %>
+      <li><%= link_to "#{@successors_proposed} with a successor proposed", admin_imports_path(successor: "proposed"), class: "rounded text-primary underline" %></li>
+    <% end %>
+    <li id="not-prepared" class="whitespace-nowrap text-muted"><%= pluralize(@not_taken_in, "supplier listing") %> not prepared</li>
+  </ul>
   <%# What the model work cost is on the dashboard (#77). Here one line, and only when model work is off or a budget stops it:
       grey where the owner switched it off or set no budget, amber where a key is missing or a budget is used up (decision T). %>
   <% if model_work %>
-    <p id="model-work" class="mx-4 mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control px-4 py-2 text-sm font-medium <%= model_tone == :warn ? "bg-review-soft text-review-ink" : "bg-subtle text-ink" %>">
+    <p id="model-work" class="<%= model_tone == :warn ? "bg-review-soft text-review-ink" : "bg-subtle text-ink" %>">
       <%= model_work %> <%= link_to "Costs and budgets", admin_root_path(anchor: "ai"), class: "rounded underline" %>
     </p>
   <% end %>
-  <div class="flex flex-wrap gap-x-6 gap-y-2 border-t border-line px-4 py-2.5">
-    <%= render "automation", last_run: @last_run, dry_runs: @dry_runs %>
-    <%= render "stock" %>
-  </div>
+  <%= render "automation", last_run: @last_run, dry_runs: @dry_runs %>
+  <%= render "stock" %>
 </section>

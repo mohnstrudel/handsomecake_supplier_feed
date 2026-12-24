@@ -108,7 +108,7 @@ RSpec.describe "Admin plain sentences, done as they say", type: :request do
   end
   def write_stock(prepared) = write(prepared, "Write the stock and prices…")
 
-  WRITE_STOCK = "Press \"Check stock and prices (dry run)\". If it finds something to write, press \"Write the stock and prices…\" and confirm.".freeze
+  WRITE_THE_STOCK = "Press \"Check stock and prices (dry run)\". If it finds something to write, press \"Write the stock and prices…\" and confirm.".freeze
 
   describe "the variants" do
     it "names the one without an edition, and not the ones that have theirs (M3)" do
@@ -399,7 +399,7 @@ RSpec.describe "Admin plain sentences, done as they say", type: :request do
       prepared = created
       regular = node["price"]
       discount(prepared, 50)
-      expect(@flash).to eq("Discount saved. It is not in the shop yet. #{WRITE_STOCK}")
+      expect(@flash).to eq("Discount saved. It is not in the shop yet. #{WRITE_THE_STOCK}")
 
       look_for_stock(prepared)
       expect(node["price"]).to eq(regular)
@@ -407,7 +407,7 @@ RSpec.describe "Admin plain sentences, done as they say", type: :request do
       expect(node).to include("compareAtPrice" => regular)
 
       press("End the discount")
-      expect(@flash).to eq("Discount ended. The shop still shows it. #{WRITE_STOCK}")
+      expect(@flash).to eq("Discount ended. The shop still shows it. #{WRITE_THE_STOCK}")
       look_for_stock(prepared)
       write_stock(prepared)
       expect(node).to include("price" => regular, "compareAtPrice" => nil)
@@ -418,7 +418,7 @@ RSpec.describe "Admin plain sentences, done as they say", type: :request do
       node["compareAtPrice"] = "9999.00"
       discount(prepared, 50)
       look_for_stock(prepared)
-      expect(said("compare_at_in_shop")).to include("#{sku} already has a crossed-out price in the shop, so your discount does not start. Remove the crossed-out price in Shopify. #{WRITE_STOCK}")
+      expect(said("compare_at_in_shop")).to include("#{sku} already has a crossed-out price in the shop, so your discount does not start. Remove the crossed-out price in Shopify. #{WRITE_THE_STOCK}")
 
       node["compareAtPrice"] = nil
       look_for_stock(prepared)
@@ -436,7 +436,7 @@ RSpec.describe "Admin plain sentences, done as they say", type: :request do
       press("End the discount")
       node["price"] = "1.00"
       look_for_stock(prepared)
-      expect(said("discount_changed_in_shop")).to include("Set them in Shopify to #{price} and #{regular} (crossed out) again. #{WRITE_STOCK}")
+      expect(said("discount_changed_in_shop")).to include("Set them in Shopify to #{price} and #{regular} (crossed out) again. #{WRITE_THE_STOCK}")
 
       node.merge!("price" => price, "compareAtPrice" => regular)
       look_for_stock(prepared)
@@ -486,7 +486,7 @@ RSpec.describe "Admin plain sentences, done as they say", type: :request do
       prepared.supplier_product.update_columns(last_error: { "class" => "Http::StatusError", "message" => "…" }, last_scraped_at: 3.days.ago)
       allow(Shopify::Maintenance).to receive(:read_listings)
       look_for_stock(prepared)
-      expect(said("supplier_unknown")).to include("#{sku}, so the stock stays as it is. Press \"Re-fetch details\" on the tab \"Supplier data\". When it is done, come back. #{WRITE_STOCK}")
+      expect(said("supplier_unknown")).to include("#{sku}, so the stock stays as it is. Press \"Re-fetch details\" on the tab \"Supplier data\". When it is done, come back. #{WRITE_THE_STOCK}")
 
       prepared.supplier_product.update_columns(last_error: nil, last_scraped_at: Time.current)
       look_for_stock(prepared)
@@ -500,7 +500,7 @@ RSpec.describe "Admin plain sentences, done as they say", type: :request do
       shop.sell(sku, 2)
       Imports::Decisions.new(prepared, by: admin.email).pause("Checking.")
       look_for_stock(prepared)
-      expect(said("refill_waits")).to include("Press \"Read the shop (dry run)\": it says what is in the way. When that is settled, come back to the stock. #{WRITE_STOCK}")
+      expect(said("refill_waits")).to include("Press \"Read the shop (dry run)\": it says what is in the way. When that is settled, come back to the stock. #{WRITE_THE_STOCK}")
 
       look(prepared, "Read the shop (dry run)")
       expect(said("on_hold")).to eq("A person paused this product. Press \"Release\".")
@@ -518,7 +518,7 @@ RSpec.describe "Admin plain sentences, done as they say", type: :request do
       write_stock(prepared)
       code = html.css("#latest-push [data-problem]").map { |found| found["data-problem"] }.first
       expect(%w[preview_outdated stock_changed_meanwhile]).to include(code)
-      expect(said(code)).to end_with(WRITE_STOCK)
+      expect(said(code)).to end_with(WRITE_THE_STOCK)
       shop.sell(sku, 1)
       look_for_stock(prepared)
       write_stock(prepared)
@@ -588,7 +588,7 @@ RSpec.describe "Admin plain sentences, done as they say", type: :request do
 
         with_env("IMPORT_AUTOMATION" => "activate", "IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP) do
           visit(prepared)
-          expect(html.at_css("#scheduled-activation").text.squish).to end_with("The shop offers more of a variant than there is. #{WRITE_STOCK}")
+          expect(html.at_css("#scheduled-activation").text.squish).to end_with("The shop offers more of a variant than there is. #{WRITE_THE_STOCK}")
           look_for_stock(prepared)
           expect(shop.stock_of(sku)).to eq(2)
           write_stock(prepared)
@@ -740,7 +740,7 @@ RSpec.describe "Admin plain sentences, done as they say", type: :request do
       expect(said("stock_not_taken_over")).to include("The shop had this product before the app, so the app does not touch its stock. To let the app keep it, use \"Take the stock over\".")
 
       press("Take the stock over", units: { ShopVariant.sole.id.to_s => "1" })
-      expect(@flash).to eq("The app keeps the stock from now on. #{WRITE_STOCK}")
+      expect(@flash).to eq("The app keeps the stock from now on. #{WRITE_THE_STOCK}")
       look_for_stock(prepared)
       expect(said("stock_not_taken_over")).to be_nil
       expect(shop.stock_of("dragon-studio-messmer")).to eq(5)

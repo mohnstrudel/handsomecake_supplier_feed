@@ -131,7 +131,9 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    scrollbar-width: none;
+    /* Where the window is too low for every entry, the bar says that the list goes on. */
+    scrollbar-color: color-mix(in srgb, var(--color-rail-text) 60%, transparent) transparent;
+    scrollbar-width: thin;
   }
 
   .nav-item {
@@ -254,6 +256,8 @@
       inset: 0.5rem auto 0.5rem 0.5rem;
       width: min(20rem, calc(100vw - 3.5rem));
       padding: 0.875rem 0.625rem 0.625rem;
+      /* A phone on its side is too low for the entries and the open profile: the drawer scrolls, and the entries keep some room. */
+      overflow-y: auto;
       visibility: hidden;
       translate: calc(-100% - 1rem);
       transition: translate 150ms ease, visibility 150ms ease;
@@ -277,6 +281,14 @@
     .rail .nav-item-child {
       padding-inline-start: 2.875rem;
       font-size: 1.0625rem;
+    }
+
+    .rail-list {
+      min-height: 8.25rem;
+    }
+
+    .rail > :not(.rail-list) {
+      flex-shrink: 0;
     }
 
     .rail-profile[open] > .rail-panel {

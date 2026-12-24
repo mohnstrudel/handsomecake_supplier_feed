@@ -19,28 +19,28 @@
     <%= link_to path, data: { turbo_frame: "_top" }, tabindex: -1, class: "block" do %><%= render "admin/shared/thumbnail", url: product.thumbnail_url, large: !shop.excluded? %><% end %>
   </td>
   <td role="cell" data-cell="product">
-    <%= link_to product.title, path, data: { turbo_frame: "_top", context_target: "link" }, title: product.title, class: "line-clamp-2 rounded font-semibold text-ink hover:underline" %>
-    <% if facts.any? %><div class="mt-0.5 text-muted"><%= facts.join(" · ") %></div><% end %>
-    <div class="mt-0.5 text-xs text-muted cards:hidden"><%= [ ("##{product.external_id}" if product.external_id), product.supplier.slug ].compact.join(" · ") %></div>
+    <%= link_to product.title, path, data: { turbo_frame: "_top", context_target: "link" }, title: product.title, class: "list-name" %>
+    <% if facts.any? %><div class="list-meta"><%= facts.join(" · ") %></div><% end %>
+    <div class="list-meta list-id cards:hidden"><%= [ ("##{product.external_id}" if product.external_id), product.supplier.slug ].compact.join(" · ") %></div>
   </td>
-  <td role="cell" data-cell="attention" class="cards:-order-1 <%= 'cards:hidden @max-[56rem]/product-list:hidden' if flags.empty? %>">
+  <td role="cell" data-cell="attention" class="cards:-order-1 <%= 'cards:hidden @max-[61rem]/product-list:hidden' if flags.empty? %>">
     <% if flags.any? %>
-      <div class="flex flex-wrap gap-1"><%= safe_join(flags.map { |words, tone| badge(words, tone) }, " ") %></div>
+      <div class="list-state flex flex-wrap gap-1"><%= safe_join(flags.map { |words, tone| badge(words, tone) }, " ") %></div>
     <% else %>
       <span class="text-muted">—</span>
     <% end %>
   </td>
-  <td role="cell" data-cell="price" class="whitespace-nowrap font-semibold tabular-nums text-ink @min-[56rem]/product-list:text-right">
+  <td role="cell" data-cell="price" class="whitespace-nowrap font-medium tabular-nums text-ink">
     <%= product.published? ? price_range(product) : tag.span("—", class: "font-normal text-muted") %>
   </td>
   <td role="cell" data-cell="state">
-    <div class="flex flex-wrap gap-1"><%= badge product.extraction_status %> <%= badge product.availability %></div>
-    <div class="mt-1 whitespace-nowrap text-xs text-muted cards:hidden"><%= pluralize(product.variants_count, "variant") %> · <%= pluralize(product.images_count, "image") %></div>
+    <div class="list-state flex flex-wrap gap-1"><%= badge product.extraction_status %> <%= badge product.availability %></div>
+    <div class="list-meta whitespace-nowrap cards:hidden"><%= pluralize(product.variants_count, "variant") %> · <%= pluralize(product.images_count, "image") %></div>
   </td>
   <td role="cell" data-cell="shop" class="cards:hidden"><%= render "shop_link", product: product, entry: shop %></td>
   <td role="cell" data-cell="time" class="text-muted cards:hidden">
     <%= timestamp(product.first_picture_at, fallback: "no date") %>
-    <div class="mt-0.5 whitespace-nowrap text-xs">found <%= timestamp(product.first_seen_at) %></div>
+    <div class="list-meta whitespace-nowrap">found <%= timestamp(product.first_seen_at) %></div>
   </td>
   <td role="cell" data-cell="action" class="hidden cards:block cards:mt-auto">
     <%= link_to path, data: { turbo_frame: "_top" }, class: "btn btn-secondary btn-sm w-full" do %>Open<span class="sr-only"> <%= product.title %></span><% end %>

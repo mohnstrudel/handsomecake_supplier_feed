@@ -9,18 +9,22 @@
   </summary>
   <div class="rail-panel">
     <p class="text-sm"><span class="block text-muted">Signed in as</span><span class="block font-medium [overflow-wrap:anywhere]"><%= email %></span></p>
-    <%# The ground (#111): a person's own taste, on their row of admin_users. Three buttons of one form; the one in use is pressed. %>
-    <%= form_with url: admin_ground_path, method: :patch do %>
-      <fieldset>
-        <legend class="label-text mb-1">Ground</legend>
-        <div class="ground-choice">
-          <% AdminUser::GROUNDS.each do |ground| %>
-            <button type="submit" name="ground" value="<%= ground %>" class="ground-item" aria-pressed="<%= current_admin.ground == ground %>">
-              <span class="ground-sample <%= Admin::NavigationHelper::GROUND_SAMPLES.fetch(ground) %>" aria-hidden="true"></span><%= ground.capitalize %>
-            </button>
-          <% end %>
-        </div>
-      </fieldset>
+    <%# The ground (#111): a person's own taste, on their row of admin_users. Three buttons of one form; the one in use is pressed.
+        Only on a page that was asked for (GET): the choice leads back to its address, and a page that answers a form (a confirmation,
+        a refused value, the one-time secret of an app) has none to come back to. %>
+    <% if request.get? || request.head? %>
+      <%= form_with url: admin_ground_path, method: :patch do %>
+        <fieldset>
+          <legend class="label-text mb-1">Ground</legend>
+          <div class="ground-choice">
+            <% AdminUser::GROUNDS.each do |ground| %>
+              <button type="submit" name="ground" value="<%= ground %>" class="ground-item" aria-pressed="<%= current_admin.ground == ground %>">
+                <span class="ground-sample <%= Admin::NavigationHelper::GROUND_SAMPLES.fetch(ground) %>" aria-hidden="true"></span><%= ground.capitalize %>
+              </button>
+            <% end %>
+          </div>
+        </fieldset>
+      <% end %>
     <% end %>
     <%= button_to admin_logout_path, method: :delete, class: "btn btn-secondary w-full" do %><%= icon "log-out" %>Sign out<% end %>
   </div>

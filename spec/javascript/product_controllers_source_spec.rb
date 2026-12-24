@@ -183,6 +183,10 @@ RSpec.describe "The controllers of the product page" do
   it "copies a text the server wrote and shows the word the server wrote" do
     expect(body("copy", "copy()")).to include("navigator.clipboard.writeText(this.textValue)", 'this.doneTarget.removeAttribute("hidden")')
     expect(body("autogrow", "copy()")).to eq('this.element.setAttribute("data-value", this.areaTarget.value)')
-    expect(body("menu", "close()")).to include('this.element.removeAttribute("open")', "this.buttonTarget.focus()")
+    # The key is spent on what it closed: with the profile open in the drawer, Escape leaves the drawer open (#111).
+    # A panel over the page (the lists' "More filters", #111) closes when the focus goes on, and leaves the focus where it went.
+    expect(body("menu", "left(event)")).to start_with("const to = event.relatedTarget if (!to || this.element.contains(to)) return").and include('position === "absolute"', 'this.element.removeAttribute("open")')
+    expect(body("menu", "left(event)")).not_to include("focus()")
+    expect(body("menu", "close(event)")).to include("event.stopPropagation()", 'this.element.removeAttribute("open")', "this.buttonTarget.focus()")
   end
 end
