@@ -910,15 +910,22 @@ Read `docs/IMPORT.md` first.
   "Exclusive: Extra Kim Dokja Bust"; `VersionLines#extra`): the
   supplier's words for that extra, only where the rule for two options
   (#116) made an `Exclusive` of the product from them and every
-  `Exclusive` is a variant with the extra, else no line and no note. The
+  `Exclusive` is a variant with the extra, and only where they surely name
+  a thing: they end with a word of `VersionLines::THINGS` and hold none of
+  `TRADE_TALK`. Else no line, and a note where the words are there. The
   edition keeps its name.
   In the other languages (the plan's part 3; docs/IMPORT.md, "The languages
   of a line") a name stays as it is (`Imports::LineNames`), code joins the
   letters of a set, and any other line is translated with the description
   in the same call (`Ai::Prompts::Translation`, step `translation`) and
   checked by code, a language's lines all or none; without a usable
-  translation the English line stands and `translation_incomplete` says so.
-  A translation keeps the English line it is of and is shown for no other.
+  translation an earlier one of the same line stands, else the English
+  line, and `translation_incomplete` says so, quoting the lines, until a
+  person wrote them (`Imports::State` reads it anew). A translation keeps
+  the English line it is of and is shown for no other; one a person typed
+  beside an English line that changed meanwhile is refused, not saved for
+  the new one. Only a product the shop does not have is asked about its
+  lines or waits for them.
   A wrong line is worse than none: in doubt there is no line. A line
   passes the checks of `VersionLines#passes?` (its length, a word that
   says something, no shop talk, address, quantity, scale or supplier's
@@ -943,14 +950,22 @@ Read `docs/IMPORT.md` first.
     a line for a label no active variant holds;
   * the lines in the step `translation`'s input or in its request where
     there is none to translate: that request keeps its instructions, its
-    schema, its version and its cache key, and the records hold; a name, a
-    label or the letters of a set in the question; or a change of the
+    schema, its version and its cache key, and the records hold; a name
+    or the letters of a set in the question, or anything about a line but
+    its label and its text; or a change of the
     sentence or the list for the lines without a new `LINES_VERSION`;
   * a translated line that did not pass every check of
     `Ai::Tasks::Translate`, some of a language's lines without the others,
-    a second try of the lines, or a description left untranslated because
-    of them;
-  * a translation shown for another English line than it is of; a person's
+    a second try of the lines, or a description left untranslated, asked
+    for anew or replaced because of them;
+  * the lines in the translation of a product the shop has, before part 4:
+    in its input, its question, its reasons, or a wait of its state, its
+    push, its activation or its maintenance run;
+  * a name demanded of a translation where it may be ordinary words
+    (`LineNames#stands?`), a language detection, or an answer read by its
+    order and not by its labels;
+  * a translation shown or saved for another English line than it is of, or
+    a refused one that is lost from the page; a person's
     line in a language written over, or its lock taken from the English
     line or from the description's translations;
   * a line from a value that states another letter than the variant
@@ -962,9 +977,10 @@ Read `docs/IMPORT.md` first.
   * a line about an `Exclusive` that the supplier words itself, whose
     extra has no words of its own ("Yes", "With DLC"), of which there are
     several, or that a person put on a variant without the extra; words
-    for the extra from the option's name or the description; a note or a
-    wait where there is none; or a word in `NO_EXTRA` without an example
-    in the spec;
+    for the extra from the option's name or the description; a wait where
+    there is none; a line for words that do not end with a thing of the
+    list, or a word in `THINGS` or `TRADE_TALK` without an example in the
+    spec;
   * a person's line sent for other variants than it was written for, or
     deleted or overwritten because its letter moved;
   * a step in `Imports::Pipeline::CREATED_WITH` whose result is not part

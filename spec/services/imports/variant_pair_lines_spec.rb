@@ -509,6 +509,14 @@ RSpec.describe Imports::VersionLines, "the line of an Exclusive that comes from 
     expect(rule(given.merge(extra => [ "Exclusive C", "manual" ])).extra).to eq("Extra Kim Dokja Bust")
   end
 
+  # No letter, no label: there is no field a note could send a person to.
+  it "reads no extra where no letter stands with the Exclusive" do
+    found = rule(given("No", "Extra fee").transform_values { |edition| edition.split.first }, tier: [ "No", "Extra fee" ])
+
+    expect(found.labels).to be_empty
+    expect([ found.extra, found.unnamed_extra ]).to eq([ nil, nil ])
+  end
+
   it "has the label where a letter or the set stands with the tier, held by every variant of the tier" do
     expect(described_class.labels([ "Regular A", "Exclusive A" ])).to eq(%w[A Exclusive])
     expect(described_class.labels([ "A", "Exclusive Combo" ])).to eq(%w[A Combo Exclusive])

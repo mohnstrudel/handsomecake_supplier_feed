@@ -557,9 +557,14 @@ successor panel, the section "Shop", the steps and the supplier's listings
   was written, the muted text says that it is kept and not sent, and a
   checkbox with its label ("Still right for A") belongs to the same
   form; the same under a person's line in another language whose English
-  line changed ("Still right for A in German"). For a product the shop
+  line changed ("Still right for A in German"). Words typed in another
+  language beside an English line that changed meanwhile come back in their
+  field, which has the focus and is marked invalid, with "Not saved: …" in
+  `text-error-ink` below it and the alert above; the page does not reload
+  itself then. For a product the shop
   has, a sentence says that a description the shop has there is not
-  changed (one it lacks is added by a person's push, with the lines).
+  changed, and that these lines are not translated any more (one it lacks
+  is added by a person's push, with the lines).
 * **The save bar** (`_savebar`): while a form is changed, "Unsaved
   changes" and the button of each changed form at the foot of the window;
   leaving the page, or sending another of its forms, asks first, and the

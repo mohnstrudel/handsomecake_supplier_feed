@@ -906,17 +906,27 @@ languages of a line"). Which lines are names is code's
 * **Without such a line the request is the one of before**, byte for byte:
   its instructions, its schema, version 1 and its cache key
   (`spec/services/ai/tasks/text_tasks_spec.rb` pins the digest). With lines
-  the block ends with "Line 1: …", the instructions get one sentence, the
-  schema a list `lines` per language, and the version is `1+lines.1`. A
+  the block ends with "Line A: …", the instructions get one sentence, the
+  schema a list `lines` of a label and a text per language, and the version
+  is `1+lines.2`. A
   change of that sentence or list raises the suffix; a change of the rest
   raises `VERSION`, for both.
-* **The lines are data**, in the block, without their labels: the model
-  is not told which version is which, and cannot change a label.
-* **Code decides** per language, all lines or none: their number, none
-  empty, at most 80 characters, no two alike, no money amount, no number
-  the line has not, and every name kept (`LineNames#kept?`). It asks for no
-  second try of the lines. Where the answer with lines is refused or lacks
-  a part of the description, the request without lines is asked once.
+* **The lines are data**, in the block, each under its label ("A",
+  "Exclusive"), and answered under it, so that no answer is read by its
+  order. The labels are code's: an answer that lacks one, repeats one or
+  has another is not used. Nothing else is said of the versions.
+* **Code decides** per language, all lines or none: every label once, none
+  empty, at most 80 characters, no two alike whose lines are not, no money
+  amount, the same numbers in the same digits, not the English line itself
+  where that has "with", "without" or "and", and a name kept where it
+  surely stands as one (`LineNames#kept?`). It asks for no second try of
+  the lines: a language without keeps the translations it has of the same
+  lines. Where the answer with lines is refused or lacks a part of the
+  description, the request without lines is asked once, unless the
+  description was translated before: then it stays as it is.
+* **Only for a product the shop does not have.** A line reaches the shop
+  with the write that creates the product; one of the shop is asked about
+  its description alone, with the request of before.
 * **What it costs**: one question for a product that has such a line, once,
   a few words longer than the translation it had. `bin/rails
   imports:version_lines` counts these products before anything is asked.
@@ -1488,7 +1498,7 @@ and a `VERSION`.
 | `ContentReview` | `content_review` | 1 |
 | `ProductAnalysis` | `product_analysis` | 3 |
 | `ProductCopy` | `product_copy` | 1; `1+<digest>` for a text a person saved ([The description prompt](#the-description-prompt)) |
-| `Translation` | `translation` | 1; `1+lines.1` with lines of the versions ([The lines of the versions](#the-lines-of-the-versions)) |
+| `Translation` | `translation` | 1; `1+lines.2` with lines of the versions ([The lines of the versions](#the-lines-of-the-versions)) |
 | `FranchiseResolution` | `franchise_resolution` | 1 |
 | `ListingComparison` | `listing_comparison` | 1 |
 | `VariantOptions` | `variant_options` | 4 |

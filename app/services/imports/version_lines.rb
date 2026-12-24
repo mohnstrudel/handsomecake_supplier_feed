@@ -381,7 +381,7 @@ module Imports
       return @extra if defined?(@extra)
 
       exclusive = @variants.select { |variant| self.class.exclusive?(variant.edition) }
-      made = @pair&.with_extra && exclusive.any? { |variant| variant.origin == "derived" }
+      made = @pair&.with_extra && labels.include?(EXCLUSIVE) && exclusive.any? { |variant| variant.origin == "derived" }
       @extra = (@pair.with_extra if made && exclusive.all? { |variant| variant.options[@pair.tier].to_s.squish == @pair.with_extra.squish })
     end
 
