@@ -705,6 +705,9 @@ sight in the blocks, not out of reach.
   the table (`form="sorting-form"`), which stands above the table with its
   one button, "Save the sorting", and holds nothing else; below a table of
   more than eight rows the button stands a second time, for the same form.
+  Beside its radio buttons each row carries a hidden field of the same
+  form with what the page shows for it (`shown[<id>]`), so that a save
+  writes only what a person changed.
   A franchise nobody sorted shows the badge "not sorted" and, in words, the
   proposal the form preselects and the number it comes from; a sorted one
   shows who chose it and when. A proposed franchise shows "chosen with
@@ -714,8 +717,13 @@ sight in the blocks, not out of reach.
   `data-confirm-standing`. Above the form, one sentence says whether the
   scheduled run keeps the distance of side products now and what to do
   (`data-sorting-use`): no franchise is main yet; the run creates nothing
-  by itself at the moment; or the rule, with a link to the side products
-  that waited 14 days in Shop import.
+  by itself at the moment, and why (its stage, no shop named, an
+  administrator's stop); or the rule. Once a franchise is main it adds
+  that a side product that waited 14 days stays a person's also if its
+  franchise is sorted as main afterwards, with a link to those products
+  in Shop import. A second sentence counts the franchises nobody sorted
+  that the form can save (`data-unsorted`), and a third the proposed ones,
+  which get main or side with "Confirm" (`data-sorted-with-confirm`).
 * **In the shop**: the entry's name, "No entry", "Not read", "Not linked
   yet" (the shop has the entry under a spelling of the franchise) or
   "Linked to an entry the shop no longer shows", and under it the latest

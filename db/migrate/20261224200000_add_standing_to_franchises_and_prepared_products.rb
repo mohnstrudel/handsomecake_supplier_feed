@@ -1,4 +1,4 @@
-# Main or side (#121; owner, 2026-12-24: "Ja, so eine Einstellung pro
+# Main or side (#121; owner, 2026-12-23: "Ja, so eine Einstellung pro
 # Franchise finde ich gut."): a person says of each franchise whether it is
 # one of the shop's main franchises or a side one, on the page "Franchises",
 # and may set one product apart from its franchise.

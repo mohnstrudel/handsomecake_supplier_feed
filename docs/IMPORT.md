@@ -2127,7 +2127,7 @@ category.
 ### Main and side
 
 Each franchise is a main franchise of the shop or a side one, and a person
-says which (#121; owner, 2026-12-24: "Ja, so eine Einstellung pro Franchise
+says which (#121; owner, 2026-12-23: "Ja, so eine Einstellung pro Franchise
 finde ich gut."). The scheduled run reads it for one thing, the distance
 it keeps between side products ("The distance of side products").
 
@@ -2145,9 +2145,15 @@ it keeps between side products ("The distance of side products").
   `no_franchise`). A product without a franchise counts as side.
 * **The sorting** is the column "Main or side" of the page "Franchises":
   two radio buttons per row and one button, "Save the sorting", for the
-  whole table (`Franchises::Directory#sort`). A save writes every franchise
-  the form showed, or nothing where a value is neither. A franchise that
-  has the standing already keeps who said it.
+  whole table (`Franchises::Directory#sort`). The form sends, beside each
+  choice, what the page showed for the row, and a save writes only a
+  person's word: a row they changed, and the preselected proposal of a row
+  nobody had sorted. A row they left as the page showed it is not written,
+  so a page loaded earlier never puts back what another person saved
+  since; an unsorted row somebody sorted otherwise meanwhile stays, and the
+  message names it. A value that is neither main nor side, or a form that
+  does not say what its page showed, saves nothing. A franchise that has
+  the standing already keeps who said it.
 * **The proposal** is what the form preselects for a franchise nobody
   sorted: `main` where the shop has 5 or more products of the franchise
   (`Imports::Standing::PROPOSE_MAIN_FROM`), otherwise `side`. The number is
@@ -2155,10 +2161,18 @@ it keeps between side products ("The distance of side products").
   franchise's entry (the tally of its products' categories, so a product
   without a category is not in it); the page asks the shop nothing. It is a
   hint: nothing is stored until a person saves, and the page says so.
-* **A new franchise** is "not sorted" and listed before the sorted ones.
+* **A new franchise** is "not sorted". The page lists proposed franchises
+  first, then confirmed ones the shop has no entry for, then the other
+  franchises nobody sorted, then the rest, each group by name.
   "Confirm" of a proposed franchise asks for main or side beside the
-  category, with `side` preselected (as built, not the owner's words).
-* **A merge** keeps the remaining franchise's standing.
+  category, with `side` preselected (as built, not the owner's words); such
+  a row has no radio buttons of the table's form, and the page counts as
+  "not sorted yet" only the rows that form can save.
+* **A merge** keeps the remaining franchise's standing. Where nobody
+  sorted the remaining one, it takes the merged franchise's, with who said
+  it and when, so that merging the only main franchise away does not end
+  the distance of side products unsaid. Where one was main and the other
+  side, the message says which holds and where to change it.
 
 No model, count, title or character sorts a franchise or a product, and no
 migration, seed, task or reading of the shop sets a standing. The standing
@@ -2415,6 +2429,7 @@ a person:
 | Code | It waits because |
 | --- | --- |
 | `not_ready` | It is no longer ready, is held, or is not eligible (not counted as waiting). |
+| `side_waited_out` | It is a side product that waited 14 days for its turn: the run no longer creates it, and a person decides ("The distance of side products"). Asked second, before every other reason, so that the product stays on its list whatever else is open; its sentence names the other reason too. |
 | `old_at_first_sight` | Its listing was old at first sight ("What a run takes"). `candidates` leaves it out already (not counted as waiting); asked again under the lock, because the run's own dry run may read the listing again and date its first picture. |
 | `in_shop` | The shop has it: completing it is a person's push (decision D). |
 | `attempted` | The scheduled run set out to create it before: a second attempt is a person's push. |
@@ -2427,8 +2442,7 @@ a person:
 | `not_a_creation` | Its dry run would not create it. |
 | `step_not_planned` | A step of its dry run could not be planned: Seal without exactly one rule of the name, a group this app cannot fill, or Seal could not be asked. |
 | `draft_would_lack` | Its dry run noted something other than `selling_plan_through_seal` and `other_statue_in_shop` (`DraftCheck::NOTES_THAT_PASS`, an allow-list): a missing translation, metafield, type or warehouse location, an instalment plan a person adds, a missing scope, a studio the shop lacks (decision E), a new listing that is sold out, or any note added later. |
-| `preparation_due` | A step whose result is sent with the creating write would run now (`Imports::Pipeline#due_for_creation`: the lines of the letters, #117): the run prepares the product first and creates nothing without what the step writes. Asked for a product nothing else but its turn (the two below) holds back; a dry run made while the step is due is blocked for the same and shows as `dry_run_blocked`. |
-| `side_waited_out` | It is a side product that waited 14 days for its turn: the run no longer creates it, and a person decides ("The distance of side products"). |
+| `preparation_due` | A step whose result is sent with the creating write would run now (`Imports::Pipeline#due_for_creation`: the lines of the letters, #117): the run prepares the product first and creates nothing without what the step writes. Asked for a product nothing else but its turn (the row below) holds back; a dry run made while the step is due is blocked for the same and shows as `dry_run_blocked`. |
 | `side_distance` | It is a side product whose turn has not come: the run passes it over, and creates it once three main products went out or a day passed ("The distance of side products"). |
 
 The write rests on a dry run of this run: the product's latest push where
@@ -2510,7 +2524,7 @@ person's push does. Not the supplier, in the write.
 ### The distance of side products
 
 Side products are not created several in a row (#121; the setting per
-franchise and the list a person decides: owner, 2026-12-24: "Ja, so eine
+franchise and the list a person decides: owner, 2026-12-23: "Ja, so eine
 Einstellung pro Franchise finde ich gut. Und aus der Stau-Liste nichts
 veröffentlichen, das entscheide ich dann manuell"). Whether a product is
 main or side is `Imports::Standing` ("Main and side");
@@ -2534,16 +2548,26 @@ scheduled run's and a person's alike, so a side product a person pushes
 closes the turn for the next. A product the shop had before does not count.
 Main or side is read now, so a franchise a person sorts anew counts as what
 it is. An attempt of the run whose outcome is not known (`scheduled_drafts`
-open, `failed` or `unknown`, without a link) counts as a side product that
-went out where it was one, and does not count as a main product: in doubt,
-more distance. A day is 24 hours, not a calendar day.
+open, `failed` or `unknown`, whose product the import did not link as
+created) counts as a side product that went out where it was one, also
+once a person found the draft in the shop and linked it, and does not
+count as a main product: in doubt, more distance. A day is 24 hours, not a
+calendar day.
+
+**What the rule counts, and what it does not promise.** It counts
+products as they are created, as drafts, not as they go live: the
+activation knows no main or side. So two side products can still stand
+next to each other in the shop where the main drafts between them were not
+activated yet, a person's drafts above all (the run activates only its own;
+"The activations"). And where no main product is created, the 24 hours
+alone open the gate: one side product a day, one after the other.
 
 **What the run does.** It takes the candidates newest listing first, as
 before. A side product whose turn has not come is passed over
 (`side_distance`): no dry run of the drafts, no reading of its listing, no
 attempt, nothing against a limit, and the run goes on with the next
 candidate, so main products behind it are created. The run counts what it
-passed over (`drafts_spaced`) and says so in a note. Both reasons are asked
+passed over (`drafts_spaced`) and says so in a note. The distance is asked
 last, after every other reason of the product, and again before the
 attempt's row.
 
@@ -2551,19 +2575,40 @@ attempt's row.
 when it waits (`draft_waits`, one row per product; `Drafts` is its only
 writer, and no row is ever changed or deleted). From 14 days after that
 moment the product is `side_waited_out`: the run creates it no more,
-whatever the distance says, also while no franchise is main. What ends
-that:
+whatever the distance says, also while no franchise is main. From then on
+it is a person's, product by product (owner, 2026-12-23: "Und aus der
+Stau-Liste nichts veröffentlichen, das entscheide ich dann manuell"):
+nothing hands the list back to the run in bulk. What ends it:
 
 | A person | Then |
 | --- | --- |
 | pushes the product | It is created like any product; a person's push is never held back. |
-| pauses or excludes it | It is no candidate any more. |
-| marks it as a main product, or sorts its franchise as main | The run creates it at its next turn, like any main product. |
+| pauses or excludes it | It leaves the list. |
+| marks that product itself as a main product ("Main or side" on its page) | The run creates it at its next turn, like any main product. |
 
-There is no button that puts a product back in line, and no time limit
-moves: a product that is side again after its 14 days is a person's again.
+Sorting its franchise as main does not end it, nor does a merge into a
+main franchise or another franchise for the product: the product then
+counts as main for the distance of the others, and still waits for its
+person. Its page says so beside "Main or side", in every stage, and the
+page "Franchises" says so under "Main or side". There is no button that
+puts a product back in line, and no time limit moves: a product a person
+marked as main and hands back to its franchise later is a person's again.
 The 14 days count from the first pass-over whatever happened in between (a
 pause, a reason that held the product for a while).
+
+A product that waited out stays on its list ("side product that waited 14
+days, yours to decide") until a person decides, also where something else
+is open by then: its dry run is blocked because the pre-order closed, a
+translation is missing, somebody is at it. `side_waited_out` is asked
+before those reasons, its sentence names the other one ("Something else is
+open too: …"), and `DraftCheck#verdicts` lists such a product after the
+candidates although its latest dry run would create nothing.
+
+**The dry runs.** The run makes no dry run for a product that waited out:
+it would never create it, and a person's button makes one
+(`DryRuns#due_ids`). A side product the run passed over keeps its dry run
+fresh like every candidate, but after all the others, so that it does not
+cost a main product its place within the run's limit.
 
 **What the pages count.** `DraftCheck#verdicts` walks the candidates in the
 run's order and counts each product it lets through as created: of four
@@ -2573,14 +2618,18 @@ the scheduled runs, the filters of Shop import ("side product, its turn has
 not come", "side product that waited 14 days, yours to decide") and the
 daily report read that. A product's page says the sentence beside "Main or
 side" where the run passes the product over, in a stage that creates
-drafts; a row of Shop import names "main product" or "side product" while
-the rule holds; the page "Franchises" says whether the run keeps the
-distance now.
+drafts. The sentence says only what is so: which products were created
+since the last side one, which stand before it in line, and of an attempt
+without a known outcome that it is one. A row of Shop import names "main
+product" or "side product" while the rule holds; the page "Franchises" says
+whether the run keeps the distance now, and that it creates nothing by
+itself where its stage creates no drafts, no shop is named for its writes
+or an administrator stopped them.
 
 **What it leaves alone.** The activation (`Imports::Automation::Activations`)
-knows no main or side: a draft is activated as before. The dry runs, the
-preparation and the stock are untouched. Nothing is sent to the shop for it,
-no model is asked, and the supplier is not contacted.
+knows no main or side: a draft is activated as before. The preparation and
+the stock are untouched. Nothing is sent to the shop for it, no model is
+asked, and the supplier is not contacted.
 
 ### The activations
 

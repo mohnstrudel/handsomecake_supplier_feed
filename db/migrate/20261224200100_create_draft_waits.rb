@@ -1,4 +1,4 @@
-# The distance of side products (#121; owner, 2026-12-24: "Und aus der
+# The distance of side products (#121; owner, 2026-12-23: "Und aus der
 # Stau-Liste nichts veröffentlichen, das entscheide ich dann manuell";
 # docs/IMPORT.md, "The distance of side products"): since when a side
 # product waits for its turn.

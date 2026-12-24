@@ -1,5 +1,5 @@
 module Imports
-  # Main or side (#121; owner, 2026-12-24: "Ja, so eine Einstellung pro
+  # Main or side (#121; owner, 2026-12-23: "Ja, so eine Einstellung pro
   # Franchise finde ich gut."): whether a prepared product is one of the
   # shop's main products or a side product, and whose word that is. The one
   # reader: nothing else works it out.
