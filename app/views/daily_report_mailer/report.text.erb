@@ -20,7 +20,7 @@ NEW PRODUCTS (<%= news["total"] %>)
 
 * <%= report_value(item["title"]) %> (<%= report_state(item) %>)
 <% if item["codes"].present? %>
-  <%= report_codes(item["codes"]) %>
+  <%= report_reasons(item["codes"]) %>
 <% end %>
 <% if (url = report_admin_url(item)) %>
   Prepared data: <%= url %>
@@ -110,7 +110,7 @@ Synchronisations that did not succeed:
 <% if writes && writes["total"].to_i.positive? %>
 Writes to the shop that failed or stayed incomplete:
 <% writes["items"].each do |write| %>
-* <%= report_line(write, "#{report_value(write['action'])} #{write['status']}; #{report_codes(write['codes'])}") %>
+* <%= report_line(write, "#{report_value(write['action'])} #{write['status']}; #{report_reasons(write['codes'])}") %>
 <% end %>
 <% if (more = report_more(writes)) %>
 <%= more %>.
@@ -151,10 +151,10 @@ None in the period.
 
 REVIEW CASES (<%= review["count"] %>)
 <% if review["by_reason"].present? %>
-<%= report_counts(review["by_reason"]) %>
+<%= report_reason_counts(review["by_reason"]) %>
 <% end %>
 <% review.dig("products", "items").to_a.each do |item| %>
-* <%= report_line(item, report_codes(item["codes"])) %>
+* <%= report_line(item, report_reasons(item["codes"])) %>
 <% end %>
 <% if review["products"] && (more = report_more(review["products"])) %>
 <%= more %>.
@@ -174,7 +174,7 @@ Failed (<%= failed["total"] %>):
 
 MISSING METADATA (<%= metadata["products"] %> products)
 <% metadata["codes"].to_a.each do |entry| %>
-<%= report_code(entry["code"]) %> (<%= entry.dig("products", "total") %>):
+<%= report_reason(entry["code"]) %> (<%= entry.dig("products", "total") %>):
 <% entry.dig("products", "items").to_a.each do |item| %>
 * <%= report_line(item) %>
 <% end %>
@@ -190,7 +190,7 @@ WAITING
 <% if (steps = waiting["waiting"]) %>
 Waiting for something: <%= steps["total"] %><%= " (#{steps['by_reason'].map { |entry| "#{entry['step']}: #{report_code(entry['reason'])} #{entry['count']}" }.join(', ')})" if steps["by_reason"].present? %>.
 <% steps.dig("products", "items").to_a.each do |item| %>
-* <%= report_line(item, report_codes(item["codes"])) %>
+* <%= report_line(item, report_reasons(item["codes"])) %>
 <% end %>
 <% if steps["products"] && (more = report_more(steps["products"])) %>
 <%= more %>.
@@ -203,7 +203,7 @@ Ready and not in the shop: <%= ready["total"] %> (latest dry run: <%= report_cou
 <% next if list.nil? || list["total"].to_i.zero? %>
 <%= label %> (<%= list["total"] %>):
 <% list["items"].each do |item| %>
-* <%= report_line(item, (report_codes(item["blockers"]) if item.key?("blockers"))) %>
+* <%= report_line(item, (report_reasons(item["blockers"]) if item.key?("blockers"))) %>
 <% end %>
 <% if (more = report_more(list)) %>
 <%= more %>.
@@ -214,7 +214,7 @@ Ready and not in the shop: <%= ready["total"] %> (latest dry run: <%= report_cou
 <% if drafts && drafts["total"].to_i.positive? %>
 Drafts the import created (<%= drafts["total"] %>):
 <% drafts["items"].each do |item| %>
-* <%= report_line(item, "DRAFT as read #{report_time(item['read_at'], zone)}; activation: #{item['activation'] ? "#{item['activation']['status']} #{report_codes(item['activation']['blockers'])}" : 'no dry run yet'}") %><%= " Shop: #{item['url']}" if item["url"] %>
+* <%= report_line(item, "DRAFT as read #{report_time(item['read_at'], zone)}; activation: #{item['activation'] ? "#{item['activation']['status']} #{report_reasons(item['activation']['blockers'])}" : 'no dry run yet'}") %><%= " Shop: #{item['url']}" if item["url"] %>
 <% end %>
 <% if (more = report_more(drafts)) %>
 <%= more %>.

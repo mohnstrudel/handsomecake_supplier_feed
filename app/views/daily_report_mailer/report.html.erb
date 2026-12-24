@@ -25,7 +25,7 @@
           </td>
           <td>
             <strong><%= report_value(item["title"]) %></strong> <span class="muted">(<%= report_state(item) %>)</span>
-            <% if item["codes"].present? %><br><span class="codes"><%= report_codes(item["codes"]) %></span><% end %>
+            <% if item["codes"].present? %><br><span class="codes"><%= report_reasons(item["codes"]) %></span><% end %>
             <br>
             <% if (url = report_admin_url(item)) %><%= link_to "Prepared data", url %><% end %>
             <% if item["supplier_url"] %> · <%= link_to "Supplier", item["supplier_url"] %><% end %>
@@ -120,7 +120,7 @@
     <p>Writes to the shop that failed or stayed incomplete:</p>
     <ul>
       <% writes["items"].each do |write| %>
-        <li><%= render "product", item: write, extra: "#{report_value(write['action'])} #{write['status']}; #{report_codes(write['codes'])}" %></li>
+        <li><%= render "product", item: write, extra: "#{report_value(write['action'])} #{write['status']}; #{report_reasons(write['codes'])}" %></li>
       <% end %>
     </ul>
     <% if (more = report_more(writes)) %><p><%= more %>.</p><% end %>
@@ -163,10 +163,10 @@
 
 <% if (review = @content["review"]) %>
   <h2>Review cases (<%= review["count"] %>)</h2>
-  <% if review["by_reason"].present? %><p><%= report_counts(review["by_reason"]) %></p><% end %>
+  <% if review["by_reason"].present? %><p><%= report_reason_counts(review["by_reason"]) %></p><% end %>
   <ul>
     <% review.dig("products", "items").to_a.each do |item| %>
-      <li><%= render "product", item: item, extra: report_codes(item["codes"]) %></li>
+      <li><%= render "product", item: item, extra: report_reasons(item["codes"]) %></li>
     <% end %>
   </ul>
   <% if review["products"] && (more = report_more(review["products"])) %><p><%= more %>.</p><% end %>
@@ -185,7 +185,7 @@
 <% if (metadata = @content["missing_metadata"]) %>
   <h2>Missing metadata (<%= metadata["products"] %> products)</h2>
   <% metadata["codes"].to_a.each do |entry| %>
-    <p><strong><%= report_code(entry["code"]) %></strong> (<%= entry.dig("products", "total") %>)</p>
+    <p><strong><%= report_reason(entry["code"]) %></strong> (<%= entry.dig("products", "total") %>)</p>
     <ul>
       <% entry.dig("products", "items").to_a.each do |item| %>
         <li><%= render "product", item: item %></li>
@@ -202,7 +202,7 @@
     <p>Waiting for something: <%= steps["total"] %><% if steps["by_reason"].present? %> (<%= steps["by_reason"].map { |entry| "#{entry['step']}: #{report_code(entry['reason'])} #{entry['count']}" }.join(", ") %>)<% end %>.</p>
     <ul>
       <% steps.dig("products", "items").to_a.each do |item| %>
-        <li><%= render "product", item: item, extra: report_codes(item["codes"]) %></li>
+        <li><%= render "product", item: item, extra: report_reasons(item["codes"]) %></li>
       <% end %>
     </ul>
     <% if steps["products"] && (more = report_more(steps["products"])) %><p><%= more %>.</p><% end %>
@@ -215,7 +215,7 @@
       <p><%= label %> (<%= list["total"] %>):</p>
       <ul>
         <% list["items"].each do |item| %>
-          <li><%= render "product", item: item, extra: (report_codes(item["blockers"]) if item.key?("blockers")) %></li>
+          <li><%= render "product", item: item, extra: (report_reasons(item["blockers"]) if item.key?("blockers")) %></li>
         <% end %>
       </ul>
       <% if (more = report_more(list)) %><p><%= more %>.</p><% end %>
@@ -227,7 +227,7 @@
     <ul>
       <% drafts["items"].each do |item| %>
         <li>
-          <%= render "product", item: item, extra: "DRAFT as read #{report_time(item['read_at'], zone)}; activation: #{item['activation'] ? "#{item['activation']['status']} #{report_codes(item['activation']['blockers'])}" : 'no dry run yet'}" %>
+          <%= render "product", item: item, extra: "DRAFT as read #{report_time(item['read_at'], zone)}; activation: #{item['activation'] ? "#{item['activation']['status']} #{report_reasons(item['activation']['blockers'])}" : 'no dry run yet'}" %>
           <% if item["url"] %> · <%= link_to "Shop", item["url"] %><% end %>
         </li>
       <% end %>

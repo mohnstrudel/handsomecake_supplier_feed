@@ -36,6 +36,18 @@ module Reports
 
       def report_code(code) = code.to_s.tr("_", " ")
 
+      # Why a product waits, or what was in the way of a push, in the words the
+      # product's page and the lists use (PlainWords, #118); the row keeps the
+      # code. What has no words there (why a step waits) stays a code.
+      def report_reason(code)
+        words = [ PlainWords::Reasons, PlainWords::Pushes ].detect { |reader| reader::LABELS.key?(code.to_s) }
+        words ? words.label(code) : report_code(code)
+      end
+
+      # Between semicolons: the words have commas of their own.
+      def report_reasons(codes) = codes.blank? ? UNKNOWN : codes.map { |code| report_reason(code) }.join("; ")
+      def report_reason_counts(counts) = counts.map { |code, count| "#{report_reason(code)}: #{count}" }.join("; ")
+
       def report_codes(codes) = codes.blank? ? UNKNOWN : codes.map { |code| report_code(code) }.join(", ")
 
       # { "a_b" => 2 } as "a b 2, …", or the word for none.
@@ -81,7 +93,7 @@ module Reports
         return dry_run["pushed"] ? "#{UNKNOWN} (the latest push is no dry run of a push)" : "none yet" if dry_run["verdict"].nil?
 
         text = DRY_RUNS.fetch(dry_run["verdict"], report_code(dry_run["verdict"]))
-        dry_run["blockers"].present? ? "#{text}: #{report_codes(dry_run['blockers'])}" : text
+        dry_run["blockers"].present? ? "#{text}: #{report_reasons(dry_run['blockers'])}" : text
       end
 
       # A variant's price: the retail price, or why there is none.
@@ -141,7 +153,7 @@ module Reports
       # What came of the scheduled run's attempt to create a draft.
       def report_draft(item)
         parts = [ item["status"] == "unknown" ? "unknown: its process stopped during the write, look in the shop for it before anything is pushed" : report_code(item["status"]) ]
-        parts << report_codes(item["codes"]) if item["codes"].present?
+        parts << report_reasons(item["codes"]) if item["codes"].present?
         parts << item["steps"].map { |step| "#{report_code(step['step'])} #{step['status']}" }.join(", ") if item["steps"].present?
         parts.join("; ")
       end
@@ -271,13 +283,13 @@ module Reports
 
       def report_activation(item)
         parts = [ item["status"] == "unknown" ? "unknown: its process stopped during the write, look in the shop whether it is active" : report_code(item["status"]) ]
-        parts << report_codes(item["codes"]) if item["codes"].present?
+        parts << report_reasons(item["codes"]) if item["codes"].present?
         parts.join("; ")
       end
 
       def report_stock_attempt(item)
         parts = [ item["status"] == "unknown" ? "unknown: its process stopped during the write, look at the product's stock in the shop" : report_code(item["status"]) ]
-        parts << report_codes(item["codes"]) if item["codes"].present?
+        parts << report_reasons(item["codes"]) if item["codes"].present?
         parts.join("; ")
       end
 
