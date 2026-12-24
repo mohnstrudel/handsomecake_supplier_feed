@@ -91,7 +91,11 @@ RSpec.describe "Admin product page", type: :request do
       expect(page.at_css("main h1").parent.at_css(".badge").text).to eq("not prepared")
       expect(facts).to include("Supplier" => "#{supplier.name} · ID 21789")
       expect(cards.map { |card| card[1] }).to eq([ "Not run.", "Not run.", "No calls." ])
+      expect(review_icon).to eq(icon_of("search"))
     end
+
+    def icon_of(name) = Nokogiri::HTML5.fragment(ApplicationController.helpers.icon(name)).at_css("svg").inner_html
+    def review_icon = page.at_css("main .product-label-link a svg").inner_html
 
     it "leads the cells of the label to the sections that settle them, also from the other tabs" do
       stub_openai_pipeline("product_analysis" => openai_http(openai_answer(AiHelpers::SAMPLE_ANALYSIS.merge("concerns" => [ "The base looks unfinished." ]))))
@@ -100,6 +104,10 @@ RSpec.describe "Admin product page", type: :request do
 
       get tab(product)
       expect(cards[0]).to eq([ "Review", "The base looks unfinished.", "#open-points" ])
+      # Each link says by itself what it is of, in a list of links too; the model's icon stands only while the open finding is a model's.
+      names = page.css("main .product-label-link a").map { |link| link["aria-label"] }
+      expect(names).to include("Review: The base looks unfinished.", "Images: 2 of 2 approved.").and include(a_string_starting_with("In the shop: ")).and include(a_string_starting_with("Model cost: "))
+      expect(review_icon).to eq(icon_of("sparkles"))
       expect(cards[1]).to eq([ "Images", "2 / 2 approved.", "#images" ])
 
       get admin_product_path(product)
@@ -212,6 +220,23 @@ RSpec.describe "Admin product page", type: :request do
       expect(page.at_css("#lock-note").ancestors("section").first.at_css("h2").text.squish).to eq("Prepared data")
     end
 
+    # A price a person set was not worked out of the supplier's: the row says whose it is (#111).
+    it "says from what a price was calculated only where it was, and of a person's price that it is one" do
+      product = listing(variants: [ { variant_key: "a", name: "Regular", full_price: BigDecimal("609") } ])
+      variant = prepare(product).prepared.variants.sole
+      get tab(product)
+      expect(page.at_css("#variants td[data-cell='price']").text.squish).to end_with("EUR from 609.00 USD")
+      expect(page.css("#variants td[data-label='Stock']")).to be_empty
+
+      variant.correct(price_eur: BigDecimal("1500"))
+      variant.update!(price_status: "manual")
+      get tab(product)
+      price = page.at_css("#variants td[data-cell='price']")
+      expect(price.text.squish).to eq("1,500.00 EUR Person")
+      expect(price.at_css(".origin-locked svg")).to be_present
+      expect(page.at_css("#variants").text.squish).to include("609.00 USD at the supplier")
+    end
+
     it "opens every variant's fields while an open reason belongs to the variants, and shows the whole SKU and the price in EUR" do
       product = listing(variants: [ { variant_key: "big", name: "Regular", full_price: BigDecimal("1395") }, { variant_key: "small", name: "Deluxe", full_price: BigDecimal("609") } ])
       prepared = prepare(product).prepared
@@ -271,6 +296,8 @@ RSpec.describe "Admin product page", type: :request do
       get tab(calm)
       expect(page.css(".product-body > *").map { |part| part["class"] }).to eq(%w[product-gallery product-found product-work])
       expect(page.at_css("#open-points .tape")).to be_nil
+      # On a wide screen the gallery stands first, and Tab follows the eye without a second markup or a script.
+      expect(Rails.root.join("app/assets/tailwind/components/product.css").read).to match(/@media \(width >= 48rem\) \{(?:(?!\n  \}\n).)*\.product-body \{ reading-flow: grid-rows; \}/m)
     end
 
     it "keeps the steps folded at the very end, and opens them where one failed or waits" do

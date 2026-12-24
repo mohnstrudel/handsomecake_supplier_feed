@@ -31,17 +31,16 @@
       <dd><%= [ product.supplier.name, ("ID #{product.external_id}" if product.external_id) ].compact.join(" · ") %></dd>
     <% end %>
   </div>
-  <% cards = [ [ ai_review_card(head, tab: tab), "sparkles" ], [ image_review_card(head, tab: tab), "image" ], [ ai_usage_card(head), "cpu" ] ] %>
-  <% cards.each do |card, glyph| %>
+  <% [ ai_review_card(head, tab: tab), image_review_card(head, tab: tab), ai_usage_card(head) ].each do |card| %>
     <div class="product-label-link <%= shop_words ? 'product-label-quarter' : 'product-label-third' %>">
       <dt><%= card.label %></dt>
-      <dd><%= link_to safe_join([ icon(glyph, class: Admin::ProductHelper::CARD_TONES.fetch(card.tone)), tag.span(card.line) ]), card.path %></dd>
+      <dd><%= link_to safe_join([ icon(card.glyph, class: Admin::ProductHelper::CARD_TONES.fetch(card.tone)), tag.span(card.line) ]), card.path, aria: { label: card.name } %></dd>
     </div>
   <% end %>
   <% if shop_words %>
     <div class="product-label-link product-label-quarter">
       <dt>In the shop</dt>
-      <dd><%= link_to safe_join([ icon("store", class: "text-muted"), tag.span(shop_words.join(" · ")) ]), "#shop" %></dd>
+      <dd><%= link_to safe_join([ icon("store", class: "text-muted"), tag.span(shop_words.join(" · ")) ]), "#shop", aria: { label: "In the shop: #{shop_words.join(" · ")}" } %></dd>
     </div>
   <% end %>
 </dl>

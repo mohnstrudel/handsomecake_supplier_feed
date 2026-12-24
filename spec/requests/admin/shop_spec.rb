@@ -1193,6 +1193,18 @@ RSpec.describe "Admin shop section", type: :request do
       end
     end
 
+    # A variant without its counterpart: the app does not know that the shop lacks it, only that it has not found it.
+    it "says of a variant that is not paired that no match was found yet" do
+      prepared = sold_in_shop
+      paired = prepared.variants.sole
+      paired.dup.update!(name: "Another version", sku: "#{paired.sku}-b", variant_key: "another", position: 2)
+
+      get tab(prepared)
+      cells = html.css("#variants td[data-label='Stock']").map { |cell| cell.text.squish }
+      expect(cells).to eq([ "not read supplier: delivers", "no match in the shop found yet" ])
+      expect(html.at_css("#variants").text).not_to include("not in the shop")
+    end
+
     it "is checked without the release, and written only with it" do
       prepared = sold_in_shop
 

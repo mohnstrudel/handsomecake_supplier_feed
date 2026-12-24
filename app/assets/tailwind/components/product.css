@@ -62,8 +62,9 @@
 
   /*
    * Below 640 px three tabs with their words are wider than the screen and
-   * the first scrolls out of view: the tabs keep their codes, and each panel
-   * says its state at its heading (the origin mark).
+   * the first scrolls out of view: the tabs keep their names, and each
+   * panel says at its heading where its text comes from (the origin mark;
+   * a missing text has none, its fields are empty).
    */
   @media (width < 40rem) {
     .tabline-note {
@@ -292,6 +293,14 @@
       grid-template: auto 1fr / 15.5rem minmax(0, 1fr);
       gap: 1.625rem 1.5rem;
     }
+
+    /*
+     * What is open is written before the gallery, for a phone. Here the
+     * gallery stands first, and Tab and a screen reader follow the eye
+     * where the browser knows reading-flow (Chrome and Edge);
+     * another browser goes in the order written, what is open first.
+     */
+    .product-body { reading-flow: grid-rows; }
 
     .product-gallery { grid-area: 1 / 1 / 3 / 2; align-self: start; }
     .product-found { grid-area: 1 / 2; }

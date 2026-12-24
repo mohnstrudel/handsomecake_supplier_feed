@@ -26,11 +26,14 @@
     <td role="cell" data-label="SKU" data-cell="sku" class="product-table-wide text-xs wrap-anywhere text-ink"><%= variant.sku.presence || "—" %></td>
     <td role="cell" data-label="Price" data-cell="price" class="product-table-number">
       <span class="block font-semibold whitespace-nowrap text-ink"><%= eur(variant.price_eur) %></span>
-      <% if variant.supplier_price_usd %><span class="block text-xs whitespace-nowrap text-muted">from <%= number_with_precision(variant.supplier_price_usd, precision: 2, delimiter: ",") %> USD</span><% end %>
+      <%# "from … USD" only under a price the rules worked out of it; a person's price says that it is one. The supplier's price stands under "Calculation" either way. %>
+      <% if variant.price_eur && variant.locked?("price_eur") %><span class="block"><%= mark.call("price_eur") %></span>
+      <% elsif variant.price_eur && variant.supplier_price_usd %><span class="block text-xs whitespace-nowrap text-muted">from <%= number_with_precision(variant.supplier_price_usd, precision: 2, delimiter: ",") %> USD</span><% end %>
     </td>
     <% if stock.any? %>
       <td role="cell" data-label="Stock">
-        <% if held.nil? %><span class="text-muted">not in the shop</span>
+        <%# The shop has the product; which of its variants this one is, nobody has said yet. %>
+        <% if held.nil? %><span class="text-muted">no match in the shop found yet</span>
         <% else %>
           <span class="block"><%= held.available.nil? ? "not read" : "#{held.available} on offer" %></span>
           <span class="block text-xs text-muted">supplier: <%= Admin::StockHelper::SUPPLIER_KINDS.fetch(held.supplier.kind, held.supplier.kind.to_s) %></span>

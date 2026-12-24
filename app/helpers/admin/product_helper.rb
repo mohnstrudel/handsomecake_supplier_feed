@@ -53,8 +53,13 @@ module Admin
     LOCKED = "You changed this value. No later run and no model overwrites it.".freeze
 
     # One of the three cells of the label under the title that say how the
-    # work stands: its label, its one line, its tone and where it leads.
-    Card = Data.define(:label, :line, :tone, :path)
+    # work stands: its label, its one line, its tone, where it leads and its
+    # icon. "Review" has a neutral one: "sparkles" is the origin "Model" on
+    # this page, and stands here only while the open finding is a model's.
+    Card = Data.define(:label, :line, :tone, :path, :glyph) do
+      # Its link by itself, for a screen reader: "Images: 3 of 3 approved."
+      def name = "#{label}: #{line.gsub(' / ', ' of ')}"
+    end
     # The form of "Push & activate" in the section "Shop" (#97): its one
     # button, and the main action that shows it a second time (form=).
     CHAIN_FORM = "push-and-activate-form".freeze
@@ -95,7 +100,7 @@ module Admin
     def ai_review_card(head, tab: :prepared)
       prepared = head.prepared
       steps = head.steps
-      card = ->(line, tone, anchor = nil) { Card.new(label: "Review", line: line, tone: tone, path: page_anchor(head, tab, anchor)) }
+      card = ->(line, tone, anchor = nil, glyph: "search") { Card.new(label: "Review", line: line, tone: tone, path: page_anchor(head, tab, anchor), glyph: glyph) }
       return card.call("Not run.", :neutral) unless prepared
 
       if prepared.excluded?
@@ -107,7 +112,8 @@ module Admin
 
       if (reason = main_reason(prepared))
         more = more_reasons(prepared, reason)
-        return card.call("#{reason.label}#{" +#{more} more" if more.positive?}", :review, reason.anchor || "open-points")
+        return card.call("#{reason.label}#{" +#{more} more" if more.positive?}", :review, reason.anchor || "open-points",
+                         glyph: AI_CODES.include?(reason.code.to_s) ? "sparkles" : "search")
       end
       blocked = steps.detect(&:blocked?)
       pending_anchor = open_points(prepared, steps).any? ? "open-points" : nil
@@ -126,13 +132,13 @@ module Admin
       if counts.total.zero?
         step = head.steps.detect { |candidate| candidate.name == "image_review" }
         line = step&.blocked? ? "Pending: #{blocked_reason_text(step.blocked_reason)}." : "Not run."
-        return Card.new(label: "Images", line: line, tone: step&.blocked? ? :info : :neutral, path: path)
+        return Card.new(label: "Images", line: line, tone: step&.blocked? ? :info : :neutral, path: path, glyph: "image")
       end
 
       line = [ "#{counts.approved} / #{counts.total} approved.", ("#{counts.to_decide} to decide." if counts.to_decide.positive?),
                ("#{counts.excluded} excluded." if counts.excluded.positive?) ].compact.join(" ")
       tone = if counts.approved.zero? then :error elsif counts.to_decide.positive? then :review else :success end
-      Card.new(label: "Images", line: line, tone: tone, path: path)
+      Card.new(label: "Images", line: line, tone: tone, path: path, glyph: "image")
     end
 
     # The model work of the listing, as the tab "History" counts it; the calls themselves are there (#ai-calls).
@@ -141,7 +147,7 @@ module Admin
       line = if usage.calls.zero? && usage.cached.zero? then "No calls."
       else "#{pluralize(usage.calls, 'call')} \u00b7 #{usage.cached} cached \u00b7 #{usd(usage.cost)}"
       end
-      Card.new(label: "Model cost", line: line, tone: :info, path: "#{history_admin_product_path(head.product)}#ai-calls")
+      Card.new(label: "Model cost", line: line, tone: :info, path: "#{history_admin_product_path(head.product)}#ai-calls", glyph: "cpu")
     end
 
     # ------------------------------------------------------------ the marks

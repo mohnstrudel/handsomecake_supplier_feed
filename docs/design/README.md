@@ -583,7 +583,7 @@ page names a colour of Tailwind's palette.
 | Context line (`_context`) | "Back to products", and "Previous", "2 of 12" and "Next" where the product is one of the rows of the list it was opened from | `context_controller.js` (below); without it "Back" leads to Shop import for a prepared listing, else to the catalog |
 | Name | The `<h1>`: the character, else the shop's title (with the pill "shop title"), else the supplier's (with "supplier title"); beside it the state, or the hold, or "not prepared" | `Admin::ProductHead#name` |
 | Label (`_label`), the facts | Franchise, studio, scale (every scale an active variant has), edition size, "At the supplier" (the availability, "delisted", and "Open supplier", the one link to the supplier's page on every tab), and "Key" with a button that copies it, or the supplier and its ID. What is not stated is a dash | `Admin::ProductHead#franchise`, `#studio`, `#scales`, `#edition_size`, `#key` |
-| Label, the work | "Review": the first open point, a failed step, what waits, "Not run." where a step that asks a model has not run, and "Analysis complete." only where nothing is open, failed, waiting or not run. "Images": approved of all, to decide, excluded. "Model cost": calls, cached, the cost; it leads to History's `#ai-calls`. Each leads to the section that settles it. (They were three cards, "AI review", "Image review" and "AI usage", until #111.) | `Admin::ProductHelper#ai_review_card`, `#image_review_card`, `#ai_usage_card` |
+| Label, the work | "Review": the first open point, a failed step, what waits, "Not run." where a step that asks a model has not run, and "Analysis complete." only where nothing is open, failed, waiting or not run. "Images": approved of all, to decide, excluded. "Model cost": calls, cached, the cost; it leads to History's `#ai-calls`. Each leads to the section that settles it, and says its label in its accessible name ("Images: 3 of 3 approved."). "Review" has a neutral icon; the star, the origin "Model", stands there only while the open finding is a model's. (They were three cards, "AI review", "Image review" and "AI usage", until #111.) | `Admin::ProductHelper#ai_review_card`, `#image_review_card`, `#ai_usage_card` |
 | Label, "In the shop" ("Prepared data") | The shop's status in the words of Shop import's row, a link to `#shop` | `Admin::ShopLinks`, `Admin::ImportsHelper#prepared_shop_words` |
 | Actions | On "Prepared data" the main action and "More"; on "Supplier data" the review of the listing ("Mark reviewed" or "Flag for review"); on "History" nothing | `Admin::ProductHelper#main_action` |
 | Tabs | "Prepared data", "Supplier data", "History"; the current one `aria-current="page"` | |
@@ -630,7 +630,10 @@ the letters stand for, the successor panel, the section "Shop", the
 supplier's listings and, last and folded, the steps. On a phone they stand
 under one another in the order of the page, and that order is the server's:
 what was found comes before the gallery while something is open, and after
-it while nothing is.
+it while nothing is. On the wide screen Tab and a screen reader follow the
+eye, the gallery first, by `reading-flow: grid-rows`; a browser that does
+not know it (today every one but Chrome and Edge) goes in the order of the
+page there too.
 
 * **The gallery** (`_gallery`, `_image`, `#images`): one panel per image in
   the shop's order (`PreparedProduct#shop_images`), the strip of small
@@ -671,8 +674,10 @@ it while nothing is.
 * **The variants** (`_variants`, `_variant`, `#variants`): one row per
   variant: the supplier's option with the variant's name under it, the
   edition, colour and scale with their origins, the whole SKU, the price in
-  EUR, and for a product the shop has what the shop has on offer (the
-  numbers of the section "Stock"); its fields in "Edit",
+  EUR with the USD it was calculated from, or the mark "Person" where a
+  person set it, and for a product the shop has what the shop has on offer
+  (the numbers of the section "Stock"; "no match in the shop found yet" for
+  a variant that is not paired); its fields in "Edit",
   open while a reason of the product leads to `#shop-entries` (decision
   AF), each variant its own form; the calculation folded.
 * **The descriptions** (`_descriptions`, `#descriptions`): English, German
