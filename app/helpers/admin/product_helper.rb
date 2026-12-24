@@ -292,7 +292,7 @@ module Admin
       # to a dry run first (what the shop did not keep, a stock that is not
       # there): the write of the latest dry run stays under "Step by step".
       # A stock dry run's write is what such a sentence leads to.
-      first = shop.link&.created? && shop.chain_next && !shop.preview&.maintenance?
+      first = shop.chain_next && shop.link&.created? && !shop.preview&.maintenance?
       if shop.pushable? && !first
         preview = shop.preview
         label = if preview.activation? then "Activate the draft\u2026" elsif preview.maintenance? then "Write the stock and prices\u2026" else "Push into the shop\u2026" end

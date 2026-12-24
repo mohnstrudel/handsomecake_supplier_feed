@@ -334,6 +334,22 @@ RSpec.describe Admin::ProductHelper, type: :helper do
       expect(action(prepared).label).to eq("Write the stock and prices\u2026")
     end
 
+    it "leaves the push of a draft under \"Step by step\" where \"Push & activate\" sends to a dry run first, and not the write of a stock dry run" do
+      preview = instance_double(ShopPush, id: 77, activation?: false, maintenance?: false)
+      allow(shop).to receive_messages(pushable?: true, preview: preview, chain_next: :read, link: instance_double(ShopProduct, created?: true))
+      expect(action(prepared).label).to eq("Read the shop (dry run)")
+
+      # A product the shop had is not the button's, and one the shop lacks has no draft.
+      [ instance_double(ShopProduct, created?: false), nil ].each do |link|
+        allow(shop).to receive(:link).and_return(link)
+        expect(action(prepared).label).to eq("Push into the shop\u2026")
+      end
+
+      allow(preview).to receive(:maintenance?).and_return(true)
+      allow(shop).to receive(:link).and_return(instance_double(ShopProduct, created?: true))
+      expect(action(prepared).label).to eq("Write the stock and prices\u2026")
+    end
+
     it "otherwise offers the dry run that matches: of a push for a product the shop lacks, of the activation of a draft the import created, of the stock" do
       allow(shop).to receive(:preview).and_return(instance_double(ShopPush, id: 77, activation?: false, maintenance?: false))
       expect(form_of(action(prepared))).to eq([ "Run dry run", :post, "/admin/products/#{product.id}/shop/preview", :button ])
