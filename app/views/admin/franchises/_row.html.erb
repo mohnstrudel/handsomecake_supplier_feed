@@ -7,13 +7,13 @@
   franchise = row.franchise
   small = "btn btn-secondary btn-sm"
   categories = list.categories
-  cell = "block py-1.5 @5xl:table-cell @5xl:px-2 @5xl:py-3"
+  cell = "franchise-cell @5xl:table-cell"
   label = "mb-1 label-text @5xl:hidden"
   # The row shows "Confirm": a proposed franchise nothing else settles. Its form asks for the category and for main or side.
   confirms = row.confirms?
 %>
-<tr class="block px-4 py-2 align-top @5xl:table-row @5xl:p-0" id="franchise-<%= franchise.id %>" role="row">
-  <td class="<%= cell %> @5xl:pl-4" role="cell" data-status>
+<tr class="block py-2 @5xl:table-row @5xl:p-0" id="franchise-<%= franchise.id %>" role="row">
+  <td class="<%= cell %>" role="cell" data-status>
     <div class="flex flex-wrap items-center gap-x-2 gap-y-1 @5xl:block">
       <%= badge franchise.status %>
       <div class="text-xs text-muted @5xl:mt-1"><%= franchise.origin %><%= " · #{franchise.confidence}" if franchise.confidence %></div>
@@ -65,8 +65,8 @@
       <fieldset class="flex flex-wrap gap-x-4 gap-y-1 @5xl:flex-col">
         <legend class="sr-only">Main or side: <%= franchise.name %></legend>
         <% Imports::Standing::VALUES.each do |value| %>
-          <label class="flex items-center gap-1.5">
-            <%= radio_button_tag "standing[#{franchise.id}]", value, row.standing == value, form: "sorting-form", id: nil, class: "size-4 accent-primary" %><%= value.capitalize %>
+          <label class="choice">
+            <%= radio_button_tag "standing[#{franchise.id}]", value, row.standing == value, form: "sorting-form", id: nil %> <%= value.capitalize %>
           </label>
         <% end %>
       </fieldset>
@@ -111,7 +111,7 @@
       <p class="mt-1 max-w-sm text-muted">The shop's entry is called “<%= row.entry.name %>”: rename it in Shopify. A rename here changes this list only.</p>
     <% end %>
   </td>
-  <td class="<%= cell %> @5xl:pr-4" role="cell" data-decide>
+  <td class="<%= cell %>" role="cell" data-decide>
     <div class="flex max-w-sm flex-col items-start gap-2">
       <% needs_category = categories.any? && row.category.nil? %>
       <% undecided = !row.in_shop? && !row.pending? %>
@@ -155,8 +155,8 @@
             <fieldset class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm" data-confirm-standing>
               <legend class="sr-only">Main or side: <%= franchise.name %></legend>
               <% Imports::Standing::VALUES.each do |value| %>
-                <label class="flex items-center gap-1.5">
-                  <%= radio_button_tag :standing, value, (franchise.standing.presence || Imports::Standing::SIDE) == value, id: nil, class: "size-4 accent-primary" %><%= value.capitalize %> franchise
+                <label class="choice">
+                  <%= radio_button_tag :standing, value, (franchise.standing.presence || Imports::Standing::SIDE) == value, id: nil %> <%= value.capitalize %> franchise
                 </label>
               <% end %>
             </fieldset>

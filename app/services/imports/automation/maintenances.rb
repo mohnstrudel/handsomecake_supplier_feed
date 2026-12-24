@@ -150,7 +150,7 @@ module Imports
         elsif @dry_runs.stop then "shop_stopped"
         elsif @dry_runs.reading_refused? then "supplier_refused"
         elsif ScheduledMaintenance.where(import_run_id: @run.id).count >= FeedSettings.import_automation_stock_per_run then "stock_run_limit"
-        elsif item && !item.cuts_to_zero && ScheduledMaintenance.on_day(day).counted.count >= FeedSettings.import_automation_stock_per_day then "stock_day_limit"
+        elsif item && !item.cuts_to_zero && ScheduledMaintenance.day_limit_used_up?(day) then "stock_day_limit"
         elsif over_time? then "time_box"
         end
       end

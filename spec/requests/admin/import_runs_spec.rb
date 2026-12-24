@@ -40,7 +40,7 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(rows.size).to eq(3)
-      expect(rows[0]).to include("blocked", "shop refused", "ai budget", "No dry run was made: the shop refused access.")
+      expect(rows[0]).to include("blocked", "the shop refused access", "AI budget used up", "No dry run was made: the shop refused access.")
       expect(rows[1]).to include("skipped", "Another scheduled run was working; this one did nothing.")
       expect(rows[2]).to include("done", "3 min 0 s", "4 new (2 wait)", "7 calls", "0.1234", "3 create", "The run reached its time box.", "scheduler · dry run · limit 10 · since 2026-12-10")
       expect(page_text).to include("now off")
@@ -132,6 +132,29 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
                                                               "IMPORT_AUTOMATION_SINCE is not set: no product is created.", "Would be created 0")
       with_env("IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_SHOP" => "test-shop.myshopify.com", "SHOPIFY_SHOP_DOMAIN" => "test-shop.myshopify.com") { get admin_import_runs_path }
       expect(page.at_css("#stage-two").text.squish).to include("The writes are released for the configured shop (IMPORT_AUTOMATION_SHOP).")
+    end
+
+    # The review of #111, step 5: a present state stands in sight, and the tile never says that the run writes what it does not write.
+    it "says in sight whether the writes are released, held for want of a shop, or stopped" do
+      in_sight = -> { page.at_css("main").dup.tap { |main| main.css("details").each(&:remove) } }
+      settings = { "IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_STOCK" => "true", "IMPORT_AUTOMATION_SINCE" => "2000-01-01" }
+      shop = { "IMPORT_AUTOMATION_SHOP" => "test-shop.myshopify.com", "SHOPIFY_SHOP_DOMAIN" => "test-shop.myshopify.com" }
+
+      with_env(settings) { get admin_import_runs_path }
+      expect(in_sight.call.at_css("#stage").text.squish).to include("At the moment it writes nothing to the shop: no shop is released for its writes. Otherwise it would create new products as drafts and keep the stock")
+      expect(in_sight.call.at_css("#stage").text).not_to include("It also keeps the stock")
+      expect(in_sight.call.at_css("#scheduled-stock").text).to include("No stock is written: no shop is released for the run's writes.")
+
+      with_env(settings.merge(shop)) { get admin_import_runs_path }
+      expect(in_sight.call.at_css("#stage").text).to include("It also keeps the stock in the shop right by itself")
+      expect(in_sight.call.at_css("#stage-two").text.squish).to include("from listings the app first saw on 2000-01-01 or later", "Its drafts are released for your shop.")
+      expect(in_sight.call.at_css("#scheduled-stock").text).to include("Its stock writes are released for your shop.")
+
+      AutomationStop.create!(stopped_by: "owner@example.com")
+      with_env(settings.merge(shop)) { get admin_import_runs_path }
+      expect(in_sight.call.at_css("#stage").text).to include("At the moment it writes nothing to the shop: an administrator stopped it.")
+      expect(in_sight.call.at_css("#stage-two").text).to include("No draft is created: an administrator stopped the run's writes.")
+      expect(in_sight.call.text).not_to include("released for your shop")
     end
 
     # #121.

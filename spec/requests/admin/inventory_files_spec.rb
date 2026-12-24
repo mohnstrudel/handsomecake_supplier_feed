@@ -73,7 +73,7 @@ RSpec.describe "Admin stock file", type: :request do
     it "offers the products of the file, one with an open order first, and finds one by title or SKU" do
       open_page
       expect(html.css("[data-choice]").map { |choice| [ choice["data-choice"], choice.text.squish ] }).to eq([
-        [ "1", "Made-up Saga - Orrin | by Nimbus Studio 3 → 1 on hand · 1 unit ordered" ], [ "2", "Made-up Saga - Tavi | by Nimbus Studio 5 → 1 on hand" ]
+        [ "1", "Made-up Saga - Orrin | by Nimbus Studio 3 to 1 on hand · 1 unit ordered" ], [ "2", "Made-up Saga - Tavi | by Nimbus Studio 5 to 1 on hand" ]
       ])
       expect(html.css("#one-product input[type='radio'][checked]")).to be_empty
       expect(html.css("[data-figure]").to_h { |figure| [ figure["data-figure"], figure.text ] }).to eq("to-change" => "2", "to-zero" => "1", "to-own" => "1", "right" => "1")
@@ -154,7 +154,7 @@ RSpec.describe "Admin stock file", type: :request do
       use_export(usual_purchases)
       get admin_shop_inventory_file_path(file)
 
-      expect(text("#others")).to include("1 other variant has another number on hand", "Made-up Saga - Mira | by Nimbus Studio: 4 → 3")
+      expect(text("#others")).to include("1 other variant has another number on hand", "Made-up Saga - Mira | by Nimbus Studio: 4 to 3")
       expect(html.css("#check a.btn-primary")).to be_empty
       open_page
       expect(text("#whole")).to include("First try the file with one product.")

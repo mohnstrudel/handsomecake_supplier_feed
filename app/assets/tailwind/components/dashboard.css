@@ -1,12 +1,13 @@
 /*
- * The dashboard: its status line, its key figures, the chart of the model cost.
+ * The dashboard: its strip of figures, its tiles and their tables, the chart
+ * of the model cost; and the status line, which Shop import shows.
  */
 
 @layer components {
   /* -------------------------------------------------------- status line */
 
   /*
-   * The dashboard's status line: a dot and entries in a row with dividers.
+   * The status line of Shop import: entries in a row with dividers.
    * Below 768 px the entries stand under each other and the dividers go.
    */
   .status-line {
@@ -18,7 +19,6 @@
     line-height: 1.5rem;
   }
 
-  /* The entries wrap among themselves: the dot stays at the first line's side. */
   .status-line > ul {
     display: flex;
     flex: 1;
@@ -58,32 +58,27 @@
     }
   }
 
-  /* Decoration: the words beside it say what it says. */
-  .status-dot {
-    flex: none;
-    width: 0.75rem;
-    height: 0.75rem;
-    /* In the middle of a line of 1.5rem. */
-    margin-block: 0.375rem;
-    border-radius: 9999px;
-  }
-
-  .status-dot-good { background-color: var(--color-success-ink); }
-  .status-dot-warn { background-color: var(--color-review-ink); }
-  .status-dot-bad { background-color: var(--color-error-ink); }
-
-  /* --------------------------------------------------------- key figure */
+  /* ------------------------------------------------------------- strip */
 
   /*
-   * A key figure of the dashboard: a tile that is a link, with an icon in
-   * its tone, a label and a number. It lifts under the pointer.
+   * The strip of figures at the top: five tiles, each a link; the first is
+   * wider, and on the tape's yellow while something waits (`stat-wait`,
+   * written by the server). Its label says what it counts.
    */
+  .stats {
+    display: grid;
+    grid-template-columns: 1.35fr repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
   .stat {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: start;
+    align-items: end;
+    column-gap: 0.625rem;
     height: 100%;
-    padding: 0.875rem 1.125rem;
+    padding: 0.875rem 1rem 0.75rem;
     border-radius: var(--radius-card);
     background-color: var(--color-card);
     box-shadow: var(--shadow-card);
@@ -97,72 +92,555 @@
 
   .stat:hover .stat-label {
     text-decoration: underline;
+    text-decoration-thickness: 2px;
     text-underline-offset: 3px;
   }
 
-  /* The tone is the icon's alone; the label says what the number is. */
-  .stat-info { --stat-soft: var(--color-info-soft); --stat-ink: var(--color-info-ink); }
-  .stat-review { --stat-soft: var(--color-review-soft); --stat-ink: var(--color-review-ink); }
-  .stat-error { --stat-soft: var(--color-error-soft); --stat-ink: var(--color-error-ink); }
-  .stat-success { --stat-soft: var(--color-success-soft); --stat-ink: var(--color-success-ink); }
-
-  .stat-icon {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 3rem;
-    height: 3rem;
-    border-radius: 0.875rem;
-    background-color: var(--stat-soft);
-    color: var(--stat-ink);
-  }
-
-  .stat-icon > svg {
-    width: 1.625rem;
-    height: 1.625rem;
-  }
-
-  .stat-label {
-    display: block;
-    font-family: var(--font-display);
-    font-size: 1.1875rem;
-    font-weight: 600;
-    line-height: 1.1;
+  .stat-wait {
+    background: linear-gradient(color-mix(in srgb, var(--color-white) 28%, transparent), transparent 40%) var(--color-tape);
   }
 
   .stat-value {
-    display: block;
     font-family: var(--font-display);
-    font-size: 3.25rem;
+    font-size: 3.75rem;
     font-weight: 700;
-    line-height: 0.95;
+    line-height: 0.86;
     font-variant-numeric: tabular-nums;
   }
 
-  /* Below 640 px two stand side by side (owner, decision S): the tile above the label, the number at 40 px. */
-  @media (width < 40rem) {
-    .stat {
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 0.625rem;
-      padding: 0.875rem;
+  .stat-label {
+    padding-bottom: 0.125rem;
+    font-family: var(--font-display);
+    font-size: 1.1875rem;
+    font-weight: 600;
+    line-height: 1.05;
+  }
+
+  .stat-note {
+    grid-column: 1 / -1;
+    margin-top: 0.625rem;
+    color: var(--color-muted);
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+  }
+
+  .stat-wait .stat-note {
+    color: var(--color-ink);
+  }
+
+  /* Today's budget is used up: the words say it, the colour supports them. */
+  .stat-note-bad {
+    color: var(--color-error-ink);
+    font-weight: 500;
+  }
+
+  /* Below 1200 px the first figure stands alone over the other four; below 960 px those stand in two columns. */
+  @media (width < 75rem) {
+    .stats {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
     }
 
-    .stat-icon {
-      width: 2.5rem;
-      height: 2.5rem;
-      border-radius: 0.75rem;
-    }
-
-    .stat-icon > svg {
-      width: 1.375rem;
-      height: 1.375rem;
+    .stats > li:first-child {
+      grid-column: 1 / -1;
     }
 
     .stat-value {
-      font-size: 2.5rem;
+      font-size: 3rem;
     }
+  }
+
+  @media (width < 60rem) {
+    .stats {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.625rem;
+    }
+
+    .stat-value {
+      font-size: 2.75rem;
+    }
+
+    .stat-label {
+      font-size: 1.0625rem;
+    }
+  }
+
+  /* ---------------------------------------------------- columns, tiles */
+
+  /* The two columns; a tape reaches over its tile, which the room above it leaves free. */
+  .dash-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 1.875rem 1.5rem;
+    margin-top: 1.875rem;
+  }
+
+  .dash-column {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.875rem;
+  }
+
+  .dash-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 1.875rem 1.5rem;
+    margin-top: 1.875rem;
+  }
+
+  @media (width < 75rem) {
+    .dash-columns,
+    .dash-pair {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .dash-more {
+    margin-top: 2.5rem;
+    font-family: var(--font-display);
+    font-size: 1.75rem;
+    font-weight: 700;
+    line-height: 1.1;
+  }
+
+  .dash-strip-title {
+    margin-block: 0.75rem 0.5rem;
+    font-family: var(--font-display);
+    font-size: 1.1875rem;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .dash-tile {
+    padding-bottom: 0.625rem;
+  }
+
+  /* The title of a tile with a way on beside it. */
+  .dash-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+    padding: 0.875rem 1rem 0.5rem;
+  }
+
+  .dash-head-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+    font-size: 0.90625rem;
+  }
+
+  .dash-more-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    border-radius: 0.25rem;
+    color: var(--color-primary);
+    font-size: 0.90625rem;
+    font-weight: 600;
+  }
+
+  .dash-more-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .dash-more-link > svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+  }
+
+  /* A link in a sentence. */
+  .dash-link {
+    border-radius: 0.25rem;
+    color: var(--color-primary);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+
+  .dash-link:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  .dash-lead {
+    padding-inline: 1rem;
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+
+  /* The four stages beside each other, in pairs where the tile is a phone's width. */
+  .dash-ladder {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 0.75rem 1rem 0;
+  }
+
+  @media (width < 48rem) {
+    .dash-ladder {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .dash-lead strong {
+    font-weight: 600;
+  }
+
+  .dash-foot {
+    padding: 0.625rem 1rem 0.25rem;
+    color: var(--color-muted);
+    font-size: 0.84375rem;
+    line-height: 1.25rem;
+  }
+
+  .dash-foot-line {
+    border-top: 1px solid var(--color-line);
+  }
+
+  /* Nothing waits: a quiet sentence with a check. */
+  .dash-none {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0 1rem 0.375rem;
+    color: var(--color-success-ink);
+    font-weight: 500;
+  }
+
+  .dash-none > svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+  }
+
+  /* ------------------------------------------------------------- tables */
+
+  /* Also a <th>, whose own alignment table-tile sets. */
+  .table-tile .dash-number {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dash-count {
+    font-family: var(--font-display);
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1.1;
+  }
+
+  /* A word only a narrow screen needs, where the heading of the column is out of sight. */
+  .dash-narrow {
+    display: none;
+  }
+
+  .dash-name {
+    border-radius: 0.25rem;
+    color: var(--color-ink);
+    font-weight: 600;
+  }
+
+  /* A name longer than its place breaks, at any letter where it has no space. */
+  .dash-tile {
+    overflow-wrap: break-word;
+  }
+
+  .dash-name,
+  .names-link,
+  .latest-table [data-cell="product"] {
+    overflow-wrap: anywhere;
+  }
+
+  .dash-name:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .names-link {
+    border-radius: 0.25rem;
+    color: var(--color-ink);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+
+  .names-link:hover,
+  .waits-link:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+  }
+
+  .waits-link {
+    border-radius: 0.25rem;
+  }
+
+  .waits-why {
+    width: 38%;
+  }
+
+  /* What came of something, or how the supplier stands: a word with its icon; the colour only supports it. */
+  .dash-ok,
+  .dash-review,
+  .dash-warn {
+    font-weight: 500;
+  }
+
+  .dash-ok { color: var(--color-success-ink); }
+  .dash-review { color: var(--color-review-ink); }
+  .dash-warn { color: var(--color-error-ink); }
+
+  /* What came of one thing that happens by itself: a line for each tone. */
+  .dash-results {
+    display: inline-grid;
+    gap: 0.125rem;
+    border-radius: 0.25rem;
+  }
+
+  /* All of it in one line, over what the scheduled run writes. */
+  .dash-verdict {
+    padding: 0 1rem 0.25rem;
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+
+  .dash-verdict > .dash-result > svg {
+    margin-top: 0.28125rem;
+  }
+
+  .dash-result,
+  .dash-warn {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 0.375rem;
+  }
+
+  .dash-result > svg,
+  .dash-warn > svg {
+    width: 0.9375rem;
+    height: 0.9375rem;
+    margin-top: 0.1875rem;
+    flex: none;
+  }
+
+  .dash-limit {
+    border-radius: 0.25rem;
+    color: var(--color-ink);
+  }
+
+  .dash-limit:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .table-tile .dash-meter {
+    width: 34%;
+  }
+
+  /* On a phone a table is a list of blocks: nothing scrolls sideways, and a row's link has 44 px. */
+  @media (width < 48rem) {
+    .table-tile.dash-table,
+    .table-tile.dash-table > tbody {
+      display: block;
+    }
+
+    .table-tile.dash-table > thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .table-tile.dash-table > tbody > tr {
+      display: grid;
+      gap: 0.125rem 0.75rem;
+      align-items: center;
+      padding: 0.5rem 1rem;
+      border-bottom: 1px solid var(--color-line);
+    }
+
+    .table-tile.dash-table > tbody > tr:last-child {
+      border-bottom: 0;
+    }
+
+    .table-tile.dash-table > tbody > tr > td {
+      display: block;
+      width: auto;
+      padding: 0;
+      border: 0;
+    }
+
+    .table-tile.dash-table .dash-wide {
+      display: none;
+    }
+
+    .dash-narrow {
+      display: inline;
+      font-family: var(--font-sans);
+      font-size: 0.875rem;
+      font-weight: 400;
+    }
+
+    .dash-table.waits-table > tbody > tr {
+      grid-template-columns: minmax(0, 1fr) auto;
+      padding-block: 0;
+    }
+
+    .waits-link {
+      display: flex;
+      align-items: center;
+      min-height: 2.75rem;
+    }
+
+    .dash-table.offer-table > tbody > tr {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .dash-table.offer-table [data-cell="next"] {
+      grid-column: 1 / -1;
+    }
+
+    .dash-table.offer-table [data-cell="product"] { order: -2; }
+    .dash-table.offer-table [data-cell="offers"] { order: -1; }
+
+    .dash-table.offer-table .dash-name {
+      display: flex;
+      align-items: center;
+      min-height: 2.75rem;
+    }
+
+    .dash-table.feeds-table > tbody > tr {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    a.dash-results {
+      align-content: center;
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+    }
+
+    .dash-table.feeds-table [data-cell="result"] {
+      grid-column: 1 / -1;
+    }
+
+    .dash-table.latest-table > tbody > tr {
+      grid-template-columns: 3rem minmax(0, 1fr) auto;
+      align-items: start;
+      gap: 0.25rem 0.75rem;
+      padding-block: 0.75rem;
+    }
+
+    .dash-table.latest-table [data-cell="picture"] { grid-row: 1 / span 2; }
+    .dash-table.latest-table [data-cell="product"] { grid-column: 2 / -1; }
+    .dash-table.latest-table [data-cell="seen"] { display: none; }
+
+    /* A narrow phone has no room for the state and the price beside each other. */
+    @media (width < 24rem) {
+      .dash-table.latest-table [data-cell="picture"] { grid-row: 1 / span 3; }
+      .dash-table.latest-table [data-cell="state"],
+      .dash-table.latest-table [data-cell="price"] {
+        grid-column: 2 / -1;
+        text-align: start;
+      }
+    }
+
+    /* The whole row is the target of its name's link. */
+    .dash-table.latest-table > tbody > tr { position: relative; }
+
+    .latest-table .dash-name::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+
+    .table-tile td:has(> .dash-limit) { padding-block: 0; }
+
+    .dash-more-link,
+    .dash-head-links > .dash-link,
+    .dash-limit {
+      display: inline-flex;
+      align-items: center;
+      min-height: 2.75rem;
+    }
+  }
+
+  /* ------------------------------------------------- strips of numbers */
+
+  /* "More numbers": label strips whose values are figures and links. */
+  .numbers-strip-catalog { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .numbers-strip-shop { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .number-wide { grid-column: span 2; }
+
+  @media (width < 75rem) {
+    .numbers-strip-catalog { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .numbers-strip-catalog > :last-child { grid-column: span 2; }
+  }
+
+  @media (width < 48rem) {
+    .numbers-strip-catalog,
+    .numbers-strip-shop { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  .numbers-strip .number-link,
+  .numbers-strip .number-text {
+    font-size: 1.625rem;
+    font-weight: 700;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .numbers-strip .number-wide .number-text {
+    font-size: 1.1875rem;
+    font-weight: 600;
+    line-height: 1.95rem;
+  }
+
+  .number-link {
+    display: inline-block;
+    min-width: 2.75rem;
+    border-radius: 0.25rem;
+  }
+
+  .number-link:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+  }
+
+  .numbers-strip .number-note {
+    color: var(--color-muted);
+    font-family: var(--font-sans);
+    font-size: 0.8125rem;
+    font-weight: 400;
+    line-height: 1.125rem;
+  }
+
+  @media (width < 48rem) {
+    .numbers-strip .number-link {
+      min-height: 2.75rem;
+      line-height: 2.75rem;
+    }
+  }
+
+  /* ------------------------------------------------------------ budgets */
+
+  .budgets {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem 1.25rem;
+    padding-inline: 1rem;
+  }
+
+  .budget-spent {
+    font-family: var(--font-display);
+    font-size: 1.875rem;
+    font-weight: 700;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
   }
 
   /* -------------------------------------------------------------- chart */
@@ -206,8 +684,22 @@
     font-weight: 600;
   }
 
+  /* The cost over its bar, and the line the bars stand on. */
+  .chart-value {
+    fill: var(--color-ink);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chart-floor {
+    stroke: var(--color-ink);
+    stroke-width: 1;
+    shape-rendering: crispEdges;
+  }
+
   /* A label for which only a wide chart has room (Admin::ChartHelper#narrow_label?). The chart's own width
-     decides, not the window's: beside "Needs attention" the card is narrow in a window that is not. */
+     decides, not the window's: beside "Waits for a person" the tile is narrow in a window that is not. */
   @container (max-width: 26rem) {
     .chart-label-wide {
       display: none;

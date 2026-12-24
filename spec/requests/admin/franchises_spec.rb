@@ -35,6 +35,19 @@ RSpec.describe "Admin franchises", type: :request do
     shopify_requests.clear
   end
 
+  # The review of #111, step 5: what a person has to do is never folded.
+  it "says in sight that the products of a proposed franchise wait, and what is to be done after the red button" do
+    read_shop
+    in_sight = -> { page.at_css("main").dup.tap { |main| main.css("details").each(&:remove) }.text.squish }
+
+    get admin_franchises_path
+    expect(in_sight.call).to include("The products of a franchise the AI proposed wait in review until you confirm it, rename it, or say that it is one the shop already has.")
+    expect(in_sight.call).not_to include("Afterwards add its collection in Shopify")
+
+    with_env("SHOPIFY_ADMIN_PUSH_ENABLED" => "true", "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN) { get admin_franchises_path }
+    expect(in_sight.call).to include("Afterwards add its collection in Shopify, as for the shop's other franchises.")
+  end
+
   # One table in one markup, laid out by the card's width (docs/design/README.md,
   # "The page \"Franchises\""): nothing scrolls sideways.
   describe "the table" do

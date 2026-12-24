@@ -1,0 +1,35 @@
+<%# locals: (shop:, budget:, blocker:) -%>
+<%# The strip: five figures, each the link to the list that shows exactly its number (Admin::ShopNumbers), or to the
+    tile that explains it. The first is on the yellow of the tape while something waits, and a tile like the others
+    while nothing does. -%>
+<%
+  statuses = shop.readings.statuses
+  budget_now = budget_state(budget[:spent], budget[:limit])
+  budget_words = case budget_now
+  when :none then Admin::DashboardHelper::NO_BUDGET
+  when :used_up then "budget of #{usd(budget[:limit], 2)} used up"
+  else "of #{usd(budget[:limit], 2)}"
+  end
+  figures = [
+    [ "needs-review", number_with_delimiter(shop.review), "wait for you", admin_imports_path(state: "review"), shop.review.positive? ? "prepared products to review" : "no prepared product to review" ],
+    [ "preparation-failed", number_with_delimiter(shop.failed), "preparation failed", admin_imports_path(state: "failed"), shop.failed.positive? ? "a step stopped with an error" : "no step stopped with an error" ],
+    [ "ready-not-in-the-shop", number_with_delimiter(shop.ready_not_in_shop), "ready, not in the shop", admin_imports_path(state: "ready", shop: "no"), "a dry run or a push comes next" ],
+    [ "in-shop", number_with_delimiter(shop.in_shop), "in the shop", admin_imports_path(shop: "yes"),
+      statuses.any? ? "#{number_with_delimiter(statuses.fetch("ACTIVE", 0))} active, #{pluralize(statuses.fetch("DRAFT", 0), "draft")} when last read" : "status not read yet" ],
+    [ "cost-today", cost_figure(budget[:spent]), "USD model cost today", "#ai", blocker ? "#{budget_words}, model work is off" : budget_words ]
+  ]
+%>
+<section class="mt-5" aria-labelledby="key-figures">
+  <h2 id="key-figures" class="sr-only">Key figures</h2>
+  <ul class="stats">
+    <% figures.each_with_index do |(id, number, label, path, note), index| %>
+      <li>
+        <%= link_to path, id: id, class: index.zero? && shop.review.positive? ? "stat stat-wait" : "stat" do %>
+          <span class="stat-value"><%= number %></span>
+          <span class="stat-label"><%= label %></span>
+          <span class="<%= id == "cost-today" && budget_now == :used_up ? "stat-note stat-note-bad" : "stat-note" %>"><%= note %></span>
+        <% end %>
+      </li>
+    <% end %>
+  </ul>
+</section>

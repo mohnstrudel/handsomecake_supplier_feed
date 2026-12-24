@@ -3,11 +3,9 @@ require "rails_helper"
 # The tokens every page of the admin interface is drawn from (#77, #111;
 # docs/design/README.md): the colours of "Docket" on its three grounds, that
 # text can be read on every surface it stands on, on each ground, that no
-# colour is written outside tokens.css, and that the bridge for the pages not
-# yet rebuilt only shrinks.
+# colour is written outside tokens.css, and that no view names a colour of
+# Tailwind's own palette.
 RSpec.describe "The design tokens" do
-  VIEWS_THAT_NAME_ZINC = 19
-
   PALETTE = /\b(?:zinc|slate|gray|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/
 
   # The six colours a ground sets.
@@ -104,30 +102,13 @@ RSpec.describe "The design tokens" do
     expect(DesignHelpers::STYLES.glob("**/*.css").map { |file| file.relative_path_from(DesignHelpers::STYLES).to_s }).to match_array([ "application.css", *imports ])
   end
 
-  # `inline`: the variable stands in the class itself, so that a page not yet rebuilt follows the ground.
-  it "builds the bridge from the neutrals of the tokens, by their variables" do
-    steps = { 50 => "canvas", 100 => "subtle", 200 => "line", 300 => "line-strong", 400 => "muted", 500 => "muted", 600 => "muted", 700 => "ink", 800 => "ink", 900 => "ink", 950 => "ink" }
-
-    expect(zinc_bridge).to eq(steps.to_h { |step, name| [ "--color-zinc-#{step}", "var(--color-#{name})" ] })
-    expect(design_tokens.keys.grep(/zinc/)).to be_empty
-  end
-
-  # The bridge goes when no view names `zinc` (the last step of #111). A page that is
-  # rebuilt names the tokens, so this number only goes down: lower it with
-  # every view that is rebuilt, and never raise it.
-  it "counts the views that still name zinc, which may only become fewer" do
-    views = Rails.root.glob("app/views/{admin,oauth}/**/*.erb") + Rails.root.glob("app/views/layouts/admin*.erb") + Rails.root.glob("app/helpers/**/*.rb")
-    still = views.select { |file| file.read.match?(/\bzinc-\d/) }.map { |file| file.relative_path_from(Rails.root).to_s }
-
-    expect(still.size).to be <= VIEWS_THAT_NAME_ZINC, "#{still.size} files name zinc:\n#{still.sort.join("\n")}"
-  end
-
-  # Beside the bridge, no view names a colour of Tailwind's own palette (#111).
-  it "finds no colour of Tailwind's own palette but zinc in any view or helper" do
+  # Every page is rebuilt (#111): a view names the tokens, so that it follows the ground and its contrast is computed.
+  it "finds no colour of Tailwind's own palette in any view or helper" do
     files = Rails.root.glob("app/views/{admin,oauth,layouts}/**/*.erb") + Rails.root.glob("app/helpers/**/*.rb")
 
     expect(files.size).to be > 100
-    expect(files.select { |file| file.read.gsub(/\bzinc-\d+/, "").match?(PALETTE) }.map { |file| file.relative_path_from(Rails.root).to_s }).to eq([])
+    expect(files.select { |file| file.read.match?(PALETTE) }.map { |file| file.relative_path_from(Rails.root).to_s }).to eq([])
+    expect(design_tokens.keys.grep(PALETTE)).to be_empty
   end
 
   # The dashboard is rebuilt (#77, PR 2): it names the tokens, so the two
@@ -196,6 +177,17 @@ RSpec.describe "The design tokens" do
 
     expect(views.size).to eq(17)
     expect(views.select { |file| file.read.match?(PALETTE) }.map { |file| file.basename.to_s }).to eq([])
+  end
+
+  # The further pages are rebuilt (#111, step 5): the settings, the runs, the syncs, the franchises, the connected apps, the
+  # instructions for descriptions, the sign-in and the OAuth pages, with the helpers that word them.
+  it "finds no colour of Tailwind's own palette in the further pages" do
+    views = Rails.root.glob("app/views/admin/{settings,import_runs,sync_runs,franchises,connected_apps,description_instructions,sessions}/*.erb") +
+            Rails.root.glob("app/views/oauth/authorizations/*.erb") + Rails.root.glob("app/views/layouts/admin_login.html.erb")
+    helpers = %w[settings_helper runs_helper franchises_helper inventory_files_helper].map { |helper| Rails.root.join("app/helpers/admin/#{helper}.rb") }
+
+    expect(views.size).to be >= 29
+    expect((views + helpers).select { |file| file.read.match?(PALETTE) }.map { |file| file.relative_path_from(Rails.root).to_s }).to eq([])
   end
 
   # No view under the product's pages is left out of that list: a new partial is rebuilt from its first line.

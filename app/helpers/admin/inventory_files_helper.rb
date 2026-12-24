@@ -93,6 +93,11 @@ module Admin
     # "Regular / 1:6", or what stands for a product's one variant.
     def inventory_variant_name(variant) = variant.option_values || tag.span("the one variant", class: "text-muted")
 
+    # A number that becomes another one, with a drawn arrow (the page's font has none).
+    def inventory_change(before, after)
+      tag.span(safe_join([ before, " ", icon("arrow-right", class: "inline size-3.5 align-[-0.125em]"), tag.span("to", class: "sr-only"), " ", after ]), class: "whitespace-nowrap tabular-nums")
+    end
+
     def inventory_product_link(product_id, title)
       address = Shopify::Overview.admin_url(product_id)
       address ? external_link(title, address, class: "underline") : title

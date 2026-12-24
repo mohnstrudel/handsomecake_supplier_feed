@@ -1,0 +1,19 @@
+<%# locals: (entry:) -%>
+<%# A setting in the list: what it is and means, its value, where that comes from, the default. The registry's own description and what the page accepts are folded. -%>
+<tr id="setting-<%= entry.key %>" role="row">
+  <td role="cell" class="lg:w-1/2">
+    <div class="flex flex-wrap items-center gap-x-2 gap-y-1"><%= link_to entry.label, admin_setting_path(entry.key), class: "row-link text-base font-semibold hover:underline" %> <%= render "admin/settings/marks", entry: entry %></div>
+    <p class="max-w-2xl"><%= setting_in_short(entry.key) %></p>
+    <div class="flex flex-wrap items-center gap-x-4 text-xs text-muted">
+      <%= setting_key(entry.key) %>
+      <details class="disclosure open:basis-full">
+        <summary><%= icon "chevron-right" %>Details</summary>
+        <p class="mt-1 max-w-2xl"><%= with_code(entry.description) %></p>
+        <% if entry.movable? %><p class="mt-1">The page accepts <%= with_code(entry.accepts_text) %></p><% end %>
+      </details>
+    </div>
+  </td>
+  <td role="cell" data-label="Value" class="<%= "cell-wide" if entry.shown.length > 16 %>"><span class="wrap-anywhere font-mono"><%= entry.shown %></span></td>
+  <td role="cell" data-label="Comes from"><%= render "admin/settings/source", entry: entry %><% unless entry.movable? %><p class="mt-0.5 text-xs text-muted"><%= FeedSettings::Registry::STAYS.fetch(entry.stays, "") %></p><% end %></td>
+  <td role="cell" data-label="<%= "Default" if entry.movable? %>"><span class="break-all font-mono text-xs"><%= entry.default_text if entry.movable? %></span></td>
+</tr>

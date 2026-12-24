@@ -238,8 +238,8 @@ Two rules of `#daily`, which the chart of the dashboard draws:
   `recorded: false` and no amount: the app cannot say that nothing was
   spent then. A later day without a call is 0.
 
-**Where the costs are shown.** On the dashboard (`/admin`, the card "AI
-usage & cost"; [`design/README.md`](design/README.md), "The dashboard" and
+**Where the costs are shown.** On the dashboard (`/admin`, the tile
+"Model cost"; [`design/README.md`](design/README.md), "The dashboard" and
 "The chart"): today and the month against their limits, whether model work
 is on and why not, and the estimated cost per day as a chart and as a table
 of the same numbers. The page "Shop import" only says in one line that

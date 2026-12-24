@@ -712,7 +712,7 @@ from the admin interface").
 
 `/admin/imports` is the overview (#77, PR 3; [`design/README.md`](design/README.md),
 "The lists"). Its status bar says what the scheduled run may write (the
-mode pill of the dashboard), its last run, when the shop's stock was last
+mode pill), its last run, when the shop's stock was last
 read (or that it never was: a stock not read is unknown, never 0), a warning
 for each number of the stock above 0, how many products have a successor
 proposed and how many listings are not prepared; and one line where model
@@ -3449,6 +3449,19 @@ longest ago first, then by ID.
 | `stock_error` | A run of this business day met an error in its stock work for the product outside a write (its dry run, the checks; `import_runs.stock_errors`): it waits until the next business day, so that it does not come first again every hour. |
 | `looked_at` | The run's latest look at it, less than `IMPORT_AUTOMATION_DRY_RUN_AFTER_HOURS` ago, had nothing to send for a reason only a person lifts: blocked for `shop_product_missing` or `stock_location_unclear`, or noted `scopes_missing`, or `stock_location_changed`, `stock_item_missing` or `stock_not_at_location` for the variant that is due. |
 | `supplier_refused` | Only a refill is due, and the supplier refused its latest synchronisation: nothing asks it again until one goes through (`AGENTS.md`, rule 7). |
+
+**On offer, though the supplier no longer delivers** is a question of its
+own beside these (`MaintenanceCheck#to_zero`): the products with a variant
+the rule takes to 0 because the supplier sold out or the listing closed, and
+of which the shop still offers units, whether the run takes them or they
+wait for one of the reasons above. The dashboard shows them with what
+happens next, and `/admin/imports?stock=to_zero` lists them. When the run
+comes to such a product (`#to_zero_turn`) follows from the order and the
+limits the run takes: "the next run" only where nothing before it can use
+up the limit of a run or, for a product that changes more than cuts to 0,
+of the day. So that a page need not load every variant, the database first
+names those a rule could lower at all (`Stock::Status.may_lower`), and the
+rule is asked about these. It reads the database and decides nothing.
 
 **The write rests on its own dry run**: the scheduled run's, of this run,
 at most ten minutes old, a maintenance run that is `planned`, would send

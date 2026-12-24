@@ -12,10 +12,10 @@ person.
 | Step | Brings |
 | --- | --- |
 | 1, the foundation | the colours and the three grounds, the fonts, the components, the frame, the sign-in page. Every page wears the new look in the arrangement #77 gave it |
-| 2 | the dashboard's new arrangement |
+| 2, the dashboard | the page a day starts on, arranged as the preview has it: the strip of figures, who waits with their names, what is still on offer though the supplier no longer delivers, the automation with its limits, the model cost |
 | 3 | the lists' |
 | 4 | the product page's |
-| 5 | the further pages, and the end of the bridge for `zinc` |
+| 5 | the further pages, and the end of the `zinc` classes |
 
 The stylesheet has one file per area (`components/base`, `frame`,
 `dashboard`, `lists`, `product`, `rest`), so that the steps do not touch one
@@ -63,6 +63,7 @@ people do not exist, and none may be replaced by a real one.
 | the page "Shop inventory" (the shop's products and their stock as last read, #51) | `admin/shop_inventory/show`, `_reading`, `_figures`, `_filters`, `_list`; the words of a status and of a variant's marks in `Admin::InventoryHelper`; every number, tab and row in `Admin::InventoryList`. One table with its roles written out, laid out by utilities in `_list`: from 768 px a table, below that a block per product and a grid per variant, where each number shows its column's name from the cell's `data-label` | `spec/requests/admin/shop_inventory_spec.rb`, `spec/services/admin/inventory_list_spec.rb` |
 | the comparison on "Shop inventory" and the vendors' page (the older products against the supplier's catalogue, #51) | `admin/shop_inventory/_comparison` (the panel: what the comparison rests on and how old it is, the classes with their numbers as links to their tabs), `_verdict` (a product's class as a `badge` with its reason as a sentence; under a class's tab the listings beside it, each with the supplier's picture through `shared/_thumbnail`, and the choices as radio buttons), `admin/inventory_vendors/show` (a table with a tick per vendor). The sentences are `Admin::OlderProductsHelper`'s; every class and number is `Admin::InventoryList`'s. The choices of a page are fields of one form outside the table (`form="decisions"`), with one `btn-primary` below the list; what is preselected saves nothing. A class is its words; the badge's tone only supports them | `spec/requests/admin/inventory_comparison_spec.rb` |
 | the pages "Stock file" (the CSV a person imports in Shopify, #51) | `admin/inventory_files/index` (three numbered cards: what has to be in place, each point a `badge` with its sentence; the try with one product; the whole file, which names what holds it back in place of its button), `_columns` (the first line of the shop's export, a `field` in a `<details>` that is open until one was saved), `_sales`, `_products` and `_listings` (what a person looks at, with a `btn-secondary` that says how many), `_units` (how many are left, with the link to their page), `units` (the units without a product: a search, 50 entries, one `btn-primary` that saves the page shown), `_beside` (what the file cannot do, a `<details>` per reason); `admin/inventory_files/show` (a file: the steps in Shopify as a numbered list with the download as the one `btn-primary`, what the shop says since, the rows, the undo). The sentences are `Admin::InventoryFilesHelper`'s, one per reason the code gives; every number is `InventoryFiles::Plan`'s or the stored file's. The rows are one table with its roles written out, laid out by utilities like the inventory's | `spec/requests/admin/inventory_files_spec.rb` |
+| a further page: settings, runs, purchases, stock file, vendors, connected apps, the instructions for descriptions | its views ("The further pages" below), `components/rest.css`; the sentence a setting has in the list `Admin::SettingsHelper::IN_SHORT`; the stages and the counts of the runs `Admin::RunsHelper` | `spec/assets/design_tokens_spec.rb` (no colour of the palette), the page's request spec |
 | the tab "Supplier data" | `admin/products/show` | `spec/requests/admin/products_spec.rb` (the words), `product_page_spec.rb` (where the buttons stand, the gallery's addresses, what is folded) |
 | the tab "History" | `Admin::HistoryHelper` (the order and the grouping of the timeline), `admin/products/history`, `_history_entry` (one entry) | `spec/helpers/admin/history_helper_spec.rb`, `product_page_spec.rb`, `imports_spec.rb` |
 
@@ -114,13 +115,10 @@ anything: the tape against a tile, a tile against the ground, a hairline, and
 the chart's two bar colours against each other (today's bar also has its
 word in bold). `disabled` does not stand on `canvas-deep`.
 
-**The bridge.** The pages not yet rebuilt name Tailwind's `zinc` scale.
-`tokens.css` re-points its steps at the neutrals, in `@theme inline`: the
-variable then stands in the class itself, so that such a page follows the
-ground. A rebuilt page names token classes (`text-ink`, `text-muted`,
-`border-line`) and no `zinc` class; the spec counts the files that still do
-(`VIEWS_THAT_NAME_ZINC`), and the number only goes down. No view names any
-other colour of Tailwind's palette. The last step of #111 removes the block.
+**No palette.** No view and no helper names a colour of Tailwind's own
+palette (`zinc-500`, `red-600`): a view names the tokens (`text-ink`,
+`text-muted`, `border-line`), so that it follows the ground
+(`design_tokens_spec.rb`).
 
 ## The ground
 
@@ -184,8 +182,8 @@ inside: false)` writes the class); no script and no `:has()`.
 
 | Title | While | Decided by |
 | --- | --- | --- |
-| "Waits for a person" on the dashboard (called "Needs attention" until step 2 of #111) | it has a row | the card's rows |
-| "On offer, though the supplier no longer delivers" (step 2) | it has a row | the card's rows |
+| "Waits for a person" on the dashboard | it has a row | the card's rows |
+| "On offer, though the supplier no longer delivers" on the dashboard | it has a row | `Imports::Automation::MaintenanceCheck#to_zero` |
 | "What was found" on a product's page | something is to settle, was found or failed; never for an excluded product: nobody is asked anything there | `Admin::ProductHelper::OpenPoints#waiting?` |
 
 It lies on these three and nowhere else: not on a list, a notice, a fourth
@@ -215,18 +213,18 @@ where it stands.
 | Icon | `Admin::IconHelper#icon(name, **attributes)` | Inline SVG in the colour of the text, hidden from screen readers. An unknown name raises. |
 | Logo | `admin/shared/_logo` (`variant: :rail`, `:mark`) | The one logo; the favicon is the same file. |
 | Navigation | `rail`, `nav-item`, `nav-item-child`; `phonebar`, `phonebar-item`; `Admin::NavigationHelper` | The page's entry carries `aria-current="page"`; an item of the phone bar also `"true"` on the other pages it stands for. |
-| Pill | `pill` | A small rounded label that is no status: the date beside the page title. |
-| Status line | `status-line`, `status-dot` with `status-dot-good`, `-warn`, `-bad` | One card, a list of entries, from 768 px in a row with a divider between two of them. No row starts with a divider, a wrapped row neither: every entry draws its divider at its start, and the list is moved left by a divider and its room and cut off there (`clip-path`), so no entry is told apart by its place. The dot is decoration; the words beside it say the same. |
-| Key figure | `stat` with `stat-info`, `stat-review`, `stat-error`, `stat-success`; inside it `stat-icon`, `stat-label`, `stat-value` | A tile that is a link: the icon in its tone on that tone's soft disc, the label and a large figure in Condensed. |
+| Pill | `pill` | A small rounded label that is no status. |
+| Status line | `status-line` | Shop import's status bar: one card, a list of entries, from 768 px in a row with a divider between two of them. No row starts with a divider, a wrapped row neither: every entry draws its divider at its start, and the list is moved left by a divider and its room and cut off there (`clip-path`), so no entry is told apart by its place. |
+| Key figure | `stats` (the list), `stat`, `stat-wait`; inside it `stat-value`, `stat-label`, `stat-note` | A tile that is a link: a large figure in Condensed, its label beside it and a sentence under both. `stat-wait` is the tape's yellow, for the one figure that waits for a person, and only while it is above 0. |
 | Row link | `list-row` | A row of a card's list that is one link, as a grid; the view gives the columns (`grid-cols-[…]`) and the lines (`divide-y divide-line`). |
 | Icon tile | `icon-tile` with `icon-tile-info`, `-review`, `-error`, `-success`, `-ai`, `-accent`, `-neutral` | A soft square behind an icon, 36 px. |
 | Switch of two or three | `segmented`, `segmented-item` | Links or buttons beside each other, each with its border; the chosen one is petrol and carries `aria-current="true"` or `aria-pressed="true"`. Where they replace a Turbo frame they are in, `segmented_controller.js` on the frame puts the focus back on the chosen link once the frame has rendered (the link that was followed is gone by then); it moves no focus on a page that is loaded. |
-| Table in a tile | `table-tile` | Hairlines between the rows, an ink line under the head, a row turns `subtle` under the pointer; the room at the sides is the table's own. For steps 2 to 5. |
-| Label strip | `label-strip` | A `<dl>` in cells: a small label over its value, lines between them. How many stand beside each other is the view's. For steps 2 to 5. |
-| Ladder | `ladder`, `ladder-below`, `ladder-number` | The stages of the scheduled run, an `<ol>`; the one in force carries `aria-current="step"`. For step 2. |
+| Table in a tile | `table-tile` | Hairlines between the rows, an ink line under the head, a row turns `subtle` under the pointer; the room at the sides is the table's own. On the dashboard `dash-table` beside it makes blocks of the rows below 768 px, with the table's roles written out, so that nothing scrolls sideways and a row still reads as one. |
+| Label strip | `label-strip` | A `<dl>` in cells: a small label over its value, lines between them. How many stand beside each other is the view's; `numbers-strip` beside it writes the values as figures and links ("More numbers" of the dashboard). |
+| Ladder | `ladder`, `ladder-below`, `ladder-number` | The stages of the scheduled run, an `<ol>`; the one in force carries `aria-current="step"`. |
 | Meter | `<progress class="meter">`, `meter-full` once the limit is reached | A share of a limit: petrol, red once it is used up. The value and the maximum are attributes; the text beside it says both. |
 | Disclosure | `<details class="disclosure">` | What most visits do not need: a summary with a chevron that turns. Open without JavaScript. |
-| Chart | `chart-plot`, `chart-grid`, `chart-label`, `chart-bar`, `chart-bar-today`, `chart-gap`, `chart-day` | "The chart" below. |
+| Chart | `chart-plot`, `chart-grid`, `chart-label`, `chart-bar`, `chart-bar-today`, `chart-value`, `chart-floor`, `chart-gap`, `chart-day` | "The chart" below. |
 | Page header with something beside the title | `admin/shared/_page_header`, local `beside:` | Without it the header is as before. |
 | Tabs | `tabs`, `tab`, `tab-count`; `Admin::FiltersHelper#filter_tabs` | The status filter of a list: links that wrap, each with its number. Pills with an ink border; the current one carries `aria-current="true"` and is petrol. |
 | Chip | `chip`; `Admin::FiltersHelper#filter_chips` | A filter that is set: a link that removes it, 32 px high, `accent-soft` with `primary` and a cross. Its text is "Label: value", its name "Remove filter Label: value". |
@@ -293,40 +291,45 @@ front, so that an answer that is no new page cannot leave it disabled).
 
 ## The dashboard
 
-`/admin`, from top to bottom. Every number has one reader and is a link to
+`/admin`: what is where, what cost how much and what waits for a person, on
+the first screen of a window of 1440 × 900 (#111, step 2, arranged as
+`docket.html` has it). Every number has one reader and is a link to
 the list that shows exactly that number (`spec/requests/admin/dashboard_spec.rb`
 follows each link and compares); the controller counts nothing itself. The
-page asks no model, the shop, Seal or the supplier, and writes nothing.
+page asks no model, the shop, Seal or the supplier, and writes nothing. It
+takes the same number of queries whatever the number of products, which the
+same spec counts.
 
 | Part | Partial | Shows | Read from |
 | --- | --- | --- | --- |
-| Header | `show` | "Dashboard", the business day as a pill (`BUSINESS_TIME_ZONE`, written by the server: it is the day the budgets and the daily report count, not the viewer's), the button "Import by URL" | `FeedSettings` |
-| Status line | `_status_line` | The last synchronisation, the last scheduled run, the last reading of the shop's stock, each with its date and time and a word where it is partly done, failed, out of date or unknown; and the mode pill. The entry of the scheduled run tells the run only ("Last run …", "No run recorded"): that the scheduled run is off is said once, by the pill | `Admin::StatusLine`, `Imports::Automation::Mode` |
-| Key figures | `_key_figures` | New today (new at the supplier, by the date of the first picture; the UTC day, as the list behind it filters, and it says so), Needs review, Preparation failed, Ready · Not in shop | `Admin::CatalogNumbers`, `Admin::ShopNumbers` |
-| Needs attention | `_attention` | Up to eleven reasons with their number, each a row that leads to its list; a reason with 0 is left out, and without any the card says "Nothing needs attention." Two are of the distance of side products (#121): "Side products that waited 14 days", and "Franchises not sorted", which is a row only once a franchise is sorted as main; until then, where there is any franchise, sorted as side or not, a quiet sentence at the card's foot says that side products are not spaced out and links to the sorting (`data-sorting-idle`); it stands in for "Nothing needs attention." where the card has no row. The card is as high as its rows, not as the card beside it. The stock's numbers are not among them: they stay on Shop import, which counts them | `Admin::ShopNumbers`, `Admin::CatalogNumbers` |
-| AI usage & cost | `_ai`, `_cost_chart` | Today and the month against their budgets, each as text and as a meter; whether model work is on, and why not; the estimated cost per day for 7 or 30 days as a chart, and the same days as a table | `Ai::Budget#summary`, `#daily` |
-| Latest products | `_latest_products` | The three newest listings whose details were read, with the supplier's own thumbnail at its stored URL and the supplier's price. A title is cut after two lines; the row's `title` has all of it | `Product` |
+| Header | `show` | "Dashboard", under it the business day (`BUSINESS_TIME_ZONE`, written by the server: it is the day the budgets and the daily report count, not the viewer's), the button "Import by URL" | `FeedSettings` |
+| Strip | `_figures` | Prepared products to review ("wait for you", on the tape's yellow while there is one), failed, ready and not in the shop, in the shop with how they stood when last read, and today's model cost with its budget. A cost below a cent is "<0.01", never 0.00 | `Admin::ShopNumbers`, `Ai::Budget#summary` |
+| Waits for a person | `_waits` | Up to eleven reasons, each a row: the reason, which is the link to its list, the first three names of that list, and the number; a reason with 0 is left out, and without any the tile says "Nothing waits for a person." and has no tape. A name is a product's character, else its title, or a franchise, cut at 32 characters with the whole in the link's `title`; on a phone the names are left out. Two reasons are of the distance of side products (#121): "Side products that waited 14 days", and "Franchises not sorted", which is a row only once a franchise is sorted as main; until then, where there is any franchise, sorted as side or not, a quiet sentence at the tile's foot says that side products are not spaced out and links to the sorting (`data-sorting-idle`); it stands in for "Nothing waits for a person." where the tile has no row | `Admin::ShopNumbers`, `Admin::CatalogNumbers`; the names from `Admin::AttentionNames` |
+| On offer, though the supplier no longer delivers | `_on_offer` | The products whose stock the app keeps, that the shop still offers and the supplier sold out or closed: what the supplier says, how many the shop offers, and what happens next (the reason it waits, in the check's words; that the next scheduled run sets it to 0, only where the run's own order and limits are sure to reach it, otherwise that a coming one does with the limit of a run, or that today's limit is used up; or the button a person presses where the run writes no stock now). Five, the most units first, and the link to the list of all (`/admin/imports?stock=to_zero`). The foot says when the shop's stock was read and what is not here: the older products the supplier no longer lists are in Shop inventory, and in neither place are a product linked to a listing whose stock nobody took over and an older one whose listing is still there but sold out. A stock that was never read says nothing: no check then | `Imports::Automation::MaintenanceCheck#to_zero`, `#to_zero_refusal`, `#to_zero_turn` |
+| Latest products | `_latest_products` | The five newest listings whose details were read: the supplier's own thumbnail at its stored URL, the character, else the title (cut after two lines; the link's `title` is the whole title), the studio, when first seen, the state in the import, the supplier's price. In the tile's head how many are new today at the supplier (by the date of the first picture; the UTC day, as the list behind it filters, and it says so) | `Product`, `Admin::ShopLinks`, `Admin::CatalogNumbers` |
+| Automation | `_automation` | In the first line whether everything is up to date, or which of the three below is not and why (`Admin::DashboardHelper#overall_verdict`; what a run left for the next one does not change it, and a scheduled run that is off is no news); what the scheduled run writes to the shop now, in a sentence, and a note where a stop or a setting holds it; the stage on the ladder; when the supplier's listings, the scheduled run and the shop's stock were last at work and what came of it, of the run every count that is not 0 (`RUN_COUNTS`, one line for every count of `ImportRun`): what went wrong in red and what is blocked, waits or was left in amber, each with the triangle, and a check only where there is none of these; and how much of each limit of the business day is used, with a link to where the page of the scheduled runs says how it is counted. A limit that is not in force says so ("not at this stage", "switched off"), one that is used up is red and says that. It has no control | `Imports::Automation::Mode`, `Admin::StatusLine`, `Admin::AutomationNumbers` |
+| Model cost | `_ai`, `_cost_chart` | Today and the month against their budgets, each as text and as a meter; whether model work is on, and why not; the estimated cost per day for 7 or 30 days as a chart, and the same days as a table | `Ai::Budget#summary`, `#daily` |
+| More numbers: Supplier catalog | `_catalog` | Seven numbers of the supplier's listings, as a label strip | `Admin::CatalogNumbers` |
+| More numbers: Shop | `_shop` | The products in the shop and how they stood when last read, as a label strip ([`SHOPIFY.md`](../SHOPIFY.md), "The dashboard") | `Admin::ShopNumbers` |
 | Recent syncs | `_recent_syncs` | The three newest synchronisation runs, and the last one that failed. A skipped run is among them as "skipped", neutral and without an icon; it is no failure | `SyncRun` |
-| Supplier catalog | `_catalog` | Seven numbers of the supplier's listings | `Admin::CatalogNumbers` |
-| Shop | `_shop` | The products in the shop and how they stood when last read ([`SHOPIFY.md`](../SHOPIFY.md), "The dashboard") | `Admin::ShopNumbers` |
 | Suppliers | `_suppliers` | Each supplier with its last successful synchronisation and its three buttons; checkpoint, robots.txt policy and request interval folded into "Technical details" | `Supplier` |
 
-**A card's own width decides its layout** where the window's does not say
-it: beside another card in a window of 1024 px a card is as narrow as on a
-phone. "AI usage & cost" puts its two budgets under each other, "Recent
-syncs" puts a run's mode under its start and drops its heading row, and
-the chart names fewer days (Tailwind's `@container` on the card, `@sm:` and
-`@lg:` on what changes; "The chart" below). The four key figures stand in
-two columns below 1280 px, and below 640 px in two compact columns: the tile
-above the label, the figure at 40 px (owner, decision S).
+**The layout is the stylesheet's** (`components/dashboard.css`): the strip
+in five columns, the first wider; two columns of tiles, 1.55 to 1, that are
+one below 1200 px; the strip in two columns below 960 px, the yellow figure
+over them; the tables as blocks below 768 px. A line reaches 44 px on a phone,
+or the whole row is its link's target. Where the window does not say how wide
+a tile is, its own width decides: "Recent syncs" puts a run's mode under its
+start and drops its heading row, and the chart names fewer days (Tailwind's
+`@container`; "The chart" below).
 
 **The panel "Catalogue walk"** (`admin/sync_runs/_catalogue_walk`, #114, part
-2) stands on the synchronisation page, which is not rebuilt yet; the panel
-itself is: a `card` with `card-title` and `card-subtitle`, the walk's status
-as a `badge` with its word, an error as a `note`, the figures as a `<dl>`
+2) stands on the page "Supplier syncs": a `card` with `card-title` and
+`card-subtitle`, the walk's status as a `badge` with its word, an error as a `note`, the figures as a `<dl>`
 (the cards it could not keep only where there are any), a `note` where the
 complete walk cannot bear "not on the catalogue", and no colour of Tailwind's
-palette. It reads `Admin::CatalogueWalks` (the
+palette. The command that starts a walk is folded away under "How a walk is
+started". It reads `Admin::CatalogueWalks` (the
 database alone) and has no control: no form, no button, no link. It shows
 nobody's name.
 
@@ -334,7 +337,7 @@ nobody's name.
 `local_time_controller.js` into the viewer's zone, in one fixed wording
 whatever the browser's language is: "03 Dec 2026, 19:47" (`en-GB`, 24
 hours), since the pages are in English. A day the server writes itself (the
-date pill, a day of the chart and of its table) reads the same way, "03 Dec
+business day, a day of the chart and of its table) reads the same way, "03 Dec
 2026" (`Admin::UiHelper::DAY`), and a day under the chart's axis is that
 without the year ("03 Dec"). The controller is the one every page with a
 time uses, so this holds for the whole admin interface.
@@ -345,8 +348,10 @@ the daily reading of the shop's stock after two days and a quarter of an
 hour. It is the rule of `bin/rails ops:check` (`Ops::Check.too_old_after`),
 and the daily report names its out-of-date feeds through the same reader.
 
-**The mode pill** says what the scheduled run may write to the shop now
-(`Imports::Automation::Mode`, which reads the stage and the releases the
+**The mode pill** of Shop import's status bar says what the scheduled run may
+write to the shop now, in short; the dashboard's tile "Automation" says the
+same in a sentence (`Admin::DashboardHelper#mode_sentence`, `#mode_note`),
+from the same reader (`Imports::Automation::Mode`, which reads the stage and the releases the
 writer itself checks, and decides nothing). It is a link to the page of the
 scheduled runs, and its `title` adds one sentence: the stage, and that a
 person's confirmed push is not meant.
@@ -366,24 +371,28 @@ person's confirmed push is not meant.
 It never prints a domain. A stop for the rest of the day after a write in
 doubt is not part of it: that is on the page of the scheduled runs.
 
-**Where the page differs from the mockup, and why.** The pill says what the
-scheduled run may write, in the app's own words, where the mockup says
-"Preview only" at all times. The status line shows dates with its times,
-because an old time must not look like today's. The colours and the type are #111's. A cost is "USD", written out, as everywhere in the app. The
-thumbnails are the supplier's, at the size the list shows them. The mockup's
-profile shows a name and a role; the app has an e-mail address. And below
-the mockup's part the page keeps what the old dashboard had: the supplier
-catalog, the shop and the suppliers (owner, 2026-12-18, decisions M to R).
+**Where the page differs from the preview, and why.** The preview shows
+figures for the eye; the page keeps every number the dashboard had, below
+"More numbers" (owner, 2026-12-18, decisions M to R), and the reasons that
+wait keep the names Shop import and the supplier catalog use. "First of
+them" heads the names, since franchises are among them. Products on offer
+though the supplier no longer delivers are a tile of their own and not a row
+of "Waits for a person" as well: one number, one place. A cost is "USD",
+written out, as everywhere in the app. The thumbnails are the supplier's, at
+the size the list shows them.
 
 ## The chart
 
 The estimated model cost per day is drawn by the server as SVG: no chart
 library, no script that draws, no `<canvas>`.
 
-* **Geometry in Ruby.** `Admin::ChartHelper#cost_chart(days)` takes the days
-  of `Ai::Budget#daily` and gives the scale (the smallest step of 1, 2 or 5
-  times a power of ten that fits the largest day in five steps or fewer),
-  the labels of the cost axis and, per day, the band, the bar's top and
+* **Geometry in Ruby.** `Admin::ChartHelper#cost_chart(days, values:)` takes
+  the days of `Ai::Budget#daily`. Thirty days have a cost axis: the scale
+  (the smallest step of 1, 2 or 5 times a power of ten that fits the largest
+  day in five steps or fewer) and its labels. Seven days have none and carry
+  their cost over the bar instead (`values: true`), in two decimals, below a
+  cent as "<0.01"; the largest day then fills the plot but for the room of
+  its figure. Both give, per day, the band, the bar's top and
   height and its sentence. A cost is a `BigDecimal` from the query to the
   attribute; the helper refuses a `Float`.
 * **No size is a style.** The drawing has no `viewBox`: horizontal positions
@@ -395,9 +404,8 @@ library, no script that draws, no `<canvas>`.
 * **A day without a record is not a day of 0.** Before the first recorded
   call a day has no bar but a short dash, and its sentence says "no
   record"; a later day without a call is 0 and says so.
-* **A narrow chart names fewer days.** On a phone, and beside "Needs
-  attention" in a window of about 1024 px, a day's band is narrower than
-  its label. The helper marks the labels only a wide chart has room for
+* **A narrow chart names fewer days.** On a phone a day's band is narrower
+  than its label. The helper marks the labels only a wide chart has room for
   (`chart-label-wide`: of seven days every second, of thirty those within a
   week of today), and the stylesheet hides them by the chart's own width (a
   container query on `chart`, 26 rem), not by the window's.
@@ -953,6 +961,40 @@ sight in the blocks, not out of reach.
 
 The merge keeps its `data-turbo-confirm`, as before: it writes the
 directory only.
+
+## The further pages
+
+What #111, step 5, rebuilt. The preview does not show these pages; they take
+its tiles, its label strip, its ladder and its tables. Each keeps its forms,
+its addresses and the order of its parts. A page begins with a sentence that
+says what it means for the owner; the exact description stands behind a
+`disclosure`, never left out. Only an explanation is folded: a warning, a
+cost, a present state and what a person has to do stay in sight.
+
+| Page | How it is arranged |
+| --- | --- |
+| Settings | A tile per group, with links to the groups above them. A row has the name, a plain sentence or two (`IN_SHORT`), the value and where it comes from; the description of `FeedSettings::Registry` is folded under it. The sentence is true of the code that reads the setting, and carries what a person has to heed ("Set it to 1 for the first live run"); the search finds it. An owner switch keeps its badge. |
+| One setting, its confirmation, the takeover | One tile, at most 46 rem wide. The button that writes an owner switch or takes values over is `btn-danger` and names what it writes. |
+| Purchases | The upload with its numbered `steps`, the numbers as a `label-strip`, the tables below. |
+| Scheduled runs | The four stages as the `ladder`, with the one in force; what the run does in `run_does`, which says first what holds its writes back and never that the run writes what it does not write now; what a run would do now as `run-figure` and `wait-list`, each a link to its products; the table of the runs. |
+| Supplier syncs | The panel "Catalogue walk", then the table of the syncs; one sync as `facts` with its errors as a `note`. |
+| Stock file | The numbered cards of #51; the steps in Shopify as `steps`. |
+| Vendors, franchises | One table in a tile; "The page "Franchises"" above holds for the second. |
+| Instructions for descriptions | The frame, which is sent as it stands, on the deep ground (`prompt-frame`); the fields a person fills in lie on it as tiles do. What is shown of the prompt is the prompt, to the character. |
+| Connected apps | The address and the hosts as `facts`, the table of the apps. The client secret, shown once, in a `code-box` under a `note`. |
+| Sign-in, the OAuth pages | Always Cream: the logo and one tile. |
+
+What these pages have in `components/rest.css`:
+
+| Component | Class | Notes |
+| --- | --- | --- |
+| Table of up to ten columns | `table-tile table-stack` in a `table-frame`; `number`, `cell-wide`, `table-top` | A table where its tile is 52 rem wide or more; narrower, each row is a block whose cells show their column's name from `data-label`. The roles are written out in the view. Nothing scrolls sideways. |
+| Table of a run, up to 15 columns | `table-tile table-runs` in a `table-scroll` | Scrolls inside its tile: the first column stays, a shadow lies at an edge while something is out of sight. The frame is a named `role="region"` with `tabindex="0"`, so that the arrow keys scroll it. A count of 0 is quiet, `count-some` and `count-bad` are not; the column's head says what is counted. |
+| Facts | `facts` | A `<dl>`: the name at the left, what holds at the right; over one another on a phone. |
+| Text to copy | `code-box` | An address, an ID, a command, a text as it is sent. It breaks anywhere and is never cut. |
+| Steps | `steps` | An `<ol>` with its numbers in discs. |
+| A choice | `choice` | A radio button or a checkbox with its words; on a phone the line is 44 px high. |
+| A link that is a row's name | `row-link` | 44 px high on a phone, without making the row higher. |
 
 ## The logo
 

@@ -71,7 +71,7 @@ RSpec.describe "Admin catalogue walk panel", type: :request do
 
     walk.update!(waits_until: nil, last_error: "Http::StatusError", errors_in_a_row: 2)
     show!
-    expect(panel.at_css(".note.note-review").text.squish).to eq("Last error: Http::StatusError, 2026-12-23 11:00 UTC, 2 slices in a row.")
+    expect(panel.at_css(".note.note-review").text.squish).to eq("Last error: Http::StatusError, 2026-12-23 11:00 UTC, 2 portions in a row.")
   end
 
   it "shows the three counts of a complete walk, and how old it is" do

@@ -34,7 +34,7 @@ module Admin
       @waiting = entries.select(&:waits_for_restart?)
       @overridden = entries.select { |entry| entry.movable? && entry.saved? && entry.heroku_set }
       @takeover = current_admin.owner? ? FeedSettings::Takeover.new(by: current_admin).candidates.count(&:ready?) : 0
-      @groups = FeedSettings::Registry.grouped(entries.select { |entry| entry.matches?(@query) }.map(&:definition)).map do |group, title, definitions|
+      @groups = FeedSettings::Registry.grouped(entries.select { |entry| entry.matches?(@query, in_short: helpers.setting_in_short(entry.key)) }.map(&:definition)).map do |group, title, definitions|
         [ group, title, definitions.map { |definition| entries.find { |entry| entry.definition == definition } } ]
       end
       @count = @groups.sum { |_, _, members| members.size }

@@ -1,14 +1,14 @@
 <%# locals: (suppliers:) -%>
 <%# The suppliers, each with its last successful synchronisation and, where it is active, the three buttons that queue a
     run (they post what they posted before the redesign). The values only a developer reads are folded. -%>
-<section class="mt-8" aria-labelledby="suppliers">
-  <h2 id="suppliers" class="card-title p-0">Suppliers</h2>
+<section class="card dash-tile" aria-labelledby="suppliers">
+  <h2 id="suppliers" class="card-title">Suppliers</h2>
   <% if suppliers.any? %>
-    <ul class="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-2">
+    <ul class="divide-y divide-line">
       <% suppliers.each do |supplier| %>
-        <li class="card space-y-3 p-4" id="supplier-<%= supplier.slug %>">
+        <li class="space-y-3 px-4 pb-3 pt-3 first:pt-0" id="supplier-<%= supplier.slug %>">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h3 class="text-base font-bold text-ink"><%= supplier.name %> <span class="font-normal text-muted">(<%= supplier.slug %>)</span></h3>
+            <h3 class="font-semibold text-ink"><%= supplier.name %> <span class="font-normal text-muted">(<%= supplier.slug %>)</span></h3>
             <%= badge(supplier.active ? "active" : "inactive", supplier.active ? :good : :neutral) %>
           </div>
           <p class="text-sm text-muted">Last successful sync <%= timestamp(supplier.last_successful_sync_at, fallback: "never") %></p>
@@ -31,6 +31,6 @@
       <% end %>
     </ul>
   <% else %>
-    <p class="mt-3 text-sm text-muted">No suppliers. Run <code class="font-mono text-xs">bin/rails db:seed</code>.</p>
+    <p class="dash-foot">No suppliers. Run <code class="font-mono text-xs">bin/rails db:seed</code>.</p>
   <% end %>
 </section>

@@ -51,10 +51,11 @@ module Admin
     end
 
     # The prepared products the filters leave, newest change first.
-    def scope
-      conditions(PreparedProduct.all).then { |scope| @state ? scope.where(state: @state) : scope }
-                                     .includes(:franchise, :sources, variants: :supplier_variant).order(updated_at: :desc, id: :desc)
-    end
+    def scope = ordered.includes(:franchise, :sources, variants: :supplier_variant)
+
+    # The first of them, with what a link to each needs and no more: the
+    # names beside a reason on the dashboard (Admin::AttentionNames).
+    def first(count) = ordered.includes(:sources).limit(count).to_a
 
     # { state => count } of what every other filter that is set leaves: the
     # number on a tab is what a click on it lists (owner, decision W).
@@ -98,6 +99,10 @@ module Admin
     end
 
     private
+
+    def ordered
+      conditions(PreparedProduct.all).then { |scope| @state ? scope.where(state: @state) : scope }.order(updated_at: :desc, id: :desc)
+    end
 
     def known(value, values) = (value if value.is_a?(String) && values.include?(value))
 
