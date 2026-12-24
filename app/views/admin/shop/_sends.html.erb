@@ -7,6 +7,15 @@
       <li><span class="font-semibold text-ink"><%= step["name"].tr("_", " ") %></span>
         <% if step["status"] != "planned" %><%= badge step["status"] %><% end %>
         <span class="wrap-anywhere text-muted"><%= [ step["operation"], Shopify::PushReport.summary(step) ].compact.join(": ") %></span>
+        <%# The whole text of each language with the lines of the letters (#117): what a person confirms. Text, not HTML: nothing of the shop is rendered. %>
+        <% released_texts(step).each do |language, lines, text| %>
+          <span class="mt-1 block font-semibold text-ink"><%= language %>, added at the end:</span>
+          <% lines.each do |line| %><span class="block text-ink"><%= line %></span><% end %>
+          <details class="disclosure mt-1" <%= "open" if local_assigns[:unfolded] %>>
+            <summary><%= icon "chevron-right" %>The whole <%= language %> text afterwards</summary>
+            <div class="note mt-1 whitespace-pre-line wrap-anywhere"><%= text %></div>
+          </details>
+        <% end %>
         <% Array(step["errors"]).each do |error| %><span class="block text-review-ink"><%= error["message"] %></span><% end %></li>
     <% end %>
   </ul>

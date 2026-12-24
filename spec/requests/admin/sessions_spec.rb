@@ -122,6 +122,9 @@ RSpec.describe "Admin authentication", type: :request do
     [ :patch, "/admin/products/:listing_id/preparation/unlock" ],
     [ :patch, "/admin/products/:listing_id/preparation/version_lines" ],
     [ :patch, "/admin/products/:listing_id/preparation/version_lines/unlock" ],
+    [ :patch, "/admin/products/:listing_id/preparation/version_lines/release" ],
+    [ :patch, "/admin/products/:listing_id/preparation/version_lines/withdraw" ],
+    [ :patch, "/admin/products/:listing_id/preparation/version_lines/photos" ],
     [ :patch, "/admin/products/:listing_id/preparation/variants/:variant_id" ],
     [ :patch, "/admin/products/:listing_id/preparation/images/:image_id" ],
     [ :patch, "/admin/products/:listing_id/preparation/images/:image_id/place" ],
@@ -210,6 +213,7 @@ RSpec.describe "Admin authentication", type: :request do
     when "/admin/franchises/sorting" then { standing: { franchise.id => "main", other_franchise.id => "side" }, shown: { franchise.id => "", other_franchise.id => "" } }
     when %r{/preparation/version_lines\z} then { version_lines: { "A" => "Changed" } }
     when %r{/preparation/version_lines/unlock\z} then { label: "A" }
+    when %r{/preparation/version_lines/release\z} then { shown: Imports::VersionLineRelease.new(prepared).digest }
     when %r{/preparation/variants/} then { variant: { sku: "CHANGED", price_eur: "1" } }
     when %r{/preparation/images/\d+/place\z} then { place: "first" }
     when %r{/preparation/images/} then { decision: "approve" }
