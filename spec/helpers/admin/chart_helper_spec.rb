@@ -55,6 +55,31 @@ RSpec.describe Admin::ChartHelper, type: :helper do
     end
   end
 
+  # Seven days, as the preview has them (#111): no scale beside the bars, each carries its cost.
+  describe "with the costs over the bars" do
+    def valued(*costs) = helper.cost_chart(days(*costs), values: true)
+
+    it "draws no grid line, lets the largest day fill the plot but for the room of its figure, and writes each figure over its bar" do
+      drawn = valued("0.125", "0.25", "0.0625")
+
+      expect(drawn.ticks).to eq([])
+      expect(drawn.bars.map { |bar| [ bar.top, bar.height ] }).to eq([ [ "87.0", "77.0" ], [ "14.0", "150.0" ], [ "123.5", "40.5" ] ])
+      expect(drawn.bars.map(&:value)).to eq(%w[0.13 0.25 0.06])
+      expect(drawn.bars.map(&:value_y)).to eq([ 94, 21, 130 ])
+      expect(drawn.top).to be_a(BigDecimal)
+    end
+
+    it "says 0 of a day without a cost, less than a cent of a small one, and nothing of a day without a record" do
+      expect(valued(nil, "0", "0.0049", "0.005", "12.345").bars.map(&:value)).to eq([ nil, "0", "<0.01", "0.01", "12.35" ])
+      expect(valued(nil, nil).bars.map(&:height)).to eq([ nil, nil ])
+      expect(valued("0", "0").bars.map(&:value_y).uniq).to eq([ 167 ])
+    end
+
+    it "writes no figure without being asked" do
+      expect(chart("0.25").bars.map(&:value)).to eq([ nil ])
+    end
+  end
+
   describe "a bar" do
     it "is as high as its cost is of the scale, to a tenth of a pixel, and stands on the baseline with its foot cut off" do
       bars = chart("0.125", "0.25", "0.1412").bars
