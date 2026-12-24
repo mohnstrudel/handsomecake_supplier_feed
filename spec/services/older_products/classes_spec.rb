@@ -79,6 +79,7 @@ RSpec.describe OlderProducts::Classes do
       [ "a card of the studio begins with other letters", MIRA, "Nimbus Studio", [ "【PRE-ORDER】米拉 Nimbus Studio 1:6", "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "not_clear", "unnamed_card" ],
       [ "a card without a title is no doubt: the page names it", MIRA, "Nimbus Studio", [ nil, "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "no_longer_listed", "no_card" ],
       [ "a name with its long vowels written out on the card", "Made-up Saga - Toshiro | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Toushirou" ], "not_clear", "name_alike" ],
+      [ "a figure named like its studio, and another figure's card", "Made-up Saga - Nimbus | by Nimbus Studio", "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Tavi" ], "no_longer_listed", "no_card" ],
       [ "the card repeats the franchise", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Made-up Saga Mira" ], "still_listed", "one_card" ],
       [ "the card repeats the franchise, and there is one without it", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Made-up Saga Mira", "【IN-STOCK】Nimbus Studio 1:6 Mira" ], "not_clear", "several_cards" ],
       [ "the card repeats the franchise and has another number", MIRA, "Nimbus Studio", [ "【PRE-ORDER】Nimbus Studio 1:6 Made-up Saga Mira 2.0" ], "not_clear", "near_cards" ],
@@ -314,6 +315,13 @@ RSpec.describe OlderProducts::Classes do
       expect(found[one.id].owner(found.catalogue.card(deluxe.external_id)).title).to eq(two.title)
       expect(classes(one, linked: { beach.external_id => "gid://shopify/Product/77" })[one.id].then { |verdict| verdict.owner(verdict.candidates.last)&.title }).to be_nil
     end
+  end
+
+  it "finds the other product a card fits by a studio of several words too" do
+    cards("【PRE-ORDER】Ling Vale Studio 1:6 Mira")
+    one, two = %w[Night Dawn].each_with_index.map { |saga, index| older_product(index + 1, "#{saga} Saga - Mira | by Ling Vale Studio", vendor: "Ling Vale Studio") }
+
+    expect(classes(one, two)[one.id]).to have_attributes(reason: "card_for_several", others: [ two ])
   end
 
   it "gives one product the same class whether it is asked for alone or with all" do

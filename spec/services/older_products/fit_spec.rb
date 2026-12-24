@@ -186,7 +186,7 @@ RSpec.describe OlderProducts::Fit do
     [
       [ "Toshiro", "Toushirou", :name_alike ], [ "Toushirou", "Toshiro", :name_alike ], [ "Toushiro", "Toshirou", :name_alike ], [ "Jotaro Kujo", "Joutarou Kuujou", :name_alike ],
       [ "Joutarou Kuujou", "Jotaro", :name_alike ], [ "Toshiro", "HitsugayaToushirou", :name_alike ], [ "HitsugayaToushirou", "Toshiro", :name_alike ], [ "Yuu", "Yu", :name_alike ],
-      [ "Kooji", "Koji", :name_alike ], [ "Toushirou", "Tavi", nil ], [ "Joutarou", "Jutaru", nil ], [ "Yuu Tavi", "Yo", nil ]
+      [ "Kooji", "Koji", :name_alike ], [ "Toojooro", "Tojoro", :name_alike ], [ "Toushirou", "Tavi", nil ], [ "Joutarou", "Jutaru", nil ], [ "Yuu Tavi", "Yo", nil ]
     ].each do |name, card, expected|
       it "compares names with their long vowels short: #{name} and #{card}: #{expected || 'none'}" do
         expect(doubt("Nimbus Studio 1:6 #{card}", title: "Made-up Saga - #{name} | by Nimbus Studio")).to eq(expected)
