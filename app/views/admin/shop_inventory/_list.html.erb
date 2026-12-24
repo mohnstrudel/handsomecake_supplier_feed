@@ -3,8 +3,8 @@
     An older product the import does not know carries what the comparison with the supplier's catalogue says of it (_verdict). Under one of the comparison's
     tabs the page has one form, "decisions": the choices of its rows are that form's fields, and its one button saves them (Admin::InventoryDecisionsController). -%>
 <%
-  th = "px-2 py-2 font-medium first:pl-4 last:pr-4"
-  td = "max-sm:block sm:px-2 sm:py-2 sm:first:pl-4 sm:last:pr-4"
+  th = "px-3 pt-2.5 pb-1 first:pl-4 last:pr-4"
+  td = "max-sm:block sm:px-3 sm:py-1.5 sm:first:pl-4 sm:last:pr-4"
   number = "#{td} tabular-nums sm:text-right"
   # The column's name above a number, from the cell's own attribute: the stylesheet shows it, the cell's text stays the number.
   named = "max-sm:before:block max-sm:before:text-xs max-sm:before:font-normal max-sm:before:text-muted max-sm:before:content-[attr(data-label)]"
@@ -16,9 +16,9 @@
 <div class="mt-4" id="list" data-action="change->refresh#changed">
   <%= filter_tabs(@list.tab_counts, @list.total, param: "tab", labels: Admin::InventoryList::TAB_WORDS, current: @list.tab, label: "Products of the shop") %>
   <% if @list.active.any? %>
-    <div class="mt-3 flex flex-wrap items-center gap-2"><%= filter_chips(@list.active, chips) %> <%= clear_all %></div>
+    <div class="list-chips mt-2.5"><%= filter_chips(@list.active, chips) %> <%= clear_all %></div>
   <% end %>
-  <p class="mt-3 max-w-3xl text-sm text-muted">
+  <p class="mt-2 max-w-3xl text-sm text-muted">
     <% case @list.tab
        when "older" %>Products none of whose variants the import keeps the stock of: their numbers are the shop's, and nothing of this application writes them.
     <% when "kept" %>Products with a variant whose stock the import keeps: the maintenance run writes its number, by the stock rule.
@@ -38,10 +38,10 @@
   <% end %>
 
   <% if @groups.any? %>
-    <section class="card mt-3">
+    <section class="card mt-2.5">
       <div class="overflow-x-auto">
         <table class="min-w-full text-sm max-sm:block" role="table" aria-label="Shop inventory">
-          <thead class="text-left label-text max-sm:sr-only" role="rowgroup">
+          <thead class="border-b-2 border-ink text-left label-text max-sm:sr-only" role="rowgroup">
             <tr role="row">
               <th role="columnheader" scope="col" class="<%= th %>">Variant</th><th role="columnheader" scope="col" class="<%= th %>">SKU</th>
               <th role="columnheader" scope="col" class="<%= th %> text-right">Available</th><th role="columnheader" scope="col" class="<%= th %> text-right">Committed</th><th role="columnheader" scope="col" class="<%= th %> text-right">On hand</th>
@@ -50,25 +50,25 @@
           </thead>
           <% @groups.each do |group| %>
             <% in_shop = Shopify::Overview.admin_url(group.product_id) %>
-            <tbody class="border-t border-line-strong text-ink max-sm:block" role="rowgroup" data-product="<%= group.product_id[/\d+\z/] %>">
+            <tbody class="border-line-strong text-ink [tbody+&]:border-t max-sm:block" role="rowgroup" data-product="<%= group.product_id[/\d+\z/] %>">
               <tr class="max-sm:block" role="row">
-                <th role="rowheader" scope="rowgroup" colspan="6" class="px-4 pt-3 pb-1 text-left font-normal max-sm:block">
-                  <span class="font-semibold"><%= in_shop ? external_link(group.title, in_shop, class: "underline") : group.title %></span>
-                  <span class="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                    <%= inventory_status(group.status) %>
+                <th role="rowheader" scope="rowgroup" colspan="6" class="px-4 pt-2.5 pb-1.5 text-left font-normal max-sm:block">
+                  <span class="mr-2 font-semibold"><%= in_shop ? external_link(group.title, in_shop, class: "rounded underline-offset-2 hover:underline") : group.title %></span>
+                  <span class="inline-flex flex-wrap items-center gap-x-3 gap-y-1 align-middle text-xs text-muted">
+                    <span class="list-state"><%= inventory_status(group.status) %></span>
                     <span><%= group.vendor.presence || "no vendor" %></span>
-                    <span class="font-mono"><%= group.handle %></span>
+                    <span class="font-mono break-all"><%= group.handle %></span>
                     <% if (link = inventory_link(group)) %><span><%= link %></span><% end %>
                   </span>
                 </th>
               </tr>
               <% if group.verdict %>
                 <tr class="max-sm:block" role="row">
-                  <td role="cell" colspan="6" class="px-4 pb-3 pt-1 max-sm:block" data-cell="comparison"><%= render "admin/shop_inventory/verdict", group: group, deciding: deciding, twice: Array(flash[:twice]).include?(group.product_id[/\d+\z/]) %></td>
+                  <td role="cell" colspan="6" class="px-4 pb-2.5 max-sm:block" data-cell="comparison"><%= render "admin/shop_inventory/verdict", group: group, deciding: deciding, twice: Array(flash[:twice]).include?(group.product_id[/\d+\z/]) %></td>
                 </tr>
               <% end %>
               <% group.items.each do |item| %>
-                <tr class="border-t border-line align-top max-sm:grid max-sm:grid-cols-3 max-sm:gap-x-3 max-sm:gap-y-1 max-sm:px-4 max-sm:py-2" role="row" data-variant="<%= item.shopify_variant_id[/\d+\z/] %>">
+                <tr class="border-t border-line align-baseline max-sm:grid max-sm:grid-cols-3 max-sm:gap-x-3 max-sm:gap-y-1 max-sm:px-4 max-sm:py-2" role="row" data-variant="<%= item.shopify_variant_id[/\d+\z/] %>">
                   <td role="cell" class="<%= td %> max-sm:col-span-3 max-sm:font-medium" data-cell="variant"><%= item.option_values || tag.span("the one variant", class: "text-muted") %></td>
                   <td role="cell" class="<%= td %> font-mono text-xs max-sm:col-span-3 max-sm:break-all" data-cell="sku"><%= item.sku || "—" %></td>
                   <td role="cell" class="<%= number %> <%= named %> font-semibold" data-cell="available" data-label="Available"><%= inventory_number(item.available) %></td>
