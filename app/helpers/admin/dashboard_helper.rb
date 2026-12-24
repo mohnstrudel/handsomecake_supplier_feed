@@ -77,8 +77,10 @@ module Admin
       [
         [ "Failed preparations", shop.failed, admin_imports_path(state: "failed"), "triangle-exclamation-point", :bad ],
         [ "Shop import reviews", shop.review, admin_imports_path(state: "review"), "search", :warn ],
+        [ "Side products that waited #{Imports::Automation::Spacing::WAIT_LIMIT.in_days.to_i} days", shop.side_waited_out, admin_imports_path(draft: Imports::Automation::DraftCheck::WAITED_OUT), "calendar", :warn ],
         [ "Successor listings to decide", shop.successors_proposed, admin_imports_path(successor: "proposed"), "git-merge", :ai ],
         [ "Franchises to confirm", shop.franchises_to_confirm, admin_franchises_path, "store", :info ],
+        [ "Franchises not sorted", sorting_in_use?(shop) ? shop.franchises_not_sorted : 0, admin_franchises_path(anchor: "sorting"), "sliders-horizontal", :info ],
         [ "In the shop, something open", shop.something_open, admin_imports_path(shop: "open"), "shopping-bag", :warn ],
         [ "Manual supplier checks", catalog.needs_review, admin_products_path(flag: "needs_review"), "flag", :warn ],
         [ "Missing full price", catalog.unknown_price, admin_products_path(flag: "unknown_price"), "tag", :ai ],
@@ -86,6 +88,18 @@ module Admin
         [ "Details not read", catalog.failed, admin_products_path(status: "failed"), "file-x", :bad ]
       ].filter_map { |label, number, path, icon, tone| AttentionRow.new(label:, number:, path:, icon:, tone:) if number.positive? }
     end
+
+    # Main or side (#121): whether "Franchises not sorted" says anything.
+    # While no franchise is sorted as main the scheduled run keeps no
+    # distance between side products, and the number would mean nothing:
+    # the card says that in a sentence (#sorting_idle?).
+    def sorting_in_use?(shop) = shop.main_franchise?
+
+    # No franchise is main, though there are franchises: the sentence of
+    # "Needs attention" that stands in for the number. It stays until one is
+    # main, also where every franchise is sorted as side, or only proposed
+    # ones are left (their "Confirm" sorts them): no distance is kept then.
+    def sorting_idle?(shop) = !shop.main_franchise? && shop.franchises?
 
     # Where a budget stands, decided once for the dashboard's card and Shop
     # import's line: :none for a limit of 0, :used_up from the limit on,

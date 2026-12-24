@@ -2968,8 +2968,33 @@ since the last side one, which stand before it in line, and of an attempt
 without a known outcome that it is one. A row of Shop import names "main
 product" or "side product" while the rule holds; the page "Franchises" says
 whether the run keeps the distance now, and that it creates nothing by
-itself where its stage creates no drafts, no shop is named for its writes
-or an administrator stopped them.
+itself, and why, where its stage creates no drafts, no shop is named for
+its writes, an administrator stopped them or the first day of new listings
+is not set (`DraftCheck.resting`, which the daily report and `ops:check`
+read too).
+
+**The dashboard, the daily report and `ops:check`.** Three numbers, each
+from one reader: the side products that wait for their turn
+(`DraftCheck#summary`, the walk above); those that waited out their 14 days
+and are a person's (`DraftCheck#waited`, one query that gives exactly the
+products the walk calls `side_waited_out`;
+`Admin::ShopNumbers#side_waited_out`); and the franchises nobody sorted
+(`Admin::ShopNumbers#franchises_not_sorted`, the number the page
+"Franchises" says, `Admin::FranchiseList#unsorted`). The dashboard has a
+row "Side products that waited 14 days", which leads to Shop import's
+filter (it is opened by a link and is not among the filters to choose there,
+so `ops:check` names the dashboard's row), and a row "Franchises not
+sorted", which leads to the sorting. The daily report has the section "Side
+products" ("The daily report"), in a stage that creates drafts, and
+`ops:check` one line. While no franchise is sorted as main the rule does
+not hold, and a number of the sorting would mean nothing: each of the
+three says that in a sentence, with where to change it, and gives no
+number of the franchises. On the dashboard the sentence stays until a
+franchise is main, also where every franchise is sorted as side or only
+proposed ones are left. What waited out is counted all the same: it is a
+person's whatever the rule does now. While the run creates nothing by
+itself (`DraftCheck.resting`), the report and `ops:check` say that and why,
+not that side products are created or wait for a turn.
 
 **What it leaves alone.** The activation (`Imports::Automation::Activations`)
 knows no main or side: a draft is activated as before. The preparation and
@@ -3399,6 +3424,7 @@ never filled in.
 | Scheduled drafts (version 5, #28) | The drafts the scheduled run created in the period, with the link to the shop's admin; those whose attempt did not end `done`, with the push's codes and the steps that did not go through (`unknown`: look in the shop); what stage 2 would create now, what waits for which reason, and the first the next run would take; the two limits and today's attempts; an administrator's stop in force; why the runs' writes ended. Shown in the stage `drafts`, and in another stage where something happened. A stored report of version 4 has no such section and renders without it. | `scheduled_drafts`, `Imports::Automation::DraftCheck`, `automation_stops`, `import_runs.write_stop` |
 | Scheduled stock (version 7, #30) | What the scheduled run wrote of the stock in the period (lowered, raised); the products whose latest attempt did not end `done`, with the push's codes (`unknown`: look at the product's stock in the shop); the products in doubt; what it would lower and raise now and what waits for which reason; the two limits and today's counted attempts; an administrator's stop in force; why the runs' stock writes ended. Shown while the stock is released, and otherwise where something happened or a product is in doubt. A stored report of version 6 or older has no such section and renders without it. | `scheduled_maintenances`, `Imports::Automation::MaintenanceCheck`, `automation_stops`, `import_runs.stock_stop` |
 | Scheduled activations (version 8, #29) | The drafts the scheduled run activated in the period, with the link to the shop's admin; those whose attempt did not end `done`, with the push's codes (`unknown`: look in the shop whether it is active); the drafts whose waiting time ends before the next report, with their hour; what stage 3 would activate now, what waits for which reason, and the first the next run would take; the waiting time, the two limits and today's attempts; an administrator's stop in force; why the runs' activations ended. Shown in the stage `activate`, and in another stage where something happened. A stored report of version 7 or older has no such section and renders without it. | `scheduled_activations`, `Imports::Automation::ActivationCheck`, `automation_stops`, `import_runs.activate_stop` |
+| Side products (version 11, #121) | While a franchise is sorted as main: how many side products wait for their turn, with the rule (after 3 main products, or a day after the last side one); how many waited 14 days and are a person's to decide, with a link to Shop import's filter, and of these the ones whose 14 days ended in the period, named (at most 30, with how many more) with since when they waited. A product is named at most once: one that was paused or in review when its 14 days ended is in the number once it is back, and is never named; how many franchises nobody sorted, with a link to the page "Franchises". While no franchise is main: one sentence that the scheduled run does not space side products out and where to change that, no number of the franchises, and what waited out all the same. Where the stage creates drafts and the run still creates nothing (no shop named for its writes, an administrator's stop, no first day of new listings): that and why, in the words of the page "Franchises", who can change it and where, instead of who waits for a turn. Shown in a stage that creates drafts, and in another stage only where a product waited out, with that alone. The rule's numbers and why the run creates nothing (`resting`) are stored with the report. A stored report of version 10 or older has no such section and renders without it. | `Imports::Automation::DraftCheck` (`#summary`, `#waited`, `.resting`), `draft_waits`, `Admin::ShopNumbers` (`#main_franchise?`, `#franchises_not_sorted`) |
 | Settings (version 6, #76) | The owner switches changed in the period, newest first (at most 30, with how many more): the key and its label, saved, cleared or taken over from Heroku, when, and the values in effect before and after with their sources; a personal value (`SCRAPER_CONTACT`) as "changed", without values. Never who changed it. Then the saved values that are no longer accepted, so that their default holds. Shown where there is something. A stored report of version 5 or older has no such section and renders without it. | `setting_changes`, `FeedSettings::History` (the reader of the settings page) |
 
 Each product links to its page in the admin interface, at the host of the

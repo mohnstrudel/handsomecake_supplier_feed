@@ -1,6 +1,8 @@
-<%# locals: (rows:) -%>
+<%# locals: (rows:, sorting_idle: false) -%>
 <%# What a person has to do something about (Admin::DashboardHelper#attention_rows): a row per reason above 0,
-    each the link to the list that shows exactly its number. -%>
+    each the link to the list that shows exactly its number. sorting_idle: no franchise is sorted as main (#121), so
+    "Franchises not sorted" would be a number that means nothing: one sentence says what is so and what to do, and stands
+    in for "Nothing needs attention." where no row is. -%>
 <section class="card pb-2" aria-labelledby="needs-attention">
   <h2 id="needs-attention" class="card-title">Needs attention</h2>
   <% if rows.any? %>
@@ -16,7 +18,13 @@
         </li>
       <% end %>
     </ul>
-  <% else %>
+  <% elsif !sorting_idle %>
     <p class="px-4 pb-4 text-sm text-muted">Nothing needs attention.</p>
+  <% end %>
+  <% if sorting_idle %>
+    <p class="<%= rows.any? ? "border-t border-line px-4 pb-2 pt-3 text-sm text-muted" : "px-4 pb-2 text-sm text-muted" %>" data-sorting-idle>
+      Side products are not spaced out: no franchise is marked as a main franchise yet.
+      <%= link_to "Mark your main franchises", admin_franchises_path(anchor: "sorting"), class: "rounded underline decoration-line-strong hover:text-ink" %> to change that.
+    </p>
   <% end %>
 </section>

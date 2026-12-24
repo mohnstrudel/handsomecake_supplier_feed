@@ -186,16 +186,21 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
 
   describe "#attention_rows" do
     let(:catalog) { instance_double(Admin::CatalogNumbers, needs_review: 48, unknown_price: 1, missing_images: 2, failed: 3) }
-    let(:shop) { instance_double(Admin::ShopNumbers, failed: 5, review: 33, successors_proposed: 4, franchises_to_confirm: 6, something_open: 7) }
+    let(:shop) do
+      instance_double(Admin::ShopNumbers, failed: 5, review: 33, successors_proposed: 4, franchises_to_confirm: 6, something_open: 7,
+                                          side_waited_out: 8, main_franchise?: true, franchises?: true, franchises_not_sorted: 9)
+    end
 
-    it "gives the nine rows in their order, each with its number, the list that shows it, an icon and a tone" do
+    it "gives the eleven rows in their order, each with its number, the list that shows it, an icon and a tone" do
       rows = helper.attention_rows(catalog, shop)
 
       expect(rows.map { |row| [ row.label, row.number, row.path ] }).to eq([
         [ "Failed preparations", 5, "/admin/imports?state=failed" ],
         [ "Shop import reviews", 33, "/admin/imports?state=review" ],
+        [ "Side products that waited 14 days", 8, "/admin/imports?draft=side_waited_out" ],
         [ "Successor listings to decide", 4, "/admin/imports?successor=proposed" ],
         [ "Franchises to confirm", 6, "/admin/franchises" ],
+        [ "Franchises not sorted", 9, "/admin/franchises#sorting" ],
         [ "In the shop, something open", 7, "/admin/imports?shop=open" ],
         [ "Manual supplier checks", 48, "/admin/products?flag=needs_review" ],
         [ "Missing full price", 1, "/admin/products?flag=unknown_price" ],
@@ -207,7 +212,7 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
     end
 
     it "leaves a row with 0 out, and has no row where nothing needs attention" do
-      allow(shop).to receive_messages(review: 0, franchises_to_confirm: 0)
+      allow(shop).to receive_messages(review: 0, franchises_to_confirm: 0, side_waited_out: 0, franchises_not_sorted: 0)
       allow(catalog).to receive_messages(missing_images: 0)
 
       expect(helper.attention_rows(catalog, shop).map(&:label)).to eq(
@@ -215,8 +220,39 @@ RSpec.describe Admin::DashboardHelper, type: :helper do
       )
 
       nothing = helper.attention_rows(instance_double(Admin::CatalogNumbers, needs_review: 0, unknown_price: 0, missing_images: 0, failed: 0),
-                                      instance_double(Admin::ShopNumbers, failed: 0, review: 0, successors_proposed: 0, franchises_to_confirm: 0, something_open: 0))
+                                      instance_double(Admin::ShopNumbers, failed: 0, review: 0, successors_proposed: 0, franchises_to_confirm: 0, something_open: 0,
+                                                                          side_waited_out: 0, main_franchise?: true, franchises_not_sorted: 0))
       expect(nothing).to eq([])
+    end
+
+    it "names the days of the rule (Spacing::WAIT_LIMIT), not days of its own" do
+      stub_const("Imports::Automation::Spacing::WAIT_LIMIT", 10.days)
+      expect(helper.attention_rows(catalog, shop).map(&:label)).to include("Side products that waited 10 days")
+    end
+
+    # Main or side (#121): while no franchise is main, the scheduled run keeps no distance, and "not sorted" is a number that means nothing.
+    describe "while no franchise is sorted as main" do
+      before { allow(shop).to receive_messages(main_franchise?: false) }
+
+      it "has no row for the franchises not sorted, and does not ask for their number for a row" do
+        expect(helper.attention_rows(catalog, shop).map(&:label)).not_to include("Franchises not sorted")
+        expect(helper.sorting_in_use?(shop)).to be(false)
+      end
+
+      it "keeps the row of the side products that waited: they are a person's whatever the rule does now" do
+        expect(helper.attention_rows(catalog, shop).map(&:label)).to include("Side products that waited 14 days")
+      end
+
+      it "says so in a sentence while there are franchises, sorted or not, and not where there are none or one is main" do
+        expect(helper.sorting_idle?(shop)).to be(true)
+        # Every franchise is sorted as side, or gets its sorting with "Confirm": still no distance.
+        allow(shop).to receive_messages(franchises_not_sorted: 0)
+        expect(helper.sorting_idle?(shop)).to be(true)
+        allow(shop).to receive_messages(franchises?: false)
+        expect(helper.sorting_idle?(shop)).to be(false)
+        allow(shop).to receive_messages(franchises?: true, main_franchise?: true)
+        expect(helper.sorting_idle?(shop)).to be(false)
+      end
     end
   end
 
