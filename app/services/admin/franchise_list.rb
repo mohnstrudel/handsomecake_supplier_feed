@@ -78,7 +78,10 @@ module Admin
     # Main or side (#121): how many franchises nobody sorted yet that the
     # table's form can save, how many get their sorting with "Confirm",
     # and whether a franchise is main.
-    def unsorted = rows.count(&:to_sort?)
+    # The dashboard and the daily report take this number too
+    # (Admin::ShopNumbers#franchises_not_sorted): for it alone, only the
+    # franchises nobody sorted are read.
+    def unsorted = (@rows || built(Franchise.where(standing: nil))).count(&:to_sort?)
     def sorted_with_confirm = rows.count { |row| row.confirms? && !row.sorted? }
     def any_main? = rows.any? { |row| row.franchise.standing == Imports::Standing::MAIN }
     def pending? = rows.any?(&:pending?)
@@ -87,19 +90,19 @@ module Admin
     # confirmed ones the shop has no entry for, which stop every push of
     # their products. Then those nobody sorted into main or side (#121),
     # which count as side until somebody does.
-    def rows
-      @rows ||= begin
-        franchises = Franchise.includes(:aliases, :characters).to_a
-        products = PreparedProduct.where.not(franchise_id: nil).group(:franchise_id).count
-        pushes = FranchisePush.latest_by_franchise(franchises.map(&:id))
-        franchises.map { |franchise| row(franchise, products[franchise.id].to_i, pushes[franchise.id]) }
-                  .sort_by { |row| [ place(row), row.franchise.name.downcase ] }
-      end
-    end
+    def rows = @rows ||= built(Franchise.all).sort_by { |row| [ place(row), row.franchise.name.downcase ] }
 
     def find(franchise) = rows.detect { |found| found.franchise.id == franchise.id }
 
     private
+
+    # A row for each franchise of the scope, in no order.
+    def built(scope)
+      franchises = scope.includes(:aliases, :characters).to_a
+      products = PreparedProduct.where(franchise_id: franchises.map(&:id)).group(:franchise_id).count
+      pushes = FranchisePush.latest_by_franchise(franchises.map(&:id))
+      franchises.map { |franchise| row(franchise, products[franchise.id].to_i, pushes[franchise.id]) }
+    end
 
     def row(franchise, products, push)
       entry = @references.franchise_entry(franchise)

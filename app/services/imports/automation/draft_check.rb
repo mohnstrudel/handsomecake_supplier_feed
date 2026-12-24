@@ -111,6 +111,13 @@ module Imports
                         .order(Arel.sql("primary_listings.first_seen_at DESC"), "prepared_products.id")
       end
 
+      # The products that waited out their 14 days and are a person's to
+      # decide now: ready, not held, eligible, not in the shop, and the
+      # product itself not marked as main. Exactly the products #verdicts
+      # gives WAITED_OUT, as one query: the dashboard and the daily report
+      # count and name them through it, and Shop import's filter lists them.
+      def waited = offered.merge(self.class.waited_out(now))
+
       # Why the scheduled run does not create the product now, or nil.
       # preview: the product's latest push, which the run's own dry run
       # replaces where it is not the run's and fresh (#write_refusal).
@@ -188,7 +195,7 @@ module Imports
       # behind three main ones would follow them.
       def verdicts
         ids = candidates.pluck(:id)
-        ids += offered.merge(self.class.waited_out(now)).order(:id).pluck(:id) - ids
+        ids += waited.order(:id).pluck(:id) - ids
         loaded = PreparedProduct.where(id: ids).includes(:shop_product, :variants, :supplier_product, :franchise, :draft_wait, :steps).index_by(&:id)
         latest = ShopPush.latest_of(ShopPush.where(prepared_product_id: ids)).index_by(&:prepared_product_id)
         known = known_of(ids)

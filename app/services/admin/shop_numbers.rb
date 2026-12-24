@@ -40,6 +40,24 @@ module Admin
     # Franchises a model named that no person confirmed yet.
     def franchises_to_confirm = @franchises_to_confirm ||= Franchise.proposed.count
 
+    # Main or side (#121; docs/IMPORT.md, "The distance of side products").
+    # Whether a person sorted a franchise as main: until then the scheduled
+    # run keeps no distance, and the two numbers below say nothing about it.
+    def main_franchise?
+      return @main_franchise if defined?(@main_franchise)
+
+      @main_franchise = Imports::Standing.any_main?
+    end
+
+    # Franchises nobody sorted into main or side that the page "Franchises"
+    # asks to sort: its own number (Admin::FranchiseList#unsorted).
+    def franchises_not_sorted = @franchises_not_sorted ||= FranchiseList.new.unsorted
+
+    # Side products that waited 14 days for their turn in the scheduled run
+    # and are a person's to decide: what Shop import lists under that reason
+    # (Imports::Automation::DraftCheck#waited).
+    def side_waited_out = @side_waited_out ||= Imports::Automation::DraftCheck.new.waited.count
+
     # When the shop's stock was last read for any variant, or nil.
     def stock_read_at
       return @stock_read_at if defined?(@stock_read_at)

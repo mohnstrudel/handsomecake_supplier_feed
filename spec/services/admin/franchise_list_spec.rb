@@ -69,6 +69,30 @@ RSpec.describe Admin::FranchiseList do
       expect(described_class.new).to have_attributes(unsorted: 1, any_main?: true)
     end
 
+    # The dashboard and the daily report ask for this number alone (Admin::ShopNumbers).
+    it "counts what is not sorted the same whether the page's rows were read or not, and reads only those franchises for it" do
+      sorted("Elden Ring", "side")
+      sorted("Deathnote", "main")
+      create(:franchise, name: "Sakamoto Days", status: "confirmed")
+      # A proposal with "Confirm" is sorted by its own form: the table's form does not count it.
+      confirm = create(:franchise, name: "Proposed Only", status: "proposed", origin: "model")
+      expect(row_of(confirm)).to have_attributes(confirms?: true, to_sort?: false)
+
+      with_rows = described_class.new.tap(&:rows)
+      expect(with_rows.unsorted).to eq(2)
+      expect(described_class.new.unsorted).to eq(2)
+      expect(with_rows.rows.count(&:to_sort?)).to eq(2)
+
+      loaded = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        loaded << payload[:sql] if payload[:sql].match?(/FROM "franchises"/)
+      end
+      described_class.new.unsorted
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+      expect(loaded.size).to eq(1)
+      expect(loaded.first).to include(%("franchises"."standing" IS NULL))
+    end
+
     it "lists proposals first, then franchises without an entry, then those nobody sorted, then the rest, each by name" do
       sorted("Elden Ring", "main")
       sorted("Deathnote", "side")
