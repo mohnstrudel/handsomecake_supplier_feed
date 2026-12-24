@@ -11,18 +11,18 @@
   <% else %>
     <td class="min-w-36 text-xs text-muted">
       <%= run_counts([ [ run.number(:listings_new) + run.number(:listings_waiting), "#{run.number(:listings_new)} new (#{run.number(:listings_waiting)} wait)" ], [ run.number(:products_again) + run.number(:products_waiting), "#{run.number(:products_again)} again (#{run.number(:products_waiting)} wait)" ] ]) %>
-      <%= run_counts([ run_count(run, :products_left, "left to a person"), run_count(run, :products_failed, "failed", :bad), run_count(run, :steps_run, "steps") ]) %>
+      <%= run_counts([ run_count(run, :products_left, "skipped"), run_count(run, :products_failed, "failed", :bad), run_count(run, :steps_run, "steps") ]) %>
     </td>
     <td class="min-w-24 text-xs text-muted">
       <%= run_counts([ run_count(run, :ai_requests, "calls") ]) %>
       <div class="whitespace-nowrap tabular-nums"><%= usd(run.ai_cost_usd) %></div>
-      <% if run.ai_stop %><div class="mt-1"><%= badge run.ai_stop, :warn %></div><% end %>
+      <% if run.ai_stop %><div class="mt-1"><%= badge stop_words(run.ai_stop), :warn %></div><% end %>
     </td>
     <td class="min-w-40 text-xs text-muted">
       <%= run_counts([ run_count(run, :dry_runs_create, "create"), run_count(run, :dry_runs_complete, "complete"), run_count(run, :dry_runs_blocked, "blocked"), run_count(run, :dry_runs_nothing, "nothing") ]) %>
-      <%= run_counts([ run_count(run, :dry_runs_left, "left to a person"), run_count(run, :dry_runs_waiting, "wait") ]) %>
+      <%= run_counts([ run_count(run, :dry_runs_left, "skipped"), run_count(run, :dry_runs_waiting, "wait") ]) %>
       <%= run_counts([ [ run.number(:listings_read), "#{pluralize(run.number(:listings_read), "listing")} read again" ] ]) %>
-      <% if run.shop_stop %><div class="mt-1"><%= badge run.shop_stop, Imports::Automation::DryRuns::STOPS_THAT_BLOCK.include?(run.shop_stop) ? :bad : :warn %></div><% end %>
+      <% if run.shop_stop %><div class="mt-1"><%= badge stop_words(run.shop_stop), Imports::Automation::DryRuns::STOPS_THAT_BLOCK.include?(run.shop_stop) ? :bad : :warn %></div><% end %>
       <% if (reading = run.notes.detect { |note| Imports::Automation::DryRuns::NO_FURTHER_READING.key?(note["code"]) }) %>
         <div class="mt-1"><%= badge reading["code"], reading["code"] == "reading_refused" ? :bad : :warn %></div>
       <% end %>

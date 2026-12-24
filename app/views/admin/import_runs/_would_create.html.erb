@@ -3,15 +3,20 @@
 <%
   creates = FeedSettings.import_automation_creates_drafts?
   named = FeedSettings.import_automation_shop_named?
+  stopped = Imports::Automation::Mode.current.held == :stopped
   since = FeedSettings.import_automation_since
 %>
 <section class="card p-4" id="stage-two" aria-labelledby="stage-two-title">
   <h2 class="card-title p-0" id="stage-two-title">What the scheduled run would create now</h2>
-  <p class="mt-1 text-sm text-muted">New products that nothing stands in the way of. The run creates them as drafts, at most <%= FeedSettings.import_automation_drafts_per_run %> a run and <%= FeedSettings.import_automation_drafts_per_day %> a business day (<%= today %> attempted today).</p>
+  <p class="mt-1 text-sm text-muted">New products that nothing stands in the way of<%= ", from listings the app first saw on #{since.iso8601} or later" if since %>. The run creates them as drafts, at most <%= FeedSettings.import_automation_drafts_per_run %> a run and <%= FeedSettings.import_automation_drafts_per_day %> a business day (<%= today %> attempted today).</p>
   <% if !creates %>
     <p class="note note-info mt-2">The stage is “<%= stage_name(FeedSettings.import_automation_stage) %>”, so no draft is created. The numbers show what the run would start with.</p>
   <% elsif !named %>
     <p class="note note-review mt-2">No draft is created: no shop is released for the run's writes.</p>
+  <% elsif stopped %>
+    <p class="note note-review mt-2">No draft is created: an administrator stopped the run's writes.</p>
+  <% else %>
+    <p class="mt-1 text-sm text-muted">Its drafts are released for your shop.</p>
   <% end %>
   <% unless since %><p class="note note-review mt-2">No product is created: the first day of new listings is not set.</p><% end %>
   <div class="mt-2"><%= render "admin/import_runs/figures", figures: [ [ "Would be created", summary["would_create"], Imports::Automation::DraftCheck::CREATE ] ], waiting: summary["waiting"], labels: Imports::Automation::DraftCheck::LABELS, filter: :draft %></div>

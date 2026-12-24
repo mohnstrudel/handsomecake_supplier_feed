@@ -3,6 +3,7 @@
 <%
   activates = FeedSettings.import_automation_activates?
   named = FeedSettings.import_automation_shop_named?
+  stopped = Imports::Automation::Mode.current.held == :stopped
   hours = FeedSettings.import_automation_activate_after_hours
 %>
 <section class="card p-4" id="stage-three" aria-labelledby="stage-three-title">
@@ -12,6 +13,10 @@
     <p class="note note-info mt-2">The stage is “<%= stage_name(FeedSettings.import_automation_stage) %>”, so no draft is activated. The numbers show what the run would start with.</p>
   <% elsif !named %>
     <p class="note note-review mt-2">No draft is activated: no shop is released for the run's writes.</p>
+  <% elsif stopped %>
+    <p class="note note-review mt-2">No draft is activated: an administrator stopped the run's writes.</p>
+  <% else %>
+    <p class="mt-1 text-sm text-muted">Its activations are released for your shop.</p>
   <% end %>
   <div class="mt-2"><%= render "admin/import_runs/figures", figures: [ [ "Would be activated", summary["would_activate"], Imports::Automation::ActivationCheck::ACTIVATE ] ], waiting: summary["waiting"], labels: Imports::Automation::ActivationCheck::LABELS, filter: :activation %></div>
   <% if summary["first"].any? %>

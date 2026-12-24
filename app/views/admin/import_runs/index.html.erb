@@ -44,6 +44,16 @@
   <% end %>
 </div>
 
+<% if @runs.any? %>
+  <details class="disclosure mt-2 text-xs text-muted" id="runs-words">
+    <summary><%= icon "chevron-right" %>What the numbers mean</summary>
+    <p class="mt-1 max-w-4xl">
+      <span class="font-medium">Prepared:</span> new = new listings taken in (still waiting); again = products prepared again (still waiting); skipped = someone is working on them, a person or another process; steps = steps of the preparation it ran.
+      <span class="font-medium">Dry runs:</span> what a push would do: create a product, complete one, blocked, nothing to send.
+      <span class="font-medium">Drafts, stock, activations:</span> what the run wrote. Incomplete: the shop does not show everything that was sent. Left: someone was working on the product, or it was not eligible any more. Wait: a later run takes them, and a stock write whose outcome is in doubt waits for you.
+    </p>
+  </details>
+<% end %>
 <div class="card mt-3">
   <% if @runs.empty? %>
     <p class="px-4 py-10 text-center text-muted">No scheduled run recorded<%= " with this status" if @status %>.</p>
@@ -53,7 +63,7 @@
         <thead>
           <tr>
             <th scope="col">Started</th>
-            <th scope="col" title="New listings taken in (waiting), products taken up again (waiting), left to a person, failed, steps run">Prepared</th>
+            <th scope="col" title="New listings taken in (still waiting), prepared again (still waiting), skipped because someone is working on them, failed, steps run">Prepared</th>
             <th scope="col">Model</th>
             <th scope="col" title="Would create, would complete, blocked, nothing to send; left to a person, waiting; the supplier's listings read again for a starting stock">Dry runs</th>
             <th scope="col" title="Created, incomplete, failed, blocked; left to a person, waiting; why the writes ended">Drafts</th>
