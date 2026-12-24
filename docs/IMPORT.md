@@ -196,6 +196,20 @@ analysis excluded as no statue.
   the photos on or off makes no step due, and a later change of the material
   or of the approved photos makes `copy` due only where the description was
   written with it. A run records the input in its present shape.
+* **A description from before the cut** (owner, 2026-12-24, #100). The step
+  `copy` reads the supplier's description as code cuts it
+  (`Imports::ListingDescription`), the lines the model is given. Until then
+  it read the stored text, so it names the digests of the four shapes with
+  the stored text among its alternate fingerprints as well: a record taken in
+  one of them holds while what it read is the same, under every text of the
+  instructions, and the deploy writes no description and no translation
+  again, whether `ready`, waiting for a person, accepted, locked or in the
+  shop. One that is due for another reason is written from the cut
+  description, and its record then has the present shape: a new price or
+  shipping table makes it due no longer, a changed line about the product
+  does. A record of before still ends with any change of the stored text.
+  Where the cut keeps no line, the description is written without one, from
+  the names, the title and what the photos show.
 * **A record from before the analysis' third version** (#98). The step
   `analysis` reads the listing as version 3 of its question shows it: the
   options with their values and the cut description. It names the digest of
@@ -4090,9 +4104,13 @@ in the code and has tests; a different decision is a small change.
   again counts as changed there and is reviewed again. The same picture in
   two products is reviewed once only while both arrive with the same bytes.
   A listing comparison that could not fetch a photo before #120 stays a
-  person's case. The description's input (and version 2 of the analysis')
-  still names the squished description with its payment plan and shipping
-  table: a new price there makes those steps due.
+  person's case. A description's record from before #100 (and an analysis'
+  of version 2) still names the squished description with its payment plan
+  and shipping table: a new price there makes those steps due, once.
+* The cut is by whole lines: a line that names a price, a quantity
+  ("pieces"), a scale or a shipping term together with something about the
+  statue is missing from the description prompt, and so is what follows the
+  first 300 characters of a line.
 * The analysis sees the first five approved photos only: a version, a part or
   another product shown further back in the gallery is not seen. A concern
   the model does not raise is seen by nobody; `bin/rails imports:concerns
