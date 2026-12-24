@@ -1,0 +1,23 @@
+<% content_for :title, "Shop inventory" %>
+<%# The page "Shop inventory" (#51; docs/SHOPIFY.md, "The shop's inventory"): the reading a person started, its figures, and the shop's products with their variants and
+    numbers. It reads the database only; every number and row is Admin::InventoryList's. Its one button asks for a reading, which a job makes by queries. %>
+<%
+  reading = @list.reading
+  pending = @open&.pending?
+%>
+<div <%= pending ? 'data-controller=refresh data-refresh-interval-value=5000' : '' %>>
+  <%= render layout: "admin/shared/page_header", locals: {
+        title: "Shop inventory",
+        note: "Every product of the shop with its variants and what the stock location has of them, as the shop was last read. A reading asks the shop and writes nothing to it; the numbers here are the reading's and are not kept up to date in between."
+      } do %>
+    <% if @configured && !pending %><%= button_to "Read the shop's inventory", admin_shop_inventory_path, class: "btn btn-primary" %><% end %>
+  <% end %>
+
+  <%= render "admin/shop_inventory/reading", reading: reading, open: @open, failure: @failure, configured: @configured %>
+
+  <% if reading %>
+    <%= render "admin/shop_inventory/figures", figures: @list.figures %>
+    <%= render "admin/shop_inventory/filters" %>
+    <%= render "admin/shop_inventory/list" %>
+  <% end %>
+</div>

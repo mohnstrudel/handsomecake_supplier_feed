@@ -103,6 +103,35 @@ module ShopifyHelpers
     { "id" => "gid://shopify/Product/#{id}", "title" => title, "vendor" => vendor, "status" => status }
   end
 
+  # --- the shop's inventory (Shopify::Inventory) -----------------------------
+
+  STOCK_PLACE = { "id" => "gid://shopify/Location/11", "name" => "Main Warehouse", "isActive" => true }.freeze
+
+  # One page of the shop's variants as Shopify::Inventory reads them: nodes
+  # from inventory_variant. variants, products: what the shop says it has in
+  # all. location: the stock location as the shop answers for it.
+  def shop_inventory(nodes, more: false, cursor: nil, variants: nodes.size, products: nodes.filter_map { |node| node&.dig("product", "id") }.uniq.size,
+                     precision: "EXACT", location: STOCK_PLACE)
+    { "location" => location, "productsCount" => { "count" => products, "precision" => precision },
+      "productVariantsCount" => { "count" => variants, "precision" => precision }, "productVariants" => page(nodes, more: more, cursor: cursor) }
+  end
+  module_function :shop_inventory
+
+  # A variant of the stand-in shop with its product. level: what the
+  # location has of it as [ available, on hand, committed ], nil where the
+  # shop does not stock it there.
+  def inventory_variant(id, product: id, title: "Made-up Saga - Hero #{product} | 1:6 Resin Statue | by Example Studio", vendor: "Example Studio", status: "ACTIVE",
+                        handle: "made-up-hero-#{product}", sku: nil, options: { "Title" => "Default Title" }, policy: "DENY", tracked: true, position: 1, level: [ 2, 2, 0 ])
+    quantities = level && Shopify::Inventory::QUANTITIES.zip(level).map { |name, quantity| { "name" => name, "quantity" => quantity } }
+    {
+      "id" => "gid://shopify/ProductVariant/#{id}", "sku" => sku, "position" => position, "inventoryPolicy" => policy,
+      "selectedOptions" => options.map { |name, value| { "name" => name, "value" => value } },
+      "product" => { "id" => "gid://shopify/Product/#{product}", "handle" => handle, "title" => title, "vendor" => vendor, "status" => status },
+      "inventoryItem" => { "id" => "gid://shopify/InventoryItem/#{id}", "tracked" => tracked, "inventoryLevel" => quantities && { "quantities" => quantities } }
+    }
+  end
+  module_function :inventory_variant
+
   FRANCHISE_ENTRIES = [
     { "id" => "gid://shopify/Metaobject/1", "handle" => "elden-ring", "displayName" => "Elden Ring", "updatedAt" => "2026-11-01T10:00:00Z",
       "fields" => [ { "key" => "name", "value" => "Elden Ring" }, { "key" => "full_name", "value" => nil } ] },
@@ -270,6 +299,7 @@ module ShopifyHelpers
     "ReferenceStandardCategory" => ->(variables) { { "taxonomy" => { "categories" => page(variables["search"] == "Collectibles" ? TAXONOMY_SEARCH : []) } } },
     "ExistingVariants" => ->(_) { { "productVariants" => page([]) } },
     "ShopCatalogue" => ->(_) { shop_catalogue([]) },
+    "ShopInventory" => ->(_) { shop_inventory([]) },
     "ExistingProduct" => ->(_) { { "product" => nil } },
     "ProductState" => ->(_) { { "product" => nil } },
     "ProductStateMedia" => ->(_) { { "product" => nil } },

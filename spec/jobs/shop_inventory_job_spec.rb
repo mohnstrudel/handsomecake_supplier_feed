@@ -1,0 +1,160 @@
+require "rails_helper"
+
+# The button "Read the shop's inventory" (#51): the job reads the shop by
+# queries, with a client built to read, keeps a reading that was complete
+# and nothing of one that was not, and writes its own two tables alone.
+RSpec.describe ShopInventoryJob do
+  include ShopifyHelpers
+
+  def queue_adapter_for_test = ActiveJob::QueueAdapters::TestAdapter.new
+
+  let(:configured) { { "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP, "SHOPIFY_ADMIN_TOKEN" => ShopifyHelpers::TOKEN } }
+  let(:kept) { stocked_product(skus: %w[made-up-regular], managed: true) }
+  let(:variants) { [ inventory_variant(1, level: [ 3, 5, 2 ]), inventory_variant(2, product: 2, policy: "CONTINUE") ] }
+
+  around { |example| with_env(configured) { example.run } }
+
+  def request = ShopInventoryReading.request!(by: "owner@example.com")
+
+  # Every table but the reading's two, row by row.
+  def everything_else
+    ApplicationRecord.connection.tables.sort.without("shop_inventory_readings", "shop_inventory_items", "schema_migrations", "ar_internal_metadata").to_h do |table|
+      [ table, ApplicationRecord.connection.select_all("SELECT * FROM #{ApplicationRecord.connection.quote_table_name(table)} ORDER BY 1").to_a ]
+    end
+  end
+
+  it "reads the shop by queries alone and keeps what it found" do
+    read_shop_references("ShopInventory" => shopify_ok(shop_inventory(variants)))
+    shopify_requests.clear
+    reading = request
+
+    described_class.perform_now(reading.id)
+
+    expect(shopify_operations).to eq(%w[ShopInventory])
+    expect(shopify_requests.map { |body| Shopify::Document.read_only?(body["query"]) }).to all(be(true))
+    expect(reading.reload).to have_attributes(state: "complete", products_count: 2, variants_count: 2, location_name: "Main Warehouse")
+    expect(reading.items.order(:id).pluck(:shopify_variant_id, :available, :on_hand, :committed, :inventory_policy))
+      .to eq([ [ "gid://shopify/ProductVariant/1", 3, 5, 2, "DENY" ], [ "gid://shopify/ProductVariant/2", 2, 2, 0, "CONTINUE" ] ])
+  end
+
+  it "reads with a client built to read" do
+    read_shop_references("ShopInventory" => shopify_ok(shop_inventory(variants)))
+    expect(Shopify::Inventory).to receive(:new).and_wrap_original do |original, client:, **options|
+      expect(client).to be_read_only
+      original.call(client: client, **options)
+    end
+
+    described_class.perform_now(request.id)
+  end
+
+  it "writes its own two tables and nothing else, queues nothing and asks nobody but the shop" do
+    kept
+    read_shop_references("ShopInventory" => shopify_ok(shop_inventory(variants + [ inventory_variant(kept.shop_variants.sole.number, product: kept.shop_product.number, level: [ 9, 9, 0 ]) ])))
+    reading = request
+    before = everything_else
+
+    expect { described_class.perform_now(reading.id) }.not_to have_enqueued_job
+
+    expect(reading.reload).to be_complete
+    expect(everything_else).to eq(before)
+    # The number the import knows of its variant is the reconciliation's, not this reading's.
+    expect(kept.shop_variants.sole.reload.shop_available).to be_nil
+    expect(WebMock::RequestRegistry.instance.requested_signatures.hash.keys.map { |signature| signature.uri.host }.uniq).to eq([ ShopifyHelpers::SHOP ])
+  end
+
+  it "keeps nothing of a reading that was not complete, says why, and leaves the complete one" do
+    read_shop_references("ShopInventory" => shopify_ok(shop_inventory(variants)))
+    first = request
+    described_class.perform_now(first.id)
+    stub_shop_references("ShopInventory" => shopify_ok(shop_inventory(variants, variants: 3)))
+    second = request
+
+    described_class.perform_now(second.id)
+
+    expect(second.reload).to have_attributes(state: "failed", error_class: "Shopify::NotReadError",
+                                             failure: "The shop's inventory was not read completely: the shop counts 3 variants, and 2 were read.")
+    expect(second.items.count).to eq(0)
+    expect(first.reload).to be_complete
+    expect(first.items.count).to eq(2)
+  end
+
+  it "is taken up once, and never sent again after a failure" do
+    read_shop_references("ShopInventory" => shopify_failure({ "message" => "Internal error" }))
+    shopify_requests.clear
+    reading = request
+
+    2.times { described_class.perform_now(reading.id) }
+
+    expect(shopify_operations).to eq(%w[ShopInventory])
+    expect(reading.reload).to have_attributes(state: "failed", failure: "The shop's inventory was not read completely: Internal error")
+  end
+
+  it "fails without a request where the shop is not configured" do
+    stub_shopify(shopify_ok(shop_inventory(variants)))
+    reading = request
+    ENV.delete("SHOPIFY_ADMIN_TOKEN")
+
+    described_class.perform_now(reading.id)
+
+    expect(reading.reload).to have_attributes(state: "failed", failure: described_class::NOT_CONFIGURED, error_class: nil)
+    expect(shopify_requests).to be_empty
+  end
+
+  it "fails without a request where the shop is another one by now" do
+    stub_request(:post, %r{another-shop}).to_return { |sent| shopify_requests << sent && shopify_ok(shop_inventory(variants)) }
+    reading = request
+    ENV["SHOPIFY_SHOP_DOMAIN"] = "another-shop.myshopify.com"
+
+    described_class.perform_now(reading.id)
+
+    expect(reading.reload).to have_attributes(state: "failed", failure: described_class::OTHER_SHOP)
+    expect(shopify_requests).to be_empty
+  end
+
+  it "fails without a request where the stored reading of the shop's entries names no stock location" do
+    stub_shopify(shopify_ok(shop_inventory(variants)))
+    reading = request
+
+    described_class.perform_now(reading.id)
+
+    expect(reading.reload.failure).to start_with("The shop's inventory was not read completely: the stored reading of the shop's entries names not exactly one active location")
+    expect(shopify_requests).to be_empty
+  end
+
+  it "closes the reading where the application broke, and passes the error on" do
+    read_shop_references("ShopInventory" => shopify_ok(shop_inventory(variants)))
+    reading = request
+    allow(Shopify::Inventory).to receive(:new).and_raise(ArgumentError, "a secret detail")
+
+    expect { described_class.perform_now(reading.id) }.to raise_error(ArgumentError)
+
+    expect(reading.reload).to have_attributes(state: "failed", failure: described_class::BROKE, error_class: "ArgumentError")
+  end
+
+  it "does nothing for a reading that is gone or was closed" do
+    stub_shopify(shopify_ok(shop_inventory(variants)))
+    closed = request.tap { |reading| reading.fail!("no") }
+
+    expect { described_class.perform_now(-1) }.not_to raise_error
+    described_class.perform_now(closed.id)
+
+    expect(shopify_requests).to be_empty
+    expect(closed.reload.failure).to eq("no")
+  end
+
+  it "logs counts and an error's class, never a title, a SKU or a message" do
+    read_shop_references("ShopInventory" => shopify_ok(shop_inventory([ inventory_variant(1, title: "Confidential Statue", sku: "CONFIDENTIAL-SKU") ])))
+    lines = []
+    allow(EventLog).to receive(:write) { |_level, event, context| lines << [ event, context ] }
+
+    described_class.perform_now(request.id)
+    stub_shop_references("ShopInventory" => shopify_failure({ "message" => "Confidential detail" }))
+    described_class.perform_now(request.id)
+
+    own = lines.select { |event, _| event.start_with?("shopify.inventory") }
+    expect(own.map(&:first)).to eq(%w[shopify.inventory_read shopify.inventory_failed])
+    expect(own.first.last).to include(kept: true, products: 1, variants: 1)
+    expect(own.last.last).to include(error: "Shopify::NotReadError")
+    expect(lines.to_s).not_to match(/Confidential/)
+  end
+end
