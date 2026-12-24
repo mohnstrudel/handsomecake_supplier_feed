@@ -64,14 +64,12 @@ module Admin
     # last in both directions; with the number of their images and their
     # variants.
     def scope
-      conditions(Product.all).then { |scope| @status ? scope.where(extraction_status: @status) : scope }
-                             .includes(:supplier)
-                             .select(
-                               "products.*",
-                               "(SELECT COUNT(*) FROM product_images pi WHERE pi.product_id = products.id) AS images_count",
-                               "(SELECT COUNT(*) FROM product_variants pv WHERE pv.product_id = products.id) AS variants_count"
-                             ).order(ordering, id: :desc)
+      with_counts.includes(:supplier).order(ordering, id: :desc)
     end
+
+    # The first of them, without what only a row of the list shows: the
+    # names beside a reason on the dashboard (Admin::AttentionNames).
+    def first(count) = with_counts.order(ordering, id: :desc).limit(count).to_a
 
     # { extraction status => count } of what every other filter that is set
     # leaves: the number on a tab is what a click on it lists (owner,
@@ -119,6 +117,16 @@ module Admin
     end
 
     private
+
+    # The two counts are columns the list can be sorted by.
+    def with_counts
+      conditions(Product.all).then { |scope| @status ? scope.where(extraction_status: @status) : scope }
+                             .select(
+                               "products.*",
+                               "(SELECT COUNT(*) FROM product_images pi WHERE pi.product_id = products.id) AS images_count",
+                               "(SELECT COUNT(*) FROM product_variants pv WHERE pv.product_id = products.id) AS variants_count"
+                             )
+    end
 
     # Unknown values last in both directions, as the index of the default
     # order has them.

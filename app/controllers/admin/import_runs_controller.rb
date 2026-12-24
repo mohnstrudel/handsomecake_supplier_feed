@@ -6,7 +6,8 @@ module Admin
   # nothing: no run is started here, and the stage and the stock's switch
   # are an owner's settings (IMPORT_AUTOMATION, IMPORT_AUTOMATION_STOCK).
   # The button that stops the scheduled run's writes is
-  # AutomationStopsController's.
+  # AutomationStopsController's. What it wrote today is
+  # Admin::AutomationNumbers', as on the dashboard.
   class ImportRunsController < BaseController
     def index
       @status = params[:status] if ImportRun::STATUSES.include?(params[:status])
@@ -15,10 +16,11 @@ module Admin
       @runs = paginate(scope, per_page: 40)
       @stage_two = Imports::Automation::DraftCheck.new.summary unless FeedSettings.import_automation_stage == "off"
       @stop = AutomationStop.active
-      @attempts_today = ScheduledDraft.today.count
+      numbers = AutomationNumbers.new
+      @attempts_today = numbers.drafts.used
       if FeedSettings.import_automation_creates_drafts?
         @stage_three = Imports::Automation::ActivationCheck.new.summary
-        @activations_today = ScheduledActivation.today.count
+        @activations_today = numbers.activations.used
         ids = @stage_three["first"] + @stage_three["due"].first(20).map(&:first)
         @activation_products = PreparedProduct.where(id: ids).includes(:sources).index_by(&:id)
       end
@@ -27,7 +29,7 @@ module Admin
       check = Imports::Automation::MaintenanceCheck.new
       @stock = check.summary
       @stock_doubts = PreparedProduct.where(id: check.in_doubt).order(:id).to_a
-      @stock_today = ScheduledMaintenance.today
+      @stock_today = numbers.stock_attempts
     end
   end
 end

@@ -54,7 +54,8 @@ module Admin
 
     # Franchises nobody sorted into main or side that the page "Franchises"
     # asks to sort: its own number (Admin::FranchiseList#unsorted).
-    def franchises_not_sorted = @franchises_not_sorted ||= FranchiseList.new.unsorted
+    def franchises_not_sorted = franchise_list.unsorted
+    def franchise_list = @franchise_list ||= FranchiseList.new
 
     # Side products that waited 14 days for their turn in the scheduled run
     # and are a person's to decide: what Shop import lists under that reason

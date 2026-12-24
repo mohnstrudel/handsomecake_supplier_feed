@@ -82,7 +82,14 @@ module Admin
     # (Admin::ShopNumbers#franchises_not_sorted): for it alone, only the
     # franchises nobody sorted are read, and no similar name is looked for,
     # which is the slow part of a row and plays no part in Row#to_sort?.
-    def unsorted = (@rows || built(Franchise.where(standing: nil), similar: false)).count(&:to_sort?)
+    def unsorted = to_sort.size
+
+    # The first franchises behind that number, and the first a person has to
+    # confirm, in the order of the page: the names beside the two reasons on
+    # the dashboard (Admin::AttentionNames).
+    def first_unsorted(count) = to_sort.sort_by { |row| [ place(row), row.franchise.name.downcase ] }.first(count).map(&:franchise)
+    def first_proposed(count) = Franchise.proposed.sort_by { |franchise| franchise.name.downcase }.first(count)
+
     def sorted_with_confirm = rows.count { |row| row.confirms? && !row.sorted? }
     def any_main? = rows.any? { |row| row.franchise.standing == Imports::Standing::MAIN }
     def pending? = rows.any?(&:pending?)
@@ -96,6 +103,8 @@ module Admin
     def find(franchise) = rows.detect { |found| found.franchise.id == franchise.id }
 
     private
+
+    def to_sort = @to_sort ||= (@rows || built(Franchise.where(standing: nil), similar: false)).select(&:to_sort?)
 
     # A row for each franchise of the scope, in no order. similar: false
     # leaves the similar names out, for a count that does not need them.
