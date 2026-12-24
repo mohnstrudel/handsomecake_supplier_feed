@@ -133,6 +133,18 @@ RSpec.describe "Admin settings: saving", type: :request do
   describe "an owner switch, for an owner" do
     before { owner! }
 
+    # The review of #111, step 5: what the owner has to heed stands on the password page, unfolded.
+    it "says on the password page what the setting means, with the advice for the first live run" do
+      { "IMPORT_AUTOMATION_SINCE" => [ "2026-12-10", "Products already in the import are still prepared, whatever their date." ],
+        "IMPORT_AUTOMATION_STOCK_PER_DAY" => [ "5", "the limit per run holds for it too. Set it to 1 for the first live day." ] }.each do |key, (value, words)|
+        get "/admin/settings/#{key}/confirm", params: { value: value }
+
+        shown = Nokogiri::HTML(response.body).at_css("#proposal")
+        shown.css("details").each(&:remove)
+        expect(shown.text.squish).to include(words)
+      end
+    end
+
     it "goes from its form to the confirmation page, which saves nothing" do
       patch "/admin/settings/IMPORT_AI_ENABLED", params: { value: "true" }
 

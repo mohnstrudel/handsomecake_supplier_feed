@@ -44,7 +44,7 @@ RSpec.describe "Admin settings", type: :request do
 
       shown = page.css("tr[id^='setting-']").map { |tr| tr["id"].delete_prefix("setting-") }
       expect(Admin::SettingsHelper::IN_SHORT.keys).to match_array(shown)
-      expect(row_text("IMPORT_AUTOMATION_SHOP")).to include("The shop the hourly run may write to. Without it the run writes nothing.")
+      expect(row_text("IMPORT_AUTOMATION_SHOP")).to include("The shop the hourly run may write to. Without it the run writes nothing to a shop.")
       Admin::SettingsHelper::IN_SHORT.each_value { |sentence| expect(sentence).not_to match(/`|_|\bOAuth|\bcron|bin\/rails/) }
       expect(page.css("tr[id^='setting-'] > td:first-child > p").map(&:text)).to eq(shown.map { |key| Admin::SettingsHelper::IN_SHORT.fetch(key) })
       expect(page.css("tr[id^='setting-'] details[open]")).to be_empty
@@ -94,6 +94,10 @@ RSpec.describe "Admin settings", type: :request do
 
       get "/admin/settings", params: { q: "Puma threads" }
       expect(page.css("tr[id^='setting-']").map { |tr| tr["id"] }).to eq([ "setting-RAILS_MAX_THREADS" ])
+
+      # The sentence the page shows of a setting, not in its description.
+      get "/admin/settings", params: { q: "sign in again" }
+      expect(page.css("tr[id^='setting-']").map { |tr| tr["id"] }).to include("setting-ADMIN_SESSION_TTL_DAYS")
 
       get "/admin/settings", params: { q: "no such words" }
       expect(page.text).to include("No setting matches.")
