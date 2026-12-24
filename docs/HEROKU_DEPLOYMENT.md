@@ -1343,8 +1343,8 @@ the supplier's catalogue").
   again; decisions are kept and count again then.
 
 **After the deploy of #51, the stock file.** The release phase runs one
-migration: three empty tables (`inventory_files`, `inventory_file_rows`,
-`inventory_confirmations`). Nothing is to be set, there is no Scheduler
+migration: four empty tables (`inventory_files`, `inventory_file_rows`,
+`inventory_headers`, `inventory_confirmations`). Nothing is to be set, there is no Scheduler
 entry, no access scope, and the application writes nothing to the shop. The
 page "Shop inventory" gets a button "Stock file for “No longer listed”".
 
@@ -1354,17 +1354,20 @@ The order of steps, all in the admin interface and in Shopify
 1. The classes first: two complete walks, the vendors that are not this
    supplier's, and a look through "No longer listed".
 2. An export of the shop's own inventory (Products > Inventory > Export, all
-   variants, all states), kept as it is.
-3. "Read the shop's inventory", then StoreMate's two files on the page
-   "Purchases", in this order and on the same day.
+   variants, all states), kept as it is; its first line is pasted on the page
+   "Stock file".
+3. "Read the shop's inventory", then StoreMate's two files, exported anew,
+   on the page "Purchases", in this order and on the same day. Then the units
+   without a product, page by page.
 4. The file with one product, its import in Shopify, "Read the shop's
    inventory", and the file's page.
-5. StoreMate's two files again, the whole file, its import, and "Read the
+5. A look through "No longer listed", StoreMate's two files exported anew
+   once more, the whole file, its import, and "Read the
    shop's inventory" once more.
 
 Start step 4 when no stock run of the import is due and few orders are
 being shipped: both change numbers the check then names. A roll-back of the
-deploy leaves the three tables; a file that was imported stays imported, and
+deploy leaves the four tables; a file that was imported stays imported, and
 its undo needs this version, or the export of step 2.
 
 **The fingerprints of photos reviewed before the deploy.** The content

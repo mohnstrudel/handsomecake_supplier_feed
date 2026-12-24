@@ -185,7 +185,7 @@ RSpec.describe InventoryFiles::Maker do
       InventoryFile.where(id: file.id).update_all(format: InventoryFiles::Csv::FORMAT)
       # Nor one made with other names than the shop's export has by now.
       export_header(InventoryFiles::Csv::HEADERS.map { |name| name.sub("Option1", "Option 1") })
-      expect(refusal { stock_maker.text(file) }).to eq([ :file_out_of_date ])
+      expect(refusal { stock_maker.text(file.reload) }).to eq([ :file_out_of_date ])
       expect(stock_maker.text(stock_maker.one_product(orrin)).lines.first).to start_with("Handle,Title,Option 1 Name,Option 1 Value,Option2 Name")
       export_header
       expect(stock_maker.text(file.reload).lines.last).to eq("made-up-orrin,Made-up Saga - Orrin | by Nimbus Studio,Title,Default Title,,,,,ORRIN,Main Warehouse,,0,1,2,3,1\n")

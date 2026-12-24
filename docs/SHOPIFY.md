@@ -2372,18 +2372,19 @@ no answer is recorded yet, so it is built as recommended. Shopify compares
 
 **The order of steps**, as the page leads through them:
 
-1. "Read the shop's inventory".
-2. Upload StoreMate's two files on the page "Purchases" and use them. After
-   the reading, not before it (below).
-3. Look at the units no product was found for, where there are any.
-4. Make a file with **one product**, best one with an open order; those are
-   offered first. Compare the header line with an export of the shop's own,
-   import the file in Shopify, read the shop again.
-5. The file's page says what the shop has. Where the product is as the file
+1. Paste the first line of an export of the shop's own inventory (once).
+2. "Read the shop's inventory".
+3. Export StoreMate's two files anew, upload them on the page "Purchases" and
+   use them. After the reading, not before it (below).
+4. Look through the units no product was found for, where there are any.
+5. Make a file with **one product**, best one with an open order; those are
+   offered first. Import it in Shopify and read the shop again. Look at the
+   product's columns the file leaves out.
+6. The file's page says what the shop has. Where the product is as the file
    said and nothing else changed, the whole file is offered.
-6. Look at the listings of the catalogue the app cannot read, where there
-   are any.
-7. Upload StoreMate's files again (the shop was read since), make the
+7. Look through the class "no longer listed", and at the listings of the
+   catalogue the app cannot read, where there are any.
+8. Export StoreMate's files anew and upload them (the shop was read since), make the
    **whole file**, import it, read the shop again, and look at its page.
 
 **The conditions.** All of them are checked when the file is made, in one
@@ -2397,8 +2398,11 @@ out. What the page showed when it was opened decides nothing.
 | A complete reading of the shop, at most 24 hours old, with all its variants | no file |
 | Two complete walks of the catalogue that bear a basis | no file |
 | An export of StoreMate in use, at most 24 hours old (the older of its two files counts), with all its purchases and a decision for each warehouse | no file: without the units every number would be 0 |
-| A person looked at the units that name no product of the shop | no file |
-| A try with one product worked, for this shop, this location and today's columns (`InventoryFiles::Csv::FORMAT`) | no whole file |
+| Where the second file has its header alone: a person's word that both files were made right before the upload and no sale is open | no file: it names no time, and an old or empty file looks the same |
+| The first line of the shop's own export was pasted | no file |
+| A person looked at every unit that names no product of the shop | no file |
+| The latest try with one product that a reading was compared with worked, for this shop, this location, today's columns and their names, and no undo was made of it | no whole file |
+| A person looked through the products "no longer listed" | no whole file |
 | A person looked at the listings of the catalogue whose studio cannot be read | no whole file |
 
 **Never in it:** a product whose class is not "no longer listed" now (so
@@ -2429,12 +2433,30 @@ them, and no file is made before a person says that they looked
 (`units`). An export with only one of these doubts still sets the other
 variants, and every variant without own units.
 
-**Two confirmations** (`inventory_confirmations`, rows only added): `units`,
-and `listings` for the catalogue's listings whose studio cannot be read, each
-a link on the page. A row keeps what was shown, its number, who and when. It
-holds as long as nothing is there that was not there then: another entry
-ends it, and so does a new title of a listing, or a new export with a row
-that could not be read. One entry less does not.
+**What a person looks at** (`inventory_confirmations`, rows only added). A
+row keeps what the page showed, its number, who and when. It holds as long as
+nothing is there that was not shown; one entry less does not end it.
+
+| Kind | What was shown | Asked again |
+| --- | --- | --- |
+| `units` | The purchases that name no product of the shop, with title, SKU and free units, and the rows of the export that could not be read | another purchase, another title or SKU, or **more units** than were shown (also units where there were none); a row that could not be read with every export |
+| `products` | The products of the class "no longer listed" | a product is added to it |
+| `listings` | The catalogue's listings whose studio cannot be read, each a link | another listing, or a new title of one |
+| `sales` | That the second file of this upload has its header alone | every such upload |
+
+The units have a page of their own (`/admin/shop_inventory/files/units`): 50
+a page, the most free units first, with a search by title and SKU and a link
+that looks for the title in the shop's inventory. "I have looked at these 50
+entries" saves the entries of that page and no others, and they leave the
+list; the file waits until none is left. Before the shop was read completely
+nothing is shown or saved there, because every purchase would look like one
+without a product.
+
+**Cancelled orders.** On hand covers what was ordered when the shop was read.
+If such an order is cancelled and Shopify restocks it, the unit is offered
+again and nobody has it: the products are no longer the supplier's, and the
+import does not keep them. The application sees no orders, so it says so: on
+the page, with the steps of the import and beside the check after it.
 
 **Beside the file** the page lists what no number stops: the variants of
 these products that go on selling when out of stock (their number is in the
@@ -2445,14 +2467,30 @@ numbers that do not add up (on hand less than available and committed), and
 cells that cannot be written.
 
 **The text** (`InventoryFiles::Csv`): UTF-8 without a byte order mark, commas,
-the columns of Shopify's format "All states". The names were read from
-Shopify's help page, which spells the option columns in two ways, and were
-not tried: the page of the first file shows the header line, to be compared
-with an export of the shop's own. A change of the columns raises `FORMAT`,
-and with it the try is due again. As built, three columns are missing on
+the columns of Shopify's format "All states".
+
+**Their names are the shop's own.** Shopify's help page writes "Option1 Name"
+and, in its sample, "Option 1 Name". So a person pastes the first line of an
+export of the shop's inventory once (`InventoryFiles::Header`, table
+`inventory_headers`: the names, who, when; rows only added, the latest
+holds), and the file is written with those spellings. A name is found
+whatever its spaces, signs and case. Every column of the file has to be
+there, but for the four marked "not editable", which are for the reader and
+are left out where the export has none; otherwise the page names what is
+missing. Taken is one line of at most 2,000 characters, with commas, tabs or
+semicolons, in which no name is empty, a number, longer than 80 characters or
+there twice: a row of data is refused, kept nowhere, repeated in no message
+and filtered from the log. A file keeps the names it was made with. Other
+names, and a change of the columns (`FORMAT`), make the try due again.
+
+As built, three columns are missing on
 purpose: `Bin name`, which the plan lists, and `HS Code` and `COO`. Shopify
 takes them from the file, the reading does not know them, and an empty cell
-might clear them. `Incoming (not editable)` is there and empty.
+might clear them. Whether Shopify leaves a column alone that the file does
+not have is not known either, so the page of a try names every column of the
+shop's export the file leaves out (those three, "Variant Packed …") as
+something to look at in Shopify after the import of the one product.
+`Incoming (not editable)` is there and empty.
 
 Every cell is written as the shop has it: quotes, commas, line breaks,
 umlauts, other scripts, spaces at the ends. A text a spreadsheet program
@@ -2512,8 +2550,11 @@ others: kept, downloaded, imported by a person, checked.
   Only an export made some time after the last order, once StoreMate shows
   it, rules that out; the code cannot see it.
 * A purchase that StoreMate does not have is no unit of the owner's here.
-* A name in the header line the shop spells differently is found by a
-  person's eye, or by the try.
+* StoreMate's purchases export says no time at all. It counts as made when it
+  was uploaded; the page asks to export both files anew.
+* The undo of the whole file does not have the product of the try, whose
+  number was right already: it needs the undo of its own file, and the page
+  says so.
 
 ### Chosen where the rule leaves room
 

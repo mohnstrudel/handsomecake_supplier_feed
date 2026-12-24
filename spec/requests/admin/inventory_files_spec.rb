@@ -377,14 +377,18 @@ RSpec.describe "Admin stock file", type: :request do
   end
 
   it "keeps the capital of a name inside a sentence" do
-    in_place
-    tried
+    # Not kept at the location, and in the class like the others: the shop had it before the catalogue was read.
+    unstocked = file_row(5, "Juno", level: nil)
+    stock_file_basis(supplier, rows: [ *shop_rows, unstocked ])
+    store_inventory([ *shop_rows, unstocked ])
+    use_export(usual_purchases)
+    tried(rows: [ *shop_rows, unstocked ])
     use_export([ *usual_purchases, storemate_row(8, shopify_product_id: 2, variant_id: nil, units: storemate_units(free: 1)) ])
-    store_inventory([ file_row(1, "Orrin", sku: "ORRIN", level: [ 1, 2, 1 ]), *shop_rows(deluxe: [ 2, 1, 0 ]).drop(1) ])
+    store_inventory([ file_row(1, "Orrin", sku: "ORRIN", level: [ 1, 2, 1 ]), *shop_rows(deluxe: [ 2, 1, 0 ]).drop(1), unstocked ])
     looked_at("products")
     make(kind: "whole")
 
-    expect(text("#said")).to include("(StoreMate has units that may belong to this product)", "(Shopify's numbers do not add up)")
+    expect(text("#said")).to include("(StoreMate has units that may belong to this product)", "(Shopify's numbers do not add up)", "(not stocked at this location)")
   end
 
   it "lists beside the file what it cannot do, with what a person does instead" do
