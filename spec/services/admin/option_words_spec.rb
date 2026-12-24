@@ -96,6 +96,13 @@ RSpec.describe Admin::OptionWords do
     expect(words.sole).to have_attributes(count: 2, not_in_shop: 1)
   end
 
+  it "counts no product taken in for its stock alone: no edition is ever given to it (#51)" do
+    listing("Anime")
+    listing("Anime", "Maid").update!(hold: "stock_only")
+
+    expect(words.sole).to have_attributes(name: "Anime", count: 1)
+  end
+
   it "names the newest listings as examples, by when the import took them in" do
     old, newest, middle, new = [ 9, 1, 5, 3 ].map { |days| listing("Anime", taken_in: days.days.ago) }
 
