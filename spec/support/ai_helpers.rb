@@ -123,14 +123,16 @@ module AiHelpers
   def translation_lines(body) = translation_labels(body).map(&:last)
 
   # The sample translation, and with it each line asked about: as lines has
-  # it ({ "with LED" => { "de" => "mit LED", "fr" => "avec LED" } }), else the
-  # line with the language behind it: the English line itself is no
-  # translation where it has a word only English has.
+  # it ({ "with LED" => { "de" => "mit LED", "fr" => "avec LED" } }), else as
+  # it is written, which is what a model answers for a name; with the
+  # language behind it where the line has a word only English has.
   def openai_translation(body, lines = {})
     asked = translation_labels(body)
-    answer = SAMPLE_TRANSLATION.to_h { |language, text| [ language, asked.any? ? text.merge("lines" => asked.map { |label, line| { "label" => label, "text" => lines.dig(line, language) || "#{line} (#{language})" } }) : text ] }
+    answer = SAMPLE_TRANSLATION.to_h { |language, text| [ language, asked.any? ? text.merge("lines" => asked.map { |label, line| { "label" => label, "text" => lines.dig(line, language) || own_line(line, language) } }) : text ] }
     openai_http(openai_answer(answer))
   end
+
+  def own_line(line, language) = line.match?(Ai::Tasks::Translate::ENGLISH) ? "#{line} (#{language})" : line
 
   # The values a variant options request asks about: { [option, value] => text }.
   def variant_values_asked(body)
