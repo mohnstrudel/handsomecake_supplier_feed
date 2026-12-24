@@ -244,6 +244,27 @@ RSpec.describe DailyReportMailer do
     [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each { |body| expect(body).not_to match(/scheduled drafts/i) }
   end
 
+  # #99.
+  it "names the option words that came up in a fifth listing in both parts, says nothing where none did, and renders a stored report of version 11" do
+    report = stored_report
+    render = lambda do |words, day|
+      metadata = report.content["missing_metadata"].merge("option_words" => words)
+      row = DailyReport.create!(day: day, period_start: now, period_end: now + 1.day, content: report.content.merge("missing_metadata" => metadata))
+      mail_of(DailyReport.find(row.id)).message.then { |mail| [ mail.text_part.body.to_s, mail.html_part.decoded ] }
+    end
+
+    text, html = render.call({ "listings" => 5, "total" => 3, "items" => [ "Anime", "<b>Maid</b>" ] }, Date.new(2026, 12, 14))
+    expect(text).to include(%(New since the last report: 3 option words the shop has no entry for have come up in 5 listings or more: "Anime", "<b>Maid</b>" and 1 more. http://www.example.com/admin/option_words))
+    expect(html).to include("&lt;b&gt;Maid&lt;/b&gt;", %(<a href="http://www.example.com/admin/option_words">))
+    expect(render.call({ "listings" => 5, "total" => 1, "items" => [ "Anime" ] }, Date.new(2026, 12, 15)).first).to include(%(1 option word the shop has no entry for has come up in 5 listings or more: "Anime".))
+    expect(render.call({ "listings" => 5, "total" => 0, "items" => [] }, Date.new(2026, 12, 16))).to all(satisfy { |body| body.exclude?("option word") })
+
+    older = DailyReport.create!(day: Date.new(2026, 12, 17), period_start: now, period_end: now + 1.day,
+                                content: report.content.merge("version" => 11, "missing_metadata" => report.content["missing_metadata"].except("option_words")))
+    mail = mail_of(DailyReport.find(older.id)).message
+    [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each { |body| expect(body).to match(/release date is assumed/).and(satisfy { |text| text.exclude?("option word") }) }
+  end
+
   # #121: the line that was there, in the words Shop import filters by.
   it "says in words why products wait for the scheduled run's drafts, a side product whose turn has not come among them" do
     report = with_env("IMPORT_AUTOMATION" => "drafts") { stored_report }
@@ -534,7 +555,7 @@ RSpec.describe DailyReportMailer do
     confirmed_save("SCRAPER_CONTACT", "contact@example.com", owner: owner)
     SettingChange.update_all(created_at: now - 1.hour)
     report = stored_report
-    expect(report.content["version"]).to eq(11)
+    expect(report.content["version"]).to eq(12)
     mail = mail_of(report).message
 
     [ mail.text_part.body.to_s, mail.html_part.body.to_s ].each do |body|

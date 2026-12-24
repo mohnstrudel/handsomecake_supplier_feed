@@ -33,7 +33,10 @@ module Reports
       # 9: "listings_old_at_first_sight", how many of "listings_first_seen" were older at the supplier (#114).
       # 10: problems.not_found_held, the suppliers of which many listings behind the stock answered "not found" at once (#110).
       # 11: "side_products", the distance of side products: how many wait their turn, which waited out, the franchises not sorted (#121).
-      VERSION = 11
+      # 12: missing_metadata.option_words, the option words the shop has no entry for that came up in a fifth listing (#99).
+      VERSION = 12
+      # From how many listings on the report names an option word, once.
+      OPTION_WORD_LISTINGS = 5
       # A draft that becomes due within this time after the report is named
       # with its hour, so that a person can pause it: the next report.
       NEXT_REPORT = 1.day
@@ -259,7 +262,18 @@ module Reports
           { "code" => code, "products" => capped(ids) { |id| named(id) } } if ids.any?
         end
         assumed = PreparedProduct.where.not(state: "excluded").where("prepared_products.notes @> ?", [ { code: "release_date_assumed" } ].to_json)
-        { "products" => rows.size, "codes" => codes, "release_date_assumed" => assumed.count }
+        { "products" => rows.size, "codes" => codes, "release_date_assumed" => assumed.count, "option_words" => option_words }
+      end
+
+      # The option words without an entry of the shop whose fifth listing the
+      # import took in during the period, so that a word is named in one
+      # report. nil: the shop's entries were never read, nothing is known.
+      def option_words
+        reader = Admin::OptionWords.new
+        return unless reader.read?
+
+        words = reader.reached(OPTION_WORD_LISTINGS, @period)
+        { "listings" => OPTION_WORD_LISTINGS, "total" => words.size, "items" => words.first(LIST).map { |word| word.name.truncate(TEXT) } }
       end
 
       def waiting
