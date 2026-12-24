@@ -49,11 +49,11 @@ RSpec.describe "Admin franchises", type: :request do
 
       table = page.at_css("section.card table[role='table']")
       expect(page.at_css("section.card")["class"].split).to include("@container")
-      expect(table.css("thead[role='rowgroup'] th[role='columnheader']").map { |heading| heading.text.squish }).to eq([ "Status", "Name and official name", "Category", "In the shop", "Decide" ])
+      expect(table.css("thead[role='rowgroup'] th[role='columnheader']").map { |heading| heading.text.squish }).to eq([ "Status", "Name and official name", "Category", "Main or side", "In the shop", "Decide" ])
       expect(table.at_css("thead")["class"].split).to include("sr-only", "@5xl:not-sr-only")
       expect(table.css("tbody[role='rowgroup'] > tr").map { |found| found["role"] }.uniq).to eq(%w[row])
-      expect(row(franchise).css("> td").map { |found| found["role"] }).to eq(%w[cell] * 5)
-      expect(row(franchise).css("[aria-hidden='true']").map { |label| [ label.text, label["class"].split.include?("@5xl:hidden") ] }).to eq([ [ "Category", true ], [ "In the shop", true ] ])
+      expect(row(franchise).css("> td").map { |found| found["role"] }).to eq(%w[cell] * 6)
+      expect(row(franchise).css("[aria-hidden='true']").map { |label| [ label.text, label["class"].split.include?("@5xl:hidden") ] }).to eq([ [ "Category", true ], [ "Main or side", true ], [ "In the shop", true ] ])
       # No frame that scrolls sideways, and no width in a style attribute.
       expect(page.css(".overflow-x-auto, [style]")).to be_empty
 
@@ -119,6 +119,159 @@ RSpec.describe "Admin franchises", type: :request do
 
       expect(split.reload).to have_attributes(name: "Death Note", category: "Computer Games")
       expect(flash[:notice]).to start_with("Renamed to \"Death Note\".")
+    end
+  end
+
+  # Main or side (#121; docs/IMPORT.md, "Main and side"): a person says of
+  # each franchise which it is, in one form for the whole table.
+  describe "main or side" do
+    before { read_shop }
+
+    let(:elden) { Franchise.find_by!(name: "Elden Ring") }
+    let(:death) { Franchise.find_by!(name: "Deathnote") }
+    let(:rezero) { Franchise.find_by!(name: "Re:Zero") }
+
+    def standing_cell(franchise) = cell(franchise, "standing")
+    def radios(franchise) = standing_cell(franchise).css("input[type='radio']")
+    def checked(franchise) = radios(franchise).select { |radio| radio["checked"] }.map { |radio| radio["value"] }
+    def counted(franchise, number) = ShopReference.find_by!(shop_id: franchise.shopify_metaobject_id).then { |entry| entry.update!(data: entry.data.merge("categories" => { "Anime and Manga" => number })) }
+
+    it "offers two radio buttons per row that name the table's one form, whose one button saves them all" do
+      get admin_franchises_path
+
+      form = page.at_css("form#sorting-form[data-sorting-form]")
+      expect([ form["action"], form["method"], form.at_css("input[name='_method']")["value"] ]).to eq([ sorting_admin_franchises_path, "post", "patch" ])
+      expect(form.css("input[type='submit']").map { |button| button["value"] }).to eq([ "Save the sorting" ])
+      # The form holds its button and nothing a row could miss: every radio button names it.
+      expect(form.css("input[type='radio']")).to be_empty
+      [ elden, death, rezero ].each do |franchise|
+        expect(radios(franchise).map { |radio| [ radio["name"], radio["value"], radio["form"] ] })
+          .to eq([ [ "standing[#{franchise.id}]", "main", "sorting-form" ], [ "standing[#{franchise.id}]", "side", "sorting-form" ] ])
+        expect(standing_cell(franchise).css("label").map { |label| label.text.squish }).to eq(%w[Main Side])
+        expect(standing_cell(franchise).at_css("fieldset legend").text.squish).to eq("Main or side: #{franchise.name}")
+      end
+      expect(shop_requests).to be_empty
+    end
+
+    it "preselects a proposal for a franchise nobody sorted, from the shop's number of products, and says that it is a hint" do
+      counted(elden, 5)
+      counted(death, 4)
+      unknown = create(:franchise, name: "Sakamoto Days", status: "confirmed")
+
+      get admin_franchises_path
+
+      expect([ elden, death, unknown ].map { |franchise| checked(franchise) }).to eq([ %w[main], %w[side], %w[side] ])
+      expect(standing_cell(elden).at_css("[data-not-sorted]").text.squish).to eq("not sorted")
+      expect(standing_cell(elden).at_css("[data-proposal]").text.squish).to eq("Proposed: main. The shop has 5 products of it.")
+      expect(standing_cell(death).at_css("[data-proposal]").text.squish).to eq("Proposed: side. The shop has 4 products of it.")
+      expect(standing_cell(unknown).at_css("[data-proposal]").text.squish).to eq("Proposed: side. The shop's products of it are not known here.")
+      expect(page.at_css("[data-sorting] [data-unsorted]").text.squish).to eq(
+        "4 franchises are not sorted yet. The table preselects a proposal for each: main where the shop has 5 or more products of the franchise, otherwise side. " \
+        "The number is a hint only: correct each row, then save."
+      )
+      # A proposal is shown, never stored.
+      expect(Franchise.where.not(standing: nil)).to be_empty
+    end
+
+    it "saves every franchise the form named in one go, with who and when, and says how the list stands" do
+      prepared = create(:prepared_product, franchise: elden, state: "ready")
+      before = prepared.attributes
+
+      patch sorting_admin_franchises_path, params: { standing: { elden.id => "main", death.id => "side", rezero.id => "side" } }
+
+      expect(response).to redirect_to(admin_franchises_path)
+      expect(flash[:notice]).to eq("Saved the sorting of 3 franchises. Now: 1 franchise main, 2 side.")
+      expect([ elden, death, rezero ].map { |franchise| franchise.reload.standing }).to eq(%w[main side side])
+      expect(elden).to have_attributes(standing_set_by: admin.email, standing_set_at: be_within(1.minute).of(Time.current))
+      # Nothing but the directory: no product changes, no decision, no job, no request.
+      expect(prepared.reload.attributes).to eq(before)
+      expect([ ImportDecision.count, FranchisePush.count, enqueued_jobs.size ]).to eq([ 0, 0, 0 ])
+      expect(shop_requests).to be_empty
+      expect(logged.select { |_level, event, _context| event == "franchise.sorted" }.map(&:last)).to eq([ { admin: admin.id, franchises: 3, changed: 3 } ])
+
+      get admin_franchises_path
+      expect([ elden, death, rezero ].map { |franchise| checked(franchise) }).to eq([ %w[main], %w[side], %w[side] ])
+      expect(standing_cell(elden).at_css("[data-sorted-by]").text.squish).to start_with("chosen by #{admin.email},")
+      expect(standing_cell(elden).at_css("[data-not-sorted], [data-proposal]")).to be_nil
+      expect(page.at_css("[data-sorting] [data-unsorted]")).to be_nil
+    end
+
+    it "keeps who sorted a franchise where a later save names the same, and names what is left to sort" do
+      patch sorting_admin_franchises_path, params: { standing: { elden.id => "main" } }
+      expect(flash[:notice]).to eq("Saved the sorting of 1 franchise. Now: 1 franchise main, 0 side. 2 franchises not sorted yet: they count as side until you sort them.")
+      at = elden.reload.standing_set_at
+
+      patch sorting_admin_franchises_path, params: { standing: { elden.id => "main" } }
+      expect(flash[:notice]).to eq("Nothing was changed: the sorting is as it was (1 franchise main, 0 side). 2 franchises not sorted yet: they count as side until you sort them.")
+      expect(elden.reload.standing_set_at).to eq(at)
+
+      patch sorting_admin_franchises_path, params: { standing: { death.id => "side" } }
+      expect(flash[:notice]).to end_with("1 franchise not sorted yet: it counts as side until you sort it.")
+    end
+
+    it "saves nothing where a value is neither main nor side, or the form named no franchise, and says what to do" do
+      patch sorting_admin_franchises_path, params: { standing: { elden.id => "main", death.id => "both", rezero.id => "" } }
+      expect(flash[:alert]).to eq("Nothing was saved. Choose main or side for \"Deathnote\" and \"Re:Zero\", then save again.")
+
+      [ {}, { standing: "main" }, { standing: { "x" => "main" } } ].each do |params|
+        patch sorting_admin_franchises_path, params: params
+        expect(flash[:alert]).to eq("Nothing was saved: the form named no franchise. Load the page again, choose main or side, then save.")
+      end
+      expect(Franchise.where.not(standing: nil)).to be_empty
+      expect(logged.map { |_level, event, _context| event }).not_to include("franchise.sorted")
+    end
+
+    it "lists what nobody sorted before what is sorted" do
+      patch sorting_admin_franchises_path, params: { standing: { death.id => "main", elden.id => "side" } }
+      get admin_franchises_path
+
+      expect(page.css("tbody tr").map { |found| found["id"] }).to eq([ rezero, death, elden ].map { |franchise| "franchise-#{franchise.id}" })
+    end
+
+    it "repeats the button below a long table, for the same form" do
+      get admin_franchises_path
+      expect(page.css("input[type='submit'][value='Save the sorting']").size).to eq(1)
+
+      6.times { |index| create(:franchise, name: "Further #{index}") }
+      get admin_franchises_path
+      expect(page.css("input[type='submit'][value='Save the sorting']").map { |button| button["form"] }).to eq([ nil, "sorting-form" ])
+    end
+
+    describe "with \"Confirm\"" do
+      let!(:proposed) { create(:franchise, name: "Sakamoto Days", status: "proposed", origin: "model") }
+
+      def confirm_form = row(proposed).at_css("form[action='#{confirm_admin_franchise_path(proposed)}']")
+
+      it "asks for main or side beside the category, side preselected, and leaves the row out of the table's form" do
+        get admin_franchises_path
+
+        asked = confirm_form.css("[data-confirm-standing] input[type='radio']")
+        expect(asked.map { |radio| [ radio["name"], radio["value"], radio["checked"].present?, radio["form"] ] }).to eq([ [ "standing", "main", false, nil ], [ "standing", "side", true, nil ] ])
+        expect(confirm_form.css("[data-confirm-standing] label").map { |label| label.text.squish }).to eq([ "Main franchise", "Side franchise" ])
+        expect(standing_cell(proposed).text.squish).to eq("chosen with “Confirm”")
+        expect(radios(proposed)).to be_empty
+      end
+
+      it "confirms with the standing a person chose, and says it" do
+        patch confirm_admin_franchise_path(proposed), params: { category: "Anime and Manga", standing: "main" }
+
+        expect(proposed.reload).to have_attributes(status: "confirmed", standing: "main", standing_set_by: admin.email)
+        expect(flash[:notice]).to start_with("\"Sakamoto Days\" is confirmed in the app and filed under \"Anime and Manga\", as a main franchise. ")
+      end
+
+      it "confirms a page loaded before the button asked, and leaves the franchise not sorted; refuses a value that is neither" do
+        patch confirm_admin_franchise_path(proposed), params: { category: "Anime and Manga", standing: "both" }
+        expect(flash[:alert]).to eq("Not confirmed. Choose main or side for \"Sakamoto Days\", then press the button again.")
+        expect(proposed.reload).to have_attributes(status: "proposed", standing: nil, category: nil)
+
+        patch confirm_admin_franchise_path(proposed), params: { category: "Anime and Manga" }
+        expect(proposed.reload).to have_attributes(status: "confirmed", standing: nil)
+        expect(flash[:notice]).to start_with("\"Sakamoto Days\" is confirmed in the app and filed under \"Anime and Manga\". ")
+
+        get admin_franchises_path
+        expect(checked(proposed)).to eq(%w[side])
+        expect(standing_cell(proposed).at_css("[data-not-sorted]")).to be_present
+      end
     end
   end
 
@@ -590,7 +743,10 @@ RSpec.describe "Admin franchises", type: :request do
         expect(section).to be_present
         # Review of #115: the reload leaves a row alone that a person is at. A field of the card marks its form as changed, and every field of a row is in a form.
         expect(section["data-action"]).to eq("input->refresh#changed change->refresh#changed")
-        expect(section.css("input:not([type='hidden']), select").reject { |field| field.ancestors("form").any? }).to be_empty
+        # A radio button of "Main or side" names the table's one form (form=), which a browser gives as the field's form (#121).
+        outside = section.css("input:not([type='hidden']), select").reject { |field| field.ancestors("form").any? }
+        expect(outside.map { |field| [ field["type"], field["form"] ] }.uniq).to eq([ %w[radio sorting-form] ])
+        expect(section.at_css("form#sorting-form")).to be_present
         expect(shop_cell(proposed).at_css("[data-attempt]").text.squish).to start_with("creating… for #{admin.email},")
         expect(entry_form(proposed)).to be_nil
         expect(same_form(proposed)).to be_nil

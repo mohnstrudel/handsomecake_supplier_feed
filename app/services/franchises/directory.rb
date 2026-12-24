@@ -90,6 +90,35 @@ module Franchises
       true
     end
 
+    # A person sorts franchises into main and side (#121; owner,
+    # 2026-12-24: "Ja, so eine Einstellung pro Franchise finde ich gut."):
+    # their word, kept with the franchise with who and when, read through
+    # Imports::Standing. standings: { franchise ID => "main" or "side" }, one
+    # for every franchise the form showed. All or nothing: a value that is
+    # neither refuses the save. A franchise that has the standing already
+    # keeps who said it. Returns the franchises that changed.
+    def sort(standings, by:, now: Time.current)
+      standings = standings.to_h.transform_keys(&:to_i)
+      Franchise.transaction do
+        Franchise.where(id: standings.keys).order(:id).lock.to_a.select { |franchise| set_standing(franchise, standings[franchise.id], by: by, now: now) }
+      end
+    end
+
+    # One franchise, as "Confirm" sets it. false when it had that standing.
+    def set_standing(franchise, standing, by:, now: Time.current)
+      by = by.to_s.presence or raise ArgumentError, "A sorting needs a name."
+      standing = standing.to_s
+      unless Imports::Standing::VALUES.include?(standing)
+        franchise.errors.clear
+        franchise.errors.add(:base, "Choose main or side for \"#{franchise.name}\"")
+        raise ActiveRecord::RecordInvalid, franchise
+      end
+      return false if franchise.standing == standing
+
+      franchise.update!(standing: standing, standing_set_by: by, standing_set_at: now)
+      true
+    end
+
     # The shop's entry is the franchise's (#115): the link, the shop's
     # spelling as another one of the franchise, and the entry's row in the
     # stored references, so that the next plan finds it without another
@@ -135,7 +164,8 @@ module Franchises
     # A proposed franchise turns out to be one the directory already has:
     # its spellings, characters and products go over, and it is removed.
     # The category a person chose for it goes over too where the remaining
-    # franchise has none: their word is not lost with the row.
+    # franchise has none: their word is not lost with the row. Main or side
+    # stays the remaining franchise's (#121), also where nobody sorted it.
     def merge(franchise, into:)
       raise ArgumentError, "A franchise cannot be merged into itself." if franchise == into
 

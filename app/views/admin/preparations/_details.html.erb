@@ -20,6 +20,15 @@
         <%= heading.call(form.label(:franchise_id, "Franchise", class: label), "franchise_id") %>
         <%= form.select :franchise_id, options_for_select(@franchises.map { |franchise| [ franchise.proposed? ? "#{franchise.name} (proposed)" : franchise.name, franchise.id ] }, prepared.franchise_id), { include_blank: "— none —" }, class: field, form: form_id %>
         <%= form.text_field :new_franchise, placeholder: "or a new franchise", class: "#{field} mt-1.5", autocomplete: "off", form: form_id %>
+        <%# Main or side for this product alone (#121): a form of its own, since it is a person's word and no prepared field. %>
+        <%= form_with url: standing_admin_product_preparation_path(@product), method: :patch, class: "mt-3 flex flex-wrap items-end gap-2", data: { standing_form: true } do %>
+          <div class="min-w-0 flex-1">
+            <label for="prepared-standing" class="<%= label %>">Main or side</label>
+            <%= select_tag :standing, options_for_select(standing_choices(prepared), prepared.standing.to_s), id: "prepared-standing", class: field %>
+          </div>
+          <%= submit_tag "Save", class: "btn btn-secondary" %>
+        <% end %>
+        <p class="mt-1 text-xs text-muted" data-standing-line><%= standing_line(prepared) %></p>
       </div>
       <div class="scroll-mt-4" id="field-character">
         <%= heading.call(form.label(:character, "Character", class: label), "character") %>

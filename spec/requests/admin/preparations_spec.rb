@@ -121,6 +121,70 @@ RSpec.describe "Admin prepared product", type: :request do
       expect(page_text).to include("eligibility", "translation", "succeeded")
     end
 
+    # Main or side for this product alone (#121): a form of its own beside the franchise.
+    describe "main or side" do
+      def form = page.at_css("#field-franchise form[data-standing-form]")
+      def chosen = form.at_css("select[name='standing'] option[selected]")&.then { |option| [ option["value"], option.text ] }
+      def line = page.at_css("#field-franchise [data-standing-line]").text.squish
+      def sort_franchise(standing) = Franchises::Directory.new.set_standing(Franchise.find_by!(name: "Elden Ring"), standing, by: admin.email)
+
+      it "offers \"as its franchise\", main and side, and says what the product counts as and whose word that is" do
+        prepared
+        get tab(product)
+
+        expect([ form["action"], form.at_css("input[name='_method']")["value"] ]).to eq([ standing_admin_product_preparation_path(product), "patch" ])
+        expect(form.css("select[name='standing'] option").map { |option| [ option["value"], option.text ] })
+          .to eq([ [ "", "As its franchise (side now)" ], [ "main", "Main product" ], [ "side", "Side product" ] ])
+        expect(page.at_css("label[for='prepared-standing']").text).to eq("Main or side")
+        expect(chosen).to eq([ "", "As its franchise (side now)" ])
+        expect(line).to eq("Counts as a side product: nobody sorted its franchise “Elden Ring” into main or side yet. Sort it on the page “Franchises”, or set this product apart here.")
+        expect(page.at_css("#field-franchise [data-standing-line] a")["href"]).to eq(admin_franchises_path(anchor: "sorting"))
+
+        sort_franchise("main")
+        get tab(product)
+        expect(chosen).to eq([ "", "As its franchise (main now)" ])
+        expect(line).to eq("Counts as a main product, as its franchise “Elden Ring”.")
+      end
+
+      it "says so of a product without a franchise" do
+        prepared.update_columns(franchise_id: nil)
+        get tab(product)
+
+        expect(line).to eq("Counts as a side product: it has no franchise. Choose its franchise above, or set this product apart here.")
+      end
+
+      it "sets the product apart, logs who did, and queues nothing" do
+        sort_franchise("main")
+        prepared
+
+        expect { patch standing_admin_product_preparation_path(product), params: { standing: "side" } }.not_to have_enqueued_job
+
+        expect(response).to redirect_to(admin_product_preparation_path(product, anchor: "field-franchise"))
+        expect(flash[:notice]).to eq("This product now counts as a side product, whatever its franchise is. A dry run you made before must be made again before you push.")
+        expect(prepared.reload).to have_attributes(standing: "side", run_requested_at: nil)
+        expect(prepared.decisions.order(:id).last).to have_attributes(action: "set_standing", decided_by: admin.email, details: { "standing" => "side", "was" => "as its franchise" })
+
+        get tab(product)
+        expect(chosen).to eq([ "side", "Side product" ])
+        expect(line).to eq("Counts as a side product: set for this product alone, whatever its franchise is.")
+      end
+
+      it "hands the product back to its franchise, says when nothing changed, and refuses a value that is none of the three" do
+        sort_franchise("main")
+        Imports::Decisions.new(prepared, by: admin.email).set_standing("side")
+
+        patch standing_admin_product_preparation_path(product), params: { standing: "" }
+        expect(flash[:notice]).to eq("This product follows its franchise again: it counts as a main product. A dry run you made before must be made again before you push.")
+        expect(prepared.reload.standing).to be_nil
+
+        patch standing_admin_product_preparation_path(product)
+        expect(flash[:notice]).to eq("Nothing was changed.")
+        patch standing_admin_product_preparation_path(product), params: { standing: "both" }
+        expect(flash[:alert]).to eq("Choose \"as its franchise\", main or side.")
+        expect(prepared.decisions.where(action: "set_standing").count).to eq(2)
+      end
+    end
+
     it "corrects fields, locks them and prepares again, so that the title follows" do
       prepared
 

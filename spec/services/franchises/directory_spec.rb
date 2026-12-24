@@ -177,6 +177,65 @@ RSpec.describe Franchises::Directory do
     end
   end
 
+  # Main or side (#121): a person's word per franchise.
+  describe "#sort" do
+    let(:at) { Time.zone.local(2026, 12, 24, 9) }
+    let!(:one) { create(:franchise, name: "One") }
+    let!(:two) { create(:franchise, name: "Two") }
+    let!(:three) { create(:franchise, name: "Three") }
+
+    it "writes main or side for every franchise named, with who and when, and returns those that changed" do
+      changed = directory.sort({ one.id.to_s => "main", two.id => "side" }, by: "anna@example.com", now: at)
+
+      expect(changed).to contain_exactly(one, two)
+      expect(one.reload).to have_attributes(standing: "main", standing_set_by: "anna@example.com", standing_set_at: at, sorted?: true)
+      expect(two.reload).to have_attributes(standing: "side", standing_set_by: "anna@example.com", standing_set_at: at)
+      expect(three.reload).to have_attributes(standing: nil, standing_set_by: nil, standing_set_at: nil, sorted?: false)
+    end
+
+    it "leaves a franchise that has the standing already with who said it first, and changes nothing else of a franchise" do
+      directory.sort({ one.id => "main", two.id => "side" }, by: "anna@example.com", now: at)
+      before = one.reload.attributes
+
+      changed = directory.sort({ one.id => "main", two.id => "main" }, by: "ben@example.com", now: at + 1.day)
+
+      expect(changed).to eq([ two ])
+      expect(one.reload.attributes).to eq(before)
+      expect(two.reload).to have_attributes(standing: "main", standing_set_by: "ben@example.com", standing_set_at: at + 1.day, status: "confirmed", category: nil)
+    end
+
+    it "is all or nothing: a value that is neither main nor side refuses the whole save" do
+      [ "", "both", nil ].each do |value|
+        expect { directory.sort({ one.id => "main", two.id => value }, by: "anna@example.com") }.to raise_error(ActiveRecord::RecordInvalid, /Choose main or side for "Two"/)
+      end
+      expect(Franchise.where.not(standing: nil)).to be_empty
+    end
+
+    it "needs to know who sorts, and passes over a franchise that is gone" do
+      expect { directory.sort({ one.id => "main" }, by: " ") }.to raise_error(ArgumentError)
+      expect(one.reload.standing).to be_nil
+      expect(directory.sort({ 0 => "main", one.id => "side" }, by: "anna@example.com")).to eq([ one ])
+    end
+
+    it "sets one franchise, as \"Confirm\" does, and says whether it changed" do
+      expect(directory.set_standing(one, "side", by: "anna@example.com", now: at)).to be(true)
+      expect(directory.set_standing(one, "side", by: "ben@example.com")).to be(false)
+      expect(one.reload).to have_attributes(standing: "side", standing_set_by: "anna@example.com")
+    end
+  end
+
+  describe "#merge and main or side" do
+    it "keeps the remaining franchise's standing, also where nobody sorted it" do
+      main = create(:franchise, name: "Sakamoto", standing: "main", standing_set_by: "anna@example.com", standing_set_at: Time.current)
+      directory.merge(create(:franchise, name: "Sakamoto Days", standing: "side", standing_set_by: "ben@example.com", standing_set_at: Time.current), into: main)
+      expect(main.reload).to have_attributes(standing: "main", standing_set_by: "anna@example.com")
+
+      unsorted = create(:franchise, name: "Kaiju No. 8")
+      directory.merge(create(:franchise, name: "Kaiju", standing: "main", standing_set_by: "ben@example.com", standing_set_at: Time.current), into: unsorted)
+      expect(unsorted.reload).to have_attributes(standing: nil, standing_set_by: nil, standing_set_at: nil)
+    end
+  end
+
   describe "characters" do
     it "finds the franchise of a character, whichever way round the name is written" do
       franchise = create(:franchise, name: "Jujutsu Kaisen")

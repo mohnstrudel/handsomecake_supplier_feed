@@ -175,6 +175,28 @@ module Admin
       )
     end
 
+    # Main or side (#121), as Imports::Standing reads it: what the product
+    # counts as now, whose word that is, and what a person can do about it.
+    def standing_line(prepared)
+      reading = Imports::Standing.of(prepared)
+      name = prepared.franchise&.name
+      case reading.basis
+      when "product" then "Counts as a #{reading.value} product: set for this product alone, whatever its franchise is."
+      when "franchise" then "Counts as a #{reading.value} product, as its franchise “#{name}”."
+      when "not_sorted"
+        safe_join([ "Counts as a side product: nobody sorted its franchise “#{name}” into main or side yet. ",
+                    link_to("Sort it on the page “Franchises”", admin_franchises_path(anchor: "sorting"), class: "underline"), ", or set this product apart here." ])
+      else "Counts as a side product: it has no franchise. Choose its franchise above, or set this product apart here."
+      end
+    end
+
+    # The choices of the product's own "Main or side": as its franchise
+    # (what that is now), or set apart.
+    def standing_choices(prepared)
+      follows = Imports::Standing.follows(prepared.franchise)
+      [ [ "As its franchise (#{follows.value} now)", "" ], [ "Main product", Imports::Standing::MAIN ], [ "Side product", Imports::Standing::SIDE ] ]
+    end
+
     # A product link (owner, decision AC): the tab "Prepared data" where the
     # listing has a prepared product, else "Supplier data".
     def product_page_path(product, prepared)

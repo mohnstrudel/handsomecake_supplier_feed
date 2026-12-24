@@ -34,7 +34,11 @@ module Admin
     UNDER_WAY = "Its entry is being created already: the row shows what comes of it.".freeze
     BUSY = "The entry of \"%s\" is being created in the shop right now. Wait until its row shows what came of it, then %s.".freeze
 
-    before_action :set_franchise, except: :index
+    STANDING_NEEDED = "Not %s. Choose main or side for \"%s\", then press the button again.".freeze
+    NOT_SORTED = "Nothing was saved. Choose main or side for %s, then save again.".freeze
+    NOTHING_TO_SORT = "Nothing was saved: the form named no franchise. Load the page again, choose main or side, then save.".freeze
+
+    before_action :set_franchise, except: %i[index sort]
 
     rescue_from ActiveRecord::RecordInvalid do |error|
       redirect_to admin_franchises_path, alert: error.record.errors.full_messages.to_sentence
@@ -56,6 +60,25 @@ module Admin
       done("Renamed to \"#{@franchise.name}\".", @franchise)
     end
 
+    # Main or side for every franchise the table showed, in one save
+    # (#121): a person's word per franchise, kept with who and when. All or
+    # nothing. It changes the app's directory only: nothing is run, queued
+    # or sent, and no product's state changes.
+    def sort
+      values = params[:standing].is_a?(ActionController::Parameters) ? params[:standing].to_unsafe_h.select { |id, _value| id.to_s.match?(/\A\d+\z/) } : {}
+      return back(alert: NOTHING_TO_SORT) if values.empty?
+
+      unknown = values.reject { |_id, value| Imports::Standing::VALUES.include?(value) }.keys
+      if unknown.any?
+        names = Franchise.where(id: unknown).order(:name).pluck(:name).map { |name| "\"#{name}\"" }.to_sentence.presence || "every franchise"
+        return back(alert: format(NOT_SORTED, names))
+      end
+
+      changed = directory.sort(values, by: current_admin.email)
+      EventLog.info("franchise.sorted", admin: current_admin.id, franchises: values.size, changed: changed.size)
+      back(notice: sorted_message(changed))
+    end
+
     # A person vouches for the franchise and files it under a category
     # (#115), and where the app may, its entry in the shop is asked for.
     # The franchise is confirmed with this request, as before, so that its
@@ -66,12 +89,19 @@ module Admin
       category = text_param(:category)
       return back(alert: format(CATEGORY_NEEDED, "confirmed", @franchise.name)) if category_missing?(row, category)
 
+      # Main or side with the same button (#121). A page loaded before the
+      # button asked for it names none: the franchise stays "not sorted".
+      standing = text_param(:standing)
+      return back(alert: format(STANDING_NEEDED, "confirmed", @franchise.name)) if standing && Imports::Standing::VALUES.exclude?(standing)
+
       Franchise.transaction do
         directory.set_category(@franchise, category, by: current_admin.email, categories: list.categories) if category
+        directory.set_standing(@franchise, standing, by: current_admin.email) if standing
         directory.confirm(@franchise)
       end
       filed = " and filed under \"#{@franchise.category}\"" if @franchise.category.present?
-      done("\"#{@franchise.name}\" is confirmed in the app#{filed}. #{row.in_shop? ? in_the_shop(row) : ask_for_entry(row)}", @franchise)
+      sorted = @franchise.sorted? ? ", as a #{@franchise.standing} franchise" : ""
+      done("\"#{@franchise.name}\" is confirmed in the app#{filed}#{sorted}. #{row.in_shop? ? in_the_shop(row) : ask_for_entry(row)}", @franchise)
     end
 
     # The entry of a franchise that was confirmed before and has none in
@@ -140,6 +170,20 @@ module Admin
       message = changed ? "\"#{@franchise.name}\" is filed under \"#{@franchise.category}\"" : "\"#{@franchise.name}\" was filed under \"#{@franchise.category}\" already"
       done("#{message}. A product gets it where the shop's own products of the franchise do not say another; a dry run shows it.", @franchise)
     end
+
+    # What a save of the sorting says: how the directory stands now, and
+    # what is left to sort.
+    def sorted_message(changed)
+      counts = Franchise.group(:standing).count
+      stands = "#{pluralize_franchises(counts['main'].to_i)} main, #{counts['side'].to_i} side"
+      left = counts[nil].to_i
+      rest = left.positive? ? " #{pluralize_franchises(left)} not sorted yet: #{left == 1 ? 'it counts' : 'they count'} as side until you sort #{left == 1 ? 'it' : 'them'}." : ""
+      return "Nothing was changed: the sorting is as it was (#{stands}).#{rest}" if changed.empty?
+
+      "Saved the sorting of #{pluralize_franchises(changed.size)}. Now: #{stands}.#{rest}"
+    end
+
+    def pluralize_franchises(count) = "#{count} #{count == 1 ? 'franchise' : 'franchises'}"
 
     # What is known of the entry of a franchise that has one: a sentence
     # that claims nothing the latest reading does not show.

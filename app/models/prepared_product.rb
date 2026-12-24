@@ -72,6 +72,10 @@ class PreparedProduct < ApplicationRecord
   validates :state, inclusion: { in: STATES }
   validates :eligibility, inclusion: { in: ELIGIBILITIES }
   validates :hold, inclusion: { in: HOLDS }, allow_nil: true
+  # Main or side, where a person set the product apart from its franchise
+  # (#121; Imports::Decisions#set_standing); nil: as its franchise. Read
+  # through Imports::Standing only. No prepared field: no step writes it.
+  validates :standing, inclusion: { in: Imports::Standing::VALUES }, allow_nil: true
   validates :first_image_sha256, :second_image_sha256, format: { with: /\A[0-9a-f]{64}\z/ }, allow_nil: true
 
   scope :in_state, ->(state) { where(state: state) }

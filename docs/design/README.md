@@ -665,8 +665,8 @@ mockup does not show.
 
 One table of the directory, rebuilt with the tokens for #115: the franchise
 with its state, origin and number of products, its name and official name
-with its spellings and characters under them, its category, what the shop
-has, and what a person decides (a rename, a merge, "Confirm", and which
+with its spellings and characters under them, its category, main or side,
+what the shop has, and what a person decides (a rename, a merge, "Confirm", and which
 entry of the shop a franchise is).
 It reads the database only (`Admin::FranchiseList`); no request of the page
 contacts the shop.
@@ -674,8 +674,8 @@ contacts the shop.
 One markup in two layouts, chosen by the width of the card (`@container`,
 `@5xl:`), not of the window: a table with fixed columns where the card is
 64 rem wide or more (1440 px with the sidebar open), and narrower each
-franchise a block with its cells under one another, "Category" and "In the
-shop" under a small heading of their own. Nothing scrolls sideways at any
+franchise a block with its cells under one another, "Category", "Main or
+side" and "In the shop" under a small heading of their own. Nothing scrolls sideways at any
 width. The roles are written out (`role="table"`, `"row"`, `"cell"`), so
 that it stays a table for a screen reader, and the heading row is out of
 sight in the blocks, not out of reach.
@@ -683,6 +683,18 @@ sight in the blocks, not out of reach.
 * **Category**: the shop's category as text where the shop's products
   agree, otherwise a `<select>` of the shop's categories with "Save", and
   nothing to choose while the shop's entries were not read.
+* **Main or side** (#121): two radio buttons, "Main" and "Side", in a
+  `<fieldset>` whose legend names the franchise. They name the one form of
+  the table (`form="sorting-form"`), which stands above the table with its
+  one button, "Save the sorting", and holds nothing else; below a table of
+  more than eight rows the button stands a second time, for the same form.
+  A franchise nobody sorted shows the badge "not sorted" and, in words, the
+  proposal the form preselects and the number it comes from; a sorted one
+  shows who chose it and when. A proposed franchise shows "chosen with
+  “Confirm”": its two radio buttons stand in the form of "Confirm". The
+  spec finds them by `data-standing`, `data-sorting-form`,
+  `data-not-sorted`, `data-proposal`, `data-sorted-by` and
+  `data-confirm-standing`.
 * **In the shop**: the entry's name, "No entry", "Not read", "Not linked
   yet" (the shop has the entry under a spelling of the franchise) or
   "Linked to an entry the shop no longer shows", and under it the latest

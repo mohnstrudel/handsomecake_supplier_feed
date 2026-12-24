@@ -14,8 +14,17 @@ module Admin
     # reading has them and no link was made yet. similar: its entries with
     # a similar name, likewise. gone: the franchise is linked to an entry
     # the latest reading does not have. push: its latest attempt
-    # (FranchisePush).
-    Row = Data.define(:franchise, :products, :entry, :shop_category, :spelled, :similar, :gone, :push) do
+    # (FranchisePush). shop_products: how many products of the franchise
+    # the latest reading of the shop counted (those with a category; nil
+    # where the reading has no entry for it, so nothing is known).
+    Row = Data.define(:franchise, :products, :entry, :shop_category, :spelled, :similar, :gone, :push, :shop_products) do
+      # Main or side (#121). What the form preselects: the person's word,
+      # or, while nobody sorted the franchise, a proposal from the number of
+      # products the shop has of it. The proposal is a hint and is stored
+      # nowhere: until a person saves, the franchise is "not sorted".
+      def sorted? = franchise.sorted?
+      def proposed_standing = Imports::Standing.proposal(shop_products)
+      def standing = franchise.standing.presence || proposed_standing
       # What a product of the franchise gets, and whose word it is.
       def category = shop_category || franchise.category.presence
       # The franchise has its entry: by its link, or by its name in the reading.
@@ -58,11 +67,17 @@ module Admin
     end
 
     def creates? = not_creating.nil?
+
+    # Main or side (#121): how many franchises nobody sorted yet, and
+    # whether a franchise is main.
+    def unsorted = rows.count { |row| !row.sorted? }
+    def any_main? = rows.any? { |row| row.franchise.standing == Imports::Standing::MAIN }
     def pending? = rows.any?(&:pending?)
 
     # Proposed franchises first: they hold their products back. Then the
     # confirmed ones the shop has no entry for, which stop every push of
-    # their products.
+    # their products. Then those nobody sorted into main or side (#121),
+    # which count as side until somebody does.
     def rows
       @rows ||= begin
         franchises = Franchise.includes(:aliases, :characters).to_a
@@ -84,16 +99,22 @@ module Admin
       spelled = in_shop ? [] : spelled_as(franchise)
       similar = in_shop ? [] : similar_to(franchise, push).reject { |found| spelled.any? { |known| known["id"] == found["id"] } }
       Row.new(franchise: franchise, products: products, entry: entry, shop_category: entry&.data&.dig("category").presence,
-              spelled: spelled, similar: similar, gone: linked && entry.nil? && read?, push: push)
+              spelled: spelled, similar: similar, gone: linked && entry.nil? && read?, push: push, shop_products: shop_products(entry))
     end
 
     # A franchise linked to an entry the shop no longer shows is one to
     # settle, like one without an entry.
     def place(row)
       return 0 if row.franchise.proposed?
+      return 1 unless row.in_shop? && !row.gone
 
-      row.in_shop? && !row.gone ? 2 : 1
+      row.sorted? ? 3 : 2
     end
+
+    # What the latest reading counted of the shop's products of a franchise:
+    # the tally of their categories, summed (Shopify::References), so a
+    # product without a category is not in it.
+    def shop_products(entry) = entry && entry.data["categories"].to_h.values.sum(&:to_i)
 
     # The shop's entries under the official name or a spelling of the
     # franchise, where none has its name: the creation would link such an

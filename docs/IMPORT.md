@@ -393,6 +393,7 @@ runs inside a decision and no model is asked.
 | `join_successor` | On the product of the shop: the new listing is its successor (see "A successor listing"). Under the locks of both prepared products, with a log entry on each: the new listing becomes the product's primary listing, the old one an alias, each paired variant reads the new listing's variant, and the new listing's prepared product is held `joined`. A person's join needs the proposal to stand (the product and the new product still read the two listings it names) and a pair of variants, not the evidence; the code's join (who: `the import itself`) needs everything of the rule and one kind of evidence again, under the locks. Refused while the product of the shop is held, or the new listing's product is in the shop itself, joined already, or said to be another statue than it. |
 | `refuse_successor` | On the product of the shop: the new listing is another statue. The pair is not proposed again, and the new listing is prepared as a product of its own, with the guards against a second product of the shop as before (`possible_duplicate`, `similar_in_shop`): a refusal is no word that the shop's product is another statue. |
 | `undo_join` | A person's only: puts back what the join logged (the sources, the variants' keys and base sources, the new listing's prepared product with its hold and variants) and refuses the pair. A variant the product got since the join is withdrawn. Refused where the product reads another listing by now, or a variant it had is gone. What a maintenance run wrote in the meantime stays. A proposal opened for the product since the join names the listing it no longer reads, and lapses (`product_listing_changed`). |
+| `set_standing` | Sets the product apart from its franchise as a main or a side product, or hands it back ("as its franchise"; see "Main and side"). No prepared field: no step writes it, nothing is run for it, and it is never sent to the shop. |
 | `set_discount`, `end_discount` | Enters a fixed amount in EUR off a variant of the shop the import has paired, with an optional last day, or takes it back ([`SHOPIFY.md`](SHOPIFY.md), "Discounts"; owner, 2026-12-10). The amount is above 0 with at most two decimals, a `Float` is refused, and the last day is not before today in Europe/Berlin; where the regular price is known (the prepared price of a product the import created, or the regular price a run recorded) the amount is below it. A second entry changes the open discount in place; an unchanged one logs nothing. A discount no run wrote is closed at once when it is taken back; one that was written stays open until a maintenance run put the regular price back. Neither contacts the shop: the maintenance run writes it. A product with a discount, open or closed, keeps its link. |
 
 A closed or gone listing needs no decision any more: like one that sold
@@ -573,7 +574,8 @@ placeholder for a product without one: an image that is not approved is not
 shown there either (see "Images").
 `/admin/franchises` is the directory: confirm a proposed franchise, rename
 one, or merge a proposal into the franchise it really is, and file a
-franchise under one of the shop's categories (see "Franchises"). Confirming
+franchise under one of the shop's categories (see "Franchises"), and say
+of each whether it is a main or a side franchise ("Main and side"). Confirming
 or merging changes the state of the franchise's products at once; a changed
 name reaches their titles with their next preparation, because nothing is
 run from there. Where pushes from the admin interface are released,
@@ -1908,6 +1910,50 @@ confirmed and filed is what it does with every product: as built, not the
 owner's words, such a product is created as a draft where nothing else
 stands in its way, since the person decided the franchise and its
 category.
+
+### Main and side
+
+Each franchise is a main franchise of the shop or a side one, and a person
+says which (#121; owner, 2026-12-24: "Ja, so eine Einstellung pro Franchise
+finde ich gut."). The scheduled run does not read it yet: this part only
+keeps the person's word.
+
+* **A franchise** has `standing`: `main`, `side`, or nothing, with who said
+  it and when (`standing_set_by`, `standing_set_at`). Nothing means "not
+  sorted", and counts as side.
+* **A product** follows its franchise. A person can set one product apart
+  on its page ("Main or side", beside the franchise): `main`, `side`, or
+  "as its franchise" again. That is `prepared_products.standing`, written
+  by `Imports::Decisions#set_standing` under the product's lock and logged
+  in `import_decisions`. It is no prepared field: no step writes it, so it
+  has no origin and no lock, like a hold.
+* **One reader**: `Imports::Standing.of(prepared)` gives `main` or `side`
+  and whose word it is (`product`, `franchise`, `not_sorted`,
+  `no_franchise`). A product without a franchise counts as side.
+* **The sorting** is the column "Main or side" of the page "Franchises":
+  two radio buttons per row and one button, "Save the sorting", for the
+  whole table (`Franchises::Directory#sort`). A save writes every franchise
+  the form showed, or nothing where a value is neither. A franchise that
+  has the standing already keeps who said it.
+* **The proposal** is what the form preselects for a franchise nobody
+  sorted: `main` where the shop has 5 or more products of the franchise
+  (`Imports::Standing::PROPOSE_MAIN_FROM`), otherwise `side`. The number is
+  what the latest reading of the shop's references counted for the
+  franchise's entry (the tally of its products' categories, so a product
+  without a category is not in it); the page asks the shop nothing. It is a
+  hint: nothing is stored until a person saves, and the page says so.
+* **A new franchise** is "not sorted" and listed before the sorted ones.
+  "Confirm" of a proposed franchise asks for main or side beside the
+  category, with `side` preselected (as built, not the owner's words).
+* **A merge** keeps the remaining franchise's standing.
+
+No model, count, title or character sorts a franchise or a product, and no
+migration, seed, task or reading of the shop sets a standing. The standing
+is in no step's input, is not part of the plan and is never sent to the
+shop; the API, the feeds and the MCP endpoint do not carry it. Saving the
+sorting changes the directory alone: no product's state changes, nothing is
+run or queued. Setting one product apart is a decision, so a dry run made
+before it is no basis for a write any more (`Shopify::Preview`).
 
 ## The scheduled run
 

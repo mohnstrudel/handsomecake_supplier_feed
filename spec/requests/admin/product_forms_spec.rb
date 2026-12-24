@@ -123,7 +123,9 @@ RSpec.describe "The forms of a product's page", type: :request do
     [ "post", "/admin/products/:id/reparse", [], nil ],
     [ "post", "/admin/products/:id/retry_images", [], nil ],
     [ "patch", "/admin/products/:id/review", %w[_method], nil ],
-    [ "patch", "/admin/products/:id/review?state=reopen", %w[_method], nil ]
+    [ "patch", "/admin/products/:id/review?state=reopen", %w[_method], nil ],
+    # 40, new with #121: "Main or side" of this product alone, "Save". A form of its own beside the franchise; row 5 is as it was.
+    [ "patch", "/admin/products/:id/preparation/standing", %w[_method commit standing], nil ]
   ].freeze
 
   before do
