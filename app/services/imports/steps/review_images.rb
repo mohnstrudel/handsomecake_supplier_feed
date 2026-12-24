@@ -41,7 +41,8 @@ module Imports
           rows = verdicts.each_with_index.map do |verdict, position|
             row = prepared.images.detect { |image| image.product_image_id == verdict.image.id } || prepared.images.build(product_image: verdict.image)
             row.position = position
-            record(row, verdict, reviews[verdict.sha256])
+            # A verdict taken from another image of the gallery is no review's of this row.
+            record(row, verdict, (reviews[verdict.sha256] unless verdict.source == :sibling))
             sha256, print = prints[verdict.image.id]
             row.visual_hash = print if print && sha256 == row.sha256
             row.visual_hash ||= known[row.sha256] if row.sha256
@@ -59,13 +60,20 @@ module Imports
       end
 
       # A verdict the review let stand is the row as it is: nothing of it
-      # is written again, a person's decision least of all.
+      # is written again, a person's decision least of all. Where the
+      # reviewed file arrived in this run, the row learns where: the
+      # address, and the hashes stated for the file there.
       def record(row, verdict, image_review)
-        return if Ai::Tasks::ReviewGallery::STANDING.include?(verdict.source)
+        image = verdict.image
+        place = { reviewed_url: image.original_url, listed_hash: Images::ReviewedFile.origin_hash(image.content_hash) } if verdict.placed
+        if Ai::Tasks::ReviewGallery::STANDING.include?(verdict.source)
+          row.seen_at(origin_hash: origin_hash(verdict), **place) if place
+          return
+        end
 
         row.record_review(
           sha256: verdict.sha256, status: verdict.status, reasons: verdict.reasons, note: verdict.note, image_review: image_review,
-          origin_hash: origin_hash(verdict), reviewed_url: verdict.image.original_url
+          origin_hash: origin_hash(verdict), **place.to_h
         )
       end
 
@@ -74,12 +82,14 @@ module Imports
       # which delivered the file this run looked at. The listing's
       # content_hash is no substitute: it is read at most every
       # IMAGE_CHECK_TTL and may be of a file the supplier has replaced
-      # since. A row whose file stays the same keeps the hash it has
-      # (PreparedImage#record_review); nil where nothing is known, and then
-      # the bytes decide alone. An image whose file could not be fetched or
-      # read was not reviewed: nothing is stated for it.
+      # since. Without one the row keeps the hash it has while its file is
+      # the same (PreparedImage#record_review); nil where nothing is known,
+      # and then the bytes decide alone. Nothing is stated for an image
+      # whose file could not be fetched or read, nor for a verdict that
+      # stands while another file arrived: the response was not of its
+      # file.
       def origin_hash(verdict)
-        return nil if verdict.source == :error
+        return nil if verdict.source == :error || !verdict.placed
 
         context.workspace.fetched(verdict.image)&.origin_hash
       end

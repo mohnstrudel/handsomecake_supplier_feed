@@ -1,16 +1,16 @@
 require "digest"
 require "json"
 
-# The verdicts taken before prepared_images.origin_hash and reviewed_url
-# existed (#120). The response that delivered a reviewed file is gone, and
+# The verdicts taken before prepared_images.origin_hash, reviewed_url and
+# listed_hash existed (#120). The response that delivered a reviewed file is gone, and
 # with it the hash the origin stated for it. What is left is the record of
 # the step "image_review": its input names, for every image of the listing,
 # the key, the address and content_hash, the ETag the synchronisation read.
 # Where that record succeeded for the input as it is now, the review last
 # ran with the address and the hash the listing states now, and no later
 # reading of the listing stated another. Those verdicts, and only those,
-# get the address as the one they were taken at, and content_hash as their
-# origin hash.
+# get the address as the one they were taken at, content_hash as the hash
+# the listing stated then, and content_hash as their origin hash.
 #
 # The address is proven by that: a review judged, until now, a file it
 # fetched from the image's address, or one an earlier download of that
@@ -45,7 +45,17 @@ require "json"
 # every image checked again since, whatever its file.
 #
 # A hash that two different files of one listing share names neither (a
-# host that states one ETag for all it serves): those verdicts get none.
+# host that states one ETag for all it serves): those verdicts get none as
+# their origin hash. They keep it as what the listing stated.
+#
+# What is written is bound to the file it is written for (seen_sha256 =
+# sha256). A process of the release before this one that reviews an image
+# after this ran writes another sha256 and knows none of these columns:
+# they count no longer then (PreparedImage#facts_hold?), and the next
+# review writes them anew. What is left is a process of that release that
+# writes another file and then the first one again while the two releases
+# run side by side: the facts would count again for bytes they were true
+# of, at an address that may have moved in between.
 #
 # Every other verdict stays without one: its file counts as the reviewed
 # one by its bytes alone, and where they differ the content review is due
@@ -76,12 +86,17 @@ class RecordOriginHashOfReviewedImages < ActiveRecord::Migration[8.1]
 
       images.each do |image_id, _key, url, _content_hash|
         row = "prepared_product_id = #{Integer(prepared_id)} AND product_image_id = #{Integer(image_id)}"
-        execute("UPDATE prepared_images SET reviewed_url = #{quote(url)} WHERE #{row} AND reviewed_url IS NULL")
-
         hash = stated[image_id]
+        execute(<<~SQL.squish)
+          UPDATE prepared_images SET reviewed_url = #{quote(url)}, listed_hash = #{hash ? quote(hash) : 'NULL'}, seen_sha256 = sha256
+          WHERE #{row} AND reviewed_url IS NULL
+        SQL
         next if hash.nil? || untold.include?(hash)
 
-        execute("UPDATE prepared_images SET origin_hash = #{quote(hash)} WHERE #{row} AND sha256 IS NOT NULL AND origin_hash IS NULL")
+        execute(<<~SQL.squish)
+          UPDATE prepared_images SET origin_hash = #{quote(hash)}
+          WHERE #{row} AND sha256 IS NOT NULL AND origin_hash IS NULL AND seen_sha256 = sha256
+        SQL
       end
     end
   end

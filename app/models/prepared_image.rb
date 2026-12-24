@@ -14,6 +14,10 @@ class PreparedImage < ApplicationRecord
   # image: the doubt that it may show a minor in a sexualised way, and the
   # rule itself when a model named it without a clear verdict.
   NEVER_APPROVED = %w[possible_minor sexualised_minor].freeze
+  # What the row knows of the file its verdict is of, beyond its bytes
+  # (#120; Images::ReviewedFile): the hash the origin stated for it, the
+  # address it was at, and the hash the listing stated for it then.
+  FACTS = %w[origin_hash reviewed_url listed_hash].freeze
 
   belongs_to :prepared_product, inverse_of: :images
   belongs_to :product_image
@@ -25,6 +29,15 @@ class PreparedImage < ApplicationRecord
   validates :sha256, format: { with: /\A[0-9a-f]{64}\z/ }, allow_nil: true
 
   scope :approved, -> { where(status: "approved") }
+
+  before_save :bind_facts
+
+  # The facts count only for the file they were written for (seen_sha256):
+  # a writer that does not know them leaves them beside another sha256, and
+  # they are nothing then.
+  FACTS.each { |fact| define_method(fact) { super() if facts_hold? } }
+
+  def facts_hold? = self[:seen_sha256] == self[:sha256]
 
   STATUSES.each { |name| define_method(:"#{name}?") { status == name } }
 
@@ -65,23 +78,33 @@ class PreparedImage < ApplicationRecord
   # still leaves room for it, and so does the visual fingerprint
   # (visual_hash, Images::Fingerprint): it is of the file, and goes with it.
   # origin_hash: the hash the origin stated for that file, where this
-  # review knows it (Images::ReviewedFile). The hash the row has stays
-  # while the file is the same: a later answer names nothing better than
-  # the response the verdict was taken from. reviewed_url: the address the
-  # image has now.
+  # review had a response for it (Images::ReviewedFile): the response
+  # delivered the very bytes, or other bytes under the hash the row keeps.
+  # Without one the row's own stays while the file is the same.
+  # reviewed_url, listed_hash: the address the image has now, and the hash
+  # the listing states for it now (none is a statement too); without an
+  # address the row's own two stay while the file is the same.
   #
   # This is for a verdict of a review. A verdict that stands as it was is
   # not recorded again (Imports::Steps::ReviewImages): the content review
   # decides there what a run may replace (Ai::Tasks::ReviewGallery).
-  def record_review(sha256:, status:, reasons:, note:, image_review:, origin_hash: nil, reviewed_url: nil)
+  def record_review(sha256:, status:, reasons:, note:, image_review:, origin_hash: nil, reviewed_url: nil, listed_hash: nil)
     same = self.sha256.present? && self.sha256 == sha256
     kept = decision if decision && same && self.class.decision_allowed?(decision, status, reasons)
     self.visual_hash = nil unless same
-    self.origin_hash = (self.origin_hash if same).presence || origin_hash.presence
-    self.reviewed_url = reviewed_url if reviewed_url.present?
+    reviewed_url, listed_hash = self.reviewed_url, self.listed_hash if reviewed_url.blank? && same
+    know(sha256, origin_hash: origin_hash.presence || (self.origin_hash if same), reviewed_url: reviewed_url, listed_hash: (listed_hash if reviewed_url.present?))
     assign_attributes(sha256: sha256, reviewed_status: status, reasons: reasons, note: note, image_review: image_review)
     assign_attributes(decision: nil, decided_by: nil, decided_at: nil) unless kept
     self.status = effective_status
+    self
+  end
+
+  # The reviewed file was seen again, and its verdict stands as it is: the
+  # address it arrived at, and the hashes stated for it there. A later
+  # file at that address is told by them (Images::ReviewedFile).
+  def seen_at(reviewed_url:, origin_hash:, listed_hash:)
+    know(sha256, origin_hash: origin_hash.presence || self.origin_hash, reviewed_url: reviewed_url, listed_hash: listed_hash)
     self
   end
 
@@ -105,6 +128,15 @@ class PreparedImage < ApplicationRecord
   end
 
   private
+
+  def know(sha256, origin_hash:, reviewed_url:, listed_hash:)
+    assign_attributes(origin_hash: origin_hash.presence, reviewed_url: reviewed_url.presence, listed_hash: listed_hash.presence, seen_sha256: sha256)
+  end
+
+  # A fact written any other way is of the file the row names now.
+  def bind_facts
+    self.seen_sha256 = sha256 if (changed & FACTS).any? && !will_save_change_to_seen_sha256?
+  end
 
   def effective_status
     return "excluded" if reviewed_status == "excluded" || decision == "excluded"

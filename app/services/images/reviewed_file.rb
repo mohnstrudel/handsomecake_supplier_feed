@@ -19,17 +19,26 @@ module Images
   # hash: then the bytes decide alone.
   #
   # That a file is not known to be the reviewed one does not make it another
-  # picture. It is proven to be another only where
+  # picture. Which picture a row is of is the adapter's word: the key it
+  # gives the image, independent of the rendition (product_images.image_key).
+  # A new upload has another key, another row and no verdict. Within a row
+  # a picture is proven to be another only where
   #
-  # * both hashes of the origin are known and differ (#another?), or
-  # * the image's address is another than the one the verdict was taken at
-  #   (prepared_images.reviewed_url, #other_address?), and the file that
-  #   arrives from it is not the reviewed one (#same?).
+  # * the image is at the address its verdict was taken at
+  #   (prepared_images.reviewed_url), and
+  # * both hashes of the origin are known and differ (#another?).
   #
-  # Between the two lies what nothing proves: other bytes, and a hash of
-  # the origin missing on one side. The content review treats the three
-  # apart (Ai::Tasks::ReviewGallery): a verdict that holds an image back is
-  # given up only for a picture proven to be another.
+  # The hashes speak of the file at one address. Another address of the
+  # same key is another rendition of the picture, or the same file with
+  # other parameters: its bytes and its hash differ and prove nothing.
+  # Between the reviewed file and a picture proven to be another lies what
+  # nothing proves. The content review treats the three apart
+  # (Ai::Tasks::ReviewGallery): a verdict that holds an image back is given
+  # up only for a picture proven to be another.
+  #
+  # Where no file is in hand (a download failed, a file cannot be read),
+  # the listing is all there is: #unchanged? says whether anything states
+  # that the file changed since its review.
   module ReviewedFile
     WEAK = %r{\AW/}
 
@@ -54,21 +63,38 @@ module Images
       reviewed.origin_hash.present? && fetched.origin_hash.present? && fetched.origin_hash == reviewed.origin_hash
     end
 
+    # Whether the image is at the address its verdict was taken at.
+    # Nothing is known, and so nothing follows, where the verdict keeps no
+    # address.
+    def reviewed_address?(reviewed, image)
+      reviewed.reviewed_url.present? && image.original_url.to_s == reviewed.reviewed_url
+    end
+
     # Whether the fetched file is proven to be another picture than the one
-    # the verdict is of: other bytes, and both sides name a hash of the
-    # origin, and the two differ.
-    def another?(reviewed, fetched)
+    # the verdict is of: at the reviewed address, other bytes, and both
+    # sides name a hash of the origin, and the two differ.
+    def another?(reviewed, fetched, image)
+      return false unless reviewed_address?(reviewed, image)
       return false if reviewed.sha256.present? && fetched.sha256 == reviewed.sha256
 
       reviewed.origin_hash.present? && fetched.origin_hash.present? && fetched.origin_hash != reviewed.origin_hash
     end
 
-    # Whether the image is at another address than the one its verdict was
-    # taken at: the supplier put a file there, which is another picture
-    # unless it is the reviewed one (#same?). Nothing is known, and so
-    # nothing proven, where the verdict keeps no address.
-    def other_address?(reviewed, image)
-      reviewed.reviewed_url.present? && image.original_url.to_s != reviewed.reviewed_url
+    # Whether nothing says that the file changed since its review, for an
+    # image no file of which is in hand: it is at the reviewed address, and
+    # the hash the listing states for it is not another. Where the verdict
+    # keeps the origin's hash and the listing states one, the two are the
+    # same. Where either is missing, that is no evidence either way, and
+    # the listing must state what it stated when the verdict was taken
+    # (prepared_images.listed_hash; nothing then and nothing now is the
+    # same statement).
+    def unchanged?(reviewed, image)
+      return false unless reviewed_address?(reviewed, image)
+
+      listed = origin_hash(image.content_hash)
+      return listed == reviewed.origin_hash if listed && reviewed.origin_hash.present?
+
+      listed == reviewed.listed_hash.presence
     end
 
     # The hashes of the origin that tell nothing in one listing: those two

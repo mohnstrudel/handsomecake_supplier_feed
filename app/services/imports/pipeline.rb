@@ -83,6 +83,7 @@ module Imports
     # waits while one of them would run. Not every step: any due step would
     # hold back every product whenever the shop's entries were read again.
     CREATED_WITH = %w[version_lines].freeze
+    REVIEW = "image_review".freeze
 
     def self.ai_blocker
       return "ai_disabled" unless FeedSettings.import_ai_enabled?
@@ -149,7 +150,13 @@ module Imports
 
     # The first of CREATED_WITH a run would execute now, or nil: a product
     # is not created while it is due (Shopify::Push, Automation::DraftCheck).
-    def due_for_creation = CREATED_WITH.detect { |name| due?(name) }
+    # Nor while the content review would run (#120): a picture that is not
+    # the reviewed file, or a listing whose images changed, is reviewed
+    # before the product's images are sent with the creating write. The
+    # review's record stays a success until a run gets to it, and a step
+    # that found such a picture may be the optional one, whose wait leaves
+    # the product ready: so the record's input is asked, not the state.
+    def due_for_creation = (CREATED_WITH + [ REVIEW ]).detect { |name| due?(name) }
 
     private
 

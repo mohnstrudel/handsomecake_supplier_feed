@@ -239,7 +239,7 @@ RSpec.describe Imports::Steps::ReviewImages do
     expect(row.visual_hash).to be_nil
   end
 
-  it "keeps the origin's hash a row has while its file is the same, takes a stated one where it has none, and forgets it with its file" do
+  it "keeps the origin's hash a row has while its file is the same, takes the one a response states for it, and forgets it with its file" do
     row = create(:prepared_image, origin_hash: nil)
 
     row.record_review(sha256: row.sha256, status: "approved", reasons: [], note: nil, image_review: nil, origin_hash: "957f4a68fd580ac7")
@@ -248,25 +248,67 @@ RSpec.describe Imports::Steps::ReviewImages do
     row.record_review(sha256: row.sha256, status: "approved", reasons: [], note: nil, image_review: nil)
     expect(row.origin_hash).to eq("957f4a68fd580ac7")
 
-    # A later answer names nothing better than the response the verdict was taken from.
+    # The origin states another hash for the very bytes: a file compressed again will carry that one.
     row.record_review(sha256: row.sha256, status: "approved", reasons: [], note: nil, image_review: nil, origin_hash: "0f0f0f0f0f0f0f0f")
-    expect(row.origin_hash).to eq("957f4a68fd580ac7")
-
-    row.record_review(sha256: format("%064x", 98), status: "approved", reasons: [], note: nil, image_review: nil, origin_hash: "0f0f0f0f0f0f0f0f")
     expect(row.origin_hash).to eq("0f0f0f0f0f0f0f0f")
+
+    row.record_review(sha256: format("%064x", 98), status: "approved", reasons: [], note: nil, image_review: nil, origin_hash: "1e1e1e1e1e1e1e1e")
+    expect(row.origin_hash).to eq("1e1e1e1e1e1e1e1e")
 
     row.record_review(sha256: format("%064x", 99), status: "approved", reasons: [], note: nil, image_review: nil)
     expect(row.origin_hash).to be_nil
   end
 
-  it "keeps the address a verdict was taken at, and takes the one a review states" do
+  it "keeps the address a verdict was taken at and what the listing stated there, and takes what a review states" do
     row = create(:prepared_image)
 
-    row.record_review(sha256: row.sha256, status: "approved", reasons: [], note: nil, image_review: nil, reviewed_url: "https://cdn.example.com/a.jpg")
+    row.record_review(sha256: row.sha256, status: "approved", reasons: [], note: nil, image_review: nil, reviewed_url: "https://cdn.example.com/a.jpg", listed_hash: "etag-1")
     row.record_review(sha256: row.sha256, status: "approved", reasons: [], note: nil, image_review: nil)
-    expect(row.reviewed_url).to eq("https://cdn.example.com/a.jpg")
+    expect(row).to have_attributes(reviewed_url: "https://cdn.example.com/a.jpg", listed_hash: "etag-1")
 
+    # At an address the listing states what it states there: none is a statement too.
     row.record_review(sha256: row.sha256, status: "approved", reasons: [], note: nil, image_review: nil, reviewed_url: "https://cdn.example.com/b.jpg")
-    expect(row.reviewed_url).to eq("https://cdn.example.com/b.jpg")
+    expect(row).to have_attributes(reviewed_url: "https://cdn.example.com/b.jpg", listed_hash: nil)
+
+    # Another file without an address: nothing is known of where it is.
+    row.record_review(sha256: format("%064x", 97), status: "approved", reasons: [], note: nil, image_review: nil)
+    expect(row).to have_attributes(reviewed_url: nil, listed_hash: nil)
+  end
+
+  # A process of the release before the columns writes a file's hash and
+  # knows none of them: what the row knew is of the file before.
+  it "counts what a row knows of its file only for that file" do
+    row = create(:prepared_image)
+    row.record_review(
+      sha256: row.sha256, status: "approved", reasons: [], note: nil, image_review: nil, origin_hash: "etag-1", reviewed_url: "https://cdn.example.com/a.jpg", listed_hash: "etag-1"
+    ).save!
+    reviewed = row.sha256
+    expect(row.reload).to have_attributes(origin_hash: "etag-1", reviewed_url: "https://cdn.example.com/a.jpg", listed_hash: "etag-1", seen_sha256: reviewed, facts_hold?: true)
+
+    PreparedImage.where(id: row.id).update_all(sha256: format("%064x", 96))
+
+    expect(row.reload).to have_attributes(origin_hash: nil, reviewed_url: nil, listed_hash: nil, facts_hold?: false)
+    expect(row.verdict.origin_hash).to be_nil
+    expect(row.read_attribute(:origin_hash)).to eq("etag-1")
+
+    # The next review writes them anew, for the file it saw.
+    row.record_review(sha256: row.sha256, status: "approved", reasons: [], note: nil, image_review: nil, reviewed_url: "https://cdn.example.com/a.jpg").save!
+    expect(row.reload).to have_attributes(origin_hash: nil, reviewed_url: "https://cdn.example.com/a.jpg", listed_hash: nil, facts_hold?: true)
+
+    # And a fact written any other way is of the file the row names.
+    row.update!(origin_hash: "etag-2")
+    expect(row.reload).to have_attributes(origin_hash: "etag-2", seen_sha256: row.sha256)
+  end
+
+  it "notes where the reviewed file was seen, and changes nothing else of the row" do
+    row = create(:prepared_image, origin_hash: "etag-1", reviewed_url: "https://cdn.example.com/a.jpg")
+    before = row.attributes.except(*PreparedImage::FACTS, "seen_sha256")
+
+    row.seen_at(reviewed_url: "https://cdn.example.com/b.jpg", origin_hash: nil, listed_hash: "etag-1")
+    expect(row).to have_attributes(reviewed_url: "https://cdn.example.com/b.jpg", origin_hash: "etag-1", listed_hash: "etag-1", seen_sha256: row.sha256)
+
+    row.seen_at(reviewed_url: "https://cdn.example.com/b.jpg", origin_hash: "etag-2", listed_hash: nil)
+    expect(row).to have_attributes(origin_hash: "etag-2", listed_hash: nil)
+    expect(row.attributes.except(*PreparedImage::FACTS, "seen_sha256")).to eq(before)
   end
 end

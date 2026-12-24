@@ -273,13 +273,13 @@ RSpec.describe Ai::Tasks::ReviewGallery do
   describe "a file the CDN compressed again" do
     # What the review reads of a PreparedImage: here an approved one.
     let(:before) do
-      Struct.new(:sha256, :origin_hash) do
+      Struct.new(:sha256, :origin_hash, :reviewed_url) do
         def status = "approved"
         def reviewed_status = "approved"
         def reasons = []
         def decision = nil
         def note = nil
-        def reviewed_url = nil
+        def listed_hash = nil
       end
     end
 
@@ -291,7 +291,7 @@ RSpec.describe Ai::Tasks::ReviewGallery do
     def first_review(images)
       stub_openai_with { |body| openai_approve_all(body) }
       result = review
-      images.zip(result.verdicts).to_h { |image, verdict| [ image.id, before.new(verdict.sha256, "origin-#{image.id}") ] }
+      images.zip(result.verdicts).to_h { |image, verdict| [ image.id, before.new(verdict.sha256, "origin-#{image.id}", image.original_url) ] }
     end
 
     it "keeps the verdict and the hash it was reviewed under, and is not asked about again" do
@@ -346,7 +346,7 @@ RSpec.describe Ai::Tasks::ReviewGallery do
     it "is reviewed as a new file where the response states no hash, or the verdict keeps none" do
       images = gallery(2)
       known = first_review(images)
-      known[images[1].id] = before.new(known[images[1].id].sha256, nil)
+      known[images[1].id] = before.new(known[images[1].id].sha256, nil, images[1].original_url)
       silent = FakeWorkspace.new(
         files: { images[0].id => "other bytes 1", images[1].id => "other bytes 2" }, origins: { images[1].id => %("origin-#{images[1].id}") }
       )
