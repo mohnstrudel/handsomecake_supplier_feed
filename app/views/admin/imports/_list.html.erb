@@ -2,7 +2,7 @@
     list and its pages. A request of the frame gets this alone (Admin::ImportsController#index), without the bar. -%>
 <%
   chips = {
-    "q" => [ "Search", nil ], "hold" => [ "Hold", Admin::ImportList::HOLD_WORDS ], "successor" => [ "Successor", { "proposed" => "proposed" } ],
+    "q" => [ "Search", nil ], "hold" => [ "Hold", Admin::ImportList::HOLD_WORDS ], "successor" => [ "Successor", { "proposed" => "proposed" } ], "letters" => [ "Letters", Admin::ImportList::LETTERS_WORDS ],
     "shop" => [ "Shop", Admin::ImportList::SHOP_WORDS ], "draft" => [ "Scheduled draft", Imports::Automation::DraftCheck::LABELS ],
     "stock" => [ "Stock", Imports::Automation::MaintenanceCheck::LABELS ], "activation" => [ "Scheduled activation", Imports::Automation::ActivationCheck::LABELS ]
   }

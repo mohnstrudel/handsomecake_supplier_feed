@@ -2,7 +2,7 @@
     once, the search after 300 ms (autosubmit_controller.js), "Apply" without JavaScript. The state is the tabs', and
     what the scheduled run's page links to (draft, stock, activation) is a chip: each is kept here as a hidden field, so
     that a search stays on them. -%>
-<% more = %w[hold successor shop].count { |name| @list.public_send(name) } %>
+<% more = %w[hold successor shop letters].count { |name| @list.public_send(name) } %>
 <%= form_with url: admin_imports_path, method: :get, class: "list-tools",
       data: { controller: "autosubmit", turbo_frame: "prepared", turbo_action: "advance" } do %>
   <% { state: @list.state, draft: @list.draft, stock: @list.stock, activation: @list.activation }.compact.each do |name, value| %>
@@ -25,6 +25,10 @@
       </label>
       <label class="field-label">Shop
         <%= select_tag :shop, options_for_select([ [ "In the shop or not", "" ] ] + Admin::ImportList::SHOP_WORDS.invert.to_a, @list.shop),
+              class: "field mt-1 block w-full", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
+      </label>
+      <label class="field-label">Letters
+        <%= select_tag :letters, options_for_select([ [ "Letters explained or not", "" ] ] + Admin::ImportList::LETTERS_WORDS.invert.to_a, @list.letters),
               class: "field mt-1 block w-full", data: { action: "change->autosubmit#now", autosubmit_target: "field" } %>
       </label>
       <%= submit_tag "Apply", name: nil, class: "btn btn-secondary" %>

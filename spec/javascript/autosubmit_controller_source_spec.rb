@@ -33,7 +33,7 @@ RSpec.describe "The controller that submits a filter form" do
   end
 
   it "is given the fields of More filters on both lists, and the count in the summary" do
-    { "products" => 7, "imports" => 3 }.each do |list, fields|
+    { "products" => 7, "imports" => 4 }.each do |list, fields|
       more = view(list).split('<details class="disclosure">').last
 
       expect(more.scan(/autosubmit_target: "field"/).size).to eq(fields), list
