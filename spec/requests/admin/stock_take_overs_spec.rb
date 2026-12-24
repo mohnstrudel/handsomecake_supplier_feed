@@ -105,6 +105,8 @@ RSpec.describe "Admin shop inventory: taking the stock of many products over", t
     expect(cell("bea", "basis")).to include("4 units, 3 free (1 with a sale, 0 left out)")
     expect(cell("bea", "more")).to include("StoreMate shows 3 free units, and the shop offers 1. One may have been sold")
     expect(cell("ava", "more")).to be_nil
+    # "Tick all" leaves out the one with something to check first.
+    expect(%w[Ava Bea].map { |name| row(name).at_css("input[type='checkbox']")["data-ticks-target"] }).to eq(%w[one alone])
 
     StoremateWarehouse.find_by!(name: StoremateHelpers::SHELF).destroy!
     open_page
