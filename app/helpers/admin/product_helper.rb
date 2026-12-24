@@ -305,7 +305,8 @@ module Admin
       # that ended before it sent anything, an image the shop gave up on),
       # the main action is that dry run under that name, and so it is for
       # a draft that lacks something; where it says the stock comes first,
-      # the dry run of the stock is (#97).
+      # the dry run of the stock is; where it says the draft is checked
+      # again, that dry run is, as for every draft below (#97).
       if shop.chain_next == :read || (shop.link && shop.in_the_way.any? { |problem| problem["code"] == "draft_incomplete" })
         return Action.new(label: "Read the shop (dry run)", path: preview_admin_product_shop_path(product), disabled: disabled,
                           title: "Asks the shop what it has for this product and works out what a push would send. Nothing is written to the shop.")

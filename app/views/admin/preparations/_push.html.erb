@@ -8,6 +8,10 @@
 <% if push.steps.any? %>
   <p class="mt-1 text-xs text-muted"><%= push.steps.map { |step| "#{step['name'].tr('_', ' ')}: #{step['status']}" }.join(" · ") %></p>
 <% end %>
+<%# What a step says of itself: why it was left out, refused or failed. A sentence of "Push & activate" refers to it as "the push below". %>
+<% push.steps_after_readings.select { |step| step["errors"].present? }.each do |step| %>
+  <p class="mt-1 text-xs <%= Shopify::Push::FAILED.include?(step["status"]) ? "text-error-ink" : "text-review-ink" %>"><span class="font-medium"><%= step["name"].tr("_", " ") %></span>: <%= step["errors"].map { |error| error["message"] }.join(" ") %></p>
+<% end %>
 <% if (creating = push.steps.detect { |step| step["name"] == "create_product" }) %>
   <p class="mt-1 text-xs text-muted">New product: <%= Shopify::PushReport.filed_as(creating) %></p>
 <% end %>

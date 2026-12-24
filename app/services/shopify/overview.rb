@@ -95,7 +95,8 @@ module Shopify
     # After a write that failed or has no known outcome: a person reads the shop first.
     def chain_in_doubt? = released? && chain.refusal == PushAndActivate::DOUBT
     # What the refusal tells a person to do first, where that is one of the
-    # page's dry runs: :read (the shop, for a push) or :stock.
+    # page's dry runs: :read (the shop, for a push), :stock or :check (the
+    # draft, for its activation).
     def chain_next = (PushAndActivate.next_step(chain.refusal) if released? && configured?)
     # Whether the page says why the button is not offered, beside what the
     # last "Push & activate" came to (outcome, or nil). Not for an active
@@ -105,7 +106,10 @@ module Shopify
     # offered by now, the page says why and what to do.
     def chain_refusal_said?(outcome)
       refusal = chain.refusal
-      refusal.present? && refusal != PushAndActivate::ACTIVE && (outcome.nil? || PushAndActivate.next_step(outcome).nil?)
+      return false if refusal.blank? || refusal == PushAndActivate::ACTIVE
+
+      # (An outcome that ends in the refusal itself has said it.)
+      outcome.nil? || (PushAndActivate.next_step(outcome).nil? && !outcome.include?(refusal))
     end
 
     def chain_under_way = pending.detect(&:combined?)
@@ -124,7 +128,7 @@ module Shopify
       request = requests.detect { |asked| asked.combined? && asked.finished? }
       return nil unless request&.shop_push_id && request.shop_push_id == latest&.id
 
-      [ PushAndActivate.outcome(request, latest), latest ]
+      [ PushAndActivate.outcome(request, latest, refusal: chain.refusal), latest ]
     end
 
     # Whether a push still shows the product as it is: no decision about

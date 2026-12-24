@@ -513,13 +513,15 @@ RSpec.describe "The forms of a product's page", type: :request do
       )
 
       # A draft the import created: the third dry run, and no "Remove link".
+      # "Activate" (#97) is offered once a reading found Seal's plan assigned, which the stand-in does by hand.
       draft = created_draft
+      read_shop(draft)
       get tab(draft)
       expect(buttons_in("#shop", without: "#stock")).to contain_exactly(
         [ "Read the shop (dry run)", "post", shop_path(draft, "preview"), nil ],
         [ "Check stock and prices (dry run)", "post", "#{shop_path(draft, 'preview')}?maintain=1", nil ],
         [ "Check the draft for activation (dry run)", "post", "#{shop_path(draft, 'preview')}?activate=1", nil ],
-        [ "Complete & activate in #{ShopifyHelpers::SHOP}", "post", shop_path(draft, "push_and_activate"), nil ]
+        [ "Activate in #{ShopifyHelpers::SHOP}", "post", shop_path(draft, "push_and_activate"), nil ]
       )
 
       # A successor panel, on the pages of both listings and after the join.
@@ -600,10 +602,11 @@ RSpec.describe "The forms of a product's page", type: :request do
       expect(during).to eq(labels.index_with(true))
 
       draft = created_draft
+      read_shop(draft)
       before, during = while_the_shop_is_read(draft, "#shop")
       labels = [ "Read the shop (dry run)", "Check stock and prices (dry run)", "Check the draft for activation (dry run)", "Record the purchase", "Save the discount" ]
       # "Push & activate" (#97) is not on the page while the shop is read: its form is written only where it is offered.
-      expect(before).to eq(labels.index_with(false).merge("Complete & activate in #{ShopifyHelpers::SHOP}" => false))
+      expect(before).to eq(labels.index_with(false).merge("Activate in #{ShopifyHelpers::SHOP}" => false))
       expect(during).to eq(labels.index_with(true))
 
       # The buttons of a successor panel are never disabled, on either page nor after the join.
@@ -620,10 +623,11 @@ RSpec.describe "The forms of a product's page", type: :request do
   end
 
   it "links to the page that confirms a push from a dry run of a product the shop lacks, and nowhere else posts it" do
-    with_env(configured.merge("SHOPIFY_ADMIN_PUSH_ENABLED" => "true")) do
+    with_env(configured.merge("SHOPIFY_ADMIN_PUSH_ENABLED" => "true", "SEAL_API_TOKEN" => SealHelpers::SEAL_TOKEN)) do
       listing = supplier_listing(**attributes, variants: [ { full_price: BigDecimal("609.00") } ])
       prepare(listing)
-      WritableShop.new(self, products: [])
+      shop = WritableShop.new(self, products: [])
+      seal_with(shop: shop)
       Shopify::ReferenceSync.call(client: shopify_client)
       post "/admin/products/#{listing.id}/shop/preview"
       perform_enqueued_jobs(only: ShopPreviewJob)

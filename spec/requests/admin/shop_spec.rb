@@ -505,7 +505,7 @@ RSpec.describe "Admin shop section", type: :request do
       expect(prepared.shop_push_requests.where(dry_run: false).count).to eq(1)
     end
 
-    it "stops where reading the shop again notes something the page had not shown, says what, and rests the button on that dry run" do
+    it "stops where reading the shop again notes a scope the shop has not granted, says what the button waits for, and offers it again once the shop is read with it" do
       prepared = read_by_the_schedule
       get tab(prepared)
       shop.scopes.delete("write_publications")
@@ -517,37 +517,78 @@ RSpec.describe "Admin shop section", type: :request do
       stopped = prepared.shop_pushes.order(:id).last
       expect(stopped).to have_attributes(dry_run: true, status: "planned", started_by: "anna@example.com")
       expect(shop.mutations).to be_empty
-      expect(outcome).to eq("Nothing was written: reading the shop again noted something the page had not shown (scopes_missing). The button now rests on this dry run: click it if that is right.")
-      expect(fields["basis_id"]).to eq(stopped.id.to_s)
-      expect(main_action.text.squish).to eq(label)
+      # A write without the scope would be refused: the button is not offered for it, and the sentence says what it waits for, once.
+      expect(outcome).to eq(
+        "Nothing was written: reading the shop again noted something the page had not shown (scopes_missing). The shop has not granted the app write_publications: " \
+        "release a version of the app with these scopes and approve them in the shop. A write would be refused. Once the shop granted them, read the shop (the button \"Read the shop (dry run)\")."
+      )
+      expect(form).to be_nil
+      expect(main_action).to be_nil
+      expect(html.at_css("#push-and-activate-refusal")).to be_nil
+      expect(html.css("#shop button").map { |button| button.text.squish }).to include("Read the shop (dry run)")
       expect(html.at_css("#latest-push").text).to include("scopes_missing")
+
+      shop.scopes << "write_publications"
+      preview(prepared)
+      expect(fields["basis_id"]).to eq(prepared.shop_pushes.order(:id).last.id.to_s)
+      expect(main_action.text.squish).to eq(label)
     end
 
-    it "leaves a draft where the push left something missing, says so, and offers to complete and activate it" do
+    it "is not offered where Seal cannot be asked: the page says what is done by hand, shows the step's words, and offers the button once a reading finds the plan assigned" do
       with_environment("SEAL_API_TOKEN" => nil) do
         prepared = read_by_the_schedule(seal: false)
+        by_hand = "Seal is not configured (SEAL_API_TOKEN): \"Partial Payments\" has to be assigned by hand."
         get tab(prepared)
 
-        click(prepared)
+        expect(form).to be_nil
+        expect(html.at_css("#push-and-activate-refusal").text.squish).to eq(
+          "“Push & activate” is not offered. The app cannot add everything the plan names, so the button would leave a draft it could not activate: #{by_hand} " \
+          "Create the draft under \"Step by step\", settle that by hand, then read the shop (the button \"Read the shop (dry run)\")."
+        )
+        # The push shows what its step said, not only that it was skipped.
+        expect(html.at_css("#latest-push").text.squish).to include("selling plan: #{by_hand}")
+        expect(html.at_css("#latest-push .text-review-ink").text.squish).to eq("selling plan: #{by_hand}")
+
+        # Created step by step, and the plan assigned in Seal by hand: the next reading brings "Activate".
+        preview(prepared)
+        post shop_path(prepared, "push"), params: { preview_id: prepared.shop_pushes.order(:id).last.id, shop: ShopifyHelpers::SHOP }
         work
         get tab(prepared)
-
         expect(shop.product["status"]).to eq("DRAFT")
-        expect(outcome).to eq(
-          "The product was created as a draft, not activated: something the plan names is still missing, and the push below names it. " \
-          "Where the push says a thing has to be done by hand, do that; then click \"Complete & activate\"."
-        )
-        expect(form.at_css("button[type='submit']").text.squish).to eq("Complete & activate in #{ShopifyHelpers::SHOP}")
-        expect(form.text.squish).to include("Adds what the draft lacks and then makes it visible to customers in the live shop")
-        expect(main_action.text.squish).to eq("Complete & activate in #{ShopifyHelpers::SHOP}")
-        expect(html.at_css("#latest-push").text).to include("still_missing")
+        expect(form).to be_nil
+        expect(html.at_css("#push-and-activate-refusal").text.squish).to include("The draft lacks something the app does not add: #{by_hand} Settle that by hand, then read the shop")
+
+        shop.join_group(shop.product["id"], SealHelpers::SEAL_GROUP)
+        travel(1.second) do
+          preview(prepared)
+          expect(form.at_css("button[type='submit']").text.squish).to eq("Activate in #{ShopifyHelpers::SHOP}")
+        end
       end
     end
 
-    it "offers only the dry run after a write that failed, and the button again once a person read the shop" do
+    it "offers to complete and activate a draft that lacks something a push adds, on the dry run that shows it" do
       prepared = read_by_the_schedule
       get tab(prepared)
-      shop.refuse("CreateProduct", "Title is invalid")
+      click(prepared)
+      work
+      expect(shop.product["status"]).to eq("ACTIVE")
+      # A draft again, without its sales channels: as after a person's work in the shop.
+      shop.product["status"] = "DRAFT"
+      shop.product["resourcePublicationsV2"]["nodes"].clear
+
+      travel(1.second) do
+        preview(prepared)
+
+        expect(form.at_css("button[type='submit']").text.squish).to eq("Complete & activate in #{ShopifyHelpers::SHOP}")
+        expect(form.text.squish).to include("Adds what the draft lacks and then makes it visible to customers in the live shop")
+        expect(main_action.text.squish).to eq("Complete & activate in #{ShopifyHelpers::SHOP}")
+      end
+    end
+
+    it "offers only the dry run after a write whose answer is not known, and the button again once a person read the shop" do
+      prepared = read_by_the_schedule
+      get tab(prepared)
+      shop.respond("CreateProduct", status: 502, body: "")
 
       click(prepared)
       work
@@ -568,7 +609,7 @@ RSpec.describe "Admin shop section", type: :request do
       expect(form).to be_nil
       expect(html.at_css("#push-and-activate-refusal.note-error").text.squish).to eq(Shopify::PushAndActivate::DOUBT)
 
-      shop.instance_variable_get(:@refused).clear
+      shop.respond("CreateProduct", nil)
       travel(1.second) do
         Shopify::AutoPreview.request(prepared.reload, by: "anna@example.com")
         perform_enqueued_jobs(only: ShopPreviewJob)
@@ -582,7 +623,7 @@ RSpec.describe "Admin shop section", type: :request do
       end
     end
 
-    it "says why the button its last sentence names is not there, where the product changed after the run ended" do
+    it "names no button in its last sentence that is not there, where the product changed after the run ended" do
       prepared = read_by_the_schedule
       get tab(prepared)
       shop.images_arrive("PROCESSING")
@@ -598,9 +639,10 @@ RSpec.describe "Admin shop section", type: :request do
       # The shop's location gets another name: the plan is another, and the dry run of the activation no longer shows it.
       ShopReference.where(kind: "location").update_all(name: "Another Warehouse")
       get tab(prepared)
-      expect(outcome).to eq(sentence)
+      # The sentence promises no button that is not there: it ends in why not, and that is said once.
+      expect(outcome).to eq("The product was created as a draft. The draft was not activated: the shop is still processing its images. #{Shopify::PushAndActivate::CHANGED}")
       expect(form).to be_nil
-      expect(html.at_css("#push-and-activate-refusal").text.squish).to eq("“Push & activate” is not offered. #{Shopify::PushAndActivate::CHANGED}")
+      expect(html.at_css("#push-and-activate-refusal")).to be_nil
       expect(html.css("button[form='main-action-form']").map { |button| button.text.squish }).to eq([ "Read the shop (dry run)" ])
     end
 
@@ -616,7 +658,7 @@ RSpec.describe "Admin shop section", type: :request do
 
       expect(shop.product["status"]).to eq("DRAFT")
       expect(outcome).to eq(
-        "The product was created as a draft, not activated: the starting stock of #{sku} was not in the shop when the product was read back. #{Shopify::PushAndActivate::STOCK_NEXT}"
+        "The product was created as a draft, not activated: the starting stock of #{sku} was not in the shop when the product was read back. #{Shopify::PushAndActivate::STOCK_READ}"
       )
       expect(form).to be_nil
       expect(main_action).to be_nil
@@ -624,6 +666,24 @@ RSpec.describe "Admin shop section", type: :request do
       # The sentence above sends to the stock itself: it is not said twice.
       expect(html.at_css("#push-and-activate-refusal")).to be_nil
       expect(html.at_css("details#step-by-step")["open"]).not_to be_nil
+
+      # The shop keeps no stock of it at the location: the app cannot write it, and the page says where a person sets it.
+      travel(1.second) do
+        post shop_path(prepared, "preview"), params: { maintain: "1" }
+        read_shop
+        get tab(prepared)
+        refusal = html.at_css("#push-and-activate-refusal").text.squish
+        expect(refusal).to include("The app writes no stock for #{sku} (the shop states no number at its location, the import put 2 there) now")
+        expect(refusal).to end_with("Set the number in Shopify, in the variant's inventory at the shop's location, then read the stock again (the button \"Check stock and prices (dry run)\").")
+        expect(html.text).not_to include("Write the stock and prices…")
+
+        # Set by hand, and read again: the shop states the number, and the next reading of the shop offers "Activate".
+        shop.stock!(sku, 2)
+        post shop_path(prepared, "preview"), params: { maintain: "1" }
+        read_shop
+        preview(prepared)
+        expect(form.at_css("button[type='submit']").text.squish).to eq("Activate in #{ShopifyHelpers::SHOP}")
+      end
     end
   end
 

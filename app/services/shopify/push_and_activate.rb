@@ -22,12 +22,16 @@ module Shopify
   #
   # * A dry run carries a write where it found nothing in the way, has the
   #   digest the person confirmed, notes no code the push shown did not
-  #   note, and plans no step the push shown did not name (the dry run of
-  #   an activation: the status and nothing else). Otherwise the chain ends
-  #   there: that dry run is the product's latest push, the page shows it,
-  #   and the next click confirms it. The dry run of the push is not made
-  #   where the push shown is itself a person's dry run that still holds;
-  #   nor is that of the activation.
+  #   note, names nothing no push adds, and plans no step the push shown
+  #   did not show as planned (.unseen). Only a dry run of a push shows
+  #   steps: resting on a write, or on the dry run of an activation, the
+  #   chain's dry run of the push must plan nothing ("Activate" adds
+  #   nothing to a draft). The dry run of an activation plans the status
+  #   and nothing else. Otherwise the chain ends there: that dry run is
+  #   the product's latest push, the page shows it, and the next click
+  #   confirms it. The dry run of the push is not made where the push
+  #   shown is itself a person's dry run that still holds; nor is that of
+  #   the activation.
   # * A push carries the activation's dry run where it read back done, or
   #   incomplete for nothing but images the shop is still processing. The
   #   chain waits for nothing itself: the push gave the images its time,
@@ -39,10 +43,17 @@ module Shopify
   # * Nothing was sent where the dry run of the push found nothing to send
   #   (a draft that lacks nothing): the chain goes on to the activation.
   #
+  # The button is offered only where the chain, asked now with what is
+  # stored, would not refuse (.offer): not where the push shown names
+  # something no push adds (.by_hand: the instalment plan where Seal cannot
+  # be asked), nor where the draft was last found to differ from its plan
+  # (.differs), since its activation would be refused whatever is clicked.
   # Two things the chain does not activate although Shopify::Push would: a
-  # new product whose starting stock the creating push did not read back
-  # (.stock_lost), until a maintenance run wrote the stock; and a draft
-  # with an image the shop gave up on.
+  # new product whose starting stock the creating push did not read back,
+  # until the shop states of every variant a number the stock rule is
+  # content with (.stock_refusal); and a draft with an image the shop gave
+  # up on. A refusal names the one thing to do next, in the words of a
+  # button the page has.
   #
   # Before each run the chain looks again: the request is not older than
   # BUDGET allows, no decision was made, no preparation ran or waits since
@@ -54,9 +65,12 @@ module Shopify
   #
   # It never sends a request twice, queues nothing and schedules nothing.
   # A process that dies between two runs leaves the rows of the runs that
-  # finished and a request that never finished: a doubt (.doubt), lifted
-  # only by a dry run a person asked for with the button that read the
-  # shop to the end (.lifted?).
+  # finished and a request that never finished: a doubt (.doubt), as a
+  # write is one of whose requests went out and has no known answer
+  # (.unknown), lifted only by a dry run a person asked for with the
+  # button that read the shop to the end (.lifted?). A write that failed
+  # before it sent anything, or whose request the shop refused, is no
+  # doubt: its steps say that nothing came of it.
   #
   # What the page says of a chain that ended (.outcome) is read from the
   # steps of its rows: what a row says was sent, never what was meant.
@@ -102,14 +116,21 @@ module Shopify
     # The four steps, as the page names the one under way.
     STEPS = [ "reading the shop", "writing the product", "reading the draft", "activating the draft" ].freeze
 
-    # What a person does next, in the words of the page's buttons. BUTTON:
-    # the dry run of a push, as the page names it wherever a sentence does.
+    # What a person does next, in the words of the page's buttons: every
+    # sentence ends in one. BUTTON: the dry run of a push, as the page names
+    # it wherever a sentence does; STOCK_BUTTON: that of the stock;
+    # CHECK_BUTTON: that of the activation.
     BUTTON = "the button \"Read the shop (dry run)\"".freeze
+    STOCK_BUTTON = "the button \"Check stock and prices (dry run)\"".freeze
+    CHECK_BUTTON = "the button \"Check the draft for activation (dry run)\"".freeze
     READ = "Read the shop (#{BUTTON}): where that dry run finds nothing in the way, \"Push & activate\" is offered again from it.".freeze
     LOOK = "Look at the product in the shop, then read the shop yourself with #{BUTTON}: " \
            "once that dry run read the shop to the end and found nothing in the way, \"Push & activate\" is offered again.".freeze
     IMAGE_NEXT = "Remove or replace the image in the shop, then read the shop (#{BUTTON}).".freeze
-    STOCK_NEXT = "Write the stock first (\"Check stock and prices (dry run)\", then \"Write the stock and prices…\"), " \
+    CHECK = "check the draft again (#{CHECK_BUTTON}): where that dry run finds nothing in the way, \"Activate\" is offered from it.".freeze
+    STOCK_READ = "Read the shop's stock (#{STOCK_BUTTON}): it reads each variant's number at the shop's location and says what the app would write.".freeze
+    STOCK_WRITE = "The stock dry run below would write it: confirm it with \"Write the stock and prices…\" under \"Step by step\".".freeze
+    ENTRY_NEXT = "Once the entry is in the shop, read the shop's entries (the button \"Read the shop's entries again\" above the variants), " \
                  "then read the shop (#{BUTTON}).".freeze
 
     # Why the button is not offered: each says what is, and what to do.
@@ -124,6 +145,8 @@ module Shopify
     DECIDED = "A decision about the product was made after its latest push. #{READ}".freeze
     CHANGED = "The product changed after its latest push. #{READ}".freeze
     IN_THE_WAY = "The latest push found something in the way, named in the push below. Settle it, then read the shop (#{BUTTON}).".freeze
+    INCOMPLETE = "The draft lacks something the plan names, and the push below names it. " \
+                 "Read the shop (#{BUTTON}): that dry run says whether a push adds it, or what is done by hand.".freeze
     OTHER_KIND = "The latest push is a maintenance run, or an activation that did not end with an active product: the button does not start from those. #{READ}".freeze
     STOPPED = "The latest run ended before it sent anything. #{READ}".freeze
     NOT_WRITTEN = "The latest push left no draft the button could go on from. #{READ}".freeze
@@ -131,11 +154,29 @@ module Shopify
     IMAGE = "The shop could not process an image of the draft. #{IMAGE_NEXT}".freeze
     DOUBT = "A write failed, or its outcome is not known. #{LOOK}".freeze
     PLAN_CHANGED = "The product is no longer what the page showed. Load the page again.".freeze
+    UNVERIFIED = "The new product could not be read back after it was created, so its starting stock is not known to be in the shop".freeze
+
+    # The notes of a push that name what no push adds (Shopify::Completion):
+    # an activation is refused for them (draft_incomplete).
+    BY_HAND = %w[variant_not_in_shop assumption_not_added].freeze
+    # What an activation's blockers say once it compared the draft with the plan.
+    COMPARED = %w[draft_incomplete draft_differs images_not_ready].freeze
+    # The steps of a run that are no request of their own: what broke it.
+    BROKE = %w[shop push].freeze
+    ENTRY = "create_entry".freeze
+    # Which step of a completing push sends what its read-back names as
+    # missing, by the first part of the field (Shopify::Push#apply).
+    SENT_BY = {
+      "product" => %w[product_fields images], "media" => %w[images], "variant" => %w[variants], "metafield" => %w[metafields],
+      "translation" => %w[translations], "publication" => %w[sales_channels], "selling_plan" => %w[selling_plan]
+    }.freeze
 
     class << self
       # Whether "Push & activate" is offered for the product now, on its
       # latest push, from the database alone: the page, the POST and the
-      # job ask this, each anew.
+      # job ask this, each anew. It is offered only where the chain, asked
+      # now with what is stored, would not refuse; and a refusal names the
+      # one thing to do next.
       def offer(prepared, now: Time.current)
         basis = prepared.shop_pushes.order(:id).last
         plan = ProductPlan.call(prepared, now: now)
@@ -159,22 +200,16 @@ module Shopify
         return DOUBT if doubt(prepared, except: request)
         return CONFIRMED if prepared.shop_push_requests.where(confirms_id: basis.id).where.not(id: request&.id).exists?
 
-        without_stock = stock_lost(prepared)
-        return stock_sentence(without_stock) if without_stock.any?
-        return IMAGE if codes(basis.notes).include?(IMAGE_FAILED)
-        return DECIDED if prepared.decisions.where("created_at >= ?", basis.created_at).exists?
-        return Preview::DOMAIN_CHANGED if Preview.domain_changed_since?(basis)
-
-        basis.dry_run? ? dry_run_refusal(basis, plan) : write_refusal(basis, link)
+        of_the_draft(basis, prepared, now) || since(basis, prepared) || (basis.dry_run? ? dry_run_refusal(basis, plan, prepared) : write_refusal(basis, link))
       end
 
-      # When a write of the product last failed or was left without a known
-      # outcome (a person's or the scheduled run's); nil without such a
-      # write, and nil once it is lifted (.lifted?). except: the request the
-      # job is working on, which is under way and no doubt yet.
+      # When a write of the product was last left without a known outcome (a
+      # person's or the scheduled run's); nil without such a write, and nil
+      # once it is lifted (.lifted?). except: the request the job is working
+      # on, which is under way and no doubt yet.
       def doubt(prepared, except: nil)
         times = [
-          prepared.shop_pushes.written.where(status: "failed").maximum(:created_at),
+          prepared.shop_pushes.written.where(status: "failed").select { |push| unknown(push).any? }.map(&:created_at).max,
           prepared.shop_push_requests.where(dry_run: false).where.not(started_at: nil).where.not(id: except&.id).where("finished_at IS NULL OR shop_push_id IS NULL").maximum(:started_at),
           ScheduledDraft.where(prepared_product_id: prepared.id).merge(ScheduledDraft.open.or(ScheduledDraft.doubtful)).maximum(:started_at),
           ScheduledActivation.where(prepared_product_id: prepared.id).merge(ScheduledActivation.open.or(ScheduledActivation.doubtful)).maximum(:started_at)
@@ -183,6 +218,16 @@ module Shopify
 
         at unless lifted?(prepared, at)
       end
+
+      # The steps of a write whose request went out and has no known answer:
+      # a request that changes the shop, or Seal, and failed
+      # (Shopify::Push#mutate records it with its operation), and whatever
+      # was under way when the run broke (the step "push"). A request the
+      # shop refused has its answer, and nothing came of it; a step that
+      # failed before anything was sent (a request that only reads: the step
+      # "shop"; an entry that needs more than a name; a text without a
+      # digest) sent nothing.
+      def unknown(push) = push.steps.select { |step| step["status"] == "failed" && (step["name"] == "push" || step["operation"].present?) }
 
       # A doubt is lifted by one thing: a dry run a person asked for with
       # the button "Read the shop (dry run)" or "Check the draft for
@@ -206,61 +251,185 @@ module Shopify
         link.nil? || push.status_of(link.shopify_product_id).present?
       end
 
-      # The SKUs of a product the import created whose starting stock the
-      # creating push did not read back as it sent it, so that the product
-      # would be visible without it. Until a maintenance run of the product
-      # read back done: that is the run that writes the stock where the
-      # rule wants it. (Shopify::Push activates such a draft; the chain does
-      # not.)
-      def stock_lost(prepared)
-        link = prepared.shop_product or return []
-        # (Only a product the import created has a creating push.)
-        created = prepared.shop_pushes.written.where(action: "create", shopify_product_id: link.shopify_product_id).order(:id).last or return []
-        skus = stock_notes(created)
-        # (A maintenance run needs the link, which the creating push wrote: it came after it.)
-        return [] if skus.empty? || prepared.shop_pushes.written.where(action: Maintenance::MAINTAIN, status: "done").exists?
+      # --- the starting stock -------------------------------------------------
 
-        skus
+      # Why a draft the import created is not activated for its stock: the
+      # creating push did not read its starting stock back as it sent it
+      # (the note of Shopify::Push#stock_differences), or did not get to
+      # read the product back at all, and the shop has not stated since, of
+      # every variant, a number the stock rule is content with
+      # (.in_place?). What lifts it is what the shop states, whoever read
+      # it: a stock dry run, a maintenance run, the daily reading, a
+      # webhook. (Shopify::Push activates such a draft; the chain does not.)
+      # The sentence ends in the one thing to do now, by the push shown.
+      def stock_refusal(basis, prepared, now)
+        link = prepared.shop_product
+        return nil unless link&.created?
+
+        # (Only a product the import created has a creating push.)
+        created = prepared.shop_pushes.written.where(action: "create", shopify_product_id: link.shopify_product_id).order(:id).last or return nil
+        lost = stock_notes(created)
+        return nil if lost.empty? && read_back?(created)
+
+        rows = Stock::Status.rows(link.shop_variants, now: now)
+        open = rows.reject { |row| in_place?(row, created.read_at) }
+        return nil if rows.any? && open.empty?
+
+        what = lost.any? ? "The starting stock of #{lost.to_sentence} was not in the shop when the new product was read back" : UNVERIFIED
+        "#{what}: activated now, it could be visible without that stock. #{stock_next(basis, prepared, open, now)}"
       end
 
       def stock_notes(push) = push.notes.filter_map { |note| note["detail"].to_s[STOCK, 1] if note["code"] == DIFFERS }
 
-      def stock_sentence(skus)
-        "The starting stock of #{skus.to_sentence} was not in the shop when the new product was read back: activated now, it would be visible without that stock. #{STOCK_NEXT}"
+      # Whether a write got to read the product back (Shopify::Push#verified):
+      # not where the run broke on a request (BROKE).
+      def read_back?(push) = !push.dry_run? && !push.blocked? && push.steps.none? { |step| BROKE.include?(step["name"]) && step["status"] == "failed" }
+
+      # Whether the shop stated the variant's number at its location after
+      # the product was created, and the stock rule would write no other
+      # (Stock::Status). Where the rule leaves the number alone (the
+      # supplier's state is not known, a successor is proposed), the number
+      # is in place once it is what the import put there: nothing was sold
+      # of a draft.
+      def in_place?(row, since)
+        stated = row.variant.shop_read_at
+        return false if row.available.nil? || stated.nil? || stated < since || row.due?
+
+        row.decision.nil? || !row.decision.leaves? || row.available >= row.variant.offered
       end
 
-      # Which of the page's dry runs a refusal sends a person to: :stock
-      # ("Check stock and prices (dry run)") where the stock comes first,
-      # :read where it names the button "Read the shop (dry run)", or nil
-      # where it names neither.
-      def next_step(refusal)
-        return nil if refusal.nil?
-        return :stock if refusal.end_with?(STOCK_NEXT)
+      # What to do about the stock now. Only a stock dry run tells whether
+      # the app would write it: without one as the push shown, that dry run
+      # comes first. Where it plans the stock, its write is next, while a
+      # write may rest on it (Shopify::Preview); where it plans none, the
+      # app does not write it, and a person sets the number in Shopify.
+      def stock_next(basis, prepared, open, now)
+        return STOCK_READ unless basis.maintenance? && basis.dry_run? && !basis.blocked?
+        return stock_by_hand(open) if basis.steps.none? { |step| step["name"] == "stock" && step["status"] == "planned" }
 
-        :read if refusal.include?(BUTTON)
+        Preview.refusal_with_plan(basis, prepared, now: now).nil? ? STOCK_WRITE : STOCK_READ
+      end
+
+      def stock_by_hand(open)
+        what = open.map do |row|
+          "#{row.sku} (the shop states #{row.available.nil? ? 'no number' : row.available} at its location#{", the import put #{row.variant.offered} there" if row.managed?})"
+        end
+        "The app writes no stock for #{what.to_sentence.presence || 'its variants'} now, and the stock dry run below notes why. " \
+          "Set the number in Shopify, in the variant's inventory at the shop's location, then read the stock again (#{STOCK_BUTTON})."
+      end
+
+      # --- what the draft is, by what is stored ---------------------------------
+
+      # What the stored rows say keeps the draft from being activated,
+      # whatever the push shown is: its stock, an image the shop gave up
+      # on, a value that differs from the plan.
+      def of_the_draft(basis, prepared, now)
+        stock_refusal(basis, prepared, now) || (IMAGE if codes(basis.notes).include?(IMAGE_FAILED)) || differs(prepared)
+      end
+
+      def since(basis, prepared)
+        return DECIDED if prepared.decisions.where("created_at >= ?", basis.created_at).exists?
+
+        Preview::DOMAIN_CHANGED if Preview.domain_changed_since?(basis)
+      end
+
+      # What the draft was last found to differ from the plan in, as a
+      # sentence; nil where the last comparison found nothing. Two runs
+      # compare a draft with its plan: the write that created it, when it
+      # reads it back, and an activation. A push completes and compares
+      # nothing, so only a later check of the draft for its activation
+      # says that the difference is gone.
+      def differs(prepared)
+        link = prepared.shop_product or return nil
+        rows = prepared.shop_pushes.where(shopify_product_id: link.shopify_product_id, action: [ "create", Push::ACTIVATE ]).order(id: :desc)
+        last = rows.detect { |row| compared?(row) } or return nil
+        if last.activation?
+          detail = last.blockers.detect { |problem| problem["code"] == "draft_differs" }&.dig("detail")
+          return detail && "#{detail} Once that is settled, #{CHECK}"
+        end
+
+        details = last.notes.select { |note| note["code"] == DIFFERS && !note["detail"].to_s.match?(STOCK) }.map { |note| note["detail"] }
+        "The draft is not what the plan says: #{details.join(' ')} Settle that in the shop or in the prepared product, then #{CHECK}" if details.any?
+      end
+
+      def compared?(row)
+        return read_back?(row) unless row.activation?
+
+        row.blocked? ? (codes(row.blockers) & COMPARED).any? : !row.failed?
+      end
+
+      # What a push says no push adds, as its own sentences: a step it left
+      # out with the reason (the instalment plan where Seal cannot be asked
+      # or has no rule), and the notes of BY_HAND.
+      def by_hand(push)
+        skipped = push.steps_after_readings.select { |step| step["status"] == "skipped" }
+        (messages(skipped) + push.notes.select { |note| BY_HAND.include?(note["code"]) }.map { |note| note["detail"].to_s }).uniq
+      end
+
+      def messages(steps) = steps.flat_map { |step| Array(step["errors"]).map { |error| error["message"].to_s } }.uniq
+
+      # Why a push that found nothing in the way, or left a draft, does not
+      # carry the button: the draft lacks something no push adds, so that
+      # its activation would be refused whatever is clicked; or the shop
+      # did not show what the push sent. nil where it lacks nothing.
+      def lacks(push, link)
+        hand = by_hand(push)
+        return by_hand_sentence(hand, link) if hand.any?
+
+        missing = push.notes.select { |note| note["code"] == "still_missing" }.map { |note| note["detail"].to_s[/\A[^:]+/].to_s.tr("_", " ") }.uniq
+        return nil if missing.empty?
+
+        "The shop did not show #{missing.to_sentence} when the draft was read back, although the push sent it. Read the shop (#{BUTTON}): that dry run says what a " \
+          "push would send now, and \"Complete & activate\" is offered from it. What the shop still lacks after a second write is added in the shop by hand."
+      end
+
+      def by_hand_sentence(hand, link)
+        if link
+          "The draft lacks something the app does not add: #{hand.join(' ')} Settle that by hand, then read the shop (#{BUTTON}): " \
+            "once that dry run no longer names it, the button is offered again."
+        else
+          "The app cannot add everything the plan names, so the button would leave a draft it could not activate: #{hand.join(' ')} " \
+            "Create the draft under \"Step by step\", settle that by hand, then read the shop (#{BUTTON})."
+        end
+      end
+
+      # Which of the page's dry runs a sentence sends a person to: :stock
+      # ("Check stock and prices (dry run)"), :check ("Check the draft for
+      # activation (dry run)"), :read ("Read the shop (dry run)"), or nil
+      # where it names none of them.
+      def next_step(sentence)
+        return nil if sentence.nil?
+        return :stock if sentence.include?(STOCK_BUTTON)
+        return :check if sentence.include?(CHECK_BUTTON)
+
+        :read if sentence.include?(BUTTON)
       end
 
       # What the button would do, by the push it rests on: create and
-      # activate, complete and activate, or activate alone.
+      # activate; complete and activate, from a dry run of a push that
+      # shows what it would send; or activate alone.
       def kind_of(basis, prepared)
         return :push if prepared.shop_product.nil?
-        return :activate if basis.activation?
-        return :complete if basis.dry_run? ? Preview.sends?(basis) : (codes(basis.notes) & LEFT_OPEN - [ PROCESSING ]).any?
 
-        :activate
+        shows?(basis) && Preview.sends?(basis) ? :complete : :activate
       end
+
+      # Only a dry run of a push shows a person what a push would send.
+      def shows?(push) = push.dry_run? && PUSHES.include?(push.action)
 
       def codes(problems) = problems.map { |problem| problem["code"].to_s }.uniq
 
       # What a push's steps say the shop accepted of the product, as the
       # beginning of a sentence; nil where it accepted nothing of it.
       def wrote(push)
-        names = push ? sent(push) - [ "create_entry" ] : []
+        names = push ? sent(push) - [ ENTRY ] : []
         return nil if names.empty?
         return "The product was created as a draft" if names.include?("create_product")
 
-        "The draft was completed (#{names.map { |name| name.tr('_', ' ') }.join(', ')})"
+        "The draft was completed (#{said(names)})"
       end
+
+      def said(names) = names.uniq.map { |name| name.tr("_", " ") }.join(", ")
 
       # The steps a row says the shop accepted, by their names. (A dry
       # run's steps are planned or skipped, never ok.)
@@ -269,12 +438,18 @@ module Shopify
       # Whether a request of the run failed, or was refused by the shop.
       def broke?(push) = push.steps.any? { |step| Push::FAILED.include?(step["status"]) }
 
-      # The steps a dry run plans that the push shown did not name. The dry
-      # run of an activation plans the status and nothing else, whatever
-      # was shown.
+      def planned(push) = push.steps_after_readings.select { |step| step["status"] == "planned" }.map { |step| step["name"] }.uniq
+
+      # The steps a dry run plans that the push shown did not show as
+      # planned. A write shows none, nor does the dry run of an activation:
+      # resting on those, the dry run of the push must plan nothing, or the
+      # chain ends there and the button rests on that dry run, which shows
+      # them. The dry run of an activation plans the status and nothing
+      # else, whatever was shown.
       def unseen(made, shown)
-        planned = made.steps_after_readings.select { |step| step["status"] == "planned" }.map { |step| step["name"] }.uniq
-        made.activation? ? planned - [ Push::ACTIVATE ] : planned - shown.steps_after_readings.map { |step| step["name"] }
+        return planned(made) - [ Push::ACTIVATE ] if made.activation?
+
+        planned(made) - (shows?(shown) ? planned(shown) : [])
       end
 
       # Which of the four steps a request under way is at, for the page: by
@@ -295,19 +470,22 @@ module Shopify
       # What a finished "Push & activate" came to, as a sentence for the
       # page: last is the last row of shop_pushes it made or recorded. Every
       # sentence says what the rows' steps say was sent, and what to do.
-      def outcome(request, last)
-        return last.blockers.first&.dig("detail").to_s if last.action.nil? && !last.dry_run?
-
+      # refusal: why the button is not offered on that row now (.refusal),
+      # nil where it is; a sentence that would end in a click on the button
+      # ends in it then.
+      def outcome(request, last, refusal: nil)
         pushed = pushed_before(request, last)
+        return stopped(last, pushed) if last.action.nil? && !last.dry_run?
+
         before = pushed ? "#{wrote(pushed)}. " : ""
         if last.dry_run?
           # A dry run that broke before it had a plan names no kind: after
           # the chain's push it was the activation's.
-          last.activation? || (last.action.nil? && pushed) ? "#{before}#{activation_unread(request, last)}" : push_unread(request, last)
+          last.activation? || (last.action.nil? && pushed) ? "#{before}#{activation_unread(request, last, refusal)}" : push_unread(request, last, refusal)
         elsif last.activation?
           "#{before}#{activation_written(last)}"
         else
-          push_written(last)
+          push_written(last, request.prepared_product.shop_product)
         end
       end
 
@@ -321,48 +499,65 @@ module Shopify
                .where("id > ? AND id < ?", request.confirms_id, last.id).order(:id).detect { |row| wrote(row) }
       end
 
+      # A write that ended before it had a plan. What the chain recorded
+      # itself (a row of no run) is a whole sentence; a run of
+      # Shopify::Push that was stopped before its plan says only why.
+      def stopped(last, pushed)
+        detail = last.blockers.first&.dig("detail").to_s
+        return detail if last.run_id.nil?
+
+        done = wrote(pushed)
+        "#{done ? "#{done}, not activated: its activation" : 'Nothing was sent: the write'} was stopped before it sent anything. #{detail} #{READ}"
+      end
+
       # Why a dry run that found nothing in the way did not carry its write.
       def why(request, last)
         news = codes(last.notes) - codes(request.confirms.notes)
         steps = unseen(last, request.confirms)
         return "noted something the page had not shown (#{news.join(', ')})" if news.any?
-        return "planned a step the page had not shown (#{steps.map { |name| name.tr('_', ' ') }.join(', ')})" if steps.any?
+        return "planned a step the page had not shown (#{said(steps)})" if steps.any?
 
         "gave another plan than the page showed"
       end
 
       # The chain's dry run of the push was its last row: nothing was written.
-      def push_unread(request, last)
+      def push_unread(request, last, refusal)
+        entries = last.steps.select { |step| step["name"] == ENTRY && step["status"] == "failed" }
+        return "Nothing was written: #{messages(entries).join(' ')} #{ENTRY_NEXT}" if entries.any?
         return "Nothing was written: the shop could not be read (a request failed). #{READ}" if broke?(last)
         if last.blocked?
           return "Nothing was written: reading the shop again found something in the way (#{codes(last.blockers).join(', ')}), named in the push below. " \
                  "Settle it, then read the shop (#{BUTTON})."
         end
+        hand = by_hand(last)
+        return "Nothing was written. #{by_hand_sentence(hand, request.prepared_product.shop_product)}" if hand.any?
 
-        "Nothing was written: reading the shop again #{why(request, last)}. The button now rests on this dry run: click it if that is right."
+        "Nothing was written: reading the shop again #{why(request, last)}. " \
+          "#{refusal || 'The button now rests on this dry run, which shows what it would send: click it if that is right.'}"
       end
 
       # The chain's dry run of the activation was its last row: no status was sent.
-      def activation_unread(request, last)
+      def activation_unread(request, last, refusal)
         blockers = codes(last.blockers)
         if broke?(last)
           "The draft was not activated: the shop could not be read for it (a request failed). #{READ}"
         elsif blockers == [ NOT_READY ] && codes(last.notes).include?(IMAGE_FAILED)
           "The draft was not activated: the shop could not process one of its images. #{IMAGE_NEXT}"
         elsif blockers == [ NOT_READY ]
-          "The draft was not activated: the shop is still processing its images. Click \"Activate\" in a minute."
+          "The draft was not activated: the shop is still processing its images. #{refusal || 'Click "Activate" in a minute.'}"
         elsif blockers.include?("draft_differs")
           "The draft was not activated: it is not what the plan says, and the push below names what differs. " \
-            "Settle that in the shop or in the prepared product, then read the shop (#{BUTTON})."
+            "Settle that in the shop or in the prepared product, then #{CHECK}"
         elsif blockers.include?("draft_incomplete")
-          "The draft was not activated: it still lacks something the plan names, see the push below. #{READ}"
+          "The draft was not activated: it still lacks something the plan names, and the push below names it. " \
+            "Read the shop (#{BUTTON}): that dry run says whether a push adds it, or what is done by hand."
         elsif last.blocked?
           "The draft was not activated: reading it again found something in the way (#{blockers.join(', ')}), named in the push below. " \
             "Settle it, then read the shop (#{BUTTON})."
         elsif codes(last.notes).include?("already_active")
           "The shop's product is active already: nothing was sent, and there is nothing to do."
         else
-          "The draft was not activated: reading it again #{why(request, last)}. \"Activate\" now rests on this dry run: click it if that is right."
+          "The draft was not activated: reading it again #{why(request, last)}. #{refusal || '"Activate" now rests on this dry run: click it if that is right.'}"
         end
       end
 
@@ -372,7 +567,7 @@ module Shopify
         if last.blocked?
           "The draft was not activated: the run was stopped before it sent the status. #{last.blockers.first&.dig('detail')} #{READ}"
         elsif last.failed?
-          "The request that activates the draft failed, or its outcome is not known. #{LOOK}"
+          failed_activation(last, status)
         elsif last.done?
           status ? "Active in the shop." : "The shop's product was active already: nothing was sent, and there is nothing to do."
         elsif status
@@ -382,8 +577,22 @@ module Shopify
         end
       end
 
+      # An activation that failed, by what its steps say was sent.
+      def failed_activation(last, status)
+        refused = last.steps.select { |step| step["status"] == "refused" }
+        if unknown(last).any?
+          "The request that activates the draft failed, or its outcome is not known. #{LOOK}"
+        elsif status
+          "The status was sent and the shop accepted it, and reading the product back failed. Read the shop (#{BUTTON}): it says whether the product is active."
+        elsif refused.any?
+          "The draft was not activated: the shop refused the status (#{messages(refused).join(' ')}). #{READ}"
+        else
+          "The draft was not activated: the shop could not be read before the status was sent (a request that only reads failed), so nothing was sent. #{READ}"
+        end
+      end
+
       # The push was the chain's last row: nothing was activated.
-      def push_written(last)
+      def push_written(last, link)
         done = wrote(last)
         if last.blocked?
           return "#{done ? "#{done}, not activated" : 'Nothing was written'}: the push was stopped#{' before it sent anything' unless done}. #{last.blockers.first&.dig('detail')} #{READ}"
@@ -394,50 +603,103 @@ module Shopify
         stock = stock_notes(last)
         done = done ? "#{done}, not activated" : "Nothing was written, and the draft is not activated"
         if stock.any?
-          "#{done}: the starting stock of #{stock.to_sentence} was not in the shop when the product was read back. #{STOCK_NEXT}"
+          "#{done}: the starting stock of #{stock.to_sentence} was not in the shop when the product was read back. #{STOCK_READ}"
         elsif notes.include?(IMAGE_FAILED)
           "#{done}: the shop could not process one of its images. #{IMAGE_NEXT}"
         elsif notes.include?(DIFFERS)
-          "#{done}: the shop has other values than the plan, and the push below names them. " \
-            "Settle that in the shop or in the prepared product, then read the shop (#{BUTTON})."
-        elsif notes.include?("still_missing")
-          "#{done}: something the plan names is still missing, and the push below names it. " \
-            "Where the push says a thing has to be done by hand, do that; then click \"Complete & activate\"."
+          "#{done}: the shop has other values than the plan, and the push below names them. Settle that in the shop or in the prepared product, then #{CHECK}"
         else
-          "#{done}. #{READ}"
+          "#{done}. #{lacks(last, link) || READ}"
         end
       end
 
+      # A push that failed, by what its steps say was sent: a request
+      # without a known answer is a doubt, and the product is looked at in
+      # the shop; a request the shop refused, or a step that sent nothing,
+      # is said as that.
       def failed_push(last, done)
-        return "#{done}, and a later step of the push failed or has no known outcome. #{LOOK}" if done
-        return "The request that creates the product failed, or its outcome is not known: the product may be in the shop or not. #{LOOK}" if last.action == "create"
+        doubtful = unknown(last)
+        if doubtful.any?
+          return "#{done}, and a later request of the push (#{said(doubtful.map { |step| step['name'] })}) failed or has no known outcome. #{LOOK}" if done
+          if doubtful.any? { |step| step["name"] == "create_product" }
+            return "The request that creates the product failed, or its outcome is not known: the product may be in the shop or not. #{LOOK}"
+          end
 
-        "A step that completes the draft failed, or its outcome is not known. #{LOOK}"
+          return "A request of the push (#{said(doubtful.map { |step| step['name'] })}) failed, or its outcome is not known. #{LOOK}"
+        end
+
+        start = done ? "#{done}, not activated" : "Nothing was written"
+        # A new product that was not read back: whether its starting stock is in the shop comes first.
+        if done && last.action == "create" && !read_back?(last)
+          return "#{start}: it could not be read back (a request that only reads failed), so its starting stock is not known to be in the shop. #{STOCK_READ}"
+        end
+
+        failed = last.steps.select { |step| Push::FAILED.include?(step["status"]) && !BROKE.include?(step["name"]) }
+        entry = failed.detect { |step| step["name"] == ENTRY }
+        if entry && entry["status"] == "refused"
+          "#{start}: the shop refused to create the studio's entry \"#{entry.dig('variables', 'metaobject', 'fields', 0, 'value')}\" (#{messages([ entry ]).join(' ')}). " \
+            "Create it in the shop by hand. #{ENTRY_NEXT}"
+        elsif entry
+          "#{start}: #{messages([ entry ]).join(' ')} #{ENTRY_NEXT}"
+        elsif failed.any?
+          "#{start}: #{said(failed.map { |step| step['name'] })} did not go through (#{messages(failed).join(' ')}). Settle what it names, then read the shop (#{BUTTON})."
+        else
+          "#{start}: the shop could not be read (a request that only reads failed)#{', and nothing was sent' unless done}. #{READ}"
+        end
       end
 
-      # A dry run of a push that found nothing in the way, a person's or the
-      # scheduled run's; or of an activation that would activate, or that
-      # only the shop's work on the images held back. (One that found the
-      # product active recorded that status: ACTIVE, above. One with an
-      # image the shop gave up on: IMAGE, above.)
-      def dry_run_refusal(basis, plan)
+      # A dry run of a push that found nothing in the way, names nothing no
+      # push adds and notes nothing that stops its write, a person's or
+      # the scheduled run's; or such a dry run of an activation that would
+      # activate, or that only the shop's work on the images held back.
+      # (One that found the product active recorded that status: ACTIVE,
+      # above. One with an image the shop gave up on: IMAGE, above. One
+      # that found the draft to differ: .differs.)
+      def dry_run_refusal(basis, plan, prepared)
         return CHANGED if Preview.changed?(basis, plan)
         return OTHER_KIND if basis.maintenance?
-        return nil if basis.planned?
-        return nil if basis.activation? && codes(basis.blockers) == [ NOT_READY ]
 
-        IN_THE_WAY
+        # A scope the shop has not granted is a note of a dry run and stops its write.
+        scopes = basis.notes.detect { |note| note["code"] == "scopes_missing" }
+        return "#{scopes['detail']} Once the shop granted them, read the shop (#{BUTTON})." if scopes
+        return nil if basis.activation? && (basis.planned? || codes(basis.blockers) == [ NOT_READY ])
+        return INCOMPLETE if basis.activation? && codes(basis.blockers).include?("draft_incomplete")
+
+        entries = basis.steps.select { |step| step["name"] == ENTRY && step["status"] == "failed" }
+        return "#{messages(entries).join(' ')} #{ENTRY_NEXT}" if entries.any?
+        return IN_THE_WAY unless basis.planned?
+
+        lacks(basis, prepared.shop_product) || sent_before(basis, prepared)
       end
 
-      # A push that left a draft the import created: complete, or with
-      # something missing. A write that was blocked sent nothing, and one
-      # that failed is a doubt.
+      # The dry run would send again, unchanged, what the product's last
+      # write sent and the shop did not show when the draft was read back:
+      # the button would send it a second time for nothing. A step the shop
+      # showed then and lost since is sent again like any other.
+      def sent_before(basis, prepared)
+        last = prepared.shop_pushes.written.where(action: PUSHES).order(:id).last
+        return nil unless last&.incomplete? && codes(last.notes).include?("still_missing")
+
+        missed = last.notes.select { |note| note["code"] == "still_missing" }.flat_map { |note| SENT_BY.fetch(note["detail"].to_s[/\A\w+/].to_s, []) }
+        accepted = last.steps.select { |step| step["status"] == "ok" && missed.include?(step["name"]) }
+        again = basis.steps.select { |step| step["status"] == "planned" && accepted.any? { |was| was.slice("name", "variables") == step.slice("name", "variables") } }
+        return nil if again.empty?
+
+        "The last write sent #{said(again.map { |step| step['name'] })}, and the shop did not show it when the draft was read back; this dry run would send the same " \
+          "again. Add it in the shop by hand, then read the shop (#{BUTTON}): once that dry run no longer plans it, the button is offered again."
+      end
+
+      # A push that left a draft the import created, which lacks nothing
+      # but, at most, images the shop is still processing. A write that was
+      # blocked sent nothing; one that failed left no draft to go on from,
+      # and is a doubt where a request of it has no known answer.
       def write_refusal(basis, link)
         return STOPPED if basis.action.nil?
         return OTHER_KIND unless PUSHES.include?(basis.action)
         return IN_THE_WAY if basis.blocked?
+        return NOT_WRITTEN unless link && (basis.done? || basis.incomplete?)
 
-        link && (basis.done? || basis.incomplete?) ? nil : NOT_WRITTEN
+        lacks(basis, link)
       end
     end
 
@@ -516,13 +778,15 @@ module Shopify
     end
 
     # Nothing in the way, the digest the person confirmed, no note the push
-    # shown did not note, and no planned step it did not name. (A dry run
-    # of an activation that has nothing to send, since a person activated
-    # the product meanwhile, says so in a note, already_active, and no
-    # write rests on a dry run that sends nothing: Shopify::Preview.)
+    # shown did not note, nothing no push adds, and no planned step the
+    # push shown did not show (.unseen). (A dry run of an activation that
+    # has nothing to send, since a person activated the product meanwhile,
+    # says so in a note, already_active, and no write rests on a dry run
+    # that sends nothing: Shopify::Preview.)
     def carries?(made)
       return false unless made.planned? && made.plan_digest == @digest
       return false if (self.class.codes(made.notes) - self.class.codes(@basis.notes)).any?
+      return false if self.class.by_hand(made).any?
 
       self.class.unseen(made, @basis).empty?
     end

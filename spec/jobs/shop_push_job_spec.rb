@@ -330,7 +330,7 @@ RSpec.describe ShopPushJob do
       expect(shop.product["status"]).to eq("DRAFT")
     end
 
-    it "leaves a draft and a doubt when its process stops between two runs: nothing is half-claimed, a second run sends nothing, and a person's dry run brings the button back" do
+    it "leaves a draft and a doubt when its process stops between two runs: nothing is half-claimed, a second run sends nothing, and a person's dry runs bring the button back" do
       request = clicked
       shop.on("Publish") { raise Interrupt }
 
@@ -350,9 +350,19 @@ RSpec.describe ShopPushJob do
       expect(Shopify::PushAndActivate.offer(prepared.reload).refusal).to eq(Shopify::PushAndActivate::DOUBT)
       asked = prepared.shop_push_requests.create!(dry_run: true, requested_by: admin.email, created_at: Time.current)
       ShopPreviewJob.perform_now(asked.id)
+      # The doubt is gone. The run never read the new product back, so its starting stock is not known to be there:
+      # the page sends to the stock first.
+      unverified = Shopify::PushAndActivate.offer(prepared.reload).refusal
+      expect(unverified).to eq("#{Shopify::PushAndActivate::UNVERIFIED}: activated now, it could be visible without that stock. #{Shopify::PushAndActivate::STOCK_READ}")
+      expect(Shopify::PushAndActivate.next_step(unverified)).to eq(:stock)
+
+      # A reading of the stock finds the number the import put there, and the next reading of the shop offers the button.
+      prepared.supplier_product.update_columns(last_scraped_at: Time.current, availability: "preorder", last_error: nil)
+      expect(Shopify::Push.new(by: admin.email, maintain: true).call(prepared.reload)).to have_attributes(dry_run: true, action: "maintain")
+      again = prepared.shop_push_requests.create!(dry_run: true, requested_by: admin.email, created_at: Time.current)
+      ShopPreviewJob.perform_now(again.id)
       offer = Shopify::PushAndActivate.offer(prepared.reload)
-      expect(offer).to have_attributes(refusal: nil, basis: asked.reload.shop_push)
-      expect(%i[complete activate]).to include(offer.kind)
+      expect(offer).to have_attributes(refusal: nil, basis: again.reload.shop_push, kind: :complete)
       expect(shop.sent("CreateProduct").size).to eq(1)
     end
 
