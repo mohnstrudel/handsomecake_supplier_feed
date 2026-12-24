@@ -701,7 +701,7 @@ RSpec.describe "Admin shop import", type: :request do
         expect(shop.call(:relinked).text.squish).to eq("In shop, status not read")
         expect(shop.call(:fresh).text.squish).to eq("Not in shop Dry run: would create")
         expect(shop.call(:waiting).text.squish).to eq("Not in shop")
-        expect(css_classes(shop.call(:created).at_css("svg"))).to include("text-success-solid")
+        expect(css_classes(shop.call(:created).at_css("svg"))).to include("text-success-ink")
         expect(css_classes(shop.call(:waiting).at_css("svg"))).to include("text-line-strong")
       end
     end

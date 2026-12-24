@@ -611,10 +611,11 @@ A product's page (`/admin/products/:id`) has three tabs, in this order since
 dashboard opens "Prepared data" where the listing is prepared, otherwise
 "Supplier data" (owner, decision AC). The head is the same on all three:
 the name (the character, else the shop's title, else the supplier's) with
-the state beside it, the key, the supplier's availability, and three cards:
-"AI review" (what the model's steps left open), "Image review" (how many
-images are approved) and "AI usage" (the product's model calls and their
-cost, which lead to History's `#ai-calls`). On "Prepared data" the head
+the state beside it, and a label with the franchise, the studio, the
+scale, the edition size, the supplier's availability and the key, and with
+"Review" (what the model's steps left open), "Images" (how many images are
+approved) and "Model cost" (the product's model calls and their cost,
+which lead to History's `#ai-calls`). On "Prepared data" the head
 carries the one main action, which is one of the page's own buttons shown a
 second time, and the menu "More" with "Prepare again", "Retry failed
 steps", "Finish review", "Mark for review", "Pause" and "Exclude from the
@@ -1169,8 +1170,8 @@ give that value the same edition; where they show versions of the same
 scope, tiers in another order, or do not tell, the option waits for a
 person and no edition is written for it. The supplier's own words and
 abbreviations ("Reg" / "DX") are not compared and stand. Regular/Deluxe wins over a
-feature the words name, and over an entry the photos name (#101): "With LED" is not written, stays visible under the
-variant's name ("At the supplier: Version: B (with LED)"), and the note
+feature the words name, and over an entry the photos name (#101): "With LED" is not written, stays visible as the
+supplier's option in the variant's row ("Version: B (with LED)"), and the note
 says it was not used. The names are the shop's entries, looked up before
 they are used; all of them or none ("the shop has no edition `Deluxe`" is
 a gap, and nothing is written for the option).

@@ -140,7 +140,7 @@ RSpec.describe "Admin shop inventory", type: :request do
       form = html.at_css("main [data-controller='refresh'] form#filters")
       expect(form["data-action"]).to eq("input->refresh#changed change->refresh#changed")
       controller = Rails.root.join("app/javascript/controllers/refresh_controller.js").read
-      expect(controller).to include(%(event.target.form?.setAttribute("data-changed", "")), %(if (document.querySelector("form[data-changed]")) return this.schedule()))
+      expect(controller).to include(%(event.target.form?.setAttribute("data-changed", "")), %(if (this.held()) return this.schedule()), 'if (document.querySelector("form[data-changed], main dialog[open]')
     end
 
     it "offers the button again after five minutes, and says what holds whether the job is gone or still reads" do

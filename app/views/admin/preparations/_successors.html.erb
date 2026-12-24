@@ -24,11 +24,11 @@
     <%
       other_path = prepared_product_path(on_old ? fresh : old)
       other_name = on_old ? "listing #{candidate.product_id}" : "prepared product #{old.id}"
-      other_link = other_path ? link_to(other_name, other_path, class: "font-medium text-primary hover:underline") : other_name
+      other_link = other_path ? link_to(other_name, other_path, class: "product-link") : other_name
     %>
-    <section class="card mt-5 scroll-mt-4" id="successor-<%= candidate.id %>">
-      <h2 class="card-title flex flex-wrap items-center gap-2">A successor listing <%= badge("lapsed", :neutral) %></h2>
-      <p class="px-4 pb-4 text-sm text-ink">
+    <section class="card scroll-mt-4" id="successor-<%= candidate.id %>">
+      <h2 class="card-title px-5 flex flex-wrap items-center gap-2">A successor listing <%= badge("lapsed", :neutral) %></h2>
+      <p class="px-5 pb-4 text-sm text-ink">
         <% if on_old %>
           The proposal of <%= other_link %> as the successor of this product
         <% else %>
@@ -56,34 +56,34 @@
     other = on_old ? fresh : old
     other_path = prepared_product_path(other)
   %>
-  <section class="card mt-5 scroll-mt-4" id="successor-<%= candidate.id %>">
-    <h2 class="card-title flex flex-wrap items-center gap-2">
+  <section class="card scroll-mt-4" id="successor-<%= candidate.id %>">
+    <h2 class="card-title px-5 flex flex-wrap items-center gap-2">
       A successor listing <%= candidate.joined? ? badge("joined", :good) : badge("proposed", :warn) %>
     </h2>
-    <div class="space-y-3 px-4 pb-4 text-sm text-ink">
+    <div class="space-y-3 px-5 pb-4 text-sm text-ink">
       <% if candidate.joined? %>
         <p>
-          <% former = candidate.former_product_id ? link_to("listing #{candidate.former_product_id}", admin_product_path(candidate.former_product_id), class: "font-medium text-primary hover:underline") : "listing" %>
-          This product reads <%= link_to "listing #{candidate.product_id}", admin_product_path(candidate.product_id), class: "font-medium text-primary hover:underline" %> since <%= timestamp(candidate.decided_at) %>,
+          <% former = candidate.former_product_id ? link_to("listing #{candidate.former_product_id}", admin_product_path(candidate.former_product_id), class: "product-link") : "listing" %>
+          This product reads <%= link_to "listing #{candidate.product_id}", admin_product_path(candidate.product_id), class: "product-link" %> since <%= timestamp(candidate.decided_at) %>,
           <% if pre_order %>in place of its closed pre-order <%= former %>.<% else %>in place of <%= former %>, <%= known_as == "gone" ? "which is gone" : "which the supplier shows as discontinued" %>.<% end %>
           Joined by <%= candidate.decided_by %> on <%= Imports::Successors.carried_by_text(candidate.carried_by) %>.
         </p>
       <% elsif on_old %>
         <p>
-          <%= other_path ? link_to(listing_text.call(basis["listing"]), other_path, class: "font-medium text-primary hover:underline") : listing_text.call(basis["listing"]) %>
+          <%= other_path ? link_to(listing_text.call(basis["listing"]), other_path, class: "product-link") : listing_text.call(basis["listing"]) %>
           (<%= basis.dig("listing", "title") %>) may be the successor of this product's <%= pre_order ? "closed pre-order, " : "" %><%= listing_text.call(basis["former_listing"]) %>.
         </p>
       <% else %>
         <p>
           This listing may be the successor of
-          <%= other_path ? link_to("prepared product #{old.id}", other_path, class: "font-medium text-primary hover:underline") : "prepared product #{old.id}" %>
+          <%= other_path ? link_to("prepared product #{old.id}", other_path, class: "product-link") : "prepared product #{old.id}" %>
           (<%= old.title.presence || basis.dig("product", "title") || old.import_key %>),
           <% if pre_order %>a product of the shop whose pre-order, <%= listing_text.call(basis["former_listing"]) %>, closed.<% else %>a product of the shop whose <%= listing_text.call(basis["former_listing"]) %> is no longer offered.<% end %>
         </p>
       <% end %>
 
-      <dl class="grid grid-cols-1 gap-x-6 gap-y-1 text-xs sm:grid-cols-[max-content_1fr]">
-        <dt class="font-semibold text-muted">The rule</dt>
+      <dl class="fact-list">
+        <dt>The rule</dt>
         <dd>
           studio <%= basis["studio"] %>, character <%= basis["character"] %>;
           <%= Array(basis["pairs"]).map { |pair| [ pair["edition"], pair["color"], pair["scale"] ].compact.join(" / ").presence || "a variant" }.join(", ").presence || "no variant pair" %>
@@ -91,7 +91,7 @@
           <% if unpaired.any? %>; without a pair: <%= unpaired.join(", ") %><% end %>
           <% if basis["former_listing"] %>; <% if pre_order %>a pre-order by its <%= basis.dig("former_listing", "pre_order") == "recorded" ? "recorded availability" : "title" %><% else %><%= known_as == "gone" ? "a listing that is gone" : "a listing shown as discontinued" %><% end %><% end %>
         </dd>
-        <dt class="font-semibold text-muted">The title</dt>
+        <dt>The title</dt>
         <dd>
           <% case title_state %>
           <% when nil %>
@@ -106,7 +106,7 @@
             one title does not name the character
           <% end %>
         </dd>
-        <dt class="font-semibold text-muted">The photos</dt>
+        <dt>The photos</dt>
         <dd>
           <%= Array(evidence["identical"]).size %> identical, <%= Array(evidence["similar"]).size %> similar
           (of <%= evidence.dig("photos", "old").to_i %> approved of the product of the shop and <%= evidence.dig("photos", "new").to_i %> of the new listing)<% if evidence["shared"].to_i.positive? %>;
@@ -115,7 +115,7 @@
           the product's photos have no visual fingerprint yet (bin/rails imports:fingerprints)<% end %>
           <% if evidence["carries"] %><span class="font-medium text-success-ink">: they carry a join on <%= Imports::Successors.carried_by_text(evidence["carries"]) %></span><% end %>
         </dd>
-        <dt class="font-semibold text-muted">The model</dt>
+        <dt>The model</dt>
         <dd>
           <% case answer && answer["result"] %>
           <% when nil %>
@@ -131,7 +131,7 @@
           <% end %>
         </dd>
         <% if candidate.open? && candidate.reasons.any? %>
-          <dt class="font-semibold text-muted">Not joined by itself</dt>
+          <dt>Not joined by itself</dt>
           <dd><%= candidate.reasons.map { |code| Imports::Successors.not_joined_text(code) }.join("; ") %>.</dd>
         <% end %>
       </dl>
@@ -149,7 +149,7 @@
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <% [ [ "The product of the shop", old_photos.values ], [ "The new listing", new_photos.values ] ].each do |title, images| %>
             <div>
-              <p class="label-text"><%= title %></p>
+              <h3 class="part-title"><%= title %></h3>
               <% if images.any? %>
                 <div class="mt-1 grid grid-cols-3 gap-2"><% images.first(3).each do |image| %><%= photo.call(image) %><% end %></div>
               <% else %>

@@ -5,8 +5,8 @@ import { Controller } from "@hotwired/stimulus"
 // form, no session. On a list it stores the list's address and its rows'
 // product links when the list is shown, and the scroll position when a
 // row's link is followed. On a product it puts the stored list behind
-// "Back" and shows "Previous" and "Next", where the product is one of the
-// stored rows; otherwise the links the server wrote stay. A list reached by
+// "Back" and shows "2 of 12", "Previous" and "Next", where the product is one
+// of the stored rows; otherwise the links the server wrote stay. A list reached by
 // "Back" scrolls to the stored position once. A stored address is taken
 // only if it is one of the two lists or a product's page.
 const STORE = "hsmc:context"
@@ -14,7 +14,7 @@ const LIST = /^\/admin\/imports(?:\?[^#]*)?$|^\/admin\/products(?:\?[^#]*)?$/
 const PRODUCT = /^\/admin\/products\/(\d+)(?:\/preparation)?$/
 
 export default class extends Controller {
-  static targets = ["link", "back", "previous", "next"]
+  static targets = ["link", "back", "previous", "next", "position"]
   static values = { product: String }
 
   connect() {
@@ -56,6 +56,8 @@ export default class extends Controller {
     this.backTarget.setAttribute("href", stored.list)
     this.offer(this.previousTarget, stored.products[index - 1])
     this.offer(this.nextTarget, stored.products[index + 1])
+    this.positionTarget.textContent = `${index + 1} of ${stored.products.length}`
+    this.positionTarget.removeAttribute("hidden")
   }
 
   back() {

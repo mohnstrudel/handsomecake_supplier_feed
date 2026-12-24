@@ -85,7 +85,7 @@ RSpec.describe "The stylesheet", type: :request do
   end
 
   it "holds the components and the state of the frame" do
-    classes = %w[btn btn-primary btn-secondary btn-danger btn-ghost btn-sm card card-title card-link field field-sm field-label page-title
+    classes = %w[btn btn-primary btn-secondary btn-danger btn-ghost btn-sm card card-title field field-sm field-label page-title
                  flash flash-notice flash-alert skip-link label-text note tape btn-main btn-icon
                  rail nav-item nav-item-child avatar phonebar phonebar-item rail-profile ground-item] + %w[success review error info ai neutral].map { |tone| "badge-#{tone}" }
 
@@ -104,10 +104,9 @@ RSpec.describe "The stylesheet", type: :request do
 
   # The dashboard (#77, PR 2; docs/design/README.md, "Components").
   it "holds the components of the dashboard" do
-    classes = %w[pill status-line stats stat stat-wait stat-label stat-value stat-note dash-columns dash-pair dash-tile dash-table dash-ladder
-                 numbers-strip number-link budgets list-row icon-tile segmented segmented-item meter meter-full disclosure
-                 chart-plot chart-grid chart-label chart-label-today chart-bar chart-bar-today chart-gap chart-day chart-value chart-floor] +
-      %w[success review error info ai neutral].map { |tone| "icon-tile-#{tone}" }
+    classes = %w[pill stats stat stat-wait stat-label stat-value stat-note dash-columns dash-pair dash-tile dash-table dash-ladder
+                 numbers-strip number-link budgets list-row segmented segmented-item meter meter-full disclosure
+                 chart-plot chart-grid chart-label chart-label-today chart-bar chart-bar-today chart-gap chart-day chart-value chart-floor]
 
     expect(classes.reject { |name| css.match?(/\.#{name}[\s,:{>\[]/) }).to be_empty
   end
@@ -194,24 +193,6 @@ RSpec.describe "The stylesheet", type: :request do
     expect(declarations(".stats > li:first-child").join).to include("grid-column: 1 / -1;")
   end
 
-  # From 768 px the entries of the status line stand in a row with a divider between two of them. Which entry
-  # starts a row when they wrap is the browser's to decide, so no entry is told apart by its place: every entry
-  # draws its divider at its start, and the list is moved left by a divider and its room and cut off there.
-  it "starts no row of the status line with a divider, the first row's or a wrapped one's" do
-    row = css[/@media \(width >= 48rem\)\s*\{\s*\.status-line > ul\s*\{.*?\}\s*\.status-line > ul > li\s*\{.*?\}\s*\}/m]
-    expect(row).to be_present
-    list = row[/\.status-line > ul\s*\{(.*?)\}/m, 1].squish
-    entry = row[/\.status-line > ul > li\s*\{(.*?)\}/m, 1].squish
-
-    expect(entry).to eq("padding-inline-start: 1rem; border-inline-start: 1px solid var(--color-line-strong);")
-    expect(list).to include("flex-wrap: wrap;", "margin-inline-start: calc(-1rem - 1px);", "clip-path: inset(-0.5rem -0.5rem -0.5rem 0.5rem);", "gap: 0.5rem 1rem;")
-    # No entry is an exception by its place in the list: the first of a wrapped row is not the first child.
-    expect(css.scan(/\.status-line[^{}]*(?:first-child|last-child|nth-child|first-of-type)[^{}]*\{/)).to be_empty
-    # Below 768 px the entries stand under each other, without a divider.
-    expect(declarations(".status-line > ul").first).to include("flex-direction: column;")
-    expect(declarations(".status-line > ul > li").first).not_to include("border")
-  end
-
   # A figure is a white tile like every other; the first is on the tape's yellow while something waits (#111).
   it "draws a figure in ink on a tile, and in ink on the tape's yellow where something waits" do
     expect(declarations(".stat").join).to include("background-color: var(--color-card);", "color: var(--color-ink);")
@@ -280,10 +261,10 @@ RSpec.describe "The stylesheet", type: :request do
 
     expect(block).to be_present
     expect(block).to match(/transition:\s*none\s*!important/).and match(/animation:\s*none\s*!important/).and match(/transform:\s*none\s*!important/)
-    expect(block).to include(".btn", ".card-link", ".stat", ".ai-card")
-    # Every component that moves on hover or press is held still there (#77, PR 4a review: the cards of the product's head).
+    expect(block).to include(".btn", ".stat")
+    # Every component that moves on hover or press is held still there.
     moving = css.scan(/(?:^|\})\s*\.([\w-]+):(?:hover|active)[^{}]*\{[^{}]*transform:\s*translate/).flatten.uniq
-    expect(moving).to include("ai-card")
+    expect(moving).to include("btn-primary")
     # A variant (btn-primary) is held by its component's class (btn), which every element of it carries.
     held = ->(name) { name.split("-").each_index.any? { |last| block.match?(/\.#{Regexp.escape(name.split('-')[0..last].join('-'))}[\s,{]/) } }
     expect(moving.reject(&held)).to eq([])

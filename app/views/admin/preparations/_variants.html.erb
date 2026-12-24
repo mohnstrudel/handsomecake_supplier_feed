@@ -1,25 +1,22 @@
-<%# Variants & pricing (#77, PR 4): per variant a line (name, the full SKU, the price) and its fields in "Edit", open for every variant while an open reason belongs to the variants (owner, decision AF). The shop's entries, the calculation and the two sentences as before. %>
+<%# Variants & pricing (#77, PR 4; #111): per variant a line with what the shop gets (the supplier's option, edition, colour, scale, the full SKU, the price and, once the shop has the product, the stock), and under it its fields in "Edit", open for every variant while an open reason belongs to the variants (owner, decision AF). A table from 1180 px on, below it a block per variant with each value under its label. The shop's entries, the calculation and the two sentences as before. stock: { id of the prepared variant => Stock::Status::Row }, empty where the shop does not have the product. %>
 <% edit_open = prepared.open_review_reasons.any? { |entry| Admin::ImportsHelper::REASON_SECTIONS[entry["code"].to_s] == "shop-entries" } %>
-<section class="card scroll-mt-4" id="variants">
-  <h2 class="card-title flex items-center gap-2"><%= icon "tag", class: "size-5 text-primary" %>Variants &amp; pricing</h2>
-  <div class="mt-3 flex flex-wrap items-center gap-3 border-y border-line bg-subtle px-4 py-2.5 text-xs text-muted scroll-mt-4" id="shop-entries">
+<% headings = [ "Supplier's option", "Edition", "Colour", "Scale", "SKU", "Price", ("Stock" if stock.any?) ].compact %>
+<section class="card scroll-mt-4 px-5 pt-4 pb-3" id="variants">
+  <h2 class="card-title p-0">Variants &amp; pricing</h2>
+  <div class="mt-2 flex scroll-mt-4 flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted" id="shop-entries">
     <% if @shop_values.read? %>
-      <span class="min-w-0 flex-1">Scale, edition and colour are the shop's entries, read at <%= @shop_values.read_at&.utc&.iso8601 %>: <%= @shop_values.names("scale").size %> scales, <%= @shop_values.names("edition").size %> editions, <%= @shop_values.names("color").size %> colours. Another value is refused; one that is needed is created in Shopify first.</span>
+      <span class="min-w-0 flex-1 basis-72">Scale, edition and colour are the shop's entries, read at <%= @shop_values.read_at&.utc&.iso8601 %>: <%= @shop_values.names("scale").size %> scales, <%= @shop_values.names("edition").size %> editions, <%= @shop_values.names("color").size %> colours. Another value is refused; one that is needed is created in Shopify first.</span>
     <% else %>
-      <span class="min-w-0 flex-1 text-review-ink">The shop's entries have not been read: scale, edition and colour offer no list, and option values a person has to read are not proposed.</span>
+      <span class="min-w-0 flex-1 basis-72 text-review-ink">The shop's entries have not been read: scale, edition and colour offer no list, and option values a person has to read are not proposed.</span>
     <% end %>
     <%= button_to "Read the shop's entries again", references_admin_product_preparation_path(@product), method: :post, class: "btn btn-secondary btn-sm", disabled: busy, title: "Reads the shop's editions, colours and scales by queries, in a job, and prepares the product again. Nothing is written to the shop." %>
   </div>
-  <div class="overflow-x-auto">
-    <table class="min-w-full text-sm">
-      <thead class="text-left label-text">
-        <tr><th class="px-4 py-2 font-semibold">Variant</th><th class="px-2 py-2 font-semibold">SKU</th><th class="px-4 py-2 text-right font-semibold">Price</th></tr>
-      </thead>
-      <% variants.each do |variant| %>
-        <%= render "variant", variant: variant, prepared: prepared, open: edit_open, busy: busy %>
-      <% end %>
-      <% if variants.empty? %><tbody><tr><td colspan="3" class="px-4 py-6 text-center text-muted">No variants prepared yet.</td></tr></tbody><% end %>
-    </table>
-  </div>
-  <p class="border-t border-line px-4 py-2.5 text-xs text-muted">A calculated price only ever goes up. A price you set stays as it is.</p>
+  <table class="product-table product-variants mt-2" role="table" aria-label="Variants">
+    <thead role="rowgroup"><tr role="row"><% headings.each do |heading| %><th role="columnheader" scope="col" class="<%= 'text-right' if heading == 'Price' %>"><%= heading %></th><% end %></tr></thead>
+    <% variants.each do |variant| %>
+      <%= render "variant", variant: variant, prepared: prepared, open: edit_open, stock: stock, columns: headings.size, busy: busy %>
+    <% end %>
+    <% if variants.empty? %><tbody role="rowgroup"><tr role="row"><td role="cell" colspan="<%= headings.size %>" class="product-table-whole text-muted">No variants prepared yet.</td></tr></tbody><% end %>
+  </table>
+  <p class="mt-2 text-xs text-muted">A calculated price only ever goes up. A price you set stays as it is.</p>
 </section>

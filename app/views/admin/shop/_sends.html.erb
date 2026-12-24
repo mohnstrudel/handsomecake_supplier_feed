@@ -2,12 +2,12 @@
 <% if push.steps.empty? %>
   <p class="mt-1 text-sm text-muted">Nothing.</p>
 <% else %>
-  <ul class="mt-1 space-y-1 text-sm">
+  <ul class="sends">
     <% push.steps.each do |step| %>
-      <li><span class="font-medium text-ink"><%= step["name"].tr("_", " ") %></span>
+      <li><span class="font-semibold text-ink"><%= step["name"].tr("_", " ") %></span>
         <% if step["status"] != "planned" %><%= badge step["status"] %><% end %>
-        <span class="text-xs text-muted"><%= [ step["operation"], Shopify::PushReport.summary(step) ].compact.join(": ") %></span>
-        <% Array(step["errors"]).each do |error| %><span class="block text-xs text-review-ink"><%= error["message"] %></span><% end %></li>
+        <span class="wrap-anywhere text-muted"><%= [ step["operation"], Shopify::PushReport.summary(step) ].compact.join(": ") %></span>
+        <% Array(step["errors"]).each do |error| %><span class="block text-review-ink"><%= error["message"] %></span><% end %></li>
     <% end %>
   </ul>
 <% end %>

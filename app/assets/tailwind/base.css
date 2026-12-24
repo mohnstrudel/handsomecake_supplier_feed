@@ -139,9 +139,7 @@ html {
   }
 
   .btn,
-  .card-link,
-  .stat,
-  .ai-card {
+  .stat {
     transform: none !important;
   }
 }

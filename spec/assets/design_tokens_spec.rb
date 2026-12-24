@@ -146,12 +146,12 @@ RSpec.describe "The design tokens" do
     expect(Admin::ImportsHelper::Reason.members).to include(:waits)
   end
 
-  # The product page is rebuilt (#77, PR 4a and 4b): its head, the work area of the tab "Prepared data" with the section
+  # The product page is rebuilt (#77, PR 4a and 4b): its head with the label, the work area of the tab "Prepared data" with the section
   # "Shop", the stock and the successor panels, the page that confirms a write, the tabs "Supplier data" and "History",
   # the page that imports one product, and the helpers that word them.
   it "finds no colour of Tailwind's own palette in the rebuilt product page" do
-    views = %w[products/_header products/_context products/_ai_row preparations/show preparations/_gallery preparations/_image
-               preparations/_open_points preparations/_details preparations/_variants preparations/_variant preparations/_descriptions
+    views = %w[products/_header products/_context products/_label preparations/show preparations/_gallery preparations/_image
+               preparations/_open_points preparations/_details preparations/_field_row preparations/_variants preparations/_variant preparations/_descriptions
                preparations/_savebar preparations/_steps preparations/_step preparations/_menu preparations/_shop_value
                preparations/_shop preparations/_push preparations/_stock preparations/_successors shop/confirm shop/_sends
                products/show products/history products/_history_entry products/new]
@@ -192,7 +192,7 @@ RSpec.describe "The design tokens" do
 
   # No view under the product's pages is left out of that list: a new partial is rebuilt from its first line.
   it "lists every view of the product's pages among the rebuilt ones" do
-    views = Rails.root.glob("app/views/admin/{preparations,shop}/*.erb") + Rails.root.glob("app/views/admin/products/{show,history,new,_header,_context,_ai_row,_history_entry}.html.erb")
+    views = Rails.root.glob("app/views/admin/{preparations,shop}/*.erb") + Rails.root.glob("app/views/admin/products/{show,history,new,_header,_context,_label,_history_entry}.html.erb")
 
     expect(views.size).to be >= 26
     expect(views.select { |file| file.read.match?(PALETTE) }.map { |file| file.relative_path_from(Rails.root).to_s }).to eq([])

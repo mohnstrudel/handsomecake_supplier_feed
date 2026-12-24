@@ -235,16 +235,6 @@
     color: var(--color-muted);
   }
 
-  /* Only a card that is a link reacts to the pointer. */
-  .card-link {
-    display: block;
-    transition: transform 100ms ease, box-shadow 100ms ease;
-  }
-
-  .card-link:hover {
-    transform: translateY(-2px);
-  }
-
   /* --------------------------------------------------------------- tape */
 
   /*
@@ -365,30 +355,6 @@
     flex: none;
     color: var(--color-muted);
   }
-
-  /* The small tile of a row: the tone's `-soft` with an icon in the tone's `-ink`. */
-  .icon-tile {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 2.25rem;
-    height: 2.25rem;
-    border-radius: 0.625rem;
-  }
-
-  .icon-tile > svg {
-    width: 1.25rem;
-    height: 1.25rem;
-  }
-
-  .icon-tile-success { background-color: var(--color-success-soft); color: var(--color-success-ink); }
-  .icon-tile-review { background-color: var(--color-review-soft); color: var(--color-review-ink); }
-  .icon-tile-error { background-color: var(--color-error-soft); color: var(--color-error-ink); }
-  .icon-tile-info { background-color: var(--color-info-soft); color: var(--color-info-ink); }
-  .icon-tile-ai { background-color: var(--color-ai-soft); color: var(--color-ai-ink); }
-  .icon-tile-accent { background-color: var(--color-accent-soft); color: var(--color-primary); }
-  .icon-tile-neutral { background-color: var(--color-canvas-deep); color: var(--color-muted); }
 
   /* ------------------------------------------------------ tabs and chips */
 

@@ -359,6 +359,10 @@ RSpec.describe "Admin shop section", type: :request do
       expect(form).to be_nil
       expect(main_action).to be_nil
       expect(html.at_css("#shop").text.squish).to include("Push & activate: step 1 of 4", "waiting for the worker")
+      # The four steps in a line, the one under way marked in words a screen reader has, too.
+      steps = html.css("#shop ol.ladder > li")
+      expect(steps.map { |step| step.at_css(".ladder-number").text }).to eq(%w[1 2 3 4])
+      expect(steps.map { |step| step["aria-current"] }).to eq([ "step", nil, nil, nil ])
       request.claim!
       get tab(prepared)
       expect(html.at_css("#shop").text.squish).to include("Push & activate: step 1 of 4", "reading the shop…")
@@ -718,7 +722,7 @@ RSpec.describe "Admin shop section", type: :request do
       blocker = html.at_css("#latest-push [data-problem='title_in_shop']")
       expect(blocker.at_css("a[href='#shop-has']").text.squish).to eq("Decide what the shop has")
       expect(html.at_css("#shop-has")).to be_present
-      expect(html.at_css("header a.btn-primary[href='#shop-has'], a.btn-primary[href='#shop-has']").text.squish).to eq("Decide what the shop has")
+      expect(html.at_css("a.btn-main[href='#shop-has']").text.squish).to eq("Decide what the shop has")
       # An earlier push is a record: only the latest is linked.
       preview(prepared)
       expect(html.css("#shop a[href='#shop-has']").size).to eq(1)
@@ -1187,6 +1191,18 @@ RSpec.describe "Admin shop section", type: :request do
         expect(page_text).to include("keep the stock and prices", "stock: ok")
         expect(stock_row(variant)).to include("on offer, and the supplier delivers")
       end
+    end
+
+    # A variant without its counterpart: the app does not know that the shop lacks it, only that it has not found it.
+    it "says of a variant that is not paired that no match was found yet" do
+      prepared = sold_in_shop
+      paired = prepared.variants.sole
+      paired.dup.update!(name: "Another version", sku: "#{paired.sku}-b", variant_key: "another", position: 2)
+
+      get tab(prepared)
+      cells = html.css("#variants td[data-label='Stock']").map { |cell| cell.text.squish }
+      expect(cells).to eq([ "not read supplier: delivers", "no match in the shop found yet" ])
+      expect(html.at_css("#variants").text).not_to include("not in the shop")
     end
 
     it "is checked without the release, and written only with it" do

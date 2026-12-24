@@ -16,9 +16,9 @@
     <% end %>
   <% end %>
 
-  <section class="card mt-5 scroll-mt-4" id="reading">
-    <h2 class="card-title">Supplier reading</h2>
-    <div class="space-y-4 px-4 pb-4 text-sm text-ink">
+  <section class="card mt-6 scroll-mt-4" id="reading">
+    <h2 class="card-title px-5">Supplier reading</h2>
+    <div class="space-y-4 px-5 pb-5 text-sm text-ink">
       <p class="flex flex-wrap items-center gap-2 text-muted">
         <span><%= product.supplier.name %></span>
         <% if product.external_id %><span aria-hidden="true">·</span><span>ID <%= product.external_id %></span><% end %>
@@ -27,14 +27,14 @@
         <% if product.reviewed_at %><%= badge "reviewed", :good %><% end %>
         <% if busy %><%= badge "fetching…", :info %><% end %>
       </p>
-      <dl class="grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-3 lg:grid-cols-5">
-        <div><dt class="font-semibold text-muted">First picture</dt><dd class="mt-0.5"><%= timestamp(product.first_picture_at, fallback: "no date") %></dd></div>
-        <div><dt class="font-semibold text-muted">First discovered</dt><dd class="mt-0.5"><%= timestamp(product.first_seen_at) %></dd></div>
-        <div><dt class="font-semibold text-muted">Last seen in catalog</dt><dd class="mt-0.5"><%= timestamp(product.last_seen_at) %></dd></div>
-        <div><dt class="font-semibold text-muted">Last scraped</dt><dd class="mt-0.5"><%= timestamp(product.last_scraped_at) %></dd></div>
-        <div><dt class="font-semibold text-muted">Content last changed</dt>
-          <dd class="mt-0.5"><%= timestamp(product.content_changed_at) %>
-            <%= link_to "Changes: see History", history_admin_product_path(product), class: "block font-semibold text-primary hover:underline" %></dd></div>
+      <dl class="reading-times">
+        <div><dt>First picture</dt><dd><%= timestamp(product.first_picture_at, fallback: "no date") %></dd></div>
+        <div><dt>First discovered</dt><dd><%= timestamp(product.first_seen_at) %></dd></div>
+        <div><dt>Last seen in catalog</dt><dd><%= timestamp(product.last_seen_at) %></dd></div>
+        <div><dt>Last scraped</dt><dd><%= timestamp(product.last_scraped_at) %></dd></div>
+        <div><dt>Content last changed</dt>
+          <dd><%= timestamp(product.content_changed_at) %>
+            <%= link_to "Changes: see History", history_admin_product_path(product), class: "product-link block" %></dd></div>
       </dl>
       <p class="text-xs text-muted">The supplier states no publication date; "First picture" is when the listing's first picture was uploaded.</p>
       <div class="flex flex-wrap items-center gap-2">
@@ -52,7 +52,7 @@
   </section>
 
   <% if product.last_error.present? %>
-    <div class="note note-error mt-5">
+    <div class="note note-error mt-6">
       <strong>Last fetch failed</strong> (<%= product.consecutive_failures %> consecutive failure<%= "s" unless product.consecutive_failures == 1 %>,
       <%= product.last_error["at"] %>): <%= product.last_error["message"] %>
       <% if product.published? %><br>The data below is from the last successful extraction.<% end %>
@@ -60,11 +60,11 @@
   <% end %>
 
   <% if product.warnings.any? %>
-    <section class="card mt-5">
-      <h2 class="card-title">Extraction warnings</h2>
+    <section class="card mt-6">
+      <h2 class="card-title px-5">Extraction warnings</h2>
       <ul class="divide-y divide-line border-t border-line text-sm text-ink">
         <% product.warnings.each do |warning| %>
-          <li class="flex items-start gap-3 px-4 py-2.5">
+          <li class="flex items-start gap-3 px-5 py-2.5">
             <%= badge warning["severity"] %>
             <span><code class="font-mono text-xs text-muted"><%= warning["code"] %></code><% if warning["field"] %> <span class="text-xs text-muted">(<%= warning["field"] %>)</span><% end %><br><%= warning["message"] %></span>
           </li>
@@ -73,12 +73,12 @@
     </section>
   <% end %>
 
-  <div class="mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-5">
-    <section class="card min-w-0 lg:col-span-2" data-controller="gallery">
-      <h2 class="card-title">Gallery <span class="text-sm font-normal text-muted">(<%= product.images.size %> image<%= "s" unless product.images.size == 1 %>, supplier order)</span></h2>
+  <div class="supplier-body">
+    <section class="min-w-0" data-controller="gallery">
+      <h2 class="card-title px-0 pt-0">Gallery <span class="card-title-note">(<%= product.images.size %> image<%= "s" unless product.images.size == 1 %>, supplier order)</span></h2>
       <% if product.images.any? %>
         <% main = product.primary_image %>
-        <div class="px-4 pb-4">
+        <div>
           <div class="gallery-stage">
             <a href="<%= main.original_url %>" target="_blank" rel="noopener noreferrer" data-gallery-target="link">
               <%= image_tag main.source_url.presence || main.original_url, alt: main.alt_text.to_s, referrerpolicy: "no-referrer", data: { gallery_target: "main" } %>
@@ -105,12 +105,12 @@
           </p>
         </div>
       <% else %>
-        <p class="px-4 py-8 text-center text-sm text-muted"><%= product.published? ? "No images were extracted." : "Details have not been fetched yet." %></p>
+        <p class="card px-5 py-8 text-center text-sm text-muted"><%= product.published? ? "No images were extracted." : "Details have not been fetched yet." %></p>
       <% end %>
     </section>
 
-    <section class="card min-w-0 overflow-x-auto lg:col-span-3">
-      <h2 class="card-title">Attributes</h2>
+    <section class="card min-w-0 pb-2">
+      <h2 class="card-title px-5">Attributes</h2>
       <%
         rows = [
           [ "Title", product.original_title, nil ],
@@ -128,82 +128,84 @@
           [ "Features", Array(product.features).join(", ").presence, nil ]
         ]
       %>
-      <table class="min-w-full text-sm">
-        <thead class="text-left label-text">
-          <tr><th class="px-4 py-2 font-medium">Attribute</th><th class="px-2 py-2 font-medium">Normalised value</th><th class="px-4 py-2 font-medium">Original source value</th></tr>
-        </thead>
-        <tbody class="divide-y divide-line border-t border-line">
-          <% rows.each do |label, value, original| %>
-            <tr class="align-top">
-              <th scope="row" class="px-4 py-2 text-left font-medium text-muted sm:whitespace-nowrap"><%= label %></th>
-              <td class="px-2 py-2 text-ink"><%= value.presence || tag.span("null", class: "font-mono text-xs text-muted") %></td>
-              <td class="px-4 py-2 text-muted"><%= original.presence || "—" %></td>
-            </tr>
-          <% end %>
-        </tbody>
-      </table>
+      <div class="px-5">
+        <table role="table" class="product-table attribute-table">
+          <thead role="rowgroup">
+            <tr role="row"><th role="columnheader" scope="col">Attribute</th><th role="columnheader" scope="col">Normalised value</th><th role="columnheader" scope="col">Original source value</th></tr>
+          </thead>
+          <tbody role="rowgroup">
+            <% rows.each do |label, value, original| %>
+              <tr role="row">
+                <th role="rowheader" scope="row"><%= label %></th>
+                <td role="cell" data-label="Normalised value" class="wrap-anywhere"><%= value.presence || tag.span("null", class: "font-mono text-xs text-muted") %></td>
+                <td role="cell" data-label="Original source value" class="wrap-anywhere text-muted"><%= original.presence || "—" %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
     </section>
   </div>
 
-  <section class="card mt-5">
-    <h2 class="card-title">Variants and prices</h2>
-    <div class="overflow-x-auto">
-      <table class="min-w-full text-sm">
-        <thead class="text-left label-text">
-          <tr>
-            <th class="px-4 py-2 font-medium">Variant</th><th class="px-2 py-2 font-medium">Scale</th>
-            <th class="px-2 py-2 text-right font-medium">Full price</th><th class="px-2 py-2 text-right font-medium">Deposit</th>
-            <th class="px-2 py-2 text-right font-medium">Remaining balance</th><th class="px-2 py-2 font-medium">Instalments</th>
-            <th class="px-2 py-2 font-medium">Price source</th><th class="px-2 py-2 font-medium">Dimensions</th><th class="px-4 py-2 font-medium">Supplier ID</th>
+  <section class="card mt-6">
+    <h2 class="card-title px-5">Variants and prices</h2>
+    <div class="px-5 pb-2">
+      <table role="table" class="product-table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col">Variant</th><th role="columnheader" scope="col">Scale</th>
+            <th role="columnheader" scope="col" class="product-table-number">Full price</th><th role="columnheader" scope="col" class="product-table-number">Deposit</th>
+            <th role="columnheader" scope="col" class="product-table-number">Remaining balance</th><th role="columnheader" scope="col">Instalments</th>
+            <th role="columnheader" scope="col">Price source</th><th role="columnheader" scope="col">Dimensions</th><th role="columnheader" scope="col">Supplier ID</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-line border-t border-line">
+        <tbody role="rowgroup">
           <% product.variants.each do |variant| %>
-            <tr class="align-top">
-              <td class="px-4 py-2 font-medium text-ink"><%= variant.name %><% if variant.availability %> <%= badge variant.availability %><% end %></td>
-              <td class="px-2 py-2 text-ink"><%= variant.scale || "—" %></td>
-              <td class="whitespace-nowrap px-2 py-2 text-right font-semibold tabular-nums text-ink"><%= money(variant.full_price, variant.currency) %></td>
-              <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums text-ink"><%= variant.deposit_price ? money(variant.deposit_price, variant.currency) : "—" %></td>
-              <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums text-ink"><%= variant.remaining_balance ? money(variant.remaining_balance, variant.currency) : "—" %></td>
-              <td class="px-2 py-2 text-xs text-muted"><%= Array(variant.installment_plan).map { |step| "#{step['label']}: #{step['amount']}" }.join(", ").presence || "—" %></td>
-              <td class="px-2 py-2 text-xs text-muted">
+            <tr role="row">
+              <td role="cell" class="product-table-whole font-semibold"><%= variant.name %><% if variant.availability %> <%= badge variant.availability %><% end %></td>
+              <td role="cell" data-label="Scale"><%= variant.scale || "—" %></td>
+              <td role="cell" data-label="Full price" class="product-table-number font-semibold tabular-nums"><%= money(variant.full_price, variant.currency) %></td>
+              <td role="cell" data-label="Deposit" class="product-table-number tabular-nums"><%= variant.deposit_price ? money(variant.deposit_price, variant.currency) : "—" %></td>
+              <td role="cell" data-label="Remaining balance" class="product-table-number tabular-nums"><%= variant.remaining_balance ? money(variant.remaining_balance, variant.currency) : "—" %></td>
+              <td role="cell" data-label="Instalments" class="text-sm text-muted"><%= Array(variant.installment_plan).map { |step| "#{step['label']}: #{step['amount']}" }.join(", ").presence || "—" %></td>
+              <td role="cell" data-label="Price source" class="text-sm text-muted">
                 <%= variant.price_source.to_s.tr("_", " ").presence || "—" %>
                 <% if (candidates = variant.raw_data["price_candidates"]) %>
                   <details class="disclosure mt-1"><summary><%= icon "chevron-right" %>all sources</summary><pre class="mt-1 whitespace-pre-wrap font-mono text-[11px]"><%= pretty_json(candidates) %></pre></details>
                 <% end %>
               </td>
-              <td class="px-2 py-2 text-xs text-muted"><%= dimensions_text(variant.dimensions) || "—" %></td>
-              <td class="px-4 py-2 text-xs text-muted"><%= variant.external_id || "—" %></td>
+              <td role="cell" data-label="Dimensions" class="text-sm text-muted"><%= dimensions_text(variant.dimensions) || "—" %></td>
+              <td role="cell" data-label="Supplier ID" class="text-sm wrap-anywhere text-muted"><%= variant.external_id || "—" %></td>
             </tr>
           <% end %>
-          <% if product.variants.empty? %><tr><td colspan="9" class="px-4 py-6 text-center text-muted">No variants extracted.</td></tr><% end %>
         </tbody>
       </table>
+      <% if product.variants.empty? %><p class="py-6 text-center text-sm text-muted">No variants extracted.</p><% end %>
     </div>
     <% if product.source_values["listed_price"].present? %>
-      <p class="border-t border-line px-4 py-2.5 text-xs text-muted">
+      <p class="border-t border-line px-5 py-2.5 text-sm text-muted">
         Storefront listed price: <span class="font-semibold text-ink"><%= product.source_values["listed_price"] %></span>
         <% if product.source_values["payment_options"].present? %>– with payment options this is the deposit, not the full price.<% end %>
       </p>
     <% end %>
   </section>
 
-  <section class="card mt-5">
-    <h2 class="card-title">Original source values</h2>
-    <div class="space-y-4 px-4 pb-4 text-sm">
+  <section class="card mt-6">
+    <h2 class="card-title px-5">Original source values</h2>
+    <div class="space-y-4 px-5 pb-5 text-sm">
       <% if specs.any? %>
-        <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-          <% specs.each do |label, value| %><dt class="text-muted"><%= label %></dt><dd class="text-ink"><%= value %></dd><% end %>
+        <dl class="fact-list">
+          <% specs.each do |label, value| %><dt><%= label %></dt><dd><%= value %></dd><% end %>
         </dl>
       <% else %>
         <p class="text-muted">No specification fields on the supplier page.</p>
       <% end %>
       <% { "Payment options" => product.source_values["payment_options"], "Payment plan text" => product.source_values["payment_plan"] }.each do |label, values| %>
         <% next if values.blank? %>
-        <div><h3 class="label-text"><%= label %></h3><ul class="mt-1 list-inside list-disc text-ink"><% Array(values).each do |value| %><li><%= value %></li><% end %></ul></div>
+        <div><h3 class="part-title"><%= label %></h3><ul class="mt-1 list-inside list-disc text-ink"><% Array(values).each do |value| %><li><%= value %></li><% end %></ul></div>
       <% end %>
       <% if product.source_values["variant_options"].present? %>
-        <div><h3 class="label-text">Variant options</h3>
+        <div><h3 class="part-title">Variant options</h3>
           <ul class="mt-1 text-ink"><% product.source_values["variant_options"].each do |label, values| %><li><span class="text-muted"><%= label %>:</span> <%= Array(values).join(" / ") %></li><% end %></ul></div>
       <% end %>
       <% trail = { "Breadcrumbs" => product.source_values["breadcrumbs"], "Categories" => product.source_values["categories"] }.compact_blank %>
@@ -212,7 +214,7 @@
           <summary><%= icon "chevron-right" %>Breadcrumbs and categories</summary>
           <div class="mt-2 space-y-4">
             <% trail.each do |label, values| %>
-              <div><h3 class="label-text"><%= label %></h3><ul class="mt-1 list-inside list-disc text-ink"><% Array(values).each do |value| %><li><%= value %></li><% end %></ul></div>
+              <div><h3 class="part-title"><%= label %></h3><ul class="mt-1 list-inside list-disc text-ink"><% Array(values).each do |value| %><li><%= value %></li><% end %></ul></div>
             <% end %>
           </div>
         </details>
@@ -221,7 +223,7 @@
   </section>
 
   <% if product.description.present? %>
-    <section class="card mt-5 px-4 py-3">
+    <section class="card mt-6 px-5 py-3">
       <details class="disclosure">
         <summary><%= icon "chevron-right" %>Description (text only)</summary>
         <div class="mt-2 max-h-80 overflow-y-auto whitespace-pre-line text-sm text-ink"><%= product.description %></div>
@@ -229,9 +231,9 @@
     </section>
   <% end %>
 
-  <section class="card mt-5">
-    <h2 class="card-title">Raw extracted data</h2>
-    <div class="space-y-2 px-4 pb-4 text-sm">
+  <section class="card mt-6">
+    <h2 class="card-title px-5">Raw extracted data</h2>
+    <div class="space-y-2 px-5 pb-4 text-sm">
       <details class="disclosure"><summary><%= icon "chevron-right" %>Raw JSON (products.raw_data)</summary><pre class="mt-2 max-h-96 overflow-auto rounded-lg bg-ink p-3 font-mono text-xs text-canvas"><%= pretty_json(product.raw_data) %></pre></details>
       <% if @snapshot&.auxiliary.present? %>
         <details class="disclosure"><summary><%= icon "chevron-right" %>Auxiliary supplier responses (price lookups, image checks)</summary><pre class="mt-2 max-h-96 overflow-auto rounded-lg bg-ink p-3 font-mono text-xs text-canvas"><%= pretty_json(@snapshot.auxiliary) %></pre></details>

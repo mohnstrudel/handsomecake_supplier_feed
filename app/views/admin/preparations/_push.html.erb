@@ -26,7 +26,7 @@
       <p class="text-ink" data-says><%= says.join(" ") %></p>
       <% if todo && local_assigns[:in_the_way]&.intersect?(finding.entries) %>
         <p class="text-muted" data-todo><%= todo %>
-          <% if settle&.kind == :link %><%= link_to safe_join([ settle.label, icon("arrow-right", class: "size-4 shrink-0") ]), settle.path, class: "ml-1 inline-flex items-center gap-1 font-medium text-primary hover:underline" %><% end %></p>
+          <% if settle&.kind == :link %><%= link_to safe_join([ settle.label, icon("arrow-right", class: "size-4 shrink-0") ]), settle.path, class: "product-link ml-1 inline-flex items-center gap-1" %><% end %></p>
       <% end %>
     <% end %>
   </div>

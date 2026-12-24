@@ -32,7 +32,7 @@ module Admin
       @decisions = @prepared ? @prepared.decisions.recent.limit(100).to_a : []
       @images = @prepared ? @prepared.images.includes(:image_review).to_a : []
       @ai_requests = AiRequest.where(product_id: @product.id).order(started_at: :desc, id: :desc).limit(100).to_a
-      # The totals of the model work are the head's, so that the card "AI usage" and this tab count them once.
+      # The totals of the model work are the head's, so that "Model cost" in the head and this tab count them once.
       @head = ProductHead.new(@product, prepared: @prepared, steps: @steps, images: @images)
     end
 

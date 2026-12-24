@@ -1,63 +1,9 @@
 /*
  * The dashboard: its strip of figures, its tiles and their tables, the chart
- * of the model cost; and the status line, which Shop import shows.
+ * of the model cost.
  */
 
 @layer components {
-  /* -------------------------------------------------------- status line */
-
-  /*
-   * The status line of Shop import: entries in a row with dividers.
-   * Below 768 px the entries stand under each other and the dividers go.
-   */
-  .status-line {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.5rem 1rem;
-    padding: 0.75rem 1rem;
-    font-size: 0.9375rem;
-    line-height: 1.5rem;
-  }
-
-  .status-line > ul {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 0.25rem;
-    min-width: 0;
-  }
-
-  .status-line > ul > li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.25rem 0.5rem;
-    font-weight: 500;
-  }
-
-  /*
-   * In a row, a divider stands between two entries and never before the
-   * first entry of a row, the first row's or a wrapped one's. Every entry
-   * draws its divider at its start, with 1rem of room after it; the list is
-   * moved to the left by that much and cut off 0.5rem in, which takes the
-   * divider of whatever entry starts a row and leaves the room of a focus
-   * ring. Which entry starts a row is the browser's: no width is assumed.
-   */
-  @media (width >= 48rem) {
-    .status-line > ul {
-      flex-direction: row;
-      flex-wrap: wrap;
-      gap: 0.5rem 1rem;
-      margin-inline-start: calc(-1rem - 1px);
-      clip-path: inset(-0.5rem -0.5rem -0.5rem 0.5rem);
-    }
-
-    .status-line > ul > li {
-      padding-inline-start: 1rem;
-      border-inline-start: 1px solid var(--color-line-strong);
-    }
-  }
-
   /* ------------------------------------------------------------- strip */
 
   /*

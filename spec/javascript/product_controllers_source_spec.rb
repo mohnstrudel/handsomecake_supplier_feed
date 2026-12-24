@@ -35,12 +35,14 @@ RSpec.describe "The controllers of the product page" do
 
   it "write no markup, no style and no class, evaluate nothing, and ask no server" do
     forbidden = /innerHTML|outerHTML|insertAdjacentHTML|document\.write|createElement|\.append\(|\.prepend\(|\beval\(|new Function|\.style\b|cssText|className|classList|
-                 textContent|innerText|\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|import\(|localStorage|indexedDB|\.cookie/x
+                 innerText|\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|import\(|localStorage|indexedDB|\.cookie/x
 
     PRODUCT_CONTROLLERS.each do |name|
       expect(code(name).scan(forbidden)).to be_empty, "#{name}_controller.js"
       expect(code(name).scan(/setAttribute\(\s*["']style/)).to be_empty, "#{name}_controller.js"
     end
+    # The one text a controller writes: the product's place in the list, two numbers (#111). The reload only reads some, to know a fold and a button again.
+    expect(PRODUCT_CONTROLLERS.flat_map { |name| code(name).scan(/^.*textContent = .*$/).map(&:strip) }).to eq([ "this.positionTarget.textContent = `${index + 1} of ${stored.products.length}`" ])
   end
 
   it "set only the attributes their behaviour needs" do
@@ -50,10 +52,11 @@ RSpec.describe "The controllers of the product page" do
       "context" => %w[hidden href], "tabs" => %w[aria-labelledby aria-pressed aria-selected data-compare data-tabs-ready hidden role tabindex], "viewer" => [],
       "changes" => %w[data-changed hidden], "autogrow" => %w[data-value], "copy" => %w[hidden], "menu" => %w[open],
       # The mark of a form that was typed in, which its own reload looks for (#51: the filters of "Shop inventory" while a reading is under way).
-      "refresh" => %w[data-changed]
+      # And the folds, as they were before its reload.
+      "refresh" => %w[data-changed open]
     )
-    # The only property written is the one beforeunload requires.
-    expect(PRODUCT_CONTROLLERS.flat_map { |name| code(name).scan(/\b(?!this\.)\w+\.(\w+) = /).flatten }).to eq([ "returnValue" ])
+    # The only properties written are that text, the one beforeunload requires, and Turbo's own way to drop an answer.
+    expect(PRODUCT_CONTROLLERS.flat_map { |name| code(name).scan(/\b(?!this\.)\w+\.(\w+) = /).flatten }).to eq(%w[textContent returnValue render])
   end
 
   describe "context" do
@@ -102,6 +105,8 @@ RSpec.describe "The controllers of the product page" do
     it "hides the panels it does not show by the attribute, and moves the focus by the ARIA pattern" do
       expect(body("tabs", "show(index)")).to include('panel.toggleAttribute("hidden", !shown)', 'tab.setAttribute("tabindex", position === index ? "0" : "-1")')
       expect(body("tabs", "key(event)")).to include("ArrowRight", "ArrowLeft", "Home: 0", "End: tabs.length - 1", "tabs[next].focus()")
+      # "Previous image" and "Next image" (#111): round and round, and the focus on the same button of the panel that is shown now.
+      expect(body("tabs", "step(event)")).to include("(this.current + by + this.tabTargets.length) % this.tabTargets.length", "?.focus()")
       expect(body("tabs", "connect()")).to start_with("if (this.tabTargets.length === 0) return")
     end
 
@@ -157,9 +162,45 @@ RSpec.describe "The controllers of the product page" do
     expect(views.scan(/changes#\w+/).uniq).to eq([ "changes#check" ])
   end
 
-  it "does not reload while a form of the page is changed, and looks again after its interval" do
-    expect(body("refresh", "reload()")).to eq('if (document.querySelector("form[data-changed]")) return this.schedule() window.Turbo.visit(window.location.href, { action: "replace" })')
-    expect(body("refresh", "schedule()")).to eq("this.timer = setTimeout(() => this.reload(), this.intervalValue)")
+  it "does not reload while a person has something at hand, and looks again after its interval" do
+    expect(body("refresh", "reload()")).to start_with(
+      'if (this.held()) return this.schedule() this.finish() window.Turbo.visit(window.location.href, { action: "replace", refresh: { scroll: "preserve" } })'
+    )
+    expect(body("refresh", "schedule()")).to eq("clearTimeout(this.timer) this.timer = setTimeout(() => this.reload(), this.intervalValue)")
+    expect(body("refresh", "held()")).to eq(
+      %q{if (document.querySelector("form[data-changed], main dialog[open], [role='combobox'][aria-expanded='true']")) return true } +
+      "return Array.from(this.edited).some((field) => field.isConnected && this.differs(field))"
+    )
+    expect(body("refresh", "connect()")).to include('document.addEventListener("input", this.editing)', 'document.addEventListener("change", this.editing)')
+    expect(body("refresh", "differs(field)")).to include("field.checked !== field.defaultChecked", "field.value !== field.defaultValue", "option.defaultSelected")
+  end
+
+  # What is typed while the new page is on its way is not lost with the old one.
+  it "drops the answer of its reload where a person began to type meanwhile" do
+    expect(body("refresh", "beforeRender(event)")).to start_with("if (this.held()) { event.detail.render = () => {} this.finish() return this.schedule() }")
+  end
+
+  # The server stops writing the controller with the last reload: what puts the page back belongs to the reload, not to the element.
+  it "puts scroll position, folds, focus and caret back after its own reload only, the last one too" do
+    listeners = { "turbo:before-render" => "rendering", "turbo:load" => "loaded", "turbo:visit" => "left", "turbo:submit-start" => "left" }
+    listeners.each do |event, name|
+      expect(body("refresh", "reload()")).to include(%(document.addEventListener("#{event}", this.#{name})))
+      expect(body("refresh", "finish()")).to include(%(document.removeEventListener("#{event}", this.#{name})))
+      expect(body("refresh", "disconnect()")).not_to include(event)
+    end
+    expect(body("refresh", "disconnect()")).to include("clearTimeout(this.timer)")
+    expect(body("refresh", "restore()")).to start_with("const place = this.place this.finish() if (!place || window.location.pathname !== place.path) return")
+      .and include('fold.setAttribute("open", "")', 'fold.removeAttribute("open")', "this.refocus(place.focus)", "this.scrollToMark(place.mark)")
+    expect(body("refresh", "refocus(focus)")).to include("element.focus({ preventScroll: true })", "element.setSelectionRange(...focus.caret)")
+    expect(code("refresh")).not_to include("sessionStorage")
+  end
+
+  it "counts the words of a refused line as unsaved from the start, and keeps the field in hand clear of the bar" do
+    expect(body("changes", "connect()")).to include('form.hasAttribute("data-refused") ? null : this.snapshot(form)', "if ([...this.initial.values()].includes(null)) this.check()")
+    expect(body("changes", "check()")).to end_with("if (this.shownButtons() > shown) this.uncover(document.activeElement)")
+    expect(body("changes", "uncover(field)")).to include('field.scrollIntoView({ block: "nearest" })')
+    product = Rails.root.join("app/assets/tailwind/components/product.css").read
+    expect(product.scan(/html:has\(\.savebar:not\(\[hidden\]\)\) \{\s+scroll-padding-bottom:/).size).to eq(2)
   end
 
   it "lets a form that no other controller watches mark itself, and nothing else" do
