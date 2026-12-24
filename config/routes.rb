@@ -163,6 +163,8 @@ Rails.application.routes.draw do
     resources :import_runs, only: :index
     # The stop of the scheduled run's drafts, and its release (#28).
     resource :automation_stop, only: %i[create destroy]
+    # The option words the shop has no entry for, counted (#99): it reads the database only.
+    resources :option_words, only: :index
     resources :franchises, only: %i[index update] do
       # Main or side for every franchise the table shows, in one save
       # (#121): the app's directory only.

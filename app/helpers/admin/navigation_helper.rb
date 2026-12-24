@@ -21,7 +21,7 @@ module Admin
       Entry.new(
         label: "Products", icon: "package", route: :admin_imports_path, marks: %w[products preparations shop],
         children: [
-          Entry.new(label: "Shop import", route: :admin_imports_path, marks: %w[imports franchises description_instructions]),
+          Entry.new(label: "Shop import", route: :admin_imports_path, marks: %w[imports franchises option_words description_instructions]),
           Entry.new(label: "Supplier catalog", route: :admin_products_path, marks: %w[products#index products#new products#create]),
           Entry.new(label: "Shop inventory", route: :admin_shop_inventory_path, marks: %w[shop_inventory inventory_vendors inventory_files stock_take_ins])
         ]

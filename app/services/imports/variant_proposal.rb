@@ -396,9 +396,9 @@ module Imports
       @unlabelled = []
       texts.keys.sort.each_with_index do |name, index|
         option = Option.new(number: index + 1, name: name, values: read(texts[name], reader))
-        if @labels && values.read?
+        if @labels && values.read? && holds_otherwise?(option)
           before = read(texts[name], earlier)
-          if before.map(&:reading) != option.values.map(&:reading) && holds_otherwise?(option)
+          if before.map(&:reading) != option.values.map(&:reading)
             option = Option.new(number: option.number, name: name, values: before)
             @unlabelled << option.number
           end

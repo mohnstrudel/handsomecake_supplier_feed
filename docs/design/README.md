@@ -968,6 +968,7 @@ cost, a present state and what a person has to do stay in sight.
 | Scheduled runs | The four stages as the `ladder`, with the one in force; what the run does in `run_does`, which says first what holds its writes back and never that the run writes what it does not write now; what a run would do now as `run-figure` and `wait-list`, each a link to its products; the table of the runs. |
 | Supplier syncs | The panel "Catalogue walk", then the table of the syncs; one sync as `facts` with its errors as a `note`. |
 | Stock file | The numbered cards of #51; the steps in Shopify as `steps`. |
+| Option words | A tile that says first that the app adds nothing and where an edition is added; the rest folded. Then one table in a tile with two tabs, "In 2 or more listings" and "In one listing". Links only: no button, no form. |
 | Vendors, franchises | One table in a tile; "The page "Franchises"" above holds for the second. |
 | Instructions for descriptions | The frame, which is sent as it stands, on the deep ground (`prompt-frame`); the fields a person fills in lie on it as tiles do. What is shown of the prompt is the prompt, to the character. |
 | Connected apps | The address and the hosts as `facts`, the table of the apps. The client secret, shown once, in a `code-box` under a `note`. |
