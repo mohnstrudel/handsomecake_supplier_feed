@@ -1195,7 +1195,9 @@ marked as the model's, open to a person's change; the rest as built after the
 plan). One question per product (`Ai::Prompts::VersionLines`, purpose
 `version_lines`, version 1; `Ai::Tasks::DescribeVersions`), by
 `AI_VARIANT_MODEL`, asked by the step `version_lines`
-([`IMPORT.md`](IMPORT.md), "The photos as a source", says when).
+([`IMPORT.md`](IMPORT.md), "The photos as a source", says when). For a product
+the shop has it is asked only after a person pressed "Ask the photos" on its
+page, once per press.
 
 **What is sent:** the title, the option's name and the value of each lettered
 version, numbered; the lines of the description code kept; up to ten approved

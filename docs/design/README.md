@@ -710,9 +710,16 @@ page there too.
   field, which has the focus and is marked invalid, with "Not saved: …" in
   `text-error-ink` below it and the alert above; the page does not reload
   itself then. For a product the shop
-  has, a sentence says that a description the shop has there is not
-  changed, and that these lines are not translated any more (one it lacks
-  is added by a person's push, with the lines).
+  has, a sentence says that its description there gets these lines only
+  by a release, and that the app translates them no more. Below the form
+  stands "The description in the shop" (`_version_lines_release`): the state
+  of the release in one sentence, per language the heading and the lines
+  that would be added (three columns from 40 rem), or the one thing that is
+  missing; and the buttons "Release these lines", "Take the release back"
+  and "Ask the photos", the last with a sentence that it costs money. What a
+  dry run lists of it (`admin/shop/_sends`) has per language the added lines
+  and the whole text as text, folded in the section "Shop" and open on the
+  page that confirms.
 * **The save bar** (`_savebar`): while a form is changed, "Unsaved
   changes" and the button of each changed form at the foot of the window;
   leaving the page, or sending another of its forms, asks first, and the
