@@ -24,6 +24,7 @@ module Admin
     # What "Finish review" settles: the doubts a person may accept, and the
     # review a person asked for (Imports::Decisions#finish_review).
     SETTLED_BY_FINISHING = (Imports::State::ACKNOWLEDGEABLE + %w[manual_review]).freeze
+    FINISHING = "Accepts the doubts under \"What was found\". What is missing stays open.".freeze
 
     # Where a blocker of the product's latest push is settled (#97): an
     # anchor of the tab "Prepared data", each a literal id in
@@ -45,7 +46,6 @@ module Admin
       "no_image" => "Review images", "description_missing" => "Write description", "studio_missing" => "Enter studio"
     }.freeze
 
-    DOUBT = "A doubt: \"Finish review\" accepts it.".freeze
     # The tint of a card by its tone, and the mark at its right (decoration: the line says the result).
     CARD_CLASSES = {
       ai: "ai-card ai-card-ai", success: "ai-card ai-card-success", info: "ai-card ai-card-info", review: "ai-card ai-card-review",
@@ -73,8 +73,11 @@ module Admin
       end
     end
 
-    # One line of the open points.
-    Point = Data.define(:code, :words, :step, :detail, :lines, :hint, :anchor, :action, :accepted_by)
+    # One line of the open points (#118): what a code is called, what is
+    # missing and what to do, as [ [ sentence, … ], what to do ] (PlainWords),
+    # the AI's own words where it named something, where that is settled,
+    # and, for the folded part, the code with what was stored.
+    Point = Data.define(:code, :words, :sayings, :lines, :path, :action, :accepted_by, :steps, :details)
     OpenPoints = Data.define(:excluded, :to_settle, :findings, :errors, :accepted, :notes) do
       def any? = [ excluded, to_settle, findings, errors, accepted, notes ].any?(&:any?)
       def open? = [ excluded, to_settle, findings, errors ].any?(&:any?)
@@ -95,7 +98,7 @@ module Admin
         return card.call(first ? "Excluded: #{reason_words(first['code'])}." : "Excluded.", :error, "open-points")
       end
       failed = steps.detect(&:failed?)
-      return card.call("Step \u201c#{failed.name.tr('_', ' ')}\u201d failed.", :error, "steps") if failed
+      return card.call("Failed at #{PlainWords.step(failed.name)}.", :error, "steps") if failed
 
       if (reason = main_reason(prepared))
         more = more_reasons(prepared, reason)
@@ -242,14 +245,11 @@ module Admin
     # apart from them what a person accepted and the notes.
     def open_points(prepared, steps)
       open = prepared.open_review_reasons
-      accepted = prepared.review_reasons.select { |entry| entry["acknowledged"] }
+      findings, to_settle = open.partition { |entry| AI_CODES.include?(entry["code"].to_s) }
+      points = ->(entries) { PlainWords::Reasons.call(entries, prepared: prepared).map { |finding| point(prepared, finding) } }
       OpenPoints.new(
-        excluded: prepared.exclusion_reasons.map { |entry| point(entry) },
-        to_settle: open.reject { |entry| AI_CODES.include?(entry["code"].to_s) }.map { |entry| point(entry) },
-        findings: open.select { |entry| AI_CODES.include?(entry["code"].to_s) }.map { |entry| point(entry) },
-        errors: steps.select(&:failed?),
-        accepted: accepted.map { |entry| point(entry) },
-        notes: prepared.notes.map { |entry| point(entry) }
+        excluded: points.call(prepared.exclusion_reasons), to_settle: points.call(to_settle), findings: points.call(findings), errors: steps.select(&:failed?),
+        accepted: points.call(prepared.review_reasons.select { |entry| entry["acknowledged"] }), notes: points.call(prepared.notes)
       )
     end
 
@@ -320,14 +320,30 @@ module Admin
 
     def prepare_again(product, primary: true)
       Action.new(label: "Prepare again", path: run_admin_product_preparation_path(product), primary: primary,
-                 title: "Runs every step whose input changed. Steps that are done are not repeated.")
+                 title: "Prepares what changed since the last time. What is done already is not repeated.")
+    end
+
+    # Beside "Finish review", where it accepts more than one doubt at once:
+    # how many, and that one of them is the same statue twice, perhaps. The
+    # button does what it did.
+    def finishing_note(prepared)
+      return nil unless prepared&.review? && !prepared.held?
+
+      codes = prepared.open_review_reasons.map { |entry| entry["code"].to_s }.uniq
+      doubts = codes & SETTLED_BY_FINISHING
+      return nil if doubts.size < 2
+
+      [
+        "\"Finish review\" accepts #{doubts.size} open points at once.",
+        ("One of them: this may be the same statue as another product." if doubts.include?("possible_duplicate")),
+        ("What is missing stays open." if (codes - doubts).any?)
+      ].compact.join(" ")
     end
 
     def review_action(product, prepared)
       gap = prepared.open_review_reasons.find { |entry| !SETTLED_BY_FINISHING.include?(entry["code"].to_s) }
       unless gap
-        return Action.new(label: "Finish review", path: review_admin_product_preparation_path(product), method: :patch,
-                          title: "Accepts the doubts listed below. What is missing stays open.")
+        return Action.new(label: "Finish review", path: review_admin_product_preparation_path(product), method: :patch, title: FINISHING)
       end
 
       code = gap["code"].to_s
@@ -390,13 +406,16 @@ module Admin
       end
     end
 
-    def point(entry)
-      code = entry["code"].to_s
-      detail = entry["detail"].to_s.presence
-      lines = code == "model_concerns" && detail ? detail.split(" | ").map(&:strip).reject(&:empty?) : []
-      hint = reason_hint(code) || DOUBT
-      Point.new(code: code, words: reason_words(code), step: entry["step"], detail: detail, lines: lines, hint: hint, anchor: REASON_SECTIONS[code],
-                action: REASON_ACTIONS[code], accepted_by: entry["acknowledged_by"])
+    def point(prepared, finding)
+      code = finding.code
+      lines = code == "model_concerns" ? finding.details.flat_map { |detail| detail.split(" | ").map(&:strip) }.reject(&:empty?) : []
+      anchor = REASON_SECTIONS[code]
+      # A franchise is confirmed in its row of the page "Franchises", not in the field.
+      path = if code == "franchise_unconfirmed" && prepared.franchise then admin_franchises_path(anchor: "franchise-#{prepared.franchise.id}")
+      elsif anchor then "##{anchor}"
+      end
+      Point.new(code: code, words: finding.label, sayings: PlainWords.by_todo(finding.sentences), lines: lines, path: path, action: REASON_ACTIONS[code],
+                accepted_by: finding.entries.first["acknowledged_by"], steps: finding.steps, details: finding.details)
     end
   end
 end

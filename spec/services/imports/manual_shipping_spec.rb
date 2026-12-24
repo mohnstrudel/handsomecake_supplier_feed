@@ -133,7 +133,7 @@ RSpec.describe "The shipping cost a person enters" do
       prepared = prepared_at("999.99")
 
       expect { decisions(prepared).correct_variant(variant(prepared), manual_shipping_cost_eur: BigDecimal("400")) }
-        .to raise_error(Imports::Error, "Regular / 1:6: 999.99 USD at the supplier, and for that the price rules name the shipping. A person enters the shipping cost only from 1000 USD on.")
+        .to raise_error(Imports::Error, "Regular / 1:6: 999.99 USD at the supplier. The app works out the shipping for this price by itself. You enter it only from 1000 USD on.")
       expect(variant(prepared)).to have_attributes(manual_shipping_cost_eur: nil, locked_fields: [])
       expect(prepared.decisions.where(action: "correct_variant")).to be_empty
     end
@@ -142,7 +142,7 @@ RSpec.describe "The shipping cost a person enters" do
       prepared = prepare(supplier_listing(**attributes, variants: [ { variant_key: "only", name: "Regular", full_price: nil } ])).prepared
 
       expect { decisions(prepared).correct_variant(variant(prepared), manual_shipping_cost_eur: BigDecimal("400")) }
-        .to raise_error(Imports::Error, "Regular / 1:6: the supplier states no full price, so there is no cost a shipping cost could be part of.")
+        .to raise_error(Imports::Error, "Regular / 1:6: the supplier's full price is missing, so a shipping cost cannot be used.")
     end
   end
 
@@ -160,8 +160,8 @@ RSpec.describe "The shipping cost a person enters" do
       prepared = prepared_at("1395.00")
       target = variant(prepared)
 
-      expect { decisions(prepared).correct_variant(target, manual_shipping_cost_eur: BigDecimal("-1")) }.to raise_error(Imports::Error, "Shipping cost: an amount in EUR, 0 or more.")
-      expect { decisions(prepared).correct_variant(target, manual_shipping_cost_eur: BigDecimal("400.005")) }.to raise_error(Imports::Error, "Shipping cost: an amount in EUR with at most two decimals.")
+      expect { decisions(prepared).correct_variant(target, manual_shipping_cost_eur: BigDecimal("-1")) }.to raise_error(Imports::Error, "Enter the shipping cost in EUR, 0 or more.")
+      expect { decisions(prepared).correct_variant(target, manual_shipping_cost_eur: BigDecimal("400.005")) }.to raise_error(Imports::Error, "The shipping cost can have two digits after the comma at most.")
       expect { decisions(prepared).correct_variant(target, manual_shipping_cost_eur: 400.0) }.to raise_error(ArgumentError, /must be a BigDecimal, an Integer or nil, not Float/)
       expect(variant(prepared).manual_shipping_cost_eur).to be_nil
     end

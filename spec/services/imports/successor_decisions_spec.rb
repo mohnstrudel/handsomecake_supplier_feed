@@ -104,10 +104,10 @@ RSpec.describe "Successor decisions" do
       before = snapshot(old, fresh)
       checks = {
         -> { old.update!(hold: "paused") } => /on hold/,
-        -> { fresh.create_shop_product!(shopify_product_id: "gid://shopify/Product/5", origin: "existing", linked_by: admin) } => /in the shop itself/,
-        -> { fresh.other_statues.create!(shopify_product_id: old.shop_product.shopify_product_id, basis: "title", decided_by: admin) } => /another statue/,
-        -> { fresh.variants.each { |row| row.update!(edition: "Exclusive") } } => /No variant/,
-        -> { candidate.update!(status: "refused", decided_by: admin, decided_at: Time.current) } => /refused already/
+        -> { fresh.create_shop_product!(shopify_product_id: "gid://shopify/Product/5", origin: "existing", linked_by: admin) } => /in the shop as a product already/,
+        -> { fresh.other_statues.create!(shopify_product_id: old.shop_product.shopify_product_id, basis: "title", decided_by: admin) } => /two are different statues/,
+        -> { fresh.variants.each { |row| row.update!(edition: "Exclusive") } } => /variants of the two listings do not match/,
+        -> { candidate.update!(status: "refused", decided_by: admin, decided_at: Time.current) } => /decided already \(refused\)/
       }
 
       checks.each do |change, message|
@@ -246,7 +246,7 @@ RSpec.describe "Successor decisions" do
       expect { decisions(by: Imports::Successors::AUTOMATIC).undo_join(candidate) }.to raise_error(Imports::Error, /Only a person/)
       old.primary_source.update!(role: "alias")
       old.sources.find_by(product_id: candidate.former_product_id).update!(role: "primary")
-      expect { decisions.undo_join(candidate) }.to raise_error(Imports::Error, /reads another listing/)
+      expect { decisions.undo_join(candidate) }.to raise_error(Imports::Error, /follows another listing by now/)
     end
 
     it "refuses to put back a variant of the former listing that is gone" do
@@ -259,7 +259,7 @@ RSpec.describe "Successor decisions" do
     end
 
     it "is refused for a proposal that was not joined" do
-      expect { decisions.undo_join(candidate) }.to raise_error(Imports::Error, /not joined/)
+      expect { decisions.undo_join(candidate) }.to raise_error(Imports::Error, /nothing to undo/)
     end
   end
 
@@ -415,7 +415,7 @@ RSpec.describe "Successor decisions" do
     decisions.join_successor(candidate)
 
     %i[release pause exclude].each do |action|
-      expect { decisions(fresh).public_send(action) }.to raise_error(Imports::Error, /only the undo/)
+      expect { decisions(fresh).public_send(action) }.to raise_error(Imports::Error, /press "Undo" on the page of that product/)
     end
     expect(fresh.reload.hold).to eq("joined")
   end

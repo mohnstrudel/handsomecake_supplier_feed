@@ -25,10 +25,10 @@ RSpec.describe Admin::ShopLinksHelper, type: :helper do
     it "names the status, then something open, then what the latest dry run says" do
       expect(helper.prepared_shop_words(entry(shop_id: 1, origin: "created", status: "ACTIVE"), open: false, verdict: nil)).to eq([ "Active" ])
       expect(helper.prepared_shop_words(entry(shop_id: 1, origin: "created", status: "DRAFT"), open: true, verdict: "would_complete"))
-        .to eq([ "Draft", "Something open", "Dry run: would complete" ])
+        .to eq([ "Draft", "Something open", "Dry run: would add what is missing" ])
       expect(helper.prepared_shop_words(entry(shop_id: 1, origin: "existing"), open: true, verdict: nil)).to eq([ "In shop, status not read", "Something open" ])
       expect(helper.prepared_shop_words(entry, open: false, verdict: "would_create")).to eq([ "Not in shop", "Dry run: would create" ])
-      expect(helper.prepared_shop_words(entry, open: false, verdict: "dry_run_blocked")).to eq([ "Not in shop", "Dry run: blocked" ])
+      expect(helper.prepared_shop_words(entry, open: false, verdict: "dry_run_blocked")).to eq([ "Not in shop", "Dry run: something in the way" ])
       expect(helper.prepared_shop_words(entry, open: false, verdict: "nothing_to_send")).to eq([ "Not in shop", "Dry run: nothing to send" ])
       # Something open is said of a product in the shop only (Admin::ShopLinks.open_among finds no other).
       expect(helper.prepared_shop_words(entry, open: true, verdict: nil)).to eq([ "Not in shop" ])

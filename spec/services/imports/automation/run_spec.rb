@@ -168,7 +168,7 @@ RSpec.describe Imports::Automation::Run do
       run = automate.run
 
       expect(run).to have_attributes(status: "done", ai_stop: "ai_disabled")
-      expect(run.notes).to include({ "code" => "ai_disabled", "detail" => "No model was asked: model work is switched off (IMPORT_AI_ENABLED). The steps that need a model wait for a later run." })
+      expect(run.notes).to include({ "code" => "ai_disabled", "detail" => "No model was asked: the AI is switched off (IMPORT_AI_ENABLED). The steps that need a model wait for a later run." })
       expect(PreparedVariant.sole.price_status).to eq("calculated")
       expect(PreparedProduct.sole.state).to eq("waiting")
       expect(openai_requests).to be_empty
@@ -184,7 +184,7 @@ RSpec.describe Imports::Automation::Run do
       run = automate(model.merge("AI_DAILY_BUDGET_USD" => "0")).run
 
       expect(run).to have_attributes(status: "done", ai_stop: "ai_budget", ai_cost_usd: 0)
-      expect(run.notes.map { |note| note["detail"] }).to include(a_string_starting_with("No model was asked: a model budget is used up"))
+      expect(run.notes.map { |note| note["detail"] }).to include(a_string_starting_with("No model was asked: the AI budget is used up"))
       expect(openai_requests).to be_empty
       expect(PreparedVariant.sole.price_status).to eq("calculated")
     end
@@ -203,7 +203,7 @@ RSpec.describe Imports::Automation::Run do
       run = automate(model).run
 
       expect(run).to have_attributes(status: "done", ai_stop: "ai_budget")
-      expect(run.notes.map { |note| note["detail"] }).to include(a_string_starting_with("Model work stopped during the run: a model budget is used up"))
+      expect(run.notes.map { |note| note["detail"] }).to include(a_string_starting_with("Model work stopped during the run: the AI budget is used up"))
       expect(run.counts).to include("listings_new" => 2, "ai_requests" => 1)
       expect(asked).to eq(%w[content_review])
       expect(PreparedVariant.pluck(:price_status)).to eq(%w[calculated calculated])
@@ -249,7 +249,7 @@ RSpec.describe Imports::Automation::Run do
       run = automate(model).run
 
       expect(run).to have_attributes(status: "done", ai_stop: "ai_disabled")
-      expect(run.notes.map { |note| note["detail"] }).to include(a_string_starting_with("Model work stopped during the run: model work is switched off"))
+      expect(run.notes.map { |note| note["detail"] }).to include(a_string_starting_with("Model work stopped during the run: the AI is switched off"))
       expect(run.counts).to include("listings_new" => 2)
       expect(PreparedProduct.order(:id).map(&:state)).to eq(%w[ready waiting])
     end

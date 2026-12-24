@@ -14,11 +14,11 @@ module Imports
     # Why the run asked no model, or stopped asking: the pipeline's reasons
     # that hold for every product alike (Imports::Pipeline::AI_STOPS).
     MODEL_STOPS = {
-      "ai_disabled" => "model work is switched off (IMPORT_AI_ENABLED)",
-      "ai_not_configured" => "no model API key is set (OPENAI_API_KEY)",
-      "ai_budget" => "a model budget is used up (AI_DAILY_BUDGET_USD or AI_MONTHLY_BUDGET_USD)",
-      "ai_account" => "the model provider rejected the key, or the account has no credit",
-      "ai_price_unknown" => "the model has no price in config/ai_model_prices.yml"
+      "ai_disabled" => "the AI is switched off (IMPORT_AI_ENABLED)",
+      "ai_not_configured" => "the AI has no key (OPENAI_API_KEY)",
+      "ai_budget" => "the AI budget is used up (AI_DAILY_BUDGET_USD or AI_MONTHLY_BUDGET_USD)",
+      "ai_account" => "the AI provider refuses the key, or the account has no credit left",
+      "ai_price_unknown" => "the app does not know what this AI model costs (config/ai_model_prices.yml)"
     }.freeze
 
     # What a run says when the stage was switched off while it worked (#76).
@@ -84,6 +84,10 @@ module Imports
     }.freeze
 
     module_function
+
+    # What a dry run found, as words in a sentence of a check (#118): "the
+    # shop could not be read, SKU already in the shop".
+    def in_words(problems) = PlainWords::Pushes.labels(problems.map { |problem| problem["code"].to_s }.uniq).join(", ").presence || "it is not known what"
 
     def scheduled?(push) = push&.started_by == BY
 

@@ -66,7 +66,7 @@ RSpec.describe Imports::Decisions, "image places" do
     images[3].update!(status: "excluded", reviewed_status: "excluded", reasons: [ "exposed_genitals" ])
 
     [ images[1], images[3] ].each do |image|
-      expect { decisions.place_image(image, "first") }.to raise_error(Imports::Error, "Only an approved image can be placed.")
+      expect { decisions.place_image(image, "first") }.to raise_error(Imports::Error, "Only an approved image can get a place.")
     end
     expect(places).to eq([ nil, nil ])
     expect(prepared.decisions).to be_empty
@@ -75,13 +75,13 @@ RSpec.describe Imports::Decisions, "image places" do
   it "is refused for an image a person left out" do
     decisions.decide_image(images[1], "excluded")
 
-    expect { decisions.place_image(images[1].reload, "second") }.to raise_error(Imports::Error, "Only an approved image can be placed.")
+    expect { decisions.place_image(images[1].reload, "second") }.to raise_error(Imports::Error, "Only an approved image can get a place.")
   end
 
   it "is refused for a product the shop has" do
     prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7001", origin: "existing", basis: "manual", linked_by: by)
 
-    expect { decisions.place_image(images[2], "first") }.to raise_error(Imports::Error, "The shop has this product: its images keep the order they have there.")
+    expect { decisions.place_image(images[2], "first") }.to raise_error(Imports::Error, "The shop has this product already, so its images keep the order they have there.")
     expect(places).to eq([ nil, nil ])
   end
 
@@ -93,7 +93,7 @@ RSpec.describe Imports::Decisions, "image places" do
   end
 
   it "cannot be bypassed by a correction" do
-    expect { decisions.correct("first_image_sha256" => images[3].sha256) }.to raise_error(Imports::Error, "An image is placed with its buttons.")
+    expect { decisions.correct("first_image_sha256" => images[3].sha256) }.to raise_error(Imports::Error, "Use the buttons at the image to choose its place.")
     expect(places).to eq([ nil, nil ])
   end
 

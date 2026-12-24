@@ -35,7 +35,7 @@
           The proposal of this listing as the successor of <%= other_link %> (<%= old.title.presence || old.import_key %>)
         <% end %>
         lapsed on <%= timestamp(candidate.lapsed_at) %>: <%= Imports::Successors.lapsed_text(candidate.lapse_reason) %>.
-        It no longer holds the stock of the product of the shop. The next preparation of the new listing proposes it again where the rule still names the pair.
+        The stock of the shop's product no longer waits for it. The next preparation of the new listing proposes it again if the two listings still fit together.
       </p>
     </section>
     <% next %>

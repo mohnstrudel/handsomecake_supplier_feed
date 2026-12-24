@@ -30,13 +30,16 @@ module Imports
         preparation_due stock_unknown supplier_unknown stock_to_lower nothing_on_offer activation_error looked_at
       ].freeze
       ACTIVATE = "would_activate".freeze
+      # A push is offered only where the shop's product lacks something, so
+      # that a push alone would be no way out of a draft that lacks nothing.
+      SEE_AND_ACTIVATE = "Press \"Read the shop (dry run)\" to see whether something is missing. Then activate it yourself.".freeze
       # What each count says, in a few words, on the pages that show it.
       LABELS = {
-        ACTIVATE => "would be activated", "attempted" => "attempted before", "on_hold" => "paused or held", "not_ready" => "not ready",
-        "waiting_time" => "in its waiting time", "draft_in_doubt" => "its creation is in doubt", "person_at" => "a person is at it",
-        "person_write_failed" => "a person's write failed", "successor_open" => "a successor is proposed", "preparation_due" => "its preparation is due",
-        "stock_unknown" => "the shop's stock is not known", "supplier_unknown" => "the supplier's state is not known", "stock_to_lower" => "its stock is to be lowered", "nothing_on_offer" => "nothing on offer", "activation_error" => "an error today",
-        "looked_at" => "waits for a person"
+        ACTIVATE => "would be activated", "attempted" => "tried once already", "on_hold" => "on hold", "not_ready" => "not ready",
+        "waiting_time" => "waits its hours as a draft", "draft_in_doubt" => "its creation may have failed", "person_at" => "somebody is working on it",
+        "person_write_failed" => "your last push failed", "successor_open" => "maybe in the shop already", "preparation_due" => "has to be prepared again",
+        "stock_unknown" => "the shop's stock is not known", "supplier_unknown" => "the supplier's stock is not known", "stock_to_lower" => "its stock must go down first", "nothing_on_offer" => "nothing to sell", "activation_error" => "an error today",
+        "looked_at" => "waits for you"
       }.freeze
       # Only for the writer: the dry run is not the run's own and fresh, or
       # not one an activation may rest on.
@@ -84,26 +87,25 @@ module Imports
       # Why the scheduled run does not activate the draft now, or nil. run:
       # the run that asks, whose own drafts are never activated in it.
       def refusal(prepared, run: nil)
-        return refuse("attempted", "The scheduled run set out to activate it before: a second attempt is a person's activation.") if attempted?(prepared)
-        return refuse("on_hold", "A person paused or excluded the product, or its listing was joined into another product.") if prepared.held?
-        return refuse("not_ready", "The product is not ready, or not eligible.") if !prepared.ready? || prepared.eligibility != "eligible"
+        return refuse("attempted", "The scheduled run already tried to activate it, and it tries only once. Activate it yourself.") if attempted?(prepared)
+        return refuse("on_hold", "The product is on hold. Press \"Release\".") if prepared.held?
+        return refuse("not_ready", PlainWords.not_ready(prepared).to_s) if !prepared.ready? || prepared.eligibility != "eligible"
         if (waiting = waiting_time(prepared, run))
           return waiting
         end
         if draft_in_doubt?(prepared)
-          return refuse("draft_in_doubt", "The scheduled run's creation of it failed, or its outcome is not known, and no push of a person completed it since: " \
-                                          "a person looks at it first.")
+          return refuse("draft_in_doubt", "The scheduled run may not have created this draft completely. #{SEE_AND_ACTIVATE}")
         end
-        return refuse("person_at", "A person is at the product.") if Automation.person_at?(prepared, now: now)
-        return refuse("person_write_failed", "The product's latest write is a person's and failed: it is theirs to settle.") if person_write_failed?(prepared)
-        return refuse("successor_open", "A successor listing is proposed for it: a person decides first.") if successor_open?(prepared)
+        return refuse("person_at", "Somebody is working on this product. The scheduled run waits until they are done.") if Automation.person_at?(prepared, now: now)
+        return refuse("person_write_failed", "The last push somebody made failed. #{SEE_AND_ACTIVATE}") if person_write_failed?(prepared)
+        return refuse("successor_open", "The supplier may have listed this statue again. Decide that under \"A successor listing\".") if successor_open?(prepared)
         if (step = preparation_due(prepared))
-          return refuse("preparation_due", "The step \"#{step}\" of its preparation is due again: the run prepares it first, and looks again in a later run.")
+          return refuse("preparation_due", "It has to be prepared again first (#{PlainWords.step(step)}). The scheduled run does that by itself.")
         end
         stock = stock_refusal(prepared)
         return stock if stock
-        return refuse("activation_error", "The scheduled run's activation work for it broke off with an error this business day: it waits until the next one.") if errored?(prepared)
-        return refuse("looked_at", "Its latest activation dry run found something only a person settles: it is looked at again after a day.") if looked_at?(prepared)
+        return refuse("activation_error", "An error stopped the scheduled run at this draft today. It tries again tomorrow.") if errored?(prepared)
+        return refuse("looked_at", "Reading the draft found something the app cannot settle. Look at it under \"Shop\".") if looked_at?(prepared)
 
         nil
       end
@@ -157,10 +159,10 @@ module Imports
       # waiting time ended (there is no 0).
       def waiting_time(prepared, run)
         if run && prepared.scheduled_draft&.import_run_id == run.id
-          return refuse("waiting_time", "The scheduled run created the draft in this run: it is activated by a later run, after its waiting time.")
+          return refuse("waiting_time", "The draft was created just now. A later run activates it.")
         end
         at = due_at(prepared)
-        refuse("waiting_time", "The draft waits until #{at.utc.iso8601} (IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS).") if at.nil? || at > now
+        refuse("waiting_time", "It stays a draft until #{at.utc.iso8601} (IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS).") if at.nil? || at > now
       end
 
       # Its creation by the run ended failed or unknown, and no push of a
@@ -200,19 +202,17 @@ module Imports
       def stock_refusal(prepared)
         rows = Stock::Status.rows(ShopVariant.managed.joins(:shop_product).where(shop_products: { prepared_product_id: prepared.id }), now: now)
         if rows.any? { |row| row.available.nil? }
-          return refuse("stock_unknown", "The shop has not stated the stock of a variant yet: the daily run, or the stock run where it is released, reads it first.")
+          return refuse("stock_unknown", "The shop's stock of a variant is not known yet. The app reads it by itself, at the latest with the daily run.")
         end
         if rows.any? { |row| row.supplier.unknown? }
-          return refuse("supplier_unknown", "What the supplier's listing says of a variant is not known (never read, not read recently, or its last reading failed): " \
-                                            "the synchronisation reads it first.")
+          return refuse("supplier_unknown", "The app does not know whether the supplier still has a variant. It reads the listing again by itself.")
         end
         if rows.any? { |row| row.decision&.lowers?(row.available) }
-          return refuse("stock_to_lower", "The stock rule wants a lower number for a variant than the shop last stated: the maintenance run lowers it first.")
+          return refuse("stock_to_lower", "The shop offers more of a variant than there is. #{PlainWords.write_stock}")
         end
         return nil if rows.any? { |row| row.available.positive? }
 
-        refuse("nothing_on_offer", "The stock rule leaves no variant a unit on offer (sold out, closed or gone at the supplier and no own units), or the import " \
-                                   "keeps none of its variants: a person decides.")
+        refuse("nothing_on_offer", "There is nothing to sell: no variant has a unit, at the supplier or your own. Activate it yourself if you want it in the shop all the same.")
       end
 
       def errored?(prepared)
@@ -239,21 +239,21 @@ module Imports
 
       def dry_run_refusal(prepared, preview, since)
         unless preview&.dry_run? && preview.prepared_product_id == prepared.id && Automation.scheduled?(preview) && preview.created_at >= now - FRESH && preview.created_at >= since
-          return refuse(NOT_OWN, "The dry run is not the scheduled run's own of this run, or is older than #{FRESH.in_minutes.to_i} minutes.")
+          return refuse(NOT_OWN, "The dry run is not from this run, or is older than #{FRESH.in_minutes.to_i} minutes. The scheduled run makes a new one.")
         end
-        return refuse("not_an_activation", "The dry run is not an activation.") unless preview.activation?
+        return refuse("not_an_activation", "The dry run was not made for an activation.") unless preview.activation?
         unless preview.planned?
-          return refuse("dry_run_blocked", "Its dry run found something in the way: #{preview.blockers.map { |problem| problem['code'] }.uniq.join(', ').presence || 'unknown'}.")
+          return refuse("dry_run_blocked", "Something is in the way: #{Automation.in_words(preview.blockers)}. Look under \"Shop\".")
         end
-        return refuse("already_active", "Its dry run found nothing to send: the shop's product is active already.") unless Shopify::Preview.sends?(preview)
+        return refuse("already_active", "It is active in the shop already.") unless Shopify::Preview.sends?(preview)
 
         steps = preview.steps_after_readings
         unless steps.size == 1 && steps.first["name"] == Shopify::Push::ACTIVATE && steps.first["status"] == "planned"
-          return refuse("not_status_alone", "Its dry run would send more than the status: #{steps.map { |step| step['name'] }.uniq.join(', ')}.")
+          return refuse("not_status_alone", "The draft lacks something, so it is not only activated. Push it yourself.")
         end
 
-        lacking = preview.notes.map { |problem| problem["code"] }.uniq - NOTES_THAT_PASS
-        refuse("notes_wait", "Its dry run notes #{lacking.join(', ')}: a person looks first.") if lacking.any?
+        lacking = preview.notes.reject { |problem| NOTES_THAT_PASS.include?(problem["code"]) }
+        refuse("notes_wait", "Something should be looked at first: #{Automation.in_words(lacking)}. Activate it yourself if it is fine.") if lacking.any?
       end
 
       def now = @now.respond_to?(:call) ? @now.call : @now

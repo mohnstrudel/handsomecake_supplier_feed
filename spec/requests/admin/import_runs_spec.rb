@@ -113,16 +113,16 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
 
       with_env("IMPORT_AUTOMATION" => "dry_run", "IMPORT_AUTOMATION_SINCE" => since) { get admin_import_runs_path }
       section = page.at_css("#stage-two")
-      expect(section.text.squish).to include("What stage 2 would create now", "at most 3 a run and 10 a business day (0 attempted today)",
+      expect(section.text.squish).to include("What the scheduled run would create now", "at most 3 a run and 10 a business day (0 attempted today)",
                                              "The stage now is dry_run: no draft is created", "Would be created 1",
                                              "Only listings the feed first saw on or after 2000-01-01 (IMPORT_AUTOMATION_SINCE).",
-                                             "Waits: a person is at it 1", "Waits: the draft would lack something 1")
+                                             "Waits: somebody is working on it 1", "Waits: the draft would lack something 1")
       expect(section.css("a").map { |link| link["href"] }).to include(admin_imports_path(draft: "would_create"), admin_imports_path(draft: "person_at"),
                                                                      admin_imports_path(draft: "draft_would_lack"))
 
       with_env("IMPORT_AUTOMATION_SINCE" => since) { get admin_imports_path(draft: "would_create") }
       expect(page.css("table tbody tr a").map { |link| link["href"] }.join).to include(created.supplier_product.id.to_s)
-      expect(page.at_css("#draft-filter").text).to include("Stage 2: would be created")
+      expect(page.at_css("#draft-filter").text).to include("Scheduled draft: would be created")
       with_env("IMPORT_AUTOMATION_SINCE" => since) { get admin_imports_path(draft: "draft_would_lack") }
       expect(page.css("table tbody tr").size).to eq(1)
       expect(page.css("table tbody tr a").map { |link| link["href"] }.join).to include(lacking.supplier_product.id.to_s)
@@ -168,7 +168,7 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
       end
       expect(listed.call("side_waited_out")).to include(waited.supplier_product.id.to_s)
       expect(page.css("table tbody tr").size).to eq(1)
-      expect(page.at_css("#draft-filter").text).to include("Stage 2: side product that waited 14 days, yours to decide")
+      expect(page.at_css("#draft-filter").text).to include("Scheduled draft: side product that waited 14 days, yours to decide")
       waits = [ first, second ].select { |prepared| listed.call("side_distance").include?(prepared.supplier_product.id.to_s) }
       expect(waits.size).to eq(1)
       expect(page.css("table tbody tr").size).to eq(1)
@@ -261,8 +261,8 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
 
       section = page.at_css("#scheduled-stock").text.squish
       expect(section).to include("What the scheduled run would write of the stock now", "IMPORT_AUTOMATION_SHOP does not name the configured shop: no stock is written.",
-                                 "Would be lowered 1", "Waits: stock in doubt 1", "1 attempted today")
-      expect(page.at_css("#stock-doubts").text.squish).to include("Stock in doubt", doubtful.id.to_s)
+                                 "Would be lowered 1", "Waits: the stock may be wrong 1", "1 attempted today")
+      expect(page.at_css("#stock-doubts").text.squish).to include("The stock in the shop may be wrong", doubtful.id.to_s)
       expect(rows.first).to include("2 written", "1 failed", "3 wait", "write failed")
       expect(page.css("#scheduled-stock a").map { |anchor| anchor["href"] }).to include(admin_imports_path(stock: "lowers"), admin_imports_path(stock: "stock_in_doubt"))
 
@@ -312,7 +312,7 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
       with_env("IMPORT_AUTOMATION" => "drafts") { get admin_import_runs_path }
       section = page.at_css("#stage-three")
       expect(section.text.squish).to include("What the scheduled run would activate now", "once they are 48 hours old", "at most 3 a run and 10 a business day (0 attempted today)",
-                                             "The stage now is drafts: no draft is activated", "Would be activated 1", "Waits: paused or held 1", "Waits: in its waiting time 1")
+                                             "The stage now is drafts: no draft is activated", "Would be activated 1", "Waits: on hold 1", "Waits: waits its hours as a draft 1")
       expect(page.at_css("#activation-first").text.squish).to include(taken.id.to_s)
       expect(page.at_css("#activation-due").text.squish).to include("Prepared product #{young.id}: due from")
       expect(section.css("a").map { |link| link["href"] }).to include(admin_imports_path(activation: "would_activate"), admin_imports_path(activation: "on_hold"))
@@ -321,7 +321,7 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
       expect(page.at_css("#stage-three").text.squish).to include("IMPORT_AUTOMATION_SHOP does not name the configured shop: no draft is activated.")
 
       get admin_imports_path(activation: "would_activate")
-      expect(page.at_css("#activation-filter").text).to include("Stage 3: would be activated")
+      expect(page.at_css("#activation-filter").text).to include("Scheduled activation: would be activated")
       expect(page.css("table tbody tr").map { |row| row.text.squish }.join).to include("Draft a-1")
       expect(page.css("table tbody tr").size).to eq(1)
       get admin_imports_path(activation: "anything")
@@ -350,12 +350,12 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
     it "says on the product's page from when the scheduled run activates its draft, why it waits, or what its attempt came to" do
       young = run_draft("p-1", created: now - 10.hours)
       get admin_product_preparation_path(young.supplier_product)
-      expect(page.at_css("#scheduled-activation").text.squish).to include("activates this draft from", "unless the product is paused")
+      expect(page.at_css("#scheduled-activation").text.squish).to include("activates this draft from", "To keep it as a draft, pause the product.")
 
       paused = run_draft("p-2", created: now - 60.hours)
       paused.update_columns(hold: "paused")
       get admin_product_preparation_path(paused.supplier_product)
-      expect(page.at_css("#scheduled-activation").text.squish).to include("does not activate this draft now: A person paused or excluded the product")
+      expect(page.at_css("#scheduled-activation").text.squish).to include("This draft is not activated by itself now. The product is on hold. Press \"Release\".")
 
       persons = run_draft("p-3", created: now - 60.hours)
       persons.shop_product.update_columns(linked_by: "owner@example.com")
@@ -368,7 +368,7 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
       ScheduledActivation.create!(prepared_product: tried, import_run: attempt_run, preview: preview, shop_domain: ShopifyHelpers::SHOP, started_at: now - 1.hour,
                                   status: "failed", finished_at: now - 1.hour)
       get admin_product_preparation_path(tried.supplier_product)
-      expect(page.at_css("#scheduled-activation").text.squish).to include("set out to activate it", "failed", "what is left is a person's activation")
+      expect(page.at_css("#scheduled-activation").text.squish).to include("tried to activate it", "failed", "Activate the product yourself.")
     end
   end
 end

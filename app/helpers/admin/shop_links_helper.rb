@@ -8,7 +8,7 @@ module Admin
 
     # What the latest dry run of a prepared product says (Admin::ShopLinks::DRY_RUNS), in the words of the filter "Shop".
     DRY_RUN_WORDS = {
-      "would_create" => "Dry run: would create", "would_complete" => "Dry run: would complete", "dry_run_blocked" => "Dry run: blocked",
+      "would_create" => "Dry run: would create", "would_complete" => "Dry run: would add what is missing", "dry_run_blocked" => "Dry run: something in the way",
       "nothing_to_send" => "Dry run: nothing to send"
     }.freeze
 
@@ -17,7 +17,7 @@ module Admin
       return "Not in the shop" unless entry.in_shop?
 
       status = entry.status ? "#{entry.status.downcase}, read #{entry.read_at.utc.strftime('%-d %b %Y %H:%M UTC')}" : "status not read yet"
-      "In the shop: #{status}, #{entry.created? ? 'created by the import' : 'the shop had it'}"
+      "In the shop: #{status}, #{entry.created? ? 'created by the app' : 'the shop had it before'}"
     end
 
     # The supplier catalog's word: "Active", "Draft", "Archived", "In shop"

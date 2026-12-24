@@ -258,7 +258,7 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
         shop.products["gid://shopify/Product/7001"] = shop_product(title: prepared.title)
       end
 
-      expect(state.outcome).to start_with("Nothing was written: reading the shop again found something in the way (title_in_shop)").and end_with("then read the shop (the button \"#{READ_SHOP}\").")
+      expect(state.outcome).to start_with("Nothing was written: reading the shop again found something in the way (Title already in the shop)").and end_with("then read the shop (the button \"#{READ_SHOP}\").")
       expect(state).not_to be_offered
       expect(sent).to be_empty
       walk(prepared)
@@ -272,7 +272,7 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
         shop.scopes.delete("write_publications")
       end
 
-      expect(state.outcome).to start_with("Nothing was written: reading the shop again noted something the page had not shown (scopes_missing). The shop has not granted the app write_publications")
+      expect(state.outcome).to start_with("Nothing was written: reading the shop again noted something the page had not shown (The app lacks a permission). The shop has not granted the app write_publications")
                            .and end_with("Once the shop granted them, read the shop (the button \"#{READ_SHOP}\").")
       expect(state).not_to be_offered
       expect(state.refusal).to be_nil
@@ -705,7 +705,7 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
       end
 
       expect(prepared.shop_pushes.last).to have_attributes(dry_run: false, action: nil, status: "blocked")
-      expect(state.outcome).to eq("Nothing was sent: the write was stopped before it sent anything. The product was read or pushed again after this preview: use the latest one. " \
+      expect(state.outcome).to eq("Nothing was sent: the write was stopped before it sent anything. There is a newer dry run or push of this product. Use the latest one. " \
                                   "#{Shopify::PushAndActivate::READ}")
       expect(sent).to be_empty
       expect(walk(prepared)).to have_attributes(active: true)
@@ -720,7 +720,7 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
 
       expect(prepared.shop_pushes.last).to have_attributes(dry_run: false, action: nil, status: "blocked")
       expect(state.outcome).to eq("The product was created as a draft, not activated: its activation was stopped before it sent anything. " \
-                                  "The product was read or pushed again after this preview: use the latest one. #{Shopify::PushAndActivate::READ}")
+                                  "There is a newer dry run or push of this product. Use the latest one. #{Shopify::PushAndActivate::READ}")
       expect(shop.product["status"]).to eq("DRAFT")
       expect(walk(prepared)).to have_attributes(active: true)
     end
@@ -1010,7 +1010,7 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
 
       state = clicked(prepared)
 
-      expect(state.outcome).to start_with("The draft was not activated: reading it again found something in the way (not_a_draft)")
+      expect(state.outcome).to start_with("The draft was not activated: reading it again found something in the way (Not a draft)")
       expect(state).not_to be_offered
       walk(prepared, steps: 2)
       expect(shop.product["status"]).to eq("ARCHIVED")
@@ -1106,7 +1106,7 @@ RSpec.describe "Push & activate, every way it ends", type: :request do
       state = clicked(prepared) { at_run(2) { shop.scopes.delete("write_products") } }
 
       expect(rows(prepared).last).to eq("dry/activate/planned")
-      expect(state.outcome).to start_with("The draft was not activated: reading it again noted something the page had not shown (scopes_missing). The shop has not granted the app write_products")
+      expect(state.outcome).to start_with("The draft was not activated: reading it again noted something the page had not shown (The app lacks a permission). The shop has not granted the app write_products")
       expect(state).not_to be_offered
       walk(prepared, steps: 2)
       expect(shop.product["status"]).to eq("DRAFT")

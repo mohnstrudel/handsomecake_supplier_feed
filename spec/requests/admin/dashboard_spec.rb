@@ -584,10 +584,10 @@ RSpec.describe "Admin dashboard", type: :request do
     it "says whether model work is on, and why it is off" do
       shown
 
-      expect(text_of("ai-state")).to eq("AI off model work is switched off (IMPORT_AI_ENABLED)")
+      expect(text_of("ai-state")).to eq("AI off the AI is switched off in the settings (IMPORT_AI_ENABLED)")
 
       shown(settings: budgets.merge("IMPORT_AI_ENABLED" => "true"))
-      expect(text_of("ai-state")).to eq("AI off no model API key is set (OPENAI_API_KEY)")
+      expect(text_of("ai-state")).to eq("AI off the AI has no key yet (OPENAI_API_KEY)")
       expect(at("ai-state").at_css(".badge-review").text).to eq("AI off")
 
       shown(settings: budgets.merge("IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => AiHelpers::TEST_API_KEY))

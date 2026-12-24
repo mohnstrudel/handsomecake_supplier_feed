@@ -22,9 +22,9 @@ module Admin
     STATE_WORDS = { "new" => "Taken in", "waiting" => "Waiting", "failed" => "Failed", "review" => "Review", "ready" => "Ready", "excluded" => "Excluded" }.freeze
     HOLD_WORDS = { "paused" => "Paused", "excluded" => "Excluded by a person", "joined" => "Joined into a product of the shop" }.freeze
     SHOP_WORDS = {
-      "yes" => "In the shop", "created" => "Created by the import", "existing" => "The shop had it", "open" => "In the shop, something open",
-      "no" => "Not in the shop", "would_create" => "Dry run: would create", "would_complete" => "Dry run: would complete",
-      "dry_run_blocked" => "Dry run: blocked", "nothing_to_send" => "Dry run: nothing to send"
+      "yes" => "In the shop", "created" => "Created by the app", "existing" => "In the shop before the app", "open" => "In the shop, something open",
+      "no" => "Not in the shop", "would_create" => "Dry run: would create", "would_complete" => "Dry run: would add what is missing",
+      "dry_run_blocked" => "Dry run: something in the way", "nothing_to_send" => "Dry run: nothing to send"
     }.freeze
 
     # Why a product that failed or waits does: the first step that failed,
@@ -53,7 +53,7 @@ module Admin
     # The prepared products the filters leave, newest change first.
     def scope
       conditions(PreparedProduct.all).then { |scope| @state ? scope.where(state: @state) : scope }
-                                     .includes(:franchise, :variants, :sources).order(updated_at: :desc, id: :desc)
+                                     .includes(:franchise, :sources, variants: :supplier_variant).order(updated_at: :desc, id: :desc)
     end
 
     # { state => count } of what every other filter that is set leaves: the

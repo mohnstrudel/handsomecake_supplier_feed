@@ -10,9 +10,10 @@
 <%# Words a person has to save again stand in a field: the page does not load itself anew under them. %>
 <div <%= (busy || @shop&.busy?) && @refused_lines.nil? ? 'data-controller=refresh data-refresh-interval-value=4000' : '' %>>
   <%= render layout: "admin/products/header", locals: { head: @head, tab: :prepared, shop_words: shop_words } do %>
+    <% finishing = finishing_note(prepared) if action&.label == "Finish review" %>
     <% case action&.kind %>
     <% when :button %>
-      <button type="submit" form="main-action-form" class="<%= action.primary ? 'btn btn-primary' : 'btn btn-secondary' %>" <%= "disabled" if action.disabled %> <%= tag.attributes(title: action.title) %>><%= icon "play" %><%= action.label %></button>
+      <button type="submit" form="main-action-form" class="<%= action.primary ? 'btn btn-primary' : 'btn btn-secondary' %>" <%= "disabled" if action.disabled %> <%= tag.attributes(title: action.title, aria: { describedby: ("finishing-note" if finishing) }) %>><%= icon "play" %><%= action.label %></button>
     <% when :confirm %>
       <%# "Push & activate" (#97): the button of the form in the section "Shop", shown a second time. It names the shop, as that one does. %>
       <button type="submit" form="<%= action.path %>" class="btn btn-danger"><%= icon "play" %><%= action.label %></button>
@@ -22,6 +23,7 @@
       <%= badge action.label, :info %>
     <% end %>
     <% if prepared %><%= render "menu", prepared: prepared, steps: steps, busy: busy %><% end %>
+    <% if finishing %><p class="w-0 min-w-full text-xs text-muted" id="finishing-note"><%= finishing %></p><% end %>
   <% end %>
 
   <% if prepared.nil? %>
@@ -49,7 +51,7 @@
             <span>Prepared <%= timestamp(prepared.prepared_at, fallback: "not completely yet") %></span>
             <% if prepared.held? && prepared.hold_note %><span>Hold: <span class="text-ink"><%= prepared.hold_note %></span></span><% end %>
             <% if @ai_blocker %>
-              <p class="w-full text-xs">No model is asked at the moment: <%= blocked_reason_text(@ai_blocker) %>. Variants and prices are prepared all the same.</p>
+              <p class="w-full text-xs">No AI at the moment: <%= blocked_reason_text(@ai_blocker) %>. Variants and prices are prepared all the same.</p>
             <% end %>
           </div>
           <%= render "open_points", prepared: prepared, steps: steps %>

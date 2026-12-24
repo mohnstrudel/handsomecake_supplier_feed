@@ -49,7 +49,7 @@ RSpec.describe "Admin shop import", type: :request do
       get admin_imports_path
 
       expect(response).to have_http_status(:ok)
-      expect(page_text).to include("1 supplier listing not prepared", "No prepared product.", "Model work is off: model work is switched off (IMPORT_AI_ENABLED). Costs and budgets")
+      expect(page_text).to include("1 supplier listing not prepared", "No prepared product.", "No AI at the moment: the AI is switched off in the settings (IMPORT_AI_ENABLED). Costs and budgets")
       expect(page.at_css("#model-work a[href='/admin#ai']").text).to eq("Costs and budgets")
       expect(a_request(:any, //)).not_to have_been_made
     end
@@ -94,7 +94,7 @@ RSpec.describe "Admin shop import", type: :request do
       expect(page.css("select[name='hold'] option").map(&:text)).to include("Paused (1)")
       expect(rows.size).to eq(3)
       expect(rows.find { |row| row.include?(ready.title) }).to include("ready", ready.variants.first.sku, ready.import_key, "Elden Ring")
-      expect(rows.find { |row| row.include?("The Hunter") }).to include("review", "Bloodborne proposed", "Franchise unconfirmed")
+      expect(rows.find { |row| row.include?("The Hunter") }).to include("review", "Bloodborne proposed", "Franchise not confirmed")
       expect(page.at_css("td[data-cell='product'] > a[href='#{admin_product_preparation_path(ready.supplier_product)}']").text).to eq(ready.title)
 
       get admin_imports_path(state: "review")
@@ -235,6 +235,29 @@ RSpec.describe "Admin shop import", type: :request do
         expect(count_queries { get admin_imports_path }).to eq(one_row)
         expect(page.css("table tbody tr").size).to eq(3)
       end
+
+      # The sentence of a reason (PlainWords) asks for nothing else in a list (#118).
+      it "asks nothing more for a row whose reason names variants, another product or a photo" do
+        reasons = {
+          "variant_values_missing" => "\"C\" has no edition, which other variants have.", "no_approved_image" => "None of the 1 images is approved.",
+          "possible_duplicate" => PlainWordsExamples::REASONS["possible_duplicate"].first, "successor_undecided" => PlainWordsExamples::REASONS["successor_undecided"].first
+        }
+        rows = lambda do |code|
+          prepared = prepared_with_images("Statue #{code} #{PreparedProduct.count}", "approved")
+          listed = create(:product_variant, product: prepared.supplier_product, name: "C #{prepared.id}")
+          variant = prepared.variants.create!(variant_key: "c", name: "C", position: 0)
+          variant.sources.create!(product_variant: listed, role: "base")
+          prepared.update_columns(state: "review", review_reasons: [ { "code" => code, "detail" => reasons.fetch(code), "step" => "variants" } ])
+        end
+        reasons.each_key { |code| rows.call(code) }
+        get admin_imports_path
+        once = count_queries { get admin_imports_path }
+
+        reasons.each_key { |code| rows.call(code) }
+
+        expect(count_queries { get admin_imports_path }).to eq(once)
+        expect(page.css("table tbody tr").size).to eq(8)
+      end
     end
 
     # What the model work cost is on the dashboard (#77, PR 2;
@@ -297,7 +320,7 @@ RSpec.describe "Admin shop import", type: :request do
 
       with_env("AI_DAILY_BUDGET_USD" => "3", "AI_MONTHLY_BUDGET_USD" => "30") { get admin_imports_path }
 
-      expect(page.at_css("#model-work").text.squish).to eq("Model work is off: model work is switched off (IMPORT_AI_ENABLED). Costs and budgets")
+      expect(page.at_css("#model-work").text.squish).to eq("No AI at the moment: the AI is switched off in the settings (IMPORT_AI_ENABLED). Costs and budgets")
     end
   end
 
@@ -348,8 +371,8 @@ RSpec.describe "Admin shop import", type: :request do
 
       expect(chips.transform_values(&:first)).to eq(
         "q-filter" => "Remove filter Search: statue", "hold-filter" => "Remove filter Hold: Paused", "successor-filter" => "Remove filter Successor: proposed",
-        "shop-filter" => "Remove filter Shop: Not in the shop", "draft-filter" => "Remove filter Stage 2: would be created",
-        "stock-filter" => "Remove filter Stock: would be lowered", "activation-filter" => "Remove filter Stage 3: would be activated"
+        "shop-filter" => "Remove filter Shop: Not in the shop", "draft-filter" => "Remove filter Scheduled draft: would be created",
+        "stock-filter" => "Remove filter Stock: would be lowered", "activation-filter" => "Remove filter Scheduled activation: would be activated"
       )
       all = params.transform_keys(&:to_s)
       chips.each { |id, (_, href)| expect(query(href)).to eq(all.except(id.delete_suffix("-filter"))), id }
@@ -481,7 +504,7 @@ RSpec.describe "Admin shop import", type: :request do
       with_env(on.merge("AI_DAILY_BUDGET_USD" => "0")) { get admin_imports_path }
       expect(tone.call).to eq(%w[bg-subtle text-ink])
       with_env("IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => nil) { get admin_imports_path }
-      expect(page.at_css("#model-work").text.squish).to eq("Model work is off: no model API key is set (OPENAI_API_KEY). Costs and budgets")
+      expect(page.at_css("#model-work").text.squish).to eq("No AI at the moment: the AI has no key yet (OPENAI_API_KEY). Costs and budgets")
       expect(tone.call).to eq(%w[bg-review-soft text-review-ink])
       create(:ai_request, estimated_cost: "3")
       with_env(on.merge("AI_DAILY_BUDGET_USD" => "3", "AI_MONTHLY_BUDGET_USD" => "30")) { get admin_imports_path }
@@ -543,7 +566,7 @@ RSpec.describe "Admin shop import", type: :request do
         reason = cells("Gap Statue").fetch("reason")
         expect(reason.css("a").map { |link| [ link.text, link["href"], link["title"] ] }).to eq([
           # "+N more" leads to the open points, where the others are listed (#77, PR 4).
-          [ "Variant values missing", "#{page_path}#shop-entries", "Edition of A" ], [ "+2 more open for Gap Statue", "#{page_path}#open-points", nil ]
+          [ "Edition, colour or scale missing", "#{page_path}#shop-entries", "Edition, colour or scale of the variants is not clear." ], [ "+2 more open for Gap Statue", "#{page_path}#open-points", nil ]
         ])
         expect(css_classes(reason.at_css("a"))).to include("text-review-ink")
         action = cells("Gap Statue").fetch("action").at_css("a")

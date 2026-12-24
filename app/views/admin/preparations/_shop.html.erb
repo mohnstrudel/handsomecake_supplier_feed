@@ -11,39 +11,39 @@
       <%# The status: which product of the shop this is, what the scheduled run did about it, and what is being read or written now. %>
       <div class="space-y-3 px-4 pb-4">
         <% unless shop.configured? %>
-          <p class="text-muted">Shopify is not configured: the shop cannot be read from here.</p>
+          <p class="text-muted">The app is not connected to the shop yet, so it cannot be read from here.</p>
         <% end %>
 
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-muted">Link</span>
           <% if link %>
-            <%= badge(link.created? ? "created by the import" : "the shop had it", :good) %>
+            <%= badge(link.created? ? "created by the app" : "the shop had it before", :good) %>
             <%= external_link link.shopify_product_id, shop.admin_url(link.shopify_product_id), class: "font-mono text-xs font-medium text-primary hover:underline" %>
             <% if link.title %><span>"<%= link.title %>"</span><% end %>
             <span class="text-xs text-muted"><%= "found by #{link.basis}, " if link.basis %>by <%= link.linked_by %>, <%= timestamp(link.created_at) %></span>
             <% if link.existing? %>
               <%= button_to "Remove link", link_admin_product_shop_path(@product), method: :delete, class: "btn btn-secondary btn-sm", disabled: shop.busy?, form: { data: { turbo_confirm: "Remove the link? The next push would no longer complete this product of the shop." } } %>
             <% else %>
-              <span class="text-xs text-muted">The import created it: the link stays.</span>
+              <span class="text-xs text-muted">The app created it, so the link stays.</span>
             <% end %>
             <% if shop.product_status %>
               <span class="flex items-center gap-1"><%= badge shop.product_status.downcase %>
                 <span class="text-xs text-muted">in the shop when it was last read, <%= timestamp(shop.state.read_at) %></span></span>
             <% end %>
           <% else %>
-            <span class="text-muted">Not linked to a product of the shop: a push would create a new draft.</span>
+            <span class="text-muted">Not in the shop yet, as far as the app knows. A push creates a new draft.</span>
           <% end %>
         </div>
 
         <% if (draft = shop.scheduled_draft) %>
           <div class="flex flex-wrap items-center gap-2" id="scheduled-draft">
             <span class="text-muted">Scheduled run</span>
-            <span>set out to create it as a draft <%= timestamp(draft.started_at) %>:</span>
+            <span><%= draft.status == "done" ? "created it as a draft" : "tried to create it as a draft" %>, <%= timestamp(draft.started_at) %>:</span>
             <%= draft.open? ? badge("under way", :warn) : badge(draft.status, draft.status == "done" ? :good : :bad) %>
             <% if draft.status == "unknown" %>
-              <span class="text-xs font-semibold text-error-ink">Its process stopped during the write. Look in the shop for it before anything is pushed.</span>
+              <span class="text-xs font-semibold text-error-ink">It stopped in the middle. Look in the shop whether the product is there before you push it.</span>
             <% elsif draft.status && draft.status != "done" %>
-              <span class="text-xs text-muted">The scheduled run does not try again: what is left is a person's push.</span>
+              <span class="text-xs text-muted">It tries only once. Push the product yourself.</span>
             <% end %>
           </div>
         <% end %>
@@ -51,12 +51,12 @@
         <% if (activation = shop.scheduled_activation) %>
           <div class="flex flex-wrap items-center gap-2" id="scheduled-activation">
             <span class="text-muted">Scheduled run</span>
-            <span>set out to activate it <%= timestamp(activation.started_at) %>:</span>
+            <span><%= activation.status == "done" ? "activated it" : "tried to activate it" %>, <%= timestamp(activation.started_at) %>:</span>
             <%= activation.open? ? badge("under way", :warn) : badge(activation.status, activation.status == "done" ? :good : :bad) %>
             <% if activation.status == "unknown" %>
-              <span class="text-xs font-semibold text-error-ink">Its process stopped during the write. Look in the shop whether it is active.</span>
+              <span class="text-xs font-semibold text-error-ink">It stopped in the middle. Look in the shop whether the product is active.</span>
             <% elsif activation.status && activation.status != "done" %>
-              <span class="text-xs text-muted">The scheduled run does not try again: what is left is a person's activation.</span>
+              <span class="text-xs text-muted">It tries only once. Activate the product yourself.</span>
             <% end %>
           </div>
         <% elsif (outlook = shop.scheduled_activation_outlook) %>
@@ -64,9 +64,9 @@
           <div class="flex flex-wrap items-center gap-2 text-xs text-muted" id="scheduled-activation">
             <span class="text-sm">Scheduled run</span>
             <% if waits.nil? || waits.code == "waiting_time" %>
-              <span>In the stage activate the scheduled run activates this draft from <%= timestamp(due_at) %>, unless the product is paused.</span>
+              <span>The scheduled run activates this draft from <%= timestamp(due_at) %> on. To keep it as a draft, pause the product.</span>
             <% else %>
-              <span>The scheduled run does not activate this draft now: <%= waits.detail %></span>
+              <span>This draft is not activated by itself now. <%= waits.detail %></span>
             <% end %>
           </div>
         <% end %>
@@ -86,16 +86,16 @@
         <% shop.interrupted.each do |request| %>
           <p class="note note-review">
             A <%= request.dry_run? ? "reading" : "write" %> started <%= timestamp(request.started_at) %> and never finished.
-            <%= request.dry_run? ? "Nothing was written by it." : "What it sent is not known here: look at the product in the shop before anything is pushed again." %>
+            <%= request.dry_run? ? "Nothing was written by it." : "The app does not know what was sent. Look at the product in the shop before you push again." %>
           </p>
         <% end %>
         <% shop.unclaimed.each do |request| %>
           <p class="note note-review">
-            A <%= request.dry_run? ? "reading" : "write" %> asked for <%= timestamp(request.created_at) %> by <%= request.requested_by %> was not taken up within ten minutes: are the background jobs running?
+            A <%= request.dry_run? ? "reading" : "write" %> asked for <%= timestamp(request.created_at) %> by <%= request.requested_by %> has not started after ten minutes. The background jobs of the app may not be running.
             <% if request.combined? %>
-              If it is taken up later, it sends nothing. Read the shop (the button “Read the shop (dry run)”) and click again.
+              If it starts later, it sends nothing. Read the shop (the button “Read the shop (dry run)”) and click again.
             <% elsif !request.dry_run? %>
-              If it is taken up later, it checks everything again and goes ahead only while its dry run still holds.
+              If it starts later, it checks everything again first, and stops if something changed.
             <% end %>
           </p>
         <% end %>
@@ -126,7 +126,7 @@
             <%= form.button chain.label(shop.domain), type: "submit", name: nil, class: "btn btn-danger" %>
             <p class="text-xs text-muted">
               <%= Shopify::PushAndActivate::SENTENCES.fetch(chain.kind) %> in the live shop <span class="font-mono font-semibold text-ink"><%= shop.domain %></span>.
-              Nothing is asked again. Each write rests on a dry run made for you: the push below where it is your own and still holds, otherwise one this run makes first. Where that dry run finds something in the way, another plan, or a note or a step the push below does not show, the run stops without the write. It runs in the background and is not repeated when it fails.
+              You are not asked again. Before each write the app checks the shop. If it finds something that this page does not show, it stops and writes nothing more. It runs in the background, and is not repeated when it fails.
             </p>
           <% end %>
         <% elsif shop.configured? && !shop.busy? %>
@@ -146,7 +146,7 @@
                 <div class="flex flex-wrap items-center gap-3">
                   <% label = if shop.preview.activation? then "Activate the draft…" elsif shop.preview.maintenance? then "Write the stock and prices…" else "Push into the shop…" end %>
                   <%= link_to label, push_admin_product_shop_path(@product, preview: shop.preview.id), class: "btn btn-primary" %>
-                  <span class="text-xs text-muted">Opens a page that names what would be written. Nothing is sent before it is confirmed there.</span>
+                  <span class="text-xs text-muted">Opens a page that shows what would be written. Nothing is sent before you confirm it there.</span>
                 </div>
               <% else %>
                 <p class="text-muted"><%= link ? "A push, an activation, or keeping the stock is offered from the latest dry run." : "A push, or an activation, is offered from the latest dry run." %> <%= shop.push_refusal %></p>
@@ -155,14 +155,14 @@
 
             <div class="flex flex-wrap items-center gap-2">
               <%= button_to "Read the shop (dry run)", preview_admin_product_shop_path(@product), class: "btn btn-secondary", disabled: shop.busy? || !shop.configured?,
-                    title: "Asks the shop what it has for this product and works out what a push would send#{', after reading the supplier\'s listing again where it is too old for the starting stock' unless link}. Nothing is written to the shop." %>
+                    title: "Asks the shop what it has for this product and shows what a push would send#{', after reading the supplier\'s listing again where it is too old for the starting stock' unless link}. Nothing is written to the shop." %>
               <% if link %>
                 <%= button_to "Check stock and prices (dry run)", preview_admin_product_shop_path(@product, maintain: 1), class: "btn btn-secondary", disabled: shop.busy? || !shop.configured?,
                       title: "Reads the shop's stock and prices of each variant, and the supplier's listing where a refill is due, and says what keeping the stock and prices would write. Nothing is written to the shop." %>
               <% end %>
               <% if shop.activation_offered? %>
                 <%= button_to "Check the draft for activation (dry run)", preview_admin_product_shop_path(@product, activate: 1), class: "btn btn-secondary", disabled: shop.busy? || !shop.configured?,
-                      title: "Reads the draft the import created and says whether it is what the plan says. Nothing is written." %>
+                      title: "Reads the draft in the shop and says whether everything is the same as here. Nothing is written." %>
               <% end %>
             </div>
           </div>
@@ -171,20 +171,20 @@
         <%# A stock write of the scheduled run left the stock in doubt (#30, decision D): it waits for "Check stock and prices". %>
         <% if link && Imports::Automation::MaintenanceCheck.new.in_doubt?(shop.prepared) %>
           <p class="note note-error" id="stock-in-doubt">
-            A stock write of the scheduled run failed, did not read back, or has no outcome, and the shop does not show the number it started from:
-            the scheduled run leaves this product's stock alone until a person ran "Check stock and prices" for it.
+            The stock in the shop may be wrong: the scheduled run tried to change it, and the app cannot tell whether that worked.
+            Press "Check stock and prices (dry run)". Until then the scheduled run leaves this stock alone.
           </p>
         <% end %>
 
         <details class="disclosure">
           <summary><%= icon "chevron-right" %>What the dry runs do</summary>
           <div class="mt-1 space-y-1.5 text-xs text-muted">
-            <p>A dry run sends queries only<%= ", and reads the supplier's listing again where its last reading is older than #{FeedSettings.stock_supplier_max_age_hours} hours" unless link %>. It runs in the background; this page shows what it found.</p>
+            <p>A dry run only looks: it changes nothing in the shop<%= ". It also reads the supplier's listing again if the last reading is older than #{FeedSettings.stock_supplier_max_age_hours} hours" unless link %>. It runs in the background, and this page shows what it found.</p>
             <% if link %>
-              <p>Keeping the stock writes what the owner's rule wants<%= ", for a product the import created a higher price, its cost and warehouse location," if link.created? %> and the discounts entered below, the one way a price is lowered, and nothing else, and only from this dry run.</p>
+              <p>After "Check stock and prices (dry run)" you can write what it found: the stock<%= ", a higher price, the cost, the warehouse location" if link.created? %> and the discounts below. Nothing else is written. Only a discount lowers a price.</p>
             <% end %>
             <% if shop.activation_offered? %>
-              <p>A draft is activated only when it lacks nothing and differs in nothing from the plan, and only from this dry run. Until then customers do not see it.</p>
+              <p>After "Check the draft for activation (dry run)" you can activate the draft, if nothing is missing in the shop and everything is the same as here. Until then customers do not see it.</p>
             <% end %>
           </div>
         </details>
@@ -221,7 +221,7 @@
         <% if reading.nil? %>
           <p class="mt-1 text-muted">The shop has not been read for this product yet.</p>
         <% elsif shop.matches.empty? %>
-          <p class="mt-1 text-muted">The shop had nothing like this product: no SKU, no title, no product of the studio whose name agrees with this one's.</p>
+          <p class="mt-1 text-muted">The shop has nothing like this product: no equal SKU or title, and no similar name from this studio.</p>
         <% else %>
           <%# One table, laid out as a table from 40rem and stacked below it: a product, what it was found by, its SKU, what was decided and the two buttons under one another, so that no button is off the screen. Its roles are written out, because a table laid out as blocks loses them. %>
           <div class="mt-1 sm:overflow-x-auto">
@@ -264,7 +264,7 @@
               </tbody>
             </table>
           </div>
-          <p class="mt-2 text-xs text-muted">Only a person's word lifts what a product of the shop stands in the way of: "This is the product" links it, and a push then completes it; "Another statue" lets this product be created beside it; where the two would share a SKU or the title, this one is numbered ("2.0").</p>
+          <p class="mt-2 text-xs text-muted">"This is the product": the app links the two, and a push then only adds what is missing in the shop. "Another statue": this product can be created as a new one. If both would have the same SKU or title, this one gets a number ("2.0").</p>
         <% end %>
       </div>
 

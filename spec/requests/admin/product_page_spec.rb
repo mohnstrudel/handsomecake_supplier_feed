@@ -493,7 +493,7 @@ RSpec.describe "Admin product page", type: :request do
       end
 
       get tab(Product.last)
-      expect(section.text.squish).to include("Shopify is not configured: the shop cannot be read from here.")
+      expect(section.text.squish).to include("The app is not connected to the shop yet, so it cannot be read from here.")
       expect(dry_runs).to eq("Read the shop (dry run)" => true, "Check stock and prices (dry run)" => true, "Check the draft for activation (dry run)" => true)
     end
 

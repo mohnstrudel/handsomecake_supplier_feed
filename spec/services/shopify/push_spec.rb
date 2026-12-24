@@ -169,7 +169,7 @@ RSpec.describe Shopify::Push do
       push = confirmed(prepared, preview)
 
       expect(push).to have_attributes(status: "blocked", dry_run: false, steps: [], action: nil)
-      expect(push.problems).to eq([ { "code" => "preview_outdated", "detail" => "A decision about the product was made after the preview: read the shop again.", "blocks" => true } ])
+      expect(push.problems).to eq([ { "code" => "preview_outdated", "detail" => "Somebody changed something on this page after the dry run. Make the dry run again.", "blocks" => true } ])
       expect(shopify_requests).to be_empty
     end
 
@@ -181,7 +181,7 @@ RSpec.describe Shopify::Push do
       push = confirmed(prepared, preview)
 
       expect(push.status).to eq("blocked")
-      expect(push.problems).to include({ "code" => "preview_outdated", "detail" => "The product changed after the preview: read the shop again.", "blocks" => true })
+      expect(push.problems).to include({ "code" => "preview_outdated", "detail" => "The product changed after this dry run. Make the dry run again.", "blocks" => true })
       expect(shop.mutations).to be_empty
     end
 
@@ -194,7 +194,7 @@ RSpec.describe Shopify::Push do
       again = confirmed(prepared, preview)
 
       expect(again.status).to eq("blocked")
-      expect(again.problems.sole["detail"]).to eq("The product was read or pushed again after this preview: use the latest one.")
+      expect(again.problems.sole["detail"]).to eq("There is a newer dry run or push of this product. Use the latest one.")
       expect(shop.mutations).to be_empty
       expect(shop.products.size).to eq(1)
     end

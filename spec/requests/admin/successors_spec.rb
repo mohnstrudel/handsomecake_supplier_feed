@@ -151,8 +151,8 @@ RSpec.describe "Admin successor listings", type: :request do
       follow_redirect!
       expect(notice_text).to include("Paused")
       expect(panel.text.squish).to include("A successor listing lapsed", "The proposal of this listing as the successor of prepared product #{old.id}",
-                                           "a person paused the new listing", "It no longer holds the stock of the product of the shop",
-                                           "proposes it again where the rule still names the pair")
+                                           "a person paused the new listing", "The stock of the shop's product no longer waits for it",
+                                           "proposes it again if the two listings still fit together")
       expect(panel.css("form, img")).to be_empty
       expect(panel.css("a").map { |link| link["href"] }).to eq([ tab(old.supplier_product) ])
 
@@ -180,7 +180,7 @@ RSpec.describe "Admin successor listings", type: :request do
       expect(queued).to eq([ old.id ])
 
       follow_redirect!
-      expect(notice_text).to include("Joined: prepared product #{old.id} reads listing #{candidate.product_id} now")
+      expect(notice_text).to include("Joined. The product of the shop now follows the new listing")
       expect(page.text.squish).to include("Key #{old.import_key}")
       expect(panel.text.squish).to include("joined", "This product reads listing #{candidate.product_id}", "Joined by owner@example.com on a person's decision")
       expect(panel.css("form").map { |form| form["action"] }).to eq([ "/admin/products/#{candidate.product_id}/preparation/successors/#{candidate.id}/join" ])
@@ -196,7 +196,7 @@ RSpec.describe "Admin successor listings", type: :request do
       expect(fresh.reload).to have_attributes(hold: nil, supplier_product: candidate.product)
       expect(queued).to contain_exactly(old.id, fresh.id)
       follow_redirect!
-      expect(notice_text).to include("Join undone")
+      expect(notice_text).to include("Undone. The product of the shop follows its old listing again")
     end
 
     it "says why it cannot be made, and changes nothing" do

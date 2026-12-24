@@ -357,7 +357,7 @@ RSpec.describe Imports::Decisions do
       image = prepared.images.second
       expect(image).to have_attributes(status: "manual_review", reasons: %w[possible_minor])
 
-      expect { decisions(prepared).decide_image(image, "approved") }.to raise_error(Imports::Error, "This image may show a minor in a sexualised way; it can only be left out.")
+      expect { decisions(prepared).decide_image(image, "approved") }.to raise_error(Imports::Error, "This image may show a minor in a sexualised way. It can only be left out.")
       expect(image.reload).to have_attributes(status: "manual_review", decision: nil)
       expect(prepared.reload.state).to eq("review")
       expect(prepared.decisions).to be_empty
@@ -469,7 +469,7 @@ RSpec.describe Imports::Decisions do
       other = prepare(listing(original_title: "Elden Ring Malenia 1/4 Scale Statue", character: "Malenia", scale: "1:4")).prepared
       decisions(other).link_shop_product(shop_id)
 
-      expect { decisions(prepared).link_shop_product(shop_id) }.to raise_error(Imports::Error, "Prepared product #{other.id} is linked to this product of the shop.")
+      expect { decisions(prepared).link_shop_product(shop_id) }.to raise_error(Imports::Error, "Another product here (number #{other.id}) is linked to this product of the shop already.")
       expect(prepared.reload.shop_product).to be_nil
     end
 
@@ -499,7 +499,7 @@ RSpec.describe Imports::Decisions do
     it "is not made to a product a person said is another statue: that is taken back first, not silently" do
       decisions(prepared).declare_other_statue(shop_id, basis: "similar")
 
-      expect { decisions(prepared).link_shop_product(shop_id) }.to raise_error(Imports::Error, "#{shop_id} was said to be another statue than this product. Take that back first.")
+      expect { decisions(prepared).link_shop_product(shop_id) }.to raise_error(Imports::Error, "You said #{shop_id} is another statue. Press \"Take back\" first.")
       expect(prepared.reload.shop_product).to be_nil
       expect(prepared.other_statues.sole.shopify_product_id).to eq(shop_id)
     end
@@ -531,7 +531,7 @@ RSpec.describe Imports::Decisions do
     it "is not said of the product this one is linked to" do
       decisions(prepared).link_shop_product(shop_id)
 
-      expect { decisions(prepared).declare_other_statue(shop_id, basis: "title") }.to raise_error(Imports::Error, /linked to #{shop_id}: that is this product/)
+      expect { decisions(prepared).declare_other_statue(shop_id, basis: "title") }.to raise_error(Imports::Error, /#{shop_id} is linked as this product/)
       expect(prepared.reload.other_statues).to be_empty
     end
 
@@ -563,7 +563,7 @@ RSpec.describe Imports::Decisions do
       decisions(prepared).declare_other_statue(shop_id, basis: "sku", skus: %w[dragon-studio-messmer])
       prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7002", origin: "created", linked_by: "import")
 
-      expect { decisions(prepared).withdraw_other_statue(shop_id) }.to raise_error(Imports::Error, /what was said about #{shop_id} stays/)
+      expect { decisions(prepared).withdraw_other_statue(shop_id) }.to raise_error(Imports::Error, /what you said about #{shop_id} stays/)
       expect(prepared.reload.other_statues.size).to eq(1)
     end
 

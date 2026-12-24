@@ -80,7 +80,7 @@ RSpec.describe "Admin image order", type: :request do
 
     expect(prepared.reload.state).to eq("ready")
     expect(page.at_css("[data-order-pending]").text.squish).to eq(
-      "The image order waits (ai budget): the shop keeps the supplier's order meanwhile; the product is ready without it."
+      "The image order waits: the AI budget is used up. Until then the supplier's order is used, and the product can be pushed all the same."
     )
   end
 
@@ -117,7 +117,7 @@ RSpec.describe "Admin image order", type: :request do
 
     expect { patch place_image_admin_product_preparation_path(product, undecided, place: "first") }.not_to have_enqueued_job(ProductPreparationJob)
     follow_redirect!
-    expect(alert_text).to eq("Only an approved image can be placed.")
+    expect(alert_text).to eq("Only an approved image can get a place.")
     expect(prepared.reload.first_image_sha256).not_to eq(undecided.sha256)
   end
 
@@ -143,7 +143,7 @@ RSpec.describe "Admin image order", type: :request do
 
     patch place_image_admin_product_preparation_path(product, images(prepared)[1], place: "first")
     follow_redirect!
-    expect(alert_text).to eq("The shop has this product: its images keep the order they have there.")
+    expect(alert_text).to eq("The shop has this product already, so its images keep the order they have there.")
   end
 
   # A place a person set before the shop had the product (#77, PR 4): no image carries it, since the shop keeps its own

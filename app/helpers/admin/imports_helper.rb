@@ -2,50 +2,24 @@ module Admin
   module ImportsHelper
     include DashboardHelper
 
-    # How a reason that cannot simply be accepted goes away.
-    REASON_HINTS = {
-      "no_variants" => "The supplier's listing has no variant. Re-fetch it on the supplier tab.",
-      "full_price_unknown" => "The supplier states no full price. Nothing is priced from a deposit.",
-      "currency_not_usd" => "The supplier's price is not in USD.",
-      "variant_values_missing" => "Set edition, colour or scale of the variants below from the shop's lists, or create the entry in Shopify and read the shop's entries again.",
-      "variant_values_unconfirmed" => "Check the edition and colour proposed below: correct them, or finish the review to accept them.",
-      "manual_price_required" => "Set the price of the variant below.",
-      "shipping_cost_required" => "Enter the shipping cost of the variant below, next to its price.",
-      "no_images" => "The listing has no image.",
-      "no_approved_image" => "No image may be used. Decide about the images below.",
-      "images_need_review" => "Decide about the images below: approve them or leave them out.",
-      "franchise_unknown" => "Choose the franchise below.",
-      "franchise_unconfirmed" => "Confirm the franchise under Franchises, or choose another one below.",
-      "character_missing" => "Enter the character below.",
-      "studio_missing" => "Enter the studio below.",
-      "possible_duplicate" => "Another prepared product has this SKU. Exclude one of the two, or give this variant its own SKU.",
-      "sku_not_unique" => "Two variants would share a SKU. Give one of them its own edition, colour or SKU.",
-      "sku_incomplete" => "A SKU needs studio, character and edition.",
-      "copy_refused" => "The model wrote no description. Write one below.",
-      "supplier_listing_gone" => "The supplier's listing is gone.",
-      "successor_undecided" => "Decide in \"A successor listing\" below: the same statue joins the product of the shop, another statue is prepared as a product of its own.",
-      "manual_review" => "Finish the review when you have looked at it."
-    }.freeze
-
+    # Why a part of the preparation could not run, in words a person knows (ImportStep#blocked_reason).
     BLOCKED_REASONS = {
-      "ai_disabled" => "model work is switched off (IMPORT_AI_ENABLED)",
-      "ai_not_configured" => "no model API key is set (OPENAI_API_KEY)",
-      "ai_budget" => "the model budget is used up",
-      "ai_product_budget" => "the product's own model budget is used up (AI_MAX_COST_PER_PRODUCT_USD, 30 days)",
-      "ai_account" => "the model provider rejected the key or the account has no credit",
-      "ai_price_unknown" => "the model has no price in config/ai_model_prices.yml",
-      "no_exchange_rate" => "no recent ECB exchange rate is stored",
-      "picture_changed" => "a photo is no longer the file the content review approved: the next run reviews the images again",
-      "successor_busy" => "a person is at the product of the shop it would join, or another process works on it: the next run tries again"
+      "ai_disabled" => "the AI is switched off in the settings (IMPORT_AI_ENABLED)",
+      "ai_not_configured" => "the AI has no key yet (OPENAI_API_KEY)",
+      "ai_budget" => "the AI budget is used up",
+      "ai_product_budget" => "the AI budget of this product is used up (AI_MAX_COST_PER_PRODUCT_USD, 30 days)",
+      "ai_account" => "the AI provider refuses the key, or the account has no credit left",
+      "ai_price_unknown" => "the app does not know what this AI model costs (config/ai_model_prices.yml)",
+      "no_exchange_rate" => "there is no recent exchange rate yet",
+      "picture_changed" => "a photo at the supplier changed: the next run checks the images again",
+      "successor_busy" => "somebody is working on the product in the shop it may belong to: the next run tries again"
     }.freeze
 
     FIELD_CLASS = "field block w-full".freeze
 
-    def reason_hint(code) = REASON_HINTS[code.to_s]
-
     def blocked_reason_text(reason)
       return nil if reason.blank?
-      return "waits for the step \"#{reason.delete_prefix('waiting_for_')}\"" if reason.start_with?("waiting_for_")
+      return "waits for #{PlainWords.step(reason.delete_prefix('waiting_for_'))}" if reason.start_with?("waiting_for_")
 
       BLOCKED_REASONS.fetch(reason, reason.tr("_", " "))
     end
@@ -102,11 +76,6 @@ module Admin
       "model_concerns" => "Read findings", "product_type_unclear" => "Read findings", "analysis_refused" => "Read findings", "manual_review" => "Read findings"
     }.freeze
 
-    # Codes whose words are not the code's own.
-    REASON_WORDS = {
-      "manual_exclusion" => "Excluded by a person", "joined" => "Joined into another product", "manual_review" => "Review asked for by a person"
-    }.freeze
-
     # A reason's colour, which only supports its words.
     REASON_TONES = { excluded: "text-error-ink", failed: "text-error-ink", gap: "text-review-ink", doubt: "text-muted", waiting: "text-info-ink" }.freeze
 
@@ -119,12 +88,12 @@ module Admin
     # steps stored them); without one, the step that failed or waits
     # (step_note, Admin::ImportList#step_notes). nil where nothing is open.
     def main_reason(prepared, step_note = nil)
-      return reason(prepared.exclusion_reasons.first, :excluded) if prepared.excluded? && prepared.exclusion_reasons.any?
+      return reason(prepared, prepared.exclusion_reasons.first, :excluded) if prepared.excluded? && prepared.exclusion_reasons.any?
 
       open = prepared.open_review_reasons
       gap = open.find { |entry| !Imports::State::ACKNOWLEDGEABLE.include?(entry["code"]) }
-      return reason(gap, :gap) if gap
-      return reason(open.first, :doubt) if open.any?
+      return reason(prepared, gap, :gap) if gap
+      return reason(prepared, open.first, :doubt) if open.any?
 
       step_reason(prepared, step_note)
     end
@@ -137,10 +106,8 @@ module Admin
       (entries.map { |entry| entry["code"].to_s }.uniq - [ main.code ]).size
     end
 
-    # A code in words: "SKU incomplete", "Currency not USD", "Variant values missing".
-    def reason_words(code)
-      REASON_WORDS.fetch(code.to_s) { code.to_s.humanize.gsub(/\bsku(s?)\b/i, "SKU\\1").gsub(/\busd\b/i, "USD") }
-    end
+    # What a code is called: "SKU missing", "Edition, colour or scale missing" (PlainWords::Reasons).
+    def reason_words(code) = PlainWords::Reasons.label(code)
 
     # The line of Shop import's status bar on the model work (owner, decision
     # T), as [words, tone], or nil while model work is on and both budgets
@@ -148,7 +115,7 @@ module Admin
     # amber where a key is missing or a budget is used up.
     def model_work_note(blocker, budget)
       if blocker
-        [ "Model work is off: #{blocked_reason_text(blocker)}.", blocker == "ai_disabled" ? :neutral : :warn ]
+        [ "No AI at the moment: #{blocked_reason_text(blocker)}.", blocker == "ai_disabled" ? :neutral : :warn ]
       elsif (stopping = budget_stopping(budget))
         [ budget_stop(budget), stopping[1] == :none ? :neutral : :warn ]
       end
@@ -162,25 +129,27 @@ module Admin
 
     private
 
-    def reason(entry, kind)
+    # The label in the row, and what is missing as its title: what to do is on the product's page.
+    def reason(prepared, entry, kind)
       code = entry["code"].to_s
       detail = entry["detail"].to_s.presence
-      label = code == "model_concerns" && detail ? detail.split(" | ").first.truncate(CONCERN_LENGTH) : reason_words(code)
-      Reason.new(code: code, label: label, title: detail, tone: REASON_TONES.fetch(kind), anchor: REASON_SECTIONS[code],
-                 action: REASON_ACTIONS.fetch(code, "Open"))
+      concern = detail if code == "model_concerns"
+      label = concern ? concern.split(" | ").first.truncate(CONCERN_LENGTH) : reason_words(code)
+      Reason.new(code: code, label: label, title: concern || PlainWords::Reasons.call([ entry ], prepared: prepared, look_up: false).first.says,
+                 tone: REASON_TONES.fetch(kind), anchor: REASON_SECTIONS[code], action: REASON_ACTIONS.fetch(code, "Open"))
     end
 
     def step_reason(prepared, note)
       return nil unless note && prepared.state.in?(%w[failed waiting])
 
-      step = "\u201c#{note.step}\u201d"
+      part = PlainWords.step(note.step)
       if note.failed?
-        Reason.new(code: "step_failed", label: "Step #{step} failed", title: nil, tone: REASON_TONES[:failed], anchor: nil, action: "Open")
+        Reason.new(code: "step_failed", label: "Failed at #{part}", title: nil, tone: REASON_TONES[:failed], anchor: nil, action: "Open")
       else
         waiting = note.blocked_reason.to_s
-        label = if waiting.start_with?("waiting_for_") then "Waits for the step \u201c#{waiting.delete_prefix('waiting_for_')}\u201d"
+        label = if waiting.start_with?("waiting_for_") then "Waits for #{PlainWords.step(waiting.delete_prefix('waiting_for_'))}"
         elsif waiting.present? then "Waits: #{blocked_reason_text(waiting)}"
-        else "Step #{step} waits"
+        else "Waits at #{part}"
         end
         Reason.new(code: "step_waiting", label: label, title: nil, tone: REASON_TONES[:waiting], anchor: nil, action: "Open")
       end

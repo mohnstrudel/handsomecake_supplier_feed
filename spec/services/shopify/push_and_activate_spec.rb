@@ -217,7 +217,7 @@ RSpec.describe Shopify::PushAndActivate do
       waits = "The shop has not granted the app write_publications: release a version of the app with these scopes and approve them in the shop. A write would be refused. " \
               "Once the shop granted them, read the shop (the button \"Read the shop (dry run)\")."
       expect(offer(prepared)).to have_attributes(basis: last, refusal: waits, kind: :push)
-      expect(page_says(prepared)).to eq("Nothing was written: reading the shop again noted something the page had not shown (scopes_missing). #{waits}")
+      expect(page_says(prepared)).to eq("Nothing was written: reading the shop again noted something the page had not shown (The app lacks a permission). #{waits}")
       expect(Shopify::Overview.new(prepared.reload).chain_refusal_said?(page_says(prepared))).to be(false)
     end
 

@@ -561,8 +561,8 @@ RSpec.describe "Admin products", type: :request do
 
         expect(page.at_css("table thead th[data-cell='shop']").text.strip).to eq("Shop")
         {
-          "Alpha Messmer Statue" => [ "text-success-solid", "In the shop: active, read 19 Nov 2026 11:10 UTC, created by the import", alpha, "Active" ],
-          "Charlie Delisted Bust" => [ "text-success-solid", "In the shop: draft, read 19 Nov 2026 09:10 UTC, the shop had it", charlie, "Draft" ],
+          "Alpha Messmer Statue" => [ "text-success-solid", "In the shop: active, read 19 Nov 2026 11:10 UTC, created by the app", alpha, "Active" ],
+          "Charlie Delisted Bust" => [ "text-success-solid", "In the shop: draft, read 19 Nov 2026 09:10 UTC, the shop had it before", charlie, "Draft" ],
           "Bravo Naruto Figure" => [ "text-line-strong", "Not in the shop", bravo, "Not in shop" ],
           "Delta Pending Import" => [ "text-line-strong", "Not in the shop: not prepared yet", nil, "Not prepared" ],
           "Echo Failed Fetch" => [ "text-line-strong", "Not in the shop: not prepared yet", nil, "Not prepared" ]
@@ -590,7 +590,7 @@ RSpec.describe "Admin products", type: :request do
 
         get "/admin/products"
 
-        expect(shop_cells.fetch("Golf Unread Statue").at_css(".sr-only").text).to eq("In the shop: status not read yet, the shop had it")
+        expect(shop_cells.fetch("Golf Unread Statue").at_css(".sr-only").text).to eq("In the shop: status not read yet, the shop had it before")
         expect(css_classes(shop_cells.fetch("Golf Unread Statue").at_css("svg"))).to include("text-success-solid")
       end
 

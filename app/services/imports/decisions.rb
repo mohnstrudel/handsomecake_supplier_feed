@@ -43,7 +43,7 @@ module Imports
     # Sets fields of the product and locks them against later runs. Only
     # fields whose value differs are touched. Returns their names.
     def correct(attributes)
-      raise Error, "An image is placed with its buttons." if attributes.to_h.stringify_keys.keys.intersect?(PLACES.values)
+      raise Error, "Use the buttons at the image to choose its place." if attributes.to_h.stringify_keys.keys.intersect?(PLACES.values)
 
       change("correct") do
         changed = differing(@prepared, attributes)
@@ -104,7 +104,7 @@ module Imports
       change("correct_version_lines") do
         variants = @prepared.active_variants.to_a
         unknown = (texts.keys + translations.values.flat_map(&:keys)).uniq - VersionLines.labels(variants.map(&:edition))
-        raise Error, "No variant of the product holds #{unknown.map { |label| "\"#{label.truncate(PreparedVersionLine::LABEL_LIMIT)}\"" }.to_sentence}: there is no line to write." if unknown.any?
+        raise Error, "No variant of the product holds #{unknown.map { |label| "\"#{label.truncate(PreparedVersionLine::LABEL_LIMIT)}\"" }.to_sentence}, so there is no line to write." if unknown.any?
 
         changed = texts.filter_map do |label, text|
           if text && text.size > PreparedVersionLine::LIMIT
@@ -188,8 +188,8 @@ module Imports
 
       change("place_image") do
         image.reload
-        raise Error, "The shop has this product: its images keep the order they have there." if @prepared.shop_product
-        raise Error, "Only an approved image can be placed." unless image.approved? && image.sha256.present?
+        raise Error, "The shop has this product already, so its images keep the order they have there." if @prepared.shop_product
+        raise Error, "Only an approved image can get a place." unless image.approved? && image.sha256.present?
         next nil if @prepared.public_send(field) == image.sha256 && @prepared.locked?(field)
 
         other = (PLACES.values - [ field ]).sole
@@ -281,12 +281,12 @@ module Imports
       change("link_shop_product", lapsing: true) do
         link = @prepared.shop_product
         next nil if link&.shopify_product_id == id
-        raise Error, "The product is linked to #{link.shopify_product_id} already. Remove that link first." if link
+        raise Error, "This product is linked to #{link.shopify_product_id} already. Press \"Remove link\" first." if link
         # Two decisions that contradict each other: neither is removed silently.
-        raise Error, "#{id} was said to be another statue than this product. Take that back first." if @prepared.other_statues.exists?(shopify_product_id: id)
+        raise Error, "You said #{id} is another statue. Press \"Take back\" first." if @prepared.other_statues.exists?(shopify_product_id: id)
 
         other = ShopProduct.find_by(shopify_product_id: id)
-        raise Error, "Prepared product #{other.prepared_product_id} is linked to this product of the shop." if other
+        raise Error, "Another product here (number #{other.prepared_product_id}) is linked to this product of the shop already." if other
 
         @prepared.create_shop_product!(shopify_product_id: id, origin: "existing", basis: basis.to_s, title: title.to_s.squish.presence, linked_by: @by)
         { "shop_product" => id, "basis" => basis.to_s }
@@ -300,13 +300,13 @@ module Imports
     def unlink_shop_product
       change("unlink_shop_product", lapsing: true) do
         link = @prepared.shop_product or next nil
-        raise Error, "The import created this product in the shop: the link stays." if link.created?
+        raise Error, "The app created this product in the shop, so the link stays." if link.created?
         # What the import knows of the variants' stock rests on the link.
         if link.shop_variants.any? { |variant| variant.managed? || variant.stock_entries.exists? || variant.purchases.exists? }
-          raise Error, "The stock of this product was taken over, or purchases were recorded for it: the link stays."
+          raise Error, "The app keeps the stock of this product, or purchases were entered for it, so the link stays."
         end
         # A discount rests on the variant it is for, and so does the price a run put back.
-        raise Error, "A discount was entered for a variant of this product: the link stays." if link.shop_variants.any? { |variant| variant.discounts.exists? }
+        raise Error, "A discount was entered for this product, so the link stays." if link.shop_variants.any? { |variant| variant.discounts.exists? }
 
         link.shop_variants.each(&:destroy!)
         link.shop_variants.reset
@@ -330,7 +330,7 @@ module Imports
 
       change("declare_other_statue") do
         if @prepared.shop_product&.shopify_product_id == id
-          raise Error, "The product is linked to #{id}: that is this product, not another statue. Remove the link first."
+          raise Error, "#{id} is linked as this product, so it cannot be another statue. Press \"Remove link\" first."
         end
         next nil if @prepared.other_statues.exists?(shopify_product_id: id)
 
@@ -349,7 +349,7 @@ module Imports
       change("withdraw_other_statue") do
         other = @prepared.other_statues.find_by(shopify_product_id: id) or next nil
         if (link = @prepared.shop_product)
-          raise Error, "The product is linked to #{link.shopify_product_id}: what was said about #{id} stays. Remove the link first, where that is possible."
+          raise Error, "This product is linked to #{link.shopify_product_id}, so what you said about #{id} stays."
         end
 
         other.destroy!
@@ -368,11 +368,11 @@ module Imports
     def record_purchase(shop_variant, quantity:, purchased_on:, reference: nil, source: "manual")
       raise Error, "Unknown source." unless %w[manual file].include?(source.to_s)
 
-      quantity = whole(quantity, "A purchase is a whole number of units above 0.")
-      raise Error, "A purchase is a whole number of units above 0." unless quantity.positive?
+      quantity = whole(quantity, "Enter how many units you bought: a whole number, 1 or more.")
+      raise Error, "Enter how many units you bought: a whole number, 1 or more." unless quantity.positive?
 
       date = day(purchased_on)
-      raise Error, "A purchase is not dated in the future." if date > FeedSettings.business_day
+      raise Error, "The date of a purchase cannot be in the future." if date > FeedSettings.business_day
 
       reference = reference.to_s.squish.truncate(100).presence
       change("record_purchase") do
@@ -381,7 +381,7 @@ module Imports
         if same
           next nil if same.quantity == quantity && same.purchased_on == date
 
-          raise Error, "#{reference} is recorded with #{same.quantity} units on #{same.purchased_on.iso8601}: void that purchase first."
+          raise Error, "#{reference} is saved already, with #{same.quantity} units on #{same.purchased_on.iso8601}. Void that purchase first."
         end
 
         purchase = variant.purchases.create!(quantity: quantity, purchased_on: date, reference: reference, source: source.to_s, entered_by: @by)
@@ -418,18 +418,18 @@ module Imports
       units = units.to_h.transform_keys(&:to_i)
       seen = seen.to_h.transform_keys(&:to_i)
       change("take_over_stock") do
-        link = @prepared.shop_product or raise Error, "The product is not linked to a product of the shop."
-        raise Error, "The import created this product: its stock is the import's from the start." if link.created?
+        link = @prepared.shop_product or raise Error, "This product is not linked to a product of the shop yet."
+        raise Error, "The app created this product, so it keeps the stock already." if link.created?
 
         observed = link.shop_variants.reject(&:managed?)
-        raise Error, "There is nothing to take over: no variant of the shop's product was paired, or every one is the import's already." if observed.empty?
+        raise Error, "There is nothing to take over: the app keeps the stock of every variant already, or it knows none of the shop's variants." if observed.empty?
 
-        location = Shopify::References.new.stock_location&.shop_id or raise Error, "The shop has no single location for the stock: nothing is taken over."
+        location = Shopify::References.new.stock_location&.shop_id or raise Error, "The app cannot tell at which location the stock is, so nothing was taken over. Check the locations in Shopify."
         observed.each { |variant| check_reading!(variant, units, seen, location, now) }
         today = FeedSettings.business_day(now)
         export = Stock::Storemate::Holdings.current
         taken = observed.map do |variant|
-          own = whole(units[variant.id], "Say how many units the owner has of #{variant.sku || variant.shopify_variant_id}: a whole number, 0 or more.")
+          own = whole(units[variant.id], "Enter how many units of #{variant.sku || variant.shopify_variant_id} you have yourself: a whole number, 0 or more.")
           variant.update!(managed_since: now, managed_by: @by, purchases_count_from: today + 1, location_id: location)
           variant.stock_entries.create!(
             reason: "take_over", quantity_before: nil, quantity_after: variant.shop_available, change: variant.shop_available, location_id: location,
@@ -459,14 +459,14 @@ module Imports
     def set_discount(shop_variant, amount:, ends_on: nil)
       amount = discount_amount(amount)
       last_day = ends_on.to_s.strip.empty? ? nil : day(ends_on)
-      raise Error, "The last day of a discount is today or later." if last_day && last_day < FeedSettings.business_day
+      raise Error, "The last day of a discount must be today or later." if last_day && last_day < FeedSettings.business_day
 
       change("set_discount") do
         variant = own_variant!(shop_variant)
         discount = variant.discounts.not_closed.first
         regular = discount&.written? ? discount.regular_price_eur : (variant.prepared_variant.price_eur if variant.shop_product.created?)
         if regular && amount >= regular
-          raise Error, "#{variant.sku || variant.shopify_variant_id}: a discount of #{Shopify::ProductPlan.amount(amount)} is not below the regular price #{Shopify::ProductPlan.amount(regular)}."
+          raise Error, "#{variant.sku || variant.shopify_variant_id}: a discount of #{Shopify::ProductPlan.amount(amount)} EUR is too large, because the price is #{Shopify::ProductPlan.amount(regular)} EUR."
         end
         next nil if discount && !discount.ended? && discount.amount_eur == amount && discount.ends_on == last_day
 
@@ -511,7 +511,7 @@ module Imports
       successor = side!(candidate)
       change_both("join_successor", successor) do
         candidate.reload
-        raise Error, "The proposal is #{candidate.status} already." unless candidate.open?
+        raise Error, "This was decided already (#{candidate.status}). Load the page again." unless candidate.open?
 
         pairs = joinable!(candidate, successor, automatic: automatic, carried_by: carried_by)
         Successors::Join.new(@prepared, successor).join(candidate, pairs: pairs, carried_by: carried_by, by: @by, automatic: automatic, run_key: run_key)
@@ -524,7 +524,7 @@ module Imports
       successor = side!(candidate)
       change_both("refuse_successor", successor) do
         candidate.reload
-        raise Error, "The proposal is #{candidate.status} already." unless candidate.open?
+        raise Error, "This was decided already (#{candidate.status}). Load the page again." unless candidate.open?
 
         candidate.update!(status: "refused", decided_by: @by, decided_at: Time.current)
         shared = { "candidate" => candidate.id, "listing" => candidate.product_id, "former_listing" => candidate.former_product_id }.compact
@@ -538,17 +538,17 @@ module Imports
     # the product since the join names the listing it no longer reads: it
     # lapses.
     def undo_join(candidate)
-      raise Error, "Only a person undoes a join." if @by == Successors::AUTOMATIC
+      raise Error, "Only a person can undo this." if @by == Successors::AUTOMATIC
 
       successor = side!(candidate)
       change_both("undo_join", successor, lapsing: true) do
         candidate.reload
-        raise Error, "The proposal is #{candidate.status}, not joined." unless candidate.joined?
+        raise Error, "There is nothing to undo (#{candidate.status}). Load the page again." unless candidate.joined?
 
         log = @prepared.decisions.where(action: "join_successor").where("details->>'candidate' = ?", candidate.id.to_s).order(:id).last or
-          raise Error, "The join is not in the log of this product."
+          raise Error, "The app no longer knows what this product was before, so it cannot be undone."
         unless @prepared.primary_source&.product_id == log.details["listing"]
-          raise Error, "The product reads another listing than the one it was joined with; the join cannot be undone."
+          raise Error, "This product follows another listing by now, so it cannot be undone."
         end
 
         Successors::Join.new(@prepared, successor).undo(candidate, log, by: @by)
@@ -568,8 +568,8 @@ module Imports
 
       row = @prepared.version_lines.find_by(label: label)
       return false if row.nil? && text.nil?
-      raise Error, "Line #{label}: the English line changed meanwhile. Load the page again and check the #{name} one." if of != :any && row&.text != of
-      raise Error, "Line #{label} (#{name}): there is no English line it could be the translation of. Write that first." if text && row&.text.blank?
+      raise Error, "Line #{label}: the English line changed in the meantime. Load the page again and check the #{name} line." if of != :any && row&.text != of
+      raise Error, "Line #{label} (#{name}): there is no English line yet. Write that first." if text && row&.text.blank?
       return false if row.translation(language) == text && !row.translation_outdated?(language)
 
       row.correct(PreparedVersionLine.field_of(language) => row.translated(text))
@@ -603,27 +603,27 @@ module Imports
     end
 
     def not_joined!
-      raise Error, "The product was joined into another product of the shop; only the undo on that product ends it." if @prepared.joined?
+      raise Error, "This listing belongs to another product of the shop. To end that, press \"Undo\" on the page of that product." if @prepared.joined?
     end
 
     # What must hold, under both locks, for a join; returns the pairs of
     # variants, worked out again from the rows.
     def joinable!(candidate, successor, automatic:, carried_by:)
       raise Error, "The product of the shop is on hold. Release it first." if @prepared.held?
-      raise Error, "This product is not in the shop: only a product of the shop takes a successor." if @prepared.shop_product.nil?
-      raise Error, "The new listing's product is in the shop itself: two products of the shop are a person's work there." if successor.shop_product
+      raise Error, "This product is not in the shop, so no new listing can be joined to it." if @prepared.shop_product.nil?
+      raise Error, "The new listing is in the shop as a product already. Put the two together in Shopify." if successor.shop_product
       raise Error, "The new listing was joined already." if successor.joined?
       if successor.other_statues.any? { |row| row.shopify_product_id == @prepared.shop_product.shopify_product_id }
-        raise Error, "A person said the product of the shop is another statue than the new listing."
+        raise Error, "Somebody said that the two are different statues."
       end
-      raise Error, "The new listing is no longer the one proposed." unless successor.supplier_product&.id == candidate.product_id
-      raise Error, "The product reads another listing than the one proposed." unless @prepared.supplier_product&.id == candidate.former_product_id
+      raise Error, "The new listing changed in the meantime. Load the page again." unless successor.supplier_product&.id == candidate.product_id
+      raise Error, "This product follows another listing by now. Load the page again." unless @prepared.supplier_product&.id == candidate.former_product_id
 
       rule = Successors::Rule.new
-      pairing = rule.pairing(@prepared, successor) or raise Error, "No variant of the new listing pairs with one of the product's."
+      pairing = rule.pairing(@prepared, successor) or raise Error, "The variants of the two listings do not match: none has the same scale, edition and colour."
       return pairing.pairs unless automatic
 
-      raise Error, "The new listing's product is on hold." if successor.held?
+      raise Error, "The new listing is on hold. Release it first." if successor.held?
 
       candidates = rule.predecessors(successor)
       candidate_now = candidates.find { |found| found.product.id == @prepared.id }
@@ -706,13 +706,13 @@ module Imports
 
       if value.is_a?(String)
         text = value.strip
-        raise Error, "A discount is an amount in EUR such as 50 or 49,90." unless text.match?(CorrectionForm::PRICE)
+        raise Error, "Enter the discount in EUR, for example 50 or 49,90." unless text.match?(CorrectionForm::PRICE)
 
         value = BigDecimal(text.tr(",", "."))
       end
       amount = BigDecimal(value)
-      raise Error, "A discount is an amount in EUR above 0." unless amount.positive?
-      raise Error, "A discount is an amount in EUR with at most two decimals." unless (amount * 100).frac.zero?
+      raise Error, "The discount must be more than 0 EUR." unless amount.positive?
+      raise Error, "The discount can have two digits after the comma at most." unless (amount * 100).frac.zero?
 
       amount
     end
@@ -730,15 +730,15 @@ module Imports
       raise ArgumentError, "manual_shipping_cost_eur must be a BigDecimal, an Integer or nil, not #{amount.class}" unless amount.nil? || amount.is_a?(BigDecimal) || amount.is_a?(Integer)
 
       if variant.supplier_price_usd.nil?
-        raise Error, "#{variant.name}: the supplier states no full price, so there is no cost a shipping cost could be part of."
+        raise Error, "#{variant.name}: the supplier's full price is missing, so a shipping cost cannot be used."
       end
       unless variant.manual_shipping?
-        raise Error, "#{variant.name}: #{variant.supplier_price_usd.to_s('F')} USD at the supplier, and for that the price rules name the shipping. " \
-                     "A person enters the shipping cost only from #{Pricing::Rules::MANUAL_FROM_USD} USD on."
+        raise Error, "#{variant.name}: #{variant.supplier_price_usd.to_s('F')} USD at the supplier. The app works out the shipping for this price by itself. " \
+                     "You enter it only from #{Pricing::Rules::MANUAL_FROM_USD} USD on."
       end
       return if amount.nil?
-      raise Error, "Shipping cost: an amount in EUR, 0 or more." if amount.negative?
-      raise Error, "Shipping cost: an amount in EUR with at most two decimals." unless (amount.to_r * 100).denominator == 1
+      raise Error, "Enter the shipping cost in EUR, 0 or more." if amount.negative?
+      raise Error, "The shipping cost can have two digits after the comma at most." unless (amount.to_r * 100).denominator == 1
     end
 
     # What StoreMate's export in use proposed for the variant, for the log;
@@ -750,17 +750,17 @@ module Imports
 
     def check_reading!(variant, units, seen, location, now)
       name = variant.sku || variant.shopify_variant_id
-      raise Error, "Say how many units the owner has of #{name}." unless units.key?(variant.id)
-      raise Error, "The shop's stock of #{name} was not read: read it first." if variant.shop_available.nil? || variant.shop_read_at.nil?
-      raise Error, "The shop's stock of #{name} was read at another location than the one the import keeps stock at: read it again." if variant.location_id != location
+      raise Error, "Enter how many units of #{name} you have yourself." unless units.key?(variant.id)
+      raise Error, "The shop's stock of #{name} is not known yet. Press \"Check stock and prices (dry run)\" first." if variant.shop_available.nil? || variant.shop_read_at.nil?
+      raise Error, "The shop's stock of #{name} was read at another location. Press \"Check stock and prices (dry run)\" again." if variant.location_id != location
       if variant.shop_read_at < now - Shopify::Preview::MAX_AGE
-        raise Error, "The shop's stock of #{name} was read more than #{Shopify::Preview::MAX_AGE.in_minutes.to_i} minutes ago: read it again."
+        raise Error, "The shop's stock of #{name} was read more than #{Shopify::Preview::MAX_AGE.in_minutes.to_i} minutes ago. Press \"Check stock and prices (dry run)\" again."
       end
       return if seen[variant.id].to_s.present? && Time.iso8601(seen[variant.id].to_s).to_r == variant.shop_read_at.to_r
 
-      raise Error, "The shop's stock of #{name} was read again after you looked: look at it again."
+      raise Error, "The shop's stock of #{name} changed after you opened the page. Check the numbers again."
     rescue ArgumentError
-      raise Error, "The shop's stock of #{name} was read again after you looked: look at it again."
+      raise Error, "The shop's stock of #{name} changed after you opened the page. Check the numbers again."
     end
 
     def whole(value, message)
@@ -775,7 +775,7 @@ module Imports
 
       Date.iso8601(value.to_s.strip)
     rescue Date::Error
-      raise Error, "#{value.to_s.inspect} is not a date (YYYY-MM-DD)."
+      raise Error, "#{value.to_s.inspect} is not a date. Write it like 2026-05-31."
     end
 
     def hold(kind, note)

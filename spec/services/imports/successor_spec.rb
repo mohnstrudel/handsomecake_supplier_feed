@@ -1025,7 +1025,7 @@ RSpec.describe "A successor listing" do
 
       Imports::Decisions.new(fresh, by: by).exclude
 
-      expect(Shopify::Preview.refusal(preview, old.reload)).to eq("A decision about the product was made after the preview: read the shop again.")
+      expect(Shopify::Preview.refusal(preview, old.reload)).to eq("Somebody changed something on this page after the dry run. Make the dry run again.")
       variant.purchases.sole.update_columns(voided_at: Time.current, voided_by: by)
       expect(stock_steps(maintain(old))).to eq([ { "sku" => sku, "rule" => "listing_closed", "from" => 2, "to" => 0 } ])
     end

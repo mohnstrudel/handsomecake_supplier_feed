@@ -67,10 +67,10 @@ class PreparedImage < ApplicationRecord
 
   # Why a person cannot approve the image, as a sentence; nil when they can.
   def approval_refusal
-    return "The content review excluded this image; it cannot be approved." if reviewed_status == "excluded"
-    return "This image may show a minor in a sexualised way; it can only be left out." if (Array(reasons) & NEVER_APPROVED).any?
+    return "The image check excluded this image, so it cannot be approved." if reviewed_status == "excluded"
+    return "This image may show a minor in a sexualised way. It can only be left out." if (Array(reasons) & NEVER_APPROVED).any?
 
-    "Only an image the content review could not decide about can be approved." unless reviewed_status == "manual_review"
+    "Only an image that waits for your decision can be approved." unless reviewed_status == "manual_review"
   end
 
   # Takes over what the content review found for the file with this hash. A

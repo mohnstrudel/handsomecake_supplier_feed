@@ -1,0 +1,8 @@
+<%# locals: (entries:, from: []) -%>
+<%# The technical side of a plain sentence (#118), folded: the code, and the text as it was stored. entries: [ [ code, text ], … ]; from: the steps that wrote it. -%>
+<details class="disclosure mt-1 text-xs text-muted">
+  <summary><%= icon "chevron-right" %>Technical details</summary>
+  <% entries.each do |code, text| %>
+    <p class="mt-1 break-words"><code class="font-mono"><%= code %></code><% if from.any? %> (<%= from.join(", ") %>)<% end %><%= " #{text}" if text.present? %></p>
+  <% end %>
+</details>

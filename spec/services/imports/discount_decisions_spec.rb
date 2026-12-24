@@ -56,7 +56,7 @@ RSpec.describe Imports::Decisions, "discounts" do
     end
 
     it "is refused where it is not below the prepared price of a product the import created" do
-      expect { decisions.set_discount(variant, amount: "1520") }.to raise_error(Imports::Error, /a discount of 1520.00 is not below the regular price 1520.00/)
+      expect { decisions.set_discount(variant, amount: "1520") }.to raise_error(Imports::Error, /a discount of 1520.00 EUR is too large, because the price is 1520.00/)
       expect(decisions.set_discount(variant, amount: "1519.99")).to be(true)
     end
 
@@ -65,7 +65,7 @@ RSpec.describe Imports::Decisions, "discounts" do
       written(discount)
       prepared.variants.sole.update_columns(price_eur: BigDecimal("2000.00"))
 
-      expect { decisions.set_discount(variant, amount: 1600) }.to raise_error(Imports::Error, /not below the regular price 1520.00/)
+      expect { decisions.set_discount(variant, amount: 1600) }.to raise_error(Imports::Error, /too large, because the price is 1520.00 EUR/)
     end
 
     it "is left to the run for a product the shop had: its regular price is the shop's when the discount starts" do
@@ -147,7 +147,7 @@ RSpec.describe Imports::Decisions, "discounts" do
     decisions(had).set_discount(had.shop_variants.sole, amount: 20)
     decisions(had).end_discount(had.shop_variants.sole)
 
-    expect { decisions(had).unlink_shop_product }.to raise_error(Imports::Error, "A discount was entered for a variant of this product: the link stays.")
+    expect { decisions(had).unlink_shop_product }.to raise_error(Imports::Error, "A discount was entered for this product, so the link stays.")
     expect(had.reload.shop_product).to be_present
   end
 

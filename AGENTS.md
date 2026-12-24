@@ -98,6 +98,7 @@ it works.
 | `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `MoneyAmounts` (a money amount in a description, found by code), `Photos` (the approved photos a model is shown), `Prompts::*`, `Tasks::*`, `Benchmark`. |
 | `app/models/description_instruction.rb`, `app/controllers/admin/description_instructions_controller.rb`, `app/views/admin/description_instructions/` | The wording of the description prompt an administrator saves, with the model of the descriptions and their translations (table `description_instructions`: rows only added, the latest in use), and its page under "Shop import". |
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. `ConcernEvidence`: the free count of `bin/rails imports:concerns`, and the analysis' answers of version 2 and version 3 side by side (#98). |
+| `app/services/plain_words.rb`, `app/services/plain_words/`, `app/views/admin/shared/_stored.html.erb` | What a person reads for a code of the preparation or of a push (#118): `Reasons` (exclusions, reasons, notes), `Variants` (the stored sentences on the variants' gaps, read back one by one), `Pushes` (a push's blockers and notes), `Context` (which buttons the page has in the product's state), and the partial that folds the code, the step and the stored text. Made when a page is drawn, from the stored text; nothing here is stored, compared or part of an input. |
 | `app/services/imports/shop_values.rb`, `variant_reading.rb`, `variant_proposal.rb`, `variant_scope.rb`, `variant_difference.rb`, `variant_completeness.rb`, `variant_pair.rb`, `listing_description.rb`, `variant_evidence.rb`, `steps/propose_variant_values.rb`, `app/services/ai/prompts/variant_options.rb`, `app/services/ai/tasks/read_variant_options.rb`, `app/jobs/shop_references_job.rb` | Edition, colour and scale of a variant from the shop's entries: `ShopValues` (the shop's editions, colours and scales from the latest reading), `VariantReading` (code's reading of one option value), `VariantProposal` (the proposal per listing and code's checks), `VariantScope` (what the model's description of each version says, from the photos and the supplier's description: tiers, level or nothing), `VariantDifference` (what the photos may name for versions of the same scope: an entry of the shop's editions, or colours; code's checks; #101), `VariantCompleteness` (check 12, complete and distinct: of a proposal, and of a person's values where `Imports::State` lets the variants' gap go with their decision; #116), `VariantPair` (two options that both give an edition, read by code as a tier and a which-one; #116), `ListingDescription` (the lines of the supplier's description the question carries, cut by code; #96; the product analysis reads them too, #98), `VariantEvidence` (the free count of `bin/rails imports:variant_evidence`), the step `variant_values`, the model's question where code does not settle a listing, and the job of the button "Read the shop's entries again". |
 | `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb` | A successor listing (a pre-order that closed, or a listing that is gone or discontinued, that returns in stock under a new URL): `Rule` (the candidates, from the database), `Titles` (what two titles say beyond state, studio and character), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `Join` (what a join changes and its undo puts back), `Lapse` (when a proposal no longer stands, and the one-off task `bin/rails imports:lapse_proposals`), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
 | `app/services/imports/image_order.rb`, `steps/order_images.rb`, `app/services/ai/prompts/image_framing.rb`, `app/services/ai/tasks/describe_framing.rb` | The first two images of a new product in the shop: the model's description of each approved photo (`ImageFraming`), the rule that picks the first and the second (`ImageOrder`), the one reader of the shop's order (`ImageOrder.arrange`, `PreparedProduct#shop_images`), the step `image_order`, and the two places on `prepared_products`. |
@@ -1429,6 +1430,30 @@ Read `docs/IMPORT.md` first.
     or a default of the registry (specs set it against the stand-ins only);
   * the daily run, a recurring task, a job or `shopify:push` on a schedule
     as a second way.
+* **A person reads plain words; the stored text stays** (owner, on the texts
+  as they were: "Finde die Texte auch unverständlich an sich"; #118;
+  docs/IMPORT.md, "What a person reads"). `PlainWords` turns a code and its
+  stored text into what is missing, for which variant, and one thing to do,
+  when a page is drawn. A new code gets a label, a method, an example in
+  `spec/support/plain_words_examples.rb` and its row in the docs' table (the
+  specs find a code without one). Do not add
+  * a change of a stored detail for the sake of its wording: an accepted
+    finding is recognised by it (`Imports::State.same?`), and code reads
+    some of them. Where a step's detail has to change for its content, its
+    pattern in `PlainWords` changes with it;
+  * a sentence of `PlainWords` in a table, a step's input, a fingerprint or
+    a comparison, a call of it from a step, a plan or a push, or a `VERSION`
+    raised for a wording;
+  * an instruction that is not true in every state it is shown in, or that
+    names a button, a field or a section the page does not have then
+    (`spec/requests/admin/plain_sentences_spec.rb`), or that does not end the
+    wait: a dry run only looks, so what gets into the shop names the write
+    after it (`PlainWords.look_and_write`), and "Re-fetch details" prepares
+    nothing (`spec/requests/admin/plain_sentences_end_spec.rb`);
+  * a code, a class or a word of the code in a sentence: the technical
+    details are folded beside it, and stay there;
+  * a sentence without its variant where the stored text names one, or two
+    things to do where one settles it.
 * Update `docs/IMPORT.md` in the same change.
 
 ## Changing the Shopify integration

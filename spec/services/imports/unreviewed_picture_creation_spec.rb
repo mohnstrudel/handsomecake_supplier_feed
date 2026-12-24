@@ -159,7 +159,7 @@ RSpec.describe "Creating a product while its content review is due again" do
 
       expect(check.refusal(prepared.reload, preview)).to have_attributes(
         code: "preparation_due",
-        detail: "The step \"image_review\" of its preparation is due: the run prepares it first, and creates no product without what the step writes."
+        detail: "It has to be prepared again first (the image check). The scheduled run does that by itself."
       )
       expect(check.write_refusal(prepared, preview).code).to eq("preparation_due")
       expect(check.summary).to include("would_create" => 0, "waiting" => { "preparation_due" => 1 })

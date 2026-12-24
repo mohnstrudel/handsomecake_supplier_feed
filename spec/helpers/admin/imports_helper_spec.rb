@@ -17,7 +17,7 @@ RSpec.describe Admin::ImportsHelper, type: :helper do
                           reviews: [ entry("variant_values_missing") ])
       reason = helper.main_reason(excluded)
 
-      expect(reason).to have_attributes(code: "not_a_statue", label: "Not a statue", title: "An action figure.", tone: "text-error-ink", anchor: nil, action: "Open")
+      expect(reason).to have_attributes(code: "not_a_statue", label: "Not a statue", title: "In the photos this is not a statue.", tone: "text-error-ink", anchor: nil, action: "Open")
       expect(helper.more_reasons(excluded, reason)).to eq(1)
       expect(helper.main_reason(prepared(state: "excluded", exclusions: [ entry("manual_exclusion", "Excluded by a person.") ])).label).to eq("Excluded by a person")
     end
@@ -38,7 +38,7 @@ RSpec.describe Admin::ImportsHelper, type: :helper do
                                     entry("sku_incomplete", "No edition") ])
       reason = helper.main_reason(product)
 
-      expect(reason).to have_attributes(code: "variant_values_missing", label: "Variant values missing", title: "Edition of A", tone: "text-review-ink",
+      expect(reason).to have_attributes(code: "variant_values_missing", label: "Edition, colour or scale missing", title: "Edition, colour or scale of the variants is not clear.", tone: "text-review-ink",
                                         anchor: "shop-entries", action: "Set variant values")
       expect(helper.more_reasons(product, reason)).to eq(2)
     end
@@ -60,21 +60,21 @@ RSpec.describe Admin::ImportsHelper, type: :helper do
       expect(reason.label).to eq(concerns.split(" | ").first.truncate(60))
       expect(reason.label.length).to eq(60)
       expect(reason.title).to eq(concerns)
-      expect(helper.main_reason(prepared(reviews: [ entry("model_concerns") ])).label).to eq("Model concerns")
+      expect(helper.main_reason(prepared(reviews: [ entry("model_concerns") ])).label).to eq("Something to look at")
     end
 
     it "writes SKU and USD as such" do
       expect(%w[sku_incomplete sku_not_unique currency_not_usd franchise_unconfirmed].map { |code| helper.reason_words(code) })
-        .to eq([ "SKU incomplete", "SKU not unique", "Currency not USD", "Franchise unconfirmed" ])
+        .to eq([ "SKU missing", "Same SKU twice", "Price not in US dollars", "Franchise not confirmed" ])
     end
 
     it "names the step that failed or waits, where no reason is open" do
       expect(helper.main_reason(prepared(state: "failed"), note("franchise", "failed")))
-        .to have_attributes(label: "Step “franchise” failed", tone: "text-error-ink", anchor: nil, action: "Open")
+        .to have_attributes(label: "Failed at the franchise", tone: "text-error-ink", anchor: nil, action: "Open")
       expect(helper.main_reason(prepared(state: "waiting"), note("analysis", "blocked", "ai_disabled")))
-        .to have_attributes(label: "Waits: model work is switched off (IMPORT_AI_ENABLED)", tone: "text-info-ink")
-      expect(helper.main_reason(prepared(state: "waiting"), note("copy", "blocked", "waiting_for_analysis")).label).to eq("Waits for the step “analysis”")
-      expect(helper.main_reason(prepared(state: "waiting"), note("copy", "blocked")).label).to eq("Step “copy” waits")
+        .to have_attributes(label: "Waits: the AI is switched off in the settings (IMPORT_AI_ENABLED)", tone: "text-info-ink")
+      expect(helper.main_reason(prepared(state: "waiting"), note("copy", "blocked", "waiting_for_analysis")).label).to eq("Waits for the AI's look at the product")
+      expect(helper.main_reason(prepared(state: "waiting"), note("copy", "blocked")).label).to eq("Waits at the description")
       # A reason that is open comes first; a ready product has no step note.
       expect(helper.main_reason(prepared(state: "failed", reviews: [ entry("studio_missing") ]), note("franchise", "failed")).label).to eq("Studio missing")
       expect(helper.main_reason(prepared(state: "ready"), note("franchise", "failed"))).to be_nil
@@ -115,8 +115,8 @@ RSpec.describe Admin::ImportsHelper, type: :helper do
     end
 
     it "is grey where the owner switched model work off or set a budget of 0, amber where a key is missing or a budget is used up" do
-      expect(helper.model_work_note("ai_disabled", room)).to eq([ "Model work is off: model work is switched off (IMPORT_AI_ENABLED).", :neutral ])
-      expect(helper.model_work_note("ai_not_configured", room)).to eq([ "Model work is off: no model API key is set (OPENAI_API_KEY).", :warn ])
+      expect(helper.model_work_note("ai_disabled", room)).to eq([ "No AI at the moment: the AI is switched off in the settings (IMPORT_AI_ENABLED).", :neutral ])
+      expect(helper.model_work_note("ai_not_configured", room)).to eq([ "No AI at the moment: the AI has no key yet (OPENAI_API_KEY).", :warn ])
       expect(helper.model_work_note(nil, budget(%w[0 0], %w[0 30]))).to eq([ "Model work has no budget: the daily model budget is 0.", :neutral ])
       expect(helper.model_work_note(nil, budget(%w[1 3], %w[1 0]))).to eq([ "Model work has no budget: the monthly model budget is 0.", :neutral ])
       expect(helper.model_work_note(nil, budget(%w[3 3], %w[3 30]))).to eq([ "The daily model budget is used up (3.00 USD).", :warn ])
@@ -124,7 +124,7 @@ RSpec.describe Admin::ImportsHelper, type: :helper do
       # The day's budget is said before the month's, and the tone is that of the budget that is said.
       expect(helper.model_work_note(nil, budget(%w[3 3], %w[0 0]))).to eq([ "The daily model budget is used up (3.00 USD).", :warn ])
       # Why model work is off comes before a budget.
-      expect(helper.model_work_note("ai_disabled", budget(%w[3 3], %w[3 30]))).to eq([ "Model work is off: model work is switched off (IMPORT_AI_ENABLED).", :neutral ])
+      expect(helper.model_work_note("ai_disabled", budget(%w[3 3], %w[3 30]))).to eq([ "No AI at the moment: the AI is switched off in the settings (IMPORT_AI_ENABLED).", :neutral ])
     end
   end
 end

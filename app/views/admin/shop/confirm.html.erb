@@ -26,7 +26,7 @@
       <% elsif maintenance %>
         Keeps the stock of the shop's product <span class="font-mono text-xs"><%= link&.shopify_product_id %></span><% if link&.title %> "<%= link.title %>"<% end %>:
         each number is written only if the shop still has the number the run reads just before (a sale in between stops it).
-        <%= link&.created? ? "Raises a price to the plan's, and sets cost and warehouse location where they differ." : "Its price stays as it is but for a discount, and its cost and everything else stay as they are." %>
+        <%= link&.created? ? "Raises a price where this page has a higher one, and sets cost and warehouse location where they differ." : "Its price stays as it is but for a discount, and its cost and everything else stay as they are." %>
         A price is lowered only by a discount a person entered: the regular price less the amount, with the regular price as the compare-at price, and the regular price back without one once the discount is over.
         Nothing else is sent.
       <% elsif link %>
@@ -46,9 +46,10 @@
     <div class="border-t border-line px-4 py-3">
       <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">What the dry run would send</h3>
       <%= render "admin/shop/sends", push: preview %>
-      <% preview.problems.each do |problem| %>
-        <p class="mt-1 text-xs <%= problem['blocks'] ? 'text-error-ink' : 'text-muted' %>"><code class="font-mono"><%= problem["code"] %></code> <%= problem["detail"] %></p>
+      <% PlainWords::Pushes.call(preview.problems, push: preview).each do |finding| %>
+        <p class="mt-1 text-xs <%= finding.entries.first['blocks'] ? 'text-error-ink' : 'text-muted' %>"><span class="font-semibold"><%= finding.label %>:</span> <%= finding.says %></p>
       <% end %>
+      <% if preview.problems.any? %><%= render "admin/shared/stored", entries: preview.problems.map { |problem| problem.values_at("code", "detail") } %><% end %>
     </div>
   <% end %>
 </section>
@@ -66,7 +67,7 @@
         <p>This writes the stock<%= " and prices" if link&.created? || preview.steps.any? { |step| step["name"] == "prices" } %> of the product in the live shop <span class="font-mono font-semibold text-ink"><%= @domain %></span>. The stock is read again first, and the write goes ahead only if it would send what the dry run showed; what was written is read back afterwards. It runs in the background and is not repeated when it fails.</p>
         <%= form.submit "Write to #{@domain}", class: "btn btn-danger" %>
       <% elsif activation %>
-        <p>This makes the product visible to customers in the live shop <span class="font-mono font-semibold text-ink"><%= @domain %></span>. The draft is read again first, and is activated only if it is still what the plan says; its status is read back afterwards. It runs in the background and is not repeated when it fails.</p>
+        <p>This makes the product visible to customers in the live shop <span class="font-mono font-semibold text-ink"><%= @domain %></span>. The draft is read again first, and is activated only if it is still the same as here; its status is read back afterwards. It runs in the background and is not repeated when it fails.</p>
         <%= form.submit "Activate in #{@domain}", class: "btn btn-danger" %>
       <% else %>
         <p>This writes to the live shop <span class="font-mono font-semibold text-ink"><%= @domain %></span>. The shop is read again first, and the write stops at whatever stands in the way by then; the product is read back afterwards. It runs in the background and is not repeated when it fails.</p>
