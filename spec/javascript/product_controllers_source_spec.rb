@@ -164,11 +164,12 @@ RSpec.describe "The controllers of the product page" do
 
   it "lets a form that no other controller watches mark itself, and nothing else" do
     expect(body("refresh", "changed(event)")).to eq('event.target.form?.setAttribute("data-changed", "")')
-    # Only a filter form says so: a form that writes is changes_controller.js's, or is sent at once.
-    views = Dir[Rails.root.join("app/views/admin/**/*.erb")].select { |path| File.read(path).include?("refresh#") }
-    expect(views.map { |path| Pathname(path).relative_path_from(Rails.root).to_s }).to eq(%w[app/views/admin/shop_inventory/_filters.html.erb])
-    expect(File.read(views.sole).scan(/[\w>-]+refresh#\w+/)).to eq(%w[input->refresh#changed change->refresh#changed])
-    expect(File.read(views.sole)).to include("method: :get")
+    # The filter form of "Shop inventory" says so, and the page "Franchises" for the forms of its rows, while an entry is being
+    # created and the card reloads (#115): a category being chosen in another row must not be reset by the reload.
+    views = Dir[Rails.root.join("app/views/admin/**/*.erb")].select { |path| File.read(path).include?("refresh#") }.sort
+    expect(views.map { |path| Pathname(path).relative_path_from(Rails.root).to_s }).to eq(%w[app/views/admin/franchises/index.html.erb app/views/admin/shop_inventory/_filters.html.erb])
+    views.each { |view| expect(File.read(view).scan(/[\w>-]+refresh#\w+/)).to eq(%w[input->refresh#changed change->refresh#changed]) }
+    expect(File.read(views.last)).to include("method: :get")
   end
 
   it "copies a text the server wrote and shows the word the server wrote" do

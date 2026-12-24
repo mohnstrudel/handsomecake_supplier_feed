@@ -81,6 +81,20 @@ module Shopify
         metaobjectDefinitionByType(type: $type) { type displayNameKey capabilities { publishable { enabled } } fieldDefinitions { key required } }
       }
     GRAPHQL
+    # What the creation of a franchise's entry reads besides
+    # (Franchises::ShopEntry, #115): every entry of the type, anew and to
+    # the last page, and afterwards the entry it created. The list is the
+    # one the references read; QueryRoot.metaobject(id:) was taken from
+    # Shopify's reference of 2026-10 on 2026-12-23 and is not run against
+    # the shop yet.
+    ENTRIES = <<~GRAPHQL.freeze
+      query PushEntries($type: String!, $first: Int!, $after: String) {
+        metaobjects(type: $type, first: $first, after: $after) { nodes { id handle displayName } pageInfo { hasNextPage endCursor } }
+      }
+    GRAPHQL
+    ENTRY = <<~GRAPHQL.freeze
+      query PushEntry($id: ID!) { metaobject(id: $id) { id handle type displayName } }
+    GRAPHQL
     TRANSLATABLE = <<~GRAPHQL.freeze
       query PushTranslatable($id: ID!) { translatableResource(resourceId: $id) { translatableContent { key digest } } }
     GRAPHQL

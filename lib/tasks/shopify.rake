@@ -241,10 +241,10 @@ namespace :shopify do
     products = scope.limit(limit).to_a
     abort "No prepared product was found#{ids.any? ? ' for these IDs' : (maintain ? ' that the shop has' : ' that is ready')}. Nothing was sent." if products.empty?
 
-    # One of the three places a client that may write is built (the others
-    # are ShopPushJob and Imports::Automation::Writer, the scheduled run's
-    # drafts, stock and activations), and only for this
-    # run, once all three were said.
+    # One of the four places a client that may write is built (the others
+    # are ShopPushJob, Imports::Automation::Writer, the scheduled run's
+    # drafts, stock and activations, and FranchisePushJob, the entry of one
+    # franchise), and only for this run, once all three were said.
     confirmed = write && confirmation.confirmed?
     replace = ENV["REPLACE_OWN_SKUS"].to_s.strip.downcase == "yes"
     # An activation is a run of its own: it sends the status of a draft and nothing else.

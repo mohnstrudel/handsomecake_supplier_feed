@@ -5,7 +5,7 @@ require "rails_helper"
 # read on the surface it stands on, that no colour is written outside
 # tokens.css, and that the bridge for the pages not yet rebuilt only shrinks.
 RSpec.describe "The design tokens" do
-  VIEWS_THAT_NAME_ZINC = 20
+  VIEWS_THAT_NAME_ZINC = 19
 
   it "holds the ten colours of the brief, exactly" do
     expect(design_tokens).to include(

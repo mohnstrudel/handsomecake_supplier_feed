@@ -672,7 +672,10 @@ the supplier replaced with a new one).
   a table and not a cache because the plan, the admin interface and the later
   write all have to see the same reading, and because 1,400 entries cost a
   dozen requests to read. `Franchises::ShopSync` takes the shop's franchises
-  into the directory. Where no reading is stored, or one older than a plan
+  into the directory. The other direction is one write a person asks for:
+  `Franchises::ShopEntry`, in `FranchisePushJob`, creates the shop's entry
+  of a franchise confirmed on the page "Franchises" (#115; table
+  `franchise_pushes`), and adds it to the stored reading at once. Where no reading is stored, or one older than a plan
   accepts, a push makes one before its plan (`Shopify::ReferenceReading`).
 * `Shopify::ProductPlan` builds from a prepared product and the references
   everything that would be written, and what stands in the way

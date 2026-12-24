@@ -63,9 +63,56 @@ module Franchises
       FranchiseAlias.find_by(name_key: key)&.franchise_id == franchise.id
     end
 
-    # A person vouches for the franchise: it is one of the shop's.
+    # A person vouches for the franchise: it is one the import may use.
+    # Whether the shop has an entry for it is another matter (the reading
+    # of the shop's references links one, Franchises::ShopSync).
     def confirm(franchise)
       franchise.update!(status: "confirmed")
+      franchise
+    end
+
+    # A person files the franchise under one of the shop's categories
+    # (#115): their value, kept with the franchise, which gives its products
+    # their category and product type where the shop's own products do not
+    # say (Shopify::ProductPlan#category). Only a category of the latest
+    # reading is taken (Shopify::References#categories): none is built in.
+    # false when the franchise had that category already.
+    def set_category(franchise, category, by:, categories: Shopify::References.new.categories, now: Time.current)
+      category = category.to_s.squish
+      unless categories.include?(category)
+        franchise.errors.clear
+        franchise.errors.add(:category, category.empty? ? "is missing: choose one of the shop's" : "\"#{category}\" is not one of the shop's categories")
+        raise ActiveRecord::RecordInvalid, franchise
+      end
+      return false if franchise.category == category
+
+      franchise.update!(category: category, category_set_by: by.to_s, category_set_at: now)
+      true
+    end
+
+    # The shop's entry is the franchise's (#115): the link, the shop's
+    # spelling as another one of the franchise, and the entry's row in the
+    # stored references, so that the next plan finds it without another
+    # reading. What a reading of the references does for an entry of the
+    # franchise's name (Franchises::ShopSync), without a request: for the
+    # entry the app has just created or found in the shop
+    # (Franchises::ShopEntry), and for the one a person says it is (the
+    # page "Franchises"). created: whether the app created the entry.
+    def link_entry(franchise, id:, name:, type:, handle: nil, created: false, now: Time.current)
+      Franchise.transaction do
+        franchise.update!(shopify_metaobject_id: id)
+        add_alias(franchise, name)
+        Shopify::References.add_entry(type: type, shop_id: id, handle: handle, name: name, created: created, now: now) unless ShopReference.exists?(shop_id: id)
+      end
+      franchise
+    end
+
+    # A person says the entry the franchise is linked to is gone from the
+    # shop (deleted there): the franchise is without an entry again, and
+    # the page offers what it offers for one. Nothing is sent, and a new
+    # entry is created only after the shop was read (Franchises::ShopEntry).
+    def unlink_entry(franchise)
+      franchise.update!(shopify_metaobject_id: nil)
       franchise
     end
 
@@ -87,10 +134,15 @@ module Franchises
 
     # A proposed franchise turns out to be one the directory already has:
     # its spellings, characters and products go over, and it is removed.
+    # The category a person chose for it goes over too where the remaining
+    # franchise has none: their word is not lost with the row.
     def merge(franchise, into:)
       raise ArgumentError, "A franchise cannot be merged into itself." if franchise == into
 
       Franchise.transaction do
+        if into.category.blank? && franchise.category.present?
+          into.update!(category: franchise.category, category_set_by: franchise.category_set_by, category_set_at: franchise.category_set_at)
+        end
         FranchiseAlias.where(franchise_id: franchise.id).update_all(franchise_id: into.id)
         known = FranchiseCharacter.where(franchise_id: into.id).pluck(:name_key)
         FranchiseCharacter.where(franchise_id: franchise.id).where.not(name_key: known).update_all(franchise_id: into.id)

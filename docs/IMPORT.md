@@ -64,6 +64,7 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 | `import_decisions` | The log of what a person decided about a prepared product: who, when, what. Entries are never changed. |
 | `import_steps` | One row per prepared product and step: status, input fingerprint, attempts, why it waits, the error, and what it reported. |
 | `franchises`, `franchise_aliases`, `franchise_characters` | The shop's franchises under all their spellings, and the characters known to belong to them. A franchise the shop has carries the shop's entry (`shopify_metaobject_id`). |
+| `franchise_pushes` | Every request to create a franchise's entry in the shop (#115): who, which franchise (by ID and by the name the button named), which shop, the similar entries the row had named, and once it ended its status, its sentence, its steps and the entry's ID. One open row per franchise; a finished row is never changed, and none is deleted. |
 | `shop_references` | What a product in the shop refers to, as last read from the shop: location, sales channels, languages, metafield definitions and their entries ([`SHOPIFY.md`](SHOPIFY.md)). |
 | `shop_pushes` | What the import did, or in a dry run would do, to the shop for a prepared product: every step with what was sent and what the shop answered ([`SHOPIFY.md`](SHOPIFY.md), "The push"). |
 | `shop_products` | Which product of the shop a prepared product is: one the shop already had (`existing`) or one the import created (`created`), how it was recognised and who said so. It is what keeps a product from being created twice; a prepared product that has one cannot be deleted. |
@@ -571,10 +572,14 @@ pointer is over it (in the grid of cards larger at once), and a quiet
 placeholder for a product without one: an image that is not approved is not
 shown there either (see "Images").
 `/admin/franchises` is the directory: confirm a proposed franchise, rename
-one, or merge a proposal into the franchise it really is. Confirming or
-merging changes the state of the franchise's products at once; a changed
+one, or merge a proposal into the franchise it really is, and file a
+franchise under one of the shop's categories (see "Franchises"). Confirming
+or merging changes the state of the franchise's products at once; a changed
 name reaches their titles with their next preparation, because nothing is
-run from there.
+run from there. Where pushes from the admin interface are released,
+"Confirm" also asks for the franchise's entry in the shop, in a job, and
+the row shows what came of it ([`SHOPIFY.md`](SHOPIFY.md), "A franchise's
+entry").
 `/admin/description_instructions` holds the instructions the model gets for
 the English description: a person words them inside a frame that stays in the
 code (texts, numbers, what the text may draw on, further rules, whether the
@@ -1840,12 +1845,69 @@ with the Shopify phase.
 The category the shop files a franchise under (`hsmc_meta.category` of its
 own products) gives a new product its product type in the shop, for "Books &
 Films" and "Other" `Collectibles > Figurines` (owner, 2026-12-11). Where the
-franchise's products disagree, or the franchise is new to the shop, the
-owner sets the category in Shopify and the next reading of the references
-takes it over; until then the product's category and type stay empty
-(`product_type_open`). Shopify's standard product category does not depend
-on the franchise: every product the import creates gets the same one
+franchise's products disagree, or the franchise is new to the shop, a person
+chooses the category on the page "Franchises" (#115; owner, 2026-12-23, who
+agreed that "Confirm" asks for the category as well):
+
+* **The choices are the shop's.** `Shopify::References#categories`: the
+  choices of the definition of `hsmc_meta.category` in the latest reading;
+  where the definition names none, the categories the shop's own products
+  carry. No list is built in, and without a reading there is nothing to
+  choose. `Franchises::Directory#set_category` refuses any other value.
+* **It is a person's value, kept with the franchise**
+  (`franchises.category`, with who and when), written by the form of the
+  column "Category" or with "Confirm". "Confirm" of a proposed franchise
+  asks for it wherever the shop's categories are known; where they are not,
+  it confirms as before.
+* **The shop's own products come first.** Where more than half of the
+  shop's products of the franchise carry one category, the page shows that
+  one and offers no choice, and the plan uses it
+  (`Shopify::ProductPlan#category`). The person's category gives category
+  and product type only where the shop has no product of the franchise with
+  one, or its products do not agree. Until one of the two says it, both
+  stay empty (`product_type_open`).
+* **It changes the plan, and so its digest**: a dry run made before the
+  choice is no basis for a write (`Shopify::Preview`). Nothing is run or
+  sent when it is saved.
+
+After the first product of a new franchise is in the shop with that
+category, the next reading counts it, and the shop says the same as the
+person did. Shopify's standard product category does not depend on the
+franchise: every product the import creates gets the same one
 ([`SHOPIFY.md`](SHOPIFY.md), "The plan").
+
+"Confirm" changes the app's own directory and says so: its message names
+the category and what the latest reading shows of the shop's entry (there,
+not there yet, or not read).
+
+**"Confirm" also creates the franchise's entry in the shop** (#115; owner,
+2026-12-23: "nach dem Confirm soll ein Push an Shopify erfolgen"), where
+the owner released pushes from the admin interface
+(`SHOPIFY_ADMIN_PUSH_ENABLED`) and Shopify is configured. The button then
+names the shop's domain; the request confirms the franchise and queues
+`FranchisePushJob`, which checks everything again, reads the shop's
+franchise entries anew, links an entry the shop has under that name and
+otherwise sends one `metaobjectCreate` with the name alone
+([`SHOPIFY.md`](SHOPIFY.md), "A franchise's entry"). Where the row names an
+entry of the shop that the franchise may be (a similar name, or a spelling
+of it), "It is …" links the two without a request to the shop; a rename
+and a merge wait while an entry is being created. The row shows the
+attempt and its outcome; the entry is in the stored references at once, so
+the next dry run of a product of the franchise is no longer blocked by
+`franchise_not_in_shop` and has the person's category. Nothing is run for
+those products from there: a person's dry run, or the scheduled run's next
+one, finds the entry. A franchise confirmed earlier has the same button
+("Create … in …") until it has its entry. A merge keeps the category a
+person chose where the remaining franchise has none.
+
+While the switch is off, "Confirm" works as it did and its message says
+what is left to do: the entry is created in Shopify (Content, Metaobjects)
+and the shop's entries are read again. The scheduled run creates no entry
+in any stage. What it does with the first product of a franchise a person
+confirmed and filed is what it does with every product: as built, not the
+owner's words, such a product is created as a draft where nothing else
+stands in its way, since the person decided the franchise and its
+category.
 
 ## The scheduled run
 

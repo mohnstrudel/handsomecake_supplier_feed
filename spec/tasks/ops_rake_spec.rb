@@ -402,6 +402,8 @@ RSpec.describe "rake ops:check" do
     end
 
     it "has no line while none is open, says where one stands, and names a problem where more than five are open at once" do
+      # At noon: the example's rows are hours old, and at night that is another business day.
+      travel_to(Time.current.noon)
       expect(line(check, "not_found")).to be_nil
 
       listings = [ not_found_listing(5.hours.ago) ]

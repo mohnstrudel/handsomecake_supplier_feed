@@ -39,7 +39,9 @@ was planned, each on an activation dry run it made itself
 (#30). **What does not exist yet**: anything else that writes by itself (a
 completion, a price, a cost, a warehouse location, a discount), and the rest listed under
 [Not built yet](#not-built-yet). The client refuses a mutation unless it
-was built to write, which three places do (see [Reading only](#reading-only)).
+was built to write, which four places do (see [Reading only](#reading-only)):
+the fourth creates the entry of a franchise a person confirmed
+([A franchise's entry](#a-franchises-entry), #115).
 
 Statements about Shopify's API in this document were read in Shopify's
 documentation on 2026-12-07. The inspection, the references and the plan ran
@@ -88,7 +90,7 @@ are ignored.
 | --- | --- |
 | The inspection | `read_products`, `read_inventory`, `read_locations`, `read_publications`, `read_translations`, `read_locales`, `read_metaobjects`, `read_metaobject_definitions`, `read_purchase_options` |
 | Creating and maintaining products | `write_products`, `write_inventory`, `write_publications`, `write_translations`, `write_purchase_options` |
-| Optional: creating a franchise or studio entry the shop does not have | `write_metaobjects` |
+| Optional: creating a studio entry the shop does not have (with a product), or the entry of a franchise a person confirmed ([A franchise's entry](#a-franchises-entry)) | `write_metaobjects` |
 | Keeping the stock: reading the levels and the webhook `inventory_levels/update`, writing stock, price, compare-at price and cost | `read_inventory`, `write_inventory`, `write_products` (all in the rows above) |
 | The page "Shop inventory": every variant with its product and its numbers at the stock location | `read_products`, `read_inventory`, `read_locations` (all in the first row) |
 
@@ -263,8 +265,9 @@ a push, is the button **"Read the shop's entries again"** on a product's
 page: it queues `ShopReferencesJob`, which reads them by queries with a
 client built to read (`Shopify::ReferenceReading`, as a push does) and then
 prepares that product. Nothing reads them on a schedule from there, and no
-form creates an entry: a value that is needed is created in Shopify and read
-again.
+form creates an entry, other than "Confirm" of the page "Franchises"
+([A franchise's entry](#a-franchises-entry)): any other value that is needed
+is created in Shopify and read again.
 
 The same task takes the shop's franchises into the directory
 (`Franchises::ShopSync`): a franchise of the shop is confirmed by being
@@ -272,6 +275,181 @@ there, a model's proposal that names it becomes that entry
 (`franchises.shopify_metaobject_id`), and prepared products that waited for a
 franchise to be confirmed are looked at again. The directory keeps its own
 spelling of a name; the shop's spelling is added as another one.
+
+### A franchise's entry
+
+A franchise the shop has no entry for blocks every plan of its products
+(`franchise_not_in_shop`). Until #115 a person created the entry in Shopify
+and read the entries again. Now "Confirm" of the page "Franchises"
+(`/admin/franchises`) asks for it (owner, 2026-12-23: "nach dem Confirm
+soll ein Push an Shopify erfolgen"). It is the second kind of entry the app
+creates, beside the studio a push creates with its product, and it is
+created with its name and nothing else.
+
+**What a person does.** A proposed franchise without an entry has one
+button, "Confirm and create "‹its name›" in ‹the shop's domain›"; a
+franchise confirmed earlier has "Create "‹its name›" in ‹the shop's
+domain›". The button is the one `btn-danger` button of its row. It names
+what is created (the name the franchise has, not one typed into the field
+beside it and not saved) and the domain, and carries both in its POST, with
+a digest of the similar entries the row named; there is no dialog and
+nothing is typed. The request confirms the franchise in the app at once, as
+before, files it under the category the form carried, writes a row of
+`franchise_pushes` (who, which franchise, by ID and by name, which shop,
+which similar entries the row named, as the server knows them) and queues
+`FranchisePushJob`. It asks for nothing where the shop, the name or the
+similar entries are not the ones the row has now, and says which. The
+request contacts no shop. The row then shows the attempt: "creating…", and
+the page reloads until it ended.
+
+**While an attempt is under way** the franchise stays what the button
+named: a rename and a merge (of it, or into it) are refused with a sentence
+that says to wait for the row, and so are "It is …" and "Forget the link".
+The request for an entry and these changes take the franchise's row lock,
+so that none of them falls between the click and the job.
+
+**What the job checks again**, before it builds a client: the switch
+`SHOPIFY_ADMIN_PUSH_ENABLED`; that the person is still an administrator;
+that the franchise is still there, confirmed, without an entry and under the
+name the button named; that the domain the POST carried is the configured
+one. It asks `Shopify::WriteConfirmation` (who, which franchise, which
+shop) and builds one client that may write, and no Seal client. A request
+is taken up once (`FranchisePush#claim!`), and only within ten minutes of
+the click: one the page has shown as "never taken up" creates nothing when
+a job finds it later, and ends with that sentence. The job has no retry:
+run a second time, it does nothing.
+
+**What `Franchises::ShopEntry` does**, under an advisory lock that lets one
+such creation run at a time (`Franchises::Lock`; a second one waits up to
+45 seconds for the first, so that two franchises confirmed one after the
+other are both created):
+
+1. The kind of entry comes from the stored references (the type the
+   metafield `hsmc_meta.franchise` takes): none stored, nothing is sent.
+2. The scopes the shop granted (`write_metaobjects`), and the type's
+   definition. **A type that requires another field than the name, or names
+   no field for it, gets nothing sent**: the row says which fields, and the
+   entry is created in Shopify.
+3. Every entry of the type, read anew to the last page
+   (`Mutations::ENTRIES`). The stored references do not stand in for this
+   reading: a person may have created the entry a minute ago. A reading
+   that fails, comes without its end or does not end creates nothing.
+4. An entry of the franchise's name, its official name or a known spelling
+   (compared as the directory compares, `Imports::Names.title_key`) **is
+   linked and nothing is created**. Two such entries stop: which one is
+   meant is not guessed. An entry that is another franchise's in the
+   directory stops too, and the sentence says to merge.
+5. A **similar** entry (`Franchises::Similarity`: every word of one name in
+   the other, or both names of at least 8 letters with at most 2 letters
+   different) stops the creation where the row had not named it. The row
+   then names it, and the button reads "Not the same: …": a similar name
+   never stops a person for good, however many there are, it costs one
+   more look. The page names the similar entries of the stored reading
+   before the first click, so that this second click is the exception. As
+   built, not the owner's words: the rule and its two numbers are the
+   plan's proposal.
+6. The franchise is read from the database once more, right before the
+   request and before a link: reading the shop took time, and a franchise
+   that was renamed, merged, given an entry or is no longer confirmed by
+   then gets nothing sent.
+   Then `metaobjectCreate`, **once**: the name in the type's name field,
+   published where the type can be published (`Mutations.entry_input`, as
+   for a studio). No other mutation is in the class.
+7. At once the link (`franchises.shopify_metaobject_id`), the shop's
+   spelling, and a row of the stored references
+   (`Shopify::References.add_entry`), so that the next plan of a product
+   finds the entry without another reading
+   (`Franchises::Directory#link_entry`). A reading of the references that
+   began before the row was added keeps it (`References.refresh!`); the
+   reading after it brings the entry or removes the row.
+8. The entry read back by its ID (`Mutations::ENTRY`): "created" only where
+   the shop shows an entry of that type with that name.
+
+**What comes of it** (`franchise_pushes.status`; a finished row is never
+changed, and a row is never deleted):
+
+| Status | What happened | What the row offers |
+| --- | --- | --- |
+| `created` | The entry was created and read back. | Nothing: the franchise is the shop's. The row reminds that the entry has its name alone, and that its collection is added in Shopify. |
+| `linked` | The shop had the entry; it was linked, nothing was sent. | Nothing. |
+| `similar` | A similar entry the row had not named. Nothing was sent. | The entry named, "It is …", and "Not the same: create … in …". |
+| `blocked` | A check before the write did not pass (the switch, the person, the domain, the franchise, the scope, the type, two entries of the name, another creation still under way after 45 seconds). Nothing was sent. | The reason, and "Try again: create … in …". |
+| `refused` | The shop answered the creation with user errors. Nothing was created. | The shop's words, and "Try again: …". |
+| `failed` | A reading failed, or the shop said it did not run the creation (a rejected token, a missing permission). Nothing was created. | The reason, and "Try again: …". |
+| `unknown` | The creation was sent and what the shop did is not known (a timeout, a 5xx, an answer without an ID, a read-back that failed or shows another name), or the attempt never finished. **Nothing is sent again by itself.** | "Look in Shopify", and "Try again: …": that attempt reads first and links the entry where the shop has it. |
+
+A request that was never taken up for 10 minutes (the queue was down), or
+taken up and not finished for 10 minutes, is ended by the next click on the
+row, as `failed` or `unknown`, and can never be taken up afterwards
+(`FranchisePush.close_stale!`); a job that finds one never taken up ends it
+the same way (`FranchisePush#expire!`).
+
+**A sentence says what happened; the row says what to do.** The sentence
+of an attempt is stored and never changed, so it names no button that may
+be gone when it is read, the red one least of all: what a person can do
+next is said by the row, from what holds when the page is read. With the switch off by then, a row offers no creation and names
+none. Once the franchise has its entry another way (made by hand and read,
+or by a person's "It is …"), the attempt is no longer shown; where the
+read-back had failed and a later reading of the shop shows the entry, the
+row says so.
+
+**"It is …" and "Forget the link" write the app's directory only.** Where
+the row names entries of the shop (similar ones, or one the reading has
+under the official name or a spelling of the franchise, which is shown as
+"Not linked yet" and gets no creation), a person can say which one the
+franchise is. The entry is one the row names, by its ID; where it belongs
+to another franchise of the list, this one becomes a spelling of that one,
+as "is the same as …" does; otherwise the franchise is confirmed and linked
+to it (`Franchises::Directory#link_entry`), as a reading of the references
+links an entry of the franchise's name. A franchise linked to an entry the
+latest reading does not have (deleted in Shopify) says so and offers
+"Forget the link" (`#unlink_entry`): the row then offers the entry again,
+and a creation reads the shop first as ever. Such a franchise is listed
+with those without an entry, before the franchises of the shop. Neither
+sends a request.
+
+**The shop's domain** cannot be changed once an entry was created there, or
+may have been (`created`, `unknown`): such an attempt counts for the guard
+of `SHOPIFY_SHOP_DOMAIN` as a pushed product does (`FeedSettings::Save`).
+
+**What it does not do.** It creates no collection, sets no other field,
+renames no entry (a rename on the page changes the directory; the row says
+where the shop's entry is called otherwise) and removes none (a merge
+leaves the entry in the shop, and says so before). It is not called by a
+push, a plan, a reading of the references, a task or the scheduled run, and
+it creates nothing for a proposal nobody confirmed. It starts no dry run
+and no preparation: the next dry run of a product, a person's or the
+scheduled run's, finds the entry.
+
+**With the switch off**, or without Shopify's credentials, the page has no
+such button: "Confirm" confirms in the app alone, as before, and the
+message says that the shop has no entry yet, that the app creates none and
+why, and that the entry is created in Shopify and read again. No product
+becomes blocked in a new way: `franchise_not_in_shop` is the one blocker it
+was.
+
+**Not checked against the live shop**: no entry was created by this code
+there. Whether the type requires more than a name is read from the shop
+before every creation, and can be read beforehand:
+
+```graphql
+query FranchiseType {
+  metaobjectDefinitionByType(type: "<the franchise type>") {
+    type
+    displayNameKey
+    capabilities { publishable { enabled } }
+    fieldDefinitions { key required }
+  }
+}
+```
+
+It is the query the creation sends itself (`Mutations::ENTRY_TYPE`). The
+type is the kind of entry the metafield `hsmc_meta.franchise` points to
+(`Shopify::References#franchise_type`, from the stored reading). As built, not Shopify's
+documented promise: the reading of step 3 is assumed to list an entry as
+soon as it was created; where it does not, an attempt after an `unknown`
+one could create a second entry, which the next reading of the references
+reports as two entries of one name.
 
 ### Read again by a push
 
@@ -395,7 +573,7 @@ then reads that product and prints the additions instead of the plan.
 | Part | Rule |
 | --- | --- |
 | Product | Title and description as prepared (`Imports::DescriptionHtml` builds the HTML and escapes every text), vendor in the shop's spelling of the studio, tag `SMM`, template `free-shipping-product`, status `DRAFT`. |
-| Product type, category | The category is the one the shop's other products of the franchise carry. The product type follows from it and says what the object is: "Anime and Manga" gives `Collectibles > Comics > Figurines`, "Computer Games" gives `Collectibles > Video Games > Figurines`, "Books & Films" and "Other" give `Collectibles > Figurines` (`PRODUCT_TYPES`; the last two: owner, 2026-12-11). Without a clear category, or for a category without a rule, the field stays empty with a note. Apart from both, a product the import creates gets Shopify's standard product category `Arts & Entertainment > Hobbies & Creative Arts > Collectibles` (owner, 2026-12-11; `STANDARD_CATEGORY`), whatever its franchise and its category: the ID the references found for it, sent as `productSet`'s `category`. Without exactly one such category in Shopify's taxonomy a new product is not created (`product_category_missing`). A product the shop had before gets none, and its own stays. |
+| Product type, category | The category is the one the shop's other products of the franchise carry; where they do not say (none with a category, or no majority), the one a person chose for the franchise on the page "Franchises" (#115; [`IMPORT.md`](IMPORT.md), "Franchises"). The product type follows from it and says what the object is: "Anime and Manga" gives `Collectibles > Comics > Figurines`, "Computer Games" gives `Collectibles > Video Games > Figurines`, "Books & Films" and "Other" give `Collectibles > Figurines` (`PRODUCT_TYPES`; the last two: owner, 2026-12-11). Without a clear category, or for a category without a rule, the field stays empty with a note. Apart from both, a product the import creates gets Shopify's standard product category `Arts & Entertainment > Hobbies & Creative Arts > Collectibles` (owner, 2026-12-11; `STANDARD_CATEGORY`), whatever its franchise and its category: the ID the references found for it, sent as `productSet`'s `category`. Without exactly one such category in Shopify's taxonomy a new product is not created (`product_category_missing`). A product the shop had before gets none, and its own stays. |
 | Variants | The active variants in order. SKU, price and cost per item as decimals in text. Stock is tracked, cannot be oversold, weight 0. Edition, scale and colour are options only where the variants differ in them; one variant has no option. |
 | Starting stock | The stock rule's number per variant (`Stock::Policy`, see [Stock](#stock)) at the shop's one active location of its own: 2, fewer where the supplier states fewer, 0 where it sold out. With several such locations nothing is chosen. A product the shop has gets no starting stock: its stock is kept by the maintenance run. |
 | Metafields | `hsmc_meta.franchise`, `manufacturer`, `scale`, `edition`, `color`, `warehouse_location` as references to the shop's entries; `release_date`, `dimensions` (written as the shop's products have it: "H30 W19 D16 cm"), `edition_size` and `category` as values. A field the shop does not define, or defines with another type, is left out with a note. A product without a scale has no scale field. A release date that only stands in for one the supplier did not name is marked `assumed`. |
@@ -413,7 +591,7 @@ A problem either blocks or is a note:
 | `product_category_missing` | yes | The last reading found no category in Shopify's taxonomy whose full name is exactly the standard category's, or several. The detail names the full name, the time of the reading and what was searched for. A new product is created with this category or not at all; where Shopify renamed it, the owner names the new full name (`Shopify::ProductPlan::STANDARD_CATEGORY`). It stops no product the shop has. |
 | `title_missing`, `description_missing`, `no_variant`, `sku_missing`, `price_missing`, `cost_missing`, `no_image` | yes | The prepared product lacks something. A variant from 1000 USD on has a cost per item once a person entered its shipping, where the price rules name none (owner, 2026-12-11): until then `cost_missing` says so and what to do ([`IMPORT.md`](IMPORT.md), "Prices"). |
 | `option_value_missing`, `variants_indistinct` | yes | A variant has no value for an option another variant has, or two variants have the same values. |
-| `franchise_not_in_shop`, `studio_missing`, `scale_not_in_shop`, `edition_not_in_shop`, `color_not_in_shop`, `warehouse_location_not_in_shop` | yes | The shop has no entry for the value. **No entry is created automatically**, an edition least of all. Since #73 edition, colour and scale are proposed and taken from the shop's entries, so for them this arises only where an entry is gone from a later reading or a person's value was saved without a reading. |
+| `franchise_not_in_shop`, `studio_missing`, `scale_not_in_shop`, `edition_not_in_shop`, `color_not_in_shop`, `warehouse_location_not_in_shop` | yes | The shop has no entry for the value. **No entry is created automatically**, an edition least of all. A franchise's entry is created by a person's "Confirm" on the page "Franchises" ([A franchise's entry](#a-franchises-entry)), never by a plan or a push. Since #73 edition, colour and scale are proposed and taken from the shop's entries, so for them this arises only where an entry is gone from a later reading or a person's value was saved without a reading. |
 | `studio_to_create` | no | The shop has no entry for the studio. This one kind of entry the import may create (owner, 2026-12-08): the plan lists it under `creates`, and the `manufacturer` metafield waits for it (`pending`). |
 | `stock_location_unclear`, `no_sales_channel` | yes | The shop does not give one clear answer. |
 | `stock_undecided` | yes | The supplier's listing of a variant is unknown or closed: no starting stock can be given. A listing that is unknown only because its last reading is too old is read again by the push itself before the plan is built (see [The starting stock](#the-starting-stock)); the detail says what became of that reading and what a person can do ("Re-fetch details" on the listing's page). |
@@ -736,7 +914,7 @@ Decided by the owner on 2026-12-11 (the questions of [issue #26](https://github.
 | --- | --- |
 | The product type for the categories "Books & Films" and "Other" is `Collectibles > Figurines`. | `Shopify::ProductPlan::PRODUCT_TYPES`. |
 | Every product the import creates gets Shopify's standard product category `Arts & Entertainment > Hobbies & Creative Arts > Collectibles`, whatever its franchise and its category. | `Shopify::ProductPlan::STANDARD_CATEGORY`, its ID read with the references (see [The shop's references](#the-shops-references)); without exactly one such category a new product is not created (`product_category_missing`). A product the shop had before keeps its own. Not run against the live shop yet. |
-| The franchises whose products do not agree on a category, or that have no product with one (14 in the reading of 2026-12-10, named in #26), get no code: the owner makes the shop's own products of such a franchise agree on `hsmc_meta.category` in Shopify. A franchise new to the shop gets it on its first product, which the owner sets after the push. | The import takes the category over at the next reading of the references, as before; until then category and type stay empty (`product_type_open`). The standard category does not depend on either. |
+| The franchises whose products do not agree on a category, or that have no product with one (14 in the reading of 2026-12-10, named in #26), get no code: the owner makes the shop's own products of such a franchise agree on `hsmc_meta.category` in Shopify. A franchise new to the shop gets it on its first product, which the owner sets after the push. | The import takes the category over at the next reading of the references, as before; until then category and type stay empty (`product_type_open`). The standard category does not depend on either. Since #115 a person can also choose the category on the page "Franchises", which holds until the shop's products say another. |
 | For a product the shop already has, the tag `SMM` and the template are not added where they are missing. | `Shopify::Completion` leaves them as they are, as before. |
 | Every signed-in administrator may push, activate and keep the stock from the admin interface, not only named ones. | As before, once `SHOPIFY_ADMIN_PUSH_ENABLED` is on; the push records who. |
 
@@ -790,6 +968,13 @@ a business day, and nothing else: no completion, maintenance run or
 reads, and the status alone ([`IMPORT.md`](IMPORT.md), "The activations"). All three ask
 `Shopify::WriteConfirmation` whether the three were said. The task refuses
 `BY` with the scheduled run's name, and no administrator can have it.
+
+A fourth place writes, and it is no push: `FranchisePushJob` creates the
+entry of one franchise a person confirmed
+([A franchise's entry](#a-franchises-entry), #115). It asks
+`Shopify::WriteConfirmation` the same way (who, which franchise, which
+shop), is recorded in `franchise_pushes` and not in `shop_pushes`, and
+sends `metaobjectCreate` and nothing else.
 
 **The first writes** (2026-12-08, each with the owner's word for that run,
 from a development machine):
@@ -1998,7 +2183,7 @@ database (nothing was written to the shop, to Seal or anywhere else):
   `Shopify::ReadOnlyError`; no request is made.
 * A client that may write has to be built with `allow_mutations: true`, and
   a Seal client that may write with `allow_writes: true`. Three places do
-  that, each only when `Shopify::WriteConfirmation` says that who, which
+  both, each only when `Shopify::WriteConfirmation` says that who, which
   products and which shop were said: the task `shopify:push` with
   `WRITE=yes`, a name, the products and the shop's domain typed out;
   `ShopPushJob`, which a push confirmed in the admin interface queues (the
@@ -2008,9 +2193,17 @@ database (nothing was written to the shop, to Seal or anywhere else):
   The first two write pushes, activations and maintenance runs; the third
   creates new products as drafts (stages `drafts` and `activate`), keeps
   the stock alone under `IMPORT_AUTOMATION_STOCK`, and activates the drafts
-  it created itself (stage `activate`, #29), and nothing else. `spec/services/shopify/push_spec.rb` checks that there is no fourth
+  it created itself (stage `activate`, #29), and nothing else. A fourth place
+  builds a Shopify client that may write and no Seal client:
+  `FranchisePushJob`, which "Confirm" of the page "Franchises" queues, with
+  `SHOPIFY_ADMIN_PUSH_ENABLED` on, when who, which franchise and which shop
+  were said, for one `metaobjectCreate`
+  ([A franchise's entry](#a-franchises-entry)). `spec/services/shopify/push_spec.rb` checks that there is no fifth
   place, that the third is called by the scheduled run alone and not from a
-  job, and that it names no activation, maintenance run or SKU replacement.
+  job, and that it names no activation, maintenance run or SKU replacement;
+  that the fourth builds one client from a confirmation that names a
+  franchise, is queued by the franchises' controller alone, and that
+  nothing of the scheduled run or the recurring tasks names it.
   In the stage `dry_run` the scheduled run builds clients that read
   (`Shopify::Client.new`, `Seal::Client.new`) and makes dry runs only.
 * `spec/services/shopify/document_spec.rb` checks that every document of the
@@ -2328,6 +2521,9 @@ Off until the owner switches it on (`SHOPIFY_ADMIN_PUSH_ENABLED`, see
 [`ENVIRONMENT.md`](ENVIRONMENT.md)). While it is off, the section reads the
 shop and takes the decisions, says that pushes are not released, and
 `ShopPushJob` builds no client that may write; the task is the way to write.
+The same switch releases the one write of the page "Franchises"
+([A franchise's entry](#a-franchises-entry)): as built, not the owner's
+words, it has no switch of its own.
 
 With it on, a push is one product, and it rests on the dry run a person
 looked at:
@@ -2443,6 +2639,12 @@ costs the shop and the supplier is listed in [`IMPORT.md`](IMPORT.md), "The
 dry runs".
 
 ## Not built yet
+
+For a franchise's entry (#115): a collection for the entry the app
+created (a person adds it in Shopify), a rename of the shop's entry from
+the page, dry runs queued for the franchise's products once the entry
+exists (#97 would be their place), and an entry created by the scheduled
+run or for a proposal nobody confirmed, which stays out by rule.
 
 Completions, or prices, costs, warehouse locations and discounts on a
 schedule (#30, part 2), or pushes of several products at once from the

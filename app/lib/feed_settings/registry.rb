@@ -82,7 +82,7 @@ module FeedSettings
                 "in the stages drafts and activate, may create them in the shop." : "No new listing is taken in by the scheduled run, and no draft is created."
       },
       "SHOPIFY_ADMIN_PUSH_ENABLED" => lambda { |value|
-        value == "true" ? "An administrator may push, activate and keep the stock of one product at a time, each on a dry run confirmed on its own page." : "The admin interface writes nothing to the shop."
+        value == "true" ? "An administrator may push, activate and keep the stock of one product at a time, each on a dry run confirmed on its own page, and create the shop's entry of a franchise they confirm." : "The admin interface writes nothing to the shop."
       },
       "IMPORT_AI_ENABLED" => ->(value) { value == "true" ? "The preparation may ask a model, within the budgets: this costs money." : "No model is asked; the steps that need one wait." },
       "IMPORT_JOIN_SUCCESSORS" => lambda { |value|
@@ -221,7 +221,9 @@ module FeedSettings
                decisions about what it found, says that pushes are not released, and `ShopPushJob` builds no client that may
                write. With it on, each push is still one product, resting on a dry run and confirmed on a page of its own that
                names the product and the shop, and the job checks this setting again when it runs (`SHOPIFY.md`, "Pushing from
-               the admin interface"). An owner switch.
+               the admin interface"). The same switch lets "Confirm" of the page "Franchises" create the shop's entry of one
+               franchise (`SHOPIFY.md`, "A franchise's entry"); while it is off, that page confirms in the app alone and says
+               that the entry is created in Shopify. An owner switch.
              TEXT
       define("IMPORT_AI_ENABLED", group: :releases, label: "Model work in the preparation", type: :boolean, default: "false",
              reader: :import_ai_enabled?, owner: true, description: <<~TEXT),

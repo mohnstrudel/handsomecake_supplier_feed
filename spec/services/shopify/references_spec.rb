@@ -69,6 +69,36 @@ RSpec.describe Shopify::References do
       expect(references.read_at).to be_within(1.second).of(later)
     end
 
+    # Review of #115: a reading that began before the import created an entry and commits after it must not take the entry's row away.
+    it "keeps an entry the import added while the shop was being read, and lets the next reading decide about it" do
+      refresh
+      described_class.add_entry(type: "franchise", shop_id: "gid://shopify/Metaobject/980", handle: "added-before", name: "Added before the reading", now: 1.second.ago)
+      # Only a row the import added is kept: any other row the reading lacks goes, whatever its time says.
+      ShopReference.create!(kind: "entry", reference_type: "franchise", shop_id: "gid://shopify/Metaobject/981", handle: "read-later", name: "Read later", name_key: described_class.key("Read later"),
+                            data: {}, read_at: 1.minute.from_now)
+      added = false
+      during = lambda do |variables|
+        unless added
+          added = true
+          described_class.add_entry(type: "franchise", shop_id: "gid://shopify/Metaobject/990", handle: "sakamoto-days", name: "Sakamoto Days")
+          described_class.add_entry(type: "franchise", shop_id: "gid://shopify/Metaobject/991", handle: "kaiju-no-8", name: "Kaiju No. 8", created: false)
+        end
+        shopify_ok({ "metaobjects" => ShopifyHelpers.page(ShopifyHelpers::REFERENCE_ENTRIES.fetch(variables["type"], [])) })
+      end
+
+      refresh("ReferenceMetaobjects" => during)
+
+      franchises = -> { described_class.new.entries("franchise").map { |row| row.shop_id.split("/").last.to_i } }
+      # The reading did not have them, and began before they were there: they stay. What was added before it began is the reading's to remove.
+      expect(franchises.call).to contain_exactly(101, 102, 103, 990, 991)
+      expect(ShopReference.find_by!(shop_id: "gid://shopify/Metaobject/990").data).to eq("created_by_import" => true)
+      expect(ShopReference.find_by!(shop_id: "gid://shopify/Metaobject/991").data).to eq("created_by_import" => false)
+
+      # The reading after it began after them: it brings them, or they are gone from the shop.
+      refresh
+      expect(franchises.call).to contain_exactly(101, 102, 103)
+    end
+
     it "keeps what was stored when the shop cannot be read" do
       refresh
       before = ShopReference.order(:id).pluck(:shop_id, :read_at)
@@ -113,6 +143,31 @@ RSpec.describe Shopify::References do
       expect(references.entry("franchise", "Re:Zero").data["category"]).to eq("Anime and Manga")
       expect(references.entry("franchise", "Deathnote").data).to eq("categories" => { "Anime and Manga" => 1, "Computer Games" => 1 })
       expect(references.entry("scale", "1:6").data).to eq({})
+    end
+
+    # #115: the categories a person may file a franchise under are the shop's.
+    it "names the categories of the shop: the choices of the category's definition, and without choices what the shop's products carry" do
+      expect(references.categories).to eq([ "Anime and Manga", "Computer Games" ])
+
+      ShopReference.find_by!(handle: "hsmc_meta.category").update!(data: { "type" => "single_line_text_field" })
+      ShopReference.find_by!(name: "Deathnote").update!(data: { "categories" => { "Board Games" => 1, "Anime and Manga" => 1 } })
+      expect(described_class.new.categories).to eq([ "Anime and Manga", "Board Games", "Computer Games" ])
+
+      ShopReference.where(kind: "entry").find_each { |row| row.update!(data: row.data.except("categories", "category")) }
+      expect(described_class.new.categories).to eq([])
+      expect(described_class.new([]).categories).to eq([])
+    end
+
+    it "finds the entry of a franchise of the directory: the one it is linked to, else the one of its name, and none of another type" do
+      linked = Franchise.new(name: "Another Name", shopify_metaobject_id: "gid://shopify/Metaobject/102")
+      named = Franchise.new(name: "elden-ring")
+      studio = Franchise.new(name: "Unknown", shopify_metaobject_id: "gid://shopify/Metaobject/201")
+
+      expect(references.franchise_type).to eq("franchise")
+      expect(references.franchise_entry(linked).name).to eq("Re:Zero")
+      expect(references.franchise_entry(named).name).to eq("Elden Ring")
+      expect(references.franchise_entry(studio)).to be_nil
+      expect(described_class.new([]).franchise_entry(named)).to be_nil
     end
 
     it "names the sales channels as a person knows them" do
