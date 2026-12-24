@@ -68,6 +68,17 @@ RSpec.describe Admin::ImportsHelper, type: :helper do
         .to eq([ "SKU missing", "Same SKU twice", "Price not in US dollars", "Franchise not confirmed" ])
     end
 
+    # Who ends a wait (the review of step 3 of #111): a new reason of the pipeline is decided on here.
+    it "waits for a person only where nobody but a person ends the wait" do
+      ended = Admin::ImportsHelper::BLOCKED_REASONS.keys.index_with { |blocked| helper.main_reason(prepared(state: "waiting"), note("analysis", "blocked", blocked)).waits }
+
+      expect(ended).to eq("ai_disabled" => false, "ai_not_configured" => true, "ai_budget" => false, "ai_product_budget" => true, "ai_account" => true, "ai_price_unknown" => true,
+                          "no_exchange_rate" => false, "picture_changed" => false, "successor_busy" => false)
+      expect(ended.keys).to include(*Imports::Pipeline::AI_STOPS, Imports::Pipeline::PRODUCT_BUDGET, Imports::Pipeline::PICTURE_CHANGED)
+      expect(helper.main_reason(prepared(state: "waiting"), note("copy", "blocked", "waiting_for_analysis")).waits).to be(false)
+      expect(helper.main_reason(prepared(state: "failed"), note("franchise", "failed")).waits).to be(true)
+    end
+
     it "names the step that failed or waits, where no reason is open" do
       expect(helper.main_reason(prepared(state: "failed"), note("franchise", "failed")))
         .to have_attributes(label: "Failed at the franchise", tone: "text-error-ink", anchor: nil, action: "Open")

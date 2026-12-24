@@ -3,17 +3,17 @@
     The warning counts the whole reading, so its link leads to the tab without the filters that are set: a click lists as many as it says. -%>
 <section class="card mt-5" id="figures">
   <h2 class="card-title">What the reading says</h2>
-  <dl class="flex flex-wrap gap-x-8 gap-y-3 px-4 pb-3 text-sm">
+  <dl class="label-strip rounded-none border-t border-line shadow-none max-sm:grid-cols-2">
     <% [ [ "products", figures.products ], [ "variants", figures.variants ], [ "variants whose stock the import keeps", figures.kept ],
          [ "variants that sell when out of stock", figures.continuing ], [ "variants whose stock is not tracked", figures.untracked ],
          [ "variants not stocked at the location", figures.not_stocked ] ].each do |label, value| %>
-      <div class="flex flex-col-reverse"><dt class="text-xs text-muted"><%= label %></dt><dd class="text-lg font-bold tabular-nums text-ink"><%= number_with_delimiter(value) %></dd></div>
+      <div class="flex flex-col justify-between px-4"><dt><%= label %></dt><dd class="tabular-nums"><%= number_with_delimiter(value) %></dd></div>
     <% end %>
   </dl>
   <% if figures.without_stock.positive? %>
-    <p class="note note-review mx-4 mb-4"><%= link_to pluralize(number_with_delimiter(figures.without_stock), "product"), admin_shop_inventory_path(tab: "without_stock", anchor: "list"), class: "font-semibold underline" %>
-      <%= figures.without_stock == 1 ? "has" : "have" %> a variant that sells without stock: “Continue selling when out of stock” is on, or its stock is not tracked. A number of 0 does not stop such a variant. This application changes neither setting; they are changed in Shopify.</p>
+    <p class="border-t border-line px-4 py-3 text-sm"><span class="note note-review block"><%= link_to pluralize(number_with_delimiter(figures.without_stock), "product"), admin_shop_inventory_path(tab: "without_stock", anchor: "list"), class: "font-semibold underline" %>
+      <%= figures.without_stock == 1 ? "has" : "have" %> a variant that sells without stock: “Continue selling when out of stock” is on, or its stock is not tracked. A number of 0 does not stop such a variant. This application changes neither setting; they are changed in Shopify.</span></p>
   <% else %>
-    <p class="px-4 pb-4 text-sm text-muted">No variant sells without stock: none continues selling when out of stock, and the stock of each is tracked.</p>
+    <p class="border-t border-line px-4 py-3 text-sm text-muted">No variant sells without stock: none continues selling when out of stock, and the stock of each is tracked.</p>
   <% end %>
 </section>

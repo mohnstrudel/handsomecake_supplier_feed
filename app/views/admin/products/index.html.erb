@@ -1,10 +1,12 @@
 <% content_for :title, "Supplier catalog" %>
-<%# The supplier catalog (#77, PR 3; docs/design/README.md, "The lists"): what the supplier states, as the
+<%# The supplier catalog (#77, PR 3; #111; docs/design/README.md, "The lists"): what the supplier states, as the
     synchronisation stored it. The form stands outside the list's frame, so that typing keeps the focus; the tabs,
-    the chips and the list are the frame's (_list). %>
+    the chips and the list are the frame's (_list). The stylesheet (`list-page`) sets the form beside or under the tabs. %>
 <%= render "admin/shared/page_header", title: "Supplier catalog", beside: list_switch(:catalog, @list.compatible) do %>
   <%= link_to new_admin_product_path, class: "btn btn-primary" do %><%= icon("plus") %>Import by URL<% end %>
 <% end %>
 
-<%= render "filters" %>
-<%= render "list" %>
+<div class="list-page">
+  <%= render "filters" %>
+  <%= render "list" %>
+</div>
