@@ -132,7 +132,7 @@ module Admin
     # The vendors of the compared products, and those a word holds for, by their names.
     def vendors
       compared = comparison.verdicts.values.group_by { |verdict| verdict.product.vendor }
-      standing = VendorDecision.standing
+      standing = VendorDecision.current
       catalogue = comparison.catalogue
       (compared.keys | standing.select { |_, decision| decision.not_suppliers }.keys).sort_by { |name| [ name.downcase, name ] }.map do |name|
         keys = OlderProducts::Fit.keys([ name ])

@@ -176,7 +176,7 @@ RSpec.describe OlderProducts::Decisions do
 
       expect(rows.map { |row| [ row.vendor, row.not_suppliers, row.decided_by ] }).to eq([ [ "Other Works", false, "ben@example.com" ] ])
       expect(VendorDecision.order(:id).pluck(:not_suppliers, :decided_by)).to eq([ [ true, "anna@example.com" ], [ false, "ben@example.com" ] ])
-      expect(VendorDecision.standing.transform_values(&:not_suppliers)).to eq("Other Works" => false)
+      expect(VendorDecision.current.transform_values(&:not_suppliers)).to eq("Other Works" => false)
     end
 
     it "takes a word only for a vendor the page may decide about, and only yes or no" do

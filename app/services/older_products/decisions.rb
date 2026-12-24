@@ -34,7 +34,7 @@ module OlderProducts
     # holds, and returns those rows.
     def save_vendors(words, known:)
       locked do
-        standing = VendorDecision.standing
+        standing = VendorDecision.current
         words.slice(*known).filter_map do |vendor, word|
           next unless [ true, false ].include?(word)
           next if (standing[vendor]&.not_suppliers || false) == word

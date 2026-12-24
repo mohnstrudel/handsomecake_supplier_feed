@@ -16,5 +16,5 @@ class VendorDecision < ApplicationRecord
   def readonly? = persisted?
 
   # { vendor => the row that holds for it }
-  def self.standing = where(id: group(:vendor).select("MAX(id)")).index_by(&:vendor)
+  def self.current = where(id: group(:vendor).select("MAX(id)")).index_by(&:vendor)
 end

@@ -61,8 +61,8 @@ RSpec.describe OlderProductDecision do
       none = say("", true)
       say("other works", true)
 
-      expect(described_class.standing).to include("Other Works" => back, "" => none)
-      expect(described_class.standing.transform_values(&:not_suppliers)).to eq("Other Works" => false, "" => true, "other works" => true)
+      expect(described_class.current).to include("Other Works" => back, "" => none)
+      expect(described_class.current.transform_values(&:not_suppliers)).to eq("Other Works" => false, "" => true, "other works" => true)
     end
 
     it "needs a yes or a no, and who said it" do

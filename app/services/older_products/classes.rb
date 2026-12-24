@@ -80,7 +80,7 @@ module OlderProducts
 
     # linked: { a listing's ID at the supplier => true } for the listings
     # the import linked to a product of the shop.
-    def initialize(products, catalogue:, vendors: VendorDecision.standing, decisions: OlderProductDecision.latest, linked: nil)
+    def initialize(products, catalogue:, vendors: VendorDecision.current, decisions: OlderProductDecision.latest, linked: nil)
       @products = products
       @catalogue = catalogue
       @vendors = vendors

@@ -2,7 +2,8 @@ require "rails_helper"
 
 # The button "Read the shop's inventory" (#51): the job reads the shop by
 # queries, with a client built to read, keeps a reading that was complete
-# and nothing of one that was not, and writes its own two tables alone.
+# and nothing of one that was not, and writes its own two tables and, with
+# a complete reading, when a product was first found (shop_product_sightings).
 RSpec.describe ShopInventoryJob do
   include ShopifyHelpers
 
@@ -16,9 +17,9 @@ RSpec.describe ShopInventoryJob do
 
   def request = ShopInventoryReading.request!(by: "owner@example.com")
 
-  # Every table but the reading's two, row by row.
+  # Every table but the reading's two and the one that says when a product was first found, row by row.
   def everything_else
-    ApplicationRecord.connection.tables.sort.without("shop_inventory_readings", "shop_inventory_items", "schema_migrations", "ar_internal_metadata").to_h do |table|
+    ApplicationRecord.connection.tables.sort.without("shop_inventory_readings", "shop_inventory_items", "shop_product_sightings", "schema_migrations", "ar_internal_metadata").to_h do |table|
       [ table, ApplicationRecord.connection.select_all("SELECT * FROM #{ApplicationRecord.connection.quote_table_name(table)} ORDER BY 1").to_a ]
     end
   end
@@ -47,7 +48,7 @@ RSpec.describe ShopInventoryJob do
     described_class.perform_now(request.id)
   end
 
-  it "writes its own two tables and nothing else, queues nothing and asks nobody but the shop" do
+  it "writes its own two tables, when each product was first found, and nothing else, queues nothing and asks nobody but the shop" do
     kept
     read_shop_references("ShopInventory" => shopify_ok(shop_inventory(variants + [ inventory_variant(kept.shop_variants.sole.number, product: kept.shop_product.number, level: [ 9, 9, 0 ]) ])))
     reading = request
@@ -57,6 +58,7 @@ RSpec.describe ShopInventoryJob do
 
     expect(reading.reload).to be_complete
     expect(everything_else).to eq(before)
+    expect(ShopProductSighting.times).to eq(%W[gid://shopify/Product/1 gid://shopify/Product/2 #{kept.shop_product.shopify_product_id}].index_with { reading.finished_at })
     # The number the import knows of its variant is the reconciliation's, not this reading's.
     expect(kept.shop_variants.sole.reload.shop_available).to be_nil
     expect(WebMock::RequestRegistry.instance.requested_signatures.hash.keys.map { |signature| signature.uri.host }.uniq).to eq([ ShopifyHelpers::SHOP ])
