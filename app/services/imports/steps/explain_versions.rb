@@ -3,10 +3,24 @@ module Imports
     # What the letters of the product's variants stand for, as the
     # description says it: "A: Kim Dokja" (owner, 2026-12-23, #117;
     # docs/IMPORT.md, "What the letters stand for"; Imports::VersionLines).
-    # Code only: the lines are the supplier's words, from the option values
-    # and from the labelled lines of its description, and no model is asked.
-    # The only step that writes a line's text; the step "translation" writes
-    # its translations.
+    # The lines are the supplier's words, from the option values and from the
+    # labelled lines of its description, by code. The only step that writes a
+    # line's text; the step "translation" writes its translations.
+    #
+    # Where those words leave a letter open, the approved photos are asked
+    # what sets the versions apart (Ai::Tasks::DescribeVersions; owner,
+    # 2026-12-23): one question, whose phrases are used where every check of
+    # code holds, for all versions of the option or for none. They fill the
+    # open letters alone, with the origin "model", and give way to the
+    # supplier's words and to a person's. An answer that does not hold is no
+    # line, noted like a letter without a source, and nothing waits for it.
+    # What the answer came to is kept in the step's record (details,
+    # "photos"), so that it is asked once for the same photos and words.
+    # Not asked while a photo waits for a person's decision: the version may
+    # be shown there. Only while the shop does not have the product: a line
+    # reaches the shop with the write that creates it. A product of the shop
+    # keeps the lines the photos gave it, and this step asks and waits for
+    # nothing there.
     #
     # A line a person wrote is theirs and left alone, row and all; where its
     # letter moved to other variants since, it is kept, not sent and noted
@@ -45,7 +59,11 @@ module Imports
       # named too: it rests on the shop's entries and the listing's title.
       # So are the supplier's words for the extra the "Exclusive" editions
       # stand for, where they do: that rests on who gave the editions too.
-      def input
+      # And what the photos are asked with, only where they are (#question):
+      # the input of every other product is what it was.
+      def input = words_read.merge({ "photos" => question }.compact)
+
+      def words_read
         lettered = rule.letters.any?
         {
           "rule" => (VersionLines::VERSION if lettered),
@@ -57,11 +75,27 @@ module Imports
       end
 
       # The marker of the migration holds only while no variant holds a
-      # letter: a product that gets one is due.
-      def alternate_fingerprints = rule.letters.empty? ? [ BEFORE ] : []
+      # letter: a product that gets one is due. A product that came into the shop keeps the record its lines were
+      # written with, while what the rule reads of the words is the same:
+      # nothing is due because the photos are no longer asked. Not a record
+      # that waits for a model or failed: the step then runs without one.
+      def alternate_fingerprints
+        return [ BEFORE ] if rule.letters.empty?
+        return [] unless prepared.shop_product && answered && answered["words"] == words_digest
+
+        record.succeeded? || record.blocked_reason == "waiting_for_variant_values" ? [ record.input_fingerprint ].compact : []
+      end
+
+      # The answer of the photos outlives a run that is blocked or fails.
+      def carried_details = { "photos" => answered }.compact
+
+      # Whether a run would ask a model about the photos now: for the free
+      # count (Imports::VersionLineEvidence).
+      def asks_photos? = question.present? && !answer_holds? && photos.any? && !undecided?
 
       def call
-        found = rule.lines.index_by(&:label)
+        seen = (question ? read_photos : answered)&.merge("words" => words_digest)
+        found = [ *rule.lines, *photo_lines(seen) ].index_by(&:label)
         rows = prepared.version_lines.index_by(&:label)
         PreparedVersionLine.transaction do
           rule.labels.each do |label|
@@ -76,12 +110,106 @@ module Imports
             row.save! if row.changed?
           end
         end
-        report(rows)
+        report(rows, seen)
       end
 
       private
 
       def rule = @rule ||= VersionLines.for(prepared, product)
+
+      # The step's record as it was before this run took it.
+      def record
+        return @record if defined?(@record)
+
+        @record = prepared.steps.find_by(name: self.class.step_name)
+      end
+
+      # What an earlier run found in the photos, or nil.
+      def answered = @answered ||= record&.details.to_h["photos"]
+
+      def words_digest = @words_digest ||= Fingerprint.digest(words_read)
+
+      # The letters the supplier's words leave open and no person settled.
+      def open_letters
+        @open_letters ||= rule.missing - prepared.version_lines.select { |row| row.locked?("text") }.map(&:label)
+      end
+
+      # What the photos are asked with, or nil where nothing is asked: the
+      # listing's title and character, the versions with the supplier's
+      # values, the lines of its description, the photos, and whether the
+      # content review succeeded and a photo waits for a person, so that the
+      # step is due once either is settled.
+      def question
+        return @question if defined?(@question)
+
+        @question = if prepared.shop_product.nil? && rule.asks?(open_letters)
+          {
+            "title" => product.original_title, "character" => product.character, "option" => rule.option, "versions" => versions_asked, "alone" => rule.only_versions?,
+            "description" => description.lines, "photos" => photos.map(&:sha256), "reviewed" => reviewed?, "undecided" => undecided?
+          }
+        end
+      end
+
+      # Which value each letter is on, and of which listing: what a phrase is
+      # about, whatever becomes of the photos.
+      def versions_asked = rule.versions.map { |version| [ version.label, version.value ] }
+      def about = { "listing" => product.id, "option" => rule.option, "versions" => versions_asked }
+
+      def question_digest = @question_digest ||= Fingerprint.digest(question.merge("rule" => VersionLines::VERSION))
+      def answer_holds? = answered.present? && answered["of"] == question_digest
+      def description = @description ||= ListingDescription.for(product)
+      def photos = @photos ||= Ai::Photos.spread(prepared.images.to_a, Ai::Prompts::VersionLines::MAX_PHOTOS)
+      def undecided? = prepared.images.any?(&:manual_review?)
+      def reviewed? = prepared.steps.find_by(name: Pipeline::REVIEW)&.succeeded? || false
+
+      # What the photos say of the versions, as the record keeps it. One
+      # call, outside any transaction; none where an earlier run has the
+      # answer to this very question, or where there is nothing to show.
+      def read_photos
+        return answered if answer_holds?
+
+        unless reviewed?
+          context.require_model!
+          raise Blocked, Pipeline::WAITING_FOR_REVIEW
+        end
+        return kept("undecided", "a photo waits for a person's decision") if undecided?
+        return kept("no_photos", "no photo is approved") if photos.empty?
+
+        context.require_model!
+        answer = Ai::Tasks::DescribeVersions.new(client: context.client).call(
+          product, rule: rule, title: product.original_title, names: [ product.original_title, product.character ].compact, description: description,
+          photos: photos.map { |image| Ai::Photos.part(image.verdict, workspace: context.workspace) }
+        )
+        lines = answer.lines.transform_values { |line| { "text" => line.text, "photos" => line.photos.map { |number| photos[number - 1].position + 1 }, "identified_by" => line.identified_by } }
+        kept(answer.result, answer.why, "shown" => photos.size, "cached" => answer.cached, "lines" => lines.presence)
+      end
+
+      def kept(result, why, **more)
+        { "of" => question_digest, "about" => about, "result" => result, "why" => why }.merge(more.stringify_keys).compact
+      end
+
+      # What the photos say of the letters the supplier's words leave open,
+      # as lines: all of them or none. seen: as #read_photos keeps it.
+      def photo_lines(seen)
+        return [] if seen.nil? || !about?(seen) || clash?(seen)
+
+        seen["lines"].to_h.slice(*rule.missing).map do |label, line|
+          details = { "option" => rule.option, "value" => rule.values[label], "photos" => line["photos"], "identified_by" => line["identified_by"] }
+          VersionLines::Line.new(label: label, text: line["text"], source: "photos", origin: "model", details: details)
+        end
+      end
+
+      # Whether the answer is about the versions there are now: the letters
+      # on the same values of the same listing. One that went since takes
+      # nothing from the others; one that came was not compared with them.
+      def about?(seen) = seen["about"].slice("listing", "option") == about.slice("listing", "option") && (versions_asked - seen["about"]["versions"]).empty?
+
+      # Whether an open letter would get the words another letter has from
+      # the supplier or a person: they would not tell the two apart.
+      def clash?(seen)
+        taken = rule.lines.map(&:text) + prepared.version_lines.select { |row| row.locked?("text") && rule.labels.include?(row.label) }.filter_map(&:text)
+        seen["lines"].to_h.slice(*open_letters).values.map { |line| Names.slug(line["text"]) }.intersect?(taken.map { |text| Names.slug(text) })
+      end
 
       # What a person wrote in another language, [[label, language, the English line it is of], …].
       def own_translations
@@ -101,20 +229,20 @@ module Imports
       # A person's line whose label moved to other variants is neither
       # missing nor a line: it is theirs, kept, and not sent until they say
       # so again (VersionLines.outdated?).
-      def report(rows)
+      def report(rows, seen)
         letters = rule.letters
         outdated = rule.labels.select { |label| rows[label] && VersionLines.outdated?(rows[label], prepared.active_variants) }
         # A person's line, outdated or not, is theirs: its letter is not missing.
         missing = letters.reject { |letter| rows[letter]&.locked?("text") || rows[letter]&.text.present? }
         notes = []
-        notes << reason("version_lines_missing", missing_detail(missing)) if missing.any?
+        notes << reason("version_lines_missing", missing_detail(missing, seen)) if missing.any?
         unnamed = rule.unnamed_extra unless rows[VersionLines::EXCLUSIVE]&.locked?("text")
         notes << reason("version_lines_missing", unnamed_detail(unnamed)) if unnamed
         notes << reason("version_lines_outdated", outdated_detail(outdated)) if outdated.any?
         translations = outdated_translations(rows)
         notes << reason("version_lines_outdated", outdated_translations_detail(translations)) if translations.any?
         lines = (rule.labels - outdated).filter_map { |label| [ label, rows[label].locked?("text") ? "person" : rows[label].source ] if rows[label]&.text.present? }.to_h
-        outcome(details: { "letters" => letters, "option" => rule.option, "lines" => lines, "missing" => missing, "outdated" => outdated.presence, "outdated_translations" => translations.presence }.compact, notes: notes)
+        outcome(details: { "letters" => letters, "option" => rule.option, "lines" => lines, "missing" => missing, "outdated" => outdated.presence, "outdated_translations" => translations.presence, "photos" => seen }.compact, notes: notes)
       end
 
       def outdated_detail(labels)
@@ -134,10 +262,13 @@ module Imports
           "Write the line under \"What the letters stand for\"."
       end
 
-      def missing_detail(letters)
+      # seen: what the photos said, where they were asked about.
+      def missing_detail(letters, seen)
         one = letters.one?
+        why = (seen["why"] || ("a version would have the words of another letter" if clash?(seen))) if question && seen
+        photos = ", and the photos do not settle it (#{why})" if why
         "The description does not say what #{letters.to_sentence} #{one ? 'stands' : 'stand'} for: neither the supplier's option values nor a labelled line of its " \
-          "description names #{one ? 'it' : 'them'}. Write the #{one ? 'line' : 'lines'} under \"What the letters stand for\"."
+          "description names #{one ? 'it' : 'them'}#{photos}. Write the #{one ? 'line' : 'lines'} under \"What the letters stand for\"."
       end
     end
   end

@@ -102,7 +102,7 @@ it works.
 | `app/services/imports/shop_values.rb`, `variant_reading.rb`, `variant_proposal.rb`, `variant_scope.rb`, `variant_difference.rb`, `variant_completeness.rb`, `variant_pair.rb`, `listing_description.rb`, `variant_evidence.rb`, `steps/propose_variant_values.rb`, `app/services/ai/prompts/variant_options.rb`, `app/services/ai/tasks/read_variant_options.rb`, `app/jobs/shop_references_job.rb` | Edition, colour and scale of a variant from the shop's entries: `ShopValues` (the shop's editions, colours and scales from the latest reading), `VariantReading` (code's reading of one option value), `VariantProposal` (the proposal per listing and code's checks), `VariantScope` (what the model's description of each version says, from the photos and the supplier's description: tiers, level or nothing), `VariantDifference` (what the photos may name for versions of the same scope: an entry of the shop's editions, or colours; code's checks; #101), `VariantCompleteness` (check 12, complete and distinct: of a proposal, and of a person's values where `Imports::State` lets the variants' gap go with their decision; #116), `VariantPair` (two options that both give an edition, read by code as a tier and a which-one; #116), `ListingDescription` (the lines of the supplier's description the question carries, cut by code; #96; the product analysis reads them too, #98), `VariantEvidence` (the free count of `bin/rails imports:variant_evidence`), the step `variant_values`, the model's question where code does not settle a listing, and the job of the button "Read the shop's entries again". |
 | `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb` | A successor listing (a pre-order that closed, or a listing that is gone or discontinued, that returns in stock under a new URL): `Rule` (the candidates, from the database), `Titles` (what two titles say beyond state, studio and character), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `Join` (what a join changes and its undo puts back), `Lapse` (when a proposal no longer stands, and the one-off task `bin/rails imports:lapse_proposals`), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
 | `app/services/imports/image_order.rb`, `steps/order_images.rb`, `app/services/ai/prompts/image_framing.rb`, `app/services/ai/tasks/describe_framing.rb` | The first two images of a new product in the shop: the model's description of each approved photo (`ImageFraming`), the rule that picks the first and the second (`ImageOrder`), the one reader of the shop's order (`ImageOrder.arrange`, `PreparedProduct#shop_images`), the step `image_order`, and the two places on `prepared_products`. |
-| `app/services/imports/version_lines.rb`, `version_line_evidence.rb`, `line_names.rb`, `steps/explain_versions.rb`, `app/models/prepared_version_line.rb`, `app/views/admin/preparations/_version_lines.html.erb` | What a letter of the variants stands for, as lines of the description (#117, parts 1 and 3): `VersionLines` (the rule, pure code: the labels, each line's source and checks, the set's line, what the description shows in each language and which lines are to be translated), `LineNames` (which lines are names and stay, and whether a translated line kept its names), the step `translation` writes the translations, the step `version_lines`, table `prepared_version_lines` (one row per product and label, beside the description), `VersionLineEvidence` (the free count of `bin/rails imports:version_lines`), and the panel "What the letters stand for". |
+| `app/services/imports/version_lines.rb`, `version_line_evidence.rb`, `line_names.rb`, `steps/explain_versions.rb`, `app/services/ai/prompts/version_lines.rb`, `app/services/ai/tasks/describe_versions.rb`, `app/models/prepared_version_line.rb`, `app/views/admin/preparations/_version_lines.html.erb` | What a letter of the variants stands for, as lines of the description (#117, parts 1 to 3): `VersionLines` (the rule, pure code: the labels, each line's source and checks, the set's line, what the description shows in each language and which lines are to be translated), `LineNames` (which lines are names and stay, and whether a translated line kept its names), `DescribeVersions` (what the photos show of versions the supplier's words do not name, with the six checks of code), the step `translation` writes the translations, the step `version_lines`, table `prepared_version_lines` (one row per product and label, beside the description), `VersionLineEvidence` (the free count of `bin/rails imports:version_lines`), and the panel "What the letters stand for". |
 | `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/models/scheduled_draft.rb`, `app/models/scheduled_maintenance.rb`, `app/models/automation_stop.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/controllers/admin/automation_stops_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), `Drafts` (the stages `drafts` and `activate`: creates new products as drafts; one attempt per product, table `scheduled_drafts`; an administrator's stop, table `automation_stops`), `DraftCheck` (why it does not create a product by itself), `Activations` (the stage `activate`: activates the run's own drafts; one attempt per product, table `scheduled_activations`, `app/models/scheduled_activation.rb`), `ActivationCheck` (which drafts, and why one waits), `Writer` (the third place that writes: builds the scheduled run's writing clients), `Maintenances` (keeps the stock where the owner released it; its attempts, table `scheduled_maintenances`), `MaintenanceCheck` (what calls for a maintenance run, and why a product waits), `Mode` (what the scheduled run may write now, for the pill of the dashboard and of Shop import's status bar: the stage and the releases, read through `Writer::RELEASES`; it decides nothing, and no run and no writer calls it), and its page and panel in the admin interface. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/`, `app/services/admin/franchise_list.rb`, `app/views/admin/franchises/` | `Directory`: the shop's franchises, their spellings and characters, and the category a person files one under (#115: one of the shop's categories of the latest reading, `Shopify::References#categories`; the shop's own products come first). `Admin::FranchiseList`: what the page "Franchises" reads, from the database alone. `ShopEntry`: the one write of that page, the entry of a franchise a person confirmed (#115: a fresh and complete reading of the type under `Lock`, an entry of the name linked instead, `Similarity` for a similar one, `metaobjectCreate` once, the read-back); `app/jobs/franchise_push_job.rb`, the fourth place that builds a writing client, and its ledger, table `franchise_pushes` (`app/models/franchise_push.rb`); the row's words in `app/helpers/admin/franchises_helper.rb`. |
@@ -601,6 +601,35 @@ Read `docs/AI.md` first.
   instructions; do not add a setting for its bounds; and do not change
   `products.description` for it: the cut is the import layer's, and the
   feed keeps delivering what the supplier wrote.
+* **The photos say what a letter stands for only where the supplier does
+  not, and code decides whether it holds** (owner, 2026-12-23, #117: the
+  photos may be the source of a line, only where the model was sure, marked
+  as the model's, open to a person's change; the checks are built as the
+  plan of #117 recommends; docs/AI.md, "What the photos say of a letter").
+  One question per product the shop does not have, by `AI_VARIANT_MODEL`,
+  after the content review, with approved photos through `Ai::Photos`, the
+  title, the versions' option values and the description as code cuts it,
+  asked by the step `version_lines` alone. A phrase becomes a line only
+  where all six checks of `Ai::Tasks::DescribeVersions` hold for every
+  version asked about, else none does; it fills only a letter the
+  supplier's words and a person leave open, with the origin `model`, and
+  gives way to both. What became of the answer stays in the step's record,
+  so that the same photos and words are asked about once. While
+  `IMPORT_AUTOMATION_MODEL_VARIANTS` is off the scheduled run does not
+  create a product with such a line (`version_lines_from_model`). Do not
+  add
+  * a question where the supplier's words name every letter, where a value
+    states another letter than its variant holds, while a photo waits for a
+    person's decision, or for a product the shop has (before part 4 its
+    answer would go nowhere), or a wait of such a product for a model;
+  * a question for a letter, a tier, a name, a price or a scale, or a field
+    for one in the schema;
+  * a line where a check failed, lines for some versions of the answer only,
+    or a refusal, an error, a cut-off answer or a missing photo taken for a
+    line; a check, the certainty or a bound as a setting;
+  * a phrase code shortens or rewords, one with a name the listing does not
+    have, or a word taken out of `COMPARING`;
+  * a review reason for an answer that does not hold: it is a note.
 * **The image framing describes, the code places** (owner, 2026-12-15,
   #80; docs/AI.md, "The image framing"). One question per product, after
   the content review and the analysis, by `AI_VISION_MODEL`: the approved
@@ -909,6 +938,10 @@ Read `docs/IMPORT.md` first.
   words (an option value without its letter and the filler words, else a
   line of the cut description labelled with the letter), a set's line from
   its letters, and where nothing says it a note and no line; nothing waits.
+  The order is the owner's (2026-12-23): the supplier's words, its
+  description, then the photos, only where the model was sure, marked as
+  the model's and open to a person's change (`Ai::Tasks::DescribeVersions`;
+  "Changing the model work").
   Beside them one line says what an `Exclusive` adds that comes from an
   extra (owner, 2026-12-23, on question 1 of #116: yes, for example
   "Exclusive: Extra Kim Dokja Bust"; `VersionLines#extra`): the
@@ -929,7 +962,7 @@ Read `docs/IMPORT.md` first.
   the English line it is of and is shown for no other; one a person typed
   beside an English line that changed meanwhile is refused, not saved for
   the new one. Only a product the shop does not have is asked about its
-  lines or waits for them.
+  lines, in words or in photos, or waits for them.
   A wrong line is worse than none: in doubt there is no line. A line
   passes the checks of `VersionLines#passes?` (its length, a word that
   says something, no shop talk, address, quantity, scale or supplier's
@@ -948,8 +981,7 @@ Read `docs/IMPORT.md` first.
   a description the shop has is not changed by them. Do not add
   * a line in the product's `copy` or `translations`, in another question
     to a model than the description's translation, or an English line
-    written by a model (part 2 of #117 names the one checked phrase from
-    the photos; until it is built, none);
+    written by a model but the checked phrase from the photos;
   * a supplier's words shortened, reworded or translated by code, an invented name, or
     a line for a label no active variant holds;
   * the lines in the step `translation`'s input or in its request where
@@ -1208,7 +1240,8 @@ Read `docs/IMPORT.md` first.
   write that does not read back as `done` ends the writes of the run; one
   that failed, or whose outcome is not known, ends them for the business
   day. Until the owner says otherwise (#28), a product whose edition or
-  colour a model named waits for a person
+  colour a model named, or whose letters it explained from the photos
+  (as built, #117), waits for a person
   (`IMPORT_AUTOMATION_MODEL_VARIANTS`), a studio the shop lacks is not
   created by the run, and a draft the run left unfinished is completed by a
   person's push. Do not add

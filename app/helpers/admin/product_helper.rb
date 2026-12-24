@@ -12,7 +12,7 @@ module Admin
     # require_model!; spec/helpers/admin/product_helper_spec.rb reads the
     # step classes and fails where one is missing). The analysis is complete
     # only once each of them ran.
-    MODEL_STEPS = %w[image_review variant_values successor analysis franchise copy translation image_order].freeze
+    MODEL_STEPS = %w[image_review variant_values version_lines successor analysis franchise copy translation image_order].freeze
 
     # The open reasons that are a model's finding, listed apart from what a
     # person has to settle (docs/IMPORT.md names each code).
@@ -211,6 +211,9 @@ module Admin
       case row.source
       when "option" then "From the supplier's option “#{details['option']}”: “#{details['value']}”."
       when "description" then "From line #{Array(details['lines']).to_sentence} of the supplier's description, for “#{details['value']}” of the option “#{details['option']}”."
+      when "photos"
+        "From #{'photo'.pluralize(Array(details['photos']).size)} #{Array(details['photos']).map { |number| "##{number}" }.to_sentence}, read by a model: “#{details['value']}” of the option “#{details['option']}”. " \
+          "Check it, and change the line where it is wrong."
       when "letters" then "From “#{details['value']}” of the supplier's option “#{details['option']}”: the letters of the set, joined by each language's own word."
       else "Written by the preparation."
       end

@@ -155,13 +155,14 @@ namespace :imports do
     end
   end
 
-  desc "How many prepared products have a variant with a lettered edition (A, Regular A), and for how many the supplier's words or a person say what every letter " \
-       "stands for, and how many translations a model is asked for because of it (#117). Reads the database only: asks no model, writes nothing."
+  desc "How many prepared products have a variant with a lettered edition (A, Regular A), and for how many the supplier's words, the photos or a person say what every letter " \
+       "stands for, and how many questions a model is asked because of it (#117). Reads the database only: asks no model, writes nothing."
   task version_lines: :environment do
     counts = Imports::VersionLineEvidence.new.counts
     puts "Prepared products with a lettered variant: #{counts.lettered} (in the shop: #{counts.in_shop})."
     puts "  a line for every letter: #{counts.explained} (in the shop: #{counts.in_shop_explained})"
     puts "  a letter without a line: #{counts.lettered - counts.explained} (in the shop: #{counts.in_shop - counts.in_shop_explained})"
+    puts "  the photos to be asked what the letters stand for, one question to a model each: #{counts.ask} (only products the shop does not have)"
     puts "  a line to translate with the description, one question to a model each: #{counts.translate} (only products the shop does not have)"
   end
 

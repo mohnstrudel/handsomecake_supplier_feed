@@ -2,7 +2,7 @@
 # says it: "A: Kim Dokja" (owner, 2026-12-23, #117; docs/IMPORT.md, "What
 # the letters stand for"). One row per prepared product and label, apart
 # from the description a person edits: the step "version_lines" writes the
-# text from the supplier's words, a person's text is locked, line by line.
+# text from the supplier's words, or from the photos where they are silent; a person's text is locked, line by line.
 #
 # A line that is words and no name has its translations here too, written by
 # the step "translation" with the description's (docs/IMPORT.md, "The
@@ -19,9 +19,9 @@ class PreparedVersionLine < ApplicationRecord
   LANGUAGES = Ai::Prompts::Translation::LANGUAGES
   PREPARED_FIELDS = [ "text", *LANGUAGES.keys.map { |language| "translation_#{language}" } ].freeze
   # Where code took the text from: the option value's own words, a labelled
-  # line of the supplier's description, or the letters of a set ("A and
-  # B"). photos: the model's phrase of a later pull request (#117, PR 2);
-  # nothing writes it yet. Empty for a line only a person wrote.
+  # line of the supplier's description, the photos (a model's words that
+  # passed every check of code; Ai::Tasks::DescribeVersions), or the letters
+  # of a set ("A and B"). Empty for a line only a person wrote.
   SOURCES = %w[option description photos letters].freeze
   # A line is short: a longer text of the supplier is not used, and the
   # form refuses a longer one. In every language.
