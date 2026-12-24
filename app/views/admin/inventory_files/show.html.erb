@@ -87,7 +87,7 @@
           <% if file.others_confirmed? %>
             <p class="note note-success"><%= file.others_confirmed_by %> said <%= timestamp(file.others_confirmed_at) %> that the import did not do this.</p>
           <% elsif file.one_product? && file.as_said? %>
-            <p class="max-w-3xl">Look at each of them in Shopify (the variant's inventory history says who changed it). If every change has another reason than the import, say so, and the whole file is offered. If the import changed them, do not go on, and undo this file below.</p>
+            <p class="max-w-3xl">Look at each of them in Shopify (the variant's inventory history says who changed it). If every change has another reason than the import, say so, and the whole file is offered. If the import changed them, do not go on, and undo this file below. The undo does not cover these other variants: their old numbers are in the copy you saved from Shopify.</p>
             <%= button_to "The import did not change these", confirm_others_admin_shop_inventory_file_path(file), params: { reading: file.checked_reading_id }, class: "btn btn-secondary" %>
           <% end %>
         </div>
