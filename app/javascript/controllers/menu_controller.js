@@ -5,9 +5,12 @@ import { Controller } from "@hotwired/stimulus"
 export default class extends Controller {
   static targets = ["button"]
 
-  close() {
+  // The key is spent on what it closed: with the profile open in the drawer,
+  // the first Escape closes the profile and the next one the drawer.
+  close(event) {
     if (!this.element.hasAttribute("open")) return
 
+    if (event) event.stopPropagation()
     this.element.removeAttribute("open")
     this.buttonTarget.focus()
   }
