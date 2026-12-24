@@ -134,6 +134,46 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
       expect(page.at_css("#stage-two").text.squish).to include("The writes are released for the configured shop (IMPORT_AUTOMATION_SHOP).")
     end
 
+    # #121.
+    it "says how many side products a run passed over, with what the run said of them, and nothing where it passed none over" do
+      run("done", stage: "drafts", started_at: now - 2.hours, counts: ImportRun::COUNTS.index_with(0).merge("drafts_created" => 1, "drafts_spaced" => 2),
+                  notes: [ { "code" => "side_distance", "detail" => "2 side products were passed over: their turn has not come." } ])
+      run("done", stage: "drafts", started_at: now - 1.hour, counts: ImportRun::COUNTS.index_with(0).merge("drafts_spaced" => 1))
+      run("done", stage: "drafts", started_at: now - 30.minutes)
+
+      get admin_import_runs_path
+
+      expect(rows[2]).to include("1 created", "2 side products passed over, not their turn", "2 side products were passed over: their turn has not come.")
+      expect(rows[1]).to include("1 side product passed over, not their turn")
+      expect(rows[0]).not_to include("passed over")
+      expect(page.css("[data-spaced]").size).to eq(2)
+    end
+
+    it "counts the side products that wait as their own tiles, each a link to its products in Shop import" do
+      franchise = create(:franchise, name: "Main Saga")
+      Franchises::Directory.new.set_standing(franchise, "main", by: "owner@example.com")
+      first, second, waited = Array.new(3) { pushed(status: "planned", action: "create", steps: planned) }
+      old = ImportRun.create!(stage: "drafts", status: "done", trigger: "cli", started_at: now - 20.days, finished_at: now - 20.days, batch_limit: 1)
+      DraftWait.create!(prepared_product: waited, import_run: old, waiting_since: now - 14.days)
+      settings = { "IMPORT_AUTOMATION" => "dry_run", "IMPORT_AUTOMATION_SINCE" => "2000-01-01" }
+
+      with_env(settings) { get admin_import_runs_path }
+
+      expect(page.at_css("#stage-two").text.squish).to include("Would be created 1", "Waits: side product that waited 14 days, yours to decide 1", "Waits: side product, its turn has not come 1")
+      expect(page.at_css("#stage-two").css("a").map { |link| link["href"] }).to include(admin_imports_path(draft: "side_waited_out"), admin_imports_path(draft: "side_distance"))
+
+      listed = lambda do |code|
+        with_env(settings) { get admin_imports_path(draft: code) }
+        page.css("table tbody tr a").map { |link| link["href"] }.join
+      end
+      expect(listed.call("side_waited_out")).to include(waited.supplier_product.id.to_s)
+      expect(page.css("table tbody tr").size).to eq(1)
+      expect(page.at_css("#draft-filter").text).to include("Stage 2: side product that waited 14 days, yours to decide")
+      waits = [ first, second ].select { |prepared| listed.call("side_distance").include?(prepared.supplier_product.id.to_s) }
+      expect(waits.size).to eq(1)
+      expect(page.css("table tbody tr").size).to eq(1)
+    end
+
     it "says so when there is none" do
       get admin_import_runs_path
 

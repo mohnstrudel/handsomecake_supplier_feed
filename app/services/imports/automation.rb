@@ -97,11 +97,14 @@ module Imports
     # confirmed from. The scheduled run makes no dry run of such a product
     # (DryRuns), and a step joins no listing into it
     # (Steps::CompareSuccessor).
-    def person_at?(prepared, now:)
+    # requests, latest: the product's open requests and its latest push,
+    # where the caller has read them for many products at once (DraftCheck).
+    def person_at?(prepared, now:, requests: nil, latest: nil)
       return true if prepared.run_pending?(now)
-      return true if prepared.shop_push_requests.where(finished_at: nil).any? { |request| request.pending?(now) }
+      return true if (requests || prepared.shop_push_requests.where(finished_at: nil)).any? { |request| request.pending?(now) }
 
-      latest = prepared.shop_pushes.order(:id).last
+      # A caller that read the requests read the latest push too: nil is "none".
+      latest ||= prepared.shop_pushes.order(:id).last if requests.nil?
       latest.present? && !scheduled?(latest) && latest.created_at >= now - Shopify::Preview::MAX_AGE
     end
   end

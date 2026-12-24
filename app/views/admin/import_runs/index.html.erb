@@ -184,6 +184,7 @@
                 <%= run.number(:drafts_created) %> created · <%= run.number(:drafts_incomplete) %> incomplete ·
                 <span class="<%= 'font-semibold text-rose-600' if run.number(:drafts_failed).positive? %>"><%= run.number(:drafts_failed) %> failed</span> · <%= run.number(:drafts_blocked) %> blocked
                 <div><%= run.number(:drafts_left) %> left to a person · <%= run.number(:drafts_waiting) %> wait</div>
+                <% if run.number(:drafts_spaced).positive? %><div data-spaced><%= pluralize(run.number(:drafts_spaced), "side product") %> passed over, not their turn</div><% end %>
                 <% if run.write_stop %><div><%= badge run.write_stop, %w[write_failed doubt_today].include?(run.write_stop) ? :bad : :warn %></div><% end %>
               <% else %>
                 <span class="text-zinc-400">—</span>

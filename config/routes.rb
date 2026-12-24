@@ -66,6 +66,9 @@ Rails.application.routes.draw do
         # entry created in Shopify is offered at once (#73).
         post :references, action: :read_references
         patch :hold
+        # Main or side for this product alone, or as its franchise again
+        # (#121): a person's word, logged; nothing is run or sent.
+        patch :standing
         patch :review
         patch :unlock
         # What the letters of the variants stand for in the description
@@ -121,6 +124,9 @@ Rails.application.routes.draw do
     # The stop of the scheduled run's drafts, and its release (#28).
     resource :automation_stop, only: %i[create destroy]
     resources :franchises, only: %i[index update] do
+      # Main or side for every franchise the table shows, in one save
+      # (#121): the app's directory only.
+      patch :sorting, on: :collection, action: :sort
       member do
         patch :confirm
         post :merge

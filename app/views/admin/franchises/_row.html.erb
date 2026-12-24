@@ -9,6 +9,8 @@
   categories = list.categories
   cell = "block py-1.5 @5xl:table-cell @5xl:px-2 @5xl:py-3"
   label = "mb-1 text-xs font-medium uppercase tracking-wide text-muted @5xl:hidden"
+  # The row shows "Confirm": a proposed franchise nothing else settles. Its form asks for the category and for main or side.
+  confirms = row.confirms?
 %>
 <tr class="block px-4 py-2 align-top @5xl:table-row @5xl:p-0" id="franchise-<%= franchise.id %>" role="row">
   <td class="<%= cell %> @5xl:pl-4" role="cell" data-status>
@@ -49,6 +51,31 @@
       <% end %>
     <% else %>
       <span class="text-xs text-muted"><%= franchise.category.presence || "—" %></span>
+    <% end %>
+  </td>
+  <td class="<%= cell %>" role="cell" data-standing>
+    <div class="<%= label %>" aria-hidden="true">Main or side</div>
+    <% if confirms %>
+      <%# A proposed franchise is sorted by its "Confirm", which asks for it beside the category. %>
+      <span class="text-xs text-muted">chosen with “Confirm”</span>
+    <% else %>
+      <%# The radio buttons name the one form of the table (form=): "Save the sorting" writes every row. %>
+      <%# What the page shows for the row, sent with the choice: the save writes a row only where the two differ, or nobody had sorted it. %>
+      <%= hidden_field_tag "shown[#{franchise.id}]", franchise.standing.to_s, form: "sorting-form", id: nil %>
+      <fieldset class="flex flex-wrap gap-x-4 gap-y-1 @5xl:flex-col">
+        <legend class="sr-only">Main or side: <%= franchise.name %></legend>
+        <% Imports::Standing::VALUES.each do |value| %>
+          <label class="flex items-center gap-1.5">
+            <%= radio_button_tag "standing[#{franchise.id}]", value, row.standing == value, form: "sorting-form", id: nil, class: "size-4 accent-primary" %><%= value.capitalize %>
+          </label>
+        <% end %>
+      </fieldset>
+      <% if row.sorted? %>
+        <div class="mt-1 text-xs text-muted" data-sorted-by>chosen by <%= franchise.standing_set_by %><% if franchise.standing_set_at %>, <%= timestamp(franchise.standing_set_at) %><% end %></div>
+      <% else %>
+        <div class="mt-1 text-xs text-ink" data-not-sorted><%= badge "not sorted", :warn %></div>
+        <div class="mt-1 text-xs text-muted" data-proposal><%= standing_proposal(row) %></div>
+      <% end %>
     <% end %>
   </td>
   <td class="<%= cell %> text-xs" role="cell" data-shop>
@@ -122,6 +149,17 @@
                       class: "flex w-full flex-col items-start gap-1.5", data: { entry_form: true } do %>
           <% if franchise.proposed? ? categories.any? : needs_category %>
             <%= select_tag :category, options_for_select(categories, franchise.category), include_blank: "Category …", class: "field field-sm w-full max-w-xs", required: true, id: nil, aria: { label: "Category of #{franchise.name}" } %>
+          <% end %>
+          <% if confirms %>
+            <%# Main or side with the same button (#121): side is preselected for a new franchise, and a person corrects it. %>
+            <fieldset class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm" data-confirm-standing>
+              <legend class="sr-only">Main or side: <%= franchise.name %></legend>
+              <% Imports::Standing::VALUES.each do |value| %>
+                <label class="flex items-center gap-1.5">
+                  <%= radio_button_tag :standing, value, (franchise.standing.presence || Imports::Standing::SIDE) == value, id: nil, class: "size-4 accent-primary" %><%= value.capitalize %> franchise
+                </label>
+              <% end %>
+            </fieldset>
           <% end %>
           <% if list.creates? %>
             <%# What this button named: the shop, the franchise's name and the similar entries of the row. Nothing is created where one of them is another by then. %>

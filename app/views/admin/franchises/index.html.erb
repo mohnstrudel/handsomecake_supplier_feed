@@ -26,17 +26,50 @@
     whose form marks itself changed for that. One table in one markup: a table where the card is 64 rem wide or more, and narrower each
     franchise a block with its cells under one another, so that nothing scrolls sideways. Its roles are written out, so that it stays a table for a screen reader. %>
 <%= tag.section class: "card @container mt-4", data: (@list.pending? ? { controller: "refresh", refresh_interval_value: 4000, action: "input->refresh#changed change->refresh#changed" } : {}) do %>
+  <%# Main or side (#121): one form for the whole table. It stands outside the table and is empty but for its button; the radio buttons of the rows name it (form=),
+      and beside them each row sends what the page showed for it, so that one save writes the rows a person changed and the proposals of the rows nobody sorted,
+      and nothing else. A proposed franchise has no radio buttons here: its "Confirm" sorts it. It changes the app's directory only. %>
+  <div class="border-b border-line p-4" id="sorting" data-sorting>
+    <h2 class="text-base font-bold text-ink">Main or side</h2>
+    <p class="mt-1 max-w-3xl text-sm text-muted">
+      Say for each franchise whether it is one of the shop's main franchises or a side one. A franchise nobody sorted counts as side.
+      <%= render "sorting_use", list: @list %>
+    </p>
+    <% if @list.unsorted.positive? %>
+      <p class="mt-2 max-w-3xl text-sm text-ink" data-unsorted>
+        <%= pluralize(@list.unsorted, "franchise") %> <%= @list.unsorted == 1 ? "is" : "are" %> not sorted yet. The table preselects a proposal for each: main where the shop has
+        <%= Imports::Standing::PROPOSE_MAIN_FROM %> or more products of the franchise, otherwise side. The number is a hint only: correct each row, then save.
+      </p>
+    <% end %>
+    <% if @list.sorted_with_confirm.positive? %>
+      <p class="mt-2 max-w-3xl text-sm text-muted" data-sorted-with-confirm>
+        <%= pluralize(@list.sorted_with_confirm, "proposed franchise") %> <%= @list.sorted_with_confirm == 1 ? "gets" : "get" %> main or side with <%= @list.sorted_with_confirm == 1 ? "its" : "their" %> “Confirm” button, not with this form.
+      </p>
+    <% end %>
+    <%= form_with url: sorting_admin_franchises_path, method: :patch, id: "sorting-form", class: "mt-3 flex flex-wrap items-center gap-3", data: { sorting_form: true } do %>
+      <%= submit_tag "Save the sorting", class: "btn btn-primary btn-sm", disabled: @list.rows.none? { |row| !row.confirms? } %>
+      <span class="text-xs text-muted">Saves the rows you changed, and the proposal of each row that is not sorted yet. Nothing is sent to the shop.</span>
+    <% end %>
+  </div>
   <table class="block w-full text-sm text-ink @5xl:table @5xl:table-fixed" role="table" aria-label="Franchises">
     <thead class="sr-only text-left text-xs uppercase tracking-wide text-muted @5xl:not-sr-only @5xl:table-header-group" role="rowgroup">
       <tr class="@5xl:table-row" role="row">
-        <th class="px-2 py-2 pl-4 font-medium @5xl:w-28" role="columnheader">Status</th><th class="px-2 py-2 font-medium @5xl:w-52" role="columnheader">Name and official name</th>
-        <th class="px-2 py-2 font-medium @5xl:w-64" role="columnheader">Category</th><th class="px-2 py-2 font-medium @5xl:w-60" role="columnheader">In the shop</th>
+        <th class="px-2 py-2 pl-4 font-medium @5xl:w-28" role="columnheader">Status</th><th class="px-2 py-2 font-medium @5xl:w-48" role="columnheader">Name and official name</th>
+        <th class="px-2 py-2 font-medium @5xl:w-52" role="columnheader">Category</th><th class="px-2 py-2 font-medium @5xl:w-36" role="columnheader">Main or side</th>
+        <th class="px-2 py-2 font-medium @5xl:w-52" role="columnheader">In the shop</th>
         <th class="px-2 py-2 pr-4 font-medium" role="columnheader">Decide</th>
       </tr>
     </thead>
     <tbody class="block divide-y divide-line @5xl:table-row-group" role="rowgroup">
       <%= render partial: "row", collection: @list.rows, locals: { list: @list } %>
-      <% if @list.rows.empty? %><tr class="block @5xl:table-row" role="row"><td colspan="5" class="block px-4 py-8 text-center text-muted @5xl:table-cell" role="cell">No franchise is known yet. They come with the first prepared products.</td></tr><% end %>
+      <% if @list.rows.empty? %><tr class="block @5xl:table-row" role="row"><td colspan="6" class="block px-4 py-8 text-center text-muted @5xl:table-cell" role="cell">No franchise is known yet. They come with the first prepared products.</td></tr><% end %>
     </tbody>
   </table>
+  <% if @list.rows.size > 8 %>
+    <%# The same button a second time, below a long table: it names the form above. %>
+    <div class="flex flex-wrap items-center gap-3 border-t border-line px-4 py-3">
+      <%= submit_tag "Save the sorting", form: "sorting-form", class: "btn btn-primary btn-sm" %>
+      <span class="text-xs text-muted">Saves the rows you changed, and the proposal of each row that is not sorted yet.</span>
+    </div>
+  <% end %>
 <% end %>

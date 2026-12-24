@@ -53,6 +53,9 @@ class PreparedProduct < ApplicationRecord
   # The scheduled run's one attempt to create it (stage drafts, #28): kept
   # for good, so that the run never sets out to create it again.
   has_one :scheduled_draft, dependent: :restrict_with_exception, inverse_of: :prepared_product
+  # Since when it waits for its turn as a side product (#121): one row,
+  # written by the scheduled run and kept for good; it goes with the product.
+  has_one :draft_wait, inverse_of: :prepared_product
   # The scheduled run's one attempt to activate it (stage activate, #29):
   # kept for good, so that the run never sends it a second status.
   has_one :scheduled_activation, dependent: :restrict_with_exception, inverse_of: :prepared_product
@@ -75,6 +78,10 @@ class PreparedProduct < ApplicationRecord
   validates :state, inclusion: { in: STATES }
   validates :eligibility, inclusion: { in: ELIGIBILITIES }
   validates :hold, inclusion: { in: HOLDS }, allow_nil: true
+  # Main or side, where a person set the product apart from its franchise
+  # (#121; Imports::Decisions#set_standing); nil: as its franchise. Read
+  # through Imports::Standing only. No prepared field: no step writes it.
+  validates :standing, inclusion: { in: Imports::Standing::VALUES }, allow_nil: true
   validates :first_image_sha256, :second_image_sha256, format: { with: /\A[0-9a-f]{64}\z/ }, allow_nil: true
 
   scope :in_state, ->(state) { where(state: state) }
