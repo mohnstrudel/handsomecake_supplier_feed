@@ -4,7 +4,7 @@
     <h3 class="card-title">Stock</h3>
     <p class="card-subtitle">(the owner's rule: the owner's own units first; otherwise two on offer while the supplier delivers, refilled once both are sold)</p>
     <% if shop.stock_rows.empty? %>
-      <p class="px-4 pb-4 text-sm text-muted">No variant of the shop's product is paired with one of this product yet. Check the stock (dry run) to read the shop.</p>
+      <p class="px-4 pb-4 text-sm text-muted">The app does not know the shop's variants of this product yet. Press "Check stock and prices (dry run)" to read them.</p>
     <% else %>
       <%# The table scrolls sideways by itself on a narrow screen; the page never does. %>
       <div class="overflow-x-auto">
@@ -80,7 +80,7 @@
             <%= form.submit "Take the stock over", class: "btn btn-secondary btn-sm" %>
           <% end %>
         <% else %>
-          <p class="mt-1 text-xs text-muted">It rests on a reading of the shop of the last <%= Shopify::Preview::MAX_AGE.in_minutes.to_i %> minutes: check the stock and prices (dry run) first.</p>
+          <p class="mt-1 text-xs text-muted">Press "Check stock and prices (dry run)" first. The app needs the shop's numbers of the last <%= Shopify::Preview::MAX_AGE.in_minutes.to_i %> minutes.</p>
         <% end %>
       </div>
     <% end %>

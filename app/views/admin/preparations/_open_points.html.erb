@@ -1,4 +1,4 @@
-<%# What the preparation found (#77, PR 4; docs/design/README.md, "The open points"): what excludes the product, what a person has to settle, what a model found, and the steps that failed; what a person accepted and the notes apart. Each line names its code, and leads to the field or section that settles it. %>
+<%# What the preparation found (#77, PR 4; docs/design/README.md, "The open points"): what excludes the product, what a person has to settle, what a model found, and the steps that failed; what a person accepted and the notes apart. Each line says what is missing and what to do (PlainWords, #118) and leads to the field or section that settles it; the code and the stored text are folded. %>
 <% points = open_points(prepared, steps) %>
 <% if points.any? %>
   <section class="card scroll-mt-4 p-4" id="open-points">
@@ -9,24 +9,23 @@
       <h3 class="mt-4 text-xs font-semibold uppercase tracking-wide text-muted"><%= title %></h3>
       <ul class="mt-1 divide-y divide-line text-sm">
         <% entries.each do |point| %>
-          <li class="flex items-start gap-3 py-2.5">
+          <li class="flex flex-wrap items-start gap-3 py-2.5" data-point="<%= point.code %>">
             <%= badge(tone == :bad ? "excluded" : (tone == :ai ? "AI" : "review"), tone, icon: (tone == :ai ? "sparkles" : nil)) %>
-            <div class="min-w-0 flex-1">
-              <p>
-                <% unless point.code == "model_concerns" %><span class="font-semibold text-ink"><%= point.words %></span><% end %>
-                <code class="font-mono text-xs text-muted"><%= point.code %></code><% if point.step %> <span class="text-xs text-muted">(<%= point.step %>)</span><% end %>
-              </p>
-              <% if point.lines.any? %>
-                <ul class="mt-1 list-disc space-y-0.5 pl-5 text-ink">
-                  <% point.lines.each do |line| %><li><%= line %></li><% end %>
-                </ul>
-              <% elsif point.detail %>
-                <p class="mt-0.5 text-ink"><%= point.detail %></p>
+            <div class="min-w-0 flex-1 basis-64">
+              <p class="font-semibold text-ink"><%= point.words %></p>
+              <% point.sayings.each_with_index do |(says, todo), index| %>
+                <p class="mt-0.5 text-ink" data-says><%= says.join(" ") %></p>
+                <% if index.zero? && point.lines.any? %>
+                  <ul class="mt-1 list-disc space-y-0.5 pl-5 text-ink">
+                    <% point.lines.each do |line| %><li><%= line %></li><% end %>
+                  </ul>
+                <% end %>
+                <% if todo %><p class="mt-0.5 text-muted" data-todo><%= todo %></p><% end %>
               <% end %>
-              <% unless tone == :bad %><p class="mt-0.5 text-xs text-muted"><%= point.hint %></p><% end %>
+              <%= render "admin/shared/stored", entries: point.details.map { |detail| [ point.code, detail ] }.presence || [ [ point.code, nil ] ], from: point.steps %>
             </div>
-            <% if point.anchor && point.action && tone != :bad %>
-              <%= link_to point.action, "##{point.anchor}", class: "btn btn-secondary btn-sm shrink-0" %>
+            <% if point.path && point.action && tone != :bad %>
+              <%= link_to point.action, point.path, class: "btn btn-secondary btn-sm shrink-0" %>
             <% end %>
           </li>
         <% end %>
@@ -36,10 +35,17 @@
       <h3 class="mt-4 text-xs font-semibold uppercase tracking-wide text-muted">Technical errors</h3>
       <ul class="mt-1 divide-y divide-line text-sm">
         <% points.errors.each do |step| %>
-          <li class="flex items-start gap-3 py-2.5">
+          <li class="flex flex-wrap items-start gap-3 py-2.5">
             <%= badge "failed" %>
-            <p class="min-w-0 flex-1"><span class="font-semibold text-ink">Step “<%= step.name.tr("_", " ") %>” failed</span>
-              <span class="block text-xs text-error-ink"><%= step.error.to_h["class"] %>: <%= step.error.to_h["message"] %></span></p>
+            <div class="min-w-0 flex-1 basis-64">
+              <p class="font-semibold text-ink">Failed at <%= PlainWords.step(step.name) %></p>
+              <p class="mt-0.5 text-ink">The preparation could not finish this part.</p>
+              <% unless prepared.held? %><p class="mt-0.5 text-muted">Press "Retry failed steps". If it fails again, tell the person who looks after the app.</p><% end %>
+              <details class="disclosure mt-1 text-xs text-muted">
+                <summary><%= icon "chevron-right" %>Technical details</summary>
+                <p class="mt-1 break-words text-error-ink"><%= step.name %>: <%= step.error.to_h["class"] %>: <%= step.error.to_h["message"] %></p>
+              </details>
+            </div>
             <%= link_to "See steps", "#steps", class: "btn btn-secondary btn-sm shrink-0" %>
           </li>
         <% end %>
@@ -52,12 +58,15 @@
         <ul class="mt-1 divide-y divide-line">
           <% points.accepted.each do |point| %>
             <li class="flex items-start gap-3 py-2 text-muted"><%= badge "accepted", :neutral %>
-              <span><code class="font-mono text-xs"><%= point.code %></code><% if point.step %> <span class="text-xs">(<%= point.step %>)</span><% end %><br>
-                <%= point.detail %><span class="block text-xs">Accepted by <%= point.accepted_by %></span></span></li>
+              <div class="min-w-0 flex-1"><span class="font-semibold"><%= point.words %></span><br>
+                <%= (point.lines.presence || point.sayings.flat_map(&:first)).join(" ") %><span class="block text-xs">Accepted by <%= point.accepted_by %></span>
+                <%= render "admin/shared/stored", entries: point.details.map { |detail| [ point.code, detail ] }.presence || [ [ point.code, nil ] ], from: point.steps %></div></li>
           <% end %>
           <% points.notes.each do |point| %>
             <li class="flex items-start gap-3 py-2 text-muted"><%= badge "note", :neutral %>
-              <span><code class="font-mono text-xs"><%= point.code %></code><br><%= point.detail %></span></li>
+              <div class="min-w-0 flex-1"><span class="font-semibold"><%= point.words %></span>
+                <% point.sayings.each do |says, todo| %><span class="block"><%= [ *says, todo ].compact.join(" ") %></span><% end %>
+                <%= render "admin/shared/stored", entries: point.details.map { |detail| [ point.code, detail ] }.presence || [ [ point.code, nil ] ] %></div></li>
           <% end %>
         </ul>
       </details>

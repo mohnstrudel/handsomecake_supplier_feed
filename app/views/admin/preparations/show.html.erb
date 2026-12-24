@@ -49,7 +49,7 @@
             <span>Prepared <%= timestamp(prepared.prepared_at, fallback: "not completely yet") %></span>
             <% if prepared.held? && prepared.hold_note %><span>Hold: <span class="text-ink"><%= prepared.hold_note %></span></span><% end %>
             <% if @ai_blocker %>
-              <p class="w-full text-xs">No model is asked at the moment: <%= blocked_reason_text(@ai_blocker) %>. Variants and prices are prepared all the same.</p>
+              <p class="w-full text-xs">No AI at the moment: <%= blocked_reason_text(@ai_blocker) %>. Variants and prices are prepared all the same.</p>
             <% end %>
           </div>
           <%= render "open_points", prepared: prepared, steps: steps %>

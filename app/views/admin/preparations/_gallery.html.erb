@@ -34,7 +34,7 @@
         The supplier's order<%= ": #{kept['detail']}" if kept %><%= "." unless kept %>
       <% end %>
       <% if !in_shop && (order_step&.blocked? || order_step&.failed?) %>
-        <span data-order-pending>The image order <%= order_step.failed? ? "failed" : "waits (#{order_step.blocked_reason.to_s.tr('_', ' ')})" %>: the shop keeps the supplier's order meanwhile; the product is ready without it.</span>
+        <span data-order-pending>The image order <%= order_step.failed? ? "failed" : "waits: #{blocked_reason_text(order_step.blocked_reason)}" %>. Until then the supplier's order is used, and the product can be pushed all the same.</span>
       <% end %>
       The push still sends the supplier's order (#80, part 2).
     </p>
@@ -97,13 +97,13 @@
 
     <details class="disclosure mt-4 text-xs text-muted">
       <summary><%= icon "chevron-right" %>About approving and placing</summary>
-      <p class="mt-2">An image the content review excluded stays excluded. You can approve an image the review could not decide about, and leave out any image. An image that may show a minor in a sexualised way can only be left out. If the review excluded an image and fewer than half of the images, or only one, are approved, the product waits for "Finish review"; leaving out another one makes it wait again.</p>
+      <p class="mt-2">An image the image check excluded stays excluded. You can approve an image that waits for your decision, and leave out any image. An image that may show a minor in a sexualised way can only be left out. If the review excluded an image and fewer than half of the images, or only one, are approved, the product waits for "Finish review"; leaving out another one makes it wait again.</p>
       <% if placing %>
         <p class="mt-2" id="image-places">"First in shop" sets the first image of the product in the shop, "Second (hover)" the one shown when a customer hovers over it: the next run keeps your choice and chooses the other place around it. Leaving out a placed image frees its place; "Hand back" at a placed image hands its place back.</p>
       <% end %>
     </details>
   <% else %>
-    <p class="mt-3 rounded-xl bg-subtle px-4 py-8 text-center text-sm text-muted">No image has been reviewed yet<%= @ai_blocker ? ": the content review needs a model" : "" %>.</p>
+    <p class="mt-3 rounded-xl bg-subtle px-4 py-8 text-center text-sm text-muted">No image has been reviewed yet<%= @ai_blocker ? ": the AI does that, and it is not available now" : "" %>.</p>
     <%= stray_lines %>
   <% end %>
 

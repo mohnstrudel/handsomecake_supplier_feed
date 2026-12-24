@@ -3,8 +3,8 @@
 <%
   chips = {
     "q" => [ "Search", nil ], "hold" => [ "Hold", Admin::ImportList::HOLD_WORDS ], "successor" => [ "Successor", { "proposed" => "proposed" } ],
-    "shop" => [ "Shop", Admin::ImportList::SHOP_WORDS ], "draft" => [ "Stage 2", Imports::Automation::DraftCheck::LABELS ],
-    "stock" => [ "Stock", Imports::Automation::MaintenanceCheck::LABELS ], "activation" => [ "Stage 3", Imports::Automation::ActivationCheck::LABELS ]
+    "shop" => [ "Shop", Admin::ImportList::SHOP_WORDS ], "draft" => [ "Scheduled draft", Imports::Automation::DraftCheck::LABELS ],
+    "stock" => [ "Stock", Imports::Automation::MaintenanceCheck::LABELS ], "activation" => [ "Scheduled activation", Imports::Automation::ActivationCheck::LABELS ]
   }
 %>
 <%# context_controller.js keeps this list and its rows' product links in the browser's tab, for back, previous and next on a product's page (owner, decision AB). -%>

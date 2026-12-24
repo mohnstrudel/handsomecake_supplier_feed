@@ -13,8 +13,8 @@
       <p class="font-semibold <%= variant.active? ? 'text-ink' : 'text-muted' %>"><%= variant.name.presence || "—" %></p>
       <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
         <%= badge variant.status %>
-        <% Array(variant.status_reasons).each do |entry| %><span><%= entry["code"].to_s.tr("_", " ") %></span><% end %>
-        <% if variant.unresolved_options.any? %><span class="text-review-ink">unresolved: <%= variant.unresolved_options.map { |option| option.is_a?(Hash) ? option.values.join(" ") : option }.join(", ") %></span><% end %>
+        <% Array(variant.status_reasons).each do |entry| %><span><%= reason_words(entry["code"]) %></span><% end %>
+        <% if variant.unresolved_options.any? %><span class="text-review-ink">not clear yet: <%= variant.unresolved_options.map { |option| option.is_a?(Hash) ? option.values.join(" ") : option }.join(", ") %></span><% end %>
       </div>
       <% if supplier_options.any? %>
         <div class="mt-1 text-xs text-muted">At the supplier: <%= supplier_options.sort.map { |name, value| "#{name}: #{value}" }.join(" · ") %></div>

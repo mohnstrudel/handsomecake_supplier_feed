@@ -1,13 +1,10 @@
-<%# One push of the section "Shop": a dry run or a write, what it was for, its steps in a line, what stood in the way, and, for the latest one, its notes. It shows the stored row. in_the_way: the blockers to link to where each is settled (#97; Shopify::Overview#in_the_way), for the latest push while it still shows the product as it is. %>
+<%# One push of the section "Shop": a dry run or a write, what it was for, what stood in the way, and, for the latest one, its notes, each in a plain sentence (PlainWords::Pushes, #118); its steps in a line, the codes and the stored texts folded. in_the_way: the blockers to link to where each is settled (#97; Shopify::Overview#in_the_way), for the latest push while it still shows the product as it is. %>
 <div class="flex flex-wrap items-center gap-2">
   <%= badge push.status %>
   <span class="font-semibold text-ink"><%= push.dry_run? ? "Dry run" : "Write" %></span>
   <% if push.action %><span class="text-muted"><%= { "create" => "create a draft", "complete" => "complete the shop's product", "activate" => "activate the draft", "maintain" => "keep the stock and prices" }.fetch(push.action) %></span><% end %>
   <span class="text-xs text-muted">for <%= push.started_by %>, <%= timestamp(push.finished_at || push.created_at) %></span>
 </div>
-<% if push.steps.any? %>
-  <p class="mt-1 text-xs text-muted"><%= push.steps.map { |step| "#{step['name'].tr('_', ' ')}: #{step['status']}" }.join(" · ") %></p>
-<% end %>
 <%# What a step says of itself: why it was left out, refused or failed. A sentence of "Push & activate" refers to it as "the push below". %>
 <% push.steps_after_readings.select { |step| step["errors"].present? }.each do |step| %>
   <p class="mt-1 text-xs <%= Shopify::Push::FAILED.include?(step["status"]) ? "text-error-ink" : "text-review-ink" %>"><span class="font-medium"><%= step["name"].tr("_", " ") %></span>: <%= step["errors"].map { |error| error["message"] }.join(" ") %></p>
@@ -21,13 +18,33 @@
                                          else "Nothing to send: the shop's product lacks nothing."
                                          end %></p>
 <% end %>
-<% push.blockers.each do |problem| %>
-  <% settle = blocker_action(@product, problem) if local_assigns[:in_the_way]&.include?(problem) %>
-  <p class="mt-1 text-xs text-error-ink"><code class="font-mono"><%= problem["code"] %></code> <%= problem["detail"] %>
-    <% if settle&.kind == :link %><%= link_to safe_join([ settle.label, icon("arrow-right") ]), settle.path, class: "ml-1 inline-flex items-center gap-1 font-medium text-primary hover:underline" %><% end %></p>
+<% PlainWords::Pushes.call(push.blockers, push: push).each do |finding| %>
+  <% settle = finding.entries.filter_map { |problem| blocker_action(@product, problem) if local_assigns[:in_the_way]&.include?(problem) }.first %>
+  <div class="mt-2 text-sm" data-problem="<%= finding.code %>">
+    <p class="font-semibold text-error-ink"><%= finding.label %></p>
+    <% PlainWords.by_todo(finding.sentences).each do |says, todo| %>
+      <p class="text-ink" data-says><%= says.join(" ") %></p>
+      <% if todo && local_assigns[:in_the_way]&.intersect?(finding.entries) %>
+        <p class="text-muted" data-todo><%= todo %>
+          <% if settle&.kind == :link %><%= link_to safe_join([ settle.label, icon("arrow-right", class: "size-4 shrink-0") ]), settle.path, class: "ml-1 inline-flex items-center gap-1 font-medium text-primary hover:underline" %><% end %></p>
+      <% end %>
+    <% end %>
+  </div>
 <% end %>
 <% if notes %>
-  <% push.notes.each do |problem| %>
-    <p class="mt-1 text-xs text-muted"><code class="font-mono"><%= problem["code"] %></code> <%= problem["detail"] %></p>
+  <% PlainWords::Pushes.call(push.notes, push: push).each do |finding| %>
+    <div class="mt-1.5 text-xs text-muted" data-problem="<%= finding.code %>">
+      <strong class="font-medium"><%= finding.label %>:</strong>
+      <% PlainWords.by_todo(finding.sentences).each do |says, todo| %><%= [ *says, todo ].compact.join(" ") %> <% end %>
+    </div>
   <% end %>
+<% end %>
+<% if push.steps.any? || push.problems.any? %>
+  <details class="disclosure mt-1.5 text-xs text-muted">
+    <summary><%= icon "chevron-right" %>Technical details</summary>
+    <% if push.steps.any? %><p class="mt-1"><%= push.steps.map { |step| "#{step['name'].tr('_', ' ')}: #{step['status']}" }.join(" · ") %></p><% end %>
+    <% (push.blockers + (notes ? push.notes : [])).each do |problem| %>
+      <p class="mt-1 break-words"><code class="font-mono"><%= problem["code"] %></code> <%= problem["detail"] %></p>
+    <% end %>
+  </details>
 <% end %>

@@ -1,7 +1,7 @@
 <%# One step of the preparation, with its box for "Run selected steps again". %>
 <tr class="align-top">
   <td class="w-8 py-2 pl-4"><%= check_box_tag "steps[]", step.name, false, id: "step-#{step.name}", disabled: disabled, aria: { label: "Run #{step.name} again" } %></td>
-  <td class="px-2 py-2 font-medium text-ink"><label for="step-<%= step.name %>"><%= step.name.tr("_", " ") %></label></td>
+  <td class="px-2 py-2 font-medium text-ink"><label for="step-<%= step.name %>"><%= PlainWords.step(step.name).upcase_first %></label> <span class="block text-xs font-normal text-muted"><%= step.name.tr("_", " ") %></span></td>
   <td class="px-2 py-2"><%= badge step.status %></td>
   <td class="px-2 py-2 text-xs text-muted">
     <% if step.blocked? %><%= blocked_reason_text(step.blocked_reason) %><% end %>
