@@ -38,7 +38,9 @@ module Imports
       # set, with the variants their label was on. Not the lines the step
       # writes itself. A product without a letter reads nothing of the
       # variants and nothing of the rule: its input moves with neither, so
-      # that a later change of the rule makes no such product due.
+      # that a later change of the rule makes no such product due. Where a
+      # set is the set of two options that are put together (#116), that is
+      # named too: it rests on the shop's entries and the listing's title.
       def input
         lettered = rule.letters.any?
         {
@@ -47,7 +49,7 @@ module Imports
           "offered" => rule.offered,
           "description" => { "worded" => rule.worded, "labels" => rule.labelled_letters },
           "locked" => prepared.version_lines.select { |row| row.locked?("text") }.map { |row| [ row.label, row.text, row.details.to_h["held_by"] ] }.sort_by(&:first)
-        }
+        }.merge({ "pair_sets" => rule.pair_sets }.compact)
       end
 
       # The marker of the migration holds only while no variant holds a

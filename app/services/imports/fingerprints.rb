@@ -15,9 +15,12 @@ module Imports
   # * Otherwise the file is fetched through Images::Download into a
   #   temporary file, with record: false: the supplier's Http::Client
   #   (allow-list, SSRF guard, robots policy, the image host's rate), and no
-  #   product_images row is written. The file must have the row's SHA-256,
-  #   or it changed and nothing is stored. The write is one column, and only
-  #   while the row is still about that file.
+  #   product_images row is written. The file must be the one the row's
+  #   verdict is of (Images::ReviewedFile: the row's SHA-256, or the file
+  #   the origin names by the hash it stated at the review, which the
+  #   supplier's CDN compressed again; #120), or it changed and nothing is
+  #   stored. The write is one column, and only while the row is still
+  #   about that file.
   # * It goes on after a file that is gone, changed, unreadable or failed to
   #   arrive, and counts each. A refusal by the image host (AGENTS.md, rule
   #   7) ends it at once: Result#refused.
@@ -89,7 +92,7 @@ module Imports
       image = row.product_image or return "gone"
       supplier = image.product.supplier
       (@downloads[supplier.id] ||= @download.call(supplier)).call(image) do |file|
-        next "changed" unless file.sha256 == row.sha256
+        next "changed" unless Images::ReviewedFile.same?(row, file)
 
         store(row, @processor.fingerprint(file.path).to_s, "made")
       end

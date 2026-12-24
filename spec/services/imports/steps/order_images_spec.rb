@@ -123,7 +123,7 @@ RSpec.describe Imports::Steps::OrderImages do
 
     expect(record(prepared)).to be_succeeded
     expect(prepared.reload).to have_attributes(state: "ready", second_image_sha256: nil, first_image_sha256: sha(prepared, 4))
-    expect(prepared.notes).to include(include("code" => "image_order_kept", "detail" => "A photo is gone at the supplier or changed since its review: the supplier's order stays."))
+    expect(prepared.notes).to include(include("code" => "image_order_kept", "detail" => "A photo is gone at the supplier or cannot be read: the supplier's order stays."))
   end
 
   it "ends the run where the image host refuses" do

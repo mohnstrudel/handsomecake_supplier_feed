@@ -8,4 +8,17 @@ module Images
   class UnsupportedFormatError < Error; end
   # libvips is missing or could not read or write the file.
   class ProcessingError < Error; end
+
+  # A fetched file is not the one the content review approved
+  # (Images::ReviewedFile): it is not shown to a model, and the review of
+  # its product is due again (Imports::Pipeline). image: the supplier's
+  # image row.
+  class ChangedError < Error
+    attr_reader :image
+
+    def initialize(image)
+      @image = image
+      super("Image #{image.id} changed at the supplier after its content review; it has to be reviewed again.")
+    end
+  end
 end

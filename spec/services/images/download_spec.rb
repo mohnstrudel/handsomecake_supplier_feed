@@ -9,8 +9,8 @@ RSpec.describe Images::Download do
   let(:bytes) { "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\xC3\x28\xFE".b * 50 }
   let(:sha256) { Digest::SHA256.hexdigest(bytes) }
 
-  def stub_image(status: 200, body: bytes, content_type: "image/jpeg")
-    stub_request(:get, image_url).to_return(status: status, body: body, headers: { "Content-Type" => content_type })
+  def stub_image(status: 200, body: bytes, content_type: "image/jpeg", headers: {})
+    stub_request(:get, image_url).to_return(status: status, body: body, headers: { "Content-Type" => content_type }.merge(headers))
   end
 
   def download(**options, &block)
@@ -62,6 +62,24 @@ RSpec.describe Images::Download do
 
     expect(seen).to eq([ sha256, bytes ])
     expect(image.reload).to have_attributes(sha256: nil, sha256_at: nil)
+  end
+
+  # #120: the supplier's CDN compresses a file again; the origin's hash stays.
+  it "names the hash the origin states for the file, the same for its strong and its weak form, and keeps it off the supplier's row" do
+    stated = { '"957f4a68fd580ac7"' => "957f4a68fd580ac7", 'W/"957f4a68fd580ac7"' => "957f4a68fd580ac7" }
+
+    stated.each do |etag, hash|
+      stub_image(headers: { "ETag" => etag, "CF-Polished" => "origSize=132478" })
+
+      expect(download.origin_hash).to eq(hash)
+    end
+    expect(image.reload.attributes.values).not_to include("957f4a68fd580ac7")
+  end
+
+  it "names no origin hash where the response states none" do
+    stub_image
+
+    expect(download).to have_attributes(sha256: sha256, origin_hash: nil)
   end
 
   it "records the hash without a block and creates no file" do

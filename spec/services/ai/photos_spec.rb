@@ -6,10 +6,11 @@ RSpec.describe Ai::Photos do
   let(:product) { create(:product, :published) }
   let(:workspace) { FakeWorkspace.new }
 
-  def verdict(status, position: 0)
+  def verdict(status, position: 0, origin_hash: nil)
     image = create(:product_image, product: product, position: position)
     Ai::Tasks::ReviewGallery::Verdict.new(
-      image: image, sha256: Digest::SHA256.hexdigest("bytes of image #{image.id}"), status: status, reasons: [], note: nil, basis: nil, decided_by: nil, source: :stored
+      image: image, sha256: Digest::SHA256.hexdigest("bytes of image #{image.id}"), status: status, reasons: [], note: nil, basis: nil, decided_by: nil, source: :stored,
+      origin_hash: origin_hash
     )
   end
 
@@ -45,7 +46,60 @@ RSpec.describe Ai::Photos do
     approved = verdict("approved")
     changed = FakeWorkspace.new(files: { approved.image.id => "other bytes" })
 
-    expect { described_class.part(approved, workspace: changed).path }.to raise_error(Images::Error, "Image #{approved.image.id} changed at the supplier after its content review; it has to be reviewed again.")
+    expect { described_class.part(approved, workspace: changed).path }.to raise_error(Images::ChangedError, "Image #{approved.image.id} changed at the supplier after its content review; it has to be reviewed again.") do |error|
+      expect(error.image).to eq(approved.image)
+    end
+  end
+
+  # #120: the supplier's CDN compresses a file again after it was first
+  # asked for. The verdict belongs to the origin's file.
+  describe "a file the CDN compressed again" do
+    it "is the reviewed one where its response states the hash the origin stated at the review, strong or weak" do
+      approved = verdict("approved", origin_hash: "957f4a68fd580ac7")
+
+      [ '"957f4a68fd580ac7"', 'W/"957f4a68fd580ac7"' ].each do |etag|
+        compressed = FakeWorkspace.new(files: { approved.image.id => "the same picture, compressed again" }, origins: { approved.image.id => etag })
+
+        part = described_class.part(approved, workspace: compressed)
+
+        expect(part.identity).to eq("image:768:#{approved.sha256}")
+        expect(File.read(part.path)).to start_with("rendition 768 of ")
+        expect(compressed.downloads).to eq([ approved.image.id ])
+      end
+    end
+
+    it "is refused where the origin states another hash: the picture was replaced" do
+      approved = verdict("approved", origin_hash: "957f4a68fd580ac7")
+      replaced = FakeWorkspace.new(files: { approved.image.id => "another picture" }, origins: { approved.image.id => '"0f0f0f0f0f0f0f0f"' })
+
+      expect { described_class.part(approved, workspace: replaced).path }.to raise_error(Images::ChangedError)
+      expect(replaced.renditions).to be_empty
+    end
+
+    it "is refused where the response states no hash, or the verdict keeps none" do
+      known = verdict("approved", origin_hash: "957f4a68fd580ac7")
+      unknown = verdict("approved", position: 1)
+      silent = FakeWorkspace.new(files: { known.image.id => "other bytes" })
+      stated = FakeWorkspace.new(files: { unknown.image.id => "other bytes" }, origins: { unknown.image.id => '"957f4a68fd580ac7"' })
+
+      expect { described_class.part(known, workspace: silent).path }.to raise_error(Images::ChangedError)
+      expect { described_class.part(unknown, workspace: stated).path }.to raise_error(Images::ChangedError)
+      expect(silent.renditions + stated.renditions).to be_empty
+    end
+
+    it "goes on a contact sheet under the hashes that were reviewed" do
+      gallery = Array.new(2) { |index| verdict("approved", position: index, origin_hash: "origin-#{index}") }
+      compressed = FakeWorkspace.new(
+        files: { gallery.last.image.id => "the same picture, compressed again" },
+        origins: gallery.each_with_index.to_h { |shown, index| [ shown.image.id, %(W/"origin-#{index}") ] }
+      )
+
+      sheet = described_class.sheets(gallery, workspace: compressed, max: 27).sole
+
+      expect(sheet.part.path).to be_present
+      expect(sheet.part.identity).to include(*gallery.map(&:sha256))
+      expect(compressed.sheets).to eq([ [ 1, 2 ] ])
+    end
   end
 
   describe ".sheets" do
@@ -81,7 +135,7 @@ RSpec.describe Ai::Photos do
       gallery = Array.new(2) { |index| verdict("approved", position: index) }
       changed = FakeWorkspace.new(files: { gallery.last.image.id => "other bytes" })
 
-      expect { described_class.sheets(gallery, workspace: changed, max: 27).sole.part.path }.to raise_error(Images::Error, /changed at the supplier after its content review/)
+      expect { described_class.sheets(gallery, workspace: changed, max: 27).sole.part.path }.to raise_error(Images::ChangedError, /changed at the supplier after its content review/)
       expect(changed.sheets).to be_empty
     end
   end

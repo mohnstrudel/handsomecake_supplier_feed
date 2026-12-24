@@ -12,8 +12,11 @@ module Ai
   # A part fetches its file only when its request is really sent
   # (Ai::ImagePart): a question answered before needs no download, and the
   # workspace of a run fetches a file once for every request of the run.
-  # The file must be the one the content review approved; a file that
-  # changed at the supplier since is not shown.
+  # The file must be the one the content review approved
+  # (Images::ReviewedFile: the reviewed bytes, or a file the origin names by
+  # the hash it stated for the reviewed one); a file that changed at the
+  # supplier since is not shown, and its content review is due again
+  # (Images::ChangedError).
   module Photos
     module_function
 
@@ -66,14 +69,14 @@ module Ai
 
     # The workspace's file of an approved image, which must be the one the
     # content review approved: the verdict belongs to the file that was
-    # reviewed, not to its URL.
+    # reviewed, not to its URL. The same bytes, or, where the supplier's CDN
+    # compressed the file again, the file the origin still names by the
+    # hash it stated at the review (Images::ReviewedFile; #120).
     def approved_file(verdict, workspace)
       raise ArgumentError, "Image #{verdict.image.id} is not approved; only an approved image is shown to a model." unless verdict.approved?
 
       entry = workspace.fetch(verdict.image)
-      unless entry.sha256 == verdict.sha256
-        raise Images::Error, "Image #{verdict.image.id} changed at the supplier after its content review; it has to be reviewed again."
-      end
+      raise Images::ChangedError, verdict.image unless Images::ReviewedFile.same?(verdict, entry)
 
       entry
     end

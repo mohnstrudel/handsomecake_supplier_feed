@@ -312,6 +312,9 @@ module Shopify
     # (#117), whether or not a listing was read: they are sent with the
     # description of the creating write, and a product the shop has is
     # completed, never written again (Imports::Pipeline::CREATED_WITH).
+    # Nor while the content review is due again (#120): the product's
+    # images are sent with the creating write, and none is sent that the
+    # review has to look at again.
     def check_preparation(plan)
       pipeline = Imports::Pipeline.new(@prepared, now: @now.call)
       # The optional steps are not waited for: without them the shop gets
@@ -323,11 +326,13 @@ module Shopify
           "be what the listing says. Prepare the product again (\"Prepare again\"), then read the shop again."
         )
       elsif plan.target.nil? && (due = pipeline.due_for_creation)
-        blocker(
-          "preparation_due",
-          "The preparation is due (step \"#{due}\"): what it writes is sent with the write that creates the product, and nothing adds it afterwards. " \
-          "Prepare the product again (\"Prepare again\"), then read the shop again."
-        )
+        about =
+          if due == Imports::Pipeline::REVIEW
+            "a picture of the listing is not the file that was reviewed, or the listing's images changed, and no image is sent that the content review has to look at again."
+          else
+            "what it writes is sent with the write that creates the product, and nothing adds it afterwards."
+          end
+        blocker("preparation_due", "The preparation is due (step \"#{due}\"): #{about} Prepare the product again (\"Prepare again\"), then read the shop again.")
       end
     end
 
