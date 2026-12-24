@@ -104,6 +104,11 @@
   }
 }
 
+/* What the keyboard goes back to is never behind the head of a list, which stays at the top while the page scrolls (.product-list thead). */
+html {
+  scroll-padding-top: 3.5rem;
+}
+
 /* A field the keyboard jumps to is never behind the bar at the foot of a narrow screen. */
 @media (width < 64rem) {
   html {
