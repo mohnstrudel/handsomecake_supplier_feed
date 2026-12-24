@@ -11,6 +11,7 @@ module Imports
     #   check.refusal(prepared, preview)  # => Refusal or nil; preview: the product's latest push
     #   check.summary                     # => { "would_create" => n, "waiting" => { code => n }, "first" => [ids] }
     #   check.turn(prepared)              # => the Refusal of a side product that waits for its turn or waited out, for its page
+    #   DraftCheck.resting                # => why the run creates no product at all now ("stopped"), or nil
     class DraftCheck
       Refusal = Data.define(:code, :detail)
 
@@ -70,6 +71,13 @@ module Imports
         still_missing differs_after_write stock_not_recorded already_active channels_pending similar_beside_link
       ].freeze
 
+      # Why the scheduled run creates no product by itself now, whatever the
+      # product (.resting), as a page or the daily report says it.
+      RESTING = {
+        "stage" => "its stage creates none", "shop_not_named" => "no shop is named for its writes", "stopped" => "an administrator stopped its writes",
+        "no_start_date" => "the first day of new listings is not set"
+      }.freeze
+
       # What the walk over many products knows of all of them at once, so
       # that no question costs a query per product: the IDs with an attempt,
       # with a failed write of a person and with an open successor proposal,
@@ -81,6 +89,21 @@ module Imports
       def self.waited_out(now)
         PreparedProduct.where(id: DraftWait.over(now).select(:prepared_product_id)).where("prepared_products.standing IS DISTINCT FROM ?", Imports::Standing::MAIN)
                        .where.not(id: ShopProduct.select(:prepared_product_id))
+      end
+
+      # The code of RESTING that holds now, or nil where the run creates
+      # products: the stage, the shop and the stop as the writer asks them
+      # (Drafts#gate_code), and the start date without which there is no
+      # candidate (#candidates). For the page "Franchises", the daily report
+      # and ops:check; the run itself does not ask it. Not part of it: what
+      # ends the writes for a while (a limit, a write that failed today),
+      # which the page of the runs and the report say by themselves.
+      def self.resting
+        if !FeedSettings.import_automation_creates_drafts? then "stage"
+        elsif !FeedSettings.import_automation_shop_named? then "shop_not_named"
+        elsif AutomationStop.active then "stopped"
+        elsif FeedSettings.import_automation_since.nil? then "no_start_date"
+        end
       end
 
       # now: a time, or what tells it (the run's clock: a run takes minutes).
@@ -110,6 +133,13 @@ module Imports
                         .where("primary_listings.id IN (?)", Product.new_at_first_sight.select(:id))
                         .order(Arel.sql("primary_listings.first_seen_at DESC"), "prepared_products.id")
       end
+
+      # The products that waited out their 14 days and are a person's to
+      # decide now: ready, not held, eligible, not in the shop, and the
+      # product itself not marked as main. Exactly the products #verdicts
+      # gives WAITED_OUT, as one query: the dashboard and the daily report
+      # count and name them through it, and Shop import's filter lists them.
+      def waited = offered.merge(self.class.waited_out(now))
 
       # Why the scheduled run does not create the product now, or nil.
       # preview: the product's latest push, which the run's own dry run
@@ -188,7 +218,7 @@ module Imports
       # behind three main ones would follow them.
       def verdicts
         ids = candidates.pluck(:id)
-        ids += offered.merge(self.class.waited_out(now)).order(:id).pluck(:id) - ids
+        ids += waited.order(:id).pluck(:id) - ids
         loaded = PreparedProduct.where(id: ids).includes(:shop_product, :variants, :supplier_product, :franchise, :draft_wait, :steps).index_by(&:id)
         latest = ShopPush.latest_of(ShopPush.where(prepared_product_id: ids)).index_by(&:prepared_product_id)
         known = known_of(ids)
@@ -259,6 +289,9 @@ module Imports
       # of the products nothing else holds back: it reads the step's input.
       # A dry run made while the step is due is blocked for the same
       # (Shopify::Push); this holds where the step became due after it.
+      # The content review is asked about in the same way (#120): a later
+      # step of the same run may have found a picture that is not the
+      # reviewed file, and the optional one leaves the product ready.
       def preparation_refusal(prepared)
         step = Imports::Pipeline.new(prepared, now: now).due_for_creation or return nil
         refuse("preparation_due", "The step \"#{step}\" of its preparation is due: the run prepares it first, and creates no product without what the step writes.")

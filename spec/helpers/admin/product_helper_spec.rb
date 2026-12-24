@@ -225,7 +225,8 @@ RSpec.describe Admin::ProductHelper, type: :helper do
 
   describe "#main_action" do
     let(:shop) do
-      instance_double(Shopify::Overview, configured?: true, busy?: false, pushable?: false, preview: nil, link: nil, activation_offered?: false)
+      instance_double(Shopify::Overview, configured?: true, busy?: false, pushable?: false, preview: nil, link: nil, activation_offered?: false, in_the_way: [],
+                                         chain_step: nil, chain_offered?: false, chain_next: nil, domain: "example.myshopify.com")
     end
 
     def action(prepared, steps: [], shop: self.shop) = helper.main_action(product, prepared, steps, shop)
@@ -280,6 +281,48 @@ RSpec.describe Admin::ProductHelper, type: :helper do
       expect(action(prepared)).to have_attributes(label: "the shop is being read or written\u2026", kind: :badge)
     end
 
+    # #97: "Push & activate" is the main action wherever the section "Shop" offers it, as the button of that section's form.
+    it "offers \"Push & activate\" where the section Shop offers it, as the button of its form, which names the shop, before a write step by step" do
+      offer = Shopify::PushAndActivate::Offer.new(basis: instance_double(ShopPush, id: 77), digest: "d", kind: :push, refusal: nil)
+      allow(shop).to receive_messages(chain_offered?: true, chain: offer, pushable?: true, preview: instance_double(ShopPush, id: 77, activation?: false, maintenance?: false))
+
+      expect(action(prepared)).to have_attributes(label: "Push & activate in example.myshopify.com", kind: :confirm, path: "push-and-activate-form")
+      expect(action(prepared, shop: instance_double(Shopify::Overview, configured?: true, busy?: false, chain_step: nil, chain_offered?: true, domain: "example.myshopify.com",
+                                                                       chain: offer.with(kind: :complete))).label).to eq("Complete & activate in example.myshopify.com")
+      expect(action(prepared, shop: instance_double(Shopify::Overview, configured?: true, busy?: false, chain_step: nil, chain_offered?: true, domain: "example.myshopify.com",
+                                                                       chain: offer.with(kind: :activate))).label).to eq("Activate in example.myshopify.com")
+    end
+
+    it "says which step \"Push & activate\" is at while it runs, and offers nothing then" do
+      allow(shop).to receive_messages(busy?: true, chain_step: [ 3, "reading the draft" ], chain_offered?: false)
+
+      expect(action(prepared)).to have_attributes(label: "Push & activate: step 3 of 4\u2026", kind: :badge)
+    end
+
+    it "offers the dry run \"Push & activate\" says comes first: of a push after a write in doubt or a run that ended early, of the stock where the starting stock is missing; and of a push for a draft that lacks something" do
+      link = instance_double(ShopProduct, created?: true)
+      allow(shop).to receive_messages(link: link, activation_offered?: true, chain_next: :read)
+      expect(form_of(action(prepared))).to eq([ "Read the shop (dry run)", :post, "/admin/products/#{product.id}/shop/preview", :button ])
+
+      allow(shop).to receive_messages(chain_next: :stock)
+      expect(form_of(action(prepared))).to eq([ "Check stock and prices", :post, "/admin/products/#{product.id}/shop/preview?maintain=1", :button ])
+
+      # By the name the page's sentences use, for a product the shop lacks too.
+      allow(shop).to receive_messages(link: nil, chain_next: :read)
+      expect(form_of(action(prepared))).to eq([ "Read the shop (dry run)", :post, "/admin/products/#{product.id}/shop/preview", :button ])
+      allow(shop).to receive_messages(chain_next: nil)
+      expect(action(prepared).label).to eq("Run dry run")
+
+      allow(shop).to receive_messages(link: link, chain_next: nil, in_the_way: [ { "code" => "draft_incomplete", "blocks" => true } ])
+      expect(form_of(action(prepared))).to eq([ "Read the shop (dry run)", :post, "/admin/products/#{product.id}/shop/preview", :button ])
+
+      allow(shop).to receive_messages(in_the_way: [ { "code" => "draft_differs", "blocks" => true } ])
+      expect(form_of(action(prepared))).to eq([ "See what differs", :get, "#latest-push", :link ])
+
+      allow(shop).to receive_messages(in_the_way: [])
+      expect(action(prepared).label).to eq("Check draft for activation")
+    end
+
     it "offers a push only where the section Shop offers it, as the link to the page that confirms it" do
       preview = instance_double(ShopPush, id: 77, activation?: false, maintenance?: false)
       allow(shop).to receive_messages(pushable?: true, preview: preview)
@@ -288,6 +331,22 @@ RSpec.describe Admin::ProductHelper, type: :helper do
       allow(preview).to receive(:activation?).and_return(true)
       expect(action(prepared).label).to eq("Activate the draft\u2026")
       allow(preview).to receive_messages(activation?: false, maintenance?: true)
+      expect(action(prepared).label).to eq("Write the stock and prices\u2026")
+    end
+
+    it "leaves the push of a draft under \"Step by step\" where \"Push & activate\" sends to a dry run first, and not the write of a stock dry run" do
+      preview = instance_double(ShopPush, id: 77, activation?: false, maintenance?: false)
+      allow(shop).to receive_messages(pushable?: true, preview: preview, chain_next: :read, link: instance_double(ShopProduct, created?: true))
+      expect(action(prepared).label).to eq("Read the shop (dry run)")
+
+      # A product the shop had is not the button's, and one the shop lacks has no draft.
+      [ instance_double(ShopProduct, created?: false), nil ].each do |link|
+        allow(shop).to receive(:link).and_return(link)
+        expect(action(prepared).label).to eq("Push into the shop\u2026")
+      end
+
+      allow(preview).to receive(:maintenance?).and_return(true)
+      allow(shop).to receive(:link).and_return(instance_double(ShopProduct, created?: true))
       expect(action(prepared).label).to eq("Write the stock and prices\u2026")
     end
 
@@ -302,11 +361,56 @@ RSpec.describe Admin::ProductHelper, type: :helper do
       expect(form_of(action(prepared))).to eq([ "Check stock and prices", :post, "/admin/products/#{product.id}/shop/preview?maintain=1", :button ])
     end
 
+    # #97: what stands in the way of the latest push, while that still shows the product as it is.
+    it "leads to where the first blocker of the latest push is settled, before any dry run" do
+      blocker = ->(code) { { "code" => code, "detail" => "\u2026", "blocks" => true } }
+      allow(shop).to receive(:in_the_way).and_return([ blocker.call("shop_not_read"), blocker.call("title_in_shop"), blocker.call("franchise_not_in_shop") ])
+      expect(form_of(action(prepared))).to eq([ "Decide what the shop has", :get, "#shop-has", :link ])
+
+      allow(shop).to receive(:in_the_way).and_return([ blocker.call("stock_undecided") ])
+      expect(form_of(action(prepared))).to eq([ "Open the supplier\u2019s listing", :get, "/admin/products/#{product.id}#reading", :link ])
+
+      allow(shop).to receive(:in_the_way).and_return([ blocker.call("preparation_due") ])
+      expect(form_of(action(prepared))).to eq([ "Prepare again", :post, "/admin/products/#{product.id}/preparation/run", :button ])
+
+      # What is settled in the shop, or by reading it again, leaves the dry run.
+      allow(shop).to receive(:in_the_way).and_return([ blocker.call("shop_not_read"), blocker.call("no_sales_channel"), blocker.call("preview_outdated") ])
+      expect(action(prepared).label).to eq("Run dry run")
+
+      # A write the section offers comes first all the same.
+      allow(shop).to receive_messages(in_the_way: [ blocker.call("title_in_shop") ], pushable?: true, preview: instance_double(ShopPush, id: 77, activation?: false, maintenance?: false))
+      expect(action(prepared).label).to eq("Push into the shop\u2026")
+    end
+
     it "never links to a push while the section Shop does not offer one" do
       allow(shop).to receive(:preview).and_return(instance_double(ShopPush, id: 77, activation?: false, maintenance?: false))
       states = [ prepared, prepared(state: "review", reviews: [ entry("few_images_left") ]), prepared(state: "waiting"), prepared(hold: "paused") ]
 
       states.each { |candidate| expect(action(candidate).path.to_s).not_to include("/shop/push") }
+    end
+  end
+
+  describe "#blocker_action" do
+    it "names a section of the page for every code it knows, each a literal id of the tab, and words for it" do
+      views = Dir[Rails.root.join("app/views/admin/preparations/*.erb")].map { |file| File.read(file) }.join
+      expect(described_class::BLOCKER_WORDS.keys).to eq(described_class::BLOCKER_SECTIONS.keys)
+      described_class::BLOCKER_SECTIONS.each do |code, section|
+        expect(views).to include("id=\"#{section}\""), "no id #{section} for #{code}"
+        expect(helper.blocker_action(product, { "code" => code })).to have_attributes(path: "##{section}", kind: :link, method: :get, label: described_class::BLOCKER_WORDS.fetch(code))
+      end
+    end
+
+    it "knows no place for a code that is settled in the shop or by reading it again" do
+      %w[shop_not_read skus_not_read preview_outdated product_busy no_sales_channel draft_incomplete images_not_ready chain_outdated unknown_code].each do |code|
+        expect(helper.blocker_action(product, { "code" => code })).to be_nil
+      end
+    end
+
+    it "leads from a draft that is not what the plan says to the push that says what differs" do
+      %w[draft_differs not_a_draft].each do |code|
+        expect(helper.blocker_action(product, { "code" => code })).to have_attributes(label: "See what differs", path: "#latest-push", kind: :link, method: :get)
+      end
+      expect(File.read(Rails.root.join("app/views/admin/preparations/_shop.html.erb"))).to include('id="latest-push"')
     end
   end
 

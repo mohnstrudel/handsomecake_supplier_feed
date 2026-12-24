@@ -25,6 +25,26 @@ module Admin
     # review a person asked for (Imports::Decisions#finish_review).
     SETTLED_BY_FINISHING = (Imports::State::ACKNOWLEDGEABLE + %w[manual_review]).freeze
 
+    # Where a blocker of the product's latest push is settled (#97): an
+    # anchor of the tab "Prepared data", each a literal id in
+    # app/views/admin/preparations, and the words of the link. A code that
+    # is not here is settled in the shop, or by reading the shop again.
+    BLOCKER_SECTIONS = {
+      "sku_in_shop" => "shop-has", "title_in_shop" => "shop-has", "similar_in_shop" => "shop-has",
+      "franchise_not_in_shop" => "shop-entries", "warehouse_location_not_in_shop" => "shop-entries", "references_missing" => "shop-entries",
+      "references_outdated" => "shop-entries", "option_value_missing" => "shop-entries", "variants_indistinct" => "shop-entries",
+      "no_variant" => "shop-entries", "sku_missing" => "shop-entries", "price_missing" => "shop-entries", "cost_missing" => "shop-entries",
+      "no_image" => "images", "description_missing" => "descriptions", "studio_missing" => "field-studio"
+    }.freeze
+    BLOCKER_WORDS = {
+      "sku_in_shop" => "Decide what the shop has", "title_in_shop" => "Decide what the shop has", "similar_in_shop" => "Decide what the shop has",
+      "franchise_not_in_shop" => "Read the shop\u2019s entries", "warehouse_location_not_in_shop" => "Read the shop\u2019s entries",
+      "references_missing" => "Read the shop\u2019s entries", "references_outdated" => "Read the shop\u2019s entries",
+      "option_value_missing" => "Set variant values", "variants_indistinct" => "Set variant values", "no_variant" => "Check variants",
+      "sku_missing" => "Check SKUs", "price_missing" => "Set price", "cost_missing" => "Enter shipping cost",
+      "no_image" => "Review images", "description_missing" => "Write description", "studio_missing" => "Enter studio"
+    }.freeze
+
     DOUBT = "A doubt: \"Finish review\" accepts it.".freeze
     # The tint of a card by its tone, and the mark at its right (decoration: the line says the result).
     CARD_CLASSES = {
@@ -37,11 +57,16 @@ module Admin
     # One of the three cards above the title: its label, its one line, its
     # tone (ai-card-<tone>) and where it leads.
     Card = Data.define(:label, :line, :tone, :path)
+    # The form of "Push & activate" in the section "Shop" (#97): its one
+    # button, and the main action that shows it a second time (form=).
+    CHAIN_FORM = "push-and-activate-form".freeze
 
     # The main action beside the title. kind: :button (a form that posts,
     # one of the page's own buttons shown a second time), :link (a GET:
-    # an anchor of the page, or the page that confirms a push) or :badge
-    # (no action, a word on what is happening).
+    # an anchor of the page, or the page that confirms a push), :confirm
+    # (the button of "Push & activate", for the form of the section "Shop":
+    # path is that form's id) or :badge (no action, a word on what is
+    # happening).
     Action = Data.define(:label, :path, :method, :params, :kind, :primary, :title, :disabled) do
       def initialize(label:, path: nil, method: :post, params: nil, kind: :button, primary: true, title: nil, disabled: false)
         super
@@ -160,8 +185,11 @@ module Admin
 
     # The one action beside the title (docs/design/README.md, "The main
     # action"): what is open first, then the shop. A write to the shop is
-    # offered only as the link to its confirmation page, and only where the
-    # section "Shop" offers it (Shopify::Overview#pushable?); otherwise the
+    # offered only where the section "Shop" offers it: "Push & activate"
+    # (#97, Shopify::Overview#chain_offered?) as the button of that
+    # section's form, shown a second time; else a write step by step as the
+    # link to its confirmation page (Shopify::Overview#pushable?); otherwise
+    # where the first blocker of the latest push is settled (#97), else the
     # matching dry run. nil where there is none.
     def main_action(product, prepared, steps, shop)
       return prepare_product(product) unless prepared
@@ -177,6 +205,22 @@ module Admin
       return nil unless prepared.ready?
 
       shop_action(product, shop)
+    end
+
+    # Where a blocker of a push is settled (#97): a link to the section of
+    # the page or to the supplier's listing, or one of the page's own
+    # buttons; nil where it is settled in the shop or by reading it again.
+    def blocker_action(product, problem)
+      code = problem["code"].to_s
+      if (section = BLOCKER_SECTIONS[code])
+        return Action.new(label: BLOCKER_WORDS.fetch(code), path: "##{section}", method: :get, kind: :link)
+      end
+
+      case code
+      when "draft_differs", "not_a_draft" then Action.new(label: "See what differs", path: "#latest-push", method: :get, kind: :link)
+      when "stock_undecided" then Action.new(label: "Open the supplier\u2019s listing", path: admin_product_path(product, anchor: "reading"), method: :get, kind: :link)
+      when "preparation_due" then prepare_again(product)
+      end
     end
 
     # ------------------------------------------------------ the open points
@@ -271,15 +315,45 @@ module Admin
 
     def shop_action(product, shop)
       return prepare_again(product, primary: false) unless shop.configured?
+      if (step = shop.chain_step)
+        return Action.new(label: "Push & activate: step #{step.first} of 4\u2026", kind: :badge)
+      end
       return Action.new(label: "the shop is being read or written\u2026", kind: :badge) if shop.busy?
+      return Action.new(label: shop.chain.label(shop.domain), path: CHAIN_FORM, kind: :confirm) if shop.chain_offered?
 
-      if shop.pushable?
+      # Not for a draft where the sentence of "Push & activate" sends a person
+      # to a dry run first (what the shop did not keep, a stock that is not
+      # there): the write of the latest dry run stays under "Step by step".
+      # A stock dry run's write is what such a sentence leads to.
+      first = shop.chain_next && shop.link&.created? && !shop.preview&.maintenance?
+      if shop.pushable? && !first
         preview = shop.preview
         label = if preview.activation? then "Activate the draft\u2026" elsif preview.maintenance? then "Write the stock and prices\u2026" else "Push into the shop\u2026" end
         return Action.new(label: label, path: push_admin_product_shop_path(product, preview: preview.id), method: :get, kind: :link)
       end
 
+      # Something in the way of the latest push, which still shows the
+      # product as it is: where the first of it is settled (#97).
+      settle = shop.in_the_way.filter_map { |problem| blocker_action(product, problem) }.first
+      return settle if settle
+
       disabled = shop.busy? || !shop.configured?
+      # Where "Push & activate" sends a person to the button "Read the shop
+      # (dry run)" (after a write that failed or has no known outcome, a run
+      # that ended before it sent anything, an image the shop gave up on),
+      # the main action is that dry run under that name, and so it is for
+      # a draft that lacks something; where it says the stock comes first,
+      # the dry run of the stock is; where it says the draft is checked
+      # again, that dry run is, as for every draft below (#97).
+      if shop.chain_next == :read || (shop.link && shop.in_the_way.any? { |problem| problem["code"] == "draft_incomplete" })
+        return Action.new(label: "Read the shop (dry run)", path: preview_admin_product_shop_path(product), disabled: disabled,
+                          title: "Asks the shop what it has for this product and works out what a push would send. Nothing is written to the shop.")
+      end
+      if shop.link && shop.chain_next == :stock
+        return Action.new(label: "Check stock and prices", path: preview_admin_product_shop_path(product, maintain: 1), disabled: disabled,
+                          title: "Reads the shop's stock and prices of each variant and says what keeping the stock and prices would write. Nothing is written to the shop.")
+      end
+
       if shop.link.nil?
         Action.new(label: "Run dry run", path: preview_admin_product_shop_path(product), disabled: disabled,
                    title: "Asks the shop what it has for this product and works out what a push would send, after reading the supplier's listing again " \

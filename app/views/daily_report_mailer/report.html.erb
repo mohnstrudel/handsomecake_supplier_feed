@@ -272,6 +272,30 @@
     <% end %>
   <% end %>
 <% end %>
+<% if (side = @content["side_products"]) && report_side_products?(side) %>
+  <h2>Side products</h2>
+  <% if (resting = report_side_resting(side)) %>
+    <% page, address = report_side_resting_link(side) %>
+    <p><%= resting %> <%= link_to "Open “#{page}”", address %></p>
+  <% end %>
+  <% if (turn = report_side_waiting(side)) %>
+    <p><%= turn %><% unless side["in_force"] %> <%= link_to "Open “Franchises”", report_sorting_url %><% end %></p>
+  <% end %>
+  <% if (waited = report_side_waited(side)) %>
+    <p><%= waited %> <%= link_to "Open these products in Shop import", report_waited_out_url %></p>
+    <% since = side.dig("waited_out", "since_last_report") %>
+    <% if since && since["total"].to_i.positive? %>
+      <p>New since the last report (<%= since["total"] %>):</p>
+      <ul>
+        <% since["items"].each do |item| %><li><%= render "product", item: item, extra: "waiting since #{report_time(item['waiting_since'], zone)}" %></li><% end %>
+      </ul>
+      <% if (more = report_more(since)) %><p><%= more %>.</p><% end %>
+    <% end %>
+  <% end %>
+  <% if (unsorted = report_side_franchises(side)) %>
+    <p><%= unsorted %> <%= link_to "Open “Franchises”", report_sorting_url %></p>
+  <% end %>
+<% end %>
 <% if (stock = @content["scheduled_stock"]) && report_scheduled_stock?(stock) %>
   <h2>Stock by the scheduled run</h2>
   <p><%= stock["on"] ? "On" : "Off" %>: at most <%= stock.dig("limits", "per_run") %> products a run and <%= stock.dig("limits", "per_day") %> a business day, a cut to 0 not counted; <%= stock["today"] %> counted today.</p>

@@ -7,17 +7,26 @@
 # activate) and FranchisePushJob, for the entry of one franchise
 # (AGENTS.md).
 #
-# What it writes is what the confirmed dry run was of: a push (a new draft,
-# or what the shop's product lacks) or the activation of a draft, never both
-# and never anything the person did not see planned.
+# What it writes is what was confirmed and nothing else: for a confirmed
+# dry run, what that was of: a push (a new draft, or what the shop's
+# product lacks), the activation of a draft or a maintenance run; for
+# "Push & activate" (#97, a combined request; Shopify::PushAndActivate), a
+# push and then the activation of that draft, each a run of its own that
+# rests on a dry run the job made for that person just before. Such a dry
+# run carries its write only where it has the digest of the plan the page
+# showed, notes nothing and plans no step the push shown did not name; the
+# dry run of the activation plans the status and nothing else.
 #
 # Everything a write rests on is checked again when the job runs, not only
 # when it was asked for: the switch (SHOPIFY_ADMIN_PUSH_ENABLED), who asked
 # (an administrator who still is one), which product (the one the confirmed
 # dry run was of) and which shop (the domain the confirmation page named is
-# the one configured now). What fails is recorded as a blocked write, and
-# nothing is sent, not even a query. Whether the dry run still holds is checked by
-# Shopify::Push under the product's lock (Shopify::Preview).
+# the one configured now). What fails at the start is recorded as a blocked
+# write, and nothing is sent, not even a query. Whether the dry run still
+# holds is checked by Shopify::Push under the product's lock
+# (Shopify::Preview). "Push & activate" asks all of it again before each of
+# its writes; what fails before its second write leaves the draft its first
+# one wrote, and the row says so.
 #
 # A request is taken up once (ShopPushRequest#claim!): a job that runs again,
 # because a worker stopped and Solid Queue handed it back, sends nothing. It
@@ -25,13 +34,18 @@
 class ShopPushJob < ApplicationJob
   queue_as :default
 
-  NOT_RELEASED = "Pushes from the admin interface are not released (SHOPIFY_ADMIN_PUSH_ENABLED). Nothing was sent.".freeze
+  # The runs that create or complete: neither an activation nor a maintenance run.
+  PUSHES = %w[create complete].freeze
+  NOTHING_SENT = "Nothing was sent.".freeze
+  NOT_RELEASED = "Pushes from the admin interface are not released (SHOPIFY_ADMIN_PUSH_ENABLED). #{NOTHING_SENT}".freeze
 
   def perform(request_id)
     request = ShopPushRequest.find_by(id: request_id) or return
     return if request.dry_run? || !request.claim!
 
-    request.finish!(write(request))
+    push = write(request)
+    request.finish!(push)
+    read_for_activation(request, push)
   rescue StandardError
     # A push that broke has recorded how far it got; the request is over.
     request.finish!(nil) if request&.started_at && !request.finished?
@@ -39,6 +53,16 @@ class ShopPushJob < ApplicationJob
   end
 
   private
+
+  # A push that left a complete draft the import created is followed by the
+  # dry run of its activation, without a click (#97; Shopify::AutoPreview):
+  # a job of its own that sends queries only. The activation itself stays a
+  # run a person confirms.
+  def read_for_activation(request, push)
+    return unless push&.done? && !push.dry_run? && PUSHES.include?(push.action) && push.product_status == Shopify::ProductState::DRAFT
+
+    Shopify::AutoPreview.request(request.prepared_product.reload, by: request.requested_by, activate: true)
+  end
 
   def write(request)
     prepared = request.prepared_product
@@ -50,13 +74,28 @@ class ShopPushJob < ApplicationJob
 
     # Built here, for this request only, once all of it was said again.
     confirmed = FeedSettings.shopify_admin_push_enabled? && admin?(by) && confirmation.confirmed?
-    push = Shopify::Push.new(
-      by: by, client: Shopify::Client.new(allow_mutations: confirmed), seal: Seal::Client.new(allow_writes: confirmed), write: confirmed,
-      activate: preview.activation?, maintain: preview.maintenance?
-    )
-    push.call(prepared, confirms: preview)
+    client = Shopify::Client.new(allow_mutations: confirmed)
+    seal = Seal::Client.new(allow_writes: confirmed)
+    return chain(request, client, seal, confirmed) if request.combined?
+
+    Shopify::Push.new(by: by, client: client, seal: seal, write: confirmed, activate: preview.activation?, maintain: preview.maintenance?).call(prepared, confirms: preview)
   rescue Imports::Busy => e
+    # A write of one kind: Shopify::Push did not get the product's lock and
+    # sent nothing. ("Push & activate" records this itself, with what its
+    # runs sent before.)
     refuse(request, "product_busy", "#{e.message} Nothing was sent: read the shop again and confirm anew.")
+  end
+
+  # "Push & activate": the runs of one request, with the one pair of clients
+  # built for it. Before each of its writes everything is said again, with
+  # the settings and the administrators as they are then.
+  def chain(request, client, seal, confirmed)
+    again = lambda do
+      said = Shopify::WriteConfirmation.new(by: request.requested_by, products: [ request.prepared_product_id ], shop: request.shop_domain)
+      # The chain says itself what its runs sent before this one.
+      refusal(request, said)&.then { |code, detail| [ code, detail.delete_suffix(" #{NOTHING_SENT}") ] }
+    end
+    Shopify::PushAndActivate.new(request, client: client, seal: seal, write: confirmed, may_write: again).call
   end
 
   # [code, detail] when the write may not go ahead; nil when it may.

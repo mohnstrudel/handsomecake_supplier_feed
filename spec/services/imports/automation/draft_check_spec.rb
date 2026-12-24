@@ -535,6 +535,28 @@ RSpec.describe Imports::Automation::DraftCheck do
           expect(verdicts.to_a).to eq([ [ lacking.id, "side_waited_out" ], [ busy.id, "side_waited_out" ], [ of_main.id, nil ], [ closed.id, "side_waited_out" ] ])
         end
 
+        # The dashboard's row and the daily report count and name them through #waited.
+        it "gives the same products as one query, whatever else is open with them, and none whose days are not over" do
+          closed = candidate(side, 1)
+          waiting_since(closed, 15.days)
+          dry_run(closed, status: "blocked", problems: [ blocked ])
+          in_line = candidate(side, 2)
+          waiting_since(in_line, 14.days)
+          dry_run(in_line)
+          not_yet = candidate(side, 3)
+          waiting_since(not_yet, 14.days - 1.second)
+          dry_run(not_yet)
+          candidate(main, 4)
+
+          expect(check.waited.pluck(:id)).to match_array([ closed.id, in_line.id ])
+          expect(check.waited.pluck(:id)).to match_array(check.ids_with("side_waited_out"))
+          expect(count_queries { check.waited.count }).to eq(1)
+
+          ShopProduct.create!(prepared_product: closed, shopify_product_id: "gid://shopify/Product/7", origin: "created", linked_by: "owner@example.com")
+          in_line.update_columns(hold: "paused")
+          expect(check.waited.pluck(:id)).to eq([]).and eq(check.ids_with("side_waited_out"))
+        end
+
         it "leaves the list once a person decided: pushed, paused, excluded, or the product marked as main" do
           pushed, paused, excluded, marked = Array.new(4) do |index|
             candidate(side, index + 1).tap do |prepared|

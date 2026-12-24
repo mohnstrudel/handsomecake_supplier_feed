@@ -32,7 +32,8 @@ module Reports
       # 8: "scheduled_activations", the activations of the stage activate (#29).
       # 9: "listings_old_at_first_sight", how many of "listings_first_seen" were older at the supplier (#114).
       # 10: problems.not_found_held, the suppliers of which many listings behind the stock answered "not found" at once (#110).
-      VERSION = 10
+      # 11: "side_products", the distance of side products: how many wait their turn, which waited out, the franchises not sorted (#121).
+      VERSION = 11
       # A draft that becomes due within this time after the report is named
       # with its hour, so that a person can pause it: the next report.
       NEXT_REPORT = 1.day
@@ -122,6 +123,7 @@ module Reports
           "stock" => stock,
           "model_work" => model_work,
           "scheduled_drafts" => scheduled_drafts,
+          "side_products" => side_products,
           "scheduled_stock" => scheduled_stock,
           "scheduled_activations" => scheduled_activations,
           "settings" => settings
@@ -465,7 +467,7 @@ module Reports
         done, unfinished = attempts.partition { |attempt| attempt.status == "done" }
         links = ShopProduct.where(prepared_product_id: attempts.map(&:prepared_product_id)).pluck(:prepared_product_id, :shopify_product_id).to_h
         url = ->(attempt) { links[attempt.prepared_product_id]&.then { |shop_id| Shopify::Overview.admin_url(shop_id) } }
-        summary = Imports::Automation::DraftCheck.new.summary
+        summary = draft_summary
         stop = AutomationStop.active
         {
           "stage" => FeedSettings.import_automation_stage,
@@ -481,6 +483,44 @@ module Reports
           "write_stops" => ImportRun.where(updated_at: @period).where.not(write_stop: nil).group(:write_stop).count.sort.to_h
         }
       end
+
+      # The distance of side products (#121; docs/IMPORT.md, "The distance
+      # of side products"): whether the rule holds (a person sorted a
+      # franchise as main), with its numbers as they are today; how many
+      # side products wait for their turn (DraftCheck#summary, the walk the
+      # section above counts by); how many waited out their days and are a
+      # person's (DraftCheck#waited), and of those the ones whose days ended
+      # in the period, named; and how many franchises nobody sorted
+      # (Admin::ShopNumbers), which says something only while the rule
+      # holds: without a main franchise it is not read. "resting" is why the
+      # run creates no product by itself now, as the page "Franchises" says
+      # it (DraftCheck.resting), or nil: no side product goes out then,
+      # whatever the distance says. A product is named at most once: one
+      # that was no person's to decide at the end of its days (paused, in
+      # review) is in the total once it is back, and is not named.
+      def side_products
+        spacing = Imports::Automation::Spacing
+        numbers = Admin::ShopNumbers.new
+        in_force = numbers.main_franchise?
+        waited = draft_check.waited
+        ended = waited.joins(:draft_wait).merge(DraftWait.over_within(@period)).order("draft_waits.waiting_since", :id).pluck(:id, "draft_waits.waiting_since")
+        {
+          "in_force" => in_force,
+          "resting" => Imports::Automation::DraftCheck.resting,
+          "rule" => { "mains_between" => spacing::MAINS_BETWEEN, "side_every_hours" => spacing::SIDE_EVERY.in_hours.to_i, "wait_days" => spacing::WAIT_LIMIT.in_days.to_i },
+          "waiting" => draft_summary["waiting"].fetch(Imports::Automation::DraftCheck::DISTANCE, 0),
+          "waited_out" => {
+            "total" => waited.count,
+            "since_last_report" => capped(ended) { |id, since| named(id).merge("waiting_since" => time(since)) }
+          },
+          "franchises_not_sorted" => (numbers.franchises_not_sorted if in_force)
+        }
+      end
+
+      # One reading of the line of candidates for the report: its two
+      # sections count by the same walk.
+      def draft_check = @draft_check ||= Imports::Automation::DraftCheck.new
+      def draft_summary = @draft_summary ||= draft_check.summary
 
       # The stock the scheduled run keeps by itself (IMPORT_AUTOMATION_STOCK,
       # #30): what it wrote in the period, what did not end done, the

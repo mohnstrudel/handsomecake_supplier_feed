@@ -206,7 +206,7 @@ page asks no model, the shop, Seal or the supplier, and writes nothing.
 | Header | `show` | "Dashboard", the business day as a pill (`BUSINESS_TIME_ZONE`, written by the server: it is the day the budgets and the daily report count, not the viewer's), the button "Import by URL" | `FeedSettings` |
 | Status line | `_status_line` | The last synchronisation, the last scheduled run, the last reading of the shop's stock, each with its date and time and a word where it is partly done, failed, out of date or unknown; and the mode pill. The entry of the scheduled run tells the run only ("Last run …", "No run recorded"): that the scheduled run is off is said once, by the pill | `Admin::StatusLine`, `Imports::Automation::Mode` |
 | Key figures | `_key_figures` | New today (new at the supplier, by the date of the first picture; the UTC day, as the list behind it filters, and it says so), Needs review, Preparation failed, Ready · Not in shop | `Admin::CatalogNumbers`, `Admin::ShopNumbers` |
-| Needs attention | `_attention` | Up to nine reasons with their number, each a row that leads to its list; a reason with 0 is left out, and without any the card says "Nothing needs attention." The card is as high as its rows, not as the card beside it. The stock's numbers are not among them: they stay on Shop import, which counts them | `Admin::ShopNumbers`, `Admin::CatalogNumbers` |
+| Needs attention | `_attention` | Up to eleven reasons with their number, each a row that leads to its list; a reason with 0 is left out, and without any the card says "Nothing needs attention." Two are of the distance of side products (#121): "Side products that waited 14 days", and "Franchises not sorted", which is a row only once a franchise is sorted as main; until then, where there is any franchise, sorted as side or not, a quiet sentence at the card's foot says that side products are not spaced out and links to the sorting (`data-sorting-idle`); it stands in for "Nothing needs attention." where the card has no row. The card is as high as its rows, not as the card beside it. The stock's numbers are not among them: they stay on Shop import, which counts them | `Admin::ShopNumbers`, `Admin::CatalogNumbers` |
 | AI usage & cost | `_ai`, `_cost_chart` | Today and the month against their budgets, each as text and as a meter; whether model work is on, and why not; the estimated cost per day for 7 or 30 days as a chart, and the same days as a table | `Ai::Budget#summary`, `#daily` |
 | Latest products | `_latest_products` | The three newest listings whose details were read, with the supplier's own thumbnail at its stored URL and the supplier's price. A title is cut after two lines; the row's `title` has all of it | `Product` |
 | Recent syncs | `_recent_syncs` | The three newest synchronisation runs, and the last one that failed. A skipped run is among them as "skipped", neutral and without an icon; it is no failure | `SyncRun` |
@@ -471,15 +471,31 @@ run waits; nothing for a joined product; "Release" for a held one; "Retry
 failed steps" where a step failed; in review, a link to the field or the
 section of the first reason that names something to do ("Enter studio",
 "Set variant values", …), else "Finish review"; "Prepare again" for a new
-or waiting product; and for a ready one the shop's next step: "Push into
+or waiting product; and for a ready one the shop's next step: while "Push
+& activate" runs, its step as a word ("Push & activate: step 2 of 4…");
+"Push & activate in <domain>", "Complete & activate in <domain>" or
+"Activate in <domain>" where `Shopify::Overview#chain_offered?` says so
+(#97): the `btn-danger` button of the section's form, shown a second time
+with `form=`, which names the shop as that one does; else "Push into
 the shop…", "Write the stock and prices…" or "Activate the draft…" (a link
 to the page that confirms it, labelled as in the section "Shop") only where
-`Shopify::Overview#pushable?` says so,
+`Shopify::Overview#pushable?` says so, and for a draft the import created
+not while the sentence of "Push & activate" sends to a dry run first (that
+dry run is the main action then; the write of a stock dry run stays one),
+else, where the latest push was blocked and still shows the product as it
+is, a link to where its first blocker is settled ("Decide what the shop
+has", "Set variant values", …; #97, `blocker_action`, [`SHOPIFY.md`](../SHOPIFY.md),
+"Something in the way"),
 else the dry run that comes first ("Run dry run", "Check draft for
-activation", "Check stock and prices"). Its form is written last in the
+activation", "Check stock and prices"; "Read the shop (dry run)" where the
+sentence of "Push & activate" names that button, and for a draft that
+lacks something; "Check stock and prices" where that sentence says the
+stock comes first, and "Check draft for activation" where it says the
+draft is checked again: `Shopify::Overview#chain_next`). Its form is written last in the
 page, after the section "Shop", and its button names it with `form=`. A
-push, an activation and a maintenance run stay behind their confirmation
-page.
+maintenance run stays behind its confirmation page, and so do a push and
+an activation asked for step by step; "Push & activate" is confirmed by its
+own button.
 
 **The work area** of "Prepared data": the gallery at the left, sticky from
 64 rem, and at the right the line of the preparation, the open points, the
@@ -556,15 +572,23 @@ bottom in the order a person acts:
 | Part | In sight | Folded |
 | --- | --- | --- |
 | The status | "Link": which product of the shop this is, how it was found, by whom, its status when it was last read, and "Remove link" for a product the shop had; the scheduled run's rows (`#scheduled-draft`, `#scheduled-activation`); what is being read or written; a request that never finished or was not taken up, as a `note` | |
-| The action | The write where the latest dry run offers one, as the card's one primary button: a link to the page that confirms it ("Push into the shop…", "Activate the draft…", "Write the stock and prices…"), only where `Shopify::Overview#pushable?` says so; else why not, in a sentence. Then the dry runs in one row, each a secondary button with the `title` it had. A stock in doubt (`#stock-in-doubt`) as a `note` | "What the dry runs do": the three sentences that stood beside the buttons |
-| "Pushes" | The latest push (`_push`): dry run or write, what for, for whom, when, its steps in a line, what stood in the way and its notes. It is what the action above rests on | "What it would send": the list of the confirmation page (`admin/shop/_sends`), for a latest dry run with steps. "Earlier pushes": the four before it |
+| The action (`#shop-action`) | What the last "Push & activate" came to (`#push-and-activate-outcome`: a good badge "Active in the shop" with the time, else a `note` with one sentence that says what was sent and ends in what to do, in the error colour after a write that failed). Then "Push & activate" (#97) where `Shopify::Overview#chain_offered?` says so: one form (`#push-and-activate-form`) with three hidden fields (the push shown, the plan's digest, the shop's domain), one `btn-danger` button that names the domain ("Push & activate in <domain>", "Complete & activate in <domain>", "Activate in <domain>") and one sentence on what it does; else why not, in a sentence that ends in what to do (`#push-and-activate-refusal`: "“Push & activate” is not offered. …", or a `note` in the error colour after a write in doubt; under the sentence of a run that ended only where that sentence neither sends to a dry run nor ends in the reason itself, `Shopify::Overview#chain_refusal_said?`). A sentence names only buttons the page has, by their labels, and a button that comes later as "is offered". While it runs, the status above says "Push & activate: step n of 4" with the step's words. A stock in doubt (`#stock-in-doubt`) as a `note` | "Step by step" (`#step-by-step`), open where "Push & activate" is not offered: the write where the latest dry run offers one, a link to the page that confirms it ("Push into the shop…", "Activate the draft…", "Write the stock and prices…"), only where `Shopify::Overview#pushable?` says so, else why not; and the dry runs in one row, each a secondary button with the `title` it had. "What the dry runs do": the three sentences that stood beside the buttons |
+| "Pushes" | The latest push (`_push`): dry run or write, what for, for whom, when, its steps in a line, what stood in the way, each blocker with a link to where it is settled while the push still shows the product as it is (#97), and its notes. Under the steps, what a step said for itself, one line each ("selling plan: Seal is not configured (SEAL_API_TOKEN): …"): in the error colour for a step that failed or was refused, in the review colour for one that was skipped; a sentence of "Push & activate" that says something is done by hand quotes these words. It is what the action above rests on | "What it would send": the list of the confirmation page (`admin/shop/_sends`), for a latest dry run with steps. "Earlier pushes": the four before it |
 | "What the shop has" | The products the latest reading found, with "This is the product" and "Another statue": one table with its roles written out, laid out as a table from 40rem and stacked below it (the product, then what it was found by, its SKU, what was decided and the two buttons under one another), so that no button is off the screen | |
 | "Said to be other statues" | The list, with "Take back" while the product has no link | |
 
 The section has no `role="alert"` and no `role="status"`: the page's flash
 is found by them. No summary of a disclosure carries a number. No
 disclosure remembers that it was open: the page reloads while the shop is
-read, and a reload closes them.
+read, and a reload closes them ("Step by step" is written open by the
+server where "Push & activate" is not offered).
+
+"Push & activate" is its own confirmation (#97; the owner asked for two
+clicks, 2026-12-21: "Finish review und Push to shop"): the one form of the page that writes to the shop, with
+the one button in the error colour, which names the domain, in the section
+and as the main action. No dialog, no script, nothing typed; the latest
+push it rests on, with its notes and "What it would send", stands directly
+under it.
 
 **The stock** (`_stock`, `#stock`, inside `#shop`, for a linked product) is
 three cards: "Stock" (the table of `Stock::Status`, eight columns, which
@@ -719,7 +743,8 @@ sight in the blocks, not out of reach.
   scheduled run keeps the distance of side products now and what to do
   (`data-sorting-use`): no franchise is main yet; the run creates nothing
   by itself at the moment, and why (its stage, no shop named, an
-  administrator's stop); or the rule. Once a franchise is main it adds
+  administrator's stop, no first day of new listings;
+  `DraftCheck.resting`); or the rule. Once a franchise is main it adds
   that a side product that waited 14 days stays a person's also if its
   franchise is sorted as main afterwards, with a link to those products
   in Shop import. A second sentence counts the franchises nobody sorted

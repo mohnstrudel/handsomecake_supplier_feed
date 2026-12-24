@@ -194,7 +194,12 @@ RSpec.describe "Admin franchises", type: :request do
         with_environment("IMPORT_AUTOMATION" => stage, "IMPORT_AUTOMATION_SHOP" => "another-shop.myshopify.com", "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP) { get admin_franchises_path }
         expect(use).to eq(resting.call("no shop is named for its writes"))
 
-        with_environment("IMPORT_AUTOMATION" => stage, "IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP, "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP) do
+        released = { "IMPORT_AUTOMATION" => stage, "IMPORT_AUTOMATION_SHOP" => ShopifyHelpers::SHOP, "SHOPIFY_SHOP_DOMAIN" => ShopifyHelpers::SHOP }
+        # Without a start date there is no product to create.
+        with_environment(released) { get admin_franchises_path }
+        expect(use).to eq(resting.call("the first day of new listings is not set"))
+
+        with_environment(released.merge("IMPORT_AUTOMATION_SINCE" => "2026-12-10")) do
           get admin_franchises_path
           expect(use).to eq("The scheduled run uses the sorting: it creates #{rule}.#{waited}")
           expect(page.at_css("#sorting [data-sorting-use] a")["href"]).to eq(admin_imports_path(draft: "side_waited_out"))

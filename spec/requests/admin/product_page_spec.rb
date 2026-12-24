@@ -350,10 +350,13 @@ RSpec.describe "Admin product page", type: :request do
         WritableShop.new(self)
         Shopify::ReferenceSync.call(client: shopify_client)
 
-        # Never read: no write is offered, and nothing is folded but what the dry runs do.
+        # Never read: no write is offered, and nothing is folded but what the dry runs do. The steps one by one
+        # stand open, since "Push & activate" (#97) is not offered.
         get tab(product)
         expect(write_links).to be_empty
-        expect(section.css("details.disclosure > summary").map { |summary| summary.text.squish }).to eq([ "What the dry runs do" ])
+        expect(section.css("details.disclosure > summary").map { |summary| summary.text.squish }).to eq([ "Step by step", "What the dry runs do" ])
+        expect(section.at_css("details#step-by-step")["open"]).not_to be_nil
+        expect(section.at_css("form#push-and-activate-form")).to be_nil
         expect(section.at_css("#stock")).to be_nil
         expect_a_plain_page
 

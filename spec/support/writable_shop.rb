@@ -61,6 +61,8 @@ class WritableShop
 
   def refuse(operation, message, field: nil) = @refused[operation] = [ { "field" => field, "message" => message, "code" => "INVALID" } ]
   def forget(operation) = @forgotten << operation
+  # The shop takes the operation again, after a refusal.
+  def accept(operation) = @refused.delete(operation)
   # Called with the variables after the shop answered the operation, before
   # the answer arrives: a person presses a button, the dyno gets a signal.
   def on(operation, &block) = @hooks[operation] = block

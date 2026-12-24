@@ -88,7 +88,7 @@ RSpec.describe "Admin image order", type: :request do
     prepared = prepare(product).prepared
     second = images(prepared)[1]
 
-    expect { patch place_image_admin_product_preparation_path(product, second, place: "first") }.to have_enqueued_job(ProductPreparationJob).with(prepared.id, force: [])
+    expect { patch place_image_admin_product_preparation_path(product, second, place: "first") }.to have_enqueued_job(ProductPreparationJob).with(prepared.id, force: [], by: admin.email)
     follow_redirect!
 
     expect(notice_text).to eq("Image 2: first in the shop, locked. Preparing again…")

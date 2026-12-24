@@ -94,11 +94,11 @@ it works.
 | `app/services/http/` | `Client` (`for_supplier`, `for_service`), `UrlGuard` (SSRF), `RobotsTxt`, `RobotsPolicy`, `Throttle`. The only code that opens connections. |
 | `app/services/suppliers/` | `BaseAdapter`, `Registry` and one directory per supplier (`fnc/`: `Adapter`, `CatalogParser`, `ProductParser`, `VariantParser`, `ImageParser`, `PictureTime`, `PageDocument`). No database access here. |
 | `app/services/normalization/` | Pure functions: `Dimensions`, `Scale`, `ReleaseDate`, `Availability`, `Currency`, `Quantity`. |
-| `app/services/images/`, `lib/tasks/images.rake` | `Download`: fetches a gallery image to a temporary file and records its SHA-256 (`record: false` leaves the row as it is). `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory. `Fingerprint`: the visual fingerprint of a photo (a dHash and 48 colour values, `prepared_images.visual_hash`), made by `Processor#fingerprint` from the file the content review fetched, or by `bin/rails imports:fingerprints` (`Imports::Fingerprints`) for photos reviewed before. `Check` (`bin/rails images:check`): that work on the approved images of one listing, on the machine it runs on, without a model and keeping no file. |
+| `app/services/images/`, `lib/tasks/images.rake` | `Download`: fetches a gallery image to a temporary file and records its SHA-256 (`record: false` leaves the row as it is). `ReviewedFile`: whether a fetched file is the one a verdict is of, by its bytes or by the origin's hash, what proves a picture to be another (both hashes of the origin, at the address the verdict was taken at), and whether anything says that a file changed since its review (#120). `Workspace`, `Processor`, `ContactSheet`: scaled copies and numbered contact sheets for a model, in a temporary directory. `Fingerprint`: the visual fingerprint of a photo (a dHash and 48 colour values, `prepared_images.visual_hash`), made by `Processor#fingerprint` from the file the content review fetched, or by `bin/rails imports:fingerprints` (`Imports::Fingerprints`) for photos reviewed before. `Check` (`bin/rails images:check`): that work on the approved images of one listing, on the machine it runs on, without a model and keeping no file. |
 | `app/services/ai/`, `config/ai_model_prices.yml`, `lib/tasks/ai.rake` | Model work of the import layer: `Client` (cache, budget, cost record), `Providers::OpenAi`, `Budget`, `Cost`, `PriceList`, `ContentRules`, `MoneyAmounts` (a money amount in a description, found by code), `Photos` (the approved photos a model is shown), `Prompts::*`, `Tasks::*`, `Benchmark`. |
 | `app/models/description_instruction.rb`, `app/controllers/admin/description_instructions_controller.rb`, `app/views/admin/description_instructions/` | The wording of the description prompt an administrator saves, with the model of the descriptions and their translations (table `description_instructions`: rows only added, the latest in use), and its page under "Shop import". |
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. `ConcernEvidence`: the free count of `bin/rails imports:concerns`, and the analysis' answers of version 2 and version 3 side by side (#98). |
-| `app/services/imports/shop_values.rb`, `variant_reading.rb`, `variant_proposal.rb`, `variant_scope.rb`, `variant_difference.rb`, `variant_completeness.rb`, `listing_description.rb`, `variant_evidence.rb`, `steps/propose_variant_values.rb`, `app/services/ai/prompts/variant_options.rb`, `app/services/ai/tasks/read_variant_options.rb`, `app/jobs/shop_references_job.rb` | Edition, colour and scale of a variant from the shop's entries: `ShopValues` (the shop's editions, colours and scales from the latest reading), `VariantReading` (code's reading of one option value), `VariantProposal` (the proposal per listing and code's checks), `VariantScope` (what the model's description of each version says, from the photos and the supplier's description: tiers, level or nothing), `VariantDifference` (what the photos may name for versions of the same scope: an entry of the shop's editions, or colours; code's checks; #101), `VariantCompleteness` (check 12, complete and distinct: of a proposal, and of a person's values where `Imports::State` lets the variants' gap go with their decision; #116), `ListingDescription` (the lines of the supplier's description the question carries, cut by code; #96; the product analysis reads them too, #98), `VariantEvidence` (the free count of `bin/rails imports:variant_evidence`), the step `variant_values`, the model's question where code does not settle a listing, and the job of the button "Read the shop's entries again". |
+| `app/services/imports/shop_values.rb`, `variant_reading.rb`, `variant_proposal.rb`, `variant_scope.rb`, `variant_difference.rb`, `variant_completeness.rb`, `variant_pair.rb`, `listing_description.rb`, `variant_evidence.rb`, `steps/propose_variant_values.rb`, `app/services/ai/prompts/variant_options.rb`, `app/services/ai/tasks/read_variant_options.rb`, `app/jobs/shop_references_job.rb` | Edition, colour and scale of a variant from the shop's entries: `ShopValues` (the shop's editions, colours and scales from the latest reading), `VariantReading` (code's reading of one option value), `VariantProposal` (the proposal per listing and code's checks), `VariantScope` (what the model's description of each version says, from the photos and the supplier's description: tiers, level or nothing), `VariantDifference` (what the photos may name for versions of the same scope: an entry of the shop's editions, or colours; code's checks; #101), `VariantCompleteness` (check 12, complete and distinct: of a proposal, and of a person's values where `Imports::State` lets the variants' gap go with their decision; #116), `VariantPair` (two options that both give an edition, read by code as a tier and a which-one; #116), `ListingDescription` (the lines of the supplier's description the question carries, cut by code; #96; the product analysis reads them too, #98), `VariantEvidence` (the free count of `bin/rails imports:variant_evidence`), the step `variant_values`, the model's question where code does not settle a listing, and the job of the button "Read the shop's entries again". |
 | `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb` | A successor listing (a pre-order that closed, or a listing that is gone or discontinued, that returns in stock under a new URL): `Rule` (the candidates, from the database), `Titles` (what two titles say beyond state, studio and character), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `Join` (what a join changes and its undo puts back), `Lapse` (when a proposal no longer stands, and the one-off task `bin/rails imports:lapse_proposals`), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
 | `app/services/imports/image_order.rb`, `steps/order_images.rb`, `app/services/ai/prompts/image_framing.rb`, `app/services/ai/tasks/describe_framing.rb` | The first two images of a new product in the shop: the model's description of each approved photo (`ImageFraming`), the rule that picks the first and the second (`ImageOrder`), the one reader of the shop's order (`ImageOrder.arrange`, `PreparedProduct#shop_images`), the step `image_order`, and the two places on `prepared_products`. |
 | `app/services/imports/version_lines.rb`, `version_line_evidence.rb`, `steps/explain_versions.rb`, `app/models/prepared_version_line.rb`, `app/views/admin/preparations/_version_lines.html.erb` | What a letter of the variants stands for, as lines of the description (#117, part 1): `VersionLines` (the rule, pure code: the labels, each line's source and checks, the set's line, what the description shows), the step `version_lines`, table `prepared_version_lines` (one row per product and label, beside the description), `VersionLineEvidence` (the free count of `bin/rails imports:version_lines`), and the panel "What the letters stand for". |
@@ -106,11 +106,11 @@ it works.
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/`, `app/services/admin/franchise_list.rb`, `app/views/admin/franchises/` | `Directory`: the shop's franchises, their spellings and characters, and the category a person files one under (#115: one of the shop's categories of the latest reading, `Shopify::References#categories`; the shop's own products come first). `Admin::FranchiseList`: what the page "Franchises" reads, from the database alone. `ShopEntry`: the one write of that page, the entry of a franchise a person confirmed (#115: a fresh and complete reading of the type under `Lock`, an entry of the name linked instead, `Similarity` for a similar one, `metaobjectCreate` once, the read-back); `app/jobs/franchise_push_job.rb`, the fourth place that builds a writing client, and its ledger, table `franchise_pushes` (`app/models/franchise_push.rb`); the row's words in `app/helpers/admin/franchises_helper.rb`. |
 | `app/services/imports/standing.rb`, `Franchises::Directory#sort`, `Imports::Decisions#set_standing` | Main or side (#121): `Imports::Standing`, the one reader of whether a prepared product is a main or a side product and whose word that is (the product's, its franchise's, or nobody's: not sorted and no franchise count as side); the sorting of the page "Franchises" (`franchises.standing`, with who and when; one form for the whole table) and the exception per product (`prepared_products.standing`, a decision). |
-| `app/services/imports/automation/spacing.rb`, `app/models/draft_wait.rb` | The distance of side products in the scheduled run (#121): `Spacing` (whether a side product may go now: after 3 main products, or a day after the last side one; from the database alone), and since when a side product waits for its turn (table `draft_waits`, written by `Drafts` alone, never changed). `DraftCheck` asks the distance last (`side_distance`) and, second, whether a product waited out its 14 days and is a person's (`side_waited_out`). |
+| `app/services/imports/automation/spacing.rb`, `app/models/draft_wait.rb` | The distance of side products in the scheduled run (#121): `Spacing` (whether a side product may go now: after 3 main products, or a day after the last side one; from the database alone), and since when a side product waits for its turn (table `draft_waits`, written by `Drafts` alone, never changed). `DraftCheck` asks the distance last (`side_distance`) and, second, whether a product waited out its 14 days and is a person's (`side_waited_out`); `DraftCheck#waited` is those products as one query, for the dashboard's row, the daily report's section "Side products" and the line of `ops:check`; `DraftCheck.resting` is why the run creates no product at all now, for the page "Franchises", that section and that line. |
 | `app/services/shopify/push.rb`, `maintenance.rb`, `listing_reading.rb`, `mutations.rb`, `push_report.rb`, `write_confirmation.rb`, `stock_levels.rb`, `app/models/shop_push.rb`, `app/jobs/shop_push_job.rb` | Writing to the shop: `Push` (a dry run unless told otherwise; creates once, completes afterwards, reads back), `Maintenance` (the maintenance run of `Push`: the stock, the discounts, and for a product the import created its price, cost and warehouse location), `ListingReading` (the supplier's listings a run that would create reads again for the starting stock), `Mutations` (every document that changes the shop), `WriteConfirmation` (who, which products, which shop), `StockLevels` (what the shop has of inventory items at a location), table `shop_pushes` (every push with its steps), `ShopPushJob` (the write the confirmed admin action queues). |
 | `app/services/stock/`, `app/services/stock/storemate/`, `app/services/discounts/`, `lib/tasks/stock.rake`, `app/models/shop_variant.rb`, `stock_entry.rb`, `purchase.rb`, `discount.rb`, `stock_webhook_event.rb`, `storemate_upload.rb`, `storemate_purchase.rb`, `storemate_warehouse.rb`, `app/controllers/admin/storemate_uploads_controller.rb`, `storemate_warehouses_controller.rb`, `app/views/admin/storemate_uploads/`, `app/controllers/shopify_webhooks_controller.rb`, `app/jobs/stock_webhook_job.rb`, `stock_reconciliation_job.rb` | The stock of the shop's products: `Policy` (the owner's rule), `Supply` and `SupplierState` (what the supplier's listing says per variant), `SupplierCheck` (reading the listings again), `NotFoundCheck` (a listing that was not found, read again once an answer counts), `Mapping` (which variant of the shop is which, table `shop_variants`), the ledger (table `stock_entries`), purchases (table `purchases`, `PurchaseImport`), discounts (table `discounts`, `Discounts::Policy`), `Status` (what follows, from the database), `Reconciliation` (reading the shop's levels), `Webhook` and its receiver (table `stock_webhook_events`); StoreMate's purchases export as a person uploads it (`Storemate::Export`, `Units`, `UnlinkedSales`, `Table`, `Intake`, `Lock`: read in the request, kept without a customer's data; `Storemate::Holdings`: the free units per variant, for the page "Purchases" and the proposal at a take-over; tables `storemate_uploads`, `storemate_purchases`, `storemate_warehouses`). |
 | `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, `ReferenceReading`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); how the shop is asked for a product it has (`Catalogue`: every product, read completely; `Likeness`: when a studio and a name agree; `DuplicateReport`, `bin/rails shopify:duplicates`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
-| `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. |
+| `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb`, `app/services/shopify/auto_preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. `AutoPreview`: the dry run a person's POST queues without a click (#97). `app/services/shopify/push_and_activate.rb`: "Push & activate" (#97), the dry run, the push and the activation of one product as one request, run by `ShopPushJob` with its clients; when it is offered, its steps and how each ends. |
 | `app/services/shopify/inventory.rb`, `app/jobs/shop_inventory_job.rb`, `app/models/shop_inventory_reading.rb`, `shop_inventory_item.rb`, `app/services/admin/inventory_list.rb`, `app/controllers/admin/shop_inventory_controller.rb`, `app/helpers/admin/inventory_helper.rb`, `app/views/admin/shop_inventory/` | The page "Shop inventory" (#51; docs/SHOPIFY.md, "The shop's inventory"): `Shopify::Inventory` (every variant of the shop with its product, whether it sells without stock, and its numbers at the stock location: queries only, complete or an error), `ShopInventoryJob` (the reading a person's button queues, with a client built to read; it keeps a complete reading and nothing of another), tables `shop_inventory_readings` (one row a reading, kept) and `shop_inventory_items` (the variants of the complete one, replaced by the next), `Admin::InventoryList` (the one reader of the variants and of the reading the page shows: the rows, the tabs' numbers, the figures), and the page, whose controller asks the readings' table itself only for the reading under way and the last that was not kept. Nothing here writes to the shop, and nothing else reads what a reading stores. |
 | `app/services/older_products/`, `app/models/older_product_decision.rb`, `vendor_decision.rb`, `shop_product_sighting.rb`, `app/controllers/admin/inventory_decisions_controller.rb`, `inventory_vendors_controller.rb`, `app/helpers/admin/older_products_helper.rb`, `app/views/admin/shop_inventory/_comparison.html.erb`, `_verdict.html.erb`, `app/views/admin/inventory_vendors/` | The shop's older products compared with the supplier's catalogue (#51, the second pull request of its revised plan; docs/SHOPIFY.md, "The older products and the supplier's catalogue"): `Fit` (what a shop title and a card's title say, and whether a card is of the studio, near the name or fits the whole title; pure), `Catalogue` (the basis of two complete walks, the cards the catalogue shows, the studios it has ever shown), `Classes` (the class of each product with its reason, worked out anew each time and stored nowhere: still listed, no longer listed, not clear, left out, not this supplier's), `Decisions` (the one writer of a person's words), tables `older_product_decisions` and `vendor_decisions` (rows only added; the latest of a product or a vendor holds) and `shop_product_sightings` (when a reading first found a product), the panel and the verdict of the page "Shop inventory" with their words (`Admin::OlderProductsHelper`), the save of a page's decisions, and the vendors' page. `Admin::InventoryList` hands the comparison the reading's products and takes the classes back for its tabs. Nothing here writes to the shop, asks a model or sends a request. |
 | `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
@@ -413,6 +413,89 @@ Read `docs/AI.md` first.
   image. The analysis, the description, the listing comparison and the
   image framing use it; a later task that shows a model photos uses it too. Do not turn a
   refusal, a missing answer or an error into an approval.
+* **Whether a fetched file is the reviewed one is one rule**
+  (`Images::ReviewedFile`, #120; docs/AI.md, "The reviewed file"): its
+  bytes have the reviewed SHA-256, or the verdict keeps the hash the origin
+  stated for the reviewed file (`prepared_images.origin_hash`) and the
+  response that delivered this file states the same, strong or weak. The
+  supplier's CDN compresses a file again: such a file is the reviewed
+  picture, shown under the SHA-256 it was reviewed under. Anything else is
+  not shown (`Images::ChangedError`): the pipeline makes the content
+  review due, and the step waits (`picture_changed`). Do not add
+  * a second way to tell the file (a size, a content type, a similar
+    fingerprint, a model's word), or a threshold;
+  * an origin hash from anything but a response that delivered the
+    reviewed bytes, or other bytes under the hash the row keeps: not the
+    listing's `content_hash`, which is up to `IMAGE_CHECK_TTL` old (the
+    one migration of #120 took it, where the review's record proves the
+    review ran with it); or a hash that two different files of a listing
+    share;
+  * a reader of `origin_hash`, `reviewed_url` or `listed_hash`
+    (`PreparedImage::FACTS`) past `PreparedImage#facts_hold?`, or a write
+    of one that leaves `seen_sha256` naming another file: they count for
+    the file they were written for and no other;
+  * an acceptance where the response states no hash, another one, or the
+    verdict keeps none, and the bytes differ;
+  * a rescue that leaves a changed photo out and asks with the others, or
+    that turns `Images::ChangedError` into a failure that is given up;
+  * a write of `prepared_images.sha256` because other bytes of the same
+    picture arrived: cached answers, step inputs, the image places and the
+    fingerprints are keyed by it.
+* **A verdict the product has only ever gets stricter by a run of the
+  content review, unless the picture is proven to be another; and nothing
+  is approved whose bytes were not reviewed, or of which no file is in
+  hand while the listing says that it changed** (the two reviews of #120;
+  docs/AI.md, "A verdict that stands"; `Ai::Tasks::ReviewGallery`). Proven
+  means: the image is at the address its verdict was taken at
+  (`prepared_images.reviewed_url`), and both hashes of the origin are
+  known and differ (`Images::ReviewedFile.another?`). Which picture a row
+  is of is the adapter's word (`product_images.image_key`, rule 8 of
+  "Adding or changing a supplier"): another address of the same key is
+  another rendition or other parameters, and proves nothing. An
+  exclusion, a reason of `PreparedImage::NEVER_APPROVED` and a person's
+  decision to leave an image out are lifted by no run without the proof; a
+  picture proven to be another is reviewed as a new one. A download that
+  fails, or a file that cannot be read, is no finding: what holds an image
+  back stands, and the step notes it (`images_not_fetched`). An approval
+  stands through it only where nothing says that the file changed
+  (`Images::ReviewedFile.unchanged?`: the reviewed address, and a hash of
+  the listing that is the origin's, or, where one of the two is unknown,
+  what the listing stated at the review), and where a file that arrived
+  unread is the reviewed one; otherwise the image is `manual_review` with
+  `download_failed` or `unreadable_image`, without a file and without a
+  person's approval. The strictest verdict the product has of a file
+  applies to every image of the gallery with these bytes.
+  `spec/services/imports/standing_verdict_spec.rb` has the table as the
+  product of its dimensions, each case asserted against the two
+  invariants; a new dimension or value gets its place there. Do not add
+  * a verdict of a run that is less strict than the one the product has,
+    by any path: a cached review, a duplicate in the gallery, new rules,
+    another model, a fallback;
+  * a proof of another picture from bytes alone, from a hash missing on
+    one side, from an address, a rendition, a size, a fingerprint or a
+    model, or a parser of an address outside the supplier's adapter;
+  * `download_failed`, `unreadable_image` or any other status a person
+    can approve in place of a verdict that holds an image back;
+  * an approval that stands without a file in hand at another address
+    than the reviewed one, with a hash of the listing that is another or
+    that appeared or went since the review, or on a row that keeps no
+    address; one that stands on a file that arrived, cannot be read and
+    is not the reviewed one; or a person's approval carried over to a
+    file they did not see;
+  * a verdict served from the listing's last download for a row that
+    says its file could not be had (`download_failed`,
+    `unreadable_image`): its file is fetched;
+  * a look at a file that holds an image back and is neither the reviewed
+    one nor proven another;
+  * a way for new rules, a new prompt or another model to lift a verdict:
+    relaxing a rule for verdicts taken before is the owner's decision,
+    and a change of its own;
+  * a milder verdict for an image than the product has of the same bytes
+    under another image, or a person's decision passed on to another
+    image;
+  * a write of a row whose verdict stands, but for where its file was
+    seen (`PreparedImage#seen_at`): not its decision, its SHA-256 or its
+    status.
 * **The analysis looks at the product; it does not sort versions** (the
   owner's wish, 2026-12-21, #98: "Das sollte nicht zum Issue werden, auch
   wenn auf den Bildern nicht mit Worten markiert ist, dass eins "regular"
@@ -566,6 +649,17 @@ Read `docs/IMPORT.md` first.
   `review`, `exclusion` and `notes`, or raises `Imports::Blocked` when it
   cannot run now. It does not set a state, skip another step or retry itself.
   A new reason code gets a row in `docs/IMPORT.md`.
+* **A wait keeps the record** (#120). A step that waited for a step it
+  requires and has the same input stands again as it was (`Pipeline`,
+  `:restore`): it is not executed. Do not let a wait empty a record's
+  result or input, and do not restore a record that failed, was blocked for
+  a reason of its own, was skipped or was forced. A forced step that can
+  only wait is the one exception to the first: its record loses its input,
+  so that the step runs once the one it requires is done. A decision that
+  resets what a step wrote empties that step's input fingerprint in the
+  same transaction (`Imports::Decisions`: `unlock`, `place_image`, and
+  `decide_image` where it frees a place of the image order), or the record
+  would stand again beside an output that is gone.
 * **No model call inside a transaction**, and none without
   `context.require_model!` before it: that is what keeps the import silent
   until the operator switched model work on (`IMPORT_AI_ENABLED`).
@@ -646,7 +740,19 @@ Read `docs/IMPORT.md` first.
   and `No LED` are names code gives by itself (`Imports::ShopValues`),
   each looked up in the latest reading before it is used. The editions an
   option of versions holds are read and not named in the step's input,
-  like the letters. Do not add
+  like the letters. Two options that both give an edition are put together
+  by code, before anybody is asked (owner, 2026-12-23, #116: "Kim Dokja
+  ohne DLC -> Regular A, Yoo Joon ohne DLC -> Regular B, Kim mit dem
+  BüstenDLC -> exclusive A, Yoo mit BüstenDLC -> exclusive B, combo ohne
+  DLC -> combo, combo mit DLC -> combo (exclusive)"; `Imports::VariantPair`;
+  docs/IMPORT.md, "Two options that both give an edition"): exactly two
+  options, one a tier (worded Regular, Deluxe or Exclusive, or an extra
+  that is there or not) and one a which-one (letters, names of the title,
+  an option called Figure or Character), by closed lists; a tier with a
+  letter (`Regular A`, `Exclusive B`) and for the set `Combo`, `Exclusive
+  Combo` or `Deluxe Combo` (as the owner's entry of 2026-12-23 is named,
+  else `Combo (Exclusive)` where the shop has that) are names code gives
+  by itself, each looked up first, origin `derived`. Do not add
   * a value that is not an entry of the latest reading: no built-in list,
     no setting;
   * a scale or a letter from a model, or a letter where a named edition or
@@ -731,7 +837,30 @@ Read `docs/IMPORT.md` first.
     reading after a letter for an option a variant of which holds another
     edition or colour, be it a letter, the shop's or a person's value (a
     first proposal: what the variants hold stays), or in the step's
-    earlier shapes, which read the values as before.
+    earlier shapes, which read the values as before;
+  * for two options put together (#116): a word in a list of
+    `Imports::VariantPair` without an example in the spec; a pair read by
+    a model or from the photos; a combined name that is not an entry of
+    the latest reading, or an entry created for the product; names for
+    some variants of a listing and not for the others; a third option read
+    by the rule, a colour option included; "With LED" / "No LED" as the
+    extra; a set that has anything but set words, the names and letters
+    of all the other values and what joins them, or a value that joins
+    names and is no such set read as one more figure; a value that does
+    not look like a name (a number the title does not have, a bracket, a
+    sign, a word of the trade or of the shop's editions and colours) read
+    as a figure; a negation read as
+    the extra being there, or the extra offered by itself read as a
+    version with it; a letter that differs from one the value may state in
+    any form (`Imports::VersionLines.letters_in`) or from the one the
+    description gives it; a letter that moves, or that differs between
+    the variants of one value, a person's edition among them; the pair for
+    a listing a variant of which
+    is the shop's or holds an edition or a colour the rule did not give
+    it, or while a doubt is open; a run that takes a name the rule gave
+    from a variant because the options are not read together any more; a
+    price added for the extra; or a line about what an `Exclusive` adds,
+    without the owner's word (question 1 of #116).
 * **The first two images of a new product are chosen among the
   supplier's, and nothing else is reordered** (owner, 2026-12-15, #80: new
   products only; a person sets the order with two buttons; without a
@@ -789,7 +918,9 @@ Read `docs/IMPORT.md` first.
   `Imports::DescriptionHtml` puts the lines after the features, escaped.
   They reach a new product with the description of the write that creates
   it, a person's or the scheduled run's, and no product is created while
-  the step is due (`Imports::Pipeline::CREATED_WITH`, `preparation_due`);
+  the step is due (`Imports::Pipeline::CREATED_WITH`, `preparation_due`),
+  nor while the content review is due again (`Imports::Pipeline::REVIEW`,
+  #120: no image is sent that the review has to look at again);
   a description the shop has is not changed by them. Do not add
   * a line in `copy` or `translations`, in a model's question, or written
     by a model (part 2 of #117 names the one checked phrase from the
@@ -806,7 +937,8 @@ Read `docs/IMPORT.md` first.
     deleted or overwritten because its letter moved;
   * a step in `Imports::Pipeline::CREATED_WITH` whose result is not part
     of the creating write, or that something adds to a product of the
-    shop afterwards: a creation waits for nothing else;
+    shop afterwards: a creation waits for nothing else but the content
+    review;
   * a review reason for a missing line, or a product that waits for one;
   * a line appended to a description or a translation the shop has (part
     4, after a person's release), or a write the lines start;
@@ -967,7 +1099,9 @@ Read `docs/IMPORT.md` first.
   thing it may write to the shop is the stock, under a switch of its own
   (the rule after the next). A person's write never rests on its dry runs, and
   its own write rests on a dry run it made itself in the same run and on no
-  other (`Shopify::Preview`). It leaves a product alone that a person is at:
+  other (`Shopify::Preview`). (The scheduled run's dry run may be what
+  the page of "Push & activate" showed, #97: the write then rests on the
+  dry run the job made for the person.) It leaves a product alone that a person is at:
   a waiting request, a push of theirs a preview may still be confirmed
   from, a queued preparation. Only the owner sets the stage, on the
   settings page (an administrator marked as owner, on its confirmation page
@@ -1111,7 +1245,12 @@ Read `docs/IMPORT.md` first.
   * a number that means "no distance" or "no end", or the numbers as
     settings, without the owner's word;
   * another reason asked after the distance, or a sentence of the two that
-    does not end in what to do.
+    does not end in what to do;
+  * a number of the distance on the dashboard, in the daily report or in
+    `ops:check` that is counted beside `DraftCheck` (`#summary`, `#waited`)
+    and `Admin::ShopNumbers`, or a number of the sorting shown while no
+    franchise is sorted as main: the rule does not hold then, and each of
+    the three says that in a sentence.
 * **In the stage `activate` the scheduled run activates the drafts it
   created itself, once they have waited and are what was planned, and
   writes nothing else of them** (owner, 2026-12-17, #29: the fourth stage;
@@ -1265,20 +1404,32 @@ Read `docs/SHOPIFY.md` first.
   2. `ShopPushJob`, which the confirmed admin action queues and nothing else
      does, for one prepared product. It requires that
      `SHOPIFY_ADMIN_PUSH_ENABLED` is on; that a signed-in administrator
-     confirmed a dry run of that product with the button of the confirmation
-     page, which names the product and the shop's domain and carries that
-     domain in its POST (not a GET, not a dialog; owner, 2026-12-09: nothing
-     is typed); that the dry
-     run still holds (`Shopify::Preview`: a person's, not the scheduled
+     confirmed the write with a button that names the product and the
+     shop's domain and carries that domain in its POST (not a GET, not a
+     dialog; owner, 2026-12-09: nothing is typed): the button of the
+     confirmation page, for a dry run of that product; or the button "Push
+     & activate" of the product's page (#97; owner, 2026-12-21: "Finish
+     review und Push to shop - das soll alles machen, anlegen,
+     aktivieren"), for the product's latest push as the page showed it and
+     the digest of its plan. Every write rests on a dry run that holds
+     (`Shopify::Preview`, unchanged: a person's, not the scheduled
      run's, the product's latest push, nothing in the way, something to
      send, younger than 30 minutes, no decision or waiting run after it, the
-     same plan digest); and, checked again when the
-     job runs, that the switch is still on, the person (`requested_by`, the
-     session's e-mail address) is still an administrator, the product is the
-     dry run's and the confirmed domain is the configured one. It takes its
-     request once and is never retried. It writes what the confirmed dry
-     run was of and nothing else: a push, the activation of a draft, or a
-     maintenance run (below). A write has no kind of its own.
+     same plan digest): the confirmed one, or for "Push & activate" one the
+     job made for that person just before, which found nothing in the way,
+     has the confirmed digest, and notes nothing and plans no step the
+     confirmed push did not show as planned (`Shopify::PushAndActivate`,
+     given the job's clients; a write and the dry run of an activation
+     show no step, so "Activate" completes nothing). Checked again
+     when the job runs, and for "Push & activate" before each of its
+     writes: that the switch is still on, the person (`requested_by`, the
+     session's e-mail address) is still an administrator, the product is
+     the confirmed one and the confirmed domain is the configured one. It
+     takes its request once and is never retried. It writes what was
+     confirmed and nothing else: a push, the activation of a draft, a
+     maintenance run (below), or for "Push & activate" a push and then the
+     activation of that draft, each a run of its own. A write has no kind
+     of its own.
   3. `Imports::Automation::Writer`, in the scheduled run, for one prepared
      product at a time. Who is the scheduled run (`Imports::Automation::BY`,
      a name no person has: the task refuses it, and no administrator can
@@ -1360,6 +1511,19 @@ Read `docs/SHOPIFY.md` first.
   default of the registry (specs set it against the stand-in shop only), and do not
   confirm a push against the live shop unless the owner asked for that push.
   A dry run is always allowed: it sends queries only.
+* **A dry run nobody clicked for is queued by a person's POST about that
+  product and by the scheduled run, and by nothing else** (built as #97
+  asks, not the owner's words; docs/SHOPIFY.md, "The dry run without a
+  click"): `Shopify::AutoPreview`, called by the admin controllers' POSTs
+  and by the two jobs such a POST queues (`ProductPreparationJob`,
+  `ShopPushJob`), each naming the administrator. It is the dry run of the
+  button, one per POST and product, marked as nobody's click
+  (`shop_push_requests.automatic`): it lifts no doubt about a write
+  (below), and it does not replace a person's dry run that still shows
+  the product as it is, of whatever kind. Do not add a caller that is a page view, a script, a
+  timer, a webhook, a recurring task or the scheduled run, a dry run for
+  several products at once, one that asks again by itself, or a write that
+  follows one without a person's confirmation.
 * **Every mutation is in `Shopify::Mutations`**, read from the schema of the
   pinned API version. No mutation elsewhere, no REST Admin API.
 * **A product is created once, by `productSet` without an identifier, and
@@ -1516,7 +1680,8 @@ Read `docs/SHOPIFY.md` first.
   a value a person set or to another field.
 * **A draft is activated by a run of its own, and only as it was planned**
   (owner, 2026-12-10). `Shopify::Push` with `activate` sends the status
-  `ACTIVE` and nothing else, in the task, in `ShopPushJob`, and, in the
+  `ACTIVE` and nothing else, in the task, in `ShopPushJob` (alone, or as
+  the last run of "Push & activate", #97), and, in the
   stage `activate` (owner, 2026-12-17, #29), in the scheduled run, for the
   drafts it created itself (`Imports::Automation::Activations`), and
   nowhere else; for a product the import created (`shop_products.origin`) that the shop
@@ -1528,7 +1693,59 @@ Read `docs/SHOPIFY.md` first.
   Nothing activates by default, and on a schedule only the scheduled run
   does, in the stage `activate`, which only the owner sets (see "Changing
   the preparation of products"): do not add another activation on a
-  schedule, in a job, a recurring task, a webhook or the daily run.
+  schedule, in a job, a recurring task, a webhook or the daily run. "Push
+  & activate" makes the push and the activation one after another in one
+  job, and the activation stays a run of its own, with a dry run of its
+  own, after the push was read back `done`: a person no longer looks at
+  the draft in between, which is what the owner's wish gives up
+  (2026-12-21: "das soll alles machen, anlegen, aktivieren"), and nothing
+  else of the conditions is. The rest is built as #97 asks, and after
+  its reviews (docs/SHOPIFY.md, "Pushing from the admin interface"). The
+  button is offered only where the chain, asked now with what is stored,
+  would not refuse the click, and every sentence of it ends in one next
+  step whose button is on the page
+  (`spec/requests/admin/push_and_activate_states_spec.rb` drives every end
+  through the POST and the jobs and checks both). The chain is stricter
+  than `Shopify::Push`, and changes nothing there: it does not activate a
+  new product whose starting stock is not known to be in the shop (the
+  creating push noted it, or never read the product back) until the shop
+  states, of every variant at its location and read after the creation,
+  the number the stock rule wants, whoever read it; nor a draft with an
+  image the shop could not process; nor one the creating push or a check
+  found to differ from the plan, until a later check of the draft finds no
+  difference; and it is not offered while the plan names something no
+  push adds (the instalment plan where the app has no access to Seal, or
+  where Seal's rule lists the product and the shop does not show it, say),
+  a request of the dry run to Seal failed, a dry run notes a scope the
+  shop has not granted, or a dry run would send again, unchanged, what the
+  shop did not keep of the last write. A doubt
+  is a request whose answer is not known: a request that changes the shop
+  and failed, a run that broke, a request for a write without a recorded
+  outcome, an attempt of the scheduled run under way or failed. After
+  one, the chain is offered again only after a dry run a person asked
+  for with the button "Read the shop (dry run)", afterwards, that read
+  the shop to the end: not one nobody clicked for, not one of the stock,
+  not one that found the product's lock held or that the shop did not
+  answer. A request that only reads and failed, the shop's refusal and a
+  step that sent nothing are no doubt, and are said as what they are.
+  What the page says of a chain that ended is read from the steps of its
+  rows (`PushAndActivate.outcome`): never more than they say was sent,
+  and every sentence ends in what to do. Do not add a chain that starts
+  without a person's click on that product; a second try, a job queued
+  for later, a wait of its own or a timer for it (a push waits for the
+  shop's images as it always did, and the chain adds nothing to that); a
+  chain for a product the shop had, for a maintenance run or for several
+  products; another way out of a doubt; a write of the chain that goes on
+  past a blocker, another digest, or a note or a planned step the
+  confirmed push did not show as planned; "Complete & activate" on
+  anything but a dry run that shows its steps; a list of notes that pass;
+  a guard of the stock that reads a run's notes or status where the
+  shop's numbers say it; a button that is offered where the chain would
+  refuse it, or a sentence that names a button the page does not have; a
+  sentence of its outcome that says something was sent, queued or read
+  that the rows do not show, or that blames a request that was not sent;
+  or a spec of it whose rows are made by hand where the stand-in shop can
+  make them.
 * **The stock follows the owner's rule, and only the maintenance run writes
   it** (owner, 2026-12-08; `Stock::Policy`, docs/SHOPIFY.md, "Stock"): the
   owner's own units first; otherwise two on offer while the supplier
@@ -2048,18 +2265,24 @@ Read `docs/design/README.md` first.
   view show approved images only, at the supplier's stored addresses; any
   other image is a quiet tile with its status. The main action is one of
   the page's own buttons shown a second time, chosen by `main_action`, and
-  a push, an activation and a maintenance run stay behind their
-  confirmation page. The page that confirms a push, an activation or a
-  maintenance run is one page with one form, which carries the dry run and
-  the shop's domain, and one `btn-danger` button that names the domain: no
-  dialog, no second button, no script. The tab "History" orders what the
+  a maintenance run stays behind its confirmation page, and so do a push
+  and an activation asked for step by step. The page that confirms a push,
+  an activation or a maintenance run is one page with one form, which
+  carries the dry run and the shop's domain, and one `btn-danger` button
+  that names the domain: no dialog, no second button, no script. "Push &
+  activate" (#97) is confirmed by its own button on the product's page:
+  one form, which carries the latest push shown, the plan's digest and the
+  shop's domain, and one `btn-danger` button that names the domain, which
+  the main action shows a second time (`form=`): no dialog, no second
+  form, no script. The tab "History" orders what the
   database has by time (`Admin::HistoryHelper`) and counts nothing; the
   model work's totals are the head's. The tab "Supplier data" shows the
   supplier's gallery at the addresses its rows store. Back, previous and
   next are kept in the browser's tab, never in a parameter, a form or the
   session. Every form of the page posts what it posted
   (`spec/requests/admin/product_forms_spec.rb`); do not change that spec's
-  list to make a rebuild pass.
+  list to make a rebuild pass (its one row since PR 4b is the form of
+  "Push & activate", #97).
 * **A chart is SVG from the server, with a table of the same numbers.** A
   helper has the geometry, a partial the drawing; no chart library, no
   script that draws, no `<canvas>`. A cost is a `BigDecimal` from the query

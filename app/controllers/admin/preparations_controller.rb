@@ -13,6 +13,7 @@ module Admin
       }
     ].freeze
     VARIANT_FIELDS = [ *Imports::CorrectionForm::VARIANT_TEXT.map(&:to_sym), :scale, :price_eur, :manual_shipping_cost_eur ].freeze
+    READING_SHOP = "The shop is being read for a dry run: nothing is written.".freeze
 
     before_action :set_product
     before_action :set_prepared, except: :create
@@ -168,7 +169,7 @@ module Admin
 
       held = @prepared.held?
       @prepared.update_columns(run_requested_at: Time.current) unless held
-      ShopReferencesJob.perform_later(held ? nil : @prepared.id)
+      ShopReferencesJob.perform_later(held ? nil : @prepared.id, by: current_admin.email)
       redirect_to admin_product_preparation_path(@product),
                   notice: "Reading the shop's entries again… Nothing is written to the shop.#{' The product is prepared again afterwards.' unless held}"
     end
@@ -181,7 +182,8 @@ module Admin
       else return head(:unprocessable_content)
       end
       notices = { "pause" => "Paused: no run works on this product until it is released.", "exclude" => "Excluded from the import.", "release" => "Released." }
-      redirect_to admin_product_preparation_path(@product), notice: notices.fetch(params[:state])
+      reading = READING_SHOP if params[:state] == "release" && read_shop
+      redirect_to admin_product_preparation_path(@product), notice: [ notices.fetch(params[:state]), reading ].compact.join(" ")
     end
 
     # Main or side for this product alone, or as its franchise again
@@ -206,7 +208,7 @@ module Admin
       if open.any?
         redirect_to admin_product_preparation_path(@product), alert: "Still open: #{open.map { |entry| entry['code'].tr('_', ' ') }.join(', ')}. These go away when their cause is settled."
       else
-        redirect_to admin_product_preparation_path(@product), notice: "Review finished."
+        redirect_to admin_product_preparation_path(@product), notice: [ "Review finished.", (READING_SHOP if read_shop) ].compact.join(" ")
       end
     end
 
@@ -256,6 +258,12 @@ module Admin
     end
 
     def decisions = Imports::Decisions.new(@prepared, by: current_admin.email)
+
+    # The shop is read for the product without a further click, where the
+    # POST left it ready (#97): a dry run in a job, queries only. The
+    # request, or nil where none was queued (Shopify::AutoPreview).
+    def read_shop = Shopify::AutoPreview.request(@prepared.reload, by: current_admin.email)
+
     def lines_path = admin_product_preparation_path(@product, anchor: "version-lines")
     def places = Imports::Decisions::PLACES.values.map { |name| @prepared.public_send(name) }
 
@@ -280,7 +288,7 @@ module Admin
       return if prepared.held?
 
       prepared.update_columns(run_requested_at: Time.current)
-      ProductPreparationJob.perform_later(prepared.id, force: force)
+      ProductPreparationJob.perform_later(prepared.id, force: force, by: current_admin.email)
     end
   end
 end

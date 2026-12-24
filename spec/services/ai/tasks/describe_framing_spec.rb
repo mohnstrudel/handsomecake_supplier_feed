@@ -135,16 +135,24 @@ RSpec.describe Ai::Tasks::DescribeFraming do
     expect(describe(gallery("approved", "approved"))).to have_attributes(result: "unusable", facts: {})
   end
 
-  it "says a photo could not be had when a file is gone or changed since its review" do
+  it "says a photo could not be had when a file is gone" do
     verdicts = gallery("approved", "approved")
     stub_openai(answer(entry(1)))
 
     gone = describe(verdicts, workspace: FakeWorkspace.new(failures: { verdicts[1].image.id => Http::NotFoundError.new("HTTP 404") }))
-    changed = describe(verdicts, workspace: FakeWorkspace.new(files: { verdicts[0].image.id => "other bytes" }))
 
     expect(gone).to have_attributes(result: "unavailable", detail: "HTTP 404", facts: {})
-    expect(changed).to have_attributes(result: "unavailable", facts: {})
-    expect(changed.detail).to include("changed at the supplier after its content review")
+    expect(openai_requests).to be_empty
+  end
+
+  # #120: another file than the review approved is no missing photo. Its
+  # content review is due again, which the pipeline sees to.
+  it "passes on that a file is no longer the one its review approved, and sends nothing" do
+    verdicts = gallery("approved", "approved")
+    stub_openai(answer(entry(1)))
+    changed = FakeWorkspace.new(files: { verdicts[0].image.id => "other bytes" })
+
+    expect { describe(verdicts, workspace: changed) }.to raise_error(Images::ChangedError) { |error| expect(error.image).to eq(verdicts[0].image) }
     expect(openai_requests).to be_empty
   end
 

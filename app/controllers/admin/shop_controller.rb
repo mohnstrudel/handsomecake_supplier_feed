@@ -27,6 +27,11 @@ module Admin
   # nothing is typed). The confirming POST carries the dry run and the domain
   # the page named; both are checked, and the write is a job (ShopPushJob)
   # that checks everything again before it sends anything.
+  #
+  # "Push & activate" (#97) is confirmed by its own button on the product's
+  # page, which names the shop: one POST for the dry run, the push and the
+  # activation, which the job makes one after another, each resting on the
+  # one before (Shopify::PushAndActivate).
   class ShopController < BaseController
     NOT_FOUND = "That product of the shop is not among those the latest reading found. Read the shop again.".freeze
     NOT_CONFIGURED = "Shopify is not configured: the shop cannot be read. See docs/SHOPIFY.md.".freeze
@@ -82,8 +87,7 @@ module Admin
         return redirect_to push_admin_product_shop_path(@product, preview: preview.id), alert: "Not pushed. The confirmation named another shop than the one configured now (#{domain}). Look at it again."
       end
 
-      request = @prepared.shop_push_requests.create!(dry_run: false, confirms: preview, shop_domain: domain, requested_by: current_admin.email, created_at: Time.current)
-      ShopPushJob.perform_later(request.id)
+      queue_write(confirms: preview, shop_domain: domain)
       writing = if preview.activation? then "Activating the draft in"
       elsif preview.maintenance? then "Writing the stock and prices to"
       else "Pushing the product into"
@@ -93,12 +97,32 @@ module Admin
       back alert: "Not pushed. This dry run was confirmed already: one dry run, one write."
     end
 
+    # "Push & activate" (#97): the dry run, the push and the activation of
+    # this product, confirmed by the button of the product's page, which
+    # names the shop and carries the product's latest push as the page
+    # showed it and the digest of its plan. All of it is checked here and
+    # again by the job (Shopify::PushAndActivate). One push shown, one click.
+    def push_and_activate
+      offer = Shopify::PushAndActivate.offer(@prepared)
+      refusal = chain_refusal(offer) and return back(alert: "Not started. #{refusal}")
+      domain = FeedSettings.shopify_shop_domain
+      return back(alert: "Not started. The page named another shop than the one configured now (#{domain}). Look at it again.") unless text_param(:shop) == domain
+
+      queue_write(confirms: offer.basis, shop_domain: domain, combined: true, plan_digest: offer.digest)
+      back notice: "#{offer.label(domain)}… Up to four steps, each read back: the page shows how far it is, and what came of it."
+    rescue ActiveRecord::RecordNotUnique
+      # Two clicks at once: the table took one (the unique index on confirms_id).
+      back alert: "Not started. This push was confirmed with a click already, and one click is one run: the page shows how far it is."
+    end
+
     # This product is the shop's product the person chose.
     def link
       match = recorded_match or return back(alert: NOT_FOUND)
 
       changed = Shopify::ProductLinks.link_match(@prepared, match, by: current_admin.email)
-      back notice: changed ? "Linked to #{match.product_id} \"#{match.title}\". Read the shop again to see what it lacks." : "The product was linked to it already."
+      return back(notice: "The product was linked to it already.") unless changed
+
+      back notice: "Linked to #{match.product_id} \"#{match.title}\". #{read_again ? 'The shop is being read again to see what it lacks.' : 'Read the shop again to see what it lacks.'}"
     end
 
     def unlink
@@ -120,7 +144,7 @@ module Admin
         queue_run
         back notice: "\"#{match.title}\" is another statue. It has this product's title: the product is prepared again and gets a number."
       else
-        back notice: "\"#{match.title}\" is another statue: it no longer stands in the way. Read the shop again."
+        back notice: "\"#{match.title}\" is another statue: it no longer stands in the way. #{read_again ? 'The shop is being read again.' : 'Read the shop again.'}"
       end
     end
 
@@ -208,6 +232,26 @@ module Admin
       Shopify::Preview.refusal_with_plan(preview, @prepared)
     end
 
+    # Why "Push & activate" does not start, as a sentence; nil when it does.
+    # The page's push and plan are the ones the button was shown with.
+    def chain_refusal(offer)
+      return NOT_RELEASED unless FeedSettings.shopify_admin_push_enabled?
+      return NOT_CONFIGURED unless FeedSettings.shopify_configured?
+      return BUSY if Shopify::Overview.new(@prepared).busy?
+      return offer.refusal if offer.refusal
+
+      return Shopify::PushAndActivate::NOT_LATEST unless offer.basis.id.to_s == text_param(:basis_id)
+
+      Shopify::PushAndActivate::PLAN_CHANGED unless offer.digest == text_param(:digest)
+    end
+
+    # The one place a write is queued: a request of this administrator for
+    # this product, and the job that takes it up once.
+    def queue_write(**attributes)
+      request = @prepared.shop_push_requests.create!(dry_run: false, requested_by: current_admin.email, created_at: Time.current, **attributes)
+      ShopPushJob.perform_later(request.id)
+    end
+
     # The product of the shop the person chose, as the latest reading found it.
     def recorded_match
       id = text_param(:shop_product) or return nil
@@ -215,12 +259,19 @@ module Admin
       row && Shopify::ExistingProducts::Match.recorded(row)
     end
 
-    # What a decision changes reaches the SKUs with a run, never inside the request.
+    # After a decision that changes what a push would do and queues no
+    # preparation, the shop is read again without a click (#97): a dry run
+    # in a job, queries only. The request, or nil where none was queued.
+    def read_again = Shopify::AutoPreview.request(@prepared.reload, by: current_admin.email)
+
+    # What a decision changes reaches the SKUs with a run, never inside the
+    # request. The run is told who asked: where it leaves the product ready,
+    # the shop is read for them (ProductPreparationJob).
     def queue_run
       return if @prepared.held?
 
       @prepared.update_columns(run_requested_at: Time.current)
-      ProductPreparationJob.perform_later(@prepared.id)
+      ProductPreparationJob.perform_later(@prepared.id, by: current_admin.email)
     end
 
     def back(**flash)

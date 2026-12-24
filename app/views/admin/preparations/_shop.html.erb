@@ -72,12 +72,15 @@
         <% end %>
 
         <% shop.pending.each do |request| %>
-          <% waiting = if request.dry_run? then request.maintenance? ? "reading the shop's stock…" : "reading the shop…"
+          <% step = shop.chain_step if request.combined? %>
+          <% waiting = if step then "Push & activate: step #{step.first} of 4"
+                       elsif request.dry_run? then request.maintenance? ? "reading the shop's stock…" : "reading the shop…"
                        elsif request.activation? then "activating the draft…"
                        elsif request.maintenance? then "writing the stock…"
                        else "writing to the shop…"
                        end %>
           <p class="flex flex-wrap items-center gap-2"><%= badge(waiting, :info) %>
+            <% if step %><span id="push-and-activate-step"><%= step.last %>…</span><% end %>
             <span class="text-xs text-muted">asked for by <%= request.requested_by %>, <%= timestamp(request.created_at) %><%= request.started_at ? "" : "; waiting for the worker" %></span></p>
         <% end %>
         <% shop.interrupted.each do |request| %>
@@ -89,39 +92,81 @@
         <% shop.unclaimed.each do |request| %>
           <p class="note note-review">
             A <%= request.dry_run? ? "reading" : "write" %> asked for <%= timestamp(request.created_at) %> by <%= request.requested_by %> was not taken up within ten minutes: are the background jobs running?
-            <%= "If it is taken up later, it checks everything again and goes ahead only while its dry run still holds." unless request.dry_run? %>
+            <% if request.combined? %>
+              If it is taken up later, it sends nothing. Read the shop (the button “Read the shop (dry run)”) and click again.
+            <% elsif !request.dry_run? %>
+              If it is taken up later, it checks everything again and goes ahead only while its dry run still holds.
+            <% end %>
           </p>
         <% end %>
       </div>
 
-      <%# The action: the write first, where the latest dry run offers one, then the dry runs. A write stays behind the page that confirms it. %>
-      <div class="space-y-3 px-4 py-4">
-        <% if !shop.released? %>
-          <p class="text-muted"><%= Admin::ShopController::NOT_RELEASED %></p>
-        <% elsif shop.configured? && !shop.busy? %>
-          <% if shop.pushable? %>
-            <div class="flex flex-wrap items-center gap-3">
-              <% label = if shop.preview.activation? then "Activate the draft…" elsif shop.preview.maintenance? then "Write the stock and prices…" else "Push into the shop…" end %>
-              <%= link_to label, push_admin_product_shop_path(@product, preview: shop.preview.id), class: "btn btn-primary" %>
-              <span class="text-xs text-muted">Opens a page that names what would be written. Nothing is sent before it is confirmed there.</span>
-            </div>
+      <%# The action (#97): "Push & activate" first, its one form with its one button, which names the shop and is the confirmation; then what the last one came to, or why it is not offered. The dry runs and the write behind its confirmation page stand under "Step by step", open where "Push & activate" is not offered. %>
+      <div class="space-y-3 px-4 py-4" id="shop-action">
+        <% outcome, ended_with = shop.chain_outcome unless shop.busy? %>
+        <% if outcome %>
+          <% if ended_with.activation? && ended_with.done? && !ended_with.dry_run? %>
+            <p class="flex flex-wrap items-center gap-2" id="push-and-activate-outcome"><%= badge "Active in the shop", :good %>
+              <span class="text-xs text-muted">read back <%= timestamp(ended_with.read_at) %>: customers see it in every sales channel it is selected for.</span></p>
           <% else %>
-            <p class="text-muted"><%= link ? "A push, an activation, or keeping the stock is offered from the latest dry run." : "A push, or an activation, is offered from the latest dry run." %> <%= shop.push_refusal %></p>
+            <p class="note <%= ended_with.failed? ? 'note-error' : 'note-review' %>" id="push-and-activate-outcome"><%= outcome %></p>
           <% end %>
         <% end %>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <%= button_to "Read the shop (dry run)", preview_admin_product_shop_path(@product), class: "btn btn-secondary", disabled: shop.busy? || !shop.configured?,
-                title: "Asks the shop what it has for this product and works out what a push would send#{', after reading the supplier\'s listing again where it is too old for the starting stock' unless link}. Nothing is written to the shop." %>
-          <% if link %>
-            <%= button_to "Check stock and prices (dry run)", preview_admin_product_shop_path(@product, maintain: 1), class: "btn btn-secondary", disabled: shop.busy? || !shop.configured?,
-                  title: "Reads the shop's stock and prices of each variant, and the supplier's listing where a refill is due, and says what keeping the stock and prices would write. Nothing is written to the shop." %>
+        <% if !shop.released? %>
+          <p class="text-muted"><%= Admin::ShopController::NOT_RELEASED %></p>
+        <% elsif shop.chain_offered? %>
+          <% chain = shop.chain %>
+          <%= form_with url: push_and_activate_admin_product_shop_path(@product), method: :post, id: Admin::ProductHelper::CHAIN_FORM, class: "space-y-2" do |form| %>
+            <%# What the button was shown with: the product's latest push, the digest of its plan, and the shop. The write is refused where one of them is another by then. %>
+            <%= form.hidden_field :basis_id, value: chain.basis.id, id: nil %>
+            <%= form.hidden_field :digest, value: chain.digest, id: nil %>
+            <%= form.hidden_field :shop, value: shop.domain, id: nil %>
+            <%# A button element, not an input: its words wrap on a narrow screen, whatever the length of the shop's domain. %>
+            <%= form.button chain.label(shop.domain), type: "submit", name: nil, class: "btn btn-danger" %>
+            <p class="text-xs text-muted">
+              <%= Shopify::PushAndActivate::SENTENCES.fetch(chain.kind) %> in the live shop <span class="font-mono font-semibold text-ink"><%= shop.domain %></span>.
+              Nothing is asked again. Each write rests on a dry run made for you: the push below where it is your own and still holds, otherwise one this run makes first. Where that dry run finds something in the way, another plan, or a note or a step the push below does not show, the run stops without the write. It runs in the background and is not repeated when it fails.
+            </p>
           <% end %>
-          <% if shop.activation_offered? %>
-            <%= button_to "Check the draft for activation (dry run)", preview_admin_product_shop_path(@product, activate: 1), class: "btn btn-secondary", disabled: shop.busy? || !shop.configured?,
-                  title: "Reads the draft the import created and says whether it is what the plan says. Nothing is written." %>
+        <% elsif shop.configured? && !shop.busy? %>
+          <% if shop.chain_in_doubt? %>
+            <% unless ended_with&.failed? %><p class="note note-error" id="push-and-activate-refusal"><%= shop.chain.refusal %></p><% end %>
+          <% elsif shop.chain_refusal_said?(outcome) %>
+            <%# Under what the last one came to only where that sentence sends to no dry run: it may name a button that is not offered now. %>
+            <p class="text-muted" id="push-and-activate-refusal">“Push &amp; activate” is not offered. <%= shop.chain.refusal %></p>
           <% end %>
-        </div>
+        <% end %>
+
+        <details class="disclosure" id="step-by-step" <%= "open" unless shop.chain_offered? %>>
+          <summary><%= icon "chevron-right" %>Step by step</summary>
+          <div class="mt-2 space-y-3">
+            <% if shop.released? && shop.configured? && !shop.busy? %>
+              <% if shop.pushable? %>
+                <div class="flex flex-wrap items-center gap-3">
+                  <% label = if shop.preview.activation? then "Activate the draft…" elsif shop.preview.maintenance? then "Write the stock and prices…" else "Push into the shop…" end %>
+                  <%= link_to label, push_admin_product_shop_path(@product, preview: shop.preview.id), class: "btn btn-primary" %>
+                  <span class="text-xs text-muted">Opens a page that names what would be written. Nothing is sent before it is confirmed there.</span>
+                </div>
+              <% else %>
+                <p class="text-muted"><%= link ? "A push, an activation, or keeping the stock is offered from the latest dry run." : "A push, or an activation, is offered from the latest dry run." %> <%= shop.push_refusal %></p>
+              <% end %>
+            <% end %>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <%= button_to "Read the shop (dry run)", preview_admin_product_shop_path(@product), class: "btn btn-secondary", disabled: shop.busy? || !shop.configured?,
+                    title: "Asks the shop what it has for this product and works out what a push would send#{', after reading the supplier\'s listing again where it is too old for the starting stock' unless link}. Nothing is written to the shop." %>
+              <% if link %>
+                <%= button_to "Check stock and prices (dry run)", preview_admin_product_shop_path(@product, maintain: 1), class: "btn btn-secondary", disabled: shop.busy? || !shop.configured?,
+                      title: "Reads the shop's stock and prices of each variant, and the supplier's listing where a refill is due, and says what keeping the stock and prices would write. Nothing is written to the shop." %>
+              <% end %>
+              <% if shop.activation_offered? %>
+                <%= button_to "Check the draft for activation (dry run)", preview_admin_product_shop_path(@product, activate: 1), class: "btn btn-secondary", disabled: shop.busy? || !shop.configured?,
+                      title: "Reads the draft the import created and says whether it is what the plan says. Nothing is written." %>
+              <% end %>
+            </div>
+          </div>
+        </details>
 
         <%# A stock write of the scheduled run left the stock in doubt (#30, decision D): it waits for "Check stock and prices". %>
         <% if link && Imports::Automation::MaintenanceCheck.new.in_doubt?(shop.prepared) %>
@@ -149,7 +194,7 @@
       <% if latest %>
         <div class="px-4 py-4">
           <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Pushes</h3>
-          <div class="mt-2"><%= render "admin/preparations/push", push: latest, notes: true %></div>
+          <div class="mt-2 scroll-mt-4" id="latest-push"><%= render "admin/preparations/push", push: latest, notes: true, in_the_way: shop.in_the_way %></div>
           <% if latest.dry_run? && latest.steps.any? %>
             <details class="disclosure mt-2">
               <summary><%= icon "chevron-right" %>What it would send</summary>
@@ -169,7 +214,7 @@
         </div>
       <% end %>
 
-      <div class="px-4 py-4">
+      <div class="scroll-mt-4 px-4 py-4" id="shop-has">
         <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">
           What the shop has<% if reading %> <span class="font-normal normal-case tracking-normal">(read <%= timestamp(reading.created_at) %> for <%= reading.started_by %>)</span><% end %>
         </h3>

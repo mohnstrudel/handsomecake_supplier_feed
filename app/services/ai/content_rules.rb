@@ -14,6 +14,9 @@ module Ai
     # full size, in the end by a person.
     DOUBTS = %w[possible_minor censored_genitals unclear_image].freeze
     REASONS = (EXCLUSIONS + DOUBTS).freeze
+    # What the shop does not sell at all, whatever the rest of the gallery
+    # shows. An image that merely shows too much is left out instead.
+    PRODUCT_EXCLUSIONS = %w[explicit_sexual_act tentacle_sexual_act sexualised_minor].freeze
 
     # Reasons the application itself gives when no verdict could be had.
     UNREVIEWED = %w[download_failed unreadable_image model_refused no_verdict].freeze

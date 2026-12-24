@@ -10,7 +10,7 @@
 
 <%# Each of the two cards is as high as what it holds: a few rows of "Needs attention" are not stretched to the chart's height. %>
 <div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
-  <%= render "attention", rows: attention_rows(@catalog, @shop) %>
+  <%= render "attention", rows: attention_rows(@catalog, @shop), sorting_idle: sorting_idle?(@shop) %>
   <%= render "ai", summary: @summary, daily: @daily, days: @days, blocker: @ai_blocker %>
 </div>
 

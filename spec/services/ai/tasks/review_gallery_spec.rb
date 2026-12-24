@@ -266,6 +266,117 @@ RSpec.describe Ai::Tasks::ReviewGallery do
     end
   end
 
+  # #120: the supplier's CDN compresses a file again after it was first
+  # asked for. The product's verdict of an image (reviewed:) is of the
+  # origin's file, which its response names. What a run may do to a verdict
+  # that holds an image back is in spec/services/imports/standing_verdict_spec.rb.
+  describe "a file the CDN compressed again" do
+    # What the review reads of a PreparedImage: here an approved one.
+    let(:before) do
+      Struct.new(:sha256, :origin_hash, :reviewed_url) do
+        def status = "approved"
+        def reviewed_status = "approved"
+        def reasons = []
+        def decision = nil
+        def note = nil
+        def listed_hash = nil
+      end
+    end
+
+    def reviewed(images, workspace:, known:, **options)
+      described_class.new(client: client, workspace: workspace, model: "gpt-6-luna", fallback_model: "gpt-6.1-terra", **options)
+                     .call(product.reload, reviewed: known)
+    end
+
+    def first_review(images)
+      stub_openai_with { |body| openai_approve_all(body) }
+      result = review
+      images.zip(result.verdicts).to_h { |image, verdict| [ image.id, before.new(verdict.sha256, "origin-#{image.id}", image.original_url) ] }
+    end
+
+    it "keeps the verdict and the hash it was reviewed under, and is not asked about again" do
+      images = gallery(2)
+      known = first_review(images)
+      # A later download delivered the compressed file and recorded its hash.
+      compressed = FakeWorkspace.new(
+        files: { images[0].id => "the same picture, compressed again" },
+        origins: { images[0].id => %(W/"origin-#{images[0].id}"), images[1].id => %("origin-#{images[1].id}") }
+      )
+      images[0].update_columns(sha256: Digest::SHA256.hexdigest("the same picture, compressed again"))
+
+      result = reviewed(images, workspace: compressed, known: known)
+
+      expect(openai_requests.size).to eq(1)
+      expect(result.verdicts.map(&:sha256)).to eq(images.map { |image| known[image.id].sha256 })
+      expect(result.verdicts.map(&:status)).to eq(%w[approved approved])
+      expect(result.verdicts.map(&:source)).to eq(%i[cache cache])
+      expect(compressed.downloads).to eq([ images[0].id ])
+      expect(ImageReview.count).to eq(2)
+    end
+
+    it "is fetched and looked at where the last download delivered another file, also one that was reviewed for another product" do
+      images = gallery(1)
+      known = first_review(images)
+      other = create(:product, :published, supplier: supplier)
+      copy = gallery(1, of: other).sole
+      review(other, workspace: FakeWorkspace.new(files: { copy.id => "another picture" }))
+      # The last download of the image delivered the other, reviewed, file.
+      images[0].update_columns(sha256: copy.reload.sha256)
+      back = FakeWorkspace.new(origins: { images[0].id => %("origin-#{images[0].id}") })
+
+      result = reviewed(images, workspace: back, known: known)
+
+      expect(back.downloads).to eq([ images[0].id ])
+      expect(result.verdicts.sole.sha256).to eq(known[images[0].id].sha256)
+    end
+
+    it "is reviewed as a new file where the origin states another hash: the picture was replaced" do
+      images = gallery(1)
+      known = first_review(images)
+      replaced = FakeWorkspace.new(files: { images[0].id => "another picture" }, origins: { images[0].id => '"another-origin"' })
+      images[0].update_columns(sha256: nil)
+      stub_openai(openai_review(1 => [ "excluded", "exposed_genitals" ]))
+
+      result = reviewed(images, workspace: replaced, known: known)
+
+      expect(openai_requests.size).to eq(2)
+      expect(result.verdicts.sole).to have_attributes(sha256: Digest::SHA256.hexdigest("another picture"), status: "excluded", source: :model)
+    end
+
+    it "is reviewed as a new file where the response states no hash, or the verdict keeps none" do
+      images = gallery(2)
+      known = first_review(images)
+      known[images[1].id] = before.new(known[images[1].id].sha256, nil, images[1].original_url)
+      silent = FakeWorkspace.new(
+        files: { images[0].id => "other bytes 1", images[1].id => "other bytes 2" }, origins: { images[1].id => %("origin-#{images[1].id}") }
+      )
+      images.each { |image| image.update_columns(sha256: nil) }
+
+      result = reviewed(images, workspace: silent, known: known)
+
+      expect(openai_requests.size).to eq(2)
+      expect(result.verdicts.map(&:sha256)).to eq([ "other bytes 1", "other bytes 2" ].map { |bytes| Digest::SHA256.hexdigest(bytes) })
+      expect(result.verdicts.map(&:source)).to eq(%i[model model])
+    end
+
+    it "is reviewed under the hash the verdict is of when the rules are new, so that nothing keyed by it moves" do
+      images = gallery(2)
+      known = first_review(images)
+      compressed = FakeWorkspace.new(
+        files: images.to_h { |image| [ image.id, "picture #{image.id}, compressed again" ] },
+        origins: images.to_h { |image| [ image.id, %(W/"origin-#{image.id}") ] }
+      )
+      stub_const("Ai::ContentRules::VERSION", "2027-01-15.1")
+
+      result = reviewed(images, workspace: compressed, known: known)
+
+      expect(openai_requests.size).to eq(2)
+      expect(result.verdicts.map(&:sha256)).to eq(images.map { |image| known[image.id].sha256 })
+      expect(result.verdicts.map(&:source)).to eq(%i[model model])
+      expect(ImageReview.where(rules_version: "2027-01-15.1").pluck(:sha256)).to match_array(images.map { |image| known[image.id].sha256 })
+    end
+  end
+
   describe "files that cannot be looked at" do
     it "leaves an image that could not be downloaded to a person and reviews the rest" do
       images = gallery(3)

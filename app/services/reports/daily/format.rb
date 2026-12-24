@@ -146,6 +146,90 @@ module Reports
         parts.join("; ")
       end
 
+      # The section "Side products" (version 11 on; #121): the distance the
+      # scheduled run keeps between side products, in sentences that say
+      # what is so and what to do. The rule's numbers are the stored ones.
+      # Whether the section says anything: in a stage that creates drafts
+      # always, otherwise only where a product waited out, which is a
+      # person's whatever the run does, and then that alone.
+      def report_side_products?(side) = report_side_stage?(side) || side.dig("waited_out", "total").to_i.positive?
+      def report_side_stage?(side) = side["resting"] != "stage"
+
+      # In a stage that creates drafts, where the run creates none all the
+      # same: who ends that, and the label and address of the page for it.
+      REPORT_SIDE_RESTING = {
+        "shop_not_named" => [ "An owner names the shop on the page \"Settings\", under \"Shop the scheduled run writes to\".", "Settings", "IMPORT_AUTOMATION_SHOP" ],
+        "stopped" => [ "An administrator can release the stop on the page \"Shop import\".", "Shop import", nil ],
+        "no_start_date" => [ "An owner sets the day on the page \"Settings\", under \"First day of new listings\".", "Settings", "IMPORT_AUTOMATION_SINCE" ]
+      }.freeze
+
+      # Why no side product goes out now, and what to do; nil where the run
+      # creates products, and in a stage that creates none.
+      def report_side_resting(side)
+        advice, = REPORT_SIDE_RESTING[side["resting"]]
+        return nil unless advice
+
+        "The scheduled run creates no products by itself at the moment (#{Imports::Automation::DraftCheck::RESTING.fetch(side['resting'])}), so no side product goes out. " \
+          "#{advice} To send a product now, push it yourself."
+      end
+
+      # [label, address] of the page that ends it.
+      def report_side_resting_link(side)
+        _advice, label, key = REPORT_SIDE_RESTING.fetch(side["resting"])
+        [ label, key ? admin_setting_url(key) : admin_imports_url(anchor: "automation") ]
+      end
+
+      def report_side_rule(side)
+        hours = side.dig("rule", "side_every_hours").to_i
+        "after #{side.dig('rule', 'mains_between')} main products, or #{hours == 24 ? 'a day' : "#{hours} hours"} after the last side one"
+      end
+
+      # While no franchise is main the rule does not hold, and no number of
+      # it says anything: a sentence instead. nil where the run creates no
+      # products (#report_side_resting says that): nothing has a turn then.
+      def report_side_waiting(side)
+        return nil unless report_side_stage?(side)
+        unless side["in_force"]
+          return "No franchise is marked as a main franchise, so the scheduled run does not space side products out. " \
+                 "To change that, mark your main franchises on the page \"Franchises\"."
+        end
+        return nil if side["resting"]
+
+        waiting = side["waiting"].to_i
+        return "No side product is waiting for its turn. The scheduled run creates a side product #{report_side_rule(side)}." if waiting.zero?
+
+        "#{waiting} side #{waiting == 1 ? 'product waits for its turn' : 'products wait for their turn'}: the scheduled run creates a side product #{report_side_rule(side)}. " \
+          "Nothing to do: to send one earlier, push it yourself."
+      end
+
+      # The products that waited out their days: a person's, whatever the
+      # rule does now. nil where there are none.
+      def report_side_waited(side)
+        total = side.dig("waited_out", "total").to_i
+        return nil if total.zero?
+
+        "#{total} side #{total == 1 ? 'product' : 'products'} waited #{side.dig('rule', 'wait_days')} days and #{total == 1 ? 'is' : 'are'} yours to decide: " \
+          "the scheduled run no longer creates #{total == 1 ? 'it' : 'them'}. " \
+          "#{total == 1 ? 'Push it yourself, exclude it, or mark the product itself' : 'Push each yourself, exclude it, or mark that product itself'} as a main product."
+      end
+
+      # nil where every franchise is sorted, while the rule does not hold
+      # (the number is not stored then), and in a stage that creates none.
+      def report_side_franchises(side)
+        return nil unless report_side_stage?(side)
+
+        open = side["franchises_not_sorted"].to_i
+        return nil unless open.positive?
+
+        "#{open} #{open == 1 ? 'franchise is' : 'franchises are'} not sorted and #{open == 1 ? 'counts' : 'count'} as side. " \
+          "Sort #{open == 1 ? 'it' : 'them'} on the page \"Franchises\"."
+      end
+
+      # Shop import with the side products that waited out, and the sorting
+      # of the page "Franchises"; links use the mailer's host (APP_HOST).
+      def report_waited_out_url = admin_imports_url(draft: "side_waited_out")
+      def report_sorting_url = admin_franchises_url(anchor: "sorting")
+
       # The section "Settings" (version 6 on): a change of an owner switch in
       # the period, or a saved value that is no longer accepted.
       def report_settings?(settings) = settings.present? && (settings["count"].to_i.positive? || settings["invalid"].present?)
