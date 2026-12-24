@@ -14,7 +14,9 @@ module Imports
   # lines the form confirms as they are, and "label/language" for a person's
   # line in another language. translations and translations_shown: the same
   # two for the other languages, { language => { label => text } }, read into
-  # #translations.
+  # #translations. #refused has, in the same form, what a person wrote
+  # beside an English line that is another by now: it is not saved, and the
+  # page keeps it for them.
   class CorrectionForm
     TEXT = %w[title character theme studio material warehouse_location].freeze
     VARIANT_TEXT = %w[name edition color sku].freeze
@@ -33,7 +35,7 @@ module Imports
     # something else.
     NAMES = { "manual_shipping_cost_eur" => "shipping cost", "first_image_sha256" => "first image in the shop", "second_image_sha256" => "second image (hover)" }.freeze
 
-    attr_reader :attributes, :translations, :errors
+    attr_reader :attributes, :translations, :refused, :errors
 
     def self.for_product(prepared, input) = new(prepared, input).tap(&:read_product)
     def self.for_variant(variant, input, values = ShopValues.new) = new(variant, input, values: values).tap(&:read_variant)
@@ -52,10 +54,14 @@ module Imports
       @input = input.to_h.deep_stringify_keys
       @attributes = {}
       @translations = {}
+      @refused = {}
       @errors = []
     end
 
     def valid? = errors.empty?
+
+    # The English lines the translations were written for, { label => text }.
+    def translated_lines = @translations.values.flat_map(&:keys).uniq.index_with { |label| line_text(@input[label]) }
 
     def read_product
       TEXT.each { |name| take(name, text(@input[name])) if @input.key?(name) }
@@ -117,7 +123,10 @@ module Imports
     # The lines in the other languages, { language => { label => text or nil } }:
     # as for the English ones, only the fields a person changed. A field
     # shows the line there is of the present English one, or a person's of
-    # an earlier one, which the form confirms only where it says so.
+    # an earlier one, which the form confirms only where it says so. What a
+    # person writes or confirms is a translation of the English line that
+    # stood beside it in the form; where the product has another by now (a
+    # run, another tab), it is refused.
     def read_line_translations(input, shown, keep)
       present = @record.version_lines.index_by(&:label)
       labels = VersionLines.labels(@record.active_variants.map(&:edition))
@@ -129,9 +138,9 @@ module Imports
           if value && value.size > PreparedVersionLine::LIMIT
             @errors << "Line #{label} (#{name}): at most #{PreparedVersionLine::LIMIT} characters (it has #{value.size})."
           elsif showed.key?(label) && line_text(showed[label]) == value
-            (@translations[language] ||= {})[label] = value if row&.translation_outdated?(language) && keep.include?("#{label}/#{language}")
+            take_translation(language, label, value) if row&.translation_outdated?(language) && keep.include?("#{label}/#{language}")
           elsif value != (row&.translation_outdated?(language) ? row.translations.dig(language, "text") : row&.translation(language))
-            (@translations[language] ||= {})[label] = value
+            take_translation(language, label, value)
           end
         end
       end
@@ -238,6 +247,12 @@ module Imports
         "features" => input["features"].to_s.lines.map(&:squish).reject(&:empty?)
       }
       parts["heading"].nil? && parts["paragraph"].nil? && parts["features"].empty? ? nil : parts
+    end
+
+    def take_translation(language, label, value)
+      present = @attributes.fetch(label) { @record.version_lines.detect { |row| row.label == label }&.text }
+      into = @input.key?(label) && line_text(@input[label]) == present ? @translations : @refused
+      (into[language] ||= {})[label] = value
     end
 
     def copy_translations

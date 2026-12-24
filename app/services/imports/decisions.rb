@@ -95,8 +95,10 @@ module Imports
     # translations: { language => { label => text } }, the line in another
     # language, locked alone too. It keeps the English line it is of (the
     # one of the same form, where that changes too); an empty text gives the
-    # line in that language the English words.
-    def correct_version_lines(texts, translations = {})
+    # line in that language the English words. of: { label => text }, the
+    # English lines the translations were written for: where one is another
+    # by now, nothing is saved.
+    def correct_version_lines(texts, translations = {}, of = {})
       texts = line_texts(texts)
       translations = translations.to_h.to_h { |language, own| [ language.to_s, line_texts(own) ] }
       change("correct_version_lines") do
@@ -120,8 +122,7 @@ module Imports
           row.save!
           label
         end
-        translated = translations.flat_map { |language, own| own.filter_map { |label, text| [ label, language ] if correct_translation(language, label, text) } }
-        translate_again if translated.any? && untranslated_reported?
+        translated = translations.flat_map { |language, own| own.filter_map { |label, text| [ label, language ] if correct_translation(language, label, text, of: of.fetch(label, :any)) } }
         changed.empty? && translated.empty? ? nil : { "labels" => changed, "translations" => translated.map { |label, language| "#{label} (#{language})" }.presence }.compact
       end
     end
@@ -561,12 +562,13 @@ module Imports
     # Sets one line in one language and locks it. Whether it changed: a
     # text given again as it is counts where the English line is another
     # than it was written for.
-    def correct_translation(language, label, text)
+    def correct_translation(language, label, text, of:)
       name = PreparedVersionLine::LANGUAGES.fetch(language) { raise Error, "Unknown language." }
       raise Error, "Line #{label} (#{name}): at most #{PreparedVersionLine::LIMIT} characters (it has #{text.size})." if text && text.size > PreparedVersionLine::LIMIT
 
       row = @prepared.version_lines.find_by(label: label)
       return false if row.nil? && text.nil?
+      raise Error, "Line #{label}: the English line changed meanwhile. Load the page again and check the #{name} one." if of != :any && row&.text != of
       raise Error, "Line #{label} (#{name}): there is no English line it could be the translation of. Write that first." if text && row&.text.blank?
       return false if row.translation(language) == text && !row.translation_outdated?(language)
 
@@ -580,20 +582,17 @@ module Imports
       row.unlock(PreparedVersionLine.field_of(language))
       row.prepare("model", PreparedVersionLine.field_of(language) => nil)
       row.save!
-      translate_again if translation_record&.details.to_h["lines"].to_a.include?(row.label)
+      translate_again(row.label)
       { "label" => row.label, "language" => language }
     end
 
-    # The step "translation" writes the lines again, also when its input is
-    # what it was: a line handed back, or one a person wrote where the
-    # step's record waits for a person because it had none. Its answer is in
-    # the cache.
-    def translate_again = @prepared.steps.where(name: Steps::TranslateDescription.step_name).update_all(input_fingerprint: nil)
-    def translation_record = @prepared.steps.find_by(name: Steps::TranslateDescription.step_name)
-
-    def untranslated_reported?
-      record = translation_record
-      record.present? && record.details["lines"].present? && record.reasons("review").any? { |entry| entry["code"] == "translation_incomplete" }
+    # The step "translation" writes a line that was handed back again, also
+    # when its input is what it was; its answer is in the cache. Not a line
+    # it did not ask about, and none of a product of the shop, for which it
+    # asks about no line.
+    def translate_again(label)
+      record = @prepared.steps.find_by(name: Steps::TranslateDescription.step_name)
+      record.update!(input_fingerprint: nil) if record && @prepared.shop_product.nil? && record.details["lines"].to_a.include?(label)
     end
 
     # The other side of a successor candidate of this product of the shop.

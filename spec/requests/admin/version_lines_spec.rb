@@ -83,7 +83,7 @@ RSpec.describe "Admin version lines", type: :request do
       prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7001", origin: "created", linked_by: admin.email)
       get tab(product)
 
-      expect(panel.text.squish).to include("The shop has this product: a description it has there is not changed by these lines.")
+      expect(panel.text.squish).to include("The shop has this product: a description it has there is not changed by these lines, and they are not translated any more.")
       expect(panel.text).not_to include("its description there is not changed")
     end
 
@@ -325,7 +325,11 @@ RSpec.describe "Admin version lines", type: :request do
     def run_queued = with_env("IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => AiHelpers::TEST_API_KEY) { super }
     def german = fields("version_line_translations[de]")
     def in_german = prepared.reload.version_lines_for("de").to_h
-    def save(translations, **params) = patch(save_path(product), params: { version_line_translations: translations, **params })
+    # As the page posts them: with the English lines beside them.
+    def save(translations, **params)
+      english = prepared.reload.version_lines.to_h { |row| [ row.label, row.text.to_s ] }
+      patch(save_path(product), params: { version_line_translations: translations, version_lines_shown: english, **params, version_lines: english.merge(params[:version_lines].to_h) })
+    end
 
     it "are a field each: the translation with its star, or empty with what the shop gets in grey" do
       get tab(product)
@@ -418,6 +422,71 @@ RSpec.describe "Admin version lines", type: :request do
       expect { save(same, version_line_translations_shown: same) }.not_to have_enqueued_job
       save(same, version_line_translations_shown: same, version_lines_keep: %w[A/de])
       expect(in_german["A"]).to eq("mit rotem Umhang")
+    end
+  end
+
+  # A page older than a run or another tab's save (review of 2026-12-24).
+  describe "a line in another language beside an English line that is another by now" do
+    let(:product) { listing([ "A: with cape", "B: Messmer" ]) }
+    let(:shown) { { "A" => "with cape", "B" => "Messmer" } }
+
+    before do
+      stub_openai_pipeline("translation" => ->(body) { openai_translation(body, "with cape" => { "de" => "mit Umhang", "fr" => "avec cape" }) })
+      prepared.version_lines.find_by!(label: "A").update!(text: "with a red cape")
+    end
+
+    def stale(**params) = patch(save_path(product), params: { version_lines: shown, version_lines_shown: shown, **params })
+    def german = panel.at_css("input[name='version_line_translations[de][A]']")
+
+    it "is refused with what was typed in its field, the English line there is now beside it, and the other fields are saved" do
+      stale(version_lines: shown.merge("B" => "Messmer, the elder"), version_line_translations: { "de" => { "A" => "mit rotem Umhang" }, "fr" => { "A" => "avec cape rouge" } })
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(alert_text).to eq(
+        "Not saved: lines A (German) and A (French). The English line changed after the page was loaded. " \
+        "Your words are still in the field: check them against the English line there is now, then save again."
+      )
+      expect(notice_text).to eq("Saved and locked: line B. The product is prepared again with the next save.")
+      expect(german["value"]).to eq("mit rotem Umhang")
+      expect(german["aria-invalid"]).to eq("true")
+      expect(panel.at_css("##{german['aria-describedby']}").text).to eq("Not saved: the English line changed after the page was loaded.")
+      expect(panel.at_css("input[name='version_line_translations[fr][A]']")["value"]).to eq("avec cape rouge")
+      expect(fields).to eq("version_lines[A]" => "with a red cape", "version_lines[B]" => "Messmer, the elder")
+      # What the page shows there now is what the next save starts from, so that the words count as typed.
+      expect(panel.at_css("input[name='version_line_translations_shown[de][A]']")["value"]).to be_blank
+      expect(page.at_css("[data-controller~='refresh']")).to be_nil
+      expect(lines(prepared)).to eq("A" => [ "with a red cape", false ], "B" => [ "Messmer, the elder", true ])
+      expect(prepared.version_lines.find_by!(label: "A").locked_fields).to be_empty
+      expect(prepared.reload.version_lines_for("de").to_h["A"]).to eq("with a red cape")
+    end
+
+    it "is saved from that page then" do
+      stale(version_line_translations: { "de" => { "A" => "mit rotem Umhang" } })
+      expect(page.at_css(".flash-notice")&.text.to_s).not_to include("Saved")
+      form = panel.css("input[name]").reject { |input| input["type"] == "checkbox" || !input["name"].start_with?("version_line") }.map { |input| [ input["name"], input["value"].to_s ] }
+      patch save_path(product), params: Rack::Utils.parse_nested_query(form.map { |name, value| "#{CGI.escape(name)}=#{CGI.escape(value)}" }.join("&"))
+
+      follow_redirect!
+      expect(notice_text).to eq("Saved and locked: line A (German). Preparing again…")
+      expect(prepared.reload.version_lines_for("de").to_h["A"]).to eq("mit rotem Umhang")
+    end
+
+    it "is refused with “Still right” too" do
+      row = prepared.version_lines.find_by!(label: "A")
+      row.correct("translation_de" => { "text" => "mit Kapuze", "of" => "with hood" })
+      row.save!
+      same = { "de" => { "A" => "mit Kapuze" } }
+      stale(version_line_translations: same, version_line_translations_shown: same, version_lines_keep: %w[A/de])
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(row.reload.translations.dig("de", "of")).to eq("with hood")
+      expect(prepared.decisions).to be_empty
+    end
+
+    it "escapes what was typed" do
+      stale(version_line_translations: { "de" => { "A" => "<b>mit</b>" } })
+      expect(panel.css("b")).to be_empty
+      expect(german["value"]).to eq("<b>mit</b>")
     end
   end
 

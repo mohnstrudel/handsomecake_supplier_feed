@@ -137,7 +137,9 @@ module Admin
       form = Imports::CorrectionForm.for_version_lines(@prepared, texts, shown: shown, keep: keep, translations: translations, translations_shown: translations_shown)
       return redirect_to(lines_path, alert: form.errors.join(" ")) unless form.valid?
       changed = form.attributes.keys + form.translations.flat_map { |language, own| own.keys.map { |label| "#{label} (#{PreparedVersionLine::LANGUAGES.fetch(language)})" } }
-      return redirect_to(lines_path, notice: "Nothing was changed.") unless changed.any? && decisions.correct_version_lines(form.attributes, form.translations)
+      saved = changed.any? && decisions.correct_version_lines(form.attributes, form.translations, form.translated_lines)
+      return refuse_lines(form, saved ? changed : []) if form.refused.any?
+      return redirect_to(lines_path, notice: "Nothing was changed.") unless saved
 
       queue(@prepared)
       redirect_to lines_path, notice: "Saved and locked: #{'line'.pluralize(changed.size)} #{changed.to_sentence}.#{' Preparing again…' unless @prepared.held?}"
@@ -245,6 +247,23 @@ module Admin
     end
 
     private
+
+    # A line in another language written beside an English line that is
+    # another by now (a run, another tab): it is not saved, and the page,
+    # as things stand now, has the person's words in its field. The other
+    # lines are saved; the run waits for the next save, since it would load
+    # the page again under those words.
+    def refuse_lines(form, saved)
+      refused = form.refused.flat_map { |language, own| own.keys.map { |label| "#{label} (#{PreparedVersionLine::LANGUAGES.fetch(language)})" } }
+      # As the database has it now, the lines saved a moment ago included.
+      set_prepared
+      @refused_lines = form.refused
+      show
+      flash.now[:alert] = "Not saved: #{'line'.pluralize(refused.size)} #{refused.to_sentence}. The English line changed after the page was loaded. " \
+                          "Your words are still in the field: check them against the English line there is now, then save again."
+      flash.now[:notice] = "Saved and locked: #{'line'.pluralize(saved.size)} #{saved.to_sentence}. The product is prepared again with the next save." if saved.any?
+      render :show, status: :unprocessable_content
+    end
 
     # Only a proposal the page's prepared product is a side of.
     def successor_candidate = SuccessorCandidate.of(@prepared).find(params[:candidate_id])

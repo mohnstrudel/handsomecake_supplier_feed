@@ -176,14 +176,25 @@ RSpec.describe Imports::Decisions, "version lines" do
       expect(prepared.decisions).to be_empty
     end
 
-    it "makes the translation due only where its record waits for these lines" do
-      translation.update!(result: { "details" => { "lines" => %w[A] }, "review" => [ { "code" => "translation_incomplete", "detail" => "…" } ] })
-      decisions.correct_version_lines({}, "de" => { "A" => "Der Alte" })
-      expect(translation.reload.input_fingerprint).to be_nil
+    # The race: the line changed between the reading of the form and the lock.
+    it "refuses one written for another English line than there is, and saves nothing" do
+      expect { decisions.correct_version_lines({ "Combo" => "Both of them" }, { "de" => { "A" => "Der Alte" } }, { "A" => "The elder" }) }
+        .to raise_error(Imports::Error, "Line A: the English line changed meanwhile. Load the page again and check the German one.")
+      expect(rows).to eq("A" => [ "Tokomaki", "supplier", false ])
 
-      # The same reason about the description alone is not about a line.
-      translation.update!(input_fingerprint: "b" * 64, result: { "details" => {}, "review" => [ { "code" => "translation_incomplete", "detail" => "…" } ] })
-      decisions.correct_version_lines({}, "de" => { "A" => "Der Ältere" })
+      expect(decisions.correct_version_lines({ "A" => "The elder" }, { "de" => { "A" => "Der Alte" } }, { "A" => "The elder" })).to be(true)
+      expect(prepared.reload.version_lines_for("de").to_h["A"]).to eq("Der Alte")
+    end
+
+    # What the step noted of a line is read anew with every state (Imports::State), without a run.
+    it "ends the wait for a person with the last open line, in the same decision, and leaves the step's record alone" do
+      translation.update!(result: { "details" => { "lines" => %w[A], "untranslated" => { "de" => [ %w[A Tokomaki] ] } }, "review" => [] })
+      line.update!(translations: { "fr" => { "text" => "Le Tokomaki", "of" => "Tokomaki" } })
+      Imports::State.refresh!(prepared.reload)
+      expect(prepared.reload.review_reasons.map { |entry| entry["code"] }).to include("translation_incomplete")
+
+      decisions.correct_version_lines({}, { "de" => { "A" => "Der Alte" } })
+      expect(prepared.reload.review_reasons.map { |entry| entry["code"] }).not_to include("translation_incomplete")
       expect(translation.reload.input_fingerprint).to eq("b" * 64)
     end
 
