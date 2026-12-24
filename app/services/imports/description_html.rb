@@ -30,13 +30,26 @@ module Imports
         features.each { |feature| html << "  <li>#{escape(feature)}</li>\n" }
         html << "</ul>"
       end
-      lines = versions.filter_map { |label, text| "#{label.to_s.squish}: #{text.to_s.squish}" if label.to_s.squish.present? && text.to_s.squish.present? }
-      if lines.any?
-        html << "\n<h4>#{escape(VERSIONS_HEADING.fetch(language.to_s, VERSIONS_HEADING.fetch('en')))}</h4>\n<ul>\n"
-        lines.each { |line| html << "  <li>#{escape(line)}</li>\n" }
-        html << "</ul>"
-      end
+      block = versions_block(versions, language: language)
+      html << "\n#{block}" if block
       html
+    end
+
+    # The heading and the list of the lines alone, or nil where there is
+    # none: the end of a description, and what a push adds to the one the
+    # shop has once a person released it (Shopify::ReleasedLines).
+    def versions_block(versions, language: "en")
+      lines = version_texts(versions)
+      return nil if lines.empty?
+
+      "<h4>#{escape(versions_heading(language))}</h4>\n<ul>\n#{lines.map { |line| "  <li>#{escape(line)}</li>\n" }.join}</ul>"
+    end
+
+    def versions_heading(language) = VERSIONS_HEADING.fetch(language.to_s, VERSIONS_HEADING.fetch("en"))
+
+    # Each line as it is read: "A: Kim Dokja".
+    def version_texts(versions)
+      versions.filter_map { |label, text| "#{label.to_s.squish}: #{text.to_s.squish}" if label.to_s.squish.present? && text.to_s.squish.present? }
     end
 
     def escape(text) = ERB::Util.html_escape(text)
