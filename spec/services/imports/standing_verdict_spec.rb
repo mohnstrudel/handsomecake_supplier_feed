@@ -228,6 +228,36 @@ RSpec.describe "A verdict the product has of an image" do
   # The step's input names no version: new rules reach a product when its
   # review runs for another reason. Then the reviewed file is judged again,
   # and the verdict is the stricter of the two.
+  describe "the reviewed file at another address" do
+    it "is no other picture: new rules that would approve it do not lift its exclusion" do
+      prepared, first, = product_with(stored.fetch("excluded for a sexualised minor, and the product with it"), hash: false)
+      before = kept(row_of(prepared, first))
+      first.update_columns(original_url: first.original_url.sub("?", "-again?"), sha256: nil)
+      stub_const("Ai::ContentRules::VERSION", "#{Ai::ContentRules::VERSION}-next")
+      model_says("approved")
+
+      prepare(prepared)
+
+      expect(asked).to include("content_review")
+      expect(kept(row_of(prepared, first))).to eq(before)
+      expect(prepared.reload.state).to eq("excluded")
+    end
+
+    it "is no other picture where the origin states the hash it stated for the reviewed file, whatever the bytes" do
+      prepared, first, = product_with(stored.fetch("left out by a person"), hash: true)
+      before = kept(row_of(prepared, first))
+      first.update_columns(original_url: first.original_url.sub("?", "-again?"), sha256: nil)
+      model_says("approved")
+      openai_requests.clear
+
+      prepare(prepared, workspaces: workspaces(files: { first.id => "other bytes" }, origins: { first.id => %(W/"origin-#{first.id}") }))
+
+      expect(asked).not_to include("content_review")
+      expect(kept(row_of(prepared, first)).except("reviewed_url")).to eq(before.except("reviewed_url"))
+      expect(row_of(prepared, first)).to have_attributes(decision: "excluded", reviewed_url: first.original_url)
+    end
+  end
+
   describe "new rules, a new prompt or another model" do
     def judged_again(verdict, answer)
       prepared, first, = product_with(verdict, hash: true)
@@ -243,7 +273,8 @@ RSpec.describe "A verdict the product has of an image" do
     stored.each do |verdict, was|
       # 0 approved, 1 a person decides, 2 a person can only leave it out, 3 left out, 4 the product with it
       had = { "approved" => 0, %w[uncertain unclear_image] => 1, %w[uncertain possible_minor] => 2, %w[excluded exposed_genitals] => 3, %w[excluded sexualised_minor] => 4 }
-      strictness = was[:decision] == "excluded" ? 3 : was[:decision] == "approved" ? 0 : had.fetch(was[:answer])
+      # The file is the same: what counts is what the review found of it. A person's decision stays with the row.
+      strictness = had.fetch(was[:answer])
 
       { "approved" => 0, %w[uncertain unclear_image] => 1, %w[uncertain possible_minor] => 2, %w[excluded exposed_genitals] => 3, %w[excluded sexualised_minor] => 4 }.each do |answer, now|
         if now < strictness

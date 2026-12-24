@@ -23,7 +23,8 @@ module Images
   #
   # * both hashes of the origin are known and differ (#another?), or
   # * the image's address is another than the one the verdict was taken at
-  #   (prepared_images.reviewed_url, #other_address?).
+  #   (prepared_images.reviewed_url, #other_address?), and the file that
+  #   arrives from it is not the reviewed one (#same?).
   #
   # Between the two lies what nothing proves: other bytes, and a hash of
   # the origin missing on one side. The content review treats the three
@@ -63,8 +64,9 @@ module Images
     end
 
     # Whether the image is at another address than the one its verdict was
-    # taken at: the supplier put another file there. Nothing is known, and
-    # so nothing proven, where the verdict keeps no address.
+    # taken at: the supplier put a file there, which is another picture
+    # unless it is the reviewed one (#same?). Nothing is known, and so
+    # nothing proven, where the verdict keeps no address.
     def other_address?(reviewed, image)
       reviewed.reviewed_url.present? && image.original_url.to_s != reviewed.reviewed_url
     end

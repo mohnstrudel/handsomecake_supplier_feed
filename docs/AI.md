@@ -378,7 +378,8 @@ picture is **proven to be another** in two cases only:
   and they differ (`Images::ReviewedFile.another?`); or
 * the image is at another address than the one its verdict was taken at
   (`prepared_images.reviewed_url`, written with every verdict of a review;
-  `other_address?`).
+  `other_address?`), and the file that arrives from it is not the reviewed
+  one by the rule above.
 
 Between the two lies what nothing proves: other bytes, and a hash of the
 origin missing on one side. The steps that show a photo treat all of it
@@ -472,10 +473,10 @@ undecided by the review, or left out by a person.
 | --- | --- | --- |
 | The file is not asked for | stands. It is asked for only where the answer could prove another picture (the verdict keeps the origin's hash, and the last download delivered other bytes), or where the present model, prompt and rules have not judged the reviewed file and something could tell that a file is the reviewed one (the origin's hash, or the reviewed bytes at the last download) | only where the last download delivered the reviewed bytes, the verdict keeps the origin's hash and a review of the present model, prompt and rules has the file: its verdict, no download |
 | The download fails, or the file cannot be read | stands, as it was; note `images_not_fetched` | stands, as it was; note `images_not_fetched` |
-| The reviewed file arrives (the same bytes, or other bytes and the origin's hash the verdict keeps) | stands. Where the present versions have not judged it, it is judged under the SHA-256 it was reviewed under, and the stricter of the two verdicts is the verdict | the verdict of the present versions, under the SHA-256 it was reviewed under: asked once, and no less strict by definition. A person's approval stays where the verdict still allows one |
+| The reviewed file arrives (the same bytes, or other bytes and the origin's hash the verdict keeps), at whatever address | stands. Where the present versions have not judged it, it is judged under the SHA-256 it was reviewed under, and the stricter of what the review found then and finds now is the verdict. A person's decision to leave the image out stays with the row | the verdict of the present versions, under the SHA-256 it was reviewed under, where it is no less strict than what the review found before. A person's approval stays where the verdict still allows one (an image still undecided, and not for a possible minor) |
 | Other bytes arrive, and nothing is proven (the verdict or the response names no hash of the origin) | stands, and the file is not looked at | reviewed as a file nobody reviewed, under its own SHA-256; that verdict replaces the approval, a person's included |
 | Other bytes arrive, and the origin states another hash than for the reviewed file | another picture: reviewed as a new one, and that verdict replaces the old one and a person's decision | the same |
-| The image is at another address | another picture: reviewed as a new one (a file with the very bytes a review of the present versions has keeps that review's verdict). While its file cannot be fetched, the verdict the product has stands | the same |
+| The image is at another address, and the file that arrives is not the reviewed one | another picture: reviewed as a new one. While its file cannot be fetched, the verdict the product has stands | the same |
 
 A failed download is no finding, and least of all a reason a person may
 approve an image for: before #120's review, a `possible_minor` whose file
