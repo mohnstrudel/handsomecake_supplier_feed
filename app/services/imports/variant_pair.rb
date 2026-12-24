@@ -10,7 +10,9 @@ module Imports
   #   or an extra that is there or not ("No" / "Extra … bust": Regular /
   #   Exclusive);
   # * which one: several figures or versions of equal standing, and at most
-  #   one set of them.
+  #   one set of them. A value is one of them only where it is a letter or
+  #   recognisably a name: what is not is a person's by default (second
+  #   review of #116), since no list of words that are no name is complete.
   #
   #   pair = Imports::VariantPair.new(options: { "DLC" => [ "No", "Extra bust" ], "Version" => [ "A", "B", "Both" ] }, title: "…", values: values)
   #   pair.read?                     # => true
@@ -35,8 +37,38 @@ module Imports
     ABSENT = %w[no none without].freeze
     NOT_INCLUDED = %w[not included].freeze
     NEGATIONS = (ABSENT + %w[not]).freeze
-    # "DLC only" is the extra alone, not a version with it: no pair.
-    ONLY = %w[only].freeze
+    # "DLC only", "DLC alone", "DLC purchased separately" are the extra by
+    # itself, not a version with it: no pair.
+    ONLY = %w[only alone separate separately just].freeze
+    # Words of the sale and the stock, and of a size: a value with one
+    # names neither a version with an extra nor a figure ("DLC sold out",
+    # "Free DLC", "Extra large", "Yoo Joonghyuk - Pre-order").
+    SALE = %w[sold out stock order preorder pre available unavailable free sale discount early bird purchased].freeze
+    SIZES = %w[size small large big mini medium].freeze
+    # The supplier's words for kinds, parts and states of a product: a
+    # value of the which-one option with one is no name of a figure
+    # ("Statue" / "Bust", "Painted" / "Unpainted kit", "Battle damage",
+    # "Random"). With the words of the shop's own editions and colours they
+    # are the trade's vocabulary. Closed, each with an example in the spec;
+    # a word that is missing here leaves a value a name, so that the list
+    # is the second guard and never the only one (NAME, the shop's words).
+    TRADE = %w[
+      statue bust busts head heads body hair face base bases stand kit kits part parts painted unpainted prototype diorama half random
+      damage damaged battle special clothes outfit uniform swimsuit armor armour weapon sword effect effects led lights lighting cast off nude naked nsfw sfw
+    ].freeze
+    # An option so named says how large a version is, never which one.
+    NOT_WHICH = %w[size sizes scale height].freeze
+    # Bare letters that may be sizes, where the option is not called
+    # Figure or Character: "M" / "L" asks nobody to create "Regular M".
+    SIZE_LETTERS = %w[S M L].freeze
+    # A word of a name: letters, with a full stop, a hyphen or an apostrophe
+    # inside or behind them ("C.C.", "K-On", "Mr."). A bracket or any other
+    # sign is no part of a name code is sure of; a number only where the
+    # listing's title has the value with it ("Android 18").
+    NAME = /\A\p{L}[\p{L}.'’-]*\z/
+    NUMBERED = /\A[\p{L}\d][\p{L}\d.'’-]*\z/
+    # "2 in 1", "2-in-1", "3in1": so many of the other values in one.
+    IN_ONE = /(?<![[:alnum:]])(\d+)[\s-]*in[\s-]*1(?![[:alnum:]])/i
     # The value with it: a noun first ("Extra … bust"), WITH and a noun
     # ("With DLC"), or YES alone.
     WITH = "with".freeze
@@ -47,14 +79,16 @@ module Imports
     # VariantProposal::SET), the names and the letters of the other values,
     # the glue between them, and nothing else.
     SET_WORDS = %w[set combo bundle both].freeze
-    GLUE = %w[and of the x].freeze
+    GLUE = %w[and of the x full].freeze
     # How many values a word of a set speaks of.
     COUNTS = { "both" => 2, "two" => 2, "2" => 2, "three" => 3, "3" => 3 }.freeze
     # What joins names: "A+B", "Kim & Yoo", "Kim, Yoo", "Luffy and Zoro", "A / B", "A x B".
     JOIN = /[&+,\/×]|\s(?:and|x)\s/i
     # Words for several figures together that are no word of a set here: a
     # value with one is a person's to read ("All", "Duo", "Double Pack").
-    GROUP = %w[all duo trio pair pack double triple twin twins couple together team group full complete whole figures characters statues pieces pcs].freeze
+    GROUP = %w[
+      all duo trio pair pack double triple twin twins couple together team group full complete whole figures characters statues pieces pcs everything collection ensemble
+    ].freeze
     # The supplier's label before a name: "A: Kim", "B) Yoo", "C - Third",
     # "D. Fourth". After a full stop or a hyphen a space must follow: "C.C."
     # and "D.Va" are names.
@@ -199,6 +233,8 @@ module Imports
     # is a noun of the extra, or the other value names one.
     def extra(name, texts)
       return nil unless texts.size == 2
+      # A number or a bracket says something code does not read ("DLC head (replaces the head)").
+      return nil if texts.any? { |text| text.match?(/[\d(\[（【]/) }
 
       words = texts.map { |text| self.class.words(text) }
       named = noun?(self.class.words(name)) || words.any? { |list| list.intersect?(NOUNS) }
@@ -207,7 +243,7 @@ module Imports
     end
 
     def kind(words, named)
-      return nil if words.intersect?(ONLY)
+      return nil if words.intersect?(ONLY + SALE + SIZES)
       return absent(words, named) if words.intersect?(NEGATIONS)
       return (:present if named) if words == [ YES ]
 
@@ -232,40 +268,54 @@ module Imports
 
     # A value of the which-one option: its letter (the value is one, or
     # the supplier's label states it) and the words of its name after it.
-    Part = Data.define(:text, :letter, :name)
+    # count: the number of "N in 1", which is no part of the name. body:
+    # the value without the supplier's label, as written.
+    Part = Data.define(:text, :letter, :name, :count, :body) do
+      def bare? = name.empty? && !letter.nil? && count.nil?
+    end
     private_constant :Part
 
     def part(text)
       text = text.to_s
       bare = Shopify::References.key(text.gsub(VariantReading::FILLER, " ")).to_s
-      return Part.new(text: text, letter: bare.upcase, name: []) if bare.match?(/\A[a-z]\z/)
+      return Part.new(text: text, letter: bare.upcase, name: [], count: nil, body: "") if bare.match?(/\A[a-z]\z/)
 
       label = text[LABEL, 1]
-      Part.new(text: text, letter: label&.upcase, name: self.class.words(label ? text.sub(LABEL, "") : text))
+      body = label ? text.sub(LABEL, "") : text
+      Part.new(text: text, letter: label&.upcase, name: self.class.words(body.sub(IN_ONE, " ")), count: body[IN_ONE, 1]&.to_i, body: body)
     end
 
-    # A value that joins names, or has a word of a set: the set of the
-    # others, or a fault.
-    def set_like?(part) = part.text.match?(JOIN) || part.name.intersect?(SET_WORDS)
+    # A value that joins names, has a word of a set or says "N in 1": the
+    # set of the others, or a fault.
+    def set_like?(part) = !part.count.nil? || part.text.match?(JOIN) || part.name.intersect?(SET_WORDS)
 
-    # Why the other option does not offer one of several, or nil: at least
-    # two values that are no set and at most one set; a set that consists of
-    # set words, the names and letters of all the others and glue, and
-    # nothing else; no value code reads as a written-out edition or a colour
-    # of the shop; none with a word of a tier, of an extra or of a group,
-    # and none that names another value and adds to it; letters stated by
-    # all or by none, each another; and for every value that is no set,
-    # evidence that it names one of several.
+    # Why the other option does not offer one of several, or nil: an
+    # option that is not called for a size; at least two values that are no
+    # set and at most one set; a set that consists of set words or "N in
+    # 1", the names and letters of all the others and glue, and nothing
+    # else; no value code reads as a written-out edition or a colour of the
+    # shop; none with a word of a tier, of an extra or of a group, and none
+    # that names another value and adds to it; every value that is no
+    # letter recognisably a name (words of letters, a number only with the
+    # title, no word of the trade or of the shop's editions and colours);
+    # letters stated by all or by none, each another, and not S, M and L
+    # alone; no value the title does not name beside two or more that it
+    # names; and for every value that is no set, evidence that it names one
+    # of several.
     def which_fault(name, texts)
       parts = texts.map { |text| part(text) }
       sets, single = parts.partition { |one| set_like?(one) }
+      if NOT_WHICH.include?(Names.slug(name))
+        @near = true
+        return "\"#{name}\" says how large a version is, not which figure or version it is"
+      end
       return "\"#{name}\" offers fewer than two figures or versions#{' beside the set' if sets.any?}" if single.size < 2
 
       fault = single.filter_map { |one| entry_fault(name, one) }.first
       return fault if fault
 
       fault = sets.filter_map { |set| set_fault(name, set, single) }.first ||
-              single.filter_map { |one| figure_fault(name, one, single) }.first || letters_fault(name, single)
+              single.filter_map { |one| figure_fault(name, one, single) }.first || letters_fault(name, single) || title_fault(name, single)
       fault ||= "\"#{name}\" has more than one value for a set (#{quoted(sets.map(&:text))})" if sets.size > 1
       @near = fault.present?
       return fault if fault
@@ -290,9 +340,9 @@ module Imports
       called = "\"#{set.text}\" (#{name})"
       return "#{called} is not read as the set of the other values: #{quoted(left)} #{left.one? ? 'is' : 'are'} neither one of them nor a word for a set" if left.any?
       return "#{called} names only some of the other values" if named.any? && named.uniq.size < single.size
-      return "#{called} joins values, but names none of the others" if named.empty? && !set.name.intersect?(SET_WORDS)
+      return "#{called} joins values, but names none of the others" if named.empty? && !set.name.intersect?(SET_WORDS) && set.count.nil?
 
-      count = set.name.filter_map { |word| COUNTS[word] }.find { |number| number != single.size }
+      count = [ set.count, *set.name.map { |word| COUNTS[word] } ].compact.find { |number| number != single.size }
       "#{called} speaks of #{count}, and #{single.size} other values are offered" if count
     end
 
@@ -324,7 +374,27 @@ module Imports
       inside = single.detect { |other| other != one && other.name.any? && one.name.each_cons(other.name.size).any?(other.name) }
       return "#{called} and \"#{inside.text}\" are the same name" if inside && inside.name == one.name
 
-      "#{called} names \"#{inside.text}\", another value, and adds to it" if inside
+      return "#{called} names \"#{inside.text}\", another value, and adds to it" if inside
+      return "#{called} is not read as the name of a figure: it has a number, a bracket or another sign" unless name_shaped?(one)
+
+      word = (words & (TRADE + SALE + SIZES)).first
+      return "#{called} is not read as the name of a figure: \"#{word}\" is a word for a kind, a part or a state of a product, or for its sale" if word
+
+      word = (words & shop_words).first
+      "#{called} is not read as the name of a figure: \"#{word}\" is a word of the shop's editions or colours" if word
+    end
+
+    # Every word of the value is one of a name; or of a name or a number,
+    # where the listing's title has the value whole.
+    def name_shaped?(one)
+      tokens = one.body.split
+      tokens.all? { |token| token.match?(NAME) } || (tokens.all? { |token| token.match?(NUMBERED) } && titled?(one.name))
+    end
+
+    # Every word of three letters or more in the shop's editions and
+    # colours, the glue aside: none is part of a figure's name here.
+    def shop_words
+      @shop_words ||= %w[edition color].flat_map { |kind| @values.names(kind) }.flat_map { |entry| self.class.words(entry) }.select { |word| word.match?(/\A[a-z]{3,}\z/) } - GLUE
     end
 
     # Letters are stated by every value or by none, and no two alike: a
@@ -338,7 +408,21 @@ module Imports
       end
 
       twice = stated.group_by(&:letter).values.detect { |same| same.size > 1 }
-      "#{quoted(twice.map(&:text))} (#{name}) state the same letter" if twice
+      return "#{quoted(twice.map(&:text))} (#{name}) state the same letter" if twice
+
+      sizes = stated.all?(&:bare?) && (stated.map(&:letter) - SIZE_LETTERS).empty? && !FIGURES.include?(Names.slug(name))
+      "#{quoted(stated.map(&:text))} (#{name}) may be sizes, and are not read as the supplier's letters for versions" if sizes
+    end
+
+    # The title names two of the values or more, and not another: that one
+    # may be a word for several of them together that no list here has
+    # ("Completo"), and nothing tells it from one more figure.
+    def title_fault(name, single)
+      named, unnamed = single.reject(&:letter).partition { |one| titled?(one.name) }
+      return nil unless named.size >= 2 && unnamed.any?
+
+      "the listing's title names #{quoted(named.map(&:text))} and not #{quoted(unnamed.map(&:text))} (#{name}): " \
+        "whether #{unnamed.one? ? 'that is' : 'those are'} one more figure or several of them together cannot be told"
     end
 
     # Every word of the value stands in the listing's title, in its order

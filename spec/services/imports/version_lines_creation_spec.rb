@@ -195,9 +195,9 @@ RSpec.describe "Creating a product while its version lines are due" do
       expect(check.summary["would_create"]).to eq(1)
     end
 
-    it "names the reason on the pages that count them, and asks it last" do
+    it "names the reason on the pages that count them, and asks it last but for a side product's turn" do
       expect(described_class::LABELS.fetch("preparation_due")).to eq("its preparation is due")
-      expect(described_class::CODES.last).to eq("preparation_due")
+      expect(described_class::CODES.last(2)).to eq(%w[preparation_due side_distance])
       expect(described_class.filters).to include("preparation_due")
       # Another reason comes first: the step's input is read only for a product nothing else holds back.
       preview = own_dry_run(lettered, status: "blocked", problems: [ { "code" => "sku_in_shop", "detail" => "…", "blocks" => true } ])

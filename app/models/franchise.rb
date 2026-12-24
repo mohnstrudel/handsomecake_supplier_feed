@@ -15,12 +15,16 @@ class Franchise < ApplicationRecord
   validates :status, inclusion: { in: STATUSES }
   validates :origin, inclusion: { in: ORIGINS }
   validates :confidence, inclusion: { in: CONFIDENCE }, allow_nil: true
+  # Main or side (#121): a person's word, nil while nobody sorted it
+  # (Imports::Standing, the one reader of what it means for a product).
+  validates :standing, inclusion: { in: Imports::Standing::VALUES }, allow_nil: true
 
   scope :confirmed, -> { where(status: "confirmed") }
   scope :proposed, -> { where(status: "proposed") }
 
   def confirmed? = status == "confirmed"
   def proposed? = status == "proposed"
+  def sorted? = standing.present?
 
   # The title a description should mention at least once.
   def full_name = official_name.presence || name

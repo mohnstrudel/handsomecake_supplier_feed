@@ -29,6 +29,9 @@ module Imports
     # an image (#place_image), never with a correction.
     PLACES = { "first" => "first_image_sha256", "second" => "second_image_sha256" }.freeze
 
+    # What the log says where a product has no standing of its own (#121).
+    AS_FRANCHISE = "as its franchise".freeze
+
     # What a join the import makes by itself may rest on (Successors::Verdict).
     AUTOMATIC_CARRIERS = %w[same_title identical_photos similar_photos model].freeze
 
@@ -221,6 +224,24 @@ module Imports
         was = @prepared.hold
         @prepared.update!(hold: nil, hold_note: nil)
         { "was" => was }
+      end
+    end
+
+    # Sets the product apart from its franchise (#121): "main" or "side",
+    # or nil for "as its franchise" again. A person's word alone: no step
+    # writes it, it is no prepared field and has no lock, like a hold. It is
+    # in no step's input and is never sent to the shop; Imports::Standing
+    # reads it. Returns whether anything changed.
+    def set_standing(standing)
+      standing = standing.to_s.strip.presence
+      raise Error, "Choose \"as its franchise\", main or side." unless standing.nil? || Standing::VALUES.include?(standing)
+
+      change("set_standing") do
+        was = @prepared.standing
+        next nil if was == standing
+
+        @prepared.update!(standing: standing)
+        { "standing" => standing || AS_FRANCHISE, "was" => was || AS_FRANCHISE }
       end
     end
 

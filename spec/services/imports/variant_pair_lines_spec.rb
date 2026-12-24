@@ -105,6 +105,24 @@ RSpec.describe "The lines of the letters two options give" do
     expect(note(prepared)).to be_nil
   end
 
+  # Second review of #116: a letter that is a figure of a tier is never
+  # explained by a tier's word. The description labels its lines for the
+  # other option with the same letters.
+  it "never says a tier's word for the letter of a figure" do
+    product = listing({ "Version" => [ "A: Regular", "B: Deluxe" ] }, { "Figure" => %w[A B] }, external_id: "tiers", character: "Pair tiers", title: "【PRE-ORDER】Utopia Studio 1:6 Pair tiers")
+    product.update!(description: "A: Regular version\nB: Deluxe version with LED base")
+    prepared = run(product)
+
+    expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Deluxe A", "Deluxe B" ])
+    expect(prepared.version_lines_for).to be_empty
+    expect(note(prepared)["detail"]).to start_with("The description does not say what A and B stand for")
+
+    # A line that names the figure is taken.
+    named = listing({ "Version" => [ "A: Regular", "B: Deluxe" ] }, { "Figure" => %w[A B] }, external_id: "named", character: "Pair named", title: "【PRE-ORDER】Utopia Studio 1:6 Pair named")
+    named.update!(description: "A: Kim Dokja with the sword\nB: Yoo Joonghyuk, the regressor")
+    expect(run(named).version_lines_for).to eq([ [ "A", "Kim Dokja with the sword" ], [ "B", "Yoo Joonghyuk, the regressor" ] ])
+  end
+
   it "names what it reads of the pair in the step's input: only where a set is the pair's" do
     with_set = run(listing({ "DLC" => extra }, { "Version" => [ "Kim Dokja", "Yoo Joonghyuk", "Set of two" ] }))
     without = run(listing({ "DLC" => extra }, { "Version" => [ "Kim Dokja", "Yoo Joonghyuk" ] }, external_id: "two", character: "Kim Dokja and Yoo Joonghyuk"))
@@ -147,6 +165,55 @@ RSpec.describe Imports::VersionLines, "with two options that are put together (#
   # The rule changed with the pair's set and the set of a richer tier: its
   # version is part of the step's input, so that lettered products get
   # their lines again, by code.
+  # A bare letter of one option alone keeps the line it had: the guard is
+  # for a letter that is a figure of a tier.
+  it "keeps a tier's word as the line of a letter that is no figure of a tier" do
+    alone = [ %w[A v0], %w[B v1] ].map { |letter, key| described_class::Variant.new(variant_key: key, edition: letter, options: { "Version" => letter }) }
+    expect(texts(described_class.new(variants: alone, description: Imports::ListingDescription.new("A: Regular version\nB: Deluxe version with LED base"))))
+      .to eq("A" => "Regular version", "B" => "Deluxe version with LED base")
+  end
+
+  # A value that may state another letter than its variant holds is not
+  # taken apart, in any form; nor one with a capital alone in a form that
+  # is not read: nothing says whose letter it is ("A: Yoo ( B)").
+  it "says no words of a value that may state another letter, or a letter in a form that is not read" do
+    words = lambda do |value, letter|
+      variants = [ [ value, letter, "v0" ], [ "Other", "Z", "v1" ] ].map { |text, edition, key| described_class::Variant.new(variant_key: key, edition: edition, options: { "Version" => text }) }
+      texts(described_class.new(variants: variants, description: Imports::ListingDescription.new("")))[letter]
+    end
+
+    { [ "Yoo (Ver. B)", "A" ] => nil, [ "Yoo (Ver. B)", "B" ] => nil, [ "Type B: Yoo", "A" ] => nil, [ "Type B: Yoo", "B" ] => nil, [ "Type-B", "B" ] => nil, [ "(B) Yoo", "A" ] => nil,
+      [ "Yoo (B)", "A" ] => nil, [ "B_Yoo", "A" ] => nil, [ "Mr. X", "A" ] => nil, [ "E.T", "E" ] => nil,
+      [ "(B) Yoo", "B" ] => "Yoo", [ "Yoo (B)", "B" ] => "Yoo", [ "B_Yoo", "B" ] => "Yoo", [ "Monkey D. Luffy", "A" ] => "Monkey D. Luffy", [ "D'Artagnan", "A" ] => "D'Artagnan",
+      [ "Kim Dokja", "A" ] => "Kim Dokja" }.each do |(value, letter), text|
+      expect(words.call(value, letter)).to eq(text), "#{value} as #{letter}"
+    end
+  end
+
+  it "lists every letter a value may state: the one of its form, and each capital that stands alone" do
+    {
+      "(B) Yoo" => %w[B], "Yoo (B)" => %w[B], "[B] Yoo" => %w[B], "B_Yoo" => %w[B], "B：Yoo" => %w[B], "Type-B" => %w[B], "Type B: Yoo" => %w[B], "Yoo (Ver. B)" => %w[B],
+      "b) Yoo" => %w[B], "Type B" => %w[B], "B.Yoo" => %w[B], "Mr. X" => %w[X], "E.T" => %w[E T], "A (with B)" => %w[A B], "Monkey D. Luffy" => %w[D],
+      "Kim Dokja" => [], "D'Artagnan" => [], "O’Brien" => [], "A2" => [], "2B" => [], "KIM" => [], "" => []
+    }.each do |value, letters|
+      expect(described_class.letters_in(value)).to eq(letters), value
+    end
+    expect(described_class.letters_in(nil)).to eq([])
+    expect(described_class.letters_in("  Yoo   (B) ")).to eq(%w[B])
+    expect(described_class.letters_in(" b)  Yoo ")).to eq(%w[B])
+  end
+
+  it "leaves the initial of a name out where it is asked to: a capital with a full stop between two words" do
+    expect(described_class.without_initials("Monkey D. Luffy")).to eq("Monkey Luffy")
+    expect(described_class.without_initials("Trafalgar D. Water Law and Portgas D. Ace")).to eq("Trafalgar Water Law and Portgas Ace")
+    [ "D. Luffy", "Monkey D Luffy", "Monkey D. L", "Monkey d. Luffy", "Monkey D.Luffy", "Monkey (D.) Luffy", "Type-B. Yoo" ].each do |value|
+      expect(described_class.without_initials(value)).to eq(value), value
+    end
+    expect(described_class.without_initials("Monkey D. Luffy") { |name| name == "Monkey D. Luffy" }).to eq("Monkey Luffy")
+    expect(described_class.without_initials("Monkey D. Luffy") { false }).to eq("Monkey D. Luffy")
+    expect(described_class.without_initials(nil)).to eq("")
+  end
+
   it "has a version of its own for the rule with the pair" do
     expect(described_class::VERSION).to eq("2026-12-24.2")
   end

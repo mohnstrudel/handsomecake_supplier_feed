@@ -121,6 +121,187 @@ RSpec.describe "Admin prepared product", type: :request do
       expect(page_text).to include("eligibility", "translation", "succeeded")
     end
 
+    # Main or side for this product alone (#121): a form of its own beside the franchise.
+    describe "main or side" do
+      def form = page.at_css("#field-franchise form[data-standing-form]")
+      def chosen = form.at_css("select[name='standing'] option[selected]")&.then { |option| [ option["value"], option.text ] }
+      def line = page.at_css("#field-franchise [data-standing-line]").text.squish
+      def sort_franchise(standing) = Franchises::Directory.new.set_standing(Franchise.find_by!(name: "Elden Ring"), standing, by: admin.email)
+
+      # The first choice names what the franchise is, not what the product counts as now.
+      it "names in \"as its franchise\" what the franchise is, also for a product set apart" do
+        sort_franchise("main")
+        prepared.update_columns(standing: "side")
+        get tab(product)
+
+        expect(form.css("select[name='standing'] option").map(&:text)).to eq([ "As its franchise (main now)", "Main product", "Side product" ])
+        expect(chosen).to eq([ "side", "Side product" ])
+        expect(line).to eq("Counts as a side product: set for this product alone, whatever its franchise is.")
+      end
+
+      it "offers \"as its franchise\", main and side, and says what the product counts as and whose word that is" do
+        prepared
+        get tab(product)
+
+        expect([ form["action"], form.at_css("input[name='_method']")["value"] ]).to eq([ standing_admin_product_preparation_path(product), "patch" ])
+        expect(form.css("select[name='standing'] option").map { |option| [ option["value"], option.text ] })
+          .to eq([ [ "", "As its franchise (side now)" ], [ "main", "Main product" ], [ "side", "Side product" ] ])
+        expect(page.at_css("label[for='prepared-standing']").text).to eq("Main or side")
+        expect(chosen).to eq([ "", "As its franchise (side now)" ])
+        expect(line).to eq("Counts as a side product: nobody sorted its franchise “Elden Ring” into main or side yet. Sort it on the page “Franchises”, or set this product apart here.")
+        expect(page.at_css("#field-franchise [data-standing-line] a")["href"]).to eq(admin_franchises_path(anchor: "sorting"))
+
+        sort_franchise("main")
+        get tab(product)
+        expect(chosen).to eq([ "", "As its franchise (main now)" ])
+        expect(line).to eq("Counts as a main product, as its franchise “Elden Ring”.")
+      end
+
+      it "says so of a product without a franchise" do
+        prepared.update_columns(franchise_id: nil)
+        get tab(product)
+
+        expect(line).to eq("Counts as a side product: it has no franchise. Choose its franchise above, or set this product apart here.")
+      end
+
+      # Where the scheduled run passes the product over (#121), the page says why and what to do.
+      describe "a side product whose turn has not come" do
+        let(:drafts) { { "IMPORT_AUTOMATION" => "drafts", "IMPORT_AUTOMATION_SINCE" => "2000-01-01" } }
+
+        def turn = page.at_css("#field-franchise [data-turn-line]")&.text&.squish
+
+        before do
+          # Another franchise is main, a side product went out an hour ago, and this product has the run's dry run.
+          Franchises::Directory.new.set_standing(create(:franchise, name: "Main Saga"), "main", by: admin.email)
+          other = create(:prepared_product, standing: "side")
+          ShopProduct.create!(prepared_product: other, shopify_product_id: "gid://shopify/Product/9001", origin: "created", linked_by: admin.email, created_at: 1.hour.ago)
+          expect(prepared.state).to eq("ready")
+          prepared.shop_pushes.create!(dry_run: true, status: "planned", action: "create", started_by: Imports::Automation::BY, finished_at: Time.current,
+                                       steps: [ { "name" => "create_product", "status" => "planned" } ])
+        end
+
+        it "says that it waits its turn, why it counts as side, and what to do" do
+          with_env(drafts) { get tab(product) }
+
+          expect(turn).to eq(
+            "Waits its turn. It is a side product, and the last side product went out 1 hour ago. Since then no main product was created. " \
+            "The scheduled run creates it after 3 main products, or a day after the last side one. Push it yourself to send it now. " \
+            "It counts as a side product because nobody sorted its franchise \"Elden Ring\" yet: sort it on the page \"Franchises\"."
+          )
+        end
+
+        # Only what is true: main products the run would create next are in line, they did not go out.
+        it "says of main products that stand before it that they are in line, not that they were created" do
+          2.times do |index|
+            ahead = create(:prepared_product, state: "ready", eligibility: "eligible", standing: "main",
+                                              supplier_product: create(:product, :published, first_seen_at: (index + 1).minutes.ago))
+            ahead.shop_pushes.create!(dry_run: true, status: "planned", action: "create", started_by: Imports::Automation::BY, finished_at: Time.current,
+                                      steps: [ { "name" => "create_product", "status" => "planned" } ])
+          end
+          # The newest listing comes first in the line: this one is older than the two.
+          product.update_columns(first_seen_at: 1.day.ago)
+
+          with_env(drafts) { get tab(product) }
+
+          expect(turn).to include("the last side product went out 1 hour ago. Since then no main product was created, and 2 main products are ahead of it in line. The scheduled run")
+        end
+
+        describe "that waited 14 days" do
+          let(:waited) do
+            "The scheduled run no longer creates it, also if its franchise is sorted as main. Push it yourself, exclude it, or mark this product itself as a main product."
+          end
+
+          before do
+            run = ImportRun.create!(stage: "drafts", status: "done", trigger: "cli", started_at: 15.days.ago, finished_at: 15.days.ago, batch_limit: 1)
+            DraftWait.create!(prepared_product: prepared, import_run: run, waiting_since: 14.days.ago)
+          end
+
+          it "says that it is a person's to decide, in every stage" do
+            with_env(drafts) { get tab(product) }
+            expect(turn).to start_with("Waited 14 days for its turn, since ")
+            expect(turn).to end_with(waited)
+
+            get tab(product)
+            expect(turn).to end_with(waited)
+          end
+
+          # The owner, 2026-12-23: "Und aus der Stau-Liste nichts veröffentlichen, das entscheide ich dann manuell".
+          it "goes on saying so once its franchise is sorted as main, beside the line that says it counts as main" do
+            sort_franchise("main")
+
+            with_env(drafts) { get tab(product) }
+
+            expect(line).to eq("Counts as a main product, as its franchise “Elden Ring”.")
+            expect(turn).to end_with(waited)
+          end
+
+          it "says it no more once a person marked the product itself as main" do
+            patch standing_admin_product_preparation_path(product), params: { standing: "main" }
+
+            with_env(drafts) { get tab(product) }
+
+            expect(line).to eq("Counts as a main product: set for this product alone, whatever its franchise is.")
+            expect(turn).to be_nil
+          end
+
+          it "names what else is open, a blocked dry run of a closed pre-order too" do
+            prepared.shop_pushes.create!(dry_run: true, status: "blocked", action: "create", started_by: Imports::Automation::BY, finished_at: Time.current,
+                                         problems: [ { "code" => "stock_undecided", "detail" => "…", "blocks" => true } ])
+
+            with_env(drafts) { get tab(product) }
+
+            expect(turn).to end_with("#{waited} Something else is open too: Its dry run found something in the way: stock_undecided.")
+          end
+        end
+
+        it "says nothing where the scheduled run creates no drafts, where the product is main, or where another reason holds it" do
+          get tab(product)
+          expect(turn).to be_nil
+          with_env(drafts.merge("IMPORT_AUTOMATION" => "dry_run")) { get tab(product) }
+          expect(turn).to be_nil
+
+          prepared.update_columns(standing: "main")
+          with_env(drafts) { get tab(product) }
+          expect(turn).to be_nil
+
+          prepared.update_columns(standing: nil, hold: "paused")
+          with_env(drafts) { get tab(product) }
+          expect(turn).to be_nil
+        end
+      end
+
+      it "sets the product apart, logs who did, and queues nothing" do
+        sort_franchise("main")
+        prepared
+
+        expect { patch standing_admin_product_preparation_path(product), params: { standing: "side" } }.not_to have_enqueued_job
+
+        expect(response).to redirect_to(admin_product_preparation_path(product, anchor: "field-franchise"))
+        expect(flash[:notice]).to eq("This product now counts as a side product, whatever its franchise is. A dry run you made before must be made again before you push.")
+        expect(prepared.reload).to have_attributes(standing: "side", run_requested_at: nil)
+        expect(prepared.decisions.order(:id).last).to have_attributes(action: "set_standing", decided_by: admin.email, details: { "standing" => "side", "was" => "as its franchise" })
+
+        get tab(product)
+        expect(chosen).to eq([ "side", "Side product" ])
+        expect(line).to eq("Counts as a side product: set for this product alone, whatever its franchise is.")
+      end
+
+      it "hands the product back to its franchise, says when nothing changed, and refuses a value that is none of the three" do
+        sort_franchise("main")
+        Imports::Decisions.new(prepared, by: admin.email).set_standing("side")
+
+        patch standing_admin_product_preparation_path(product), params: { standing: "" }
+        expect(flash[:notice]).to eq("This product follows its franchise again: it counts as a main product. A dry run you made before must be made again before you push.")
+        expect(prepared.reload.standing).to be_nil
+
+        patch standing_admin_product_preparation_path(product)
+        expect(flash[:notice]).to eq("Nothing was changed.")
+        patch standing_admin_product_preparation_path(product), params: { standing: "both" }
+        expect(flash[:alert]).to eq("Choose \"as its franchise\", main or side.")
+        expect(prepared.decisions.where(action: "set_standing").count).to eq(2)
+      end
+    end
+
     it "corrects fields, locks them and prepares again, so that the title follows" do
       prepared
 

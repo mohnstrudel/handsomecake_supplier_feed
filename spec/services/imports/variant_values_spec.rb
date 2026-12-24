@@ -2764,6 +2764,52 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(editions(versions([ "Type A", "Type B" ], external_id: "in order"))).to eq(%w[A B])
       end
 
+      # The forms a value may state a letter in are those the lines of the
+      # letters read, and a capital that stands alone anywhere in it (second
+      # review of #116, 1): for a new letter only.
+      it "does not cross a letter in brackets, after an underscore or a wide colon, or one that stands alone in the value" do
+        {
+          [ "(B) Sufolaki", "(A) Tokomaki" ] => "\"(B) Sufolaki\" would be lettered A and \"(A) Tokomaki\" would be lettered B",
+          [ "Sufolaki (B)", "Tokomaki (A)" ] => "\"Sufolaki (B)\" would be lettered A and \"Tokomaki (A)\" would be lettered B",
+          [ "[B] Sufolaki", "[A] Tokomaki" ] => "\"[B] Sufolaki\" would be lettered A and \"[A] Tokomaki\" would be lettered B",
+          [ "B_Sufolaki", "A_Tokomaki" ] => "\"B_Sufolaki\" would be lettered A and \"A_Tokomaki\" would be lettered B",
+          [ "B：Sufolaki", "A：Tokomaki" ] => "\"B：Sufolaki\" would be lettered A and \"A：Tokomaki\" would be lettered B",
+          [ "Type-B", "Type-A" ] => "\"Type-B\" would be lettered A and \"Type-A\" would be lettered B",
+          [ "Type B: Sufolaki", "Type A: Tokomaki" ] => "\"Type B: Sufolaki\" would be lettered A and \"Type A: Tokomaki\" would be lettered B",
+          [ "Sufolaki (Ver. B)", "Tokomaki (Ver. A)" ] => "\"Sufolaki (Ver. B)\" would be lettered A and \"Tokomaki (Ver. A)\" would be lettered B",
+          [ "Tokomaki", "Sufolaki J. Third" ] => "\"Sufolaki J. Third\" would be lettered B"
+        }.each do |values, sentence|
+          prepared = versions(values, external_id: values.first)
+
+          expect_nothing_written(prepared, values.inspect)
+          expect(missing(prepared)).to include(sentence, "against the letter the supplier wrote: a person sets the editions"), values.inspect
+        end
+      end
+
+      it "letters such values in the supplier's order where the letters agree, and a name with an initial the title has" do
+        [ [ "(A) Tokomaki", "(B) Sufolaki" ], [ "Tokomaki (A)", "Sufolaki (B)" ], [ "A_Tokomaki", "B_Sufolaki" ], %w[Type-A Type-B], [ "D'Tokomaki", "Sufolaki" ] ].each do |values|
+          expect(editions(versions(values, external_id: values.first))).to eq(%w[A B]), values.inspect
+        end
+        titled = versions([ "Tokomaki", "Sufolaki J. Third" ], external_id: "titled", title: "【PRE-ORDER】Some Studio 1:6 Tokomaki & Sufolaki J. Third")
+        expect(editions(titled)).to eq(%w[A B])
+      end
+
+      # What a variant holds stays: a letter given before the forms were
+      # read is not taken back, and its listing waits for nothing.
+      it "keeps a letter a variant holds where its value would cross it today" do
+        prepared = versions(%w[Tokomaki Sufolaki])
+        expect(editions(prepared)).to eq(%w[A B])
+        product = prepared.supplier_product
+        product.variants.find_by!(variant_key: "v0").update!(name: "(B) Tokomaki", options: { "Version" => "(B) Tokomaki" })
+        product.variants.find_by!(variant_key: "v1").update!(name: "(A) Sufolaki", options: { "Version" => "(A) Sufolaki" })
+        Imports::Intake.call(product.reload)
+        prepare(prepared.reload, force: %w[variant_values])
+
+        expect(editions(prepared)).to eq(%w[A B])
+        expect(missing(prepared)).to be_nil
+        expect(prepared.reload.state).to eq("ready")
+      end
+
       it "keeps the letters given before where an added value would cross: only the new one waits" do
         prepared = versions(%w[Tokomaki Sufolaki])
         create(:product_variant, product: prepared.supplier_product, variant_key: "v2", name: "A", options: { "Version" => "A" }, full_price: BigDecimal("300"), position: 2)
@@ -4374,6 +4420,14 @@ RSpec.describe "Proposing edition and colour of variants" do
           [ "Type B", "Type A" ] => "\"Type B\" (Character) would get the letter A here, and may state the letter B itself",
           [ "B-Sufolaki", "A-Tokomaki" ] => "\"B-Sufolaki\" (Character) would get the letter A here, and may state the letter B itself",
           [ "Mr. X", "Mr. Y", "Both" ] => "\"Mr. X\" (Character) would get the letter A here, and may state the letter X itself",
+          # Second review of #116, 1: a capital that stands alone anywhere in the value.
+          %w[Type-B Type-A] => "\"Type-B\" (Character) would get the letter A here, and may state the letter B itself",
+          [ "Ver.B Sufolaki", "Ver.A Tokomaki" ] => "\"Ver.B Sufolaki\" (Character) would get the letter A here, and may state the letter B itself",
+          [ "Type B. Sufolaki", "Type A. Tokomaki" ] => "\"Type B. Sufolaki\" (Character) would get the letter A here, and may state the letter B itself",
+          [ "Type II", "Type I" ] => "\"Type I\" (Character) would get the letter B here, and may state the letter I itself",
+          [ "Tokomaki", "E.T" ] => "\"E.T\" (Character) would get the letter B here, and may state the letter E or T itself",
+          [ "A.C", "Tokomaki" ] => "\"A.C\" (Character) would get the letter A here, and may state the letter C itself",
+          [ "Sufolaki J. Third", "Tokomaki" ] => "\"Sufolaki J. Third\" (Character) would get the letter A here, and may state the letter J itself",
           [ "Tokomaki", "Killer B", "Third" ] => nil,
           [ "Tokomaki", "Sufolaki", "Vitamin B" ] => "\"Vitamin B\" (Character) would get the letter C here, and may state the letter B itself"
         }.each_with_index do |(figures, why), index|
@@ -4393,6 +4447,129 @@ RSpec.describe "Proposing edition and colour of variants" do
             expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Regular C", "Exclusive A", "Exclusive B", "Exclusive C" ]), figures.inspect
             expect(prepared.reload.state).to eq("ready")
           end
+        end
+      end
+
+      it "gives such values their letters where they agree with the order, and reads the initial of a name the title has as part of the name" do
+        {
+          %w[Type-A Type-B] => "Types", [ "D'Tokomaki", "O’Sufolaki" ] => "Apostrophes", [ "A-Tokomaki", "Sufolaki" ] => "Hyphen",
+          [ "Sufolaki J. Third", "Tokomaki" ] => "Sufolaki J. Third & Tokomaki", [ "B: Tokomaki", "A: Sufolaki J. Third" ] => "Tokomaki & Sufolaki J. Third"
+        }.each_with_index do |(figures, character), index|
+          stub_model(character)
+          prepared = run(two({ "DLC" => extra }, { "Character" => figures }, studio: "Some Studio", character: character, external_id: "agree-#{index}"))
+
+          letters = figures.first.start_with?("B:") ? %w[B A] : %w[A B]
+          expect(editions(prepared)).to eq(letters.map { |letter| "Regular #{letter}" } + letters.map { |letter| "Exclusive #{letter}" }), figures.inspect
+          expect(prepared.reload.state).to eq("ready")
+        end
+        expect(variant_requests).to be_empty
+      end
+
+      # The supplier's description letters the figures itself where a line
+      # is a letter and the name of a value, and nothing else.
+      describe "a description that letters the figures" do
+        def described(text, figures = [ "Yoo Joonghyuk", "Kim Dokja" ], character: "Kim Dokja & Yoo Joonghyuk", **changes)
+          stub_model(character)
+          run(two({ "DLC" => extra }, { "Figure" => figures }, description: text, character: character, **changes))
+        end
+
+        it "makes the listing a person's where the order would give a figure another letter" do
+          prepared = described("A: Kim Dokja\nB: Yoo Joonghyuk")
+
+          expect(gap(prepared)).to include(
+            "The options \"DLC\" and \"Figure\" were not combined into editions such as \"Regular A\": \"Yoo Joonghyuk\" (Figure) would get the letter A here, " \
+            "and the supplier's description letters it B. Set the edition of each variant yourself."
+          )
+          expect(editions(prepared).compact.grep(/Regular|Exclusive/)).to be_empty
+          expect(step(prepared).details).not_to have_key("paired")
+          expect(prepared.reload.state).to eq("review")
+        end
+
+        it "is one line that does so: the other figure's letter need not be said" do
+          expect(gap(described("Details\nB - Yoo Joonghyuk ver.\nSize: 40cm", external_id: "one"))).to include("\"Yoo Joonghyuk\" (Figure) would get the letter A here, and the supplier's description letters it B")
+          expect(gap(described("C) Kim Dokja", external_id: "c"))).to include("\"Kim Dokja\" (Figure) would get the letter B here, and the supplier's description letters it C")
+        end
+
+        it "reads the listing where the description agrees, says more than the name, or letters something else" do
+          [ "A: Yoo Joonghyuk\nB: Kim Dokja", "A: Kim Dokja with his sword\nB: Yoo Joonghyuk on a rock", "A: Regular\nB: With bust", "Kim Dokja and Yoo Joonghyuk, back to back", nil ]
+            .each_with_index do |text, index|
+            prepared = described(text, external_id: "fine-#{index}", character: "Pair #{index}")
+
+            expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Exclusive A", "Exclusive B" ]), text.inspect
+            expect(prepared.reload.state).to eq("ready"), text.inspect
+          end
+          expect(variant_requests).to be_empty
+        end
+
+        it "reads the supplier's own labels of the values against it too, and no bare letter" do
+          labelled = described("B: Kim Dokja", [ "A: Kim Dokja", "B: Yoo Joonghyuk" ], external_id: "labelled")
+          expect(gap(labelled)).to include("\"A: Kim Dokja\" (Figure) would get the letter A here, and the supplier's description letters it B")
+
+          bare = described("B: A\nA: B", %w[A B], external_id: "bare", character: "Bare")
+          expect(editions(bare)).to eq([ "Regular A", "Regular B", "Exclusive A", "Exclusive B" ])
+        end
+
+        # The lines are part of what the step read: a description that
+        # changes makes it due, and it is read by code.
+        it "is read again once the description changes, without a model" do
+          prepared = described("A: Kim Dokja\nB: Yoo Joonghyuk")
+          expect(due(prepared)).to be_nil
+          requests = variant_requests.size
+
+          prepared.supplier_product.update_columns(description: "A: Yoo Joonghyuk\nB: Kim Dokja")
+          expect(due(prepared)).to eq("variant_values")
+          prepare(prepared.reload)
+
+          expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Exclusive A", "Exclusive B" ])
+          expect(prepared.reload.state).to eq("ready")
+          expect(variant_requests.size).to eq(requests)
+        end
+
+        # The lines are named in what the step read wherever the two options
+        # are read together, also where nothing was written yet.
+        it "is read again once the description letters the figures, where the pair waited for an entry of the shop" do
+          without_entry("Exclusive B")
+          prepared = described(nil)
+          expect(gap(prepared)).to include("The shop has no edition \"Exclusive B\"")
+          expect(due(prepared)).to be_nil
+
+          prepared.supplier_product.update_columns(description: "A: Kim Dokja\nB: Yoo Joonghyuk")
+          expect(due(prepared)).to eq("variant_values")
+          prepare(prepared.reload)
+
+          expect(gap(prepared)).to include("\"Yoo Joonghyuk\" (Figure) would get the letter A here, and the supplier's description letters it B")
+          expect(editions(prepared).compact.grep(/Regular|Exclusive/)).to be_empty
+        end
+
+        # As for the letters a value may state: a figure whose letter the
+        # variants hold is not asked about, and a figure added later gets
+        # the next letter.
+        it "goes on giving letters where the description letters otherwise a figure whose letter the variants hold" do
+          store_shop_values(editions: [ "Regular C", "Exclusive C" ], colours: [], scales: [])
+          prepared = described(nil, %w[Tokomaki Sufolaki], studio: "Some Studio", character: "Trio")
+          expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Exclusive A", "Exclusive B" ])
+          product = prepared.supplier_product
+          product.update_columns(description: "A: Sufolaki\nB: Tokomaki")
+          add(product, "v4", { "DLC" => "No", "Figure" => "Third" }, position: 4)
+          add(product, "v5", { "DLC" => "Extra Kim Dokja Bust", "Figure" => "Third" }, position: 5)
+
+          prepare(prepared.reload)
+
+          expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Exclusive A", "Exclusive B", "Regular C", "Exclusive C" ])
+          expect(prepared.reload.state).to eq("ready")
+          expect(variant_requests).to be_empty
+        end
+
+        it "moves no letter the variants hold where the description letters them otherwise later" do
+          prepared = described(nil)
+          expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Exclusive A", "Exclusive B" ])
+
+          prepared.supplier_product.update_columns(description: "A: Kim Dokja\nB: Yoo Joonghyuk")
+          prepare(prepared.reload)
+
+          expect(editions(prepared)).to eq([ "Regular A", "Regular B", "Exclusive A", "Exclusive B" ])
+          expect(gap(prepared)).to be_nil
+          expect(prepared.reload.state).to eq("ready")
         end
       end
 
@@ -4443,6 +4620,29 @@ RSpec.describe "Proposing edition and colour of variants" do
           { "DLC" => [ "No DLC", "DLC only" ] }, { "Version" => [ "Kim Dokja", "Yoo Joonghyuk" ] },
           "\"DLC\" offers an extra, but its two values (\"No DLC\" and \"DLC only\") are not read as one with it and one without"
         ],
+        # Second review of #116, 3: the extra by itself in other words.
+        "the extra's other choice is the extra alone, worded \"alone\"" => [
+          { "DLC" => [ "No", "DLC alone" ] }, { "Version" => [ "Kim Dokja", "Yoo Joonghyuk" ] },
+          "\"DLC\" offers an extra, but its two values (\"No\" and \"DLC alone\") are not read as one with it and one without"
+        ],
+        "the extra's other choice is the part alone" => [
+          { "DLC" => [ "No", "DLC Part Alone" ] }, { "Version" => [ "Kim Dokja", "Yoo Joonghyuk" ] },
+          "\"DLC\" offers an extra, but its two values (\"No\" and \"DLC Part Alone\") are not read as one with it and one without"
+        ],
+        "the extra's other choice is the extra purchased separately" => [
+          { "DLC" => [ "No", "DLC Purchased Separately" ] }, { "Version" => [ "Kim Dokja", "Yoo Joonghyuk" ] },
+          "\"DLC\" offers an extra, but its two values (\"No\" and \"DLC Purchased Separately\") are not read as one with it and one without"
+        ],
+        "the extra's other choice is the extra, separate" => [
+          { "DLC" => [ "No DLC", "DLC separate" ] }, { "Version" => [ "Kim Dokja", "Yoo Joonghyuk" ] },
+          "\"DLC\" offers an extra, but its two values (\"No DLC\" and \"DLC separate\") are not read as one with it and one without"
+        ],
+        "the other option is the size" => [
+          { "DLC" => [ "No", "Extra Bust" ] }, { "Size" => %w[M L] }, "\"Size\" says how large a version is, not which figure or version it is"
+        ],
+        "the other option's letters may be sizes" => [
+          { "DLC" => [ "No", "Extra Bust" ] }, { "Version" => %w[M L] }, "\"M\" and \"L\" (Version) may be sizes, and are not read as the supplier's letters for versions"
+        ],
         "the extra is the lighting" => [
           { "LED" => [ "No LED", "With LED" ] }, { "Version" => [ "Kim Dokja", "Yoo Joonghyuk" ] },
           "neither says how rich a version is (Regular, Deluxe or Exclusive, or an extra that is there or not)"
@@ -4492,7 +4692,28 @@ RSpec.describe "Proposing edition and colour of variants" do
         [ "Figure", [ "A: Kim", "B: Yoo", "C: Kim + Sword" ] ] =>
           "\"C: Kim + Sword\" (Figure) is not read as the set of the other values: \"sword\" is neither one of them nor a word for a set",
         [ "Figure", [ "A", "B", "C: 18+ Cast off" ] ] =>
-          "\"C: 18+ Cast off\" (Figure) is not read as the set of the other values: \"18\", \"cast\", and \"off\" are neither one of them nor a word for a set"
+          "\"C: 18+ Cast off\" (Figure) is not read as the set of the other values: \"18\", \"cast\", and \"off\" are neither one of them nor a word for a set",
+        # Second review of #116, 2: a set without a word for one is no third figure.
+        [ "Figure", [ "Kim Dokja", "Yoo Joonghyuk", "3in1" ] ] => "\"3in1\" (Figure) speaks of 3, and 2 other values are offered",
+        [ "Figure", [ "Kim Dokja", "Yoo Joonghyuk", "Everything" ] ] => "\"Everything\" (Figure) may be several figures together, and is no word for the set that is read here",
+        [ "Figure", [ "Kim Dokja", "Yoo Joonghyuk", "Collection" ] ] => "\"Collection\" (Figure) may be several figures together, and is no word for the set that is read here",
+        [ "Figure", [ "Kim Dokja", "Yoo Joonghyuk", "Ensemble" ] ] => "\"Ensemble\" (Figure) may be several figures together, and is no word for the set that is read here",
+        [ "Figure", [ "Kim Dokja", "Yoo Joonghyuk", "Random" ] ] =>
+          "\"Random\" (Figure) is not read as the name of a figure: \"random\" is a word for a kind, a part or a state of a product, or for its sale",
+        # Second review of #116, 1: the supplier's letter in a form that is no label here.
+        [ "Figure", [ "(B) Yoo", "(A) Kim" ] ] => "\"(B) Yoo\" (Figure) is not read as the name of a figure: it has a number, a bracket or another sign",
+        [ "Figure", [ "Yoo (B)", "Kim (A)" ] ] => "\"Yoo (B)\" (Figure) is not read as the name of a figure: it has a number, a bracket or another sign",
+        [ "Figure", [ "[B] Yoo", "[A] Kim" ] ] => "\"[B] Yoo\" (Figure) is not read as the name of a figure: it has a number, a bracket or another sign",
+        [ "Figure", %w[B_Yoo A_Kim] ] => "\"B_Yoo\" (Figure) is not read as the name of a figure: it has a number, a bracket or another sign",
+        [ "Figure", %w[B：Yoo A：Kim] ] => "\"B：Yoo\" (Figure) is not read as the name of a figure: it has a number, a bracket or another sign",
+        [ "Figure", [ "Type B: Yoo", "Type A: Kim" ] ] => "\"Type B: Yoo\" (Figure) is not read as the name of a figure: it has a number, a bracket or another sign",
+        [ "Figure", [ "Yoo (Ver. B)", "Kim (Ver. A)" ] ] => "\"Yoo (Ver. B)\" (Figure) is not read as the name of a figure: it has a number, a bracket or another sign",
+        [ "Figure", %w[Type-B Type-A] ] =>
+          "\"Type-B\" (Figure) would get the letter A here, and may state the letter B itself: whether that is the supplier's lettering or part of a name cannot be told",
+        [ "Figure", [ "Kim Dokja", "Yoo Joonghyuk", "Completo" ] ] =>
+          "the listing's title names \"Kim Dokja\" and \"Yoo Joonghyuk\" and not \"Completo\" (Figure): whether that is one more figure or several of them together cannot be told",
+        [ "Figure", %w[Statue Bust] ] => "\"Statue\" (Figure) is not read as the name of a figure: \"statue\" is a word for a kind, a part or a state of a product, or for its sale",
+        [ "Figure", [ "Kim Dokja", "Naughty Yoo" ] ] => "\"Naughty Yoo\" (Figure) is not read as the name of a figure: \"naughty\" is a word of the shop's editions or colours"
       }.each do |(name, ones), why|
         it "is a listing with #{ones.last.inspect} beside #{ones[0..-2].to_sentence}: no Regular C, nothing of the rule's, and the sentence says why" do
           stub_model("Kim Dokja & Yoo Joonghyuk")
@@ -4513,7 +4734,11 @@ RSpec.describe "Proposing edition and colour of variants" do
         [ "Version", [ "Kim Dokja", "Yoo Joonghyuk", "Kim Dokja & Yoo Joonghyuk" ] ] => [ "Kim Dokja & Yoo Joonghyuk", "Regular A", "Regular B" ],
         [ "Version", [ "Kim Dokja", "Yoo Joonghyuk", "Kim Dokja, Yoo Joonghyuk" ] ] => [ "Kim Dokja & Yoo Joonghyuk", "Regular A", "Regular B" ],
         [ "Figure", [ "Luffy", "Zoro", "Luffy and Zoro" ] ] => [ "Trio", "Regular A", "Regular B" ],
-        [ "Figure", [ "A: Nami", "B: Robin", "C: Nami & Robin" ] ] => [ "Trio", "Regular A", "Regular B" ]
+        [ "Figure", [ "A: Nami", "B: Robin", "C: Nami & Robin" ] ] => [ "Trio", "Regular A", "Regular B" ],
+        # Second review of #116, 2: "N in 1" with the number of the other values, and "Full set".
+        [ "Figure", [ "Kim Dokja", "Yoo Joonghyuk", "2in1" ] ] => [ "Kim Dokja & Yoo Joonghyuk", "Regular A", "Regular B" ],
+        [ "Figure", [ "Kim Dokja", "Yoo Joonghyuk", "2 in 1" ] ] => [ "Kim Dokja & Yoo Joonghyuk", "Regular A", "Regular B" ],
+        [ "Version", [ "Kim Dokja", "Yoo Joonghyuk", "Full Set" ] ] => [ "Kim Dokja & Yoo Joonghyuk", "Regular A", "Regular B" ]
       }.each do |(name, ones), (character, *first)|
         it "takes #{ones.last.inspect} for the set of #{ones[0..-2].to_sentence}: Combo and the set with the extra, no Regular C" do
           stub_model(character)

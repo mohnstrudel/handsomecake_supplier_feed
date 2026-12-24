@@ -69,6 +69,7 @@ the preparation reads, [`AI.md`](AI.md) for the model work it uses.
 | `shop_references` | What a product in the shop refers to, as last read from the shop: location, sales channels, languages, metafield definitions and their entries ([`SHOPIFY.md`](SHOPIFY.md)). |
 | `shop_pushes` | What the import did, or in a dry run would do, to the shop for a prepared product: every step with what was sent and what the shop answered ([`SHOPIFY.md`](SHOPIFY.md), "The push"). |
 | `shop_products` | Which product of the shop a prepared product is: one the shop already had (`existing`) or one the import created (`created`), how it was recognised and who said so. It is what keeps a product from being created twice; a prepared product that has one cannot be deleted. |
+| `draft_waits` | Since when a side product waits for its turn in the scheduled run (#121): one row per prepared product, written by the run the first time it passes the product over, with that run and the moment. Never changed, never deleted; it goes with its prepared product. See "The distance of side products". |
 | `exchange_rates` | ECB reference rates with their day and source. |
 
 Enumerations are check constraints in the database, not only validations.
@@ -433,6 +434,7 @@ runs inside a decision and no model is asked.
 | `join_successor` | On the product of the shop: the new listing is its successor (see "A successor listing"). Under the locks of both prepared products, with a log entry on each: the new listing becomes the product's primary listing, the old one an alias, each paired variant reads the new listing's variant, and the new listing's prepared product is held `joined`. A person's join needs the proposal to stand (the product and the new product still read the two listings it names) and a pair of variants, not the evidence; the code's join (who: `the import itself`) needs everything of the rule and one kind of evidence again, under the locks. Refused while the product of the shop is held, or the new listing's product is in the shop itself, joined already, or said to be another statue than it. |
 | `refuse_successor` | On the product of the shop: the new listing is another statue. The pair is not proposed again, and the new listing is prepared as a product of its own, with the guards against a second product of the shop as before (`possible_duplicate`, `similar_in_shop`): a refusal is no word that the shop's product is another statue. |
 | `undo_join` | A person's only: puts back what the join logged (the sources, the variants' keys and base sources, the new listing's prepared product with its hold and variants) and refuses the pair. A variant the product got since the join is withdrawn. Refused where the product reads another listing by now, or a variant it had is gone. What a maintenance run wrote in the meantime stays. A proposal opened for the product since the join names the listing it no longer reads, and lapses (`product_listing_changed`). |
+| `set_standing` | Sets the product apart from its franchise as a main or a side product, or hands it back ("as its franchise"; see "Main and side"). No prepared field: no step writes it, nothing is run for it, and it is never sent to the shop. |
 | `set_discount`, `end_discount` | Enters a fixed amount in EUR off a variant of the shop the import has paired, with an optional last day, or takes it back ([`SHOPIFY.md`](SHOPIFY.md), "Discounts"; owner, 2026-12-10). The amount is above 0 with at most two decimals, a `Float` is refused, and the last day is not before today in Europe/Berlin; where the regular price is known (the prepared price of a product the import created, or the regular price a run recorded) the amount is below it. A second entry changes the open discount in place; an unchanged one logs nothing. A discount no run wrote is closed at once when it is taken back; one that was written stays open until a maintenance run put the regular price back. Neither contacts the shop: the maintenance run writes it. A product with a discount, open or closed, keeps its link. |
 
 A closed or gone listing needs no decision any more: like one that sold
@@ -615,7 +617,8 @@ placeholder for a product without one: an image that is not approved is not
 shown there either (see "Images").
 `/admin/franchises` is the directory: confirm a proposed franchise, rename
 one, or merge a proposal into the franchise it really is, and file a
-franchise under one of the shop's categories (see "Franchises"). Confirming
+franchise under one of the shop's categories (see "Franchises"), and say
+of each whether it is a main or a side franchise ("Main and side"). Confirming
 or merging changes the state of the franchise's products at once; a changed
 name reaches their titles with their next preparation, because nothing is
 run from there. Where pushes from the admin interface are released,
@@ -719,17 +722,27 @@ has a value in both. The lists are closed; every word has an example in
   or after it ("DLC: No", "Bonus: none"), and a noun before "not included".
   Present: a noun first, or `with` and a noun ("With DLC", "Extra … bust",
   "Bonus head"), or `yes`. A negation in any other place is not read as
-  either, and neither is a value with `only` ("DLC only" is the extra
-  alone). A bare "No", "None", "Without" or "Yes" counts only where the
-  option's name is a noun or the other value names one. Absent is
-  `Regular`, present `Exclusive`, whatever their order.
-* **The which-one option** has at least two values that are no set and at
+  either, and neither is a value that offers the extra by itself (`only`,
+  `alone`, `separate`, `separately`, `just`: "DLC only", "DLC part alone",
+  "DLC purchased separately"), that has a word of its sale or stock (`sold`,
+  `out`, `stock`, `order`, `preorder`, `pre`, `available`, `unavailable`,
+  `free`, `sale`, `discount`, `early`, `bird`, `purchased`) or of a size
+  (`size`, `small`, `large`, `big`, `mini`, `medium`: "Extra large" is no
+  extra), or a number or a bracket ("Bonus (early bird)"). A bare "No",
+  "None", "Without" or "Yes" counts only where the option's name is a noun
+  or the other value names one. Absent is `Regular`, present `Exclusive`,
+  whatever their order.
+* **The which-one option** is not called `Size`, `Sizes`, `Scale` or
+  `Height`, and has at least two values that are no set and at
   most one set. **A set** consists of the words for one (`set`, `combo`,
   `bundle`, `both`), the names and the letters of the other values, what
-  joins them (`&`, `+`, `,`, `/`, `×`, `x`, `and`), `of`, `the` and a count
-  that is theirs (`both`, `two`, `2`, `three`, `3`), and nothing else; where
+  joins them (`&`, `+`, `,`, `/`, `×`, `x`, `and`), `of`, `the`, `full` and
+  a count that is theirs (`both`, `two`, `2`, `three`, `3`, and "N in 1":
+  "2in1", "2 in 1", "3-in-1"), and nothing else; where
   it names other values it names all of them ("Kim Dokja & Yoo Joonghyuk",
-  "A+B", "C: Nami & Robin" beside "A: Nami" and "B: Robin", "Set of two").
+  "A+B", "C: Nami & Robin" beside "A: Nami" and "B: Robin", "Set of two",
+  "Full set"). "3in1" beside two figures speaks of another number, and is
+  a person's.
   A value that joins names or has a word of a set and is no such set
   ("C + LED", "A + Bonus head", "C (18+)", "Deluxe Set", "A+B with DLC",
   two of three figures, names that are no other value) is no further
@@ -737,11 +750,30 @@ has a value in both. The lists are closed; every word has an example in
   a word for several figures that is no word of a set (`all`, `duo`,
   `trio`, `pair`, `pack`, `double`, `triple`, `twin`, `twins`, `couple`,
   `together`, `team`, `group`, `full`, `complete`, `whole`, `figures`,
-  `characters`, `statues`, `pieces`, `pcs`), that names another value and
+  `characters`, `statues`, `pieces`, `pcs`, `everything`, `collection`,
+  `ensemble`), that names another value and
   adds to it ("Kim Dokja Bust" beside "Kim Dokja"), that is the same name
   as another, or that says what it comes with or without. No value is one code reads as a written-out
   edition or a colour of the shop, none has a word of a tier or a noun of
-  the extra; and for every value that is no set there is evidence that it
+  the extra. **A value that is no letter must look like a name**, and what
+  does not is a person's by default (second review of #116: a list of
+  words that are no name always misses one): every word of it is letters,
+  with a full stop, a hyphen or an apostrophe inside or behind them
+  ("C.C.", "K-On", "D'Artagnan"); a number passes only where the listing's
+  title has the value whole ("Android 18"), a bracket or another sign
+  never ("(B) Yoo", "Yoo (Ver. B)", "B_Yoo", "Type B: Yoo", "Kim Dokja
+  (Sold out)"); and it has no word of the trade: of the supplier's for a
+  kind, a part or a state of a product (`Imports::VariantPair::TRADE`:
+  "Statue" / "Bust", "Painted" / "Unpainted kit", "Battle damage", "Head
+  A", "Random"), of the sale or of a size (the two lists of the tier
+  option), nor a word of three letters or more of the shop's own editions
+  and colours ("Naughty Kim" in a shop that has `Naughty`). Bare letters
+  that may be sizes ("M" / "L", only S, M and L) are no letters of
+  versions, unless the option is called `Figure` or `Character`. Where the
+  listing's title names two of the values or more and not another, that
+  one may be a word for several of them together that no list has
+  ("Completo"), and the listing is a person's. And for
+  every value that is no set there is evidence that it
   is one of several: a letter (bare after the filler words, or the
   supplier's label: "A", "Version B", "A: Kim Dokja", "B) Yoo", "C -
   Third"; "C.C." and "D.Va" are names), every word of the value in the
@@ -755,7 +787,21 @@ has a value in both. The lists are closed; every word has an example in
   the wider reading of check 10 ("Type B" first, "B-Yoo", "Mr. X",
   "C.C."), is not given: whether that is the supplier's lettering or part
   of a name is not sure, and the listing is a person's, with that reason
-  (a letter a person set for the value is their word, and stands).
+  (a letter a person set for the value is their word, and stands). The
+  letters a value may state are one list for this check, for check 10 of
+  one option and for the lines of the letters
+  (`Imports::VersionLines.letters_in`): the letter of each form the lines
+  read ("(B) Yoo", "Yoo (B)", "[B] Yoo", "B_Yoo", "B：Yoo") and every
+  capital that stands alone in the value ("Type-B", "Type B: Yoo", "Yoo
+  (Ver. B)", "E.T"); the initial of a name ("Monkey D. Luffy") is none
+  where the listing's title has the name with it. For one option this
+  holds for a letter that is new: what a variant holds stays, and the
+  step's input is the same, so that no record becomes due. Nor is a letter
+  given against the supplier's description: where a line of it is a letter
+  and nothing but the name of a value ("A: Kim Dokja"), and the order
+  would give that value another letter, the listing is a person's (the
+  description's lines are part of the step's input for two options read
+  together).
   The letter belongs to the value: what a variant with the value holds
   fixes it, a name the rule gave and a person's edition alike, where that
   is a tier with a letter or a bare letter ("Regular A" set by hand on one
@@ -1204,7 +1250,11 @@ this order, per letter:
    ("A：Tokomaki", "A_Tokomaki"), and as a capital letter alone before or
    behind the words ("A with LED", "Tokomaki A", "Type A"). A value that
    states another letter than the variant holds gives nothing, in any of
-   these forms: nothing says which of the two the words belong to. The
+   these forms: nothing says which of the two the words belong to. Nor
+   does a value with a capital that stands alone in a form that is not
+   read ("Yoo (Ver. B)", "Type B: Yoo", "Type-B"; #116): nothing says
+   whose letter it is, and the line would repeat it ("A: Yoo ( B)"). The
+   initial of a name ("Monkey D. Luffy") is no such capital. The
    price of the last form: a name that ends in a capital letter alone
    ("Mr. X") states that letter and gives no line for another.
 2. **A labelled line of the supplier's description** (`description`): a
@@ -1217,7 +1267,10 @@ this order, per letter:
    known), with every letter from A up to it labelled too. "A) Figure
    body / B) Base / C) Effect parts" beside the versions A and B lists
    parts, not versions, and gives nothing. A stray label is no such list
-   ("P.S. …", "H: 45cm").
+   ("P.S. …", "H: 45cm"). The letter of a figure of a tier ("Regular A",
+   "Exclusive A"; #116) gets no line that has a word for a tier ("A:
+   Regular version"): the description labels its lines for the other
+   option with the same letters.
 3. Otherwise there is no line. The step notes `version_lines_missing` with
    the letters, and nothing waits (owner, 2026-12-23: a hint, so that a
    person can add the text).
@@ -2390,6 +2443,64 @@ owner's words, such a product is created as a draft where nothing else
 stands in its way, since the person decided the franchise and its
 category.
 
+### Main and side
+
+Each franchise is a main franchise of the shop or a side one, and a person
+says which (#121; owner, 2026-12-23: "Ja, so eine Einstellung pro Franchise
+finde ich gut."). The scheduled run reads it for one thing, the distance
+it keeps between side products ("The distance of side products").
+
+* **A franchise** has `standing`: `main`, `side`, or nothing, with who said
+  it and when (`standing_set_by`, `standing_set_at`). Nothing means "not
+  sorted", and counts as side.
+* **A product** follows its franchise. A person can set one product apart
+  on its page ("Main or side", beside the franchise): `main`, `side`, or
+  "as its franchise" again. That is `prepared_products.standing`, written
+  by `Imports::Decisions#set_standing` under the product's lock and logged
+  in `import_decisions`. It is no prepared field: no step writes it, so it
+  has no origin and no lock, like a hold.
+* **One reader**: `Imports::Standing.of(prepared)` gives `main` or `side`
+  and whose word it is (`product`, `franchise`, `not_sorted`,
+  `no_franchise`). A product without a franchise counts as side.
+* **The sorting** is the column "Main or side" of the page "Franchises":
+  two radio buttons per row and one button, "Save the sorting", for the
+  whole table (`Franchises::Directory#sort`). The form sends, beside each
+  choice, what the page showed for the row, and a save writes only a
+  person's word: a row they changed, and the preselected proposal of a row
+  nobody had sorted. A row they left as the page showed it is not written,
+  so a page loaded earlier never puts back what another person saved
+  since; an unsorted row somebody sorted otherwise meanwhile stays, and the
+  message names it. A value that is neither main nor side, or a form that
+  does not say what its page showed, saves nothing. A franchise that has
+  the standing already keeps who said it.
+* **The proposal** is what the form preselects for a franchise nobody
+  sorted: `main` where the shop has 5 or more products of the franchise
+  (`Imports::Standing::PROPOSE_MAIN_FROM`), otherwise `side`. The number is
+  what the latest reading of the shop's references counted for the
+  franchise's entry (the tally of its products' categories, so a product
+  without a category is not in it); the page asks the shop nothing. It is a
+  hint: nothing is stored until a person saves, and the page says so.
+* **A new franchise** is "not sorted". The page lists proposed franchises
+  first, then confirmed ones the shop has no entry for, then the other
+  franchises nobody sorted, then the rest, each group by name.
+  "Confirm" of a proposed franchise asks for main or side beside the
+  category, with `side` preselected (as built, not the owner's words); such
+  a row has no radio buttons of the table's form, and the page counts as
+  "not sorted yet" only the rows that form can save.
+* **A merge** keeps the remaining franchise's standing. Where nobody
+  sorted the remaining one, it takes the merged franchise's, with who said
+  it and when, so that merging the only main franchise away does not end
+  the distance of side products unsaid. Where one was main and the other
+  side, the message says which holds and where to change it.
+
+No model, count, title or character sorts a franchise or a product, and no
+migration, seed, task or reading of the shop sets a standing. The standing
+is in no step's input, is not part of the plan and is never sent to the
+shop; the API, the feeds and the MCP endpoint do not carry it. Saving the
+sorting changes the directory alone: no product's state changes, nothing is
+run or queued. Setting one product apart is a decision, so a dry run made
+before it is no basis for a write any more (`Shopify::Preview`).
+
 ## The scheduled run
 
 `bin/rails imports:automate` is the entry point for Heroku Scheduler, every
@@ -2637,6 +2748,7 @@ a person:
 | Code | It waits because |
 | --- | --- |
 | `not_ready` | It is no longer ready, is held, or is not eligible (not counted as waiting). |
+| `side_waited_out` | It is a side product that waited 14 days for its turn: the run no longer creates it, and a person decides ("The distance of side products"). Asked second, before every other reason, so that the product stays on its list whatever else is open; its sentence names the other reason too. |
 | `old_at_first_sight` | Its listing was old at first sight ("What a run takes"). `candidates` leaves it out already (not counted as waiting); asked again under the lock, because the run's own dry run may read the listing again and date its first picture. |
 | `in_shop` | The shop has it: completing it is a person's push (decision D). |
 | `attempted` | The scheduled run set out to create it before: a second attempt is a person's push. |
@@ -2649,7 +2761,8 @@ a person:
 | `not_a_creation` | Its dry run would not create it. |
 | `step_not_planned` | A step of its dry run could not be planned: Seal without exactly one rule of the name, a group this app cannot fill, or Seal could not be asked. |
 | `draft_would_lack` | Its dry run noted something other than `selling_plan_through_seal` and `other_statue_in_shop` (`DraftCheck::NOTES_THAT_PASS`, an allow-list): a missing translation, metafield, type or warehouse location, an instalment plan a person adds, a missing scope, a studio the shop lacks (decision E), a new listing that is sold out, or any note added later. |
-| `preparation_due` | A step whose result is sent with the creating write would run now (`Imports::Pipeline#due_for_creation`: the lines of the letters, #117; the content review, #120, where a step found a picture that is not the reviewed file or the listing's images changed): the run prepares the product first and creates nothing without what the step writes. Asked last, for a product nothing else holds back; a dry run made while the step is due is blocked for the same and shows as `dry_run_blocked`. |
+| `preparation_due` | A step whose result is sent with the creating write would run now (`Imports::Pipeline#due_for_creation`: the lines of the letters, #117; the content review, #120, where a step found a picture that is not the reviewed file or the listing's images changed): the run prepares the product first and creates nothing without what the step writes. Asked for a product nothing else but its turn (the row below) holds back; a dry run made while the step is due is blocked for the same and shows as `dry_run_blocked`. |
+| `side_distance` | It is a side product whose turn has not come: the run passes it over, and creates it once three main products went out or a day passed ("The distance of side products"). |
 
 The write rests on a dry run of this run: the product's latest push where
 this run made it, at most 10 minutes ago (`Drafts::FRESH`), never one of an
@@ -2726,6 +2839,115 @@ is a completion: a person's (decision D).
 **Who it contacts.** The shop, with queries for the dry run and the
 mutations of the creation; Seal, to append a pre-order to its rule, as a
 person's push does. Not the supplier, in the write.
+
+### The distance of side products
+
+Side products are not created several in a row (#121; the setting per
+franchise and the list a person decides: owner, 2026-12-23: "Ja, so eine
+Einstellung pro Franchise finde ich gut. Und aus der Stau-Liste nichts
+veröffentlichen, das entscheide ich dann manuell"). Whether a product is
+main or side is `Imports::Standing` ("Main and side");
+`Imports::Automation::Spacing` says whether a side product may go now, from
+the database alone. The rule only holds back: it never makes the run create
+anything, and every check and limit of "The drafts" stays.
+
+**The rule.** It holds once a person sorted at least one franchise as main;
+until then the run creates as before. Then the run creates a side product
+only where
+
+* no side product went out in the last 24 hours, or
+* at least 3 main products went out after the last side one.
+
+A main product is never held. The numbers are constants of the rule
+(`Spacing::MAINS_BETWEEN`, `SIDE_EVERY`, `WAIT_LIMIT`), not settings.
+
+**What went out.** The products the import created (`shop_products` with
+the origin `created`, by the time of creation and then the ID): the
+scheduled run's and a person's alike, so a side product a person pushes
+closes the turn for the next. A product the shop had before does not count.
+Main or side is read now, so a franchise a person sorts anew counts as what
+it is. An attempt of the run whose outcome is not known (`scheduled_drafts`
+open, `failed` or `unknown`) counts as a side product that went out where
+it was one, also once a person found the draft in the shop and linked it,
+and does not count as a main product: in doubt, more distance. A day is 24 hours, not a
+calendar day.
+
+**What the rule counts, and what it does not promise.** It counts
+products as they are created, as drafts, not as they go live: the
+activation knows no main or side. So two side products can still stand
+next to each other in the shop where the main drafts between them were not
+activated yet, a person's drafts above all (the run activates only its own;
+"The activations"). And where no main product is created, the 24 hours
+alone open the gate: one side product a day, one after the other.
+
+**What the run does.** It takes the candidates newest listing first, as
+before. A side product whose turn has not come is passed over
+(`side_distance`): no dry run of the drafts, no reading of its listing, no
+attempt, nothing against a limit, and the run goes on with the next
+candidate, so main products behind it are created. The run counts what it
+passed over (`drafts_spaced`) and says so in a note. The distance is asked
+last, after every other reason of the product, and again before the
+attempt's row.
+
+**The wait.** The first time the run passes a product over, it writes since
+when it waits (`draft_waits`, one row per product; `Drafts` is its only
+writer, and no row is ever changed or deleted). From 14 days after that
+moment the product is `side_waited_out`: the run creates it no more,
+whatever the distance says, also while no franchise is main. From then on
+it is a person's, product by product (owner, 2026-12-23: "Und aus der
+Stau-Liste nichts veröffentlichen, das entscheide ich dann manuell"):
+nothing hands the list back to the run in bulk. What ends it:
+
+| A person | Then |
+| --- | --- |
+| pushes the product | It is created like any product; a person's push is never held back. |
+| pauses or excludes it | It leaves the list. |
+| marks that product itself as a main product ("Main or side" on its page) | The run creates it at its next turn, like any main product. |
+
+Sorting its franchise as main does not end it, nor does a merge into a
+main franchise or another franchise for the product: the product then
+counts as main for the distance of the others, and still waits for its
+person. Its page says so beside "Main or side", in every stage, and the
+page "Franchises" says so under "Main or side". There is no button that
+puts a product back in line, and no time limit moves: a product a person
+marked as main and hands back to its franchise later is a person's again.
+The 14 days count from the first pass-over whatever happened in between (a
+pause, a reason that held the product for a while).
+
+A product that waited out stays on its list ("side product that waited 14
+days, yours to decide") until a person decides, also where something else
+is open by then: its dry run is blocked because the pre-order closed, a
+translation is missing, somebody is at it. `side_waited_out` is asked
+before those reasons, its sentence names the other one ("Something else is
+open too: …"), and `DraftCheck#verdicts` lists such a product after the
+candidates although its latest dry run would create nothing.
+
+**The dry runs.** The run makes no dry run for a product that waited out:
+it would never create it, and a person's button makes one
+(`DryRuns#due_ids`). A side product the run passed over keeps its dry run
+fresh like every candidate, but after all the others, so that it does not
+cost a main product its place within the run's limit.
+
+**What the pages count.** `DraftCheck#verdicts` walks the candidates in the
+run's order and counts each product it lets through as created: of four
+side products in line, one is "would be created" and three wait; a side
+product behind three main ones is "would be created" with them. The page of
+the scheduled runs, the filters of Shop import ("side product, its turn has
+not come", "side product that waited 14 days, yours to decide") and the
+daily report read that. A product's page says the sentence beside "Main or
+side" where the run passes the product over, in a stage that creates
+drafts. The sentence says only what is so: which products were created
+since the last side one, which stand before it in line, and of an attempt
+without a known outcome that it is one. A row of Shop import names "main
+product" or "side product" while the rule holds; the page "Franchises" says
+whether the run keeps the distance now, and that it creates nothing by
+itself where its stage creates no drafts, no shop is named for its writes
+or an administrator stopped them.
+
+**What it leaves alone.** The activation (`Imports::Automation::Activations`)
+knows no main or side: a draft is activated as before. The preparation and
+the stock are untouched. Nothing is sent to the shop for it, no model is
+asked, and the supplier is not contacted.
 
 ### The activations
 
@@ -3026,7 +3248,8 @@ run, model calls; dry runs that would create, complete, were blocked, had
 nothing to send, were left to a person or wait; listings its dry runs asked
 the supplier for again (`listings_read`, a refused or failed reading
 included); in the stages `drafts` and `activate`, drafts created, incomplete, failed and
-blocked, left to a person and waiting; in the stage `activate`, activations
+blocked, left to a person and waiting, and side products passed over because
+their turn had not come (`drafts_spaced`); in the stage `activate`, activations
 done, incomplete, failed and blocked, drafts with nothing to send, left and
 waiting; where the stock is released
 (`keeps_stock`), stock writes done, incomplete, failed and blocked, products

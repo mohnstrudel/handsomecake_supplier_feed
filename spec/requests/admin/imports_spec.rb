@@ -581,6 +581,25 @@ RSpec.describe "Admin shop import", type: :request do
         expect(cells("Facts Statue").fetch("state").text.squish).to eq("review")
       end
 
+      # #121: until a franchise is main the rule does not hold, and a row says nothing of it (the example above).
+      it "names main or side on a row once a franchise is main: as its franchise, as the product's own word, and side where nobody said" do
+        elden = Franchise.find_by!(name: "Elden Ring")
+        Franchises::Directory.new.set_standing(elden, "main", by: admin.email)
+        prepared("Main Statue", studio: "Dragon Studio", franchise: elden)
+        prepared("Apart Statue", franchise: elden, standing: "side")
+        prepared("Unsorted Statue", franchise: create(:franchise, name: "New Arrival"))
+        prepared("Bare Statue", studio: nil)
+        facts = ->(name) { cells(name).fetch("product").text.squish }
+
+        get admin_imports_path
+
+        expect(facts.call("Main Statue")).to start_with("Main Statue Dragon Studio · Elden Ring · main product ")
+        expect(facts.call("Apart Statue")).to include("Elden Ring · side product")
+        expect(facts.call("Unsorted Statue")).to include("New Arrival · side product")
+        expect(facts.call("Bare Statue")).to include("side product")
+        expect(shopify_requests).to be_empty
+      end
+
       it "leads a joined product to the product it went into" do
         old = prepared("Old Statue", state: "ready")
         fresh = create(:prepared_product, title: "Joined Listing", state: "excluded", hold: "joined",

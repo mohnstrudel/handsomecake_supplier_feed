@@ -264,7 +264,7 @@
     <% if (more = report_more(list)) %><p><%= more %>.</p><% end %>
   <% end %>
   <% if (waiting_drafts = drafts["waiting"]) %>
-    <p>Would be created now: <%= waiting_drafts["would_create"] %><%= "; waiting: #{report_counts(waiting_drafts['by_reason'])}" if waiting_drafts["by_reason"].present? %>.</p>
+    <p>Would be created now: <%= waiting_drafts["would_create"] %><%= ". Waiting: #{report_draft_reasons(waiting_drafts['by_reason'])}" if waiting_drafts["by_reason"].present? %>.</p>
     <% if waiting_drafts.dig("next", "items").present? %>
       <ul>
         <% waiting_drafts.dig("next", "items").each do |item| %><li>next: <%= render "product", item: item, extra: nil %></li><% end %>
