@@ -83,6 +83,18 @@ RSpec.describe ShopInventoryJob do
     expect(file.reload).to have_attributes(worked?: true, checked_reading: reading, others_changed_count: 0)
   end
 
+  it "says nothing about a stock file where the reading was closed while it read" do
+    read_shop_references("ShopInventory" => shopify_ok(shop_inventory([ inventory_variant(1) ])))
+    allow(InventoryFiles::Check).to receive(:note!)
+    reading = request
+    allow(ShopInventoryReading).to receive(:find_by).with(id: reading.id).and_return(reading)
+    allow(reading).to receive(:complete!).and_return(false)
+    described_class.perform_now(reading.id)
+
+    expect(reading).to have_received(:complete!)
+    expect(InventoryFiles::Check).not_to have_received(:note!)
+  end
+
   it "keeps nothing of a reading that was not complete, says why, and leaves the complete one" do
     read_shop_references("ShopInventory" => shopify_ok(shop_inventory(variants)))
     first = request

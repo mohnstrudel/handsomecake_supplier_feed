@@ -2507,6 +2507,10 @@ others: kept, downloaded, imported by a person, checked.
 * A file that was downloaded can be imported later, whatever changed since.
   Only `On hand (current)` stands against that. The page asks to import it
   soon.
+* An order the shop already has and StoreMate does not know yet when the
+  export is made counts twice: as committed in the shop and as a free unit.
+  Only an export made some time after the last order, once StoreMate shows
+  it, rules that out; the code cannot see it.
 * A purchase that StoreMate does not have is no unit of the owner's here.
 * A name in the header line the shop spells differently is found by a
   person's eye, or by the try.

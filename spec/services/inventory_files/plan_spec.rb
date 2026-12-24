@@ -104,6 +104,10 @@ RSpec.describe InventoryFiles::Plan do
       plan = ready(rows: [ file_row(1, "Orrin", policy: "CONTINUE", level: [ 2, 2, 0 ]), file_row(3, "Mira", policy: "CONTINUE") ])
 
       expect([ numbers(plan), plan.selling_on.map(&:variant_id) ]).to eq([ { 1 => [ 2, 0 ] }, [ "gid://shopify/ProductVariant/1" ] ])
+
+      # One that is not tracked is named once, under that.
+      store_inventory([ file_row(1, "Orrin", policy: "CONTINUE", tracked: false) ])
+      expect([ stock_plan.selling_on, stock_plan.untracked.size ]).to eq([ [], 1 ])
     end
 
     it "names a variant whose units are not sure instead of setting it to 0" do
@@ -117,6 +121,8 @@ RSpec.describe InventoryFiles::Plan do
       plan = ready(rows: rows, purchases: [ bought(1, variant: 9, product: 9, units: storemate_units(linked: 1)) ])
 
       expect([ numbers(plan), beside(plan) ]).to eq([ { 22 => [ 2, 0 ] }, { 1 => :numbers, 21 => :cells } ])
+      store_inventory(rows.drop(1).unshift(file_row(1, "Orrin", level: [ 2, 1, -1 ])))
+      expect(beside(stock_plan)).to include(1 => :numbers)
     end
   end
 

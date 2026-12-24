@@ -61,6 +61,38 @@ RSpec.describe InventoryFiles::Check do
     expect(found(orrin([ 0, 0, 0 ]), *rest.first(2), file_row(3, "Mira", level: [ 0, 0, 0 ]))).to have_attributes(worked?: true, checked_at: checked_at, others_changed_count: 0)
   end
 
+  it "keeps a row that was right once, while another of the file is still looked for" do
+    store_inventory([ orrin([ 2, 3, 1 ]), *shop_rows(deluxe: [ 2, 2, 0 ]).drop(1) ])
+    use_export(usual_purchases)
+    both = stock_maker.one_product("gid://shopify/Product/2")
+    travel 1.minute
+    outcomes = ->(regular, deluxe) { read_shop_again([ orrin([ 2, 3, 1 ]), *shop_rows(regular: regular, deluxe: deluxe).drop(1) ]) .then { travel 1.minute } || both.reload.rows.map(&:outcome) }
+
+    expect(outcomes.([ 1, 1, 0 ], [ 2, 2, 0 ])).to eq(%w[as_said not_changed])
+    # The regular one is sold and shipped before the shop is read again.
+    expect(outcomes.([ 0, 0, 0 ], [ 0, 0, 0 ])).to eq(%w[as_said as_said])
+    expect(both).to be_worked
+  end
+
+  it "notes nothing for a file another one has taken the place of meanwhile" do
+    InventoryFile.where(id: file.id).update_all(others: nil)
+    store_inventory([ orrin([ 0, 1, 1 ]), *rest ])
+
+    described_class.new(file, shop_list).note!
+    expect(file.reload).not_to be_checked
+  end
+
+  it "takes no undo and no whole file for a try" do
+    found(orrin([ 0, 1, 1 ]), *rest)
+    worked = -> { InventoryFile.worked(shop_domain: file.shop_domain, location_id: file.location_id, location_name: file.location_name) }
+    expect(worked.call).to eq(file)
+
+    [ { kind: "whole" }, { kind: "reverse", reverse_of_id: file.id, storemate_upload_id: nil } ].each do |other|
+      InventoryFile.where(id: file.id).update_all(other)
+      expect(worked.call).to be_nil
+    end
+  end
+
   it "names every other variant with another number on hand, one that is gone included, and leaves one alone that was only ordered" do
     kept = file_row(3, "Mira", sku: "MIRA", level: [ 0, 0, 0 ])
     result = found(orrin([ 0, 1, 1 ]), file_row(21, "Tavi", product: 2, sku: "TAVI-R", options: { "Edition" => "Regular" }, level: [ 4, 5, 1 ]), kept)
@@ -82,6 +114,15 @@ RSpec.describe InventoryFiles::Check do
     expect(file.reload).not_to be_worked
     expect(file.confirm_others!(by: "anna@example.com", checked_reading_id: file.checked_reading_id)).to be(true)
     expect(file.reload).to have_attributes(worked?: true, others_confirmed_by: "anna@example.com")
+    # Said once, by one person.
+    expect(file.confirm_others!(by: "ben@example.com", checked_reading_id: file.checked_reading_id)).to be(false)
+    expect(file.reload.others_confirmed_by).to eq("anna@example.com")
+  end
+
+  it "takes no such word where nothing else changed" do
+    found(orrin([ 0, 1, 1 ]), *rest)
+
+    expect(file.confirm_others!(by: "anna@example.com", checked_reading_id: file.checked_reading_id)).to be(false)
   end
 
   it "looks at the latest file only, and only with a reading started after it, of its shop and location" do

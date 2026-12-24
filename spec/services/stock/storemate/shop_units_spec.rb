@@ -87,6 +87,14 @@ RSpec.describe Stock::Storemate::ShopUnits do
     expect(of(units(rows, at: now), 21)).to eq(2)
   end
 
+  it "names a stray unit in a warehouse nobody decided about as well: it may be a free one" do
+    found = units([ storemate_row(1, product_full_title: "Made-up Stray", variant_sku: "STRAY", units: storemate_units(free: 1)) ])
+    StoremateWarehouse.delete_all
+
+    expect(found.unplaced.map(&:id)).to eq([ "purchase 1" ])
+    expect(Stock::Storemate::Holdings.new(@upload).shop_units(variants, read_at: now).unplaced.map { |entry| [ entry.id, entry.free ] }).to eq([ [ "purchase 1", 1 ] ])
+  end
+
   it "names what belongs to no product of the shop, and every row that could not be read" do
     found = units([
       storemate_row(1, product_full_title: "Made-up Stray", variant_sku: "STRAY", units: storemate_units(free: 2)), storemate_row(2, amount: 1),

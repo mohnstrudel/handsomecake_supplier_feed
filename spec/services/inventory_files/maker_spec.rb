@@ -94,6 +94,21 @@ RSpec.describe InventoryFiles::Maker do
     use_export(usual_purchases)
     allow(StoremateUpload).to receive(:current).and_return(upload)
     expect(refusal { stock_maker.one_product(orrin) }).to eq([ :upload_partly ])
+    # Another export came into use between finding the one and holding it.
+    old = StoremateUpload.where(state: "replaced").last || upload
+    allow(StoremateUpload).to receive(:current).and_return(old)
+    allow(old).to receive_messages(lock!: old, in_use?: false)
+    allow(Stock::Storemate::Holdings).to receive(:new).and_raise("an export that is out of use was read")
+    expect(refusal { stock_maker.one_product(orrin) }).to eq([ :upload_partly ])
+  end
+
+  it "holds off another file and every decision about the older products while it works" do
+    sent = []
+    ActiveSupport::Notifications.subscribed(->(*, payload) { sent << payload[:sql] }, "sql.active_record") { stock_maker.one_product(orrin) }
+
+    expect(described_class::LOCK).to eq(OlderProducts::Decisions::LOCK)
+    held = sent.index("SELECT pg_advisory_xact_lock(#{described_class::LOCK.join(', ')})")
+    expect(held).to be_present.and be < sent.index { |sql| sql.include?("older_product_decisions") }
   end
 
   it "says who, or makes nothing" do
@@ -128,7 +143,11 @@ RSpec.describe InventoryFiles::Maker do
 
     it "gives the file as it was kept" do
       expect(stock_maker.text(file)).to eq(InventoryFiles::Csv.generate(file.rows, location: "Main Warehouse"))
-      expect(stock_maker.text(file).lines.last).to eq("made-up-orrin,Made-up Saga - Orrin | by Nimbus Studio,Title,Default Title,,,,,ORRIN,Main Warehouse,,0,1,2,3,1\n")
+      # A file with the columns of an earlier version is not written with today's.
+      InventoryFile.where(id: file.id).update_all(format: 0)
+      expect(refusal { stock_maker.text(file.reload) }).to eq([ :file_out_of_date ])
+      InventoryFile.where(id: file.id).update_all(format: InventoryFiles::Csv::FORMAT)
+      expect(stock_maker.text(file.reload).lines.last).to eq("made-up-orrin,Made-up Saga - Orrin | by Nimbus Studio,Title,Default Title,,,,,ORRIN,Main Warehouse,,0,1,2,3,1\n")
     end
 
     it "gives none that says another thing than a file made now" do
@@ -203,6 +222,26 @@ RSpec.describe InventoryFiles::Maker do
       expect(refusal { stock_maker.reverse(file.reload) }).to eq([ :other_location ])
       travel 25.hours
       expect(refusal { stock_maker.reverse(file) }).to eq([ :reading_old, :other_location ])
+    end
+
+    it "needs a reading of this shop, with all its variants" do
+      file = tried
+      ShopInventoryItem.where(shopify_variant_id: "gid://shopify/ProductVariant/3").delete_all
+      expect(refusal { stock_maker.reverse(file) }).to eq([ :reading_partly ])
+      ShopInventoryReading.update_all(shop_domain: "another-shop.myshopify.com")
+      expect(refusal { stock_maker.reverse(file) }).to eq([ :no_reading ])
+    end
+
+    it "leaves a variant out that the import keeps, and one whose cells would run as a formula" do
+      file = tried
+      list = shop_list
+      kept = list.variants.map { |variant| variant.with(kept: true, linked: false) }
+      allow(list).to receive(:variants).and_return(kept)
+      expect(InventoryFiles::Reversal.new(list: list, file: file)).to have_attributes(rows: [], left_out: { kept: 1 })
+
+      travel 1.minute
+      read_shop_again([ file_row(1, "Orrin", sku: "=ORRIN", level: [ 0, 1, 1 ]) ])
+      expect(InventoryFiles::Reversal.new(list: shop_list, file: file)).to have_attributes(rows: [], left_out: { cells: 1 })
     end
 
     it "leaves a row out that the shop never took, or whose variant is gone, is kept by the import or is not counted any more" do

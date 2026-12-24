@@ -44,7 +44,7 @@
       </li>
     <% end %>
   </ul>
-  <p class="px-4 pb-4 text-sm text-muted">Order matters: first <%= link_to "read the shop's inventory", admin_shop_inventory_path, class: "underline" %>, then upload the two StoreMate files on the page <%= link_to "Purchases", admin_storemate_uploads_path, class: "underline" %>. An order that comes in between could otherwise be counted wrongly.</p>
+  <p class="px-4 pb-4 text-sm text-muted">Order matters: first <%= link_to "read the shop's inventory", admin_shop_inventory_path, class: "underline" %>, then upload the two StoreMate files on the page <%= link_to "Purchases", admin_storemate_uploads_path, class: "underline" %>. Before you export, check that StoreMate already shows your latest orders: a unit just sold would otherwise count as free.</p>
 </section>
 
 <%= render "admin/inventory_files/units", plan: plan if plan.unplaced.any? %>
