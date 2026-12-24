@@ -31,18 +31,21 @@ module Ai
         @workspace = workspace
       end
 
-      # analysis: the output of Ai::Tasks::AnalyzeProduct. material: the
+      # analysis: the output of Ai::Tasks::AnalyzeProduct. description: the
+      # lines of the supplier's description code kept
+      # (Imports::ListingDescription#long_lines); none where it kept none, and the
+      # text is then written from the rest of the data. material: the
       # product's material, the one its title names; it is sent only where
       # the wording says so. verdicts: the gallery as the content review
       # left it (Ai::Tasks::ReviewGallery::Verdict, in gallery order); its
       # approved images are the photos, shown only where the wording says so.
-      def call(product, analysis:, material: nil, verdicts: [])
+      def call(product, analysis:, description:, material: nil, verdicts: [])
         photos = @wording.photos_in_data ? Photos.parts(verdicts, workspace: @workspace) : []
         # Without a photo to show, the text alone is sent, as the wording
         # without photos sends it: no sentence about photos, and the version
         # and the cache key of that wording.
         wording = photos.empty? ? @wording.with(photos_in_data: false) : @wording
-        request = Prompts::ProductCopy.request(product, facts: facts(product, analysis, material), model: @model, wording: wording, photos: photos)
+        request = Prompts::ProductCopy.request(product, facts: facts(product, analysis, material), description: description, model: @model, wording: wording, photos: photos)
         result = @client.call(request, product: product)
         if result.refused?
           return Result.new(copy: nil, word_count: nil, refusal: result.refusal, cached: result.cached?, wording: wording, photos: photos.size, money_amounts: [])

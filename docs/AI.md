@@ -75,7 +75,8 @@ A request contains the instructions, the JSON schema, and the material:
   (title, studio, names, material, scale, features, the options with their
   values) and its description as code cuts it, without prices, payment or
   shipping (#98, #100; [Stage B](#stage-b-product-analysis));
-* for the description: text, and where the text in use says so the photos the
+* for the description: text, of the supplier's description the lines code
+  kept (owner, 2026-12-24, #100), and where the text in use says so the photos the
   analysis is shown, approved images only
   ([The description prompt](#the-description-prompt));
 * for the listing comparison: the two titles and up to three approved photos
@@ -98,12 +99,13 @@ A request contains the instructions, the JSON schema, and the material:
 It never contains the listing's price, deposit, stock or date fields, tokens,
 e-mail addresses or anything about customers. The supplier's own texts are
 another matter: a title or an option value is sent as it is written, and of
-the description the product analysis and the variant options get what the cut
-leaves (`Imports::ListingDescription`), which removes the lines it recognises
-as a price, a payment, shipping, stock or a release, and promises no more
-than that. The description prompt is still given the stored description
-whole, in which FNC writes its payment plan (#100). Images are sent as file content, so
-OpenAI does not fetch anything from the supplier.
+the description every question that is given it at all (the product analysis,
+the variant options, what a letter stands for, the description prompt) gets
+what the cut leaves (`Imports::ListingDescription`), which removes the lines
+it recognises as a price, a payment, shipping, stock or a release, and
+promises no more than that. No request carries the stored description whole.
+Images are sent as file content, so OpenAI does not fetch anything from the
+supplier.
 
 Every request sets `"store": false` (the response is not kept for later
 retrieval) and switches the provider's prompt cache off
@@ -1335,21 +1337,53 @@ the token limit, the content rules and every other prompt are not on it.
 brings: the four texts and numbers of before, the first rule "Only the data",
 the four rules of before, no material, no photos. Put into the frame, it gives the
 instructions exactly as they were before the wording could be changed, byte
-for byte, with the same version and the same cache key
-(`spec/services/ai/prompts/product_copy_spec.rb` pins the text, its digest
-and the fingerprint of a request), so no answer in the cache was lost. With
-the model as configured, the product block of a description and the request
-of a translation are the ones of before as well
-(`spec/services/ai/tasks/text_tasks_spec.rb` pins both, as computed with the
-code before the change). It is in use until a person saves another text, and
-again after a person went back to it.
+for byte (`spec/services/ai/prompts/product_copy_spec.rb` pins the text, its
+digest and the fingerprint of a request). Its version and its cache keys are
+those of version 2, whose product block is another (below). The request of a
+translation is the one of before
+(`spec/services/ai/tasks/text_tasks_spec.rb` pins it). It is in use until a
+person saves another text, and again after a person went back to it.
+
+**The supplier's description in the product block** (owner, 2026-12-24,
+#100). The block carries the lines `Imports::ListingDescription` kept, as the
+supplier wrote them, each a field of its own ("Supplier's description, line 1:
+…"). They are the lines the product analysis is shown, but a long line is
+whole here (`#long_lines`; the analysis gets its first 300 characters): at
+most 60 lines and 2,500 characters in all, and the line that passes 2,500 is
+cut at a word and ends with "…". The cut goes line by line and by closed
+lists: table rows; lines with a money amount; "Label: value" lines of a price,
+a deposit, a month of the payment plan, an edition size, a scale or a release
+time ("Scale: 1/4"); lines with a listed word of payment, shipping, stock or
+quantity ("deadline", "pieces"), or with "release" beside a time; and the
+supplier's standing sentences. What says such a thing in other words is kept:
+"Pre-order closes on June 30", "Expected Q3 2027", "Scale 1/4 and 1/6
+available" and "Edition size is 299" reach the model, whose rules in the
+built-in text forbid writing them. A line that is cut goes as a whole, with
+whatever it says about the statue. Until then the block carried the stored
+description squished into one line, with FNC's payment plan. The block is part
+of what is asked, so `VERSION` went from 1 to 2; the instructions did not
+change.
+
+* **Where no line was kept**, as on three of the four recorded pages, the
+  block has no field for the description. The text is written from the names,
+  the title and what the photos show; the step neither waits nor gives a
+  reason for a person.
+* **A description that exists stays.** The step `copy` names the four shapes
+  its input had before among those that hold ([`IMPORT.md`](IMPORT.md), "What
+  makes a run repeatable"), so the change makes no description and no
+  translation due. One that is due for another reason, or that a person runs
+  again, is written from the new block, as a paid call: the cache holds no
+  answer to version 2 yet.
+* **The versions of before.** A description written before has `1` or
+  `1+<digest>` in its step and in `ai_requests`; the page shows the same text
+  as `2` or `2+<digest>`, with the same digest.
 
 **A text saved before** the rules, the material, the model and the photos
 were part of it has no value for them (the migrations add columns and change
 no row). It
 reads as the built-in value of each: its instructions are byte for byte the
-ones it was saved with, its model is "as configured", and its version stays
-the same, because a part added later counts in the version only where it
+ones it was saved with, its model is "as configured", and the digest in its
+version stays the same, because a part added later counts in the version only where it
 differs from the built-in text.
 
 **What a text may be.** The record (`DescriptionInstruction`) and the table's
@@ -1398,7 +1432,7 @@ amounts and where they are; the person corrects the description or accepts
 the finding.
 
 **Versions and the cache.** `prompt_version` names the text that was sent:
-`1` (the prompt's `VERSION`) for the built-in text, `1+` and 12 hex digits for
+`2` (the prompt's `VERSION`) for the built-in text, `2+` and 12 hex digits for
 any other, the start of a SHA-256 over its texts, numbers and rules and
 whether it sends the material and the photos; a part added later counts only
 where it differs from the built-in text. The same text, saved twice or taken
@@ -1408,9 +1442,9 @@ switch gives another. Version and instructions are part of the request's
 fingerprint, and so are the model and the photos (by the SHA-256 of the files
 that were reviewed, as for the analysis), so a new text, another model or
 other approved photos ask the model again, and a question asked before is
-answered from the cache without fetching a photo. A change of the frame or the
-schema still needs a new `VERSION` in the code, which changes the version of
-every text (`2`, `2+…`). Every `ai_requests` row carries the version that was
+answered from the cache without fetching a photo. A change of the frame, the
+product block or the schema still needs a new `VERSION` in the code, which
+changes the version of every text (`3`, `3+…`). Every `ai_requests` row carries the version that was
 sent and the model, and the details of the step `copy` carry the version
 (`instructions`) and, where photos were shown, how many (`photos`).
 
@@ -1453,7 +1487,8 @@ so a new text or another model alone runs nothing ([`IMPORT.md`](IMPORT.md),
 written. The material and the photos (the SHA-256 of the files) are each part
 of the input only while the text in use sends them, and the input in each of
 its four shapes counts as the same input
-(`Imports::Steps::Base#alternate_fingerprints`): switching either on or off
+(`Imports::Steps::Base#alternate_fingerprints`), as it does in the four of
+before #100: switching either on or off
 makes no step due, and neither did the changes that brought them; a later
 change of the material, or of the approved photos (a person's decision about
 an image, a review of a changed file), writes again only a description that
@@ -1566,7 +1601,7 @@ and a `VERSION`.
 | --- | --- | --- |
 | `ContentReview` | `content_review` | 1 |
 | `ProductAnalysis` | `product_analysis` | 3 |
-| `ProductCopy` | `product_copy` | 1; `1+<digest>` for a text a person saved ([The description prompt](#the-description-prompt)) |
+| `ProductCopy` | `product_copy` | 2; `2+<digest>` for a text a person saved ([The description prompt](#the-description-prompt)) |
 | `Translation` | `translation` | 1; `1+lines.2` with lines of the versions ([The lines of the versions](#the-lines-of-the-versions)) |
 | `FranchiseResolution` | `franchise_resolution` | 1 |
 | `ListingComparison` | `listing_comparison` | 1 |
@@ -1676,6 +1711,10 @@ answers: it may still call a version a concern, or say under `versions_seen`
 what is one. `bin/rails imports:concerns LIST=yes` shows the answers of both
 versions for the listings that were asked again; for a new listing there is
 no earlier answer to compare with.
+
+Version 2 of the description prompt (#100) has written no description yet: that
+fewer descriptions name a money amount without the payment plan in the data is
+expected, not measured.
 
 The variant options have been asked since stage 1 of the scheduled run
 (2026-12-13), but the specs still build the owner's three examples and

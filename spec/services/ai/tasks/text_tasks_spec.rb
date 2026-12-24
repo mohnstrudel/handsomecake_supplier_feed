@@ -4,8 +4,10 @@ require "rails_helper"
 RSpec.describe Ai::Tasks do
   let(:product) do
     create(:product, :published, original_title: "【PRE-ORDER】Singularity Studio Messmer with LED", studio: "Singularity Studio",
-                                 description: "Messmer with LED flame. Price 609 USD.")
+                                 description: "Messmer with LED flame.\nPrice 609 USD.")
   end
+  # The lines of the supplier's description code kept (Imports::ListingDescription), as the step gives them.
+  let(:lines) { Imports::ListingDescription.new(product.description).lines }
   let(:client) { Ai::Client.new(provider: Ai::Providers::OpenAi.new(api_key: AiHelpers::TEST_API_KEY)) }
   let(:analysis) do
     {
@@ -20,7 +22,7 @@ RSpec.describe Ai::Tasks do
   before { seed_ai_prices }
 
   describe Ai::Tasks::WriteCopy do
-    def write(analysis = self.analysis) = described_class.new(client: client, model: "gpt-6-luna").call(product, analysis: analysis)
+    def write(analysis = self.analysis) = described_class.new(client: client, model: "gpt-6-luna").call(product, analysis: analysis, description: lines)
 
     it "returns heading, paragraph and features, and counts the words itself" do
       stub_openai(openai_http(openai_answer(copy.merge("paragraph" => "  #{paragraph}  ", "features" => [ "LED flame", " ", "Rocky base" ]))))
@@ -61,33 +63,32 @@ RSpec.describe Ai::Tasks do
       expect(openai_text(openai_requests.sole)).not_to include("Franchise:")
     end
 
-    # The built-in text asks exactly what it asked before the rules, the material and the model could be chosen (#42),
-    # so that every answer in the cache stays valid. Both values were computed with the code on main (97be05b).
-    it "sends the built-in request as before: the product block byte for byte, and the same cache key" do
+    # The block of version 2 (#100). A change of it needs another VERSION: the cache key below was computed with it.
+    it "sends the built-in request with the lines of the description code kept, and no price" do
       allow(FeedSettings).to receive(:ai_reasoning_effort).and_return("low")
       stub_openai(openai_http(openai_answer(copy)))
 
-      described_class.new(client: client, model: "gpt-6-luna", wording: Ai::Prompts::ProductCopy::BUILT_IN).call(product, analysis: analysis, material: "Resin")
+      described_class.new(client: client, model: "gpt-6-luna", wording: Ai::Prompts::ProductCopy::BUILT_IN).call(product, analysis: analysis, description: lines, material: "Resin")
 
       expect(openai_text(openai_requests.sole)).to eq(
         "<product>\nFranchise: Elden Ring\nCharacters: Messmer\nStudio: Singularity Studio\n" \
         "What the photos show: A tall figure with a spear stands on a rocky base.\nFeatures: LED flame\n" \
-        "Supplier's title: 【PRE-ORDER】Singularity Studio Messmer with LED\nSupplier's description: Messmer with LED flame. Price 609 USD.\n</product>"
+        "Supplier's title: 【PRE-ORDER】Singularity Studio Messmer with LED\nSupplier's description, line 1: Messmer with LED flame.\n</product>"
       )
-      expect(AiRequest.sole).to have_attributes(fingerprint: "38ea5d3e0ae684f9f802ac40d91be1f88bfb8bdb6bd36eb71b52fd52a4a67ced", prompt_version: "1", model: "gpt-6-luna")
+      expect(AiRequest.sole).to have_attributes(fingerprint: "efd38e05d23c585c11b818e0ad1414513fec6c58fe7ed609837fcff45e7e7710", prompt_version: "2", model: "gpt-6-luna")
     end
 
     it "sends the material after the studio where the wording says so, and only there" do
       stub_openai(openai_http(openai_answer(copy)))
       with_material = Ai::Prompts::ProductCopy::BUILT_IN.with(material_in_data: true)
 
-      described_class.new(client: client, model: "gpt-6-luna", wording: with_material).call(product, analysis: analysis, material: "Resin")
-      described_class.new(client: client, model: "gpt-6-luna", wording: Ai::Prompts::ProductCopy::BUILT_IN).call(product, analysis: analysis, material: "PVC")
+      described_class.new(client: client, model: "gpt-6-luna", wording: with_material).call(product, analysis: analysis, description: lines, material: "Resin")
+      described_class.new(client: client, model: "gpt-6-luna", wording: Ai::Prompts::ProductCopy::BUILT_IN).call(product, analysis: analysis, description: lines, material: "PVC")
 
       sent, unsent = openai_requests.map { |body| openai_text(body) }
       expect(sent).to include("Studio: Singularity Studio\nMaterial: Resin\nWhat the photos show:")
       expect(unsent).not_to include("Material")
-      labels = ->(text) { text.lines.drop(1).filter_map { |line| line[/\A([^:]+):/, 1] } }
+      labels = ->(text) { text.lines.drop(1).filter_map { |line| line[/\A([^:]+?)(?:, line \d+)?:/, 1] } }
       expect(labels.call(sent)).to eq(Ai::Prompts::ProductCopy.data_labels(with_material))
       expect(labels.call(unsent)).to eq(Ai::Prompts::ProductCopy.data_labels(Ai::Prompts::ProductCopy::BUILT_IN))
       expect(openai_requests.map { |body| body["instructions"] }.uniq.size).to eq(1)
@@ -98,11 +99,11 @@ RSpec.describe Ai::Tasks do
       stub_openai(openai_http(openai_answer(copy)))
       choose = ->(model) { DescriptionInstruction.create!(Ai::Prompts::ProductCopy::BUILT_IN.to_h.merge(model: model, action: "saved", saved_by: "owner@example.com")) }
 
-      described_class.new(client: client).call(product, analysis: analysis)
+      described_class.new(client: client).call(product, analysis: analysis, description: lines)
       choose.call("gpt-6.1-terra")
-      described_class.new(client: client).call(product, analysis: analysis)
+      described_class.new(client: client).call(product, analysis: analysis, description: lines)
       choose.call(nil)
-      with_env("AI_CONTENT_MODEL" => "gpt-6.2-sol") { described_class.new(client: client).call(product, analysis: analysis) }
+      with_env("AI_CONTENT_MODEL" => "gpt-6.2-sol") { described_class.new(client: client).call(product, analysis: analysis, description: lines) }
 
       expect(openai_requests.map { |body| body["model"] }).to eq(%w[gpt-6-luna gpt-6.1-terra gpt-6.2-sol])
       expect(openai_requests.map { |body| body["instructions"] }.uniq).to eq([ Ai::Prompts::ProductCopy::BUILT_IN.instructions ])
@@ -149,7 +150,7 @@ RSpec.describe Ai::Tasks do
       end
 
       def write_showing(verdicts, wording: showing, workspace: self.workspace)
-        described_class.new(client: client, model: "gpt-6-luna", wording: wording, workspace: workspace).call(product, analysis: analysis, verdicts: verdicts)
+        described_class.new(client: client, model: "gpt-6-luna", wording: wording, workspace: workspace).call(product, analysis: analysis, description: lines, verdicts: verdicts)
       end
 
       # What each image of a request is: FakeWorkspace writes "rendition <side> of <sha256>" into a rendition's file.
@@ -175,8 +176,8 @@ RSpec.describe Ai::Tasks do
         expect(AiRequest.order(:id).first).to have_attributes(purpose: "product_copy", prompt_version: showing.version)
       end
 
-      # Computed with the code on main (97be05b), as the pin above: a text that does not show photos asks what it asked.
-      it "shows none with a text that does not send them, whatever the gallery: the request of before" do
+      # The cache key is the pin above: a text that does not show photos asks what it asked.
+      it "shows none with a text that does not send them, whatever the gallery: the request of the block alone" do
         allow(FeedSettings).to receive(:ai_reasoning_effort).and_return("low")
         stub_openai(openai_http(openai_answer(copy)))
 
@@ -185,7 +186,7 @@ RSpec.describe Ai::Tasks do
         expect(openai_images(openai_requests.sole)).to be_empty
         expect(workspace.downloads).to be_empty
         expect(result.photos).to eq(0)
-        expect(AiRequest.sole).to have_attributes(fingerprint: "38ea5d3e0ae684f9f802ac40d91be1f88bfb8bdb6bd36eb71b52fd52a4a67ced", prompt_version: "1")
+        expect(AiRequest.sole).to have_attributes(fingerprint: "efd38e05d23c585c11b818e0ad1414513fec6c58fe7ed609837fcff45e7e7710", prompt_version: "2")
       end
 
       it "sends the text alone without an approved image: the request of the text without photos, with its cache key" do
@@ -199,7 +200,7 @@ RSpec.describe Ai::Tasks do
         expect(body["instructions"]).to eq(Ai::Prompts::ProductCopy::BUILT_IN.instructions)
         expect(result).to have_attributes(photos: 0, wording: Ai::Prompts::ProductCopy::BUILT_IN)
         expect(again.cached).to be(true)
-        expect(AiRequest.order(:id).pluck(:status, :prompt_version)).to eq([ %w[succeeded 1], %w[cached 1] ])
+        expect(AiRequest.order(:id).pluck(:status, :prompt_version)).to eq([ %w[succeeded 2], %w[cached 2] ])
         expect(workspace.downloads).to be_empty
       end
 
@@ -268,7 +269,7 @@ RSpec.describe Ai::Tasks do
         Ai::Prompts::ProductCopy::BUILT_IN.with(paragraph_guidance: "in 5 to 7 sentences. Tell what the scene shows.", paragraph_min_words: 100, paragraph_max_words: 140, max_features: 2)
       end
 
-      def write_with(wording, analysis = self.analysis) = described_class.new(client: client, model: "gpt-6-luna", wording: wording).call(product, analysis: analysis)
+      def write_with(wording, analysis = self.analysis) = described_class.new(client: client, model: "gpt-6-luna", wording: wording).call(product, analysis: analysis, description: lines)
 
       it "sends that wording, records its version, and checks the answer against its numbers" do
         stub_openai(openai_http(openai_answer(copy.merge("paragraph" => Array.new(120, "word").join(" "), "features" => [ "LED flame", "Rocky base", "Two heads" ]))))
@@ -306,7 +307,7 @@ RSpec.describe Ai::Tasks do
 
         expect(openai_requests.size).to eq(2)
         expect(again.cached).to be(true)
-        expect(AiRequest.order(:id).pluck(:status, :prompt_version)).to eq([ [ "succeeded", "1" ], [ "succeeded", wording.version ], [ "cached", wording.version ] ])
+        expect(AiRequest.order(:id).pluck(:status, :prompt_version)).to eq([ [ "succeeded", "2" ], [ "succeeded", wording.version ], [ "cached", wording.version ] ])
       end
     end
   end

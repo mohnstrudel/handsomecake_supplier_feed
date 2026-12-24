@@ -43,7 +43,7 @@ RSpec.describe "Admin description instructions", type: :request do
     get admin_description_instructions_path
 
     expect(response).to have_http_status(:ok)
-    expect(page_text).to include("In use The built-in text. Nobody has saved another one yet.", "Version 1.")
+    expect(page_text).to include("In use The built-in text. Nobody has saved another one yet.", "Version 2.")
     expect(page.at_css("#in-use-text").text).to eq(built_in.instructions)
     Ai::Prompts::ProductCopy::TEXTS.each { |name| expect(field_value(name)).to eq(built_in.public_send(name)) }
     expect(Ai::Prompts::ProductCopy::NUMBERS.map { |name| field_value(name) }).to eq(%w[70 55 85 5])
@@ -178,7 +178,8 @@ RSpec.describe "Admin description instructions", type: :request do
       checkbox = -> { page.at_css("input[type=checkbox]#description_instruction_material_in_data") }
       expect(checkbox.call["checked"]).to be_nil
       expect(page.at_css("#in-use-data").text.squish).to include(
-        "Franchise, Characters, Studio, What the photos show, Features, Supplier's title, Supplier's description; a value that is not known is left out."
+        "Franchise, Characters, Studio, What the photos show, Features, Supplier's title, Supplier's description; a value that is not known is left out. " \
+        "Lines code recognises as prices, payment or shipping are left out of the supplier's description."
       )
 
       save(typed.merge(material_in_data: "1"))
@@ -304,7 +305,7 @@ RSpec.describe "Admin description instructions", type: :request do
       expect(history[1]).to include("Used the text of #{first.created_at.utc.strftime('%Y-%m-%d %H:%M UTC')} again")
       expect(history[2]).to include("Saved a text")
       expect(history[3]).to include("Saved a text")
-      expect(page.css("#history tbody tr").map { |row| row.css("td")[3].text.strip }).to eq([ "1", first.version, DescriptionInstruction.second.version, first.version ])
+      expect(page.css("#history tbody tr").map { |row| row.css("td")[3].text.strip }).to eq([ "2", first.version, DescriptionInstruction.second.version, first.version ])
       expect(page.css("#history tbody tr").map { |row| row.css("td")[1].text.strip }.uniq).to eq([ "owner@example.com" ])
       expect(page.css("#history form[action*='reuse']").size).to eq(3)
       expect(page.at_css("form[action='#{built_in_admin_description_instructions_path}']")).to be_nil

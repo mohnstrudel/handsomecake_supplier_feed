@@ -99,7 +99,7 @@ it works.
 | `app/models/description_instruction.rb`, `app/controllers/admin/description_instructions_controller.rb`, `app/views/admin/description_instructions/` | The wording of the description prompt an administrator saves, with the model of the descriptions and their translations (table `description_instructions`: rows only added, the latest in use), and its page under "Shop import". |
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. `ConcernEvidence`: the free count of `bin/rails imports:concerns`, and the analysis' answers of version 2 and version 3 side by side (#98). |
 | `app/services/plain_words.rb`, `app/services/plain_words/`, `app/views/admin/shared/_stored.html.erb` | What a person reads for a code of the preparation or of a push (#118): `Reasons` (exclusions, reasons, notes), `Variants` (the stored sentences on the variants' gaps, read back one by one), `Pushes` (a push's blockers and notes), `Context` (which buttons the page has in the product's state), and the partial that folds the code, the step and the stored text. Made when a page is drawn, from the stored text; nothing here is stored, compared or part of an input. |
-| `app/services/imports/shop_values.rb`, `variant_reading.rb`, `variant_proposal.rb`, `variant_scope.rb`, `variant_difference.rb`, `variant_completeness.rb`, `variant_pair.rb`, `listing_description.rb`, `variant_evidence.rb`, `steps/propose_variant_values.rb`, `app/services/ai/prompts/variant_options.rb`, `app/services/ai/tasks/read_variant_options.rb`, `app/jobs/shop_references_job.rb` | Edition, colour and scale of a variant from the shop's entries: `ShopValues` (the shop's editions, colours and scales from the latest reading), `VariantReading` (code's reading of one option value), `VariantProposal` (the proposal per listing and code's checks), `VariantScope` (what the model's description of each version says, from the photos and the supplier's description: tiers, level or nothing), `VariantDifference` (what the photos may name for versions of the same scope: an entry of the shop's editions, or colours; code's checks; #101), `VariantCompleteness` (check 12, complete and distinct: of a proposal, and of a person's values where `Imports::State` lets the variants' gap go with their decision; #116), `VariantPair` (two options that both give an edition, read by code as a tier and a which-one; #116), `ListingDescription` (the lines of the supplier's description the question carries, cut by code; #96; the product analysis reads them too, #98), `VariantEvidence` (the free count of `bin/rails imports:variant_evidence`), the step `variant_values`, the model's question where code does not settle a listing, and the job of the button "Read the shop's entries again". |
+| `app/services/imports/shop_values.rb`, `variant_reading.rb`, `variant_proposal.rb`, `variant_scope.rb`, `variant_difference.rb`, `variant_completeness.rb`, `variant_pair.rb`, `listing_description.rb`, `variant_evidence.rb`, `steps/propose_variant_values.rb`, `app/services/ai/prompts/variant_options.rb`, `app/services/ai/tasks/read_variant_options.rb`, `app/jobs/shop_references_job.rb` | Edition, colour and scale of a variant from the shop's entries: `ShopValues` (the shop's editions, colours and scales from the latest reading), `VariantReading` (code's reading of one option value), `VariantProposal` (the proposal per listing and code's checks), `VariantScope` (what the model's description of each version says, from the photos and the supplier's description: tiers, level or nothing), `VariantDifference` (what the photos may name for versions of the same scope: an entry of the shop's editions, or colours; code's checks; #101), `VariantCompleteness` (check 12, complete and distinct: of a proposal, and of a person's values where `Imports::State` lets the variants' gap go with their decision; #116), `VariantPair` (two options that both give an edition, read by code as a tier and a which-one; #116), `ListingDescription` (the lines of the supplier's description the question carries, cut by code; #96; the product analysis reads them too, #98, and so does the description prompt, #100), `VariantEvidence` (the free count of `bin/rails imports:variant_evidence`), the step `variant_values`, the model's question where code does not settle a listing, and the job of the button "Read the shop's entries again". |
 | `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb` | A successor listing (a pre-order that closed, or a listing that is gone or discontinued, that returns in stock under a new URL): `Rule` (the candidates, from the database), `Titles` (what two titles say beyond state, studio and character), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `Join` (what a join changes and its undo puts back), `Lapse` (when a proposal no longer stands, and the one-off task `bin/rails imports:lapse_proposals`), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
 | `app/services/imports/image_order.rb`, `steps/order_images.rb`, `app/services/ai/prompts/image_framing.rb`, `app/services/ai/tasks/describe_framing.rb` | The first two images of a new product in the shop: the model's description of each approved photo (`ImageFraming`), the rule that picks the first and the second (`ImageOrder`), the one reader of the shop's order (`ImageOrder.arrange`, `PreparedProduct#shop_images`), the step `image_order`, and the two places on `prepared_products`. |
 | `app/services/imports/version_lines.rb`, `version_line_evidence.rb`, `line_names.rb`, `steps/explain_versions.rb`, `app/services/ai/prompts/version_lines.rb`, `app/services/ai/tasks/describe_versions.rb`, `app/models/prepared_version_line.rb`, `app/views/admin/preparations/_version_lines.html.erb` | What a letter of the variants stands for, as lines of the description (#117, parts 1 to 3): `VersionLines` (the rule, pure code: the labels, each line's source and checks, the set's line, what the description shows in each language and which lines are to be translated), `LineNames` (which lines are names and stay, and whether a translated line kept its names), `DescribeVersions` (what the photos show of versions the supplier's words do not name, with the six checks of code), the step `translation` writes the translations, the step `version_lines`, table `prepared_version_lines` (one row per product and label, beside the description), `VersionLineEvidence` (the free count of `bin/rails imports:version_lines`), and the panel "What the letters stand for". |
@@ -384,25 +384,38 @@ Read `docs/AI.md` first.
   instructions, the version and the cache key of the wording without
   photos. With the wording, the administrator chooses the model of the
   description and its translations: "as configured" (`AI_CONTENT_MODEL`) or
-  a model with a price for today. The built-in wording gives the
-  instructions and the product block as before, byte for byte, sends no
-  photo and keeps `VERSION`; a row saved before a part existed reads as its
-  built-in value and keeps its instructions and its version; another
-  wording gets `VERSION+<digest>`, which does for it what a bump does. A
-  change of the frame or the schema still bumps `VERSION`. Neither the
-  wording nor the model is part of a step's input; the material and the
-  photos are, while the wording sends them, and a record taken in any shape
-  of the input holds (`alternate_fingerprints`), so that switching them
-  writes nothing again. Do not add a way to edit the frame, the schema, the
-  two sentences of the first rule, the paragraph about the photos, the
-  content rules, the translation's prompt or another prompt, or to choose
-  the model of another purpose (content review, analysis, franchise names)
-  or a model without a price; a save that asks a model, fetches an image,
-  queues a run or writes a description or a translation again; other photos
-  for the description than those of the analysis, or photos for its
-  translations; a way around `Ai::MoneyAmounts`, which looks for a money
-  amount in every description whatever the rules say; or prompt text or a
-  photo in a log (the form's texts and rules are filtered,
+  a model with a price for today. The built-in wording gives the instructions
+  as before a wording could be saved, byte for byte, sends no photo and has
+  `VERSION` alone as its version. The product block carries of the supplier's
+  description the lines code kept (`Imports::ListingDescription`), and none
+  where none was kept (owner, 2026-12-24, #100: the cut description here too;
+  as built: each line a field of its own, a long one whole, `#long_lines`);
+  that is version 2, and a description that existed stays, as the owner was
+  told when they said yes. A row saved before a part existed reads as its
+  built-in value and keeps its instructions and the digest in its version;
+  another wording gets `VERSION+<digest>`, which does for it what a bump does.
+  A change of the frame, the product block or the schema bumps `VERSION`.
+  Neither the wording nor the model is part of a step's input; the material
+  and the photos are, while the wording sends them, and a record taken in any
+  shape of the input holds (`alternate_fingerprints`), so that switching them
+  writes nothing again; so does a record in one of the four shapes from before
+  #100, which carry the stored description. Do not add the stored description,
+  uncut or squished into one line, or a line the cut did not pass to the
+  product block; a change of those four shapes
+  (`Steps::WriteDescription#stored`,
+  `Ai::Prompts::ProductAnalysis::DESCRIPTION_LIMIT`), of the present four, or
+  of the cut, that lets their digests go: every description whose digest goes
+  is written again, products of the shop included, so keep the earlier shapes
+  among the step's alternate fingerprints; a way to edit the frame, the
+  schema, the two sentences of the first rule, the paragraph about the photos,
+  the content rules, the translation's prompt or another prompt, or to choose
+  the model of another purpose (content review, analysis, franchise names) or
+  a model without a price; a save that asks a model, fetches an image, queues
+  a run or writes a description or a translation again; other photos for the
+  description than those of the analysis, or photos for its translations; a
+  way around `Ai::MoneyAmounts`, which looks for a money amount in every
+  description whatever the rules say; or prompt text or a photo in a log (the
+  form's texts and rules are filtered,
   `description_instructions.saved` names the row, its version and a model
   chosen).
 * **Code decides, the model describes.** What follows from an answer (a status,

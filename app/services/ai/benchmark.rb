@@ -142,7 +142,7 @@ module Ai
         requests << [ franchise, ASSUMED_OUTPUT_TOKENS["franchise_resolution"] ]
       end
       # A text that sends photos shows the description the photos the analysis is shown.
-      copy = Prompts::ProductCopy.request(product, facts: facts, model: @models.content, wording: @wording, photos: @wording.photos_in_data ? shown : [])
+      copy = Prompts::ProductCopy.request(product, facts: facts, description: copy_description(product), model: @models.content, wording: @wording, photos: @wording.photos_in_data ? shown : [])
       requests << [ copy, ASSUMED_OUTPUT_TOKENS["product_copy"] ]
       requests << [ Prompts::Translation.request(sample, model: @models.content), ASSUMED_OUTPUT_TOKENS["translation"] ]
     end
@@ -235,7 +235,7 @@ module Ai
       result["franchise"] = { "name" => franchise.name, "source" => franchise.source.to_s, "confidence" => franchise.confidence }
 
       copy = Tasks::WriteCopy.new(client: @client, model: @models.content, wording: @wording, workspace: workspace)
-                             .call(product, analysis: analysis.output.merge("franchise" => franchise.name || analysis.franchise), material: material(product),
+                             .call(product, analysis: analysis.output.merge("franchise" => franchise.name || analysis.franchise), description: copy_description(product), material: material(product),
                                             verdicts: review.verdicts)
       return result.merge("copy_refused" => copy.refusal) if copy.refused?
 
@@ -250,6 +250,9 @@ module Ai
 
     # The lines of the supplier's description the import's analysis is given.
     def description(product) = Imports::ListingDescription.for(product).lines
+
+    # The same lines as its description prompt is given them, a long one whole.
+    def copy_description(product) = Imports::ListingDescription.for(product).long_lines
 
     def image_row(verdict)
       {
