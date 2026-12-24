@@ -2074,7 +2074,9 @@ in the way, recorded with the reason), or nothing to send.
   [`SHOPIFY.md`](SHOPIFY.md), "The dry run without a click"): "Finish
   review", a decision or the end of a preparation a person queued reads the
   shop for that person, so the product is left alone for 30 minutes, as
-  after a click on "Read the shop (dry run)". One POST queues at most one,
+  after a click on "Read the shop (dry run)". (It counts as a person's
+  for the schedule; it is not a click, and lifts no doubt about a write
+  of "Push & activate".) One POST queues at most one,
   and nothing queues one by itself, so the schedule is kept off a product
   only as long as a person keeps working on it. In the stages that create
   drafts, such a dry run that would create makes the product a candidate

@@ -483,8 +483,10 @@ is, a link to where its first blocker is settled ("Decide what the shop
 has", "Set variant values", …; #97, `blocker_action`, [`SHOPIFY.md`](../SHOPIFY.md),
 "Something in the way"),
 else the dry run that comes first ("Run dry run", "Check draft for
-activation", "Check stock and prices"; "Read the shop (dry run)" for a
-draft after a write in doubt, or that lacks something). Its form is written last in the
+activation", "Check stock and prices"; "Read the shop (dry run)" where the
+sentence of "Push & activate" names that button, and for a draft that
+lacks something; "Check stock and prices" where that sentence says the
+stock comes first: `Shopify::Overview#chain_next`). Its form is written last in the
 page, after the section "Shop", and its button names it with `form=`. A
 maintenance run stays behind its confirmation page, and so do a push and
 an activation asked for step by step; "Push & activate" is confirmed by its
@@ -549,7 +551,7 @@ bottom in the order a person acts:
 | Part | In sight | Folded |
 | --- | --- | --- |
 | The status | "Link": which product of the shop this is, how it was found, by whom, its status when it was last read, and "Remove link" for a product the shop had; the scheduled run's rows (`#scheduled-draft`, `#scheduled-activation`); what is being read or written; a request that never finished or was not taken up, as a `note` | |
-| The action (`#shop-action`) | What the last "Push & activate" came to (`#push-and-activate-outcome`: a good badge "Active in the shop" with the time, else a `note`, in the error colour after a write that failed). Then "Push & activate" (#97) where `Shopify::Overview#chain_offered?` says so: one form (`#push-and-activate-form`) with three hidden fields (the push shown, the plan's digest, the shop's domain), one `btn-danger` button that names the domain ("Push & activate in <domain>", "Complete & activate in <domain>", "Activate in <domain>") and one sentence on what it does; else why not, in a sentence (`#push-and-activate-refusal`, a `note` in the error colour after a write in doubt). While it runs, the status above says "Push & activate: step n of 4" with the step's words. A stock in doubt (`#stock-in-doubt`) as a `note` | "Step by step" (`#step-by-step`), open where "Push & activate" is not offered: the write where the latest dry run offers one, a link to the page that confirms it ("Push into the shop…", "Activate the draft…", "Write the stock and prices…"), only where `Shopify::Overview#pushable?` says so, else why not; and the dry runs in one row, each a secondary button with the `title` it had. "What the dry runs do": the three sentences that stood beside the buttons |
+| The action (`#shop-action`) | What the last "Push & activate" came to (`#push-and-activate-outcome`: a good badge "Active in the shop" with the time, else a `note` with one sentence that says what was sent and ends in what to do, in the error colour after a write that failed). Then "Push & activate" (#97) where `Shopify::Overview#chain_offered?` says so: one form (`#push-and-activate-form`) with three hidden fields (the push shown, the plan's digest, the shop's domain), one `btn-danger` button that names the domain ("Push & activate in <domain>", "Complete & activate in <domain>", "Activate in <domain>") and one sentence on what it does; else why not, in a sentence that ends in what to do (`#push-and-activate-refusal`: "“Push & activate” is not offered. …", or a `note` in the error colour after a write in doubt). While it runs, the status above says "Push & activate: step n of 4" with the step's words. A stock in doubt (`#stock-in-doubt`) as a `note` | "Step by step" (`#step-by-step`), open where "Push & activate" is not offered: the write where the latest dry run offers one, a link to the page that confirms it ("Push into the shop…", "Activate the draft…", "Write the stock and prices…"), only where `Shopify::Overview#pushable?` says so, else why not; and the dry runs in one row, each a secondary button with the `title` it had. "What the dry runs do": the three sentences that stood beside the buttons |
 | "Pushes" | The latest push (`_push`): dry run or write, what for, for whom, when, its steps in a line, what stood in the way, each blocker with a link to where it is settled while the push still shows the product as it is (#97), and its notes. It is what the action above rests on | "What it would send": the list of the confirmation page (`admin/shop/_sends`), for a latest dry run with steps. "Earlier pushes": the four before it |
 | "What the shop has" | The products the latest reading found, with "This is the product" and "Another statue": one table with its roles written out, laid out as a table from 40rem and stacked below it (the product, then what it was found by, its SKU, what was decided and the two buttons under one another), so that no button is off the screen | |
 | "Said to be other statues" | The list, with "Take back" while the product has no link | |
@@ -560,8 +562,8 @@ disclosure remembers that it was open: the page reloads while the shop is
 read, and a reload closes them ("Step by step" is written open by the
 server where "Push & activate" is not offered).
 
-"Push & activate" is its own confirmation (owner, 2026-12-21 and
-2026-12-23, #97): the one form of the page that writes to the shop, with
+"Push & activate" is its own confirmation (#97; the owner asked for two
+clicks, 2026-12-21: "Finish review und Push to shop"): the one form of the page that writes to the shop, with
 the one button in the error colour, which names the domain, in the section
 and as the main action. No dialog, no script, nothing typed; the latest
 push it rests on, with its notes and "What it would send", stands directly

@@ -126,7 +126,7 @@
             <%= form.button chain.label(shop.domain), type: "submit", name: nil, class: "btn btn-danger" %>
             <p class="text-xs text-muted">
               <%= Shopify::PushAndActivate::SENTENCES.fetch(chain.kind) %> in the live shop <span class="font-mono font-semibold text-ink"><%= shop.domain %></span>.
-              Nothing is asked again. The shop is read anew before each write, and the run stops without that write where the reading finds something in the way, another plan, or a note or a step the push below does not show. It runs in the background and is not repeated when it fails.
+              Nothing is asked again. Each write rests on a dry run made for you: the push below where it is your own and still holds, otherwise one this run makes first. Where that dry run finds something in the way, another plan, or a note or a step the push below does not show, the run stops without the write. It runs in the background and is not repeated when it fails.
             </p>
           <% end %>
         <% elsif shop.configured? && !shop.busy? %>

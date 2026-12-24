@@ -255,8 +255,10 @@ RSpec.describe Admin::ProductHelper, type: :helper do
       allow(shop).to receive_messages(chain_next: :stock)
       expect(form_of(action(prepared))).to eq([ "Check stock and prices", :post, "/admin/products/#{product.id}/shop/preview?maintain=1", :button ])
 
-      # Not for a product the shop lacks: its dry run is the first one, by its own name.
+      # By the name the page's sentences use, for a product the shop lacks too.
       allow(shop).to receive_messages(link: nil, chain_next: :read)
+      expect(form_of(action(prepared))).to eq([ "Read the shop (dry run)", :post, "/admin/products/#{product.id}/shop/preview", :button ])
+      allow(shop).to receive_messages(chain_next: nil)
       expect(action(prepared).label).to eq("Run dry run")
 
       allow(shop).to receive_messages(link: link, chain_next: nil, in_the_way: [ { "code" => "draft_incomplete", "blocks" => true } ])

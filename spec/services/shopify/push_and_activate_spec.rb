@@ -910,6 +910,21 @@ RSpec.describe Shopify::PushAndActivate do
     end
   end
 
+  # The page's buttons by their names: a sentence that ends in one of these says what to press.
+  it "words what to do next in the names of the page's buttons, and promises the button only where the dry run finds nothing in the way" do
+    expect(described_class::READ).to eq(
+      "Read the shop (the button \"Read the shop (dry run)\"): where that dry run finds nothing in the way, \"Push & activate\" is offered again from it."
+    )
+    expect(described_class::LOOK).to eq(
+      "Look at the product in the shop, then read the shop yourself with the button \"Read the shop (dry run)\": " \
+      "once that dry run read the shop to the end and found nothing in the way, \"Push & activate\" is offered again."
+    )
+    expect(described_class::STOCK_NEXT).to eq(
+      "Write the stock first (\"Check stock and prices (dry run)\", then \"Write the stock and prices…\"), then read the shop (the button \"Read the shop (dry run)\")."
+    )
+    expect(described_class::IMAGE_NEXT).to eq("Remove or replace the image in the shop, then read the shop (the button \"Read the shop (dry run)\").")
+  end
+
   describe "a click that was not carried out" do
     it "leaves no dead button: the push it confirmed is not offered again, and the page sends the person to the dry run" do
       prepared = prepared_in
@@ -979,11 +994,11 @@ RSpec.describe Shopify::PushAndActivate do
       expect(says.call(dry_run: false, action: "activate", status: "failed", steps: failed.call("activate")))
         .to eq("The request that activates the draft failed, or its outcome is not known. #{LOOK}")
       expect(says.call(dry_run: false, action: "activate", status: "blocked", steps: [], problems: [ blocker("preview_outdated", "The preview is older than 30 minutes: read the shop again.") ]))
-        .to eq("The draft was not activated, and its status was not sent: The preview is older than 30 minutes: read the shop again.")
+        .to eq("The draft was not activated: the run was stopped before it sent the status. The preview is older than 30 minutes: read the shop again. #{READ}")
 
       # The push: a blocked one wrote nothing, whatever it set out to do.
       expect(says.call(dry_run: false, status: "blocked", steps: [], problems: [ blocker("preview_outdated", "The product changed after the preview: read the shop again.") ]))
-        .to eq("Nothing was written: the push stopped at The product changed after the preview: read the shop again.")
+        .to eq("Nothing was written: the push was stopped before it sent anything. The product changed after the preview: read the shop again. #{READ}")
       expect(says.call(dry_run: false, status: "incomplete", steps: ok.call("create_product", "images"), problems: [ note("still_missing") ])).to eq("#{CREATED}, not activated: #{missing}")
       expect(says.call(dry_run: false, action: "complete", status: "incomplete", steps: ok.call("metafields", "selling_plan"), problems: [ note("still_missing") ]))
         .to eq("The draft was completed (metafields, selling plan), not activated: #{missing}")
@@ -1075,9 +1090,9 @@ RSpec.describe Shopify::PushAndActivate do
 
     it "sends a person to the page's dry run a refusal names" do
       expect(described_class.next_step(nil)).to be_nil
-      %w[DOUBT STOPPED CONFIRMED NOT_WRITTEN OTHER_KIND DECIDED CHANGED IMAGE].each { |name| expect(described_class.next_step(described_class.const_get(name))).to eq(:read), name }
+      %w[DOUBT STOPPED CONFIRMED NOT_WRITTEN OTHER_KIND DECIDED CHANGED IMAGE NO_PUSH IN_THE_WAY NOT_A_DRAFT].each { |name| expect(described_class.next_step(described_class.const_get(name))).to eq(:read), name }
       expect(described_class.next_step(described_class.stock_sentence(%w[a b]))).to eq(:stock)
-      %w[NOT_OURS ACTIVE NOT_A_DRAFT NOT_READY_PRODUCT BEING_PREPARED NOT_LATEST PLAN_CHANGED].each { |name| expect(described_class.next_step(described_class.const_get(name))).to be_nil, name }
+      %w[NOT_OURS ACTIVE NOT_READY_PRODUCT BEING_PREPARED NOT_LATEST PLAN_CHANGED].each { |name| expect(described_class.next_step(described_class.const_get(name))).to be_nil, name }
     end
   end
 end

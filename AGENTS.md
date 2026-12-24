@@ -1151,16 +1151,18 @@ Read `docs/SHOPIFY.md` first.
      shop's domain and carries that domain in its POST (not a GET, not a
      dialog; owner, 2026-12-09: nothing is typed): the button of the
      confirmation page, for a dry run of that product; or the button "Push
-     & activate" of the product's page (owner, 2026-12-21 and 2026-12-23,
-     #97), for the product's latest push as the page showed it and the
-     digest of its plan. Every write rests on a dry run that holds
+     & activate" of the product's page (#97; owner, 2026-12-21: "Finish
+     review und Push to shop - das soll alles machen, anlegen,
+     aktivieren"), for the product's latest push as the page showed it and
+     the digest of its plan. Every write rests on a dry run that holds
      (`Shopify::Preview`, unchanged: a person's, not the scheduled
      run's, the product's latest push, nothing in the way, something to
      send, younger than 30 minutes, no decision or waiting run after it, the
      same plan digest): the confirmed one, or for "Push & activate" one the
      job made for that person just before, which found nothing in the way,
-     has the confirmed digest and notes nothing the confirmed push did not
-     (`Shopify::PushAndActivate`, given the job's clients). Checked again
+     has the confirmed digest, and notes nothing and plans no step the
+     confirmed push did not show (`Shopify::PushAndActivate`, given the
+     job's clients). Checked again
      when the job runs, and for "Push & activate" before each of its
      writes: that the switch is still on, the person (`requested_by`, the
      session's e-mail address) is still an administrator, the product is
@@ -1252,13 +1254,15 @@ Read `docs/SHOPIFY.md` first.
   confirm a push against the live shop unless the owner asked for that push.
   A dry run is always allowed: it sends queries only.
 * **A dry run nobody clicked for is queued by a person's POST about that
-  product and by the scheduled run, and by nothing else** (#97; owner,
-  2026-12-23: "The dry run needs no click. It runs by itself once the
-  product is ready"; docs/SHOPIFY.md, "The dry run without a click"):
-  `Shopify::AutoPreview`, called by the admin controllers' POSTs and by
-  the two jobs such a POST queues (`ProductPreparationJob`, `ShopPushJob`),
-  each naming the administrator. It is the dry run of the button, one per
-  POST and product. Do not add a caller that is a page view, a script, a
+  product and by the scheduled run, and by nothing else** (built as #97
+  asks, not the owner's words; docs/SHOPIFY.md, "The dry run without a
+  click"): `Shopify::AutoPreview`, called by the admin controllers' POSTs
+  and by the two jobs such a POST queues (`ProductPreparationJob`,
+  `ShopPushJob`), each naming the administrator. It is the dry run of the
+  button, one per POST and product, marked as nobody's click
+  (`shop_push_requests.automatic`): it lifts no doubt about a write
+  (below), and it does not replace a person's dry run that still shows
+  the product as it is, of whatever kind. Do not add a caller that is a page view, a script, a
   timer, a webhook, a recurring task or the scheduled run, a dry run for
   several products at once, one that asks again by itself, or a write that
   follows one without a person's confirmation.
@@ -1417,8 +1421,7 @@ Read `docs/SHOPIFY.md` first.
 * **A draft is activated by a run of its own, and only as it was planned**
   (owner, 2026-12-10). `Shopify::Push` with `activate` sends the status
   `ACTIVE` and nothing else, in the task, in `ShopPushJob` (alone, or as
-  the last run of "Push & activate"; owner, 2026-12-21 and 2026-12-23,
-  #97), and, in the
+  the last run of "Push & activate", #97), and, in the
   stage `activate` (owner, 2026-12-17, #29), in the scheduled run, for the
   drafts it created itself (`Imports::Automation::Activations`), and
   nowhere else; for a product the import created (`shop_products.origin`) that the shop
@@ -1434,14 +1437,30 @@ Read `docs/SHOPIFY.md` first.
   & activate" makes the push and the activation one after another in one
   job, and the activation stays a run of its own, with a dry run of its
   own, after the push was read back `done`: a person no longer looks at
-  the draft in between, which is what the owner's wish gives up, and
-  nothing else of the conditions is. Do not add a chain that starts
+  the draft in between, which is what the owner's wish gives up
+  (2026-12-21: "das soll alles machen, anlegen, aktivieren"), and nothing
+  else of the conditions is. The rest is built as #97 asks. The chain is
+  stricter than `Shopify::Push` in two things, and changes neither there:
+  it does not activate a new product whose starting stock did not read
+  back, until a maintenance run wrote the stock and read back `done`; and
+  it is not offered for a draft with an image the shop could not process.
+  After a write that failed or has no known outcome (a doubt), it is
+  offered again only after a dry run a person asked for with the button
+  "Read the shop (dry run)", afterwards, that read the shop to the end:
+  not one nobody clicked for, not one of the stock, not one that found
+  the product's lock held or that the shop did not answer. What the page
+  says of a chain that ended is read from the steps of its rows
+  (`PushAndActivate.outcome`): never more than they say was sent, and
+  every sentence ends in what to do. Do not add a chain that starts
   without a person's click on that product; a second try, a job queued
-  for later or a timer for it; a chain for a product the shop had, for a
-  maintenance run or for several products; a chain after a write that
-  failed or has no known outcome, before a person asked for a dry run; a
-  write of the chain that goes on past a blocker, another digest or a note
-  the confirmed push did not show; or a list of notes that pass.
+  for later, a wait of its own or a timer for it (a push waits for the
+  shop's images as it always did, and the chain adds nothing to that); a
+  chain for a product the shop had, for a maintenance run or for several
+  products; another way out of a doubt; a write of the chain that goes on
+  past a blocker, another digest, or a note or a planned step the
+  confirmed push did not show; a list of notes that pass; or a sentence
+  of its outcome that says something was sent, queued or read that the
+  rows do not show.
 * **The stock follows the owner's rule, and only the maintenance run writes
   it** (owner, 2026-12-08; `Stock::Policy`, docs/SHOPIFY.md, "Stock"): the
   owner's own units first; otherwise two on offer while the supplier

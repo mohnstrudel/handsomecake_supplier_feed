@@ -102,26 +102,28 @@ module Shopify
     # The four steps, as the page names the one under way.
     STEPS = [ "reading the shop", "writing the product", "reading the draft", "activating the draft" ].freeze
 
-    # What a person does next, in the words of the page's buttons.
-    READ = "Read the shop (the button \"Read the shop (dry run)\"): \"Push & activate\" is offered again from that dry run.".freeze
-    LOOK = "Look at the product in the shop, then read the shop yourself with the button \"Read the shop (dry run)\": " \
-           "\"Push & activate\" is offered again once that dry run read the shop to the end.".freeze
-    IMAGE_NEXT = "Remove or replace the image in the shop, then read the shop (the button \"Read the shop (dry run)\").".freeze
+    # What a person does next, in the words of the page's buttons. BUTTON:
+    # the dry run of a push, as the page names it wherever a sentence does.
+    BUTTON = "the button \"Read the shop (dry run)\"".freeze
+    READ = "Read the shop (#{BUTTON}): where that dry run finds nothing in the way, \"Push & activate\" is offered again from it.".freeze
+    LOOK = "Look at the product in the shop, then read the shop yourself with #{BUTTON}: " \
+           "once that dry run read the shop to the end and found nothing in the way, \"Push & activate\" is offered again.".freeze
+    IMAGE_NEXT = "Remove or replace the image in the shop, then read the shop (#{BUTTON}).".freeze
     STOCK_NEXT = "Write the stock first (\"Check stock and prices (dry run)\", then \"Write the stock and prices…\"), " \
-                 "then read the shop (the button \"Read the shop (dry run)\").".freeze
+                 "then read the shop (#{BUTTON}).".freeze
 
     # Why the button is not offered: each says what is, and what to do.
-    NO_PUSH = "The shop has not been read for this product yet. Read the shop (the button \"Read the shop (dry run)\").".freeze
+    NO_PUSH = "The shop has not been read for this product yet. Read the shop (#{BUTTON}).".freeze
     NOT_LATEST = "The product was read or pushed again since the page was shown. Load the page again: the button rests on the latest push.".freeze
     NOT_READY_PRODUCT = "The product is held, not ready or not eligible. Settle its open points, or release it, and then read the shop.".freeze
     BEING_PREPARED = "The product is being prepared. Load the page again once that is done.".freeze
     NOT_OURS = "The shop had this product before the import met it. Complete it under \"Step by step\"; its status is set in the shop, by a person.".freeze
     ACTIVE = "The shop's product was active when it was last read: there is nothing to activate.".freeze
     NOT_A_DRAFT = "The shop's product was not a draft when it was last read: a person archived or unlisted it. " \
-                  "To activate it from here, set it back to a draft in the shop and read the shop (dry run).".freeze
+                  "To activate it from here, set it back to a draft in the shop, then read the shop (#{BUTTON}).".freeze
     DECIDED = "A decision about the product was made after its latest push. #{READ}".freeze
     CHANGED = "The product changed after its latest push. #{READ}".freeze
-    IN_THE_WAY = "The latest push found something in the way, named in the push below. Settle it, then read the shop (the button \"Read the shop (dry run)\").".freeze
+    IN_THE_WAY = "The latest push found something in the way, named in the push below. Settle it, then read the shop (#{BUTTON}).".freeze
     OTHER_KIND = "The latest push is a maintenance run, or an activation that did not end with an active product: the button does not start from those. #{READ}".freeze
     STOPPED = "The latest run ended before it sent anything. #{READ}".freeze
     NOT_WRITTEN = "The latest push left no draft the button could go on from. #{READ}".freeze
@@ -227,14 +229,15 @@ module Shopify
         "The starting stock of #{skus.to_sentence} was not in the shop when the new product was read back: activated now, it would be visible without that stock. #{STOCK_NEXT}"
       end
 
-      # Which of the page's dry runs a refusal sends a person to first:
-      # :read (the button "Read the shop (dry run)"), :stock ("Check stock
-      # and prices (dry run)"), or nil where it names something else.
+      # Which of the page's dry runs a refusal sends a person to: :stock
+      # ("Check stock and prices (dry run)") where the stock comes first,
+      # :read where it names the button "Read the shop (dry run)", or nil
+      # where it names neither.
       def next_step(refusal)
         return nil if refusal.nil?
         return :stock if refusal.end_with?(STOCK_NEXT)
 
-        :read if [ READ, LOOK, IMAGE_NEXT ].any? { |words| refusal.end_with?(words) }
+        :read if refusal.include?(BUTTON)
       end
 
       # What the button would do, by the push it rests on: create and
@@ -333,7 +336,7 @@ module Shopify
         return "Nothing was written: the shop could not be read (a request failed). #{READ}" if broke?(last)
         if last.blocked?
           return "Nothing was written: reading the shop again found something in the way (#{codes(last.blockers).join(', ')}), named in the push below. " \
-                 "Settle it, then read the shop (the button \"Read the shop (dry run)\")."
+                 "Settle it, then read the shop (#{BUTTON})."
         end
 
         "Nothing was written: reading the shop again #{why(request, last)}. The button now rests on this dry run: click it if that is right."
@@ -350,12 +353,12 @@ module Shopify
           "The draft was not activated: the shop is still processing its images. Click \"Activate\" in a minute."
         elsif blockers.include?("draft_differs")
           "The draft was not activated: it is not what the plan says, and the push below names what differs. " \
-            "Settle that in the shop or in the prepared product, then read the shop (the button \"Read the shop (dry run)\")."
+            "Settle that in the shop or in the prepared product, then read the shop (#{BUTTON})."
         elsif blockers.include?("draft_incomplete")
           "The draft was not activated: it still lacks something the plan names, see the push below. #{READ}"
         elsif last.blocked?
           "The draft was not activated: reading it again found something in the way (#{blockers.join(', ')}), named in the push below. " \
-            "Settle it, then read the shop (the button \"Read the shop (dry run)\")."
+            "Settle it, then read the shop (#{BUTTON})."
         elsif codes(last.notes).include?("already_active")
           "The shop's product is active already: nothing was sent, and there is nothing to do."
         else
@@ -367,7 +370,7 @@ module Shopify
       def activation_written(last)
         status = sent(last).include?(Push::ACTIVATE)
         if last.blocked?
-          "The draft was not activated, and its status was not sent: #{last.blockers.first&.dig('detail')}"
+          "The draft was not activated: the run was stopped before it sent the status. #{last.blockers.first&.dig('detail')} #{READ}"
         elsif last.failed?
           "The request that activates the draft failed, or its outcome is not known. #{LOOK}"
         elsif last.done?
@@ -382,7 +385,9 @@ module Shopify
       # The push was the chain's last row: nothing was activated.
       def push_written(last)
         done = wrote(last)
-        return "#{done || 'Nothing was written'}: the push stopped at #{last.blockers.first&.dig('detail')}" if last.blocked?
+        if last.blocked?
+          return "#{done ? "#{done}, not activated" : 'Nothing was written'}: the push was stopped#{' before it sent anything' unless done}. #{last.blockers.first&.dig('detail')} #{READ}"
+        end
         return failed_push(last, done) if last.failed?
 
         notes = codes(last.notes)
@@ -394,7 +399,7 @@ module Shopify
           "#{done}: the shop could not process one of its images. #{IMAGE_NEXT}"
         elsif notes.include?(DIFFERS)
           "#{done}: the shop has other values than the plan, and the push below names them. " \
-            "Settle that in the shop or in the prepared product, then read the shop (the button \"Read the shop (dry run)\")."
+            "Settle that in the shop or in the prepared product, then read the shop (#{BUTTON})."
         elsif notes.include?("still_missing")
           "#{done}: something the plan names is still missing, and the push below names it. " \
             "Where the push says a thing has to be done by hand, do that; then click \"Complete & activate\"."

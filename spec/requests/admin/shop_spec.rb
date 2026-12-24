@@ -486,7 +486,7 @@ RSpec.describe "Admin shop section", type: :request do
         expect(page_text).to include("was not taken up within ten minutes: are the background jobs running? If it is taken up later, it sends nothing. Read the shop")
         expect(page_text).not_to include("goes ahead only while its dry run still holds")
         expect(html.at_css("#push-and-activate-refusal").text.squish).to eq("“Push & activate” is not offered. #{Shopify::PushAndActivate::CONFIRMED}")
-        expect(html.css("button[form='main-action-form']").map { |button| [ button.text.squish, button["disabled"] ] }).to eq([ [ "Run dry run", nil ] ])
+        expect(html.css("button[form='main-action-form']").map { |button| [ button.text.squish, button["disabled"] ] }).to eq([ [ "Read the shop (dry run)", nil ] ])
 
         # The same click again, from a page that was still open.
         expect { post shop_path(prepared, "push_and_activate"), params: params }.not_to have_enqueued_job
@@ -559,7 +559,8 @@ RSpec.describe "Admin shop section", type: :request do
       expect(form).to be_nil
       expect(main_action).to be_nil
       expect(html.at_css("details#step-by-step")["open"]).not_to be_nil
-      expect(html.css("button[form='main-action-form']").map { |button| button.text.squish }).to eq([ "Run dry run" ])
+      # By the name the sentence above it uses.
+      expect(html.css("button[form='main-action-form']").map { |button| button.text.squish }).to eq([ "Read the shop (dry run)" ])
 
       # The scheduled run's dry run brings nothing back, nor does one nobody clicked for; the button's does.
       Shopify::Push.new(by: scheduled).call(prepared.reload)
