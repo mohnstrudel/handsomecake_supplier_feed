@@ -43,7 +43,9 @@ module Admin
     end
 
     # Why a product has its class and what to do, as one paragraph.
-    def older_reason(verdict)
+    # taken_in: it was taken in for its stock, and its stock is the shop's still.
+    def older_reason(verdict, taken_in: false)
+      step = taken_in ? "It was taken in for its stock. Take the stock over on its page." : "It can be taken in for its stock."
       decision = verdict.decision
       product = verdict.product
       decided = decision && safe_join([ "A decision of ", said_by(decision), ": #{decision_words(decision)}. " ])
@@ -53,9 +55,9 @@ module Admin
                     "). It is not compared, and no later step touches it. To change that, untick the vendor on the vendors' page." ])
       in [ "left_out", _ ]
         safe_join([ "Left out (", said_by(decision), "). No later step touches this product, whatever the catalogue shows, until you take that back." ])
-      in [ "still_listed", "decided" ] then safe_join([ decided, "It can be taken in for its stock." ])
+      in [ "still_listed", "decided" ] then safe_join([ decided, step ])
       in [ "still_listed", _ ]
-        "The supplier's catalogue shows exactly one listing of this studio with exactly this name, and no similar one beside it. It can be taken in for its stock."
+        "The supplier's catalogue shows exactly one listing of this studio with exactly this name, and no similar one beside it. #{step}"
       in [ "no_longer_listed", "decided" ] then safe_join([ decided, "If that was a mistake, take it back." ])
       in [ "no_longer_listed", _ ]
         "The supplier's catalogue shows listings of this studio, but in two complete readings none of them has a word of the figure's name. " \

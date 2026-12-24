@@ -5,14 +5,17 @@ module Admin
   module StockTakeInsHelper
     STAGE_WORDS = {
       "to_confirm" => "Ready to take in", "to_pair" => "Choose the variants", "to_read" => "Listing not read", "asked" => "Listing asked for",
-      "under_way" => "Being taken in", "not_possible" => "Not possible here"
+      "under_way" => "Being taken in", "taken_in" => "Taken in", "not_possible" => "Not possible here"
     }.freeze
     STAGE_MEANS = {
-      "to_confirm" => "The app found the listing's variant for every variant of the shop's product. Compare the pairs: a wrong pair later writes a wrong stock. Leave out what is wrong.",
+      "to_confirm" => "The app found the listing's variant for every variant of the shop's product. Compare them: a wrong pair later writes a wrong stock. Where one is wrong, choose the right variant.",
       "to_pair" => "The app is not sure which variant of the listing belongs to which variant of the shop. Choose for every variant, or leave its stock to the shop.",
       "to_read" => "The app knows these listings from the supplier's catalogue only. It has to read a listing's page before it can compare the variants. Products with units on offer stand first and are read first.",
-      "asked" => "The hourly synchronisation reads these pages in portions. There is nothing to do.",
+      "asked" => "The hourly synchronisation reads these pages in portions.",
       "under_way" => "The app reads these products in the shop once more and links them. That takes a few minutes. There is nothing to do.",
+      "taken_in" => "These are linked to their listings, and their stock is still the shop's. Next, open each product and take its stock over. " \
+                    "Until then they stay in the comparison on “Shop inventory”: when the supplier no longer lists one, it is in the stock file. " \
+                    "While its listing is only sold out, nothing lowers it before the take-over.",
       "not_possible" => "These cannot be taken in from here. Each says why and what you can do."
     }.freeze
     WHY_WORDS = {
@@ -28,7 +31,7 @@ module Admin
       "listing_gone" => "The supplier's page was gone when the app looked. Open the listing before you try again.",
       "shop_missing" => "Not taken in: the shop no longer has this product. Read the shop's inventory again.",
       "shop_changed" => "Not taken in: the product or its variants were changed in the shop since the inventory was read. Read the shop's inventory again.",
-      "listing_changed" => "Not taken in: the listing's variants had changed. Look at the pairs again.",
+      "listing_changed" => "Not taken in: the listing's variants, their options or their scales had changed. Look at the pairs again.",
       "shop_not_asked" => "Not taken in: the shop could not be read just then. Try again.",
       "busy" => "Not taken in: the app was working on this product just then. Try again.",
       "not_possible" => "Not taken in: this product or one of its variants belongs to another product of the app already. Look under “Shop import”."
@@ -38,6 +41,17 @@ module Admin
       open: "choose something for every variant.", unknown: "the listing no longer has a variant you chose.",
       twice: "you chose one variant of the listing for two variants of the shop.", none: "you left every variant to the shop, so there is nothing to take in."
     }.freeze
+
+    # Why no listing is read now (Shopify::ListingReading.held_back's code), and what happens next.
+    HELD_BACK = {
+      "supplier_refused" => "The supplier refused the app at the last synchronisation, so none of these pages is read now. The reading goes on by itself once a synchronisation goes through again. " \
+                            "If this stays for a day, look at the page “Supplier syncs”.",
+      "supplier_inactive" => "The supplier is switched off, so none of these pages is read. The reading goes on once the supplier is switched on again."
+    }.freeze
+    # What the stock rule does with such a product once its stock is taken over.
+    AFTER_TAKE_OVER = "While the supplier delivers and you state units of your own, the shop offers exactly these. Without own units, more than #{Stock::Policy::CAP} on offer is cut to #{Stock::Policy::CAP}, " \
+                      "or to what the supplier states if that is less. Units that are sold are not filled up again. " \
+                      "When the supplier sells out or takes the listing down, the shop offers your own units, else 0.".freeze
 
     # A variant of the shop in words: its option values, or that it is the only one.
     def shop_variant_words(item) = item.option_values || "the one variant"

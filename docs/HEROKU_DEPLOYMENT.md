@@ -1383,8 +1383,9 @@ shop. The page "Shop inventory" gets a button "Take in for the stock"
 * The listings asked for are read by the hourly `suppliers:sync` entry, 10 to
   15 an hour. Its log line is `fnc  for the stock  read  read=12 …`. Start with
   one page of them.
-* Nothing changes in the shop, and nothing lowers these products, until each
-  one's stock is taken over.
+* Nothing changes in the shop until each one's stock is taken over. Until
+  then these products stay in the comparison and, once the supplier no longer
+  lists them, in the stock file.
 * A roll-back of the migration makes the products on the new hold paused ones:
   they stay linked, and nothing is prepared for them.
 

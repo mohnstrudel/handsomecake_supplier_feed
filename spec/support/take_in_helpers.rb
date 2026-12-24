@@ -59,6 +59,17 @@ module TakeInHelpers
     names.to_h { |name| [ older_id(name), rows[older_id(name)].signature ] }
   end
 
+  # What the page has chosen for these products beforehand: the pairs code found.
+  def chosen_now(supplier, *names)
+    rows = take_ins(supplier)
+    names.to_h { |name| [ older_id(name), rows[older_id(name)].pairs ] }
+  end
+
+  # The page sent back as it was shown, but for these choices.
+  def confirm_shown(supplier, *names, choices: {})
+    take_in_requests(supplier).confirm(shown_now(supplier, *names), chosen_now(supplier, *names).merge(choices))
+  end
+
   def ask_for(supplier, *names) = take_in_requests(supplier).read(shown_now(supplier, *names))
   def ask_of(name) = StockTakeIn.find_by(shopify_product_id: older_id(name))
 
@@ -73,7 +84,7 @@ module TakeInHelpers
     names.each { |name| stub_fnc_product(name) }
     ask_for(supplier, *names)
     read_portion(supplier)
-    result = take_in_requests(supplier).confirm(shown_now(supplier, *names), choices)
+    result = confirm_shown(supplier, *names, choices: choices)
     raise "not confirmed: #{result.refused.values} #{result.changed}" unless result.saved.size == names.size
 
     StockTakeInJob.perform_now(result.saved.map(&:id), ShopifyHelpers::SHOP)

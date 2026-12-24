@@ -79,6 +79,11 @@ module Shopify
       # what it lacks is added (Shopify::Completion). "create": a new draft.
       def action = target ? "complete" : "create"
       def blocked? = problems.any?(&:blocks)
+      # Whether a maintenance run may refill the stock: the one place that
+      # says so, for the run (Maintenance) and for what the scheduled run
+      # takes (MaintenanceCheck). The hold "stock_only" blocks a plan, so
+      # such a product is lowered and never refilled (#51).
+      def refills? = !blocked?
       def blockers = problems.select(&:blocks)
       def notes = problems.reject(&:blocks)
       def skus = variants.filter_map { |variant| variant["sku"] }

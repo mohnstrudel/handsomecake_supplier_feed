@@ -79,13 +79,18 @@ RSpec.describe "Admin shop inventory: taking older products in for their stock",
     read_pages("messmer", "yagami")
     open_page
     expect(current).to eq("Ready to take in")
-    expect(row("yagami").css("dl > div").map { |pair| pair.text.squish }).to match([ a_string_matching(/1:6 tavi-small \(5 available\) is → 1:6\z/), a_string_matching(/1:4 tavi-large \(5 available\) is → 1:4\z/) ])
+    expect(row("yagami").css("dl > div").map { |pair| [ pair.at_css("dt").text.squish, pair.at_css("option[selected]").text ] }).to eq([ [ "1:6 tavi-small (5 available)", "1:6" ], [ "1:4 tavi-large (5 available)", "1:4" ] ])
     expect(html.css("form#take-ins button[type='submit']").map { |button| button.text.squish }).to eq([ "Take in the ticked products" ])
 
     perform_enqueued_jobs { send_form("yagami") }
     expect(flash_text).to start_with("Taking in 1 product…").and include("Nothing is written to the shop.")
     expect(ShopProduct.sole).to have_attributes(shopify_product_id: older_id("yagami"), linked_by: "anna@example.com")
     expect(shop.mutations).to be_empty
+    open_page(stage: "taken_in")
+    expect(row("yagami").at_css("input")).to be_nil
+    expect(row("yagami").at_css("a[href$='#shop']").text).to eq("Take its stock over")
+    expect(html.at_css("#after-take-over").text.squish).to include("more than 2 on offer is cut to 2", "Units that are sold are not filled up again.")
+    expect(main).not_to include("no longer in the comparison")
     open_page
     expect(row("yagami")).to be_nil
     expect(html.at_css("#taken-in").text.squish).to start_with("1 product taken in so far; for 0 of them the app keeps the stock of a variant.")
@@ -110,6 +115,29 @@ RSpec.describe "Admin shop inventory: taking older products in for their stock",
     expect(ask_of("ruri")).to have_attributes(state: "confirmed", pairs: include(variant_id("ruri", 1) => pink))
     expect(enqueued_jobs.map { |job| job["job_class"] }).to eq([ "StockTakeInJob" ])
     expect(ShopifyHelpers::SHOP).to eq(enqueued_jobs.sole["arguments"].last)
+  end
+
+  it "lets a person choose another variant where code was certain" do
+    older_products("yagami", supplier: supplier)
+    read_pages("yagami")
+    open_page
+    small, large = row("yagami").css("select").to_a
+    first, second = small.css("option").map { |option| option["value"] }[1, 2]
+    send_form("yagami", small["name"] => second, large["name"] => first)
+    expect(ask_of("yagami").pairs).to eq(variant_id("yagami", 0) => second, variant_id("yagami", 1) => first)
+  end
+
+  it "says why the reading waits after a refusal, and that there is nothing to do only while it goes on" do
+    older_products("messmer", supplier: supplier)
+    ask_for(supplier, "messmer")
+    open_page(stage: "asked")
+    expect(main).to include("There is nothing to do.")
+    expect(html.at_css("#held-back")).to be_nil
+
+    create(:sync_run, supplier: supplier, status: "blocked")
+    open_page(stage: "asked")
+    expect(html.at_css("#held-back").text).to include("The supplier refused the app at the last synchronisation, so none of these pages is read now.")
+    expect(main).not_to include("There is nothing to do.")
   end
 
   it "leaves a row alone that changed after the page was opened, and does nothing for none" do
@@ -185,6 +213,23 @@ RSpec.describe "Admin shop inventory: taking older products in for their stock",
       expect(main).to include("This product was taken in for its stock only, so nothing is refilled. The app lowers the stock where it has to. There is nothing to do.")
       expect(main).not_to include("Something is in the way of this product")
       expect(html.css("input[type='submit']").pluck("value")).to include("Take the stock over")
+      expect(html.at_css("#after-take-over").text.squish).to include("more than 2 on offer is cut to 2", "Units that are sold are not filled up again.")
+      expect(html.at_css("#discounts").text).to include("Take the stock over first; then a discount can be entered.")
+      expect(html.css("#discounts form")).to be_empty
+    end
+
+    it "says the way out once its link was removed, and offers no link without pairs" do
+      Shopify::ReferenceSync.call(client: shopify_client)
+      delete link_admin_product_shop_path(@prepared.supplier_product)
+      expect(ShopProduct.count).to eq(0)
+      match = Shopify::ExistingProducts::Match.new(product_id: older_id("messmer"), title: older_title("messmer"), status: "ACTIVE", basis: "title", sku: nil, bases: %w[title], skus: [])
+      @prepared.shop_pushes.create!(status: "blocked", dry_run: true, started_by: "anna@example.com", matches: [ match.to_h.as_json ], steps: [], finished_at: Time.current)
+      get admin_product_preparation_path(@prepared.supplier_product)
+      expect(html.at_css("#stock-only-unlinked").text.squish).to include("To take it in again, open Take in for the stock", 'press "Release"')
+      expect(html.css("#stock-only-unlinked a").pluck("href")).to eq([ admin_shop_inventory_take_ins_path ])
+      expect(html.css("button").map { |button| button.text.squish }).to include("Another statue")
+      expect(html.css("button").map { |button| button.text.squish }).not_to include("This is the product")
+      expect(main).not_to include("A push creates a new draft")
     end
   end
 end

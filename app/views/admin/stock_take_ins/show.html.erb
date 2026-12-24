@@ -12,7 +12,7 @@
 <%= tag.div data: (under_way && !ticking ? { controller: "refresh", refresh_interval_value: 5000 } : {}) do %>
 <%= render layout: "admin/shared/page_header", locals: {
       title: "Take in for the stock",
-      note: "Products the shop had before the app and that the supplier still lists. Taking one in tells the app which listing it is and which variant is which, so that its stock can be taken over later. Nothing is written to the shop, and the app changes nothing else of these products."
+      note: "Products the shop had before the app and that the supplier still lists. Taking one in tells the app which listing it is and which variant is which, so that its stock can be taken over later. Nothing is written to the shop, and the app changes nothing else of these products, but for a discount you enter yourself."
     } do %>
   <%= link_to "Back to Shop inventory", admin_shop_inventory_path(tab: "still_listed", anchor: "list"), class: "btn btn-secondary" %>
 <% end %>
@@ -28,9 +28,10 @@
       <% if waiting.positive? %>
         <p id="reading-time"><%= pluralize(number_with_delimiter(waiting), "listing") %> still <%= waiting == 1 ? "has" : "have" %> to be read. Once asked for, that takes <%= reading_hours(waiting, catalogue.supplier) %>: the synchronisation reads at most <%= Synchronization::StockListings::PORTION.in_minutes.to_i %> minutes an hour for this, one request every <%= pluralize(number_with_precision(catalogue.supplier.min_request_interval, precision: 1, strip_insignificant_zeros: true), "second") %>, after its own work.</p>
       <% end %>
+      <% if @held %><p class="note note-review" id="held-back"><%= Admin::StockTakeInsHelper::HELD_BACK.fetch(@held) %></p><% end %>
       <p id="taken-in"><%= link_to pluralize(number_with_delimiter(@taken_in.count), "product"), admin_imports_path(hold: "stock_only"), class: "underline" %> taken in so far; for <%= number_with_delimiter(@kept) %> of them the app keeps the stock of a variant.
         A product that is taken in keeps the shop's stock until you take it over: open the product, press “Check stock and prices (dry run)” in the section “Shop”, then “Take the stock over”.</p>
-      <p class="text-muted">A product that is taken in is no longer in the comparison on “Shop inventory”. Until its stock is taken over, nothing lowers it when the supplier stops delivering, so do not leave long between the two.</p>
+      <p class="text-muted" id="after-take-over"><span class="font-semibold">What happens after the take-over:</span> <%= Admin::StockTakeInsHelper::AFTER_TAKE_OVER %></p>
     <% end %>
   </div>
 </section>
@@ -41,7 +42,7 @@
       <%= link_to admin_shop_inventory_take_ins_path(stage: stage, anchor: "list"), class: "tab", aria: { current: ("true" if stage == @stage) } do %><%= words %> <span class="tab-count"><%= number_with_delimiter(counts.fetch(stage)) %></span><% end %>
     <% end %>
   </nav>
-  <p class="mt-2 max-w-3xl text-sm text-muted"><%= Admin::StockTakeInsHelper::STAGE_MEANS.fetch(@stage) %></p>
+  <p class="mt-2 max-w-3xl text-sm text-muted"><%= Admin::StockTakeInsHelper::STAGE_MEANS.fetch(@stage) %><% if @stage == "asked" && @held.nil? %> There is nothing to do.<% end %></p>
 
   <% if @rows.empty? %>
     <div class="card mt-3 px-6 py-10 text-center text-muted"><p>No product stands here.</p></div>

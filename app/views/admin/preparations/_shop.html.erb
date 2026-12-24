@@ -22,7 +22,7 @@
             <% if link.title %><span>"<%= link.title %>"</span><% end %>
             <span class="text-xs text-muted"><%= "found by #{link.basis}, " if link.basis %>by <%= link.linked_by %>, <%= timestamp(link.created_at) %></span>
             <% if link.existing? %>
-              <%= button_to "Remove link", link_admin_product_shop_path(@product), method: :delete, class: "btn btn-secondary btn-sm", disabled: shop.busy?, form: { data: { turbo_confirm: "Remove the link? The next push would no longer complete this product of the shop." } } %>
+              <%= button_to "Remove link", link_admin_product_shop_path(@product), method: :delete, class: "btn btn-secondary btn-sm", disabled: shop.busy?, form: { data: { turbo_confirm: shop.prepared.stock_only? ? "Remove the link? The product then stands on the page “Take in for the stock” again." : "Remove the link? The next push would no longer complete this product of the shop." } } %>
             <% else %>
               <span class="text-xs text-muted">The app created it, so the link stays.</span>
             <% end %>
@@ -30,6 +30,9 @@
               <span class="flex items-center gap-1"><%= badge shop.product_status.downcase %>
                 <span class="text-xs text-muted">in the shop when it was last read, <%= timestamp(shop.state.read_at) %></span></span>
             <% end %>
+          <% elsif shop.prepared.stock_only? %>
+            <span class="text-muted" id="stock-only-unlinked">None: this product was taken in for its stock only, and its link was removed. To take it in again, open <%= link_to "Take in for the stock", admin_shop_inventory_take_ins_path, class: "underline" %>.
+              To have the app prepare it like any other product, press "Release" in the menu "More"; then it can be linked here.</span>
           <% else %>
             <span class="text-muted">Not in the shop yet, as far as the app knows. A push creates a new draft.</span>
           <% end %>

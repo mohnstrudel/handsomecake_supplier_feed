@@ -263,7 +263,10 @@ page on "Take in for the stock" (`stock_take_ins`;
 slice of the walk (`Synchronization::StockListings.after_sync`): the listing
 is made from the card right before its page is read, only where its picture
 shows that it is old, in a run of the synchronisation with its own
-`sync_runs` row, for at most 10 minutes and never past minute 25.
+`sync_runs` row, for at most 10 minutes and never past minute 25. A listing
+made so that was not read yet (or was given up) is in no queue of the
+synchronisation's own runs (`StockTakeIn.reads_itself`): it waits for the next
+portion.
 
 **What a card says about its state** is read by code
 (`Suppliers::Fnc::CatalogParser`): `kind` is the title's marker where the

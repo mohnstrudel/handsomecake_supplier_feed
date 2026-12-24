@@ -24,6 +24,7 @@ module Admin
       number = text_param(:page).to_i.clamp(1, pages)
       @rows = rows.slice((number - 1) * PER_PAGE, PER_PAGE).to_a
       @pagination = { page: number, pages: pages, total: rows.size, per_page: PER_PAGE }
+      @held = Shopify::ListingReading.held_back(@list.comparison.catalogue.supplier)&.code if waiting?
       @taken_in = PreparedProduct.where(hold: "stock_only").where.associated(:shop_product)
       @kept = @taken_in.where(id: ShopVariant.managed.joins(:shop_product).select("shop_products.prepared_product_id")).count
     end
@@ -41,7 +42,7 @@ module Admin
       result = requests.confirm(seen, choices)
       StockTakeInJob.perform_later(result.saved.map(&:id), FeedSettings.shopify_shop_domain) if result.saved.any?
       answer(result, stage) do |saved|
-        "Taking in #{helpers.pluralize(saved, 'product')}… The app reads #{saved == 1 ? 'it' : 'each'} in the shop once more and links it. Nothing is written to the shop. A product that is done leaves this page."
+        "Taking in #{helpers.pluralize(saved, 'product')}… The app reads #{saved == 1 ? 'it' : 'each'} in the shop once more and links it. Nothing is written to the shop. A product that is done stands under “Taken in”."
       end
     end
 
@@ -49,6 +50,8 @@ module Admin
 
     def take_ins(list) = OlderProducts::TakeIns.new(list.still_listed, supplier: list.comparison.catalogue.supplier)
     def requests = OlderProducts::TakeInRequests.new(by: current_admin.email) { take_ins(InventoryList.new({})) }
+
+    def waiting? = %w[to_read asked].any? { |stage| @take_ins.counts.fetch(stage).positive? }
 
     # What waits for a person first.
     def first_stage = OlderProducts::TakeIns::STAGES.find { |stage| @take_ins.counts.fetch(stage).positive? } || OlderProducts::TakeIns::STAGES.first

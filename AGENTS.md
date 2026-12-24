@@ -2055,22 +2055,36 @@ Read `docs/SHOPIFY.md` first.
   * a class, a decision, a link, a purchase or a stock entry from a file or
     its check.
 * **A product the shop had is taken in for its stock alone** (built as the
-  revised plan of #51 gives it, not the owner's words; docs/SHOPIFY.md,
-  "Taken in for the stock"): on the hold `stock_only` no step runs, no model
-  is asked, it is never `ready`, and nothing of it is created, completed,
-  priced or activated. Which listing it is comes from the class "still
-  listed", which variant is which from code
-  (`OlderProducts::Pairing`: the option values, and only the one possibility);
-  a person confirms every pair, and chooses where code is not sure. Its
-  listing is read only where a person asked for it and its picture shows that
-  it is old, by the hourly `suppliers:sync` entry after its own run and the
-  slice of the walk, for at most ten minutes and never past minute 25
-  (`Synchronization::StockListings`). Its stock stays the shop's until a
-  person takes it over; `release` makes it an ordinary prepared product. Do
-  not add
+  revised plan of #51 gives it, not the owner's words; docs/SHOPIFY.md, "Taken
+  in for the stock"): on the hold `stock_only` no step runs, no model is
+  asked, it is never `ready`, and nothing of it is created, completed or
+  activated; its price changes only by a discount a person enters, and that
+  only once the stock of the variant is taken over (then the rule of a product
+  the shop had holds). Until its stock is taken over it stays in the
+  comparison and in the stock file (`ShopProduct.awaiting_take_over`): nothing
+  else lowers it when the supplier no longer lists it. Which listing it is
+  comes from the class "still listed", which variant is which from code
+  (`OlderProducts::Pairing`: the option values as they are written, option by
+  option, and only where every other variant is ruled out); a person confirms
+  every pair, can choose another for each, and chooses where code is not sure.
+  Its listing is read only where a person asked for it and its picture shows
+  that it is old, by the hourly `suppliers:sync` entry after its own run and
+  the slice of the walk, for at most ten minutes and never past minute 25
+  (`Synchronization::StockListings`). Until its page was read once, the
+  synchronisation's own queues leave such a listing out
+  (`StockTakeIn.reads_itself`). Its stock stays the shop's until a person
+  takes it over; `release` makes it an ordinary prepared product. Do not add
   * a pair from a model, a score, a threshold, a position, a price or a
     translation of a letter or a word ("A" as Regular, "LED" as "With LED"),
     or one where a second is possible;
+  * a comparison of values that drops a sign or a letter ("A+" as "A", "白"
+    as nothing) or the option a value belongs to, or a certain pair that a
+    person cannot change on the page;
+  * a link of a product on this hold other than by `take_in_for_stock`: it
+    would have no pairs, and its stock could never be taken over;
+  * a discount for a variant of it whose stock is still the shop's;
+  * a second place that says whether such a product is refilled
+    (`Shopify::ProductPlan::Plan#refills?`);
   * a link without a person's confirmation of what the page showed, or one
     that does not read the product in the shop again first;
   * a pair for a variant a person left to the shop, by a maintenance run or

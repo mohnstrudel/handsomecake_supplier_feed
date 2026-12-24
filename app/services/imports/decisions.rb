@@ -33,7 +33,11 @@ module Imports
     AS_FRANCHISE = "as its franchise".freeze
 
     # Why a product taken in for its stock is on hold, as its page says it.
-    STOCK_ONLY_NOTE = "Taken in for its stock alone: the app prepares nothing and changes nothing else of it in the shop.".freeze
+    STOCK_ONLY_NOTE = "Taken in for its stock alone: the app prepares nothing and changes nothing else of it in the shop, but for a discount you enter once its stock is taken over.".freeze
+
+    # What to do with such a product once its link was removed.
+    STOCK_ONLY_UNLINKED = "This product was taken in for its stock only, and its link was removed. To take it in again, open \"Shop inventory\", \"Take in for the stock\". " \
+                          "To have the app prepare it like any other product, press \"Release\" in the menu \"More\"; then it can be linked here.".freeze
 
     # What a join the import makes by itself may rest on (Successors::Verdict).
     AUTOMATIC_CARRIERS = %w[same_title identical_photos similar_photos model].freeze
@@ -285,6 +289,8 @@ module Imports
         link = @prepared.shop_product
         next nil if link&.shopify_product_id == id
         raise Error, "This product is linked to #{link.shopify_product_id} already. Press \"Remove link\" first." if link
+        # Without pairs its stock could never be taken over: they are made on that page.
+        raise Error, STOCK_ONLY_UNLINKED if @prepared.stock_only?
         # Two decisions that contradict each other: neither is removed silently.
         raise Error, "You said #{id} is another statue. Press \"Take back\" first." if @prepared.other_statues.exists?(shopify_product_id: id)
 
@@ -507,6 +513,8 @@ module Imports
 
       change("set_discount") do
         variant = own_variant!(shop_variant)
+        raise Error, "This product was taken in for its stock only. Take its stock over first; then a discount can be entered." if @prepared.stock_only? && !variant.managed?
+
         discount = variant.discounts.not_closed.first
         regular = discount&.written? ? discount.regular_price_eur : (variant.prepared_variant.price_eur if variant.shop_product.created?)
         if regular && amount >= regular

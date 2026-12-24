@@ -40,7 +40,7 @@ RSpec.describe "A product taken in for its stock", type: :request do
     expect(AiRequest.count).to eq(0)
     expect(first.decisions.sole).to have_attributes(action: "take_in_for_stock", decided_by: "owner@example.com")
     expect(shop.mutations).to be_empty
-    expect(take_ins(supplier).rows.map(&:id)).to eq([ older_id("ruri") ])
+    expect(take_ins(supplier).rows.to_h { |row| [ row.id, row.stage ] }).to eq(older_id("messmer") => "taken_in", older_id("yagami") => "taken_in", older_id("ruri") => "to_read")
   end
 
   describe "the readers of new listings" do
@@ -154,6 +154,66 @@ RSpec.describe "A product taken in for its stock", type: :request do
     end
   end
 
+  describe "between the link and the take-over" do
+    before do
+      prepared
+      ShopProductSighting.update_all(first_read_at: 10.days.ago)
+    end
+
+    def list = Admin::InventoryList.new({})
+    def klass = list.comparison[older_id("messmer")]&.klass
+    def in_file = InventoryFiles::Plan.new(list: list).then { |plan| plan.rows.map(&:shopify_product_id) + plan.beside.map { |entry| entry.variant.product_id } }
+
+    it "stays in the comparison, and its own link does not take its listing from it" do
+      expect(klass).to eq("still_listed")
+      expect(list.comparison[older_id("messmer")].reason).to eq("one_card")
+      expect(in_file).not_to include(older_id("messmer"))
+      # To every other product the listing is taken.
+      other = list.comparison[older_id("ruri")]
+      expect(other.owner(CatalogCard.find_by!(external_id: fnc_id("messmer")))).to have_attributes(id: older_id("messmer"), by: "import")
+    end
+
+    it "is named again once the supplier no longer lists it, and is in the stock file" do
+      # Sold out and still in the catalogue is still listed, as for every older product.
+      CatalogCard.where(external_id: fnc_id("messmer")).update_all(button: "out_of_stock")
+      expect(klass).to eq("still_listed")
+
+      # Ten days later two complete walks have not seen it.
+      travel(10.days)
+      catalogue_walks(supplier)
+      store_inventory(older_rows("messmer"), at: 1.hour.ago)
+      expect(klass).to eq("no_longer_listed")
+      expect(take_ins(supplier)[older_id("messmer")]).to be_nil
+      use_export([ bought(1, variant: 999, product: 999) ])
+      expect(in_file).to include(older_id("messmer"))
+      expect(list.variants.find { |variant| variant.product_id == older_id("messmer") }.linked).to be(false)
+    end
+
+    it "is out of both once its stock is taken over, or once it is released and an ordinary product" do
+      prepared.shop_product.shop_variants.sole.update!(managed_since: now, managed_by: "owner@example.com", location_id: StockHelpers::STOCK_LOCATION, purchases_count_from: now.to_date)
+      expect([ klass, take_ins(supplier)[older_id("messmer")] ]).to eq([ nil, nil ])
+      expect(ShopProduct.awaiting_take_over).to be_empty
+      expect(list.variants.find { |variant| variant.product_id == older_id("messmer") }).to have_attributes(kept: true, linked: true)
+      ShopVariant.update_all(managed_since: nil, managed_by: nil, purchases_count_from: nil)
+      expect(klass).to eq("still_listed")
+      prepared.reload.update!(hold: nil)
+      expect(klass).to be_nil
+    end
+
+    it "takes no discount, and a run writes none" do
+      variant = prepared.shop_product.shop_variants.sole
+      expect { Imports::Decisions.new(prepared, by: "owner@example.com").set_discount(variant, amount: 5) }.to raise_error(Imports::Error, /Take its stock over first/)
+      expect(Discount.count).to eq(0)
+
+      Shopify::ReferenceSync.call(client: shopify_client)
+      create_discount(variant)
+      Shopify::Push.new(by: "owner@example.com", client: shopify_client(allow_mutations: true), seal: Seal::Client.new(token: nil), maintain: true, write: true).call(prepared.reload)
+      expect(shop.mutations).to be_empty
+    end
+
+    def create_discount(variant) = variant.discounts.create!(amount_eur: 5, entered_by: "owner@example.com")
+  end
+
   describe "once a person took the stock over" do
     before do
       Shopify::ReferenceSync.call(client: shopify_client)
@@ -178,6 +238,15 @@ RSpec.describe "A product taken in for its stock", type: :request do
       expect(shop.mutations.map(&:first).uniq).to eq([ "SetStock" ])
       expect(shop.stock_of("mira")).to eq(0)
       expect(shop.product_state({ "id" => older_id("messmer") })["product"]).to include("title" => older_title("messmer"), "status" => "ACTIVE")
+    end
+
+    it "takes a person's discount like every product the shop had, and nothing else of its price" do
+      Imports::Decisions.new(prepared.reload, by: "owner@example.com").set_discount(prepared.shop_product.shop_variants.sole, amount: 5)
+      listing.update_columns(last_scraped_at: now)
+      push(write: true)
+      sent = shop.mutations.reject { |name, _| name == "SetStock" }
+      expect(sent.size).to eq(1)
+      expect(sent.first.last["variants"].sole.keys).to match_array(%w[id price compareAtPrice])
     end
 
     it "is never refilled while it is on this hold" do

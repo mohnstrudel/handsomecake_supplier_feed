@@ -137,9 +137,12 @@ module OlderProducts
     # The older products the import knows which listing they are: not compared here.
     def known_to_import = @products.count { |product| product.linked && !product.kept }
 
-    # The product another word names this card for, or the import linked its listing to, or nil.
+    # The product another word names this card for, or the import linked its
+    # listing to, or nil. The product itself is none: one taken in for its
+    # stock is linked to its listing and still compared.
     def owner(card, product)
-      return Owner.new(id: linked[card.external_id], title: by_id[linked[card.external_id]]&.title, by: "import") if linked.key?(card.external_id)
+      holder = linked[card.external_id]
+      return Owner.new(id: holder, title: by_id[holder]&.title, by: "import") if holder && holder != product.id
 
       other = (chosen.fetch(card.external_id, []) - [ product.id ]).first
       Owner.new(id: other, title: by_id.fetch(other).title, by: "person") if other

@@ -33,13 +33,13 @@ module OlderProducts
     # of a product => the signature its row had on the page }.
     def read(seen) = save(seen, %w[to_read]) { { state: "asked", pairs: {}, shown: {} } }
 
-    # Has the ticked rows taken in: with the pairs code found, or, where it
-    # did not find one for every variant, with a person's choices: { the
-    # shop's ID of a product => { the shop's ID of a variant => a
-    # variant_key, LEAVE or "" } }.
-    def confirm(seen, choices = {})
+    # Has the ticked rows taken in with a person's choices: { the shop's ID
+    # of a product => { the shop's ID of a variant => a variant_key, LEAVE or
+    # "" } }. The page chose the pairs code found beforehand; a person can
+    # choose another for each.
+    def confirm(seen, choices)
       save(seen, %w[to_confirm to_pair]) do |row|
-        pairs = row.stage == "to_confirm" ? row.pairs : chosen(row, choices[row.id].to_h)
+        pairs = chosen(row, choices[row.id].to_h)
         pairs.is_a?(Symbol) ? pairs : { state: "confirmed", pairs: pairs, shown: row.shown }
       end
     end

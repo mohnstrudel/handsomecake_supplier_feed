@@ -28,7 +28,7 @@ RSpec.describe OlderProducts::TakeIns do
       read_portion(supplier)
       expect(%w[messmer ruri].map { |name| stage_of(name) }).to eq([ [ "to_confirm" ], [ "to_pair" ] ])
 
-      take_in_requests(supplier).confirm(shown_now(supplier, "messmer"))
+      confirm_shown(supplier, "messmer")
       expect(stage_of("messmer")).to eq([ "under_way" ])
       travel(StockTakeIn::WAIT + 1.minute)
       expect(stage_of("messmer")).to eq([ "to_confirm" ])
@@ -62,7 +62,7 @@ RSpec.describe OlderProducts::TakeIns do
 
     it "is taken only for what the page showed" do
       seen = shown_now(supplier, "messmer")
-      expect(take_in_requests(supplier).confirm(seen)).to have_attributes(saved: [], changed: 1)
+      expect(take_in_requests(supplier).confirm(seen, {})).to have_attributes(saved: [], changed: 1)
       expect(take_in_requests(supplier).read(seen.transform_values { "another" })).to have_attributes(saved: [], changed: 1)
       expect(take_in_requests(supplier).read({ "gid://shopify/Product/999" => "x" })).to have_attributes(saved: [], changed: 1)
       expect(StockTakeIn.count).to eq(0)
@@ -75,11 +75,25 @@ RSpec.describe OlderProducts::TakeIns do
       read("yagami")
       seen = shown_now(supplier, "yagami")
       ProductVariant.first.update!(name: "Another")
-      expect(take_in_requests(supplier).confirm(seen)).to have_attributes(saved: [], changed: 1)
+      expect(take_in_requests(supplier).confirm(seen, {})).to have_attributes(saved: [], changed: 1)
 
       seen = shown_now(supplier, "yagami")
       ShopInventoryItem.where(shopify_variant_id: variant_id("yagami")).update_all(sku: "another")
-      expect(take_in_requests(supplier).confirm(seen)).to have_attributes(saved: [], changed: 1)
+      expect(take_in_requests(supplier).confirm(seen, {})).to have_attributes(saved: [], changed: 1)
+    end
+
+    it "can be another than what code found, also where code was certain" do
+      read("yagami")
+      small, large = chosen_now(supplier, "yagami").fetch(older_id("yagami")).values_at(variant_id("yagami", 0), variant_id("yagami", 1))
+      expect(stage_of("yagami")).to eq([ "to_confirm" ])
+      ask = confirm_shown(supplier, "yagami", choices: { older_id("yagami") => { variant_id("yagami", 0) => large, variant_id("yagami", 1) => small } }).saved.sole
+      expect(ask.pairs).to eq(variant_id("yagami", 0) => large, variant_id("yagami", 1) => small)
+      expect(take_in_requests(supplier).confirm(shown_now(supplier, "yagami"), {}).saved).to be_empty
+    end
+
+    it "is refused where nothing was chosen, also where code was certain" do
+      read("yagami")
+      expect(take_in_requests(supplier).confirm(shown_now(supplier, "yagami"), {}).refused.values).to eq([ :open ])
     end
 
     describe "where the pairs are not certain" do
@@ -110,7 +124,7 @@ RSpec.describe OlderProducts::TakeIns do
     before do
       older_products("messmer", "yagami", supplier: supplier)
       read("messmer", "yagami")
-      @asks = take_in_requests(supplier).confirm(shown_now(supplier, "messmer", "yagami")).saved
+      @asks = confirm_shown(supplier, "messmer", "yagami").saved
     end
 
     def in_shop(name) = shop.products.fetch(older_id(name))
@@ -144,6 +158,21 @@ RSpec.describe OlderProducts::TakeIns do
       run
       expect([ ask_of("messmer").problem, ask_of("yagami").problem ]).to eq(%w[shop_missing listing_changed])
       expect(ShopProduct.count).to eq(0)
+    end
+
+    it "links nothing where a variant of the listing says something else by then: its options, its scale, or the listing's scale" do
+      variant = Product.find_by(external_id: fnc_id("yagami")).variants.order(:position).first
+      { "options" => -> { variant.update_columns(options: { "Size" => "1:4" }) }, "scale" => -> { variant.update_columns(scale: "1:4") },
+        "name" => -> { variant.update_columns(name: "Another") }, "listing's scale" => -> { variant.product.update_columns(scale: "1:12") } }.each do |what, change|
+        ProductVariant.transaction do
+          change.call
+          run
+          expect(ask_of("yagami").problem).to eq("listing_changed"), what
+          raise ActiveRecord::Rollback
+        end
+      end
+      run
+      expect(ask_of("yagami")).to be_taken_in
     end
 
     it "links nothing of another shop, of a shop it cannot ask, or of a listing that is gone" do
@@ -198,10 +227,20 @@ RSpec.describe OlderProducts::TakeIns do
       expect(prepared.reload).to be_stock_only
       expect(stage_of("messmer")).to eq([ "to_confirm" ])
       expect(taken_in_again).to eq(prepared)
+      expect(ShopVariant.count).to eq(1)
+    end
+
+    it "is linked anew on the page alone once its link was removed, or like any other after a release: no link without pairs" do
+      prepared
+      decide.unlink_shop_product
+      expect { decide.link_shop_product(older_id("messmer"), title: "x", basis: "title") }.to raise_error(Imports::Error, /"Take in for the stock".*press "Release"/m)
+      expect(ShopProduct.count).to eq(0)
+      decide.release
+      expect(decide.link_shop_product(older_id("messmer"), title: "x", basis: "title")).to be_truthy
     end
 
     def taken_in_again
-      ask = take_in_requests(supplier).confirm(shown_now(supplier, "messmer")).saved.sole
+      ask = confirm_shown(supplier, "messmer").saved.sole
       StockTakeInJob.perform_now([ ask.id ], ShopifyHelpers::SHOP)
       ShopProduct.sole.prepared_product
     end

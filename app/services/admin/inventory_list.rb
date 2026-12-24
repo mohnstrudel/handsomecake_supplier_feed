@@ -64,6 +64,8 @@ module Admin
       def vendor = items.first.vendor
       def status = items.first.product_status
       def kept?(item) = known[item.shopify_variant_id]&.managed? == true
+      # Taken in for its stock alone (#51; docs/SHOPIFY.md).
+      def taken_in? = link&.prepared_product&.stock_only? == true
       def paired?(item) = known.key?(item.shopify_variant_id)
     end
 
@@ -159,7 +161,7 @@ module Admin
     def variants
       @variants ||= begin
         kept = kept_variants.pluck(:shopify_variant_id).to_set
-        linked = ShopProduct.pluck(:shopify_product_id).to_set
+        linked = linked_products
         items.order(:id).pluck(*VARIANT_COLUMNS).map { |row| Variant.new(*row, kept.include?(row[1]), linked.include?(row[0])) }
       end
     end
@@ -239,12 +241,17 @@ module Admin
       end
     end
 
+    # The products the import knows, but for those taken in for their stock
+    # whose stock is still the shop's: nothing else would lower these when
+    # the supplier stops, so they stay in the comparison and the stock file.
+    def linked_products = ShopProduct.where.not(id: ShopProduct.awaiting_take_over.select(:id)).pluck(:shopify_product_id).to_set
+
     # Every product of the reading as the comparison takes it: its title and
     # vendor, whether the import keeps a variant of it or knows its listing,
     # and when a reading first found it.
     def shop_products
       kept = items.where(shopify_variant_id: kept_variants).distinct.pluck(:shopify_product_id).to_set
-      linked = ShopProduct.pluck(:shopify_product_id).to_set
+      linked = linked_products
       first_read = ShopProductSighting.times
       items.group(:shopify_product_id).order(:shopify_product_id).pluck(:shopify_product_id, Arel.sql("MIN(product_title)"), Arel.sql("MIN(vendor)")).map do |id, title, vendor|
         OlderProducts::Classes::Product.new(id: id, title: title, vendor: vendor, kept: kept.include?(id), linked: linked.include?(id), first_read_at: first_read[id])

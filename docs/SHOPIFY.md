@@ -2154,7 +2154,9 @@ that the import does not know: none of its variants has its stock kept
 (`shop_products`). A product that is linked and not kept is counted on the
 panel ("linked to a listing by the import already") and compared with
 nothing: which listing it is, is known, and its stock is taken over on its
-own page. As built: the plan compares every product none of whose variants
+own page. The exception: a product [taken in for its
+stock](#taken-in-for-the-stock) is compared until its stock is taken over. As
+built: the plan compares every product none of whose variants
 is kept.
 
 **What it is compared with.** The cards of the one active supplier
@@ -2579,6 +2581,7 @@ time from the products classed "still listed"):
 | Ready to take in | Read, and code found the pair of every variant. | A person compares the pairs and ticks: "Take in the ticked products". |
 | Choose the variants | Read, and at least one variant has no certain pair. | A person chooses for each variant, or leaves its stock to the shop, and ticks. |
 | Being taken in | Confirmed; the job links it. | Nobody: a few minutes. |
+| Taken in | Linked; its stock is still the shop's. | A person takes its stock over on its page. |
 | Not possible here | Nothing shows that the listing is old; its page is gone; the import prepares it already; or its page names no variant. | The page says what to do. |
 
 Nothing is ticked beforehand, and a page has one button. A row carries a
@@ -2591,10 +2594,14 @@ the save, the row is left alone and the page says so
 after the slice of the catalogue walk, through the synchronisation itself
 (mode `refresh`): its lock per supplier, its throttle, the robots policy, a
 `sync_runs` row (`stock_take_in`). At most ten minutes an hour and never past
-minute 25, so that it never holds the lock when the entries of :30 or of the
+minute 25 (with less than one listing's reading left, 40 seconds by the
+defaults, nothing is begun), so that it never holds the lock when the entries of :30 or of the
 next hour start; products with units on offer first. After a refusal nothing
 is read until a synchronisation went through. A page that could not be read
-three times is given up, with a sentence.
+three times is given up, with a sentence. A listing that was made from its
+card and not read yet is read here only: the synchronisation's own queues,
+new and failed listings alike, leave it out until its page was read once.
+While a refusal holds the reading back, the page says so.
 
 *How long.* The supplier's requests are 10 seconds apart
 (`min_request_interval_seconds`). A listing with one variant needs three (its
@@ -2622,33 +2629,40 @@ not a new listing of the scheduled run, and the daily report counts it as
 states no date, the product is "not possible here": a date is never guessed.
 
 **Which variant is which** (`OlderProducts::Pairing`). By the option values
-alone, by code:
+alone, by code. Values are compared as they are written, but for case and
+spacing: "A+" is not "A", "白" is not "黑", "LED" is not "With LED", and a
+letter is not read as an edition. A scale is read in either spelling ("1/6",
+"1:6 Scale"). A pair is certain where
 
+* under every option both sides name alike, both have the same value ("Head:
+  Red, Body: Blue" is not "Head: Blue, Body: Red");
+* of the options only one side names so, each side has at most one with a
+  value beside a scale, and the two are the same;
 * every scale the shop's variant states is the listing's variant's, or the
   one scale the listing has;
-* every other value is, by its letters, a value of the listing's variant;
-* and it is the one possibility on both sides.
+* and every other variant, on either side, says something that rules it out.
 
 One variant on each side is a pair where neither names a version but
 "Regular" and the scales do not disagree. Everything else is a person's: a
-letter is not read as an edition, "LED" is not "With LED", and a listing with
-several scales whose variant names none says nothing. The supplier states no
-SKU, so the plan's comparison by SKU has nothing to compare. A pair code
-found under "Ready to take in" cannot be changed on the page; a product with
-a wrong one is left unticked and linked on its own page.
+listing with several scales whose variant names none, for one, says nothing.
+The supplier states no SKU, so the plan's comparison by SKU has nothing to
+compare. The page has a choice for every variant, also where code was
+certain: its pair is chosen beforehand, and a person can change it.
 
 **The link** (`StockTakeInJob`, `OlderProducts::TakeIn`,
 `Imports::Decisions#take_in_for_stock`). The job reads each product in the
 shop once more, by queries. Where its title, its variants, their SKUs or
 option values are not what the page showed, or the listing has other
-variants, nothing is linked and the row says why. Otherwise one transaction
+variants, or one with another name, option or scale, nothing is linked and the row says why. Otherwise one transaction
 makes the prepared product on the hold `stock_only`, a variant without a
 price for each variant of the listing, the link (origin `existing`) and the
 pairs, which are observed only, logged as a decision of the person.
 
 **What the hold means.** No step runs, also not when a person starts a run;
 no model is asked; the product is never `ready`, and no push creates,
-completes, activates or prices it. It is in no count and no list of the
+completes, activates or prices it. A discount is refused until the stock of its
+variant is taken over; then a person's discount is written as for every product
+the shop had ([Discounts](#discounts)). It is in no count and no list of the
 products being prepared; "Shop import" shows it under the hold "Taken in for
 the stock only". A maintenance run does not pair further variants of it: one a
 person left to the shop stays there. "Release" makes it an ordinary prepared
@@ -2657,18 +2671,28 @@ product, which costs model work; its page says so.
 **The stock stays the shop's until it is taken over**, today on the product's
 page ("Check stock and prices (dry run)", then "Take the stock over"; see
 [Taking the stock over](#taking-the-stock-over)). From then on the rule
-lowers it and offers the owner's own units; **it is never refilled while it is
-on this hold**, because a refill waits for a plan nothing blocks.
+lowers it and offers the owner's own units: while the supplier delivers, own
+units are offered exactly, and without them more than two is cut to two; **it is
+never refilled while it is on this hold**, so sold units are not filled up
+again, because a refill waits for a plan nothing blocks
+(`ProductPlan::Plan#refills?`, the one place that says so). Both pages say this
+beside the take-over.
 
 **Undoing it, before the take-over:** "Remove link" in the section "Shop" of
 its page. The product then stands in the comparison and on this page again.
-The app keeps the listing.
+The app keeps the listing, and the product keeps its hold. It is linked anew on
+the page "Take in for the stock" only: a link without pairs would leave its
+stock with no way to be taken over, so "This is the product" is not offered and
+`link_shop_product` is refused. The other way is "Release", which makes it an
+ordinary prepared product. The section "Shop" says both.
 
 **Limits, as built.**
 
-* Between taking in and taking over nothing lowers the product when the
-  supplier stops delivering: it is linked, so it is no longer in the
-  comparison nor in the stock file. The page says so.
+* Between taking in and taking over the product stays in the comparison. Once
+  the supplier no longer lists it, it is under "No longer listed" again and in
+  the stock file. A listing that is only sold out and still in the catalogue is
+  "still listed", as for every older product: nothing lowers it before the
+  take-over.
 * Pausing or excluding such a product is refused: nothing is prepared for it
   anyway, and the release of another hold would prepare it.
 * A listing whose variants change after it was taken in keeps the pairs a

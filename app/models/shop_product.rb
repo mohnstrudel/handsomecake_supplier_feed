@@ -18,6 +18,14 @@ class ShopProduct < ApplicationRecord
   validates :basis, inclusion: { in: BASES }, allow_nil: true
   validates :linked_by, presence: true
 
+  # Taken in for its stock alone, and the stock is the shop's until a person
+  # takes it over (#51; docs/SHOPIFY.md, "Taken in for the stock"): the
+  # comparison and the stock file go on with it.
+  scope :awaiting_take_over, lambda {
+    joins(:prepared_product).where(prepared_products: { hold: "stock_only" })
+                            .where.not(id: ShopVariant.managed.select(:shop_product_id))
+  }
+
   ORIGINS.each { |name| define_method(:"#{name}?") { origin == name } }
 
   # "10575761310025" or a gid, as a person or the shop writes it.

@@ -12,9 +12,10 @@ module OlderProducts
   #   to_confirm    read, and code found the pair of every variant
   #   to_pair       read, and at least one variant has no certain pair
   #   under_way     confirmed: a job links it now
+  #   taken_in      linked; its stock is the shop's until a person takes it over
   #   not_possible  not here, with the reason (WHY)
   class TakeIns
-    STAGES = %w[to_confirm to_pair to_read asked under_way not_possible].freeze
+    STAGES = %w[to_confirm to_pair to_read asked under_way taken_in not_possible].freeze
     # may_be_new: nothing shows that a listing the app never read is old.
     # gone: the supplier's page is gone. prepared: the import prepares the
     # listing for the shop: it is linked on that product's page.
@@ -32,21 +33,26 @@ module OlderProducts
       def listed = listing ? listing.variants : []
 
       # Why the last thing asked for did not happen, while that still says something.
-      def problem = (ask.problem if ask&.refused? && !%w[asked under_way not_possible].include?(stage))
+      def problem = (ask.problem if ask&.refused? && !%w[asked under_way taken_in not_possible].include?(stage))
 
       # What a person confirms: the shop's variants and the listing's.
       def shown
-        { "shop" => TakeIns.variants(group.items.map { |item| [ item.shopify_variant_id, item.sku, TakeIns.options(item.options) ] }), "listing" => listed.map(&:variant_key).sort }
+        { "shop" => TakeIns.variants(group.items.map { |item| [ item.shopify_variant_id, item.sku, TakeIns.options(item.options) ] }), "listing" => (TakeIns.listed(listing) if listing) }
       end
 
       # What the page showed of the row: a save that finds another leaves it alone.
       def signature
-        Digest::SHA256.hexdigest([ group.verdict.signature, stage, listing&.id, listed.map { |variant| [ variant.variant_key, variant.name, variant.options ] }, shown, pairs.sort ].to_json)[0, 24]
+        Digest::SHA256.hexdigest([ group.verdict.signature, stage, listing&.id, shown, pairs.sort ].to_json)[0, 24]
       end
     end
 
     # The shop's variants in a form two readings can be compared in.
     def self.variants(rows) = rows.map { |id, sku, options| [ id, sku.presence, options.to_a.map { |name, value| [ name.to_s, value.to_s ] }.sort ] }.sort_by(&:first)
+    # What the listing says of its variants, in such a form: a pair rests on their names, options and scales.
+    def self.listed(listing)
+      variants = listing.variants.map { |variant| [ variant.variant_key, variant.name.to_s, variant.options.to_h.map { |name, value| [ name.to_s, value.to_s ] }.sort, variant.scale.to_s ] }
+      { "scale" => listing.scale.to_s, "variants" => variants.sort_by(&:first) }
+    end
     # A stored reading's options, as a hash.
     def self.options(list) = Array(list).to_h { |option| option.values_at("name", "value") }
 
@@ -78,6 +84,7 @@ module OlderProducts
     end
 
     def stage(group, card, listing, prepared, ask, pairs)
+      return [ "taken_in", nil ] if group.taken_in?
       return [ "not_possible", "gone" ] if card.gone? || listing&.delisted?
       return [ "not_possible", "prepared" ] if prepared && !prepared.stock_only?
       return [ "under_way", nil ] if ask&.pending?(@now)
