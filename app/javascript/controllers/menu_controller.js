@@ -10,7 +10,7 @@ export default class extends Controller {
   close(event) {
     if (!this.element.hasAttribute("open")) return
 
-    if (event) event.stopPropagation()
+    event.stopPropagation()
     this.element.removeAttribute("open")
     this.buttonTarget.focus()
   }
