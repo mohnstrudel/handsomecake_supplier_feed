@@ -13,7 +13,7 @@ module Admin
       }
     ].freeze
     VARIANT_FIELDS = [ *Imports::CorrectionForm::VARIANT_TEXT.map(&:to_sym), :scale, :price_eur, :manual_shipping_cost_eur ].freeze
-    READING_SHOP = "The shop is being read for a dry run: nothing is written.".freeze
+    READING_SHOP = "The app now reads the shop. This is a dry run: nothing is written.".freeze
 
     before_action :set_product
     before_action :set_prepared, except: :create
@@ -95,7 +95,7 @@ module Admin
       decisions.unlock(field, variant: variant)
       queue(@prepared)
       # Nothing but a person fills the shipping cost: handed back, it is gone.
-      notice = field == "manual_shipping_cost_eur" ? "Shipping cost handed back: from the next run on it no longer counts." : "#{field.humanize} is prepared automatically again."
+      notice = field == "manual_shipping_cost_eur" ? "The shipping cost you entered no longer counts, from the next preparation on." : "The app fills in \"#{Imports::CorrectionForm.name_of(field)}\" by itself again."
       redirect_to admin_product_preparation_path(@product), notice: notice
     end
 
@@ -153,7 +153,7 @@ module Admin
 
       queue(@prepared)
       named = language ? " (#{PreparedVersionLine::LANGUAGES.fetch(language)})" : ""
-      redirect_to lines_path, notice: "Line #{label.truncate(PreparedVersionLine::LABEL_LIMIT)}#{named} is prepared automatically again."
+      redirect_to lines_path, notice: "Line #{label.truncate(PreparedVersionLine::LABEL_LIMIT)}#{named} is written by the app again."
     end
 
     def run
@@ -162,7 +162,7 @@ module Admin
       steps = Imports::Pipeline::STEP_NAMES & Array(params[:steps]).map(&:to_s)
       steps |= @prepared.steps.select(&:failed?).map(&:name) if params[:retry] == "failed"
       queue(@prepared, force: steps)
-      redirect_to admin_product_preparation_path(@product), notice: steps.any? ? "Running again: #{steps.join(', ')}…" : "Preparing the product…"
+      redirect_to admin_product_preparation_path(@product), notice: steps.any? ? "Running again: #{steps.map { |step| PlainWords.step(step) }.to_sentence}…" : "Preparing the product…"
     end
 
     # Reads the shop's references again, in a job: queries only, with a
@@ -170,7 +170,7 @@ module Admin
     # afterwards, so that the steps whose input changed run.
     def read_references
       unless FeedSettings.shopify_configured?
-        return redirect_to(admin_product_preparation_path(@product), alert: "Shopify is not configured: the shop's entries cannot be read. See docs/SHOPIFY.md.")
+        return redirect_to(admin_product_preparation_path(@product), alert: "The app is not connected to the shop yet (docs/SHOPIFY.md), so it cannot read the shop's entries.")
       end
 
       held = @prepared.held?
@@ -187,7 +187,7 @@ module Admin
       when "release" then decisions.release
       else return head(:unprocessable_content)
       end
-      notices = { "pause" => "Paused: no run works on this product until it is released.", "exclude" => "Excluded from the import.", "release" => "Released." }
+      notices = { "pause" => "Paused. Nothing happens to this product until you press \"Release\".", "exclude" => "Excluded from the import.", "release" => "Released." }
       reading = READING_SHOP if params[:state] == "release" && read_shop
       redirect_to admin_product_preparation_path(@product), notice: [ notices.fetch(params[:state]), reading ].compact.join(" ")
     end
@@ -200,7 +200,7 @@ module Admin
 
       reading = Imports::Standing.of(@prepared.reload)
       said = @prepared.standing ? "This product now counts as a #{reading.value} product, whatever its franchise is." : "This product follows its franchise again: it counts as a #{reading.value} product."
-      redirect_to admin_product_preparation_path(@product, anchor: "field-franchise"), notice: "#{said} A dry run you made before must be made again before you push."
+      redirect_to admin_product_preparation_path(@product, anchor: "field-franchise"), notice: "#{said} If you want to push it, read the shop again first."
     end
 
     def review
@@ -212,7 +212,7 @@ module Admin
       decisions.finish_review
       open = @prepared.reload.open_review_reasons
       if open.any?
-        redirect_to admin_product_preparation_path(@product), alert: "Still open: #{open.map { |entry| entry['code'].tr('_', ' ') }.join(', ')}. These go away when their cause is settled."
+        redirect_to admin_product_preparation_path(@product), alert: "Still open: #{open.map { |entry| PlainWords::Reasons.label(entry['code']) }.uniq.join(', ')}. These cannot be accepted. See \"What was found\" for what to do."
       else
         redirect_to admin_product_preparation_path(@product), notice: [ "Review finished.", (READING_SHOP if read_shop) ].compact.join(" ")
       end
@@ -225,7 +225,7 @@ module Admin
       Imports::Decisions.new(candidate.prepared_product, by: current_admin.email).join_successor(candidate)
       queue(candidate.prepared_product.reload)
       redirect_to admin_product_preparation_path(@product),
-                  notice: "Joined: prepared product #{candidate.prepared_product_id} reads listing #{candidate.product_id} now and is prepared again from it."
+                  notice: "Joined. The product of the shop now follows the new listing and is prepared again."
     end
 
     # Another statue: the new listing is prepared as a product of its own, and
@@ -234,7 +234,7 @@ module Admin
       candidate = successor_candidate
       Imports::Decisions.new(candidate.prepared_product, by: current_admin.email).refuse_successor(candidate)
       queue(candidate.successor.reload)
-      redirect_to admin_product_preparation_path(@product), notice: "Not joined: the new listing is prepared as a product of its own."
+      redirect_to admin_product_preparation_path(@product), notice: "Not joined. The new listing becomes a product of its own."
     end
 
     # Puts both products back as they were before the join.
@@ -243,7 +243,7 @@ module Admin
       Imports::Decisions.new(candidate.prepared_product, by: current_admin.email).undo_join(candidate)
       [ candidate.prepared_product, candidate.successor ].each { |prepared| queue(prepared.reload) }
       redirect_to admin_product_preparation_path(@product),
-                  notice: "Join undone: prepared product #{candidate.prepared_product_id} reads its former listing again, and the new listing has its own product."
+                  notice: "Undone. The product of the shop follows its old listing again, and the new listing is a product of its own."
     end
 
     private
@@ -257,8 +257,8 @@ module Admin
       refused = form.refused.flat_map { |language, own| own.keys.map { |label| "#{label} (#{PreparedVersionLine::LANGUAGES.fetch(language)})" } }
       @refused_lines = form.refused
       show
-      flash.now[:alert] = "Not saved: #{'line'.pluralize(refused.size)} #{refused.to_sentence}. The English line changed after the page was loaded. " \
-                          "Your words are still in the field: check them against the English line there is now, then save again."
+      flash.now[:alert] = "Not saved: #{'line'.pluralize(refused.size)} #{refused.to_sentence}. The English line changed after you opened the page. " \
+                          "Your words are still in the field. Compare them with the new English line, then save again."
       flash.now[:notice] = "Saved and locked: #{'line'.pluralize(saved.size)} #{saved.to_sentence}. The product is prepared again with the next save." if saved.any?
       render :show, status: :unprocessable_content
     end

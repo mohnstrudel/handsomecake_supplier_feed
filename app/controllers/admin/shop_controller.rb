@@ -33,13 +33,13 @@ module Admin
   # activation, which the job makes one after another, each resting on the
   # one before (Shopify::PushAndActivate).
   class ShopController < BaseController
-    NOT_FOUND = "That product of the shop is not among those the latest reading found. Read the shop again.".freeze
-    NOT_CONFIGURED = "Shopify is not configured: the shop cannot be read. See docs/SHOPIFY.md.".freeze
-    NOT_RELEASED = "Pushes from the admin interface are not released (SHOPIFY_ADMIN_PUSH_ENABLED, an owner switch on the settings page): a dry run shows what a push would send, and the task bin/rails shopify:push writes.".freeze
-    BUSY = "The shop is being read or written for this product already. Wait for it to finish.".freeze
-    NOT_OURS = "Only a draft the import created is activated from here. A product the shop had before keeps the status a person gave it.".freeze
-    NOT_LINKED = "The product is not linked to a product of the shop: there is no stock to keep yet.".freeze
-    ONE_KIND = "A dry run is of one kind: a push, an activation, or keeping the stock.".freeze
+    NOT_FOUND = "The last dry run did not find that product in the shop. Press \"Read the shop (dry run)\" again.".freeze
+    NOT_CONFIGURED = "The app is not connected to the shop yet (docs/SHOPIFY.md).".freeze
+    NOT_RELEASED = "Pushes from this page are switched off. An owner switches them on under \"Settings\" (SHOPIFY_ADMIN_PUSH_ENABLED). A dry run works all the same.".freeze
+    BUSY = "The app is already reading or writing the shop for this product. Wait until that is done.".freeze
+    NOT_OURS = "The shop had this product before the app, so it cannot be activated from here. Change its status in Shopify.".freeze
+    NOT_LINKED = "This product is not in the shop yet, so there is no stock to check.".freeze
+    ONE_KIND = "Press only one of the dry runs at a time.".freeze
 
     before_action :set_product
     before_action :set_prepared
@@ -64,11 +64,11 @@ module Admin
       request = @prepared.shop_push_requests.create!(dry_run: true, activate: activate, maintain: maintain, requested_by: current_admin.email, created_at: Time.current)
       ShopPreviewJob.perform_later(request.id)
       reading = if activate then "Reading the shop to see whether the draft can be activated…"
-      elsif maintain then "Reading the shop's stock and prices, and the supplier's listing where a refill is due…"
+      elsif maintain then "Reading the shop's stock and prices…"
       elsif @prepared.shop_product then "Reading the shop…"
-      else "Reading the shop, and the supplier's listing where its last reading is too old for the starting stock…"
+      else "Reading the shop, and the supplier's listing if needed…"
       end
-      back notice: "#{reading} Nothing is written: this is a dry run."
+      back notice: "#{reading} This is a dry run: nothing is written."
     end
 
     # The page that confirms a write. It shows, and changes nothing.
@@ -84,7 +84,7 @@ module Admin
       refusal = push_refusal(preview) and return back(alert: "Not pushed. #{refusal}")
       domain = FeedSettings.shopify_shop_domain
       unless text_param(:shop) == domain
-        return redirect_to push_admin_product_shop_path(@product, preview: preview.id), alert: "Not pushed. The confirmation named another shop than the one configured now (#{domain}). Look at it again."
+        return redirect_to push_admin_product_shop_path(@product, preview: preview.id), alert: "Nothing was sent. The app is connected to another shop now (#{domain}). Check this page again."
       end
 
       queue_write(confirms: preview, shop_domain: domain)
@@ -92,9 +92,9 @@ module Admin
       elsif preview.maintenance? then "Writing the stock and prices to"
       else "Pushing the product into"
       end
-      back notice: "#{writing} #{domain}… The page shows what came of it once the job is done."
+      back notice: "#{writing} #{domain}… This page shows the result when it is done."
     rescue ActiveRecord::RecordNotUnique
-      back alert: "Not pushed. This dry run was confirmed already: one dry run, one write."
+      back alert: "Nothing was sent again. This dry run was used already. Read the shop again for a new one."
     end
 
     # "Push & activate" (#97): the dry run, the push and the activation of
@@ -106,13 +106,13 @@ module Admin
       offer = Shopify::PushAndActivate.offer(@prepared)
       refusal = chain_refusal(offer) and return back(alert: "Not started. #{refusal}")
       domain = FeedSettings.shopify_shop_domain
-      return back(alert: "Not started. The page named another shop than the one configured now (#{domain}). Look at it again.") unless text_param(:shop) == domain
+      return back(alert: "Not started. The app is connected to another shop now (#{domain}). Check this page again.") unless text_param(:shop) == domain
 
       queue_write(confirms: offer.basis, shop_domain: domain, combined: true, plan_digest: offer.digest)
-      back notice: "#{offer.label(domain)}… Up to four steps, each read back: the page shows how far it is, and what came of it."
+      back notice: "#{offer.label(domain)}… This page shows how far it is, and the result."
     rescue ActiveRecord::RecordNotUnique
       # Two clicks at once: the table took one (the unique index on confirms_id).
-      back alert: "Not started. This push was confirmed with a click already, and one click is one run: the page shows how far it is."
+      back alert: "It is running already from the first click. This page shows how far it is."
     end
 
     # This product is the shop's product the person chose.
@@ -120,14 +120,14 @@ module Admin
       match = recorded_match or return back(alert: NOT_FOUND)
 
       changed = Shopify::ProductLinks.link_match(@prepared, match, by: current_admin.email)
-      return back(notice: "The product was linked to it already.") unless changed
+      return back(notice: "This was the linked product already.") unless changed
 
-      back notice: "Linked to #{match.product_id} \"#{match.title}\". #{read_again ? 'The shop is being read again to see what it lacks.' : 'Read the shop again to see what it lacks.'}"
+      back notice: "Linked to #{match.product_id} \"#{match.title}\". #{read_again ? 'The app reads the shop again to see what is missing there.' : 'Read the shop again to see what is missing there.'}"
     end
 
     def unlink
       changed = decisions.unlink_shop_product
-      back notice: changed ? "The link was removed." : "The product had no link."
+      back notice: changed ? "The link was removed." : "There was no link."
     end
 
     # The shop's product the person chose is another statue than this one.
@@ -139,38 +139,38 @@ module Admin
 
       if match.skus.any?
         queue_run
-        back notice: "\"#{match.title}\" is another statue. It has the SKU #{match.skus.join(', ')}: the product is prepared again and gets a SKU of its own."
+        back notice: "\"#{match.title}\" is another statue. It has the SKU #{match.skus.join(', ')}, so this product is prepared again and gets its own SKU."
       elsif match.titled?
         queue_run
-        back notice: "\"#{match.title}\" is another statue. It has this product's title: the product is prepared again and gets a number."
+        back notice: "\"#{match.title}\" is another statue. It has the same title, so this product is prepared again and gets a number."
       else
-        back notice: "\"#{match.title}\" is another statue: it no longer stands in the way. #{read_again ? 'The shop is being read again.' : 'Read the shop again.'}"
+        back notice: "\"#{match.title}\" is another statue and no longer in the way. #{read_again ? 'The shop is being read again.' : 'Read the shop again.'}"
       end
     end
 
     def withdraw_other_statue
       id = ShopProduct.gid(text_param(:shop_product))
       changed = decisions.withdraw_other_statue(id)
-      return back(notice: "Nothing was said about #{id}.") unless changed
+      return back(notice: "Nothing was changed.") unless changed
 
       queue_run
-      back notice: "#{id} is no longer said to be another statue. The product is prepared again."
+      back notice: "Taken back: #{id} may be this statue again. The product is prepared again."
     end
 
     # Units the owner bought of a variant. Until StoreMate is connected a
     # person records them here (owner, 2026-12-10).
     def record_purchase
-      variant = shop_variant or return back(alert: "That is not a variant of this product's shop product.")
+      variant = shop_variant or return back(alert: "That variant does not belong to this product. Load the page again.")
       recorded = decisions.record_purchase(variant, quantity: text_param(:quantity), purchased_on: text_param(:purchased_on), reference: text_param(:reference))
-      back notice: recorded ? "The purchase was recorded. A dry run of keeping the stock shows what it changes." : "That purchase was recorded already."
+      back notice: recorded ? "Purchase saved. Press \"Check stock and prices (dry run)\" to see what it changes in the shop." : "That purchase was saved already."
     end
 
     def void_purchase
       purchase = Purchase.where(shop_variant_id: @prepared.shop_variants.select(:id)).find_by(id: params[:purchase_id])
-      return back(alert: "That purchase is not one of this product's.") unless purchase
+      return back(alert: "That purchase does not belong to this product. Load the page again.") unless purchase
 
       changed = decisions.void_purchase(purchase)
-      back notice: changed ? "The purchase was voided: it is kept and no longer counts." : "The purchase was voided already."
+      back notice: changed ? "The purchase no longer counts. It stays in the list." : "That purchase was taken out before. Nothing was changed."
     end
 
     # The stock of a product the shop had becomes the import's (owner,
@@ -179,24 +179,24 @@ module Admin
     def take_over
       ids = @prepared.shop_variants.map { |variant| variant.id.to_s }
       decisions.take_over_stock(keyed(:units, ids), seen: keyed(:seen, ids))
-      back notice: "The stock is the import's now. A dry run of keeping the stock shows what the rule wants."
+      back notice: "The app keeps the stock from now on. Press \"Check stock and prices (dry run)\" to see what it would change."
     end
 
     # A fixed amount off a variant's price (owner, 2026-12-10). Nothing is
     # sent: a confirmed dry run of keeping the stock and prices writes it.
     def set_discount
-      variant = shop_variant or return back(alert: "That is not a variant of this product's shop product.")
+      variant = shop_variant or return back(alert: "That variant does not belong to this product. Load the page again.")
       changed = decisions.set_discount(variant, amount: text_param(:amount).to_s, ends_on: text_param(:ends_on))
-      back notice: changed ? "The discount was saved. A dry run of keeping the stock and prices shows what the shop would get." : "The discount was saved like this already."
+      back notice: changed ? "Discount saved. It is not in the shop yet: press \"Check stock and prices (dry run)\"." : "Nothing was changed."
     end
 
     def end_discount
-      variant = shop_variant or return back(alert: "That is not a variant of this product's shop product.")
+      variant = shop_variant or return back(alert: "That variant does not belong to this product. Load the page again.")
       changed = decisions.end_discount(variant)
       return back(notice: "There is no discount to end.") unless changed
 
       ended = variant.discounts.last
-      back notice: ended.closed? ? "The discount was ended: no run had written it, so the shop has nothing of it." : "The discount was ended. A dry run of keeping the stock and prices puts the regular price back."
+      back notice: ended.closed? ? "Discount ended. It was never in the shop." : "Discount ended. The shop still shows it: press \"Check stock and prices (dry run)\" to put the regular price back."
     end
 
     private

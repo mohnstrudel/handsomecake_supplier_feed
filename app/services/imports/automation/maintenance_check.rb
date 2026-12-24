@@ -49,8 +49,8 @@ module Imports
       CODES = %w[person_at stock_in_doubt restless stock_error looked_at supplier_refused].freeze
       # What each count says, in a few words, on the pages that show it.
       LABELS = {
-        "lowers" => "would be lowered", "raises" => "would be raised", "person_at" => "a person is at it", "stock_in_doubt" => "stock in doubt",
-        "restless" => "written #{PER_PRODUCT} times today", "stock_error" => "an error today", "looked_at" => "waits for a person", "supplier_refused" => "the supplier refused"
+        "lowers" => "would be lowered", "raises" => "would be raised", "person_at" => "somebody is working on it", "stock_in_doubt" => "the stock may be wrong",
+        "restless" => "changed #{PER_PRODUCT} times today", "stock_error" => "an error today", "looked_at" => "waits for you", "supplier_refused" => "the supplier's page refused the app"
       }.freeze
       LOWERS = "lowers".freeze
       RAISES = "raises".freeze
@@ -109,15 +109,14 @@ module Imports
       # Why the scheduled run does not keep the product's stock now, though
       # something is due, or nil. item: what is due of it (#due).
       def refusal(prepared, item = due.detect { |entry| entry.prepared_id == prepared.id })
-        return refuse("person_at", "A person is at the product.") if Automation.person_at?(prepared, now: now)
+        return refuse("person_at", "Somebody is working on this product. The scheduled run waits until they are done.") if Automation.person_at?(prepared, now: now)
         if in_doubt?(prepared)
-          return refuse("stock_in_doubt", "A stock write of the scheduled run failed, did not read back, or has no outcome, and the shop does not show the number " \
-                                          "it started from: a person runs \"Check stock and prices\" for it first.")
+          return refuse("stock_in_doubt", "The scheduled run may have written a wrong stock. Press \"Check stock and prices (dry run)\": the app then shows the real numbers.")
         end
-        return refuse("restless", "The scheduled run wrote its stock #{PER_PRODUCT} times this business day: something changes the number back, and a person looks.") if restless?(prepared)
-        return refuse("stock_error", "The scheduled run's stock work for it broke off with an error this business day: it waits until the next one.") if errored?(prepared)
-        return refuse("looked_at", "Its latest dry run found something only a person settles: it is looked at again after a day.") if looked_at?(prepared, item)
-        return refuse("supplier_refused", "Only a refill is due, and the supplier refused its latest synchronisation: nothing asks it again until one goes through.") if refused?(item)
+        return refuse("restless", "The scheduled run wrote this stock #{PER_PRODUCT} times today, and something keeps changing it back. Look at the product's stock in Shopify.") if restless?(prepared)
+        return refuse("stock_error", "An error stopped the scheduled run at this stock today. It tries again on the next working day of the shop.") if errored?(prepared)
+        return refuse("looked_at", "Reading the stock found something the app cannot settle. Look at it under \"Shop\".") if looked_at?(prepared, item)
+        return refuse("supplier_refused", "The stock should be refilled, but the supplier's page refused the app. It waits for the next successful synchronisation.") if refused?(item)
 
         nil
       end
@@ -235,19 +234,19 @@ module Imports
 
       def dry_run_refusal(prepared, preview, since)
         unless preview&.dry_run? && preview.prepared_product_id == prepared.id && Automation.scheduled?(preview) && preview.created_at >= now - FRESH && preview.created_at >= since
-          return refuse(NOT_OWN, "The dry run is not the scheduled run's own of this run, or is older than #{FRESH.in_minutes.to_i} minutes.")
+          return refuse(NOT_OWN, "The dry run is not from this run, or is older than #{FRESH.in_minutes.to_i} minutes. The scheduled run makes a new one.")
         end
-        return refuse("not_a_maintenance", "The dry run is not a maintenance run.") unless preview.action == Shopify::Maintenance::MAINTAIN
+        return refuse("not_a_maintenance", "The dry run was not made for the stock.") unless preview.action == Shopify::Maintenance::MAINTAIN
         unless preview.planned?
-          return refuse("dry_run_blocked", "Its dry run found something in the way: #{preview.blockers.map { |problem| problem['code'] }.uniq.join(', ').presence || 'unknown'}.")
+          return refuse("dry_run_blocked", "Something is in the way: #{Automation.in_words(preview.blockers)}. Look under \"Shop\".")
         end
-        return refuse("nothing_to_send", "Its dry run found nothing to send.") unless Shopify::Preview.sends?(preview)
+        return refuse("nothing_to_send", "The shop's stock is right. There is nothing to do.") unless Shopify::Preview.sends?(preview)
 
         other = preview.steps_after_readings.reject { |step| step["name"] == "stock" && step["status"] == "planned" }
-        return refuse("not_stock_alone", "Its dry run would send more than the stock: #{other.map { |step| step['name'] }.uniq.join(', ')}.") if other.any?
+        return refuse("not_stock_alone", "More than the stock would change. Check it yourself with \"Check stock and prices (dry run)\".") if other.any?
 
-        lacking = preview.notes.map { |problem| problem["code"] }.uniq - NOTES_THAT_PASS
-        refuse("notes_wait", "Its dry run notes #{lacking.join(', ')}: a person looks first.") if lacking.any?
+        lacking = preview.notes.reject { |problem| NOTES_THAT_PASS.include?(problem["code"]) }
+        refuse("notes_wait", "Something should be looked at first: #{Automation.in_words(lacking)}. Look under \"Shop\".") if lacking.any?
       end
 
       def now = @now.respond_to?(:call) ? @now.call : @now

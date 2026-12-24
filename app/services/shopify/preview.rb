@@ -25,10 +25,10 @@ module Shopify
     # Long enough to read a preview and confirm it, short enough that the
     # shop a person saw is the shop the write goes to.
     MAX_AGE = 30.minutes
-    CHANGED = "The product changed after the preview: read the shop again.".freeze
-    SCHEDULED = "The scheduled run made this dry run: read the shop yourself before a write.".freeze
-    PERSONS = "A person made this dry run: the scheduled run writes on its own dry runs only.".freeze
-    DOMAIN_CHANGED = "The shop's domain (SHOPIFY_SHOP_DOMAIN) changed after the preview: read the shop again.".freeze
+    CHANGED = "The product changed after this dry run. Make the dry run again.".freeze
+    SCHEDULED = "The scheduled run made this dry run, not you. Make one yourself first.".freeze
+    PERSONS = "A person made this dry run. The scheduled run writes only after its own.".freeze
+    DOMAIN_CHANGED = "The shop's address (SHOPIFY_SHOP_DOMAIN) changed after this dry run. Make the dry run again.".freeze
 
     module_function
 
@@ -37,20 +37,20 @@ module Shopify
     # scheduled run's name (Imports::Automation::BY) takes only its own dry
     # runs, any other name, or none, only a person's.
     def refusal(preview, prepared, now: Time.current, by: nil)
-      return "There is no preview of this product: read the shop first." if preview.nil?
-      return "That is not a preview of this product." unless preview.dry_run? && preview.prepared_product_id == prepared.id
+      return "There is no dry run of this product yet. Press \"Read the shop (dry run)\" first." if preview.nil?
+      return "That is not a dry run of this product." unless preview.dry_run? && preview.prepared_product_id == prepared.id
       if Imports::Automation.scheduled_name?(by)
         return PERSONS unless Imports::Automation.scheduled?(preview)
       elsif Imports::Automation.scheduled?(preview)
         return SCHEDULED
       end
-      return "The preview found something in the way: settle it and read the shop again." unless preview.planned?
-      return "The preview found nothing to send." unless sends?(preview)
-      return "The product was read or pushed again after this preview: use the latest one." if prepared.shop_pushes.where("id > ?", preview.id).exists?
-      return "The preview is older than #{MAX_AGE.in_minutes.to_i} minutes: read the shop again." if preview.created_at < now - MAX_AGE
-      return "A decision about the product was made after the preview: read the shop again." if prepared.decisions.where("created_at >= ?", preview.created_at).exists?
+      return "The dry run found something in the way. Do what stands under \"Pushes\", then make the dry run again." unless preview.planned?
+      return "The dry run found nothing to send. There is nothing to do." unless sends?(preview)
+      return "There is a newer dry run or push of this product. Use the latest one." if prepared.shop_pushes.where("id > ?", preview.id).exists?
+      return "The dry run is older than #{MAX_AGE.in_minutes.to_i} minutes. Make the dry run again." if preview.created_at < now - MAX_AGE
+      return "Somebody changed something on this page after the dry run. Make the dry run again." if prepared.decisions.where("created_at >= ?", preview.created_at).exists?
       return DOMAIN_CHANGED if domain_changed_since?(preview)
-      return "The product is being prepared: read the shop again once that is done." if prepared.run_pending?(now)
+      return "The product is being prepared. Wait until that is done, then make the dry run again." if prepared.run_pending?(now)
 
       nil
     end

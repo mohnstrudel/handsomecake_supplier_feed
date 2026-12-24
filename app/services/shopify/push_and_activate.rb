@@ -555,7 +555,7 @@ module Shopify
       def why(request, last)
         news = codes(last.notes) - codes(request.confirms.notes)
         steps = unseen(last, request.confirms)
-        return "noted something the page had not shown (#{news.join(', ')})" if news.any?
+        return "noted something the page had not shown (#{PlainWords::Pushes.labels(news).join(', ')})" if news.any?
         return "planned a step the page had not shown (#{said(steps)})" if steps.any?
 
         "gave another plan than the page showed"
@@ -568,7 +568,7 @@ module Shopify
         return "Nothing was written. #{unread(last)}" if last.planned? && broke?(last)
         return "Nothing was written: the shop could not be read (a request failed). #{READ}" if broke?(last)
         if last.blocked?
-          return "Nothing was written: reading the shop again found something in the way (#{codes(last.blockers).join(', ')}), named in the push below. " \
+          return "Nothing was written: reading the shop again found something in the way (#{PlainWords::Pushes.labels(codes(last.blockers)).join(', ')}), named in the push below. " \
                  "Settle it, then read the shop (#{BUTTON})."
         end
         hand = by_hand(last)
@@ -594,7 +594,7 @@ module Shopify
           "The draft was not activated: it still lacks something the plan names, and the push below names it. " \
             "Read the shop (#{BUTTON}): that dry run says whether a push adds it, or what is done by hand."
         elsif last.blocked?
-          "The draft was not activated: reading it again found something in the way (#{blockers.join(', ')}), named in the push below. " \
+          "The draft was not activated: reading it again found something in the way (#{PlainWords::Pushes.labels(blockers).join(', ')}), named in the push below. " \
             "Settle it, then read the shop (#{BUTTON})."
         elsif codes(last.notes).include?("already_active")
           "The shop's product is active already: nothing was sent, and there is nothing to do."

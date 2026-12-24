@@ -43,10 +43,10 @@ module Imports
       NO_CANDIDATE = %w[not_ready old_at_first_sight].freeze
       # What each reason says, in a few words, on the pages that count them.
       LABELS = {
-        "would_create" => "would be created", "in_shop" => "the shop has it", "attempted" => "attempted before",
-        "person_at" => "a person is at it", "person_write_failed" => "a person's write failed", "successor_open" => "a successor is proposed", "preparation_due" => "its preparation is due",
-        "variant_values_from_model" => "a model named a variant's value", "no_dry_run" => "no dry run", "dry_run_blocked" => "its dry run is blocked",
-        "not_a_creation" => "its dry run would not create", "step_not_planned" => "a step could not be planned", "draft_would_lack" => "the draft would lack something",
+        "would_create" => "would be created", "in_shop" => "in the shop already", "attempted" => "tried once already",
+        "person_at" => "somebody is working on it", "person_write_failed" => "your last push failed", "successor_open" => "maybe in the shop already", "preparation_due" => "has to be prepared again",
+        "variant_values_from_model" => "the AI chose an edition or colour", "no_dry_run" => "no dry run yet", "dry_run_blocked" => "something is in the way",
+        "not_a_creation" => "its dry run would not create it", "step_not_planned" => "its dry run is not complete", "draft_would_lack" => "the draft would lack something",
         WAITED_OUT => "side product that waited #{Spacing::WAIT_LIMIT.in_days.to_i} days, yours to decide", DISTANCE => "side product, its turn has not come"
       }.freeze
       # Only for the writer: the dry run is not the run's own and fresh.
@@ -148,7 +148,7 @@ module Imports
       # has it by now (#verdicts); without one it is read from the database.
       # known: what such a walk read of all its products at once.
       def refusal(prepared, preview, gate: nil, known: nil)
-        return refuse("not_ready", "The product is not ready, is held, or is not eligible.") unless offered?(prepared)
+        return refuse("not_ready", "The product is not ready, or it is on hold. Look at \"What was found\".") unless offered?(prepared)
         return refuse(WAITED_OUT, waited_out(prepared, preview, known)) if waited_out?(prepared)
 
         other_refusal(prepared, preview, known) || distance_refusal(prepared, gate)
@@ -160,7 +160,7 @@ module Imports
         found = refusal(prepared, preview)
         return found if found && found.code != DISTANCE
 
-        (refuse(NOT_OWN, "The dry run is not the scheduled run's own, or is older than #{Drafts::FRESH.in_minutes.to_i} minutes.") unless own?(preview)) || found
+        (refuse(NOT_OWN, "The dry run was made by a person, or is older than #{Drafts::FRESH.in_minutes.to_i} minutes. The scheduled run makes a new one.") unless own?(preview)) || found
       end
 
       # Why a product waits for its turn as a side product, or is a person's
@@ -242,14 +242,14 @@ module Imports
 
       # Every reason but the two of the distance, in the order of CODES.
       def other_refusal(prepared, preview, known)
-        return refuse("old_at_first_sight", "Its listing was old when the app first saw it: creating it is a person's push.") if prepared.supplier_product&.old_at_first_sight?
-        return refuse("in_shop", "The shop has the product: completing it is a person's push.") if prepared.shop_product
-        return refuse("attempted", "The scheduled run set out to create it before: a second attempt is a person's push.") if attempted?(prepared, known)
-        return refuse("person_at", "A person is at the product.") if person_at?(prepared, preview, known)
-        return refuse("person_write_failed", "A person's write of it failed: it is theirs to settle.") if person_write_failed?(prepared, known)
-        return refuse("successor_open", "A successor listing is proposed for it: a person decides first.") if successor_open?(prepared, known)
-        return refuse("variant_values_from_model", "A model named an edition or a colour of a variant (IMPORT_AUTOMATION_MODEL_VARIANTS is off).") if model_values?(prepared)
-        return refuse("no_dry_run", "It has no dry run.") unless preview&.dry_run?
+        return refuse("old_at_first_sight", "The supplier's listing was already old when the app first saw it. Push it yourself.") if prepared.supplier_product&.old_at_first_sight?
+        return refuse("in_shop", "The shop has this product already. If something is missing there, push it yourself.") if prepared.shop_product
+        return refuse("attempted", "The scheduled run already tried to create it, and it tries only once. Push it yourself.") if attempted?(prepared, known)
+        return refuse("person_at", "Somebody is working on this product. The scheduled run waits until they are done.") if person_at?(prepared, preview, known)
+        return refuse("person_write_failed", "The last push somebody made failed. Read the shop and push it yourself.") if person_write_failed?(prepared, known)
+        return refuse("successor_open", "It may be a statue the shop has already. Decide that under \"A successor listing\".") if successor_open?(prepared, known)
+        return refuse("variant_values_from_model", "The AI chose an edition or a colour, and the scheduled run does not create such a product (IMPORT_AUTOMATION_MODEL_VARIANTS is off). Check them and push it yourself.") if model_values?(prepared)
+        return refuse("no_dry_run", "The shop was not read for it yet. The scheduled run does that by itself.") unless preview&.dry_run?
 
         dry_run_refusal(preview) || preparation_refusal(prepared)
       end
@@ -294,7 +294,7 @@ module Imports
       # reviewed file, and the optional one leaves the product ready.
       def preparation_refusal(prepared)
         step = Imports::Pipeline.new(prepared, now: now).due_for_creation or return nil
-        refuse("preparation_due", "The step \"#{step}\" of its preparation is due: the run prepares it first, and creates no product without what the step writes.")
+        refuse("preparation_due", "It has to be prepared again first (#{PlainWords.step(step)}). The scheduled run does that by itself.")
       end
 
       def successor_open?(prepared, known)
@@ -313,16 +313,16 @@ module Imports
 
       def dry_run_refusal(preview)
         unless preview.planned?
-          return refuse("dry_run_blocked", "Its dry run found something in the way: #{preview.blockers.map { |problem| problem['code'] }.uniq.join(', ').presence || 'unknown'}.")
+          return refuse("dry_run_blocked", "Something is in the way: #{Automation.in_words(preview.blockers)}. Look under \"Shop\".")
         end
         creates = preview.steps.any? { |step| step["name"] == "create_product" && step["status"] == "planned" }
-        return refuse("not_a_creation", "Its dry run would not create the product.") unless preview.action == "create" && creates
+        return refuse("not_a_creation", "The last dry run would not create it. Read the shop again.") unless preview.action == "create" && creates
 
         open = preview.steps_after_readings.reject { |step| step["status"] == "planned" }
-        return refuse("step_not_planned", "Its dry run could not plan #{open.map { |step| "#{step['name']} (#{step['status']})" }.join(', ')}.") if open.any?
+        return refuse("step_not_planned", "The last dry run could not find out everything it needs (#{open.map { |step| step['name'].tr('_', ' ') }.join(', ')}). Read the shop again.") if open.any?
 
-        lacking = preview.notes.map { |problem| problem["code"] }.uniq - NOTES_THAT_PASS
-        refuse("draft_would_lack", "Its dry run notes #{lacking.join(', ')}: a person looks first.") if lacking.any?
+        lacking = preview.notes.reject { |problem| NOTES_THAT_PASS.include?(problem["code"]) }
+        refuse("draft_would_lack", "The draft would not be complete: #{Automation.in_words(lacking)}. Look at it and push it yourself.") if lacking.any?
       end
 
       # A product that waited out its days and is a person's since: it had a
