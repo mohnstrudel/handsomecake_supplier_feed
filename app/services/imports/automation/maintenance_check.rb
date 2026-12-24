@@ -258,7 +258,7 @@ module Imports
       # would refuse is no reason to look (the plan, from the database).
       def taken(product, own)
         refills = own.select { |row| row.decision.reason == "refill" }
-        refills.any? && Shopify::ProductPlan.call(product, now: now).blocked? ? own - refills : own
+        refills.any? && !Shopify::ProductPlan.call(product, now: now).refills? ? own - refills : own
       end
 
       # The place of a product in the order the run takes: what only cuts to

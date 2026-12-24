@@ -16,7 +16,8 @@ module Admin
   # figure (#116).
   #
   # The listing a prepared product is read from counts, once per word; an
-  # excluded product does not, it never reaches the shop.
+  # excluded product does not, it never reaches the shop, nor does one taken in
+  # for its stock alone (#51): no edition is ever given to it.
   class OptionWords
     PER_PAGE = 50
     EXAMPLES = 3
@@ -153,7 +154,7 @@ module Admin
 
     # The listings the prepared products are read from, the last taken in first.
     def listings
-      PreparedProductSource.where(role: "primary").joins(:prepared_product, :product).left_joins(prepared_product: :shop_product)
+      PreparedProductSource.where(role: "primary").joins(:prepared_product, :product).merge(PreparedProduct.prepared_for_shop).left_joins(prepared_product: :shop_product)
                            .where.not(prepared_products: { state: "excluded" }).order("prepared_products.created_at DESC", "prepared_products.id DESC")
                            .pluck("prepared_products.id", "products.id", "products.original_title", "prepared_products.created_at", Arel.sql("shop_products.id IS NOT NULL"))
                            .map { |id, product, title, *rest| Listing.new(id, product, title.presence || "Listing #{product}", *rest) }

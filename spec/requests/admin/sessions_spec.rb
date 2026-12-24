@@ -82,6 +82,7 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/imports
     /admin/shop_inventory
     /admin/shop_inventory/vendors
+    /admin/shop_inventory/take_ins
     /admin/shop_inventory/files
     /admin/shop_inventory/files/units
     /admin/shop_inventory/files/:stock_file_id
@@ -144,6 +145,8 @@ RSpec.describe "Admin authentication", type: :request do
     [ :patch, "/admin/shop_inventory/vendors" ],
     [ :put, "/admin/shop_inventory/vendors" ],
     [ :post, "/admin/shop_inventory/decisions" ],
+    [ :post, "/admin/shop_inventory/take_ins/read" ],
+    [ :post, "/admin/shop_inventory/take_ins/confirm" ],
     [ :post, "/admin/shop_inventory/files" ],
     [ :post, "/admin/shop_inventory/files/looked_at" ],
     [ :post, "/admin/shop_inventory/files/header" ],

@@ -38,7 +38,9 @@ namespace :suppliers do
 
   # walk: after the supplier's own run, an open walk of its catalogue is read
   # on by one slice (Synchronization::CatalogueWalk). Only suppliers:sync
-  # says so: the walk has no entry and no schedule of its own.
+  # says so: the walk has no entry and no schedule of its own. After it come
+  # the listings a person asked for on "Take in for the stock"
+  # (Synchronization::StockListings), under the same condition.
   def run_sync(slug, mode, walk: false)
     trigger = ENV["DYNO"].to_s.start_with?("scheduler") ? "scheduler" : "cli"
     walks = []
@@ -51,7 +53,10 @@ namespace :suppliers do
         run.duration_ms.to_i / 1000.0
       )
       run.error_summary.first(5).each { |error| puts "  ! [#{error['scope']}] #{error['message']}" }
-      walks << walk_on(supplier, run) if walk
+      if walk
+        walks << (slice = walk_on(supplier, run))
+        read_for_stock(supplier, run, slice)
+      end
       run
     end
     # A non-zero exit makes failed scheduler runs visible in `heroku logs --process-type scheduler`.
@@ -76,6 +81,17 @@ namespace :suppliers do
     EventLog.error("walk.crashed", supplier: supplier.slug, error: e.class.name, backtrace: e.backtrace&.first(5))
     puts format("%-10s catalogue   ! %s: the walk was not read on", supplier.slug, e.class.name)
     nil
+  end
+
+  # A portion of the listings behind the shop's older products. Its run is
+  # recorded like every other, and a refusal in it stops the next hour's
+  # portion, not this entry's exit status.
+  def read_for_stock(supplier, run, slice)
+    portion = Synchronization::StockListings.after_sync(supplier, run, walk: slice) or return
+    puts format("%-10s for the stock %-11s read=%d failed=%d refused=%d left=%d", supplier.slug, portion.outcome, portion.read, portion.failed, portion.refused, portion.left)
+  rescue StandardError => e
+    EventLog.error("stock.listings_crashed", supplier: supplier.slug, error: e.class.name, backtrace: e.backtrace&.first(5))
+    puts format("%-10s for the stock ! %s: no listing was read", supplier.slug, e.class.name)
   end
 
   def walk_action

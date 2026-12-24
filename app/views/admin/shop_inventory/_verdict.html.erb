@@ -15,7 +15,7 @@
   open = choosing && !(verdict.reason == "no_basis" && verdict.decision)
 %>
 <div class="space-y-2 text-sm" data-verdict="<%= verdict.klass %>" data-reason="<%= verdict.reason %>">
-  <p><%= older_class_badge(verdict.klass) %> <span data-cell="why"><%= older_reason(verdict) %></span>
+  <p><%= older_class_badge(verdict.klass) %> <span data-cell="why"><%= older_reason(verdict, taken_in: group.taken_in?) %></span>
     <% unless deciding || verdict.klass == "not_suppliers" %>
       <%= link_to verdict.klass == "not_clear" ? "Decide on this product" : "Show this product under “#{Admin::InventoryList::CLASS_WORDS.fetch(verdict.klass)}”",
                   admin_shop_inventory_path(tab: verdict.klass, q: group.handle, anchor: "list"), class: "underline" %>

@@ -33,7 +33,10 @@ module Admin
     def inventory_link(group)
       return unless group.link
 
-      words = group.link.created? ? "created by the import" : "linked to a listing"
+      words = if group.link.created? then "created by the import"
+      elsif group.taken_in? then "taken in for its stock"
+      else "linked to a listing"
+      end
       path = prepared_product_path(group.link.prepared_product)
       path ? link_to(words, "#{path}#shop", class: "underline") : words
     end

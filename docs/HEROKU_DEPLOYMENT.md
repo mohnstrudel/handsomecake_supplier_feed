@@ -1372,6 +1372,23 @@ being shipped: both change numbers the check then names. A roll-back of the
 deploy leaves the four tables; a file that was imported stays imported, and
 its undo needs this version, or the export of step 2.
 
+**After the deploy of #51, taken in for the stock.** The release phase runs
+one migration: an empty table (`stock_take_ins`) and a fourth hold of a
+prepared product (`stock_only`). Nothing is to be set, there is no Scheduler
+entry, no access scope and no cost, and the application writes nothing to the
+shop. The page "Shop inventory" gets a button "Take in for the stock"
+([`SHOPIFY.md`](SHOPIFY.md), "Taken in for the stock"). It needs the classes
+(two complete walks) and a reading of the shop's inventory of that day.
+
+* The listings asked for are read by the hourly `suppliers:sync` entry, 10 to
+  15 an hour. Its log line is `fnc  for the stock  read  read=12 …`. Start with
+  one page of them.
+* Nothing changes in the shop until each one's stock is taken over. Until
+  then these products stay in the comparison and, once the supplier no longer
+  lists them, in the stock file.
+* A roll-back of the migration makes the products on the new hold paused ones:
+  they stay linked, and nothing is prepared for them.
+
 **The fingerprints of photos reviewed before the deploy.** The content
 review makes the visual fingerprint of every file it fetches from now on.
 For the photos it reviewed before, run once after the deploy, and soon,

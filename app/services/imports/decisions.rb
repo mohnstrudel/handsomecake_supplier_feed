@@ -32,6 +32,13 @@ module Imports
     # What the log says where a product has no standing of its own (#121).
     AS_FRANCHISE = "as its franchise".freeze
 
+    # Why a product taken in for its stock is on hold, as its page says it.
+    STOCK_ONLY_NOTE = "Taken in for its stock alone: the app prepares nothing and changes nothing else of it in the shop, but for a discount you enter once its stock is taken over.".freeze
+
+    # What to do with such a product once its link was removed.
+    STOCK_ONLY_UNLINKED = "This product was taken in for its stock only, and its link was removed. To take it in again, open \"Shop inventory\", \"Take in for the stock\". " \
+                          "To have the app prepare it like any other product, press \"Release\" in the menu \"More\"; then it can be linked here.".freeze
+
     # What a join the import makes by itself may rest on (Successors::Verdict).
     AUTOMATIC_CARRIERS = %w[same_title identical_photos similar_photos model].freeze
 
@@ -282,6 +289,8 @@ module Imports
         link = @prepared.shop_product
         next nil if link&.shopify_product_id == id
         raise Error, "This product is linked to #{link.shopify_product_id} already. Press \"Remove link\" first." if link
+        # Without pairs its stock could never be taken over: they are made on that page.
+        raise Error, STOCK_ONLY_UNLINKED if @prepared.stock_only?
         # Two decisions that contradict each other: neither is removed silently.
         raise Error, "You said #{id} is another statue. Press \"Take back\" first." if @prepared.other_statues.exists?(shopify_product_id: id)
 
@@ -313,6 +322,47 @@ module Imports
         link.destroy!
         @prepared.association(:shop_product).reset
         { "shop_product" => link.shopify_product_id }
+      end
+    end
+
+    # Takes a product the shop had in for its stock alone (#51;
+    # docs/SHOPIFY.md, "Taken in for the stock"): the hold "stock_only", which
+    # keeps every run off it, a prepared variant for each variant of the
+    # listing, the link, and which variant of the shop is which. In one
+    # transaction, for a prepared product nothing was done for yet, or one
+    # that is on this hold without a link. The stock stays the shop's until a
+    # person takes it over (#take_over_stock); nothing is prepared, priced or
+    # sent, and no model is asked.
+    #
+    # id, title: the shop's product. pairs: [{ id:, item:, sku:, key: }], a
+    # variant of the shop as it was read just now and the variant_key of the
+    # listing's variant a person confirmed for it (OlderProducts::Pairing
+    # proposes only the certain ones).
+    def take_in_for_stock(id, title:, pairs:)
+      id = ShopProduct.gid(id)
+      raise Error, "\"#{id}\" is not a product of the shop." unless id.match?(ShopProduct::ID)
+      raise Error, "No variant of the shop was paired with one of the listing." if pairs.empty?
+      raise Error, "A variant is in more than one pair." unless %i[id item key].all? { |name| pairs.map { |pair| pair[name] }.uniq.size == pairs.size }
+
+      change("take_in_for_stock") do
+        listing = stock_only_listing!
+        raise Error, "This listing is linked to #{@prepared.shop_product.shopify_product_id} already." if @prepared.shop_product
+        raise Error, "You said #{id} is another statue. Press \"Take back\" first." if @prepared.other_statues.exists?(shopify_product_id: id)
+
+        other = ShopProduct.find_by(shopify_product_id: id)
+        raise Error, "Another product here (number #{other.prepared_product_id}) is linked to this product of the shop already." if other
+        if ShopVariant.where(shopify_variant_id: pairs.pluck(:id)).or(ShopVariant.where(inventory_item_id: pairs.pluck(:item))).exists?
+          raise Error, "A variant of this product of the shop belongs to another product here."
+        end
+
+        @prepared.update!(hold: "stock_only", hold_note: STOCK_ONLY_NOTE)
+        variants = stock_only_variants(listing)
+        unknown = pairs.pluck(:key) - variants.keys
+        raise Error, "The listing no longer has the variant #{unknown.first}." if unknown.any?
+
+        link = @prepared.create_shop_product!(shopify_product_id: id, origin: "existing", basis: "manual", title: title.to_s.squish.presence, linked_by: @by)
+        pairs.each { |pair| link.shop_variants.create!(prepared_variant: variants.fetch(pair[:key]), shopify_variant_id: pair[:id], inventory_item_id: pair[:item], sku: pair[:sku], basis: "paired") }
+        { "shop_product" => id, "listing" => listing.id, "pairs" => pairs.to_h { |pair| [ pair[:id], pair[:key] ] } }
       end
     end
 
@@ -463,6 +513,8 @@ module Imports
 
       change("set_discount") do
         variant = own_variant!(shop_variant)
+        raise Error, "This product was taken in for its stock only. Take its stock over first; then a discount can be entered." if @prepared.stock_only? && !variant.managed?
+
         discount = variant.discounts.not_closed.first
         regular = discount&.written? ? discount.regular_price_eur : (variant.prepared_variant.price_eur if variant.shop_product.created?)
         if regular && amount >= regular
@@ -778,9 +830,43 @@ module Imports
       raise Error, "#{value.to_s.inspect} is not a date. Write it like 2026-05-31."
     end
 
+    # The listing of a product that may be taken in for its stock: nothing
+    # was prepared or decided for it, or it is on that hold already.
+    def stock_only_listing!
+      untouched = @prepared.hold.nil? && !@prepared.run_pending? && @prepared.steps.none? && @prepared.variants.none? && @prepared.decisions.none?
+      raise Error, "The app prepares this listing for the shop already. Open its page and link the product of the shop there." unless @prepared.stock_only? || untouched
+
+      listing = @prepared.supplier_product
+      raise Error, "The supplier's listing is gone." if listing.nil? || listing.delisted?
+      raise Error, "The page of the supplier's listing was not read yet." unless listing.published?
+
+      listing
+    end
+
+    # { variant_key => the prepared variant }: one for each variant of the
+    # listing, as the step "variants" makes them (Imports::Steps::ReadVariants),
+    # without a price: nothing calculates one. One the listing no longer has
+    # is withdrawn.
+    def stock_only_variants(listing)
+      rows = @prepared.variants.reload.index_by(&:variant_key)
+      made = listing.variants.reload.each_with_index.to_h do |listed, position|
+        variant = rows[listed.variant_key] || @prepared.variants.build(variant_key: listed.variant_key)
+        variant.assign_attributes(position: position, status: "active", status_reasons: [])
+        variant.prepare("supplier", name: listed.name.presence || listed.variant_key, scale: listed.scale.presence, dimensions: listed.dimensions.presence)
+        variant.save!
+        variant.sources.find_or_create_by!(product_variant: listed) { |source| source.role = "base" }
+        [ listed.variant_key, variant ]
+      end
+      rows.except(*made.keys).each_value { |variant| variant.update!(status: "withdrawn", status_reasons: [ "not_listed" ]) unless variant.withdrawn? }
+      made
+    end
+
     def hold(kind, note)
       change(kind == "paused" ? "pause" : "exclude", lapsing: true) do
         not_joined!
+        # Another hold would lose what this one says, and its release would prepare the product.
+        raise Error, "This product was taken in for its stock alone, so nothing is prepared for it anyway. There is nothing to #{kind == 'paused' ? 'pause' : 'exclude'}." if @prepared.stock_only?
+
         @prepared.update!(hold: kind, hold_note: note.to_s.squish.truncate(500).presence)
         { "note" => @prepared.hold_note }.compact
       end

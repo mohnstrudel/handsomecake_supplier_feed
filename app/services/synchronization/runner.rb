@@ -4,7 +4,8 @@ module Synchronization
   # Modes:
   #   incremental / initial  catalog scan, then details for new products
   #   refresh                re-check a batch of existing products for changes
-  #                          (options[:product_ids]: only these, when they are due at all)
+  #                          (options[:product_ids]: only these, when they are due at all;
+  #                          with options[:unread] also those whose page was never read)
   #   retry                  retry products whose extraction failed
   #
   # Guarantees:
@@ -156,33 +157,41 @@ module Synchronization
       countable(@supplier.products.where.not(refetch_requested_at: nil)).order(:refetch_requested_at, :id)
     end
 
+    # Without the listings whose page is read for the stock and was never
+    # read yet: StockListings reads them, in its own minutes (#51).
+    def own(scope) = scope.where.not(id: @supplier.products.unpublished.where(external_id: StockTakeIn.reads_itself.where(supplier_id: @supplier.id).select(:card_external_id)))
+
     def countable(scope) = NotFoundCount.countable(scope, Time.current)
 
     def pending_scope
-      @supplier.products.not_delisted.pending.where(refetch_requested_at: nil)
+      own(@supplier.products.not_delisted.pending.where(refetch_requested_at: nil))
                .order(first_seen_at: :desc, discovery_position: :asc, id: :asc)
     end
 
     # Failed products come back automatically with exponential spacing (1h, 2h, 4h, ...).
     def backoff_retry_scope
-      countable(@supplier.products.not_delisted.failed.where(refetch_requested_at: nil))
+      countable(own(@supplier.products.not_delisted.failed.where(refetch_requested_at: nil)))
                .where("consecutive_failures < ?", FeedSettings.product_max_failures)
                .where("last_attempted_at IS NULL OR last_attempted_at < CAST(? AS timestamp) - (INTERVAL '1 hour' * POWER(2, GREATEST(consecutive_failures - 1, 0)))", Time.current)
                .order(Arel.sql("last_attempted_at ASC NULLS FIRST, id ASC"))
     end
 
     def retry_scope
-      scope = countable(@supplier.products.not_delisted.where("extraction_status = 'failed' OR consecutive_failures > 0"))
+      scope = countable(own(@supplier.products.not_delisted.where("extraction_status = 'failed' OR consecutive_failures > 0")))
       scope = scope.where("consecutive_failures < ?", FeedSettings.product_max_failures) unless @options[:force]
       scope.order(Arel.sql("last_attempted_at ASC NULLS FIRST, id ASC"))
     end
 
     # Oldest-checked first, so the whole catalog is revisited in rotation.
     # product_ids: the listings a caller wants read again, of those the
-    # refresh would read at all (the stock check passes them).
+    # refresh would read at all (the stock check passes them). unread: of
+    # the listings named also those whose page was never read (StockListings).
     def refresh_scope
-      scope = countable(@supplier.products.published.not_delisted)
-      scope = scope.where(id: Array(@options[:product_ids])) if @options.key?(:product_ids)
+      named = @options.key?(:product_ids)
+      scope = @supplier.products.not_delisted
+      scope = scope.published unless named && @options[:unread]
+      scope = countable(scope)
+      scope = scope.where(id: Array(@options[:product_ids])) if named
       scope.order(Arel.sql("last_scraped_at ASC NULLS FIRST, id ASC"))
     end
 

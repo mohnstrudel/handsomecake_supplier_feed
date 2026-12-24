@@ -167,8 +167,11 @@ namespace :imports do
 
   desc "Where the prepared products stand"
   task status: :environment do
-    puts "Prepared products: #{PreparedProduct.count}"
-    PreparedProduct.group(:state).order(:state).count.each { |state, count| puts "  #{state.ljust(10)} #{count}" }
+    puts "Prepared products: #{PreparedProduct.prepared_for_shop.count}"
+    PreparedProduct.prepared_for_shop.group(:state).order(:state).count.each { |state, count| puts "  #{state.ljust(10)} #{count}" }
+
+    stock_only = PreparedProduct.where(hold: "stock_only").count
+    puts "Beside them, taken in for their stock alone: #{stock_only}" if stock_only.positive?
 
     waiting = ImportStep.where(status: "blocked").where.not("blocked_reason LIKE 'waiting_for_%'").group(:name, :blocked_reason).order(:name).count
     puts "", "Steps that wait:" if waiting.any?

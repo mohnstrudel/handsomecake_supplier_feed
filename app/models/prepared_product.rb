@@ -15,8 +15,10 @@ class PreparedProduct < ApplicationRecord
   # A hold. paused: no run works on the product until it is resumed.
   # excluded: a person ruled it out. joined: the listing went into a
   # product of the shop as its successor (Imports::Decisions#join_successor):
-  # only the undo ends it.
-  HOLDS = %w[paused excluded joined].freeze
+  # only the undo ends it. stock_only: a product the shop had, taken in for
+  # its stock alone (Imports::Decisions#take_in_for_stock; docs/SHOPIFY.md,
+  # "Taken in for the stock").
+  HOLDS = %w[paused excluded joined stock_only].freeze
   # first_image_sha256 and second_image_sha256: the first and the second
   # image in the shop, by the SHA-256 of their files (#80; docs/IMPORT.md,
   # "The image order"). Read through #shop_images only.
@@ -84,6 +86,9 @@ class PreparedProduct < ApplicationRecord
   validates :standing, inclusion: { in: Imports::Standing::VALUES }, allow_nil: true
   validates :first_image_sha256, :second_image_sha256, format: { with: /\A[0-9a-f]{64}\z/ }, allow_nil: true
 
+  # What the import prepares, or did: every list and number about the
+  # preparation leaves out the products taken in for their stock alone.
+  scope :prepared_for_shop, -> { where("prepared_products.hold IS DISTINCT FROM 'stock_only'") }
   scope :in_state, ->(state) { where(state: state) }
   # Either side of an open proposal of a successor listing.
   scope :successor_proposed, -> { where(id: SuccessorCandidate.open.select(:prepared_product_id)).or(where(id: SuccessorCandidate.open.select(:successor_id))) }
@@ -94,6 +99,7 @@ class PreparedProduct < ApplicationRecord
   def paused? = hold == "paused"
   def ruled_out? = hold == "excluded"
   def joined? = hold == "joined"
+  def stock_only? = hold == "stock_only"
 
   # A preparation was asked for in the admin interface and has not ended.
   # A request nobody picked up for this long is not waited for any more.

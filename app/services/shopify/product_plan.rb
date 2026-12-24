@@ -25,7 +25,8 @@ module Shopify
     # What blocks the plan of a product a hold keeps every run off (PreparedProduct::HOLDS).
     HOLD_WORDING = {
       "paused" => "A person paused the product.", "excluded" => "A person excluded the product.",
-      "joined" => "The listing was joined into another product of the shop, which reads it now."
+      "joined" => "The listing was joined into another product of the shop, which reads it now.",
+      "stock_only" => "The product was taken in for its stock alone: nothing else of it is written."
     }.freeze
     # The prepared attribute of a variant and the name of its option in the shop.
     OPTIONS = { "edition" => "Edition", "scale" => "Scale", "color" => "Color" }.freeze
@@ -78,6 +79,11 @@ module Shopify
       # what it lacks is added (Shopify::Completion). "create": a new draft.
       def action = target ? "complete" : "create"
       def blocked? = problems.any?(&:blocks)
+      # Whether a maintenance run may refill the stock: the one place that
+      # says so, for the run (Maintenance) and for what the scheduled run
+      # takes (MaintenanceCheck). The hold "stock_only" blocks a plan, so
+      # such a product is lowered and never refilled (#51).
+      def refills? = !blocked?
       def blockers = problems.select(&:blocks)
       def notes = problems.reject(&:blocks)
       def skus = variants.filter_map { |variant| variant["sku"] }

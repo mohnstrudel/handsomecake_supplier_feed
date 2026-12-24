@@ -257,6 +257,17 @@ only added) and `shop_product_sightings` (when a reading of the shop first
 found a product). A decision names a card by the supplier and the card's
 ID, without a foreign key to `catalog_cards`.
 
+**A card becomes a listing** in one more way: where a person asked for its
+page on "Take in for the stock" (`stock_take_ins`;
+[`SHOPIFY.md`](SHOPIFY.md)). The same hourly entry then reads it after the
+slice of the walk (`Synchronization::StockListings.after_sync`): the listing
+is made from the card right before its page is read, only where its picture
+shows that it is old, in a run of the synchronisation with its own
+`sync_runs` row, for at most 10 minutes and never past minute 25. A listing
+made so that was not read yet (or was given up) is in no queue of the
+synchronisation's own runs (`StockTakeIn.reads_itself`): it waits for the next
+portion.
+
 **What a card says about its state** is read by code
 (`Suppliers::Fnc::CatalogParser`): `kind` is the title's marker where the
 card's category confirms it (`pre_order`, `in_stock`, else nothing), `button`

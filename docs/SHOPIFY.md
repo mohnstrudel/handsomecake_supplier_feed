@@ -587,7 +587,7 @@ person reads", under [In the admin interface](#in-the-admin-interface)):
 
 | Code | Blocks | Meaning |
 | --- | --- | --- |
-| `on_hold`, `not_ready` | yes | A person paused or excluded the product, or it is not in state `ready`. An excluded or unprepared product has no plan at all. |
+| `on_hold`, `not_ready` | yes | A person paused or excluded the product, it was taken in for its stock alone, or it is not in state `ready`. An excluded or unprepared product has no plan at all. |
 | `references_missing`, `references_outdated` | yes | No reading of the shop's references is stored, or the last is more than 24 hours old, or was stored before a reading looked for Shopify's standard category. A push reads them again before its plan; these remain where that reading did not go through, and say why (see [Read again by a push](#read-again-by-a-push)). |
 | `product_category_missing` | yes | The last reading found no category in Shopify's taxonomy whose full name is exactly the standard category's, or several. The detail names the full name, the time of the reading and what was searched for. A new product is created with this category or not at all; where Shopify renamed it, the owner names the new full name (`Shopify::ProductPlan::STANDARD_CATEGORY`). It stops no product the shop has. |
 | `title_missing`, `description_missing`, `no_variant`, `sku_missing`, `price_missing`, `cost_missing`, `no_image` | yes | The prepared product lacks something. A variant from 1000 USD on has a cost per item once a person entered its shipping, where the price rules name none (owner, 2026-12-11): until then `cost_missing` says so and what to do ([`IMPORT.md`](IMPORT.md), "Prices"). |
@@ -2125,8 +2125,8 @@ the time of that reading, once and never moved), which the comparison below
 needs; and the job then notes what the reading says about the latest stock
 file.
 
-Not built yet, and the next pull requests of #51: the older products the
-supplier still lists taken in for the stock, and the take-over for many.
+Not built yet, and the next pull request of #51: the take-over for many
+products at once, and its undo.
 
 ### The older products and the supplier's catalogue
 
@@ -2154,7 +2154,9 @@ that the import does not know: none of its variants has its stock kept
 (`shop_products`). A product that is linked and not kept is counted on the
 panel ("linked to a listing by the import already") and compared with
 nothing: which listing it is, is known, and its stock is taken over on its
-own page. As built: the plan compares every product none of whose variants
+own page. The exception: a product [taken in for its
+stock](#taken-in-for-the-stock) is compared until its stock is taken over. As
+built: the plan compares every product none of whose variants
 is kept.
 
 **What it is compared with.** The cards of the one active supplier
@@ -2556,6 +2558,145 @@ others: kept, downloaded, imported by a person, checked.
 * The undo of the whole file does not have the product of the try, whose
   number was right already: it needs the undo of its own file, and the page
   says so.
+
+### Taken in for the stock
+
+The fourth pull request of the revised plan of
+[#51](https://github.com/mohnstrudel/handsomecake_supplier_feed/issues/51)
+(section (c), as built). A product the shop had before the app, and that the
+supplier still lists, needs three things before the stock rule can keep it:
+its listing, the link, and which variant of the shop is which variant of the
+listing. The page "Take in for the stock" (`/admin/shop_inventory/take_ins`,
+linked from the panel of the comparison) makes them for the ticked products
+of a page. **It writes nothing to the shop, takes no stock over and asks no
+model.**
+
+**The ways a product goes** (`OlderProducts::TakeIns`, worked out anew each
+time from the products classed "still listed"):
+
+| Tab | What it is | Who goes on |
+| --- | --- | --- |
+| Listing not read | The app has the listing's card from the catalogue walk and never read its page. | A person ticks it: "Read the listings of the ticked products". |
+| Listing asked for | The page is to be read. | The hourly synchronisation. |
+| Ready to take in | Read, and code found the pair of every variant. | A person compares the pairs and ticks: "Take in the ticked products". |
+| Choose the variants | Read, and at least one variant has no certain pair. | A person chooses for each variant, or leaves its stock to the shop, and ticks. |
+| Being taken in | Confirmed; the job links it. | Nobody: a few minutes. |
+| Taken in | Linked; its stock is still the shop's. | A person takes its stock over on its page. |
+| Not possible here | Nothing shows that the listing is old; its page is gone; the import prepares it already; or its page names no variant. | The page says what to do. |
+
+Nothing is ticked beforehand, and a page has one button. A row carries a
+signature of what it showed; where anything of it is another by the time of
+the save, the row is left alone and the page says so
+(`OlderProducts::TakeInRequests`, the one writer of `stock_take_ins`).
+
+**Reading the listings** (`Synchronization::StockListings`). The hourly
+`suppliers:sync` entry reads the listings asked for, after its own run and
+after the slice of the catalogue walk, through the synchronisation itself
+(mode `refresh`): its lock per supplier, its throttle, the robots policy, a
+`sync_runs` row (`stock_take_in`). At most ten minutes an hour and never past
+minute 25 (with less than one listing's reading left, 40 seconds by the
+defaults, nothing is begun), so that it never holds the lock when the entries of :30 or of the
+next hour start; products with units on offer first. After a refusal nothing
+is read until a synchronisation went through. A page that could not be read
+three times is given up, with a sentence. A listing that was made from its
+card and not read yet is read here only: the synchronisation's own queues,
+new and failed listings alike, leave it out until its page was read once.
+While a refusal holds the reading back, the page says so.
+
+*How long.* The supplier's requests are 10 seconds apart
+(`min_request_interval_seconds`). A listing with one variant needs three (its
+page and two prices), about 30 seconds; with two variants five, about 50. The
+checks of its pictures, half a second apart, are counted as 10 seconds (20
+pictures). That is 10 to 15 listings an hour, and what the page says:
+
+| Listings | Hours, about |
+| --- | --- |
+| 20 | 2 |
+| 100 | 7 to 10 |
+| 300 | 20 to 30 |
+
+An hour in which the catalogue walk uses its ten minutes leaves five to ten
+for this.
+
+**It is not new.** The listing is made from its card with the date of its
+first picture, and only where that picture is more than 7 days older than the
+day the app first reads it (#114). So `published_at` lies in the past: it is
+not among the latest listings of the API, the feeds or the admin interface,
+not a new listing of the scheduled run, and the daily report counts it as
+"older at the supplier". A consumer of the changes (`updated_since`,
+`list_product_changes`) learns once that it exists, with that old date
+([`MCP.md`](MCP.md), "How the delta works"). Where the picture's address
+states no date, the product is "not possible here": a date is never guessed.
+
+**Which variant is which** (`OlderProducts::Pairing`). By the option values
+alone, by code. Values are compared as they are written, but for case and
+spacing: "A+" is not "A", "白" is not "黑", "LED" is not "With LED", and a
+letter is not read as an edition. A scale is read in either spelling ("1/6",
+"1:6 Scale"). A pair is certain where
+
+* under every option both sides name alike, both have the same value ("Head:
+  Red, Body: Blue" is not "Head: Blue, Body: Red");
+* of the options only one side names so, each side has at most one with a
+  value beside a scale, and the two are the same;
+* every scale the shop's variant states is the listing's variant's, or the
+  one scale the listing has;
+* and every other variant, on either side, says something that rules it out.
+
+One variant on each side is a pair where neither names a version but
+"Regular" and the scales do not disagree. Everything else is a person's: a
+listing with several scales whose variant names none, for one, says nothing.
+The supplier states no SKU, so the plan's comparison by SKU has nothing to
+compare. The page has a choice for every variant, also where code was
+certain: its pair is chosen beforehand, and a person can change it.
+
+**The link** (`StockTakeInJob`, `OlderProducts::TakeIn`,
+`Imports::Decisions#take_in_for_stock`). The job reads each product in the
+shop once more, by queries. Where its title, its variants, their SKUs or
+option values are not what the page showed, or the listing has other
+variants, or one with another name, option or scale, nothing is linked and the row says why. Otherwise one transaction
+makes the prepared product on the hold `stock_only`, a variant without a
+price for each variant of the listing, the link (origin `existing`) and the
+pairs, which are observed only, logged as a decision of the person.
+
+**What the hold means.** No step runs, also not when a person starts a run;
+no model is asked; the product is never `ready`, and no push creates,
+completes, activates or prices it. A discount is refused until the stock of its
+variant is taken over; then a person's discount is written as for every product
+the shop had ([Discounts](#discounts)). It is in no count and no list of the
+products being prepared; "Shop import" shows it under the hold "Taken in for
+the stock only". A maintenance run does not pair further variants of it: one a
+person left to the shop stays there. "Release" makes it an ordinary prepared
+product, which costs model work; its page says so.
+
+**The stock stays the shop's until it is taken over**, today on the product's
+page ("Check stock and prices (dry run)", then "Take the stock over"; see
+[Taking the stock over](#taking-the-stock-over)). From then on the rule
+lowers it and offers the owner's own units: while the supplier delivers, own
+units are offered exactly, and without them more than two is cut to two; **it is
+never refilled while it is on this hold**, so sold units are not filled up
+again, because a refill waits for a plan nothing blocks
+(`ProductPlan::Plan#refills?`, the one place that says so). Both pages say this
+beside the take-over.
+
+**Undoing it, before the take-over:** "Remove link" in the section "Shop" of
+its page. The product then stands in the comparison and on this page again.
+The app keeps the listing, and the product keeps its hold. It is linked anew on
+the page "Take in for the stock" only: a link without pairs would leave its
+stock with no way to be taken over, so "This is the product" is not offered and
+`link_shop_product` is refused. The other way is "Release", which makes it an
+ordinary prepared product. The section "Shop" says both.
+
+**Limits, as built.**
+
+* Between taking in and taking over the product stays in the comparison. Once
+  the supplier no longer lists it, it is under "No longer listed" again and in
+  the stock file. A listing that is only sold out and still in the catalogue is
+  "still listed", as for every older product: nothing lowers it before the
+  take-over.
+* Pausing or excluding such a product is refused: nothing is prepared for it
+  anyway, and the release of another hold would prepare it.
+* A listing whose variants change after it was taken in keeps the pairs a
+  person confirmed; a variant that is new at the supplier gets none.
 
 ### Chosen where the rule leaves room
 
