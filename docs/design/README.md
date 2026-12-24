@@ -719,7 +719,11 @@ page there too.
 * **The save bar** (`_savebar`): while a form is changed, "Unsaved
   changes" and the button of each changed form at the foot of the window;
   leaving the page, or sending another of its forms, asks first, and the
-  page's reload waits.
+  page's reload waits. Words of a refused line count as unsaved from the
+  start (`data-refused` on their form). While the bar shows, the page
+  keeps its height free at the foot (`scroll-padding-bottom`), so that a
+  field the keyboard goes to is not left under it; of a text higher than
+  the room, the line with the caret is what stays in sight.
 * **The steps** (`_steps`, `_step`, `#steps`): one fold at the very end,
   open while a step failed or waits, which is when a link leads there; in
   it those in sight, the rest folded.
@@ -742,10 +746,11 @@ bottom in the order a person acts:
 | "Said to be other statues" | The list, with "Take back" while the product has no link | |
 
 The section has no `role="alert"` and no `role="status"`: the page's flash
-is found by them. No summary of a disclosure carries a number. No
-disclosure remembers that it was open: the page reloads while the shop is
-read, and a reload closes them ("Step by step" is written open by the
-server where "Push & activate" is not offered).
+is found by them. No summary of a disclosure carries a number. A
+disclosure stays as the person left it when the page reloads itself while
+the shop is read (`refresh_controller.js`); any other visit shows it as
+the server writes it ("Step by step" open where "Push & activate" is not
+offered).
 
 "Push & activate" is its own confirmation (#97; the owner asked for two
 clicks, 2026-12-21: "Finish review und Push to shop"): the one form of the page that writes to the shop, with
@@ -849,11 +854,11 @@ markup, setting no style and sending no request:
 | `context_controller.js` | On a list (its frame), stores the list's address and its rows' product links in `sessionStorage` (`hsmc:context`), and the scroll position when a row's link to a product is followed. On a product, puts the stored list behind "Back" and shows "Previous", "Next" and the product's place ("2 of 12") where the product is one of the stored rows. A list reached by "Back" scrolls to the stored position once. It takes a stored address only if it is one of the two lists or a product's page (decision AB). |
 | `tabs_controller.js` | Tabs by the ARIA pattern (arrow keys, Home, End, roving `tabindex`); one panel shown by `hidden`; a key keeps the choice in `sessionStorage`; "Compare with English"; the two buttons on a picture, which move the focus to the same button of the panel shown then. The gallery and the descriptions. |
 | `viewer_controller.js` | Opens an image's large view, previous and next among approved images, the focus back on close. |
-| `changes_controller.js` | Marks a changed form (`data-changed`), shows the save bar and its buttons, and asks before the page is left with a changed form: by a link, a reload, or the submit of another form (a decision, an unlock, a run). The submit of a changed form itself asks nothing, and nor does the visit after it once its request was sent. |
+| `changes_controller.js` | Marks a changed form (`data-changed`), shows the save bar and its buttons, and asks before the page is left with a changed form: by a link, a reload, or the submit of another form (a decision, an unlock, a run). A form with the words of a refused line (`data-refused`) counts as changed from the start. When the bar appears or grows, the field in hand is moved out from under it. The submit of a changed form itself asks nothing, and nor does the visit after it once its request was sent. |
 | `autogrow_controller.js` | Copies a textarea's text into `data-value`, so that the grid of `field-grow` grows with it. |
 | `copy_controller.js` | Copies the key and shows "Copied" in an `aria-live` text the server wrote. |
 | `menu_controller.js` | Closes "More" by Escape or a click outside. |
-| `refresh_controller.js` | Reloads a page that waits for a run, never while a form is changed: one `changes_controller.js` marks, or one that marks itself with `input->refresh#changed` (the filters of "Shop inventory", while a reading is under way). |
+| `refresh_controller.js` | Reloads a page that waits for a run, and leaves the person where they are: scroll position, folds, focus and caret, also at the last reload. It waits while a form is changed (one `changes_controller.js` marks, or one that marks itself with `input->refresh#changed`: the filters of "Shop inventory", while a reading is under way), while any other field differs from what the server wrote, while the list of a searchable field or the large view is open; and an answer that arrives after somebody began to type is not shown. |
 | `gallery_controller.js` | On "Supplier data": puts the stored addresses of the chosen small picture into the large picture, its link and its caption. |
 
 **Where the page differs from the preview.** The preview shows a product

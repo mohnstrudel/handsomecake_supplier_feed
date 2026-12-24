@@ -12,7 +12,7 @@
       <div><table class="step-table"><tbody class="divide-y divide-line"><%= render partial: "step", collection: pressing, locals: { disabled: disabled } %></tbody></table></div>
     <% end %>
     <% if folded.any? %>
-      <details class="disclosure border-t border-line py-1">
+      <details class="disclosure border-t border-line py-1" id="steps-done">
         <summary class="mx-5"><%= icon "chevron-right" %><%= succeeded == folded.size ? "#{pluralize(folded.size, 'step')} succeeded" : "#{pluralize(folded.size, 'more step')} (#{succeeded} succeeded)" %></summary>
         <div class="mt-1"><table class="step-table"><tbody class="divide-y divide-line"><%= render partial: "step", collection: folded, locals: { disabled: disabled } %></tbody></table></div>
       </details>

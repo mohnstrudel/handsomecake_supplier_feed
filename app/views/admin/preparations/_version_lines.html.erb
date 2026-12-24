@@ -59,7 +59,7 @@
     <% end %>
   </fieldset>
   <div class="mt-1 flex flex-wrap items-center gap-3">
-    <%= form_with url: version_lines_admin_product_preparation_path(@product), method: :patch, id: form_id, data: { changes_target: "form" } do %>
+    <%= form_with url: version_lines_admin_product_preparation_path(@product), method: :patch, id: form_id, data: { changes_target: "form", refused: ("" if refused.values.any?(&:any?)) } do %>
       <%= submit_tag "Save lines", class: "btn btn-primary", disabled: busy %>
     <% end %>
     <span class="text-xs text-muted">At most <%= PreparedVersionLine::LIMIT %> characters a line. A name stays as it is in every language; other words are translated with the description<%= " once model work is on" if @ai_blocker %>.</span>

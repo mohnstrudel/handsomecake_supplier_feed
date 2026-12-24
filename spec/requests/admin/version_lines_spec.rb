@@ -455,6 +455,10 @@ RSpec.describe "Admin version lines", type: :request do
       # What the page shows there now is what the next save starts from, so that the words count as typed.
       expect(panel.at_css("input[name='version_line_translations_shown[de][A]']")["value"]).to be_blank
       expect(page.at_css("[data-controller~='refresh']")).to be_nil
+      # The words are unsaved, and the page says so to its script: leaving asks (changes_controller.js).
+      expect(page.css("form[data-refused]").map { |form| form["id"] }).to eq([ "version-lines-form" ])
+      get tab(product)
+      expect(page.css("form[data-refused]")).to be_empty
       expect(lines(prepared)).to eq("A" => [ "with a red cape", false ], "B" => [ "Messmer, the elder", true ])
       expect(prepared.version_lines.find_by!(label: "A").locked_fields).to be_empty
       expect(prepared.reload.version_lines_for("de").to_h["A"]).to eq("with a red cape")

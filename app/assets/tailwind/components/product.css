@@ -1277,3 +1277,17 @@
     }
   }
 }
+
+/*
+ * While the bar of unsaved changes shows, a field the keyboard goes to is
+ * not left behind it. Outside the layer, as the padding of base.css is.
+ */
+html:has(.savebar:not([hidden])) {
+  scroll-padding-bottom: 8rem;
+}
+
+@media (width < 64rem) {
+  html:has(.savebar:not([hidden])) {
+    scroll-padding-bottom: calc(var(--spacing-phonebar) + 11rem + env(safe-area-inset-bottom));
+  }
+}
