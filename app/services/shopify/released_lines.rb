@@ -358,7 +358,10 @@ module Shopify
       texts = own(others).filter_map do |locale, all|
         text = all.first
         there = self.class.block?(text.value, locale, lines(locale))
-        next (gone << locale) && nil if !there && @release.done.key?(locale)
+        if !there && @release.done.key?(locale)
+          gone << locale
+          next
+        end
 
         [ locale, text.value ] if there ? text.outdated && left_behind?(locale, text, english) : late?(locale, all, english)
       end
@@ -409,10 +412,8 @@ module Shopify
     # comment the text leaves open, nor in front of a table it does not close.
     def fits?(text, language)
       whole = with_lines(text, language)
-      heading = self.class.block_in(whole, language, lines(language))
-      return false unless heading&.parent&.fragment?
-
-      heading.next_element.next_element.nil? && (whole == text || self.class.visible(whole) == self.class.visible(text) + self.class.visible(whole.delete_prefix(text)))
+      heading = self.class.block_in(whole, language, lines(language)) or return false
+      heading.parent.fragment? && heading.next_element.next_element.nil?
     end
   end
 end

@@ -541,6 +541,17 @@ RSpec.describe Shopify::ReleasedLines do
         expect(explained?).to be(true)
       end
 
+      it "counts a description the push wrote as a whole, where the shop had none" do
+        shop.product["descriptionHtml"] = ""
+        expect(confirmed.status).to eq("done")
+        expect(texts["en"]).to include("A: Tokomaki")
+        expect(facts["done"]).to include("en" => "there")
+
+        shop.product["descriptionHtml"] = english
+        expect(codes(confirmed)).to include("version_lines_removed")
+        expect(texts["en"]).to eq(english)
+      end
+
       it "says nothing of the German lines, which are there, after a person changed the English words" do
         confirmed
         shop.product["descriptionHtml"] = "<p>Better words.</p>#{blocks['en']}"
@@ -607,7 +618,7 @@ RSpec.describe Shopify::ReleasedLines do
     labels = %w[A B]
 
     [
-      "<li>A: Kim</li>", "<li>A - Kim</li>", "<p>(A) Kim</p>", "<p>a) Kim</p>", "<li><strong>A</strong> Kim</li>", "<p>A Kim<br>B Yoo</p>", "<p>A with a lamp<br>B with a sword</p>", "<p>B Yoo</p>",
+      "<li>A: Kim</li>", "<li>A - Kim</li>", "<p>(A) Kim</p>", "<p>a) Kim</p>", "<li><strong>A</strong> Kim</li>", "<p><b>A</b> with a lamp, a sword and a larger base</p>", "<p>A Kim<br>B Yoo</p>", "<p>A with a lamp<br>B with a sword</p>", "<p>B Yoo</p>",
       "<h4>Available Versions</h4>", "<p>Versionen:</p>", "<p>Version</p>", "<p>The A version has a lamp.</p>", "<p>the b-version</p><p>The B-version</p>", "<p>A→ Kim</p>", "<p>• A - Kim</p>",
       "<p>– B</p>", "<p>Kim Dokja - A</p>", "<p>Set A has a lamp.</p>", "<p>Price of A & B</p>", "<p>A/B</p>", "<p>The statue (1:6 (A))</p>", "<table><tr><td>Edition</td><td>B</td></tr></table>"
     ].each do |html|

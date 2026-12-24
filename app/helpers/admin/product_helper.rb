@@ -232,7 +232,7 @@ module Admin
 
       why = release.found["problems"].to_a.reject { |problem| problem["code"] == "version_lines_release_outdated" }
       if why.any?
-        return [ "Released by #{release.by}, but a push does not add #{release.done.value?(Imports::VersionLineRelease::THERE) ? 'them everywhere' : 'them'}.", *PlainWords::Pushes.call(why, prepared: prepared).map(&:says) ].join(" ")
+        return [ "Released by #{release.by}, but a push does not add #{release.done.value?(Imports::VersionLineRelease::THERE) ? 'them everywhere' : 'them'}.", *PlainWords::Pushes.call(why, prepared: prepared).flat_map { |finding| finding.sentences.map(&:to_s) } ].join(" ")
       end
 
       "Released by #{release.by}. A push from this page adds them, once you have seen the whole text of its dry run."

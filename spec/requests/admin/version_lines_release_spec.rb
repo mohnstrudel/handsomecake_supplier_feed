@@ -142,7 +142,8 @@ RSpec.describe "Admin release of version lines", type: :request do
 
     shop.product["descriptionHtml"] = "<p>Version A has a lamp.</p>"
     preview!
-    expect(panel.text.squish).to include("The shop's description says something about the versions already.")
+    expect(panel.text.squish).to include("The shop's description says something about the versions already. The app leaves it as it is. If it does not say what each letter stands for, change it in Shopify.")
+    expect(panel.text).not_to include("This is added at the end")
     expect(panel.text).not_to include("A push from this page adds them")
   end
 
