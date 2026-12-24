@@ -595,7 +595,7 @@ A problem either blocks or is a note:
 | `studio_to_create` | no | The shop has no entry for the studio. This one kind of entry the import may create (owner, 2026-12-08): the plan lists it under `creates`, and the `manufacturer` metafield waits for it (`pending`). |
 | `stock_location_unclear`, `no_sales_channel` | yes | The shop does not give one clear answer. |
 | `stock_undecided` | yes | The supplier's listing of a variant is unknown or closed: no starting stock can be given. A listing that is unknown only because its last reading is too old is read again by the push itself before the plan is built (see [The starting stock](#the-starting-stock)); the detail says what became of that reading and what a person can do ("Re-fetch details" on the listing's page). |
-| `preparation_due` | yes | Raised by the push, not the plan: it read a listing again for the starting stock, and the preparation is due again for it (`Imports::Pipeline#due_step`); or it would create the product while a step whose result is sent with the creating write would run (`Imports::Pipeline#due_for_creation`: the lines that say what the variants' letters stand for, #117, which nothing adds to a product the shop has; the content review, #120, while a picture is not the reviewed file or the listing's images changed). Nothing is created; a person prepares the product again and reads the shop again. |
+| `preparation_due` | yes | Raised by the push, not the plan: it read a listing again for the starting stock, and the preparation is due again for it (`Imports::Pipeline#due_step`); or it would create the product while a step whose result is sent with the creating write would run (`Imports::Pipeline#due_for_creation`: the lines that say what the variants' letters stand for, #117, which nothing adds to a product the shop has; the content review, #120, while a picture is not the reviewed file or the listing's images changed), or it would send the images to a product the shop has without one while the content review would run. Nothing is created or sent; a person prepares the product again and reads the shop again. |
 | `starting_stock_zero` | no | The supplier sold out the variant: it is created with 0. |
 | `sku_in_shop`, `title_in_shop`, `similar_in_shop` | yes | The shop already has a variant with the SKU (drafts included), a product with the same title, or a similar one: a product whose studio and name agree with ours (`Shopify::ExistingProducts`; see [How the shop is asked](#how-the-shop-is-asked)). The product the prepared one is linked to does not count; any other one does, also for a linked product, unless a person said it is another statue (see [Another statue](#another-statue)). A similar product only the wider rule of #104 finds stops a new product; beside a link it is the note `similar_beside_link`. The detail names what agreed. |
 | `shop_not_read`, `skus_not_read` | yes | The shop's products, or its variants with the planned SKUs, were not read completely (see [How the shop is asked](#how-the-shop-is-asked)): whether the shop has the product is not known. The next push reads them again. |
@@ -1507,8 +1507,9 @@ completed, never written again. The same holds while the content review
 would run (`Imports::Pipeline::REVIEW`, #120): a picture of the listing is
 not the file that was reviewed, or the listing's images changed, and no
 image is sent with a creating call that the review has to look at again.
-No other step holds a creation back this way, and the push of a product
-the shop has is not blocked by it.
+No other step holds a creation back this way. The push of a product the
+shop has is blocked by the content review alone, and only where it would
+send the images, because the shop's product has none.
 
 A write runs the same code. A write from the admin interface rests on a dry
 run of the last 30 minutes, which read the listing where it had to, so the

@@ -309,8 +309,12 @@ RSpec.describe Imports::Steps::ReviewImages do
     row = create(:prepared_image, origin_hash: "etag-1", reviewed_url: "https://cdn.example.com/a.jpg")
     before = row.attributes.except(*PreparedImage::FACTS, "seen_sha256")
 
+    row.seen_at(reviewed_url: "https://cdn.example.com/a.jpg", origin_hash: nil, listed_hash: "etag-1")
+    expect(row).to have_attributes(reviewed_url: "https://cdn.example.com/a.jpg", origin_hash: "etag-1", listed_hash: "etag-1", seen_sha256: row.sha256)
+
+    # A hash speaks of the file at one address: it is not carried to another one.
     row.seen_at(reviewed_url: "https://cdn.example.com/b.jpg", origin_hash: nil, listed_hash: "etag-1")
-    expect(row).to have_attributes(reviewed_url: "https://cdn.example.com/b.jpg", origin_hash: "etag-1", listed_hash: "etag-1", seen_sha256: row.sha256)
+    expect(row).to have_attributes(reviewed_url: "https://cdn.example.com/b.jpg", origin_hash: nil, listed_hash: "etag-1", seen_sha256: row.sha256)
 
     row.seen_at(reviewed_url: "https://cdn.example.com/b.jpg", origin_hash: "etag-2", listed_hash: nil)
     expect(row).to have_attributes(origin_hash: "etag-2", listed_hash: nil)
