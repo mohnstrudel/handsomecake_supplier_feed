@@ -1,0 +1,18 @@
+<%# locals: (plan:) -%>
+<%# The listings of the supplier's catalogue whose studio the app cannot read (OlderProducts::Classes#unreadable): a person looks at every one before the whole file. -%>
+<section class="card mt-5" id="looked-at-listings">
+  <h2 class="card-title">Listings the app cannot read</h2>
+  <div class="space-y-3 px-4 pb-4 text-sm text-ink">
+    <p class="max-w-3xl">The supplier's catalogue has <%= pluralize(plan.unreadable.size, "listing") %> whose title begins in other letters than ours. Any of them may be one of your products, and that product would then wrongly be “No longer listed” and set to 0.
+      Open <%= plan.unreadable.one? ? "it" : "each of them" %> and look at the picture. If you find a product of yours, leave it out on <%= link_to "Shop inventory", admin_shop_inventory_path(tab: "no_longer_listed", anchor: "list"), class: "underline" %>.</p>
+    <ul class="list-disc space-y-0.5 pl-5">
+      <% plan.unreadable.each do |card| %><li><%= external_link(card.title.presence || "Listing #{card.external_id}", card.url, class: "underline") %></li><% end %>
+    </ul>
+    <% if (row = plan.listings_confirmation) %>
+      <p class="note note-success"><%= row.confirmed_by %> looked at these <%= timestamp(row.created_at) %>. This counts until another such listing appears or one gets a new title.</p>
+    <% else %>
+      <%= button_to "I have looked at #{plan.unreadable.one? ? 'this listing' : "these #{plan.unreadable.size} listings"}", looked_at_admin_shop_inventory_files_path,
+            params: { kind: "listings", digest: InventoryFiles::Maker.digest(plan.shown("listings")) }, class: "btn btn-secondary" %>
+    <% end %>
+  </div>
+</section>

@@ -1,0 +1,150 @@
+<% content_for :title, "Stock file · Shop inventory" %>
+<%# The page "Stock file" (#51; docs/SHOPIFY.md, "The stock file"): what the file is, what has to be in place, the try with one product, the whole file, what it cannot do,
+    and the files made so far. Every number is InventoryFiles::Plan's; the page reads the database only, and its buttons make a file or keep that a person looked at something. %>
+<%
+  plan = @plan
+  reading = plan.reading
+  upload = plan.upload
+  ready = plan.blockers.empty?
+  zero, own = plan.rows.partition { |row| row.available_new.zero? }
+%>
+<%= render layout: "admin/shared/page_header", locals: {
+      title: "Stock file",
+      note: "One file that corrects the stock of every product the supplier no longer lists. You download it here and import it in Shopify yourself; the app changes nothing in your shop."
+    } do %>
+  <%= link_to "Back to Shop inventory", admin_shop_inventory_path, class: "btn btn-secondary" %>
+<% end %>
+
+<section class="card mt-5" id="what">
+  <h2 class="card-title">What the file does</h2>
+  <div class="max-w-3xl space-y-2 px-4 pb-4 text-sm text-ink">
+    <p>Many older products are still on sale although the supplier no longer lists them, so you could sell something nobody can deliver. For each product under <%= link_to "“No longer listed”", admin_shop_inventory_path(tab: "no_longer_listed", anchor: "list"), class: "underline" %>, the file sets what customers can buy to the units you have free in StoreMate. If you have none, it becomes 0.</p>
+    <p>Units that customers have already ordered stay covered. Products the supplier still lists, products that are “Not clear” or left out, and products whose stock the app keeps are never in the file.</p>
+    <ol class="list-decimal space-y-1 pl-5">
+      <li>Make sure everything below is in place.</li>
+      <li>Try it with one product, and let the app check the result.</li>
+      <li>Then make the whole file, import it, and let the app check it again.</li>
+    </ol>
+  </div>
+</section>
+
+<section class="card mt-5" id="ready">
+  <h2 class="card-title">1. What has to be in place</h2>
+  <ul class="divide-y divide-line px-4 pb-2 text-sm text-ink">
+    <% checks = {
+         "The shop, read today" => [ plan.blockers & %i[no_reading reading_old reading_partly], (safe_join([ "Read ", timestamp(reading.finished_at), ", at the location “#{reading.location_name}”." ]) if reading) ],
+         "The supplier's catalogue, read twice" => [ plan.blockers & %i[no_basis], ("#{pluralize(number_with_delimiter(plan.no_longer_listed.size), 'product')} #{plan.no_longer_listed.size == 1 ? 'is' : 'are'} “No longer listed”." if reading) ],
+         "Your units, from StoreMate" => [ plan.blockers & %i[no_upload upload_old upload_partly warehouse_undecided], (safe_join([ "Export of ", timestamp(upload.as_of), upload.sales_given ? ", with the open sales." : ". The second file with the open sales is missing, so variants you have free units of are not in the file." ]) if upload) ],
+         "Units without a product, looked at" => [ plan.blockers & %i[units_not_looked_at], (if upload then plan.unplaced.empty? ? "Every free unit belongs to a product of the shop." : "#{pluralize(plan.unplaced.size, 'entry')} looked at." end) ]
+       } %>
+    <% checks.each do |name, (missing, fine)| %>
+      <li class="flex flex-wrap items-start gap-x-3 gap-y-1 py-3" data-check="<%= name.parameterize %>">
+        <%= missing.any? ? badge("missing", :warn) : (fine ? badge("in place", :good) : badge("waiting", :neutral)) %>
+        <div class="min-w-0 flex-1 basis-60"><span class="font-semibold"><%= name %>.</span> <%= missing.any? ? inventory_file_refusal(missing) : (fine || "This follows once the points above are in place.") %></div>
+      </li>
+    <% end %>
+  </ul>
+  <p class="px-4 pb-4 text-sm text-muted">Order matters: first <%= link_to "read the shop's inventory", admin_shop_inventory_path, class: "underline" %>, then upload the two StoreMate files on the page <%= link_to "Purchases", admin_storemate_uploads_path, class: "underline" %>. An order that comes in between could otherwise be counted wrongly.</p>
+</section>
+
+<%= render "admin/inventory_files/units", plan: plan if plan.unplaced.any? %>
+
+<% if reading && upload && plan.no_longer_listed.any? %>
+  <section class="card mt-5" id="content">
+    <h2 class="card-title">What the whole file would change</h2>
+    <dl class="grid grid-cols-2 gap-x-6 gap-y-3 px-4 pb-4 text-sm sm:grid-cols-4">
+      <% { "to-change" => [ "Variants to change", plan.rows.size ], "to-zero" => [ "of them to 0 available", zero.size ], "to-own" => [ "of them to your free units", own.size ],
+           "right" => [ "Already right", plan.right.size ] }.each do |key, (label, number)| %>
+        <div><dt class="text-muted"><%= label %></dt><dd class="text-xl font-semibold tabular-nums text-ink" data-figure="<%= key %>"><%= number_with_delimiter(number) %></dd></div>
+      <% end %>
+    </dl>
+    <p class="px-4 pb-4 text-sm text-muted">In <%= pluralize(number_with_delimiter(plan.products.size), "product") %>. A variant StoreMate has no purchase of counts as 0 of your own.
+      <% if plan.left_out.any? %><%= link_to "#{pluralize(number_with_delimiter(plan.left_out.values.sum(&:size)), 'variant')} cannot be in the file", "#beside", class: "underline" %> and <%= plan.left_out.values.sum(&:size) == 1 ? "keeps its" : "keep their" %> number.<% end %></p>
+  </section>
+<% end %>
+
+<section class="card mt-5" id="try">
+  <h2 class="card-title">2. Try it with one product</h2>
+  <div class="space-y-3 px-4 pb-4 text-sm text-ink">
+    <% if plan.worked %>
+      <p class="note note-success" id="worked">The try worked: <%= link_to "file #{plan.worked.id}", admin_shop_inventory_file_path(plan.worked), class: "underline" %> of <%= timestamp(plan.worked.created_at) %>. Shopify set the number the file said. You do not have to try again.</p>
+    <% else %>
+      <p class="max-w-3xl">Before all products are changed, make a file with one product, import it in Shopify and read the shop again. The app then compares: is this product as the file said, and did nothing else change?</p>
+    <% end %>
+    <% if !ready %>
+      <p class="text-muted">A product can be chosen here once everything under 1 is in place.</p>
+    <% elsif plan.products.empty? %>
+      <p class="text-muted"><%= Admin::InventoryFilesHelper::REFUSALS.fetch(:nothing_to_set) %></p>
+    <% else %>
+      <%= form_with url: admin_shop_inventory_files_path, method: :get, class: "flex flex-wrap items-end gap-2", id: "find" do %>
+        <label class="field-label min-w-56">Find a product (title or SKU)
+          <%= search_field_tag :q, @q, class: "field mt-1 block w-full", id: nil %></label>
+        <%= tag.button "Find", type: "submit", class: "btn btn-secondary" %>
+      <% end %>
+      <% if @choices.any? %>
+        <%= form_with url: admin_shop_inventory_files_path, method: :post, id: "one-product" do %>
+          <%= hidden_field_tag :kind, "one_product", id: nil %>
+          <fieldset>
+            <legend class="text-muted">The best choice is a product with an open order: it also shows that ordered units stay covered. Those come first.</legend>
+            <ul class="mt-2 divide-y divide-line">
+              <% @choices.each do |product| %>
+                <% number = product.id[/\d+\z/] %>
+                <li class="py-2" data-choice="<%= number %>">
+                  <label class="flex items-start gap-3"><%= radio_button_tag :product, number, false, id: nil, required: true, class: "mt-1" %>
+                    <span class="min-w-0"><span class="font-medium break-words"><%= product.title %></span>
+                      <span class="block text-xs text-muted"><%= product.rows.map { |row| "#{row.on_hand_current} → #{row.on_hand_new} on hand" }.first(3).join("; ") %><%= "; …" if product.rows.size > 3 %><%= " · #{pluralize(product.committed, 'unit')} ordered" if product.committed.positive? %></span></span></label>
+                </li>
+              <% end %>
+            </ul>
+          </fieldset>
+          <% if @found > @choices.size %><p class="mt-1 text-xs text-muted">These are <%= @choices.size %> of <%= number_with_delimiter(@found) %>. Use the search to find another one.</p><% end %>
+          <%= tag.button "Make the file with this product", type: "submit", class: "btn #{plan.worked ? 'btn-secondary' : 'btn-primary'} mt-3" %>
+        <% end %>
+      <% else %>
+        <p class="text-muted">No product of the file matches “<%= @q %>”. <%= link_to "Show the first ones", admin_shop_inventory_files_path(anchor: "try"), class: "underline" %></p>
+      <% end %>
+    <% end %>
+  </div>
+</section>
+
+<%= render "admin/inventory_files/listings", plan: plan if plan.unreadable.any? %>
+
+<section class="card mt-5" id="whole">
+  <h2 class="card-title">3. The whole file</h2>
+  <div class="space-y-3 px-4 pb-4 text-sm text-ink">
+    <% if plan.whole_blockers.any? %>
+      <p>It is not offered yet:</p>
+      <ul class="list-disc space-y-1 pl-5" id="whole-blockers">
+        <% plan.whole_blockers.map { |code| Admin::InventoryFilesHelper::REFUSALS.fetch(code) }.uniq.each do |sentence| %><li><%= sentence %></li><% end %>
+      </ul>
+    <% elsif plan.rows.empty? %>
+      <p class="text-muted"><%= Admin::InventoryFilesHelper::REFUSALS.fetch(:nothing_to_set) %></p>
+    <% else %>
+      <p class="max-w-3xl"><%= pluralize(number_with_delimiter(plan.rows.size), "variant") %> of <%= pluralize(number_with_delimiter(plan.products.size), "product") %>. Making the file changes nothing yet: you can look through every row before you download it. Import it soon after, best within the hour.</p>
+      <%= button_to "Make the whole file", admin_shop_inventory_files_path, params: { kind: "whole" }, class: "btn btn-primary" %>
+    <% end %>
+  </div>
+</section>
+
+<%= render "admin/inventory_files/beside", plan: plan if plan.selling_on.any? || plan.untracked.any? || plan.left_out.any? %>
+
+<section class="card mt-5" id="files">
+  <h2 class="card-title">Files made so far</h2>
+  <% if @files.any? %>
+    <ul class="divide-y divide-line px-4 pb-2 text-sm text-ink">
+      <% @files.each do |file| %>
+        <% outcomes = @outcomes.select { |(id, _), _| id == file.id }.transform_keys(&:last) %>
+        <li class="flex flex-wrap items-center gap-x-4 gap-y-1 py-3" data-file="<%= file.id %>">
+          <%= link_to "File #{file.id}", admin_shop_inventory_file_path(file), class: "font-semibold underline" %>
+          <span><%= inventory_file_kind(file) %><%= " of file #{file.reverse_of_id}" if file.reverse? %></span>
+          <span><%= pluralize(number_with_delimiter(file.rows_count), "row") %></span>
+          <span class="text-muted"><%= file.made_by %>, <%= timestamp(file.created_at) %></span>
+          <%= inventory_file_state(file, outcomes) %>
+        </li>
+      <% end %>
+    </ul>
+    <div class="px-4 pb-4"><%= render "admin/shared/pagination" if @pagination[:pages] > 1 %></div>
+  <% else %>
+    <p class="px-4 pb-4 text-sm text-muted">None yet. Each file is kept here with its numbers, so that it can be undone.</p>
+  <% end %>
+</section>

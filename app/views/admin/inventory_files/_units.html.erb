@@ -1,0 +1,23 @@
+<%# locals: (plan:) -%>
+<%# StoreMate's units no product of the shop can be found for, and rows of the export that could not be read: a person looks at them before any file is made. -%>
+<% listed = 50 %>
+<section class="card mt-5" id="looked-at-units">
+  <h2 class="card-title">Units without a product</h2>
+  <div class="space-y-3 px-4 pb-4 text-sm text-ink">
+    <p class="max-w-3xl">The StoreMate export has <%= pluralize(number_with_delimiter(plan.unplaced.size), "entry") %> the app cannot match with any product of the shop, or cannot read. If one of them is a product the file sets to 0, you would stop selling units you have.
+      Look through the list. If you find such a product, correct the purchase in StoreMate and upload a new export, or leave the product out on <%= link_to "Shop inventory", admin_shop_inventory_path(tab: "no_longer_listed", anchor: "list"), class: "underline" %>.</p>
+    <ul class="list-disc space-y-0.5 pl-5">
+      <% plan.unplaced.first(listed).each do |entry| %>
+        <li><% if entry.id.start_with?("purchase") %><%= entry.title || "a purchase without a title" %><%= " (SKU #{entry.sku})" if entry.sku %>: <%= entry.free ? "#{pluralize(entry.free, 'unit')} without a sale" : "no units in StoreMate" %>
+          <% else %><%= entry.line ? "Line #{entry.line} of the export" : "A further line of the export" %> could not be read<% end %></li>
+      <% end %>
+    </ul>
+    <% if plan.unplaced.size > listed %><p>These are the first <%= listed %> of <%= number_with_delimiter(plan.unplaced.size) %>. The page <%= link_to "Purchases", admin_storemate_upload_path(plan.upload), class: "underline" %> has them all.</p><% end %>
+    <% if (row = plan.units_confirmation) %>
+      <p class="note note-success"><%= row.confirmed_by %> looked at these <%= timestamp(row.created_at) %>. This counts until another one appears, or a new export has a line that cannot be read.</p>
+    <% else %>
+      <%= button_to "I have looked at #{plan.unplaced.one? ? 'this entry' : "these #{number_with_delimiter(plan.unplaced.size)} entries"}", looked_at_admin_shop_inventory_files_path,
+            params: { kind: "units", digest: InventoryFiles::Maker.digest(plan.shown("units")) }, class: "btn btn-secondary" %>
+    <% end %>
+  </div>
+</section>
