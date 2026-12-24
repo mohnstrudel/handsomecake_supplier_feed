@@ -19,8 +19,9 @@ module Imports
     LETTERED = "^(.*[^[:space:]][[:space:]]+)?[A-Z]$".freeze
 
     def counts
+      values = ShopValues.new
       found = products.filter_map do |prepared|
-        rule = VersionLines.for(prepared)
+        rule = VersionLines.for(prepared, values: values)
         [ prepared.shop_product.present?, explained?(prepared, rule) ] if rule.letters.any?
       end
       in_shop = found.select(&:first)
