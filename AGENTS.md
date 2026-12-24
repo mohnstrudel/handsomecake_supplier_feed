@@ -112,6 +112,7 @@ it works.
 | `app/services/shopify/`, `lib/tasks/shopify.rake`, `app/models/shop_reference.rb`, `app/models/shop_product.rb`, `app/models/other_statue.rb` | The shop's GraphQL Admin API: `Client` (read-only unless built otherwise), `AccessToken`, `Document`, `Scopes`, `Inspection`, `InspectionReport`; the shop's references (`References`, `ReferenceSync`, `ReferenceReading`, table `shop_references`); what a prepared product would be in the shop (`ProductPlan`, `ExistingProducts`, `PlanReport`); how the shop is asked for a product it has (`Catalogue`: every product, read completely; `Likeness`: when a studio and a name agree; `DuplicateReport`, `bin/rails shopify:duplicates`); products the shop already has (`ProductLinks`, table `shop_products`, `ProductState`, `Completion`) and those a person said are other statues (table `other_statues`). |
 | `app/controllers/admin/shop_controller.rb`, `app/views/admin/preparations/_shop.html.erb`, `app/views/admin/shop/`, `app/jobs/shop_preview_job.rb`, `app/models/shop_push_request.rb`, `app/services/shopify/overview.rb`, `app/services/shopify/preview.rb` | The section "Shop" of a prepared product: what the jobs recorded (`Overview`), a dry run read in a job (`ShopPreviewJob`), the decisions on what it found, the page that confirms a push, and what was asked for (table `shop_push_requests`). `Preview` says whether a write may rest on a dry run. |
 | `app/services/shopify/inventory.rb`, `app/jobs/shop_inventory_job.rb`, `app/models/shop_inventory_reading.rb`, `shop_inventory_item.rb`, `app/services/admin/inventory_list.rb`, `app/controllers/admin/shop_inventory_controller.rb`, `app/helpers/admin/inventory_helper.rb`, `app/views/admin/shop_inventory/` | The page "Shop inventory" (#51; docs/SHOPIFY.md, "The shop's inventory"): `Shopify::Inventory` (every variant of the shop with its product, whether it sells without stock, and its numbers at the stock location: queries only, complete or an error), `ShopInventoryJob` (the reading a person's button queues, with a client built to read; it keeps a complete reading and nothing of another), tables `shop_inventory_readings` (one row a reading, kept) and `shop_inventory_items` (the variants of the complete one, replaced by the next), `Admin::InventoryList` (the one reader of the variants and of the reading the page shows: the rows, the tabs' numbers, the figures), and the page, whose controller asks the readings' table itself only for the reading under way and the last that was not kept. Nothing here writes to the shop, and nothing else reads what a reading stores. |
+| `app/services/older_products/`, `app/models/older_product_decision.rb`, `vendor_decision.rb`, `shop_product_sighting.rb`, `app/controllers/admin/inventory_decisions_controller.rb`, `inventory_vendors_controller.rb`, `app/helpers/admin/older_products_helper.rb`, `app/views/admin/shop_inventory/_comparison.html.erb`, `_verdict.html.erb`, `app/views/admin/inventory_vendors/` | The shop's older products compared with the supplier's catalogue (#51, the second pull request of its revised plan; docs/SHOPIFY.md, "The older products and the supplier's catalogue"): `Fit` (what a shop title and a card's title say, and whether a card is of the studio, near the name or fits the whole title; pure), `Catalogue` (the basis of two complete walks, the cards the catalogue shows, the studios it has ever shown), `Classes` (the class of each product with its reason, worked out anew each time and stored nowhere: still listed, no longer listed, not clear, left out, not this supplier's), `Decisions` (the one writer of a person's words), tables `older_product_decisions` and `vendor_decisions` (rows only added; the latest of a product or a vendor holds) and `shop_product_sightings` (when a reading first found a product), the panel and the verdict of the page "Shop inventory" with their words (`Admin::OlderProductsHelper`), the save of a page's decisions, and the vendors' page. `Admin::InventoryList` hands the comparison the reading's products and takes the classes back for its tabs. Nothing here writes to the shop, asks a model or sends a request. |
 | `app/services/seal/`, `lib/tasks/seal.rake` | Seal Subscriptions' Merchant API, the app that owns the shop's instalment plan: `Client` (read-only unless built otherwise), `Rules`. |
 | `app/models/prepared_*.rb`, `app/models/import_step.rb`, `app/models/import_decision.rb`, `app/models/concerns/prepared_fields.rb` | The import layer's tables. `PreparedFields` records the origin of a value and locks what a person set. |
 | `app/services/imports/decisions.rb`, `correction_form.rb`, `app/controllers/admin/preparations_controller.rb`, `imports_controller.rb`, `franchises_controller.rb`, `app/jobs/product_preparation_job.rb` | A person's work on prepared products: `Imports::Decisions` (the only way a decision is made, logged), the form values, the admin tabs, and the job a run is queued as. |
@@ -1487,7 +1488,9 @@ Read `docs/SHOPIFY.md` first.
     in a table or a cache, but for the shop's inventory as the page "Shop
     inventory" last read it (`shop_inventory_readings`,
     `shop_inventory_items`; #51): complete or not kept, replaced by the
-    next, and read by that list alone. No plan, dry run, write, link or
+    next, and read by that list alone, which hands the reading's products
+    to the comparison with the supplier's catalogue (the rule on the older
+    products below). No plan, dry run, write, link or
     take-over reads it, and `Shopify::ExistingProducts` never does
     (`spec/services/shopify/inventory_readers_spec.rb`). A person starts
     such a reading; do not add one on a schedule, a second reader of its
@@ -1627,6 +1630,67 @@ Read `docs/SHOPIFY.md` first.
     scope, no discount mutation.
 
   A discount is ended, never deleted.
+* **The class of an older product of the shop is the code's on two complete
+  walks, or a person's word, and in doubt it is "not clear"** (#51, the
+  revised plan of 2026-12-23, section (a), built as that plan recommends;
+  the owner's answer of that day as the issue gives it: about 99 % of the
+  shop's products are this supplier's, and the few others must be found
+  and left out before anything is written; docs/SHOPIFY.md, "The older
+  products and the supplier's catalogue"). `OlderProducts::Classes`
+  compares the products of the complete reading of the shop that the
+  import neither keeps a variant of nor has linked to a listing with the
+  cards of the catalogue walk, by their titles alone (`OlderProducts::Fit`:
+  studios by `Imports::Names.studio_key`, names by their words and
+  `Imports::Successors::Titles`), and works the classes out anew for every
+  request: nothing stores a class. "No longer listed" will set stock to 0
+  (the file of the next pull request), so the code says it only where all
+  of this holds: two complete walks of the last 30 days that bear it
+  (`CatalogWalk.absence_walks`); a title of the form "… | by Studio" whose
+  studio is the vendor; a studio a walk has ever kept a card of under that
+  spelling (`studio_unknown` otherwise: the supplier may write it
+  differently); a product a reading of the shop found before the older of
+  the two walks began (`shop_product_sightings`; `new_in_shop` otherwise:
+  its listing may be newer than the walks); and no card the catalogue
+  shows of that studio that shares a word of the name, or has the name's
+  letters inside a word. "Still listed" is exactly one such card whose
+  title leaves nothing over, that fits no other product of the shop,
+  belongs to none (a listing the import linked, a card a person chose),
+  and has no other near card beside it. Everything else is "not clear",
+  with its reason. A person's word (`OlderProducts::Decisions`, the one
+  writer: which card a product is, that the supplier no longer lists it,
+  that it is left out, that a vendor is not this supplier's) is a row with
+  who and when that is never changed; the latest holds. A word about a
+  card or "none" stops counting, and the product is "not clear" again with
+  the reason, the row unchanged, where the product's title or vendor was
+  changed in the shop, the chosen card is no longer shown, the card
+  belongs to another product, a near card appears that the person was not
+  shown, or the basis is gone (it counts again with the next basis).
+  "Left out" and a vendor's word stand whatever changes. Do not add
+  * "no longer listed" by code from fewer than two complete walks, from a
+    model, a score, a share of words or a threshold, for a studio the
+    catalogue never showed under that spelling, or for a product nothing
+    shows to be older than the walks;
+  * a class kept in a table or a cache, or one that rests on a reading of
+    the shop that is not complete;
+  * a vendor marked or unmarked by code, a migration, a seed or a task, or
+    a built-in list of vendors or studios;
+  * a person's word overwritten, changed or deleted by code, a second
+    writer of `older_product_decisions` or `vendor_decisions`, or a word
+    for a row that is no longer what the page showed (the signature);
+  * a default choice that saves a word for a row nobody chose for;
+  * a word that goes on counting after its basis changed, or a lapse that
+    changes the row;
+  * a card for a product chosen by code beyond the one that fits alone,
+    or a card chosen for two products;
+  * a link, a hold, a take-over, a stock entry, a push, a job, a run or a
+    request from the comparison, a decision or the vendors' page: they
+    write a person's words and nothing else;
+  * a product the import keeps a variant of, or has linked to a listing,
+    among the compared;
+  * a request to the supplier or the shop for the comparison: it reads
+    the database, and a walk and a reading start as they did;
+  * a word in the glue or studio words, or a form of title, without an
+    example in `spec/services/older_products/fit_spec.rb`.
 * **StoreMate's export is counted unit by unit, and a person confirms it**
   (#107; docs/SHOPIFY.md, "StoreMate's export"). A unit is free where no
   sale is linked to it and its warehouse counts; the warehouse for goods

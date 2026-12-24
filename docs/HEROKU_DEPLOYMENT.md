@@ -1318,6 +1318,30 @@ run` takes the flag once ("Flag --env can only be specified once").
   feeds, the API, the MCP endpoint, the preparation or as "new", and no
   product page is read for it.
 
+**After the deploy of #51, the classes: the shop's older products against
+the catalogue.** The release phase runs one migration: three tables
+(`older_product_decisions`, `vendor_decisions`, `shop_product_sightings`),
+and one row in the last for every product of the shop's inventory as it was
+last read completely, with that reading's time. Nothing is to be set, there
+is no Scheduler entry, and nothing is written to the shop. The page "Shop
+inventory" then shows a panel "Older products and the supplier's catalogue"
+and five further tabs ([`SHOPIFY.md`](SHOPIFY.md), "The older products and
+the supplier's catalogue").
+
+* **The order matters once.** The code says "no longer listed" only of a
+  product that a reading of the shop found *before* the older of the two
+  walks began. So press "Read the shop's inventory" before the first walk
+  is started, or deploy this while a reading made before it exists (the
+  migration takes its time over). A product first read later stands under
+  "Not clear" ("Newer than the catalogue's readings") until two further
+  complete walks, or a person's decision.
+* **Until two walks are complete** every older product is "Not clear" and
+  the panel says what is missing. Vendors can be ticked and products left
+  out already.
+* **The basis lasts 30 days** from the older walk's end; the panel names
+  the day. After it the code says nothing until the catalogue was read
+  again; decisions are kept and count again then.
+
 **The fingerprints of photos reviewed before the deploy.** The content
 review makes the visual fingerprint of every file it fetches from now on.
 For the photos it reviewed before, run once after the deploy, and soon,

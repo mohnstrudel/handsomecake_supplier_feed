@@ -243,6 +243,18 @@ no `sync_runs` row, no change, no checkpoint, no not-found count, no
 `delisted_at`. A listing becomes a product as before: by the synchronisation,
 or by `Synchronization::ManualImport` for one address.
 
+**Who reads the cards.** The panel of the synchronisation page
+(`Admin::CatalogueWalks`), and the comparison of the shop's older products
+with the catalogue on the page "Shop inventory" (`OlderProducts::Catalogue`,
+#51; [`SHOPIFY.md`](SHOPIFY.md), "The older products and the supplier's
+catalogue"): by their titles, on the two walks of
+`CatalogWalk.absence_walks`, in the admin interface only. That comparison
+keeps three tables of its own, none of them a supplier's:
+`older_product_decisions` and `vendor_decisions` (a person's words, rows
+only added) and `shop_product_sightings` (when a reading of the shop first
+found a product). A decision names a card by the supplier and the card's
+ID, without a foreign key to `catalog_cards`.
+
 **What a card says about its state** is read by code
 (`Suppliers::Fnc::CatalogParser`): `kind` is the title's marker where the
 card's category confirms it (`pre_order`, `in_stock`, else nothing), `button`
