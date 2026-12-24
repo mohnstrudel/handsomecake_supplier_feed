@@ -318,11 +318,34 @@
       min-height: 2.75rem;
     }
 
-    .table-tile .row-link {
+    .row-link {
       display: inline-flex;
       align-items: center;
       min-height: 2.75rem;
       margin-block: -0.6875rem;
+    }
+  }
+
+  /* A cell of the franchises: in a block one under the other, until the table has room (the view's @5xl). */
+  .table-tile .franchise-cell {
+    display: block;
+    padding: 0.375rem 1rem;
+    border: 0;
+  }
+
+  @container (width >= 64rem) {
+    .table-tile .franchise-cell {
+      display: table-cell;
+      padding: 0.75rem 0.625rem;
+      border-bottom: 0;
+    }
+
+    .table-tile .franchise-cell:first-child {
+      padding-left: 1rem;
+    }
+
+    .table-tile .franchise-cell:last-child {
+      padding-right: 1rem;
     }
   }
 

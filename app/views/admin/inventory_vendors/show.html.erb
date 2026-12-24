@@ -2,11 +2,7 @@
 <%# The vendors' page of "Shop inventory" (#51; docs/SHOPIFY.md, "The older products and the supplier's catalogue"): the vendors of the shop's older products,
     each with a tick where its products are not this supplier's, and one save. Every row is Admin::InventoryList#vendors; the page reads the database only. Only a
     person ticks: nothing is preselected that was not saved before. %>
-<%
-  catalogue = @list.comparison.catalogue
-  th = "px-2 py-2 font-medium first:pl-4 last:pr-4"
-  td = "max-sm:block sm:px-2 sm:py-2 sm:first:pl-4 sm:last:pr-4"
-%>
+<% catalogue = @list.comparison.catalogue %>
 <%= render layout: "admin/shared/page_header", locals: {
       title: "Vendors",
       note: "The vendors of the shop's older products. Nearly all of them are studios whose figures come from this supplier. Tick the few that are not: their products are then not compared, appear under “Not this supplier's”, and no later step touches them."
@@ -19,7 +15,7 @@
     <p>The shop's inventory was not read yet, so there is no vendor to show. Open <%= link_to "Shop inventory", admin_shop_inventory_path, class: "underline" %> and press “Read the shop's inventory” first.</p>
   </section>
 <% else %>
-  <section class="card mt-5" id="vendors">
+  <section class="card table-frame mt-5" id="vendors">
     <h2 class="card-title">Which vendors are not this supplier's</h2>
     <div class="space-y-2 px-4 pb-3 text-sm text-ink">
       <p>The shop as it was read <%= timestamp(@list.reading.finished_at) %>.
@@ -30,33 +26,33 @@
     </div>
     <% if @vendors.any? %>
       <%= form_with url: admin_shop_inventory_vendors_path, method: :patch, id: "vendors-form" do |form| %>
-        <table class="min-w-full text-sm max-sm:block" role="table" aria-label="Vendors of the shop's older products">
-          <thead class="text-left label-text max-sm:sr-only" role="rowgroup">
+        <table class="table-tile table-stack table-top" role="table" aria-label="Vendors of the shop's older products">
+          <thead role="rowgroup">
             <tr role="row">
-              <th role="columnheader" scope="col" class="<%= th %>">Vendor</th>
-              <th role="columnheader" scope="col" class="<%= th %> text-right">Older products</th>
-              <th role="columnheader" scope="col" class="<%= th %>">On the catalogue</th>
-              <th role="columnheader" scope="col" class="<%= th %>">Not this supplier's</th>
+              <th role="columnheader" scope="col">Vendor</th>
+              <th role="columnheader" scope="col" class="number">Older products</th>
+              <th role="columnheader" scope="col">On the catalogue</th>
+              <th role="columnheader" scope="col">Not this supplier's</th>
             </tr>
           </thead>
-          <tbody class="text-ink max-sm:block" role="rowgroup">
+          <tbody role="rowgroup">
             <% @vendors.each_with_index do |vendor, index| %>
-              <tr class="border-t border-line align-top max-sm:block max-sm:space-y-1 max-sm:px-4 max-sm:py-3" role="row" data-vendor="<%= vendor.name %>">
-                <th role="rowheader" scope="row" class="<%= td %> text-left font-medium">
-                  <% if vendor.name.present? %><%= link_to vendor.name, admin_shop_inventory_path(tab: "older", vendor: vendor.name, anchor: "list"), class: "underline" %><% else %><span class="text-muted">(products without a vendor)</span><% end %>
+              <tr role="row" data-vendor="<%= vendor.name %>">
+                <th role="rowheader" scope="row" class="text-left font-medium">
+                  <% if vendor.name.present? %><%= link_to vendor.name, admin_shop_inventory_path(tab: "older", vendor: vendor.name, anchor: "list"), class: "row-link underline" %><% else %><span class="text-muted">(products without a vendor)</span><% end %>
                 </th>
-                <td role="cell" class="<%= td %> tabular-nums sm:text-right" data-cell="products"><%= number_with_delimiter(vendor.products) %><span class="sm:hidden"> older <%= "product".pluralize(vendor.products) %></span></td>
-                <td role="cell" class="<%= td %>" data-cell="catalogue">
+                <td role="cell" class="number" data-cell="products" data-label="Older products"><%= number_with_delimiter(vendor.products) %><span class="sr-only"> older <%= "product".pluralize(vendor.products) %></span></td>
+                <td role="cell" data-cell="catalogue" data-label="On the catalogue">
                   <% if vendor.cards.nil? %><span class="text-muted">not known yet</span>
                   <% elsif vendor.cards.positive? %><%= pluralize(number_with_delimiter(vendor.cards), "listing") %>
                   <% elsif vendor.known %>none now; it showed some before
                   <% else %><%= badge "nothing under this name", :warn %>
                   <% end %>
                 </td>
-                <td role="cell" class="<%= td %>" data-cell="word">
+                <td role="cell" class="cell-wide" data-cell="word">
                   <%= hidden_field_tag "vendors[#{index}][name]", vendor.name, id: nil %>
                   <%= hidden_field_tag "vendors[#{index}][was]", ("1" if vendor.not_suppliers?), id: nil %>
-                  <label class="inline-flex items-center gap-2"><%= check_box_tag "vendors[#{index}][not_suppliers]", "1", vendor.not_suppliers?, id: nil %> <span>not this supplier's<span class="sr-only">: <%= vendor.name.presence || "products without a vendor" %></span></span></label>
+                  <label class="choice"><%= check_box_tag "vendors[#{index}][not_suppliers]", "1", vendor.not_suppliers?, id: nil %> <span>not this supplier's<span class="sr-only">: <%= vendor.name.presence || "products without a vendor" %></span></span></label>
                   <% if vendor.decision %>
                     <span class="mt-0.5 block text-xs text-muted"><%= vendor.not_suppliers? ? "ticked" : "tick removed" %> by <%= said_by(vendor.decision) %></span>
                   <% end %>

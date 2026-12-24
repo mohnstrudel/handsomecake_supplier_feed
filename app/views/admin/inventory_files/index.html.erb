@@ -21,7 +21,7 @@
     <p>Many older products are still on sale although the supplier no longer lists them, so you could sell something nobody can deliver. For each product under <%= link_to "“No longer listed”", admin_shop_inventory_path(tab: "no_longer_listed", anchor: "list"), class: "underline" %>, the file sets what customers can buy to the units you have free in StoreMate. If you have none, it becomes 0.</p>
     <p>Units that customers have already ordered stay covered. Products the supplier still lists, products that are “Not clear” or left out, and products whose stock the app keeps are never in the file.</p>
     <p class="note note-review" id="cancelled"><%= Admin::InventoryFilesHelper::CANCELLED %></p>
-    <ol class="list-decimal space-y-1 pl-5">
+    <ol class="steps gap-2 pt-1">
       <li>Make sure everything below is in place.</li>
       <li>Try it with one product, and let the app check the result.</li>
       <li>Then make the whole file, import it, and let the app check it again.</li>
@@ -54,15 +54,15 @@
 <%= render "admin/inventory_files/units", plan: plan if plan.unplaced.any? %>
 
 <% if reading && upload && plan.no_longer_listed.any? %>
-  <section class="card mt-5" id="content">
-    <h2 class="card-title">What the whole file would change</h2>
-    <dl class="grid grid-cols-2 gap-x-6 gap-y-3 px-4 pb-4 text-sm sm:grid-cols-4">
+  <section class="mt-7" id="content">
+    <h2 class="card-title p-0">What the whole file would change</h2>
+    <dl class="label-strip mt-3">
       <% { "to-change" => [ "Variants to change", plan.rows.size ], "to-zero" => [ "of them to 0 available", zero.size ], "to-own" => [ "of them to your free units", own.size ],
            "right" => [ "Already right", plan.right.size ] }.each do |key, (label, number)| %>
-        <div><dt class="text-muted"><%= label %></dt><dd class="text-xl font-semibold tabular-nums text-ink" data-figure="<%= key %>"><%= number_with_delimiter(number) %></dd></div>
+        <div><dt><%= label %></dt><dd data-figure="<%= key %>"><%= number_with_delimiter(number) %></dd></div>
       <% end %>
     </dl>
-    <p class="px-4 pb-4 text-sm text-muted">In <%= pluralize(number_with_delimiter(plan.products.size), "product") %>. A variant StoreMate has no purchase of counts as 0 of your own.
+    <p class="mt-3 text-sm text-muted">In <%= pluralize(number_with_delimiter(plan.products.size), "product") %>. A variant StoreMate has no purchase of counts as 0 of your own.
       <% if plan.left_out.any? %><%= link_to "#{pluralize(number_with_delimiter(plan.left_out.values.sum(&:size)), 'variant')} cannot be in the file", "#beside", class: "underline" %> and <%= plan.left_out.values.sum(&:size) == 1 ? "keeps its" : "keep their" %> number.<% end %></p>
   </section>
 <% end %>
@@ -81,7 +81,7 @@
       <p class="text-muted"><%= Admin::InventoryFilesHelper::REFUSALS.fetch(:nothing_to_set) %></p>
     <% else %>
       <%= form_with url: admin_shop_inventory_files_path, method: :get, class: "flex flex-wrap items-end gap-2", id: "find" do %>
-        <label class="field-label min-w-56">Find a product (title or SKU)
+        <label class="field-label min-w-56 max-sm:w-full">Find a product (title or SKU)
           <%= search_field_tag :q, @q, class: "field mt-1 block w-full", id: nil %></label>
         <%= tag.button "Find", type: "submit", class: "btn btn-secondary" %>
       <% end %>
@@ -94,9 +94,9 @@
               <% @choices.each do |product| %>
                 <% number = product.id[/\d+\z/] %>
                 <li class="py-2" data-choice="<%= number %>">
-                  <label class="flex items-start gap-3"><%= radio_button_tag :product, number, false, id: nil, required: true, class: "mt-1" %>
+                  <label class="choice items-start gap-3"><%= radio_button_tag :product, number, false, id: nil, required: true, class: "mt-0.5" %>
                     <span class="min-w-0"><span class="font-medium break-words"><%= product.title %></span>
-                      <span class="block text-xs text-muted"><%= product.rows.map { |row| "#{row.on_hand_current} → #{row.on_hand_new} on hand" }.first(3).join("; ") %><%= "; …" if product.rows.size > 3 %><%= " · #{pluralize(product.committed, 'unit')} ordered" if product.committed.positive? %></span></span></label>
+                      <span class="block text-xs text-muted"><%= safe_join(product.rows.first(3).map { |row| safe_join([ inventory_change(row.on_hand_current, row.on_hand_new), " on hand" ]) }, "; ") %><%= "; …" if product.rows.size > 3 %><%= " · #{pluralize(product.committed, 'unit')} ordered" if product.committed.positive? %></span></span></label>
                 </li>
               <% end %>
             </ul>
@@ -143,7 +143,7 @@
       <% @files.each do |file| %>
         <% outcomes = @outcomes.select { |(id, _), _| id == file.id }.transform_keys(&:last) %>
         <li class="flex flex-wrap items-center gap-x-4 gap-y-1 py-3" data-file="<%= file.id %>">
-          <%= link_to "File #{file.id}", admin_shop_inventory_file_path(file), class: "font-semibold underline" %>
+          <%= link_to "File #{file.id}", admin_shop_inventory_file_path(file), class: "row-link font-semibold underline" %>
           <span><%= inventory_file_kind(file) %><%= " of file #{file.reverse_of_id}" if file.reverse? %></span>
           <span><%= pluralize(number_with_delimiter(file.rows_count), "row") %></span>
           <span class="text-muted"><%= file.made_by %>, <%= timestamp(file.created_at) %></span>
