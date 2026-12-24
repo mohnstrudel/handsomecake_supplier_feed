@@ -184,11 +184,11 @@ module Ai
         row if row.sha256.present? && !row.reasons.intersect?(NOT_SEEN)
       end
 
-      # A row that says that nothing is known of the file at the address:
-      # an approval ended there because the file could not be had while
-      # something said that it changed (#not_fetched). The listing's last
-      # download is then no word about it either: the file is fetched.
-      def unknown?(row) = row.present? && row.sha256.blank? && row.reasons.intersect?(NOT_SEEN)
+      # A row that says that the file at the address could not be had: an
+      # approval may have ended there because something said that the file
+      # changed (#not_fetched). The listing's last download is then no word
+      # about what is there: the file is fetched.
+      def unknown?(row) = row.present? && row.reasons.intersect?(NOT_SEEN)
 
       # Excluded or undecided by the review and not approved by a person, or
       # left out by a person.

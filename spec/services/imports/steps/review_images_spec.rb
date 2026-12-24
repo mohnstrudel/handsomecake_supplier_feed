@@ -295,9 +295,14 @@ RSpec.describe Imports::Steps::ReviewImages do
     row.record_review(sha256: row.sha256, status: "approved", reasons: [], note: nil, image_review: nil, reviewed_url: "https://cdn.example.com/a.jpg").save!
     expect(row.reload).to have_attributes(origin_hash: nil, reviewed_url: "https://cdn.example.com/a.jpg", listed_hash: nil, facts_hold?: true)
 
-    # And a fact written any other way is of the file the row names.
+    # And a fact written any other way is of the file the row names: what the row knew of another file goes.
+    PreparedImage.where(id: row.id).update_all(sha256: format("%064x", 95))
+    expect(row.reload.facts_hold?).to be(false)
     row.update!(origin_hash: "etag-2")
-    expect(row.reload).to have_attributes(origin_hash: "etag-2", seen_sha256: row.sha256)
+    expect(row.reload).to have_attributes(origin_hash: "etag-2", reviewed_url: nil, listed_hash: nil, seen_sha256: row.sha256, facts_hold?: true)
+
+    row.update!(listed_hash: "etag-2")
+    expect(row.reload).to have_attributes(origin_hash: "etag-2", listed_hash: "etag-2")
   end
 
   it "notes where the reviewed file was seen, and changes nothing else of the row" do

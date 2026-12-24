@@ -480,8 +480,8 @@ Read `docs/AI.md` first.
     is not the reviewed one; or a person's approval carried over to a
     file they did not see;
   * a verdict served from the listing's last download for a row that
-    says nothing is known of its file (`download_failed` or
-    `unreadable_image` without a SHA-256): its file is fetched;
+    says its file could not be had (`download_failed`,
+    `unreadable_image`): its file is fetched;
   * a look at a file that holds an image back and is neither the reviewed
     one nor proven another;
   * a way for new rules, a new prompt or another model to lift a verdict:

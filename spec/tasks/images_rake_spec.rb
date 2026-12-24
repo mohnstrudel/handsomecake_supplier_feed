@@ -149,7 +149,7 @@ RSpec.describe "rake images:check" do
   it "processes a file the CDN compressed again, where the origin names it by the hash the verdict keeps" do
     url = gallery_image(1, served: ImageFixtures.png(900, 1200, top: [ 0, 0, 0 ]))
     stub_request(:get, url).to_return(status: 200, body: ImageFixtures.png(900, 1200, top: [ 0, 0, 0 ]), headers: { "Content-Type" => "image/png", "ETag" => 'W/"957f4a68"' })
-    prepared.images.sole.update_columns(origin_hash: "957f4a68")
+    prepared.images.sole.update!(origin_hash: "957f4a68")
 
     output, status = check
 

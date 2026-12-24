@@ -549,9 +549,9 @@ address for the image, and the file that was there was shown to nobody. It
 ends there now, as it did before #120. Such a row, and that of an image
 the product has no verdict of, is `manual_review` with `download_failed`
 or `unreadable_image`: no verdict of a picture, and the image is reviewed
-as a new one at the next review that can have its file. A row without a
-file says that nothing is known of what the address has, so that review
-fetches the file whatever the listing's last download was. A person's word
+as a new one at the next review that can have its file. Such a row says
+that the file at the address could not be had, so that review fetches the
+file whatever the listing's last download was. A person's word
 that such an image is left out stands like every other.
 
 What follows from it:

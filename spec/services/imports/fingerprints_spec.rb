@@ -125,7 +125,7 @@ RSpec.describe Imports::Fingerprints do
   it "makes the fingerprint of a file the CDN compressed again, where the origin names it by the hash the verdict keeps, and moves no hash" do
     prepared = product_with(picture(1), picture(2), picture(3))
     same, unnamed, other = prepared.images.to_a
-    prepared.images.each { |row| row.update_columns(origin_hash: "origin-#{row.position}") }
+    prepared.images.each { |row| row.update!(origin_hash: "origin-#{row.position}") }
     stub_request(:get, same.product_image.original_url).to_return(body: picture(7), headers: { "Content-Type" => "image/png", "ETag" => 'W/"origin-0"' })
     stub_request(:get, unnamed.product_image.original_url).to_return(body: picture(8), headers: { "Content-Type" => "image/png" })
     stub_request(:get, other.product_image.original_url).to_return(body: picture(9), headers: { "Content-Type" => "image/png", "ETag" => '"another"' })

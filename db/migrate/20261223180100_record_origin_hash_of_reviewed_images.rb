@@ -95,7 +95,7 @@ class RecordOriginHashOfReviewedImages < ActiveRecord::Migration[8.1]
 
         execute(<<~SQL.squish)
           UPDATE prepared_images SET origin_hash = #{quote(hash)}
-          WHERE #{row} AND sha256 IS NOT NULL AND origin_hash IS NULL AND seen_sha256 = sha256
+          WHERE #{row} AND sha256 IS NOT NULL AND origin_hash IS NULL
         SQL
       end
     end

@@ -425,6 +425,20 @@ RSpec.describe "A verdict the product has of an image" do
       expect(prepared.reload.state).to eq("ready")
     end
 
+    it "stands where the verdict keeps no hash and the listing states the one it stated, in the weak form the synchronisation stored" do
+      listing = supplier_listing(supplier: supplier, images: 2, original_title: "Elden Ring Messmer Statue", studio: "Dragon Studio")
+      first = listing.images.first
+      first.update_columns(content_hash: "W/957f4a68fd580ac7")
+      model_says("approved")
+      prepared = prepare(listing).prepared
+      expect(row_of(prepared, first)).to have_attributes(status: "approved", origin_hash: nil, listed_hash: "957f4a68fd580ac7")
+
+      prepare(prepared, workspaces: workspaces(failures: timeout(first)), force: %w[image_review])
+
+      expect(row_of(prepared, first)).to have_attributes(status: "approved", sha256: sha("bytes of image #{first.id}"))
+      expect(notes(prepared)).to include("images_not_fetched")
+    end
+
     it "stands where neither side knows a hash, at the reviewed address, while the listing states none as before" do
       prepared, first, = product_with(stored.fetch("approved by the review"), hash: false)
       expect(row_of(prepared, first)).to have_attributes(origin_hash: nil, listed_hash: nil, reviewed_url: first.original_url)
@@ -780,8 +794,31 @@ RSpec.describe "A verdict the product has of an image" do
         expect(kept(row_of(prepared, one))).to eq(before)
         expect(row_of(prepared, three)).to have_attributes(status: status, reviewed_status: status, reasons: reasons, sha256: sha("one picture"), decision: nil)
         expect(row_of(prepared, three).approval_refusal).to be_present
+        # The verdict is that of the first image: no review of the present rules is this row's.
+        expect(row_of(prepared, three).image_review).to be_nil
         expect(row_of(prepared, two)).to have_attributes(status: "approved")
       end
+    end
+
+    # Rows as the code before left them: one file, two verdicts.
+    it "levels two verdicts of the same bytes at the next review, and takes no hash from a response that was not of the file" do
+      listing = supplier_listing(supplier: supplier, images: 2, original_title: "Elden Ring Messmer Statue", studio: "Dragon Studio")
+      one, two = listing.images.to_a
+      same = { one.id => "one picture", two.id => "one picture" }
+      model_says(%w[excluded exposed_genitals])
+      prepared = prepare(listing, workspaces: workspaces(files: same, origins: { one.id => %("o-1"), two.id => %("o-2") })).prepared
+      row_of(prepared, two).update_columns(status: "manual_review", reviewed_status: "manual_review", reasons: %w[unclear_image])
+      address = two.original_url
+      # The second image is listed at another address, where other bytes arrive under another hash: nothing is proven.
+      two.reload.update!(original_url: two.original_url.sub("?", "-again?"))
+      model_says("approved")
+
+      prepare(PreparedProduct.find(prepared.id), workspaces: workspaces(files: same.merge(two.id => "other bytes"), origins: { one.id => %("o-1"), two.id => %("x") }))
+
+      expect(row_of(prepared, two)).to have_attributes(
+        status: "excluded", reviewed_status: "excluded", reasons: %w[exposed_genitals], sha256: sha("one picture"), origin_hash: "o-2", reviewed_url: address
+      )
+      expect(row_of(prepared, one)).to have_attributes(status: "excluded", origin_hash: "o-1")
     end
 
     it "does not pass on a person's decision: it is about one image of the gallery" do
@@ -796,6 +833,40 @@ RSpec.describe "A verdict the product has of an image" do
 
       expect(row_of(prepared, one)).to have_attributes(status: "excluded", decision: "excluded")
       expect(row_of(prepared, three)).to have_attributes(status: "approved", decision: nil)
+    end
+
+    it "does not pass on a person's approval either: the image listed again has what the review found of the file" do
+      listing = supplier_listing(supplier: supplier, images: 2, original_title: "Elden Ring Messmer Statue", studio: "Dragon Studio")
+      one, = listing.images.to_a
+      model_says(%w[uncertain unclear_image])
+      prepared = prepare(listing, workspaces: workspaces(files: { one.id => "one picture" })).prepared
+      Imports::Decisions.new(PreparedProduct.find(prepared.id), by: admin).decide_image(row_of(prepared, one), "approved")
+      three = create(:product_image, product: listing, position: 2)
+      stub_const("Ai::ContentRules::VERSION", "#{Ai::ContentRules::VERSION}-next")
+      model_says("approved")
+
+      prepare(PreparedProduct.find(prepared.id), workspaces: workspaces(files: { one.id => "one picture", three.id => "one picture" }))
+
+      expect(row_of(prepared, one)).to have_attributes(status: "approved", decision: "approved", reviewed_status: "manual_review")
+      expect(row_of(prepared, three)).to have_attributes(status: "manual_review", reviewed_status: "manual_review", reasons: %w[unclear_image], decision: nil)
+    end
+
+    # Rows as the code before left them: one file, three images, and of them a doubt, an approval and a person's exclusion.
+    it "takes the strictest of what the review found of the bytes, not of what a person decided about one image" do
+      listing = supplier_listing(supplier: supplier, images: 3, original_title: "Elden Ring Messmer Statue", studio: "Dragon Studio")
+      one, two, three = listing.images.to_a
+      same = [ one, two, three ].to_h { |image| [ image.id, "one picture" ] }
+      model_says("approved")
+      prepared = prepare(listing, workspaces: workspaces(files: same)).prepared
+      row_of(prepared, two).update_columns(status: "manual_review", reviewed_status: "manual_review", reasons: %w[unclear_image])
+      Imports::Decisions.new(PreparedProduct.find(prepared.id), by: admin).decide_image(row_of(prepared, one), "excluded")
+      four = create(:product_image, product: listing, position: 3)
+
+      prepare(PreparedProduct.find(prepared.id), workspaces: workspaces(files: same.merge(four.id => "one picture")))
+
+      expect(row_of(prepared, four)).to have_attributes(status: "manual_review", reasons: %w[unclear_image], decision: nil)
+      expect(row_of(prepared, three)).to have_attributes(status: "manual_review", reasons: %w[unclear_image])
+      expect(row_of(prepared, one)).to have_attributes(status: "excluded", decision: "excluded", reviewed_status: "manual_review")
     end
   end
 end

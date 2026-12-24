@@ -93,7 +93,7 @@ class PreparedImage < ApplicationRecord
     kept = decision if decision && same && self.class.decision_allowed?(decision, status, reasons)
     self.visual_hash = nil unless same
     reviewed_url, listed_hash = self.reviewed_url, self.listed_hash if reviewed_url.blank? && same
-    know(sha256, origin_hash: origin_hash.presence || (self.origin_hash if same), reviewed_url: reviewed_url, listed_hash: (listed_hash if reviewed_url.present?))
+    know(sha256, origin_hash: origin_hash.presence || (self.origin_hash if same), reviewed_url: reviewed_url, listed_hash: listed_hash)
     assign_attributes(sha256: sha256, reviewed_status: status, reasons: reasons, note: note, image_review: image_review)
     assign_attributes(decision: nil, decided_by: nil, decided_at: nil) unless kept
     self.status = effective_status
@@ -133,9 +133,13 @@ class PreparedImage < ApplicationRecord
     assign_attributes(origin_hash: origin_hash.presence, reviewed_url: reviewed_url.presence, listed_hash: listed_hash.presence, seen_sha256: sha256)
   end
 
-  # A fact written any other way is of the file the row names now.
+  # A fact written any other way is of the file the row names now, and
+  # what the row knew of another file goes with it.
   def bind_facts
-    self.seen_sha256 = sha256 if (changed & FACTS).any? && !will_save_change_to_seen_sha256?
+    return unless (changed & FACTS).any? && !will_save_change_to_seen_sha256?
+
+    (FACTS - changed).each { |fact| self[fact] = nil } unless facts_hold?
+    self.seen_sha256 = sha256
   end
 
   def effective_status
