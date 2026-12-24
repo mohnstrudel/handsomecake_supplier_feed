@@ -344,6 +344,20 @@ RSpec.describe Imports::VariantPair do
       expect(which("Kim Dokja", "Dokja Kim", name: "Figure")).to be_read
     end
 
+    it "says what is true of an option that words a tier for some values only, or the same tier twice" do
+      # "DX" is the supplier's short word, which code does not read as an entry.
+      expect(pair({ "Version" => %w[Normal DX EX], "Figure" => %w[A B] }).why).to eq(
+        "\"Version\" says how rich a version is, but \"DX\" is not read as Regular, Deluxe or Exclusive"
+      )
+      expect(pair({ "Version" => [ "Regular", "Limited run", "Gold" ], "Figure" => %w[A B] }).why).to eq(
+        "\"Version\" says how rich a version is, but \"Limited run\" and \"Gold\" are not read as Regular, Deluxe or Exclusive"
+      )
+      expect(pair({ "Version" => %w[Exclusive EX], "Figure" => %w[A B] }).why).to eq(
+        "\"Version\" says how rich a version is, but two of its values (\"Exclusive\" and \"EX\") are read as the same"
+      )
+      expect(pair({ "LED" => [ "No LED", "With LED" ], "Figure" => %w[A B] }).why).to start_with("neither says how rich a version is")
+    end
+
     it "takes no two values that are the same name after the filler words" do
       expect(which("Kim Dokja", "Kim Dokja ver.").refusal).to include("\"Kim Dokja\" (Version) and \"Kim Dokja ver.\" are the same name.")
       expect(which("Tokomaki", "Sufolaki", "tokomaki", name: "Figure").refusal).to include("\"Tokomaki\" (Figure) and \"tokomaki\" are the same name.")

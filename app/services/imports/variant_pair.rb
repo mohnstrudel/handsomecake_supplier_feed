@@ -166,7 +166,7 @@ module Imports
 
     def no_tier
       name, texts = @options.detect { |option, values| extra_words?(option, values) }
-      return "neither says how rich a version is (#{RICHNESS})" unless name
+      return half_worded || "neither says how rich a version is (#{RICHNESS})" unless name
       return "\"#{name}\" offers an extra in #{texts.size} #{'choice'.pluralize(texts.size)}, and the rule reads exactly two, one with it and one without" unless texts.size == 2
 
       "\"#{name}\" offers an extra, but its two values (#{quoted(texts)}) are not read as one with it and one without"
@@ -175,8 +175,23 @@ module Imports
     # Every value is Regular, Deluxe or Exclusive as code reads it (a
     # spelling, a supplier's letter before it), at least two, all different.
     def worded(texts)
-      read = texts.map { |text| TIERS.detect { |tier| Shopify::References.key(tier) == Shopify::References.key(@reader.call(text).edition) } }
+      read = tiers_read(texts)
       texts.zip(read) if texts.size >= 2 && read.all? && read.uniq.size == read.size
+    end
+
+    def tiers_read(texts) = texts.map { |text| TIERS.detect { |tier| Shopify::References.key(tier) == Shopify::References.key(@reader.call(text).edition) } }
+
+    # An option that words a tier for some of its values and not for all,
+    # or the same tier twice: what is true of it, for the reason.
+    def half_worded
+      name, texts = @options.detect { |_option, values| tiers_read(values).any? }
+      return nil unless name
+
+      read = texts.zip(tiers_read(texts))
+      unread = read.select { |_text, tier| tier.nil? }.map(&:first)
+      return "\"#{name}\" says how rich a version is, but #{quoted(unread)} #{unread.one? ? 'is' : 'are'} not read as Regular, Deluxe or Exclusive" if unread.any?
+
+      "\"#{name}\" says how rich a version is, but two of its values (#{quoted(texts)}) are read as the same" if read.map(&:last).uniq.size < read.size
     end
 
     # Exactly two values, one without the extra and one with it. A bare
