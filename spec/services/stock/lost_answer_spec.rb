@@ -273,6 +273,28 @@ RSpec.describe "A stock write without an answer" do
     end
   end
 
+  it "takes another number of the same second for a change: something arrived or was sold" do
+    mira(0, own: 3)
+    before = variant.shop_available_at
+    sold_out
+    lose_answer
+    person
+    travel(5.minutes)
+    variant.record_shop_quantity!(3, at: before, via: "reading")
+    expect(variant).to have_attributes(offered: 3, stock_sent: nil)
+  end
+
+  it "leaves units alone that the app never touched where a cut never arrived and the stock is given back" do
+    mira(6)
+    lose_answer(arrives: false)
+    person
+    give_back(@prepared)
+    shop.stock!("mira", 7)
+    travel(5.minutes)
+    2.times { automate }
+    expect([ shop.stock_of("mira"), variant.managed?, written.size ]).to eq([ 7, false, 1 ])
+  end
+
   it "enters a write once that a reading settled before its answer came" do
     mira(0, own: 3)
     sold_out

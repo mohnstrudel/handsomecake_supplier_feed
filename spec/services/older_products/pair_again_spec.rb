@@ -44,12 +44,23 @@ RSpec.describe OlderProducts::PairAgain do
     expect([ again.lost, lost.prepared_variant.sources.sole.product_variant ]).to eq([ [], @row ])
   end
 
-  it "pairs nothing by code where the options are others, two variants have them, or the listing could not be read" do
+  it "pairs nothing by code where the options are others, or two variants have them now or had them then" do
+    options = @row.options
     returns(options: { "Edition" => "Another" })
     expect([ call, again.free ]).to eq([ 0, [ @row ] ])
 
-    returns(options: listing.variants.where.not(id: @row.id).first.options.to_h, scale: listing.variants.where.not(id: @row.id).first.scale)
+    returns(options: options)
+    copy = ProductVariant.create!(@row.attributes.except("id", "created_at", "updated_at").merge("variant_key" => "a-copy"))
     expect(call).to eq(0)
+    copy.destroy!
+
+    ask = ask_of("yagami")
+    small, large = ask.shown["listing"]["variants"].partition { |key, *| key == @row.variant_key }.map(&:sole)
+    shown = ask.shown.deep_dup
+    ask.update!(shown: shown.merge("listing" => shown["listing"].merge("variants" => [ small, [ large.first, *small.drop(1) ] ])))
+    expect(call).to eq(0)
+    ask.update!(shown: shown)
+    expect(call).to eq(1)
   end
 
   it "waits while the listing's last reading failed, somebody works on the product, or its row did not return" do
@@ -65,13 +76,14 @@ RSpec.describe OlderProducts::PairAgain do
   end
 
   it "leaves a variant to a person once a person paired it" do
+    options = @row.options
     returns(options: { "Edition" => "Another" })
     Imports::Decisions.new(prepared.reload, by: "owner@example.com").pair_again(lost, key: @row.variant_key)
     expect(again.lost).to eq([])
     taken = lost.prepared_variant.sources.sole.product_variant
     expect(taken).to eq(@row)
-    returns(options: { "Edition" => "Another" })
-    expect(call).to eq(0)
+    returns(options: options)
+    expect([ call, again.lost ]).to eq([ 0, [ lost ] ])
   end
 
   it "refuses a pair that is no pair any more, and a product that is prepared for the shop" do
