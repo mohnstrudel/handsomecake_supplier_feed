@@ -26,7 +26,7 @@ module Imports
       # names that too.
       CODES = %w[
         not_ready side_waited_out old_at_first_sight in_shop attempted person_at person_write_failed successor_open variant_values_from_model
-        no_dry_run dry_run_blocked not_a_creation step_not_planned draft_would_lack preparation_due side_distance
+        version_lines_from_model no_dry_run dry_run_blocked not_a_creation step_not_planned draft_would_lack preparation_due side_distance
       ].freeze
       # A side product that waited out its 14 days: the run creates it no
       # more, and a person decides (owner, 2026-12-23: "Und aus der
@@ -45,7 +45,7 @@ module Imports
       LABELS = {
         "would_create" => "would be created", "in_shop" => "in the shop already", "attempted" => "tried once already",
         "person_at" => "somebody is working on it", "person_write_failed" => "your last push failed", "successor_open" => "maybe in the shop already", "preparation_due" => "has to be prepared again",
-        "variant_values_from_model" => "the AI chose an edition or colour", "no_dry_run" => "no dry run yet", "dry_run_blocked" => "something is in the way",
+        "variant_values_from_model" => "the AI chose an edition or colour", "version_lines_from_model" => "the AI says what a letter stands for", "no_dry_run" => "no dry run yet", "dry_run_blocked" => "something is in the way",
         "not_a_creation" => "its dry run would not create it", "step_not_planned" => "its dry run is not complete", "draft_would_lack" => "the draft would lack something",
         WAITED_OUT => "side product that waited #{Spacing::WAIT_LIMIT.in_days.to_i} days, yours to decide", DISTANCE => "side product, its turn has not come"
       }.freeze
@@ -219,7 +219,7 @@ module Imports
       def verdicts
         ids = candidates.pluck(:id)
         ids += waited.order(:id).pluck(:id) - ids
-        loaded = PreparedProduct.where(id: ids).includes(:shop_product, :variants, :supplier_product, :franchise, :draft_wait, :steps).index_by(&:id)
+        loaded = PreparedProduct.where(id: ids).includes(:shop_product, :variants, :supplier_product, :franchise, :draft_wait, :steps, :version_lines).index_by(&:id)
         latest = ShopPush.latest_of(ShopPush.where(prepared_product_id: ids)).index_by(&:prepared_product_id)
         known = known_of(ids)
         gate = Spacing.new(now: now).gate
@@ -249,6 +249,7 @@ module Imports
         return refuse("person_write_failed", "The last push somebody made failed. Read the shop and push it yourself.") if person_write_failed?(prepared, known)
         return refuse("successor_open", "It may be a statue the shop has already. Decide that under \"A successor listing\".") if successor_open?(prepared, known)
         return refuse("variant_values_from_model", "The AI chose an edition or a colour, and the scheduled run does not create such a product (IMPORT_AUTOMATION_MODEL_VARIANTS is off). Check them and push it yourself.") if model_values?(prepared)
+        return refuse("version_lines_from_model", "The AI read from the photos what #{model_lines(prepared).to_sentence} #{model_lines(prepared).one? ? 'stands' : 'stand'} for, and the scheduled run does not create such a product (IMPORT_AUTOMATION_MODEL_VARIANTS is off). Check it under \"What the letters stand for\" and push it yourself.") if model_lines(prepared).any?
         return refuse("no_dry_run", "The shop was not read for it yet. The scheduled run does that by itself.") unless preview&.dry_run?
 
         dry_run_refusal(preview) || preparation_refusal(prepared)
@@ -309,6 +310,16 @@ module Imports
         return false if FeedSettings.import_automation_model_variants?
 
         prepared.active_variants.any? { |variant| variant.origin_of("edition") == "model" || variant.origin_of("color") == "model" }
+      end
+
+      # The letters whose line in use is a model's words from the photos
+      # (#117): with the switch off, a person looks at them first. A line a
+      # person wrote passes.
+      def model_lines(prepared)
+        return [] if FeedSettings.import_automation_model_variants?
+
+        used = prepared.version_lines_for.map(&:first)
+        prepared.version_lines.select { |row| used.include?(row.label) && row.origin_of("text") == "model" }.map(&:label)
       end
 
       def dry_run_refusal(preview)

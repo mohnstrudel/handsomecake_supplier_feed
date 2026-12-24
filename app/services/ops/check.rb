@@ -180,7 +180,7 @@ module Ops
       chosen = DescriptionInstruction.latest&.model
       priced("Description model", chosen, "descriptions and translations, chosen on the page of the description prompt") if chosen
       priced("AI_CLASSIFICATION_MODEL", FeedSettings.ai_classification_model, "franchise names")
-      priced("AI_VARIANT_MODEL", FeedSettings.ai_variant_model, "the variant options code does not read")
+      priced("AI_VARIANT_MODEL", FeedSettings.ai_variant_model, "the variant options code does not read, and what letters stand for in the photos")
       if (fallback = FeedSettings.ai_fallback_model)
         priced("AI_FALLBACK_MODEL", fallback, "a second opinion on an image")
       else
@@ -285,9 +285,9 @@ module Ops
       whole("IMPORT_AUTOMATION_DRAFTS_PER_RUN", FeedSettings.import_automation_drafts_per_run, "1 to 20")
       whole("IMPORT_AUTOMATION_DRAFTS_PER_DAY", FeedSettings.import_automation_drafts_per_day, "1 to 100")
       if FeedSettings.import_automation_model_variants?
-        ok("IMPORT_AUTOMATION_MODEL_VARIANTS", "on: a product whose edition or colour a model named is created too")
+        ok("IMPORT_AUTOMATION_MODEL_VARIANTS", "on: a product whose edition or colour a model named, or whose letters it explained from the photos, is created too")
       else
-        optional("IMPORT_AUTOMATION_MODEL_VARIANTS", "off#{origin('IMPORT_AUTOMATION_MODEL_VARIANTS')}: a product whose edition or colour a model named waits for a person")
+        optional("IMPORT_AUTOMATION_MODEL_VARIANTS", "off#{origin('IMPORT_AUTOMATION_MODEL_VARIANTS')}: a product whose edition or colour a model named, or whose letters it explained from the photos, waits for a person")
       end
       stop = AutomationStop.active
       if stop then for_stage_two("Drafts stop", "in force since #{at(stop.created_at)}: no draft is created until an administrator releases it")

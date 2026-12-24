@@ -439,7 +439,8 @@ step is the owner's.
    are the owner's decisions of #28: a product whose edition or colour a
    model named waits until `IMPORT_AUTOMATION_MODEL_VARIANTS=true`, and a
    product whose studio the shop lacks waits for a person's push, which
-   creates the studio. Read the first of them before you switch the
+   creates the studio. The switch holds back a product whose letters a
+   model explained from the photos too (as built, #117). Read the first of them before you switch the
    setting on.
 3. **Both limits at 1, and the shop named**: on the settings page (each an
    owner switch; `IMPORT_AUTOMATION_SHOP` is chosen there, the configured
@@ -1460,7 +1461,7 @@ so that it finds what the sync has just read. What it uses, by config var
 | `IMPORT_AI_ENABLED`, `OPENAI_API_KEY` | Model work (section 16); without them the steps that need a model wait. |
 | `SHOPIFY_SHOP_DOMAIN` and the shop's credentials (section 18) | The dry runs; without them the run makes none and says so. |
 | `SEAL_API_TOKEN` | The dry run of a pre-order, whose instalment plan belongs to Seal; without it such a product gets none. |
-| `IMPORT_AUTOMATION_SHOP`, `IMPORT_AUTOMATION_DRAFTS_PER_RUN`, `IMPORT_AUTOMATION_DRAFTS_PER_DAY`, `IMPORT_AUTOMATION_MODEL_VARIANTS` | Stage 2: the shop the drafts are created in, the limits, and whether a value a model named may go in a draft ([`ENVIRONMENT.md`](ENVIRONMENT.md)). |
+| `IMPORT_AUTOMATION_SHOP`, `IMPORT_AUTOMATION_DRAFTS_PER_RUN`, `IMPORT_AUTOMATION_DRAFTS_PER_DAY`, `IMPORT_AUTOMATION_MODEL_VARIANTS` | Stage 2: the shop the drafts are created in, the limits, and whether a value a model named, or a letter it explained from the photos, may go in a draft ([`ENVIRONMENT.md`](ENVIRONMENT.md)). |
 | `IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS`, `IMPORT_AUTOMATION_ACTIVATIONS_PER_RUN`, `IMPORT_AUTOMATION_ACTIVATIONS_PER_DAY` | Stage 3: the waiting time of a draft and the limits of its activations ([`ENVIRONMENT.md`](ENVIRONMENT.md)). |
 
 **While the stage is off**, each run logs `import.automation_off` and does

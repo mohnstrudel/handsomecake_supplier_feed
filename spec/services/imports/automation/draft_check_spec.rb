@@ -63,6 +63,10 @@ RSpec.describe Imports::Automation::DraftCheck do
       end,
       "successor_open" => ->(prepared) { SuccessorCandidate.create!(prepared_product: ready, successor: prepared) },
       "variant_values_from_model" => ->(prepared) { prepared.variants.sole.update_columns(field_origins: { "edition" => "model" }) },
+      "version_lines_from_model" => lambda do |prepared|
+        prepared.variants.sole.update_columns(edition: "A")
+        prepared.version_lines.create!(label: "A", text: "red dress", source: "photos", field_origins: { "text" => "model" })
+      end,
       "no_dry_run" => ->(prepared) { prepared.shop_pushes.create!(dry_run: false, status: "blocked", started_by: "owner@example.com", finished_at: now - 1.hour, created_at: now - 1.hour) },
       "dry_run_blocked" => ->(prepared) { dry_run(prepared, status: "blocked", problems: [ { "code" => "sku_in_shop", "detail" => "…", "blocks" => true } ]) },
       "not_a_creation" => ->(prepared) { dry_run(prepared, action: "complete", steps: [ { "name" => "sales_channels", "status" => "planned" } ]) },
@@ -89,6 +93,26 @@ RSpec.describe Imports::Automation::DraftCheck do
       # What a person reads names no code (#118); a setting is named as the settings page names it.
       expect(detail(prepared)).to end_with(".").and(satisfy { |text| !text.match?(/\b[a-z]+_[a-z_]+\b|\bdigest\b|\bthe plan\b/) }), "#{code}: #{detail(prepared)}"
     end
+  end
+
+  # A line a model read from the photos (#117): a person looks at it first.
+  it "holds back a product with a line from the photos while the switch is off, and none with a line that is not in use, a person's or the supplier's" do
+    prepared = ready
+    prepared.variants.sole.update_columns(edition: "Regular A")
+    dry_run(prepared)
+    line = prepared.version_lines.create!(label: "A", text: "red dress", source: "photos", field_origins: { "text" => "model" })
+
+    expect(refusal(prepared)).to eq("version_lines_from_model")
+    expect(detail(prepared)).to start_with("The AI read from the photos what A stands for, and the scheduled run does not create such a product")
+    expect(check.verdicts.to_h[prepared.id].code).to eq("version_lines_from_model")
+    with_env("IMPORT_AUTOMATION_MODEL_VARIANTS" => "true") { expect(refusal(prepared)).to be_nil }
+
+    line.update!(label: "B")
+    expect(refusal(prepared)).to be_nil
+    line.update!(label: "A", field_origins: { "text" => "supplier" })
+    expect(refusal(prepared)).to be_nil
+    line.update!(field_origins: { "text" => "manual" }, locked_fields: %w[text], details: { "held_by" => prepared.variants.map(&:variant_key) })
+    expect(refusal(prepared)).to be_nil
   end
 
   # The walk over the candidates reads these facts for all of them at once (#121, review): it says of each what the question about one product says.
