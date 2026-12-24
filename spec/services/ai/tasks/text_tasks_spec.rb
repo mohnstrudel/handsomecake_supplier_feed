@@ -344,6 +344,72 @@ RSpec.describe Ai::Tasks do
       expect(translate).to have_attributes(refused?: true, translations: nil, complete?: false)
     end
 
+    # What a version is or adds, where the line is words and no name (#117, the plan's part 3).
+    describe "with lines of the versions" do
+      let(:names) { Imports::LineNames.new(title: nil, characters: "Kim Dokja", franchises: [], values: Imports::ShopValues.new) }
+      let(:lines) { [ "with 2 swords", "Extra Kim Dokja Bust" ] }
+      let(:german_lines) { [ "mit 2 Schwertern", "Zusätzliche Kim-Dokja-Büste" ] }
+      let(:french_lines) { [ "avec 2 épées", "Buste supplémentaire de Kim Dokja" ] }
+
+      def translate(german_lines: self.german_lines, french_lines: self.french_lines)
+        stub_openai(openai_http(openai_answer({ "de" => german.merge("lines" => german_lines), "fr" => french.merge("lines" => french_lines) })))
+        described_class.new(client: client, model: "gpt-6-luna").call(product, copy: copy, lines: lines, names: names)
+      end
+
+      it "asks for them in the same call, as data behind the features, with a version, a rule and a schema of their own" do
+        result = translate
+
+        expect(openai_requests.size).to eq(1)
+        body = openai_requests.sole
+        expect(openai_text(body)).to end_with("Feature 2: Rocky base\nLine 1: with 2 swords\nLine 2: Extra Kim Dokja Bust\n</english>")
+        expect(body["instructions"]).to start_with(Ai::Prompts::Translation::INSTRUCTIONS).and include("Return each one's translation in \"lines\"", "at most 80 characters")
+        expect(body["instructions"]).not_to include("Kim Dokja")
+        german_schema = body.dig("text", "format", "schema", "properties", "de")
+        expect(german_schema["required"]).to eq(%w[heading paragraph features lines])
+        expect(german_schema["additionalProperties"]).to be(false)
+        expect(AiRequest.sole.prompt_version).to eq("1+lines.1")
+
+        expect(result.translations).to eq("de" => german, "fr" => french)
+        expect(result.lines).to eq("de" => lines.zip(german_lines).to_h, "fr" => lines.zip(french_lines).to_h)
+        expect(result).to be_complete
+      end
+
+      it "asks what it asked before where there is no line: the same instructions, schema and version" do
+        without = Ai::Prompts::Translation.request(copy, model: "gpt-6-luna", lines: [])
+
+        expect(without).to eq(Ai::Prompts::Translation.request(copy, model: "gpt-6-luna"))
+        expect(without).to have_attributes(prompt_version: "1", instructions: Ai::Prompts::Translation::INSTRUCTIONS, schema: Ai::Prompts::Translation::SCHEMA)
+        expect(JSON.generate(without.schema)).not_to include("lines")
+        expect(without.fingerprint).not_to eq(Ai::Prompts::Translation.request(copy, model: "gpt-6-luna", lines: lines).fingerprint)
+      end
+
+      {
+        "one is missing" => [ "mit 2 Schwertern" ], "one is empty" => [ "mit 2 Schwertern", " " ], "one is too many" => [ "mit 2 Schwertern", "Zusätzliche Kim-Dokja-Büste", "Mehr" ],
+        "one is too long" => [ "mit 2 Schwertern", "Kim Dokja #{'x' * 71}" ], "one names a money amount" => [ "mit Schwertern, 2 €", "Kim-Dokja-Büste" ],
+        "one names a currency beside a number" => [ "mit Schwertern, 2 Euro", "Kim-Dokja-Büste" ], "one has a number the line has not" => [ "mit 3 Schwertern", "Kim-Dokja-Büste" ],
+        "one lost its name" => [ "mit 2 Schwertern", "Zusätzliche Büste" ], "two are the same" => [ "Kim Dokja", "kim dokja" ], "there are none" => nil, "it is no list" => { "a" => 1 }
+      }.each do |what, answer|
+        it "takes no line in a language in which #{what}, and keeps the other language and the description" do
+          result = translate(german_lines: answer)
+
+          expect(result.lines.keys).to eq(%w[fr])
+          expect(result.translations["de"]).to eq(german)
+          expect(result).to be_complete
+        end
+      end
+
+      it "takes a line of exactly 80 characters, and one that is as it was" do
+        expect(translate(german_lines: [ "with 2 swords", "Kim Dokja #{'x' * 70}" ]).lines.keys).to eq(%w[de fr])
+      end
+
+      it "has no line where the answer is a refusal or lacks a language" do
+        stub_openai(openai_http(openai_refusal))
+        refused = described_class.new(client: client, model: "gpt-6-luna").call(product, copy: copy, lines: lines, names: names)
+
+        expect(refused).to have_attributes(refused?: true, lines: {})
+      end
+    end
+
     # Owner, 2026-12-10 (#42): the model chosen for the descriptions writes their translations too.
     describe "the model" do
       def translate_in_use(copy = self.copy) = described_class.new(client: client).call(product, copy: copy)

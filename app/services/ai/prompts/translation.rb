@@ -1,6 +1,10 @@
 module Ai
   module Prompts
-    # The English description in the shop's other languages, in one call.
+    # The English description in the shop's other languages, in one call;
+    # and with it, for a product that has some, the lines that say what its
+    # versions are where they are words and no names (#117; docs/AI.md, "The
+    # lines of the versions"). Without such a line the request is the one of
+    # before, byte for byte, with its version and its cache key.
     module Translation
       VERSION = "1".freeze
       PURPOSE = "translation".freeze
@@ -18,23 +22,33 @@ module Ai
         - French: likewise, with correct typography for apostrophes and accents.
         - Return the same number of features in the same order. Plain text only.
       TEXT
+      # What a line may have at most: as the English one.
+      LINE_LIMIT = 80
+      # Said, asked for and versioned only where lines are sent.
+      LINES_VERSION = "#{VERSION}+lines.1".freeze
+      LINES_INSTRUCTIONS = (INSTRUCTIONS + <<~TEXT).freeze
+        - The block ends with lines (Line 1, Line 2, …). Each says in a few words what one version of the product is or adds. Return each one's translation in "lines", as many and in the same order: a phrase of at most #{LINE_LIMIT} characters that says what the line says and nothing more, with names as they are written, digits only where the line has them, and no two alike.
+      TEXT
 
-      TEXT_SCHEMA = Prompts.object(
-        "heading" => Prompts.string, "paragraph" => Prompts.string, "features" => Prompts.array(Prompts.string)
-      ).freeze
+      TEXT_PROPERTIES = { "heading" => Prompts.string, "paragraph" => Prompts.string, "features" => Prompts.array(Prompts.string) }.freeze
+      TEXT_SCHEMA = Prompts.object(TEXT_PROPERTIES).freeze
       SCHEMA = Prompts.object(LANGUAGES.keys.index_with { TEXT_SCHEMA }).freeze
+      LINES_SCHEMA = Prompts.object(LANGUAGES.keys.index_with { Prompts.object(TEXT_PROPERTIES.merge("lines" => Prompts.array(Prompts.string))) }).freeze
 
       module_function
 
       # copy: { "heading" => ..., "paragraph" => ..., "features" => [...] }
-      def request(copy, model:)
-        features = Array(copy["features"]).each_with_index.map { |feature, index| [ "Feature #{index + 1}", feature ] }
-        block = Prompts.data_block("english", { "Heading" => copy["heading"], "Paragraph" => copy["paragraph"] }.merge(features.to_h))
+      # lines: the texts of the lines to translate, without their labels.
+      def request(copy, model:, lines: [])
+        fields = { "Heading" => copy["heading"], "Paragraph" => copy["paragraph"] }.merge(numbered("Feature", copy["features"])).merge(numbered("Line", lines))
+        version, instructions, schema = lines.any? ? [ LINES_VERSION, LINES_INSTRUCTIONS, LINES_SCHEMA ] : [ VERSION, INSTRUCTIONS, SCHEMA ]
         Request.new(
-          model: model, purpose: PURPOSE, prompt_version: VERSION, instructions: INSTRUCTIONS,
-          parts: [ TextPart.new(text: block) ], schema_name: "translation", schema: SCHEMA, max_output_tokens: MAX_OUTPUT_TOKENS
+          model: model, purpose: PURPOSE, prompt_version: version, instructions: instructions,
+          parts: [ TextPart.new(text: Prompts.data_block("english", fields)) ], schema_name: "translation", schema: schema, max_output_tokens: MAX_OUTPUT_TOKENS
         )
       end
+
+      def numbered(name, texts) = Array(texts).each_with_index.to_h { |text, index| [ "#{name} #{index + 1}", text ] }
     end
   end
 end
