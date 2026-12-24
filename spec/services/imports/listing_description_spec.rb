@@ -203,6 +203,9 @@ RSpec.describe Imports::ListingDescription do
       expect(lines.sum(&:size)).to be_between(2_480, 2_500)
       expect(lines.last).to end_with("…")
       expect("4 #{prose}").to start_with("#{lines.last.delete_suffix('…')} ")
+      # Wherever the bound falls in a word.
+      ends = (0..6).map { |offset| cut("#{'x' * (2_470 + offset)}\nbackdrop backdrop backdrop backdrop").long_lines.last }
+      expect(ends).to all(match(/\A(backdrop ?)+…\z/))
       expect(cut("x" * 2_500).long_lines).to eq([ "x" * 2_500 ])
       expect(cut("x" * 2_501).long_lines).to eq([ "#{'x' * 2_499}…" ])
     end
