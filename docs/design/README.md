@@ -430,21 +430,25 @@ for the drawing, a table of the same numbers beside it.
 ## The lists
 
 Shop import (`/admin/imports`) and the supplier catalog (`/admin/products`),
-rebuilt in PR 3 of #77 (owner, decisions S to Z). Both have the same order:
-the header, (Shop import only) the status bar, the form, then the list's
-Turbo frame with the tabs, the chips, the list and its pages. Neither page
+rebuilt in PR 3 of #77 (owner, decisions S to Z) and in step 3 of #111.
+Both show the same order: the header, (Shop import only) the status line,
+the tabs, the search with its tools, the chips, the list and its pages. In
+the page the form stands before the list's Turbo frame, which holds the
+rest; the stylesheet (`list-page`) sets the two beside each other where a
+line has room for both, and the form under the tabs where it has not. The
+keyboard goes through the form first, then the tabs. Neither page
 writes: the three forms Shop import had stay (the stop of the scheduled run,
 its release, "Read the shop's stock") and post what they posted.
 
 | Part | Partial | Shows | Read from |
 | --- | --- | --- | --- |
 | Header | `index` | The title, Shop import's note and its two links ("Instructions for descriptions", "Franchises (N to confirm)"); the catalog's "Import by URL"; beside the title the switch "Shop import · Supplier catalog", which takes the search and "in the shop" (yes or no) to the other list and nothing else (decisions X, Y) | the list's reader (`#compatible`), `Admin::ShopNumbers` |
-| Status bar (Shop import) | `imports/_status_bar` | The mode pill, the last scheduled run, the last reading of the shop's stock (or "never read": unknown, never 0), the line on the model work where it stops (grey for the owner's switch and a budget of 0, amber for a missing key and a budget that is used up; decision T), a warning per number of the stock above 0, the successors proposed, the listings not prepared | `Admin::StatusLine`, `Imports::Automation::Mode`, `Admin::ShopNumbers`, `Stock::Status`, `Ai::Budget`, `Imports::Pipeline.ai_blocker` |
-| Folded parts (Shop import) | `imports/_automation` (`#automation`), `imports/_stock` (`#stock`) | "Scheduled run": the whole of the old panel, open while a stop is in force, so that a stop is never hidden. "Stock in the shop": the three numbers and "Read the shop's stock". A warning of the bar leads to `#stock`, the folded part itself, which every browser shows open or closed (an anchor inside closed details is opened on the way by Chromium only) | as before |
-| Form | `_filters` | The search, wide; the catalog's order ("Sort by", the direction); the switch "List · Grid"; "More filters", folded, with the rarer fields and "Apply" | the list's reader |
+| Status line (Shop import): pills and links on the page, no tile (`list-status`) | `imports/_status_bar` | The mode pill, the last scheduled run, the last reading of the shop's stock (or "never read": unknown, never 0), the line on the model work where it stops (grey for the owner's switch and a budget of 0, amber for a missing key and a budget that is used up; decision T), a warning per number of the stock above 0, the successors proposed, the listings not prepared | `Admin::StatusLine`, `Imports::Automation::Mode`, `Admin::ShopNumbers`, `Stock::Status`, `Ai::Budget`, `Imports::Pipeline.ai_blocker` |
+| Folded parts (Shop import) | `imports/_automation` (`#automation`), `imports/_stock` (`#stock`) | "Scheduled run": the whole of the old panel, open while a stop is in force, so that a stop is never hidden. "Stock in the shop": the three numbers and "Read the shop's stock". A warning of the line leads to `#stock`, the folded part itself, which every browser shows open or closed (an anchor inside closed details is opened on the way by Chromium only) | as before |
+| Form | `_filters` | The search; the catalog's order ("Sort by", the direction); "More filters", a panel over the list with the rarer fields and "Apply", which Escape and a click outside close (`menu_controller.js`); the switch "List · Grid" at the line's end | the list's reader |
 | Tabs | `Admin::FiltersHelper#filter_tabs` | The main status filter: "All" and each status, with the number a click on it lists within the other filters (decision W) | `ImportList#state_counts`, `CatalogList#status_counts` |
 | Chips | `Admin::FiltersHelper#filter_chips`, `#clear_all` | Every other filter that is set; Shop import's `#draft-filter`, `#stock-filter` and `#activation-filter`, which the page of the scheduled runs links to, among them | the list's reader (`#active`) |
-| List | `_list`, `_row` | Shop import: picture, product (name, studio · franchise, key, three SKUs and how many more), state, the one reason that is open (decision V), price in EUR, the shop's status, the time of the change. The catalog: picture, product (title, studio · franchise, supplier ID · supplier), attention, full price, extraction (with availability and counts), the shop, the date of the first picture ("no date" where none is known) with the first discovery under it | the list's reader, `PreparedImage.first_approved_urls`, `Admin::ShopLinks` |
+| List | `_list`, `_row` | Shop import: picture, product (name, studio · franchise, then the key, the first SKU and how many more, all of them in the line's `title`), state with its icon, the one reason that is open (decision V), price in EUR, the shop's status, the time of the change. The catalog: picture, product (title, studio · franchise, supplier ID · supplier), attention, full price, extraction (with availability and counts), the shop, the date of the first picture ("no date" where none is known) with the first discovery under it | the list's reader, `PreparedImage.first_approved_urls`, `Admin::ShopLinks` |
 | Pages | `admin/shared/_pagination`, `live: true` | "N results · page x of y", announced (`role="status"`) when a search changes it | `Admin::BaseController#paginate` |
 
 **The catalog's order** is "First picture" by default (#114): the listing's
@@ -468,20 +472,28 @@ on a tab. A tab, a chip, "Clear all" and a sort link in a heading change
 what the form holds, so they load the whole page (`data-turbo-frame="_top"`)
 and the form is drawn again with them; a page link stays in the frame. A
 request of the frame gets the list's partial alone, as the dashboard's
-`ai-usage` does: on Shop import a keystroke reads none of the bar's numbers.
+`ai-usage` does: on Shop import a keystroke reads none of the status line's numbers.
 
 **Addresses** start from the values the list's reader took (`#query`), with
 the page number dropped unless it is the change: an address never carries a
 value the list ignored. They are the path and a query, never `url_for` of
 the request's parameters, so that no parameter can name another host.
 
+**Seven rows on a screen.** At 1440 x 900 at least seven whole products
+stand under the head of either list, with their pictures of 48 x 64 px, two
+lines of name, a line of facts and a line of keys: a row is 85 px high, and
+the first begins at about 265 px in Shop import (its status in two lines)
+and 220 px in the catalog; a line of chips takes 40 px and leaves seven.
+Measure it in a browser after a change of a row, the status line or the
+tools. The heading row stays at the top while the page scrolls.
+
 **One markup, three layouts.** The list is one `<table>` whose roles are
 written out (`role="table"`, `rowgroup`, `row`, `columnheader`, `cell`), so
 that it stays a table for a screen reader however it is laid out; every cell
 names itself (`data-cell`). The stylesheet chooses:
 
-1. a table, where the list itself is 56 rem wide or more (a container
-   query on `product-list-frame`);
+1. a table, where the list itself is 61 rem wide or more (a container
+   query on `product-list-frame`), which is a window of about 1180 px;
 2. narrower, each row a block: the picture at the left, the product beside
    it across the width, the other cells under it. Nothing scrolls sideways;
 3. a grid of cards where `<html>` carries `data-list="grid"`: two columns on
@@ -498,7 +510,7 @@ In the second and the third the heading row is out of sight, not out of
 reach of a screen reader. The cell of a card's action is hidden in the
 other two (`hidden cards:block`). An empty reason (Shop import) or
 attention cell (catalog) keeps its dash in the table's column and is left
-out of a block and a card (`@max-[56rem]/product-list:hidden`,
+out of a block and a card (`@max-[61rem]/product-list:hidden`,
 `cards:hidden`). The product's column keeps 14 rem in the table only
 (`components/`): a utility on a cell would beat the component and hold a
 card wider than its column.
@@ -532,7 +544,18 @@ where the page has one (`#images`, `#shop-entries`, `#field-franchise`,
 `#open-points`; PR 4), else to the page. The model's concerns are named by
 the first of them, cut to 60 characters. "+N more" counts the other reasons
 and leads to the open points, where they are listed. A card's action is worded by the same reason
-("Set variant values", "Review images", "Open").
+("Set variant values", "Review images", "Open"). The marker (`mark-wait`)
+lies on a reason only where a person is asked for something: a value is
+missing, a doubt is to be decided, a step failed (`Reason#waits`), and the
+product is not held. A wait for the next run, an exclusion and a paused or
+joined product carry none. "Failed" and "still on offer" though the listing
+is closed carry a triangle beside their word.
+
+**Shop inventory** (`/admin/shop_inventory`) keeps its order: the reading,
+its figures as a `label-strip`, the comparison with a line per class, the
+form, the tabs and the table, in which each product heads its variants.
+Below 640 px a variant is a block whose numbers carry their column's name
+(`data-label`).
 
 ## The product page
 
