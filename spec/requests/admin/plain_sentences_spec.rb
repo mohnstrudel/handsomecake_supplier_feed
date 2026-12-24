@@ -40,7 +40,9 @@ RSpec.describe "Admin plain sentences", type: :request do
   # What stands in quotation marks in what to do, less what is somewhere else
   # by its own words: an entry of the shop, a status in Shopify, another page.
   ELSEWHERE = [
-    /"Re-fetch details" on the tab "Supplier data"/, /Create (?:it|them|the edition "[^"]+") in Shopify/, /on the page "[^"]+"/, /on that product's page/, /on the page of that product/, /set it to "Draft" in Shopify/, /under "Settings"/
+    /"Re-fetch details" on the tab "Supplier data"/, /Create (?:it|them|the edition "[^"]+") in Shopify/, /on the page "[^"]+"/, /on that product's page/, /on the page of that product/, /set it to "Draft" in Shopify/, /under "Settings"/,
+    # What is there once the dry run named before it is done (spec/requests/admin/plain_sentences_end_spec.rb).
+    /If it finds something to write, press "[^"]+" and confirm/, /If nothing is in the way, click "Push & activate" again/
   ].freeze
 
   def targets(todo) = ELSEWHERE.reduce(todo) { |text, elsewhere| text.gsub(elsewhere, "") }.scan(/"([^"]+)"/).flatten
@@ -110,7 +112,7 @@ RSpec.describe "Admin plain sentences", type: :request do
     expect_point(prepared, "version_lines_missing", "What the letters stand for")
     expect_point(prepared, "translation_incomplete", "What the letters stand for", "Finish review")
     # The box stands at a line a person wrote before the letter changed (spec/requests/admin/version_lines_spec.rb).
-    expect(document.at_css("[data-point='version_lines_outdated'] [data-todo]").text).to eq("Tick \"Still right\" under \"What the letters stand for\", or change the line.")
+    expect(document.at_css("[data-point='version_lines_outdated'] [data-todo]").text).to eq("Tick \"Still right\" under \"What the letters stand for\", or change the line. Then press \"Save lines\".")
   end
 
   it "sends to the panel of a listing that may be in the shop already" do

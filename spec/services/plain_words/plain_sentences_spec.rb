@@ -29,10 +29,10 @@ RSpec.describe PlainWords do
     expect(PlainWordsExamples::PUSHES.keys).to eq(PlainWords::Pushes::LABELS.keys)
   end
 
-  it "is written down in the docs as the page says it" do
+  it "is written down in the docs as the page says it where pushes are switched on" do
     { PlainWords::Reasons => "IMPORT.md", PlainWords::Pushes => "SHOPIFY.md" }.each do |reader, file|
       written = Rails.root.join("docs", file).read[/^### What a person reads$.*?(?=^##)/m].lines(chomp: true).select { |line| line.start_with?("| `") }
-      expect(written).to eq(PlainWordsExamples.rows(reader)), "docs/#{file}: write the rows of PlainWordsExamples.rows(#{reader}) anew"
+      expect(written).to eq(with_env("SHOPIFY_ADMIN_PUSH_ENABLED" => "true") { PlainWordsExamples.rows(reader) }), "docs/#{file}: write the rows of PlainWordsExamples.rows(#{reader}) anew"
     end
   end
 
@@ -47,7 +47,7 @@ RSpec.describe PlainWords do
   end
 
   it "says it in short sentences without a word of the code, whatever the stored text is" do
-    findings.each do |finding|
+    [ *findings, *with_env("SHOPIFY_ADMIN_PUSH_ENABLED" => "true") { findings } ].each do |finding|
       expect(finding.sentences).to be_present, finding.code
       expect(finding.label).not_to match(CODE_WORDS)
       finding.sentences.each do |sentence|
@@ -164,5 +164,86 @@ RSpec.describe PlainWords do
     expect(todo.call("create")).to eq("Press \"Read the shop (dry run)\".")
     expect(todo.call(Shopify::Push::ACTIVATE)).to eq("Press \"Check the draft for activation (dry run)\".")
     expect(todo.call(Shopify::Maintenance::MAINTAIN)).to eq("Press \"Check stock and prices (dry run)\".")
+  end
+
+  # A dry run only looks (#118, review): what it finds gets into the shop by the write it offers.
+  describe "a wait that ends with a write" do
+    around { |example| with_env("SHOPIFY_ADMIN_PUSH_ENABLED" => "true") { example.run } }
+
+    # What the reading itself settles: what was in the way of a dry run, and
+    # the variants it pairs again (Stock::Mapping).
+    READING_ENDS = %w[not_ready stock_undecided shop_not_read skus_not_read scopes_missing not_a_draft draft_differs images_not_ready images_processing stock_not_recorded].freeze
+
+    it "names that write, and never the dry run alone" do
+      reading = findings.select { |finding| finding.sentences.any? { |sentence| sentence.todo.to_s.match?(/\(dry run\)"\.\z/) } }.map(&:code).uniq
+
+      expect(reading - READING_ENDS).to eq([])
+    end
+
+    it "names the write of the kind of push it stands at" do
+      said = lambda do |action|
+        PlainWords::Pushes.call([ { "code" => "preview_outdated", "detail" => "" } ], push: ShopPush.new(prepared_product: prepared, action: action)).first.sentences.sole.todo
+      end
+
+      expect(said.call("create")).to eq("Press \"Read the shop (dry run)\". If it finds something to write, press \"Push into the shop…\" and confirm.")
+      expect(said.call(Shopify::Push::ACTIVATE)).to eq("Press \"Check the draft for activation (dry run)\". If it finds something to write, press \"Activate the draft…\" and confirm.")
+      expect(said.call(Shopify::Maintenance::MAINTAIN)).to eq(PlainWords.write_stock)
+      expect(PlainWords.write_stock).to eq("Press \"Check stock and prices (dry run)\". If it finds something to write, press \"Write the stock and prices…\" and confirm.")
+    end
+  end
+
+  describe "a text that would say more than is known" do
+    def push_said(code, detail, product: prepared) = said(PlainWords::Pushes.call([ { "code" => code, "detail" => detail } ], prepared: product).first)
+
+    it "names no thing where the AI only said that it is another" do
+      %w[statue other unclear].each do |type|
+        expect(said(reasons(entry("product_type_unclear", "The model sees: #{type} (confidence low).")).first)).to start_with("The AI is not sure that this is a statue. "), type
+        expect(said(reasons(entry("not_a_statue", "The model sees: #{type}.")).first)).to eq("In the photos this is not a statue. There is nothing to do."), type
+      end
+      expect(said(reasons(entry("product_type_unclear", "The model sees: bust (confidence low).")).first)).to include("it may be \"bust\"")
+    end
+
+    it "says of each case of a translation what is missing" do
+      whole = said(reasons(entry("translation_incomplete", "Incomplete: de, fr.")).first)
+      line = said(reasons(entry("translation_incomplete", PlainWordsExamples::REASONS["translation_incomplete"].last)).first)
+
+      expect(whole).to start_with("There is no German and no French text: the AI's translation was not complete.")
+      expect(line).to start_with("In German there are no words yet for what A (\"with wings\") stands for, so customers read the English ones.")
+      expect(line).not_to include("There is no German text")
+    end
+
+    it "names nobody where the stored text does not say which variant is meant" do
+      text = "Version: \"Regular\", \"Deluxe\" name editions of the shop, \"C\" does not: a person sets the editions."
+
+      expect(variant_texts(text)).to eq("The edition of the option \"Version\" is not clear. Choose the edition of each variant under \"Variants & pricing\".")
+      expect(variant_texts("#{text} \"C\" has no edition, which other variants have.")).to eq("\"C\" has no edition, but other variants have one. Choose its edition under \"Variants & pricing\".")
+    end
+
+    it "counts a SKU as a person's only at the variant whose SKU the other statue has" do
+      product = build(:prepared_product, state: "review")
+      product.variants.build(variant_key: "a", sku: "studio-a")
+      product.variants.build(variant_key: "b", sku: "studio-b", locked_fields: [ "sku" ])
+      taken = ->(sku) { push_said("sku_of_other_statue", "\"Some Statue\" (ACTIVE, gid://shopify/Product/1) has the SKU #{sku}, and a@example.com said it is another statue: this product needs a SKU of its own.", product: product) }
+
+      expect(taken.call("studio-a")).to end_with("Press \"Prepare again\": it then gets a SKU of its own.")
+      expect(taken.call("studio-b")).to end_with("You set the SKU yourself: change it under \"Variants & pricing\".")
+    end
+
+    it "asks for a title of one's own where the title is taken, and for a SKU where the SKU is" do
+      title = "The title is that of another statue, and so is every numbered one up to 9.0."
+      sku = "The SKU is already in use: studio-messmer (prepared product 0), and so is every numbered one up to 9.0."
+
+      expect(said(reasons(entry("sku_incomplete", title)).first)).to end_with("Enter a title of your own in the field \"Title\" and save.")
+      expect(said(reasons(entry("sku_incomplete", sku)).first)).to end_with("Enter a SKU of your own under \"Variants & pricing\".")
+    end
+
+    it "quotes a person's words with their own quotation marks inside" do
+      expect(said(reasons(entry("manual_review", "The \"second\" photo.")).first)).to include("\"The 'second' photo\".")
+    end
+
+    it "says who or what stopped a push, and whether something was sent" do
+      expect(push_said("push_not_confirmed", "owner@example.com is not an administrator any more. Nothing was sent.")).to start_with("The person who confirmed this is no longer an administrator, so nothing was sent.")
+      expect(push_said("product_busy", "Another run is at this product. Nothing was read.")).to eq("Something else was working on this product, so nothing was read. Wait a minute, then press \"Read the shop (dry run)\".")
+    end
   end
 end

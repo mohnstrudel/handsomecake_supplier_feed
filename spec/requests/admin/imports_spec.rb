@@ -235,6 +235,29 @@ RSpec.describe "Admin shop import", type: :request do
         expect(count_queries { get admin_imports_path }).to eq(one_row)
         expect(page.css("table tbody tr").size).to eq(3)
       end
+
+      # The sentence of a reason (PlainWords) asks for nothing else in a list (#118).
+      it "asks nothing more for a row whose reason names variants, another product or a photo" do
+        reasons = {
+          "variant_values_missing" => "\"C\" has no edition, which other variants have.", "no_approved_image" => "None of the 1 images is approved.",
+          "possible_duplicate" => PlainWordsExamples::REASONS["possible_duplicate"].first, "successor_undecided" => PlainWordsExamples::REASONS["successor_undecided"].first
+        }
+        rows = lambda do |code|
+          prepared = prepared_with_images("Statue #{code} #{PreparedProduct.count}", "approved")
+          listed = create(:product_variant, product: prepared.supplier_product, name: "C #{prepared.id}")
+          variant = prepared.variants.create!(variant_key: "c", name: "C", position: 0)
+          variant.sources.create!(product_variant: listed, role: "base")
+          prepared.update_columns(state: "review", review_reasons: [ { "code" => code, "detail" => reasons.fetch(code), "step" => "variants" } ])
+        end
+        reasons.each_key { |code| rows.call(code) }
+        get admin_imports_path
+        once = count_queries { get admin_imports_path }
+
+        reasons.each_key { |code| rows.call(code) }
+
+        expect(count_queries { get admin_imports_path }).to eq(once)
+        expect(page.css("table tbody tr").size).to eq(8)
+      end
     end
 
     # What the model work cost is on the dashboard (#77, PR 2;

@@ -1223,7 +1223,7 @@ RSpec.describe "Admin shop section", type: :request do
       post shop_path(prepared, "purchases"), params: { shop_variant: variant.id, quantity: "3", purchased_on: Date.current.iso8601, reference: "PO-7" }
       follow_redirect!
 
-      expect(flash_text).to eq("Purchase saved. Press \"Check stock and prices (dry run)\" to see what it changes in the shop.")
+      expect(flash_text).to eq("Purchase saved. The shop does not have it yet. Press \"Check stock and prices (dry run)\".")
       purchase = variant.purchases.sole
       expect(purchase).to have_attributes(quantity: 3, reference: "PO-7", source: "manual", entered_by: "anna@example.com")
       expect(page_text).to include("PO-7", "3 units")
@@ -1232,7 +1232,7 @@ RSpec.describe "Admin shop section", type: :request do
       delete "#{shop_path(prepared, 'purchases')}/#{purchase.id}"
       follow_redirect!
 
-      expect(flash_text).to eq("The purchase no longer counts. It stays in the list.")
+      expect(flash_text).to eq("The purchase no longer counts. It stays in the list. Press \"Check stock and prices (dry run)\".")
       expect(purchase.reload).to be_voided
       expect(prepared.decisions.order(:id).map(&:action)).to eq(%w[record_purchase void_purchase])
       expect(shopify_requests).to be_empty
@@ -1254,7 +1254,7 @@ RSpec.describe "Admin shop section", type: :request do
 
         post shop_path(prepared, "purchases"), params: { shop_variant: variant.id, quantity: "1", purchased_on: "2026-12-11", reference: "PO-8" }
         follow_redirect!
-        expect(flash_text).to eq("Purchase saved. Press \"Check stock and prices (dry run)\" to see what it changes in the shop.")
+        expect(flash_text).to eq("Purchase saved. The shop does not have it yet. Press \"Check stock and prices (dry run)\".")
       end
       expect(variant.purchases.sole).to have_attributes(purchased_on: Date.new(2026, 12, 11), reference: "PO-8")
     end
@@ -1307,7 +1307,7 @@ RSpec.describe "Admin shop section", type: :request do
         post shop_path(prepared, "take_over"), params: { units: { variant.id => "1" }, seen: { variant.id => seen } }
         follow_redirect!
 
-        expect(flash_text).to eq("The app keeps the stock from now on. Press \"Check stock and prices (dry run)\" to see what it would change.")
+        expect(flash_text).to eq("The app keeps the stock from now on. Press \"Check stock and prices (dry run)\".")
         expect(variant.reload).to have_attributes(managed_by: "anna@example.com", location_id: StockHelpers::STOCK_LOCATION)
         expect([ variant.offered, variant.purchased ]).to eq([ 5, 1 ])
         expect(take_over_form(prepared)).to be_nil
@@ -1468,7 +1468,7 @@ RSpec.describe "Admin shop section", type: :request do
         last_day = FeedSettings.business_day + 10
         expect { post shop_path(prepared, "discount"), params: { shop_variant: variant.id, amount: "49,90", ends_on: last_day.iso8601 } }.not_to have_enqueued_job
         follow_redirect!
-        expect(flash_text).to eq("Discount saved. It is not in the shop yet: press \"Check stock and prices (dry run)\".")
+        expect(flash_text).to eq("Discount saved. It is not in the shop yet. Press \"Check stock and prices (dry run)\".")
         expect(variant.discounts.sole).to have_attributes(amount_eur: BigDecimal("49.90"), ends_on: last_day, entered_by: "anna@example.com")
         expect(discount_row(variant)).to include("49.90 EUR off, #{money(regular - BigDecimal('49.90'))} EUR, last day #{last_day.iso8601}", "waiting for a run", "a run is due", "entered by anna@example.com")
         expect(discount_form(prepared, variant).at_css("input[name='amount']")["value"]).to eq("49.90")
@@ -1516,7 +1516,7 @@ RSpec.describe "Admin shop section", type: :request do
 
         delete shop_path(prepared, "discount"), params: { shop_variant: variant.id }
         follow_redirect!
-        expect(flash_text).to eq("Discount ended. The shop still shows it: press \"Check stock and prices (dry run)\" to put the regular price back.")
+        expect(flash_text).to eq("Discount ended. The shop still shows it. Press \"Check stock and prices (dry run)\".")
         expect(discount_row(variant)).to include("over, still in the shop", "a run is due", "taken back by anna@example.com")
 
         released do

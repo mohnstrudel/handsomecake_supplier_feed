@@ -355,7 +355,7 @@ RSpec.describe "Admin scheduled runs of the import", type: :request do
       paused = run_draft("p-2", created: now - 60.hours)
       paused.update_columns(hold: "paused")
       get admin_product_preparation_path(paused.supplier_product)
-      expect(page.at_css("#scheduled-activation").text.squish).to include("This draft is not activated by itself now. The product is on hold. Release it first.")
+      expect(page.at_css("#scheduled-activation").text.squish).to include("This draft is not activated by itself now. The product is on hold. Press \"Release\".")
 
       persons = run_draft("p-3", created: now - 60.hours)
       persons.shop_product.update_columns(linked_by: "owner@example.com")

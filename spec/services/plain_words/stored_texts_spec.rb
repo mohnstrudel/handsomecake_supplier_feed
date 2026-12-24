@@ -25,7 +25,7 @@ RSpec.describe PlainWords, "and what is stored" do
     allowed = %r{\Aapp/(?:services/plain_words|helpers/admin/|views/admin/|controllers/admin/)}
 
     expect(callers.reject { |file| file.match?(allowed) }).to match_array(
-      %w[app/services/imports/automation.rb app/services/imports/automation/activation_check.rb app/services/imports/automation/draft_check.rb app/services/shopify/push_and_activate.rb]
+      %w[app/services/imports/automation.rb app/services/imports/automation/activation_check.rb app/services/imports/automation/draft_check.rb app/services/imports/automation/maintenance_check.rb app/services/reports/daily/format.rb app/services/shopify/push_and_activate.rb]
     )
   end
 

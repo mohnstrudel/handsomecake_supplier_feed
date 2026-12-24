@@ -748,7 +748,7 @@ RSpec.describe "Admin prepared product", type: :request do
           follow_redirect!
         end
 
-        expect(notice_text).to eq("Review finished. The app now reads the shop. This is a dry run: nothing is written.")
+        expect(notice_text).to eq("Review finished. The app is now looking at the shop. Nothing there will change.")
         expect(prepared.reload.state).to eq("ready")
         expect(prepared.shop_push_requests.sole).to have_attributes(dry_run: true, activate: false, maintain: false, requested_by: admin.email, started_at: nil)
         expect(a_request(:any, /myshopify/)).not_to have_been_made
@@ -776,7 +776,7 @@ RSpec.describe "Admin prepared product", type: :request do
           expect { patch hold_admin_product_preparation_path(product), params: { state: "pause" } }.not_to have_enqueued_job(ShopPreviewJob)
           expect { patch hold_admin_product_preparation_path(product), params: { state: "release" } }.to have_enqueued_job(ShopPreviewJob).exactly(:once)
           follow_redirect!
-          expect(notice_text).to eq("Released. The app now reads the shop. This is a dry run: nothing is written.")
+          expect(notice_text).to eq("Released. The app is now looking at the shop. Nothing there will change.")
           expect { patch hold_admin_product_preparation_path(product), params: { state: "exclude" } }.not_to have_enqueued_job(ShopPreviewJob)
         end
       end

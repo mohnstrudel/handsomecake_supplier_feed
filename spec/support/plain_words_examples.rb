@@ -41,7 +41,7 @@ module PlainWordsExamples
     "copy_length" => [ "The paragraph has 3 words; 55 to 85 are wanted." ],
     "copy_money_amount" => [ "The description names money amounts: \"$609\" in the heading and \"609 USD\" in feature 1. Correct the description where this is a price, or accept the finding." ],
     "translation_refused" => [ "I can't help with that." ],
-    "translation_incomplete" => [ "What A (\"with wings\") stands for has no usable German translation: the English words stand there. Write them under \"What the letters stand for\", or accept the finding." ],
+    "translation_incomplete" => [ "Incomplete: de.", "What A (\"with wings\") stands for has no usable German translation: the English words stand there. Write them under \"What the letters stand for\", or accept the finding." ],
     "successor_undecided" => [ "May be the successor of prepared product 2163 (\"Elden Ring - Messmer 2.0 | 1:6 Resin Statue | by Dragon Studio\"), whose pre-order listing 9325 closed. Titles: they differ (the product's listing also says impaler messmer). Photos: 2 identical, 0 similar (of 2 approved of the product and 2 of the new listing). Not joined by itself: one title says a word the other lacks: a person decides, whatever the photos or the model say. A person decides whether it is the same statue." ],
     "manual_review" => [ "The price looks low." ],
     "variants_below_minimum" => [ "Small bust; Key ring" ],
