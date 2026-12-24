@@ -138,4 +138,17 @@ RSpec.describe Imports::VariantReading do
       expect(described_class.scale("Super POP", values)).to eq([ nil, "Super POP" ])
     end
   end
+
+  # #99: what is left of a value code does not read, for the count.
+  describe ".word" do
+    it "is the value without the supplier's letter and the filler words" do
+      expect([ "Anime ver.", "Version Anime", "A: Anime", "B) Anime edition", "Anime (ver.)", "Anime" ].map { |text| described_class.word(text) }).to all(eq("Anime"))
+      expect(described_class.word("  Black   pantyhose ")).to eq("Black pantyhose")
+      expect(described_class.word("裸足")).to eq("裸足")
+    end
+
+    it "is nothing for a letter, a number or no word at all" do
+      [ "A", "Version B", "A: B", "A-B", "2", "Version 2", "ver.", "", nil ].each { |text| expect(described_class.word(text)).to be_nil, text.inspect }
+    end
+  end
 end

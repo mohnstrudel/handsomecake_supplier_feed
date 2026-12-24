@@ -32,6 +32,21 @@ module Imports
     # again: "A: Regular" -> "Regular".
     LABEL = /\A[A-Za-z]\s*[:.)\-–—]\s*/
 
+    # What a value says beside the supplier's letter and the filler words, by
+    # the rules #call reads it: for the count of the words the shop has no
+    # entry for (Admin::OptionWords, #99), where #call read nothing.
+    #   "Anime ver." -> "Anime", "A: Tokomaki" -> "Tokomaki"
+    # nil where no word is left: nothing, a single letter, or numbers alone.
+    def self.word(text)
+      text = text.to_s.squish
+      text = text.sub(LABEL, "") if text.match?(LETTER)
+      word = text.gsub(FILLER, " ").gsub(/\(\s*\)|\[\s*\]/, " ").squish
+      word if word.match?(/\p{L}/) && !letter?(word)
+    end
+
+    # Nothing but a single letter, or nothing.
+    def self.letter?(text) = Shopify::References.key(text).to_s.match?(/\A[a-z]?\z/)
+
     # The scale a value states, and what is left of it to read:
     #   "1/6 Scale"   -> ["1:6", ""]
     #   "1:4 Deluxe"  -> ["1:4", "Deluxe"]
@@ -41,6 +56,10 @@ module Imports
     # name of the shop's entry (owner, 2026-12-14): it is stated or missing,
     # never estimated.
     def self.scale(text, values = nil)
+      values ? values.scale_read(text) { read_scale(text, values) } : read_scale(text, nil)
+    end
+
+    def self.read_scale(text, values)
       text = text.to_s.squish
       scales = Normalization::Scale.parse_all(text)
       if scales.one?
@@ -52,6 +71,7 @@ module Imports
       named = values.name("scale", text) || values.name("scale", text.gsub(/\b(?:scale|size)\b/i, " ").squish)
       named && !ShopValues.ratio?(named) ? [ named, "" ] : [ nil, text ]
     end
+    private_class_method :read_scale
 
     # labels: whether a supplier's letter before a value is filler (#96,
     # BB). false reads a value as before it was: for the step's earlier
@@ -82,7 +102,7 @@ module Imports
     def labelled(text)
       rest = text.sub(LABEL, "")
       plain = rest.gsub(FILLER, " ").squish
-      [ rest, plain ].reject { |form| Shopify::References.key(form).to_s.match?(/\A[a-z]?\z/) }
+      [ rest, plain ].reject { |form| self.class.letter?(form) }
     end
   end
 end
