@@ -1341,21 +1341,28 @@ for byte (`spec/services/ai/prompts/product_copy_spec.rb` pins the text, its
 digest and the fingerprint of a request). Its version and its cache keys are
 those of version 2, whose product block is another (below). The request of a
 translation is the one of before
-(`spec/services/ai/tasks/text_tasks_spec.rb` pins it). It is in use until a person saves another text, and
-again after a person went back to it.
+(`spec/services/ai/tasks/text_tasks_spec.rb` pins it). It is in use until a
+person saves another text, and again after a person went back to it.
 
 **The supplier's description in the product block** (owner, 2026-12-24,
-#100). The block carries the lines `Imports::ListingDescription` kept, the
-same the product analysis is shown: whole lines as the supplier wrote them,
-each a field of its own ("Supplier's description, line 1: …"), at most 60
-lines and 2,500 characters. Table rows, money amounts, lines about payment,
-shipping, deadlines, stock, quantities, scale or release time and the
-supplier's standing sentences are cut line by line; a line that says such a
-thing and something about the statue goes as a whole, and of a line of more
-than 300 characters the first 300 are sent. Until then the block carried the
-stored description squished into one line, with FNC's payment plan. The block
-is part of what is asked, so `VERSION` went from 1 to 2; the instructions did
-not change.
+#100). The block carries the lines `Imports::ListingDescription` kept, as the
+supplier wrote them, each a field of its own ("Supplier's description, line 1:
+…"). They are the lines the product analysis is shown, but a long line is
+whole here (`#long_lines`; the analysis gets its first 300 characters): at
+most 60 lines and 2,500 characters in all, and the line that passes 2,500 is
+cut at a word and ends with "…". The cut goes line by line and by closed
+lists: table rows; lines with a money amount; "Label: value" lines of a price,
+a deposit, a month of the payment plan, an edition size, a scale or a release
+time ("Scale: 1/4"); lines with a listed word of payment, shipping, stock or
+quantity ("deadline", "pieces"), or with "release" beside a time; and the
+supplier's standing sentences. What says such a thing in other words is kept:
+"Pre-order closes on June 30", "Expected Q3 2027", "Scale 1/4 and 1/6
+available" and "Edition size is 299" reach the model, whose rules in the
+built-in text forbid writing them. A line that is cut goes as a whole, with
+whatever it says about the statue. Until then the block carried the stored
+description squished into one line, with FNC's payment plan. The block is part
+of what is asked, so `VERSION` went from 1 to 2; the instructions did not
+change.
 
 * **Where no line was kept**, as on three of the four recorded pages, the
   block has no field for the description. The text is written from the names,

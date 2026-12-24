@@ -389,19 +389,20 @@ Read `docs/AI.md` first.
   `VERSION` alone as its version. The product block carries of the supplier's
   description the lines code kept (`Imports::ListingDescription`), and none
   where none was kept (owner, 2026-12-24, #100: the cut description here too;
-  as built: each line a field of its own); that is version 2, and a
-  description that existed stays, as the owner was told when they said yes. A
-  row saved before a part existed reads as its built-in value and keeps its
-  instructions and the digest in its version; another wording gets
-  `VERSION+<digest>`, which does for it what a bump does. A change of the
-  frame, the product block or the schema bumps `VERSION`. Neither the wording
-  nor the model is part of a step's input; the material and the photos are, while the
-  wording sends them, and a record taken in any shape of the input holds
-  (`alternate_fingerprints`), so that switching them writes nothing again; so
-  does a record in one of the four shapes from before #100, which carry the
-  stored description. Do not add the stored description, uncut or squished
-  into one line, or a line the cut did not pass to the product block; a change
-  of those four shapes (`Steps::WriteDescription#stored`,
+  as built: each line a field of its own, a long one whole, `#long_lines`);
+  that is version 2, and a description that existed stays, as the owner was
+  told when they said yes. A row saved before a part existed reads as its
+  built-in value and keeps its instructions and the digest in its version;
+  another wording gets `VERSION+<digest>`, which does for it what a bump does.
+  A change of the frame, the product block or the schema bumps `VERSION`.
+  Neither the wording nor the model is part of a step's input; the material
+  and the photos are, while the wording sends them, and a record taken in any
+  shape of the input holds (`alternate_fingerprints`), so that switching them
+  writes nothing again; so does a record in one of the four shapes from before
+  #100, which carry the stored description. Do not add the stored description,
+  uncut or squished into one line, or a line the cut did not pass to the
+  product block; a change of those four shapes
+  (`Steps::WriteDescription#stored`,
   `Ai::Prompts::ProductAnalysis::DESCRIPTION_LIMIT`), of the present four, or
   of the cut, that lets their digests go: every description whose digest goes
   is written again, products of the shop included, so keep the earlier shapes
