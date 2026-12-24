@@ -189,7 +189,7 @@ RSpec.describe Ai::Benchmark do
 
     it "asks the description prompt what the import asks: the description as code cuts it, in the plan and in the run (#100)" do
       stub_openai_pipeline
-      described = product_with_images(1, original_title: "Messmer", description: "FNC Select – Artistry in every detail.\nEX: extra ship parts\nDeposit:79USD(paid now)")
+      described = product_with_images(1, original_title: "Messmer", description: "FNC Select – Artistry in every detail.\nEX: extra ship parts #{'and a cliff ' * 40}\nDeposit:79USD(paid now)")
       requests = []
       allow(Ai::Prompts::ProductCopy).to receive(:request).and_wrap_original { |original, *args, **options| original.call(*args, **options).tap { |request| requests << request } }
 
@@ -197,7 +197,7 @@ RSpec.describe Ai::Benchmark do
       benchmark([ described ]).run
 
       expect(requests.size).to eq(3)
-      expect(requests.map { |request| request.texts.sole.text }).to all(end_with("Supplier's description, line 1: EX: extra ship parts\n</product>"))
+      expect(requests.map { |request| request.texts.sole.text }).to all(end_with("Supplier's description, line 1: EX: extra ship parts #{'and a cliff ' * 40}".strip + "\n</product>"))
       expect(requests.map { |request| request.texts.sole.text }).not_to include(a_string_matching(/79USD|Deposit|FNC Select/))
     end
 

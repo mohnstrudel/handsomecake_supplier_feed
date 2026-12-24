@@ -176,6 +176,44 @@ RSpec.describe Imports::ListingDescription do
     end
   end
 
+  # docs/AI.md, "The description prompt", names these as what the closed lists do not reach.
+  it "keeps a date, a scale or an edition size said in other words than the lists have" do
+    kept = [ "Pre-order closes on June 30", "Expected Q3 2027", "Scale 1/4 and 1/6 available", "Edition size is 299" ]
+
+    expect(cut([ *kept, "Scale: 1/4", "Edition size: 299", "Order deadline June 30" ].join("\n")).lines).to eq(kept)
+  end
+
+  # #100: the description prompt writes from the supplier's prose.
+  describe "the lines with a long one whole" do
+    let(:prose) { "She stands on a cliff above the sea. " * 20 }
+
+    it "are the same lines where none is long, and leave the bounded ones as they are" do
+      short = cut("EX: extra ship parts\nDeposit:79USD\n- Kunai *2")
+      expect(short.long_lines).to eq(short.lines).and eq([ "EX: extra ship parts", "- Kunai *2" ])
+
+      long = cut("Intro\n#{prose}\nPrice:609USD\nLast")
+      expect(long.long_lines).to eq([ "Intro", prose.squish, "Last" ])
+      expect(long.lines).to eq([ "Intro", prose.squish[0, 300], "Last" ])
+    end
+
+    it "hold at most 2,500 characters in all: the line that passes them is cut at a word, and nothing follows" do
+      lines = cut([ *Array.new(3) { |index| "#{index} #{prose}" }, "4 #{prose}", "Last" ].join("\n")).long_lines
+
+      expect(lines.size).to eq(4)
+      expect(lines.sum(&:size)).to be_between(2_480, 2_500)
+      expect(lines.last).to end_with("…")
+      expect("4 #{prose}").to start_with("#{lines.last.delete_suffix('…')} ")
+      expect(cut("x" * 2_500).long_lines).to eq([ "x" * 2_500 ])
+      expect(cut("x" * 2_501).long_lines).to eq([ "#{'x' * 2_499}…" ])
+    end
+
+    it "leave a line out of which no whole word fits, and stop at 60 lines" do
+      expect(cut("#{'x' * 2_495}\nCliffside base").long_lines).to eq([ "x" * 2_495 ])
+      expect(cut("#{'x' * 2_500}\nCliffside base").long_lines).to eq([ "x" * 2_500 ])
+      expect(cut(Array.new(61) { |index| "Part #{index}" }.join("\n")).long_lines.size).to eq(60)
+    end
+  end
+
   describe "the lines that name a value" do
     # Each label form with its example; a form is added only with one.
     it "reads a letter with a separator: \"A: …\", \"B. …\", \"C) …\", \"D - …\", also after a bullet" do

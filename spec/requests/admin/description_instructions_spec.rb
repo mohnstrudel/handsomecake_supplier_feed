@@ -179,7 +179,7 @@ RSpec.describe "Admin description instructions", type: :request do
       expect(checkbox.call["checked"]).to be_nil
       expect(page.at_css("#in-use-data").text.squish).to include(
         "Franchise, Characters, Studio, What the photos show, Features, Supplier's title, Supplier's description; a value that is not known is left out. " \
-        "Of the supplier's description only the lines about the product are sent, without its prices, payment plan and shipping table."
+        "Lines code recognises as prices, payment or shipping are left out of the supplier's description."
       )
 
       save(typed.merge(material_in_data: "1"))

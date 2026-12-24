@@ -220,7 +220,7 @@ module Ai
       # facts: what the product analysis and the deterministic preparation
       # established (label => value). Only these and the supplier's text are
       # written about. description: the lines of the supplier's description
-      # code kept (Imports::ListingDescription#lines), never the stored text.
+      # code kept (Imports::ListingDescription#long_lines), never the stored text.
       # wording: the text in use (DescriptionInstruction).
       # photos: the product's photos (Ai::ImagePart from Ai::Photos), sent
       # after the product block with a wording that sends them, and only

@@ -67,6 +67,18 @@ RSpec.describe Imports::Steps::WriteDescription do
       expect(record(prepared).input_fingerprint).to eq(step(prepared).fingerprint).and eq("9cb79fbbba67c44f6edb3ec945d20924d83a0b7fda952b908dae09226a38afda")
     end
 
+    # The pin above is of a listing with short lines: it is the digest from before a long line was sent whole.
+    it "has a long line whole, where the analysis is shown its first 300 characters" do
+      prose = "She stands on a cliff above the sea, her cloak in the wind. " * 10
+      prepared = run(listing(description: "#{prose}\nDeposit:79USD"))
+
+      expect(step(prepared).input["description"]).to eq([ prose.squish ])
+      expect(openai_text(copy_requests.sole)).to end_with("Supplier's description, line 1: #{prose.squish}\n</product>")
+      analysis = openai_requests.find { |body| openai_schema(body) == "product_analysis" }
+      expect(openai_text(analysis)).to include("Line 1: #{prose[0, 300].strip}\n</supplier_description>")
+      expect(due(prepared)).to be_nil
+    end
+
     it "moves with a line about the product, not with a price in the payment plan" do
       product = listing
       prepared = run(product)

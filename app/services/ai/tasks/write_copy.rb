@@ -33,7 +33,7 @@ module Ai
 
       # analysis: the output of Ai::Tasks::AnalyzeProduct. description: the
       # lines of the supplier's description code kept
-      # (Imports::ListingDescription#lines); none where it kept none, and the
+      # (Imports::ListingDescription#long_lines); none where it kept none, and the
       # text is then written from the rest of the data. material: the
       # product's material, the one its title names; it is sent only where
       # the wording says so. verdicts: the gallery as the content review

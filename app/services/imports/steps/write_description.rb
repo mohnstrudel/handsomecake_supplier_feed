@@ -71,8 +71,8 @@ module Imports
       def in_use = @in_use ||= DescriptionInstruction.in_use
 
       # The lines of the supplier's description code kept, as the model is
-      # given them.
-      def lines = @lines ||= ListingDescription.for(product).lines
+      # given them: a long one whole (ListingDescription#long_lines).
+      def lines = @lines ||= ListingDescription.for(product).long_lines
 
       # The description as the step read it and sent it until #100. Frozen:
       # records hold by its digest, products of the shop included. Sent to
