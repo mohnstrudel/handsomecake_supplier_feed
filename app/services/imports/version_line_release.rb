@@ -11,10 +11,18 @@ module Imports
   #   release.holds?    # whether a person released exactly these, for the product of the shop it is linked to
   #
   # The release is of a text, not of a product: it keeps the lines, and once
-  # one of them is another, it holds no longer. It reads the database and
-  # writes nothing; Imports::Decisions writes it, and Shopify::ReleasedLines
-  # says what a push makes of it.
+  # one of them is another, it holds no longer. Imports::Decisions writes
+  # it, and Shopify::ReleasedLines says what a push makes of it.
+  #
+  # Beside it stands what became of it, as facts (Shopify::Push writes them
+  # under the product's lock, through #sent!, #refused!, #seen! and #found!;
+  # a new release begins without them):
+  #
+  #   release.done       # => { "en" => "there", "de" => "sent" }: the app sent the block, or a reading saw it. Not added there again
+  #   release.found      # => { "complete" => …, "explained" => …, "lacking" => …, "problems" => […] }: the last reading, {} before one
   class VersionLineRelease
+    SENT = "sent".freeze
+    THERE = "there".freeze
     LANGUAGES = [ "en", *PreparedVersionLine::LANGUAGES.keys ].freeze
 
     def initialize(prepared)
@@ -30,8 +38,32 @@ module Imports
     def by = record["by"]
     def at = record["at"] && Time.iso8601(record["at"])
 
-    # What the decision stores.
-    def to_record(by:, at:) = { "by" => by, "at" => at.utc.iso8601(6), "shop_product" => @prepared.shop_product.shopify_product_id, "lines" => lines }
+    # What the decision stores. done: the languages the app sent exactly
+    # these lines in before any release (Shopify::ReleasedLines.sent_before).
+    def to_record(by:, at:, done: {}) = { "by" => by, "at" => at.utc.iso8601(6), "shop_product" => @prepared.shop_product.shopify_product_id, "lines" => lines, "done" => done.presence }.compact
+
+    def done = record["done"].to_h
+    def found = record["found"].to_h
+    def complete? = found["complete"] == true
+
+    # Right before the block is sent, so that a lost answer counts. Returns
+    # the languages it was not sent in before.
+    def sent!(languages) = (languages - done.keys).tap { |more| write("done" => done.merge(more.index_with(SENT))) if more.any? }
+
+    # The shop refused what #sent! said: nothing was added.
+    def refused!(languages) = (write("done" => done.except(*languages)) if languages.any?)
+
+    # A reading of the shop saw the block there.
+    def seen!(languages)
+      more = languages.reject { |language| done[language] == THERE }
+      write("done" => done.merge(more.index_with(THERE))) if more.any?
+    end
+
+    # What a reading of the shop says of the released lines as a whole.
+    def found!(**facts)
+      facts = facts.stringify_keys
+      write("found" => facts) unless found == facts
+    end
 
     def holds? = released? && same? && refusal.nil?
 
@@ -48,6 +80,15 @@ module Imports
     private
 
     def record = @prepared.version_lines_release.to_h
+
+    # Facts beside the release that stands, never beside another one: the
+    # row is read again. Nothing of the product itself changes.
+    def write(facts)
+      stored = PreparedProduct.where(id: @prepared.id).pick(:version_lines_release).to_h
+      return unless stored.present? && stored["at"] == record["at"]
+
+      @prepared.update_columns(version_lines_release: stored.merge(facts))
+    end
 
     def find_refusal
       return "The shop does not have this product yet: it gets the lines when it is created." if @prepared.shop_product.nil?

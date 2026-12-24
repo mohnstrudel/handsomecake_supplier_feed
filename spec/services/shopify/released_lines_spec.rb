@@ -36,6 +36,9 @@ RSpec.describe Shopify::ReleasedLines do
     %w[A B].each { |edition| shop.entries << { "id" => "gid://shopify/Metaobject/#{edition.ord}", "handle" => edition.downcase, "displayName" => edition, "type" => "edition" } }
     Shopify::ReferenceSync.call(client: shopify_client)
     create_in_shop(prepared.reload)
+    # Created before the app wrote lines: its creation says nothing of them.
+    @created = prepared.shop_pushes.pluck(:id, :steps).to_h
+    prepared.shop_pushes.update_all(steps: [])
     describe_in_shop
     prepared.reload
   end
@@ -116,7 +119,10 @@ RSpec.describe Shopify::ReleasedLines do
       expect(dry_run).to have_attributes(status: "planned", action: "complete")
       expect(dry_run.steps_after_readings.map { |entry| entry.values_at("name", "operation", "status") }).to eq([ %w[version_lines UpdateProduct planned], %w[version_lines_translations RegisterTranslations planned] ])
       expect(described_class.texts_of(dry_run)).to eq(after)
-      expect(step(dry_run, "version_lines")["about"]["added"].keys).to eq(%w[en de fr])
+      expect(step(dry_run, "version_lines")["about"]["added"].keys).to eq(%w[en])
+      expect(step(dry_run, "version_lines_translations")["about"]["added"].keys).to eq(%w[de fr])
+      expect(Shopify::PushReport.summary(step(dry_run, "version_lines"))).to start_with("en: A: Tokomaki | B: Sufolaki, behind")
+      expect(Shopify::PushReport.summary(step(dry_run, "version_lines_translations"))).to start_with("de: A: Tokomaki | B: Sufolaki; fr: A: Tokomaki | B: Sufolaki, behind")
       expect(operations).to be_empty
       expect(texts).to eq(before)
     end
@@ -204,7 +210,7 @@ RSpec.describe Shopify::ReleasedLines do
     end
 
     it "adds nothing behind a text whose end is open" do
-      [ "<p>Words</p><!-- open", "<div><p>Words</p>", "<p>Words <a href=\"" ].each do |text|
+      [ "<p>Words</p><!-- open", "<div><p>Words</p>", "<p>Words <a href=\"", "<p>Words</p><table><tr><td>Resin</td></tr>", "<p>Words</p><table>" ].each do |text|
         describe_in_shop(before.merge("en" => text))
 
         expect(codes(confirmed)).to include("version_lines_not_added")
@@ -270,7 +276,7 @@ RSpec.describe Shopify::ReleasedLines do
 
         expect(texts["de"]).to eq("<p>Neue Worte.</p>")
         expect(texts["fr"]).to eq(after["fr"])
-        expect(details(write)).to include("cannot be added to the German one")
+        expect(details(write)).to include("cannot be added to the German description: it belongs to an earlier English one")
       end
 
       it "registers them also where the update timed out and the shop had taken it" do
@@ -344,6 +350,37 @@ RSpec.describe Shopify::ReleasedLines do
         expect(operations).to be_empty
       end
 
+      it "looks once more right before the translations alone are registered" do
+        shop.refuse("RegisterTranslations", "Try again")
+        confirmed
+        shop.accept("RegisterTranslations")
+        shop.mutations.clear
+        dry_run = push
+        shop.respond("PushDescriptionContent") do |variables|
+          shop.translations[shop.product["id"]]["de"]["body_html"] = "<p>Eben geändert.</p>"
+          shopify_ok(shop.push_description_content(variables))
+        end
+        write = push(write: true, confirms: dry_run)
+
+        expect(write.status).to eq("failed")
+        expect(texts["de"]).to eq("<p>Eben geändert.</p>")
+        expect(operations).to be_empty
+      end
+
+      it "says that the release lapsed, not that somebody changed the shop" do
+        dry_run = push
+        prepared.steps.where(name: "version_lines").update_all(input_fingerprint: nil)
+        write = push(write: true, confirms: dry_run)
+
+        expect(write.status).to eq("blocked")
+        expect(codes(write)).to include("lines_no_longer_released")
+        expect(codes(write)).not_to include("description_changed_in_shop")
+
+        prepared.update_columns(version_lines_release: nil)
+        expect(codes(push(write: true, confirms: push.tap { |row| ShopPush.where(id: row.id).update_all(steps: dry_run.steps) }.reload))).to include("lines_no_longer_released")
+        expect(operations).to be_empty
+      end
+
       it "leaves them out where no dry run was confirmed, and where the scheduled run writes" do
         write = push(write: true)
         expect(codes(write)).to include("version_lines_not_confirmed")
@@ -380,7 +417,7 @@ RSpec.describe Shopify::ReleasedLines do
     it "is not added again once somebody took it out in Shopify, but after a new release" do
       confirmed
       describe_in_shop
-      expect(details(confirmed)).to include("somebody took them out")
+      expect(codes(confirmed)).to include("version_lines_removed")
       expect(texts).to eq(before)
 
       travel_to(1.minute.from_now) do
@@ -389,6 +426,169 @@ RSpec.describe Shopify::ReleasedLines do
       end
       travel_to(2.minutes.from_now) { expect(confirmed.status).to eq("done") }
       expect(texts).to eq(after)
+    end
+
+    # What the review of #117 found: a language gets the block once per
+    # release, whatever the pushes in between looked like.
+    describe "one addition per language and release" do
+      def facts = prepared.reload.version_lines_release
+      def explained? = Admin::UnexplainedLetters.ids.exclude?(prepared.id)
+      def in_shop(locale, text) = shop.translations[shop.product["id"]][locale]["body_html"] = text
+      def release_again!
+        travel_to(1.minute.from_now) do
+          decisions.withdraw_version_lines
+          release!
+        end
+      end
+
+      it "does not add the English block again that a person deleted after the translations were refused" do
+        shop.refuse("RegisterTranslations", "Try again")
+        confirmed
+        expect(facts["done"]).to eq("en" => "there")
+        shop.accept("RegisterTranslations")
+        shop.product["descriptionHtml"] = english
+        shop.outdated.clear
+        write = confirmed
+
+        expect(codes(write)).to include("version_lines_removed")
+        expect(texts).to eq(before)
+      end
+
+      it "does not add it again after an update that timed out, whether the shop had taken it or not" do
+        shop.on("UpdateProduct") { raise Faraday::TimeoutError, "execution expired" }
+        confirmed
+        describe_in_shop
+        expect(codes(confirmed)).to include("version_lines_removed")
+        expect(texts).to eq(before)
+
+        release_again!
+        shop.respond("UpdateProduct") { raise Faraday::TimeoutError, "execution expired" }
+        travel_to(2.minutes.from_now) do
+          confirmed
+          expect(facts["done"]).to eq("en" => "sent")
+          shop.mutations.clear
+          expect(codes(confirmed)).to include("version_lines_removed")
+          expect(operations).to be_empty
+        end
+      end
+
+      it "is due again where the shop refused it: nothing was added" do
+        shop.refuse("UpdateProduct", "Not now")
+        confirmed
+        expect(facts["done"].to_h).to be_empty
+        shop.accept("UpdateProduct")
+
+        expect(confirmed.status).to eq("done")
+        expect(texts).to eq(after)
+      end
+
+      it "leaves a German text alone that a person wrote anew without the list" do
+        confirmed
+        in_shop("de", "<p>Neue Worte.</p>")
+        write = confirmed
+
+        expect(texts["de"]).to eq("<p>Neue Worte.</p>")
+        expect(details(write)).to include("the shop's German description does not have them")
+        expect(push(activate: true).status).to eq("planned")
+      end
+
+      it "does not bring back a block of the creation that was taken out after the release, but after a second one" do
+        decisions.withdraw_version_lines
+        prepared.decisions.where(action: "release_version_lines").delete_all
+        @created.each { |id, steps| ShopPush.where(id: id).update_all(steps: steps) }
+        describe_in_shop(after)
+        release!
+        expect(facts["done"]).to eq("en" => "sent", "de" => "sent", "fr" => "sent")
+        describe_in_shop
+
+        expect(codes(confirmed)).to include("version_lines_removed")
+        expect(texts).to eq(before)
+
+        release_again!
+        travel_to(2.minutes.from_now) { expect(confirmed.status).to eq("done") }
+        expect(texts).to eq(after)
+      end
+
+      it "stays in the filter, and says what to do in Shopify, where the translations were refused and the line changed since" do
+        shop.refuse("RegisterTranslations", "Try again")
+        confirmed
+        expect(explained?).to be(false)
+        shop.accept("RegisterTranslations")
+        decisions.correct_version_lines({ "A" => "Tokomaki, the elder" }, { "de" => { "A" => "Tokomaki, der Ältere" }, "fr" => { "A" => "Tokomaki, l'aîné" } })
+        prepare(prepared.reload)
+        release!
+        write = confirmed
+
+        expect(codes(write)).to include("version_lines_in_shop")
+        expect(details(write)).to include("German description: it belongs to an earlier English one", "with these lines: A: Tokomaki, der Ältere; B: Sufolaki", "French description: it belongs")
+        expect(explained?).to be(false)
+        expect(push(activate: true)).to have_attributes(status: "blocked")
+
+        # A person does what the sentence says.
+        new = %w[en de fr].index_with { |language| before.fetch(language) + "\n#{Imports::DescriptionHtml.versions_block(prepared.reload.version_lines_for(language), language: language)}" }
+        describe_in_shop(new)
+        expect(codes(confirmed).grep(/version_lines/)).to be_empty
+        expect(explained?).to be(true)
+        expect(push(activate: true).status).to eq("planned")
+      end
+
+      it "leaves the filter once every language has them, also where the answer was lost" do
+        expect(explained?).to be(false)
+        shop.on("UpdateProduct") { raise Faraday::TimeoutError, "execution expired" }
+        confirmed
+
+        expect(facts["found"]).to include("complete" => true, "explained" => true, "lacking" => false)
+        expect(explained?).to be(true)
+      end
+
+      it "says nothing of the German lines, which are there, after a person changed the English words" do
+        confirmed
+        shop.product["descriptionHtml"] = "<p>Better words.</p>#{blocks['en']}"
+        %w[de fr].each { |locale| shop.outdated << [ shop.product["id"], locale, "body_html" ] }
+        dry_run = push
+
+        expect(codes(dry_run).grep(/version_lines/)).to be_empty
+        expect(dry_run.steps_after_readings).to be_empty
+      end
+    end
+
+    describe "an activation of a draft whose lines cannot be added" do
+      it "is refused, with the sentence that says why, until the release is taken back" do
+        describe_in_shop(before.merge("en" => "<p>Version A has a lamp.</p>"))
+        checked = push(activate: true)
+
+        expect(checked.status).to eq("blocked")
+        expect(checked.blockers).to contain_exactly(a_hash_including("code" => "draft_incomplete", "detail" => "The draft still lacks version_lines, and no push can add them now: a note says why."))
+        expect(codes(checked)).to include("version_lines_in_shop")
+        push
+        expect(Shopify::PushAndActivate.offer(prepared.reload).refusal).to include("take the release back")
+
+        decisions.withdraw_version_lines
+        expect(push(activate: true).status).to eq("planned")
+      end
+
+      it "is refused where the release does not hold any more, as after \"Ask the photos\"" do
+        prepared.steps.where(name: "version_lines").update_all(input_fingerprint: nil)
+        checked = push(activate: true)
+
+        expect(checked.status).to eq("blocked")
+        expect(codes(checked)).to include("draft_incomplete", "version_lines_release_outdated")
+      end
+
+      it "goes on where the lines are in the shop and the release lapsed later" do
+        confirmed
+        prepared.steps.where(name: "version_lines").update_all(input_fingerprint: nil)
+
+        expect(push(activate: true).status).to eq("planned")
+      end
+    end
+
+    it "says that nothing is added behind a text without a word, and why" do
+      describe_in_shop(before.merge("en" => "<p>&nbsp;</p>"))
+      write = confirmed
+
+      expect(details(write)).to include("no word of it can be read")
+      expect(texts["en"]).to eq("<p>&nbsp;</p>")
     end
 
     it "writes nothing where the shop's main language is not English" do
@@ -400,6 +600,29 @@ RSpec.describe Shopify::ReleasedLines do
     it "leaves a product alone that was linked to another product of the shop since" do
       prepared.shop_product.update_columns(shopify_product_id: "gid://shopify/Product/1")
       expect(Imports::VersionLineRelease.new(prepared.reload)).not_to be_holds
+    end
+  end
+
+  describe ".names?" do
+    labels = %w[A B]
+
+    [
+      "<li>A: Kim</li>", "<li>A - Kim</li>", "<p>(A) Kim</p>", "<p>a) Kim</p>", "<li><strong>A</strong> Kim</li>", "<p>A Kim<br>B Yoo</p>", "<p>A with a lamp<br>B with a sword</p>", "<p>B Yoo</p>",
+      "<h4>Available Versions</h4>", "<p>Versionen:</p>", "<p>Version</p>", "<p>The A version has a lamp.</p>", "<p>the b-version</p><p>The B-version</p>", "<p>A→ Kim</p>", "<p>• A - Kim</p>",
+      "<p>– B</p>", "<p>Kim Dokja - A</p>", "<p>Set A has a lamp.</p>", "<p>Price of A & B</p>", "<p>A/B</p>", "<p>The statue (1:6 (A))</p>", "<table><tr><td>Edition</td><td>B</td></tr></table>"
+    ].each do |html|
+      it "counts as naming: #{html}" do
+        expect(described_class.names?(html, labels)).to be(true)
+      end
+    end
+
+    [
+      "<table><tr><td>Edition</td><td>300 pieces</td></tr></table>", "<dl><dt>Version</dt><dd>Limited</dd></dl>", "<p>A-grade paint.</p>", "<li>A-grade paint</li>", "<p>30 (A) x 20 (B)</p>",
+      "<p>30 cm (A) × 20.5 cm (B) × 10 cm (C)</p>", "<p>A statue of resin.</p>", "<p>A version of the tale.</p>", "<p>A Queen and her dragon stand on a rock.</p>", "<p>Vitamin B12</p>", "<p>Edition: 300</p>"
+    ].each do |html|
+      it "does not count as naming: #{html}" do
+        expect(described_class.names?(html, labels)).to be(false)
+      end
     end
   end
 end

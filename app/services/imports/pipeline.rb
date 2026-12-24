@@ -311,6 +311,7 @@ module Imports
         error: nil, blocked_reason: nil, result: { "details" => step.carried_details }.compact_blank
       )
       outcome = step.call
+      @supplier_refused = true if outcome.refused
       record.update!(status: "succeeded", result: outcome.to_h, finished_at: Time.current)
     rescue Blocked => e
       block(record, e.reason, attempts)

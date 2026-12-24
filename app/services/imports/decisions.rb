@@ -173,7 +173,11 @@ module Imports
         raise Error, "The lines changed after the page was loaded. Look at them again, then release them." unless release.digest == shown.to_s
         next nil if release.holds?
 
-        @prepared.update_columns(version_lines_release: release.to_record(by: @by, at: Time.current), updated_at: Time.current)
+        # What the creation sent counts for the first release: a person who
+        # took it out since is asked for a second one before it is added again.
+        first = @prepared.decisions.where(action: "release_version_lines").none? { |decision| decision.details.to_h["shop_product"] == @prepared.shop_product.shopify_product_id }
+        done = first ? Shopify::ReleasedLines.sent_before(@prepared, release.lines) : {}
+        @prepared.update_columns(version_lines_release: release.to_record(by: @by, at: Time.current, done: done), updated_at: Time.current)
         { "shop_product" => @prepared.shop_product.shopify_product_id, "lines" => release.lines }
       end
     end

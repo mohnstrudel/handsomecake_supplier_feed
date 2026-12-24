@@ -426,6 +426,20 @@ RSpec.describe "What the photos say a letter stands for" do
         end
       end
 
+      it "stays as it was whatever error the question meets; a supplier that refuses ends the run all the same" do
+        { ActiveRecord::StatementInvalid.new("no") => false, RuntimeError.new("no") => false, Http::BlockedError.new("no") => true }.each do |error, refused|
+          allow_any_instance_of(Ai::Tasks::DescribeVersions).to receive(:call).and_raise(error)
+          decisions(lettered).ask_version_photos
+          result = prepare(lettered.reload)
+
+          expect(result.supplier_refused).to be(refused)
+          expect(record(lettered).status).to eq("succeeded")
+          expect(lettered.reload).to have_attributes(state: "ready", version_photos_asked_at: nil)
+          expect(note(lettered)["detail"]).to include("(the question failed)")
+          expect([ due(lettered), askable?(lettered) ]).to eq([ nil, true ])
+        end
+      end
+
       it "is not offered where the product is held, taken in for its stock, not in the shop, or a photo is undecided" do
         expect(askable?(lettered)).to be(true)
         %w[paused stock_only].each do |hold|

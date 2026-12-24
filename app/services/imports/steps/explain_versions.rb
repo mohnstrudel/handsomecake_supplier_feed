@@ -227,12 +227,14 @@ module Imports
         raise unless e.limit == :product || prepared.shop_product
 
         kept(NO_BUDGET, e.limit == :product ? "this product's budget for model work is used up" : "the budget for model work is used up")
-      rescue Blocked, Ai::Error, Images::Error, Http::Error => e
-        # The shop has the product: its stock and prices go on, and nothing
-        # waits for a letter. A supplier that refuses ends the run all the
-        # same (AGENTS.md, rule 7), and a picture that changed is reviewed again.
-        raise if prepared.shop_product.nil? || e.is_a?(Http::BlockedError) || e.is_a?(Http::RobotsDisallowedError)
+      rescue StandardError => e
+        # The shop has the product: its stock and prices go on, nothing waits
+        # for a letter, and the button is there again, whatever went wrong. A
+        # supplier that refuses ends the run all the same (AGENTS.md, rule 7).
+        raise if prepared.shop_product.nil?
 
+        @refused = e.is_a?(Http::BlockedError) || e.is_a?(Http::RobotsDisallowedError)
+        EventLog.warn("import.photos_not_asked", prepared_product: prepared.id, error: e.class.name) unless e.is_a?(Blocked)
         kept(NOT_ASKED, NOT_ASKED_WHY.fetch(e.is_a?(Blocked) ? e.reason : e.class.name, "the question failed"))
       end
 
@@ -302,7 +304,7 @@ module Imports
         translations = outdated_translations(rows)
         notes << reason("version_lines_outdated", outdated_translations_detail(translations)) if translations.any?
         lines = (rule.labels - outdated).filter_map { |label| [ label, rows[label].locked?("text") ? "person" : rows[label].source ] if rows[label]&.text.present? }.to_h
-        outcome(details: { "letters" => letters, "option" => rule.option, "lines" => lines, "missing" => missing, "outdated" => outdated.presence, "outdated_translations" => translations.presence, "photos" => seen }.compact, notes: notes)
+        outcome(details: { "letters" => letters, "option" => rule.option, "lines" => lines, "missing" => missing, "outdated" => outdated.presence, "outdated_translations" => translations.presence, "photos" => seen }.compact, notes: notes, refused: @refused || false)
       end
 
       def outdated_detail(labels)

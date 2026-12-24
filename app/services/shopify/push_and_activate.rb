@@ -147,6 +147,8 @@ module Shopify
     CHANGED = "The product changed after its latest push. #{READ}".freeze
     IN_THE_WAY = "The latest push found something in the way, named in the push below. Settle it, then read the shop (#{BUTTON}).".freeze
     UNREADABLE = "The shop could not be read by the latest dry run (a request failed, named in the push below). #{READ}".freeze
+    LINES_MISSING = "The shop's description lacks the lines of the letters you released, and a push cannot add them now: the push below says why. " \
+                    "Do that, or take the release back under \"What the letters stand for\", then read the shop (#{BUTTON}).".freeze
     INCOMPLETE = "The draft lacks something the plan names, and the push below names it. " \
                  "Read the shop (#{BUTTON}): that dry run says whether a push adds it, or what is done by hand.".freeze
     OTHER_KIND = "The latest push is a maintenance run, or an activation that did not end with an active product: the button does not start from those. #{READ}".freeze
@@ -408,6 +410,13 @@ module Shopify
       def still_missing(push) = push.notes.select { |note| note["code"] == "still_missing" }.map { |note| note["detail"].to_s[/\A[^:]+/].to_s }.uniq
 
       def messages(steps) = steps.flat_map { |step| Array(step["errors"]).map { |error| error["message"].to_s } }.uniq
+
+      # The lines of the letters a person released, where the shop lacks them
+      # and this push has nothing to add: an activation would be refused.
+      def lines_missing(push, prepared)
+        release = Imports::VersionLineRelease.new(prepared)
+        LINES_MISSING if release.released? && release.found["lacking"] && ReleasedLines.texts_of(push).empty?
+      end
 
       # Why a push that found nothing in the way, or left a draft, does not
       # carry the button: the draft lacks something no push adds, so that
@@ -738,7 +747,7 @@ module Shopify
         return IN_THE_WAY unless basis.planned?
         return unread(basis) if broke?(basis)
 
-        lacks(basis, prepared.shop_product) || sent_before(basis, prepared)
+        lines_missing(basis, prepared) || lacks(basis, prepared.shop_product) || sent_before(basis, prepared)
       end
 
       # A dry run that found nothing in the way and could not ask Seal for

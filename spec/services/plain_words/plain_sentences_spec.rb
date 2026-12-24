@@ -67,10 +67,12 @@ RSpec.describe PlainWords do
     {
       "The lines of the letters are not added: the shop has the description in \"nl\" too, and the app has no lines in it. That text would be outdated." =>
         "The lines of the letters are not added, because the shop also has this description in \"nl\", and the app has no lines in that language. Write the lines in Shopify yourself, in every language.",
-      "The lines of the letters are in the shop's English description and cannot be added to the German one: that text is outdated. Bring it up to date in Shopify, with its lines." =>
-        "The English description has the lines of the letters, the German one does not, because it is outdated. Bring it up to date in Shopify, with its lines.",
-      "The lines of the letters are not added: The app added them before, and they are not in the shop any more: somebody took them out. To add them again, take the release back and release them anew." =>
-        "Somebody took the lines of the letters out of the shop's description, so the app does not add them again. If you want them back, take the release back under \"What the letters stand for\" and release them again.",
+      "The lines of the letters cannot be added to the German description: it belongs to an earlier English one. Bring it up to date in Shopify, with these lines: A: Tokomaki; B: Sufolaki" =>
+        "The German description in the shop belongs to an earlier English one, so the lines of the letters are not added to it. Bring it up to date in Shopify, with these lines: A: Tokomaki; B: Sufolaki.",
+      "The lines of the letters are not added: the app sent the lines to the shop's German text before, and it does not have them. Take the release back and release them anew." =>
+        "The app added the lines to the German description before, and they are not there now, so nothing is added. If you want them there, take the release back under \"What the letters stand for\" and release them again.",
+      "The lines of the letters are not added: the shop's English description is not empty, but no word of it can be read (\"<p>&nbsp;</p>\")." =>
+        "The lines of the letters are not added, because the shop's description has only empty code and no words. Write a description in Shopify. Or empty it there completely, its HTML too: the next push then adds the one of this page.",
       "The lines of the letters are not added: the shop's French text lists versions or names a letter already, and its English one does not." =>
         "The lines of the letters are not added, because the shop's French description names a letter already and the English one does not. Write the lines in Shopify yourself, in every language.",
       "The lines of the letters are not added: the end of the shop's English text is not closed, so nothing can be added behind it." =>
@@ -78,6 +80,15 @@ RSpec.describe PlainWords do
     }.each do |detail, sentence|
       expect(said(PlainWords::Pushes.call([ { "code" => "version_lines_not_added", "detail" => detail } ], prepared: prepared).first)).to eq(sentence)
     end
+  end
+
+  it "sends nobody to a push for lines no push can add" do
+    lines = { "code" => "draft_incomplete", "detail" => "The draft still lacks version_lines, and no push can add them now: a note says why." }
+    others = { "code" => "draft_incomplete", "detail" => "The draft still lacks media: push it first. A draft is activated once nothing is missing." }
+    by_hand = "The draft in the shop lacks the lines of the letters you released, and a push cannot add them now. The other sentence about the lines says why. Do that, or take the release back under \"What the letters stand for\"."
+
+    expect(said(PlainWords::Pushes.call([ lines ], prepared: prepared).first)).to eq(by_hand)
+    expect(said(PlainWords::Pushes.call([ lines, others ], prepared: prepared).first)).to start_with(by_hand).and include("still lacks the images")
   end
 
   it "keeps the stored text, the code and the step beside the sentence" do

@@ -13,6 +13,7 @@ module PlainWords
       "on_hold" => "Paused or excluded", "not_ready" => "Not ready yet", "preparation_due" => "Has to be prepared again", "no_variant" => "No variant to sell",
       "sku_missing" => "SKU missing", "price_missing" => "Price missing", "cost_missing" => "Cost missing", "option_value_missing" => "Edition, colour or scale missing",
       "variants_indistinct" => "Variants look the same", "stock_undecided" => "Starting stock not known", "title_missing" => "Title missing", "description_changed_in_shop" => "Description changed in the shop",
+      "lines_no_longer_released" => "Lines no longer released",
       "description_missing" => "Description missing", "no_image" => "No image approved", "studio_missing" => "Studio missing",
       # In the way, in the shop.
       "references_missing" => "The shop's entries are not known", "references_outdated" => "The shop's entries are too old",
@@ -37,6 +38,7 @@ module PlainWords
       "selling_plan_by_hand" => "Instalment plan by hand", "variant_not_in_shop" => "Variant not in the shop", "own_sku_replaced" => "SKU replaced",
       "assumption_not_added" => "An assumed value is not added",
       "version_lines_in_shop" => "The shop explains the letters already", "version_lines_not_added" => "Lines of the letters not added",
+      "version_lines_removed" => "Lines of the letters not in the shop",
       "version_lines_release_outdated" => "Released lines no longer fit", "version_lines_not_confirmed" => "Lines of the letters left out",
       "description_rewritten" => "Description saved in another form", "image_failed" => "The shop could not use an image", "images_processing" => "Images still in work",
       "still_missing" => "Still missing in the shop", "differs_after_write" => "Different in the shop", "stock_not_recorded" => "Stock not kept by the app",
@@ -49,6 +51,7 @@ module PlainWords
       "still_in_instalment_plan" => "Still in the instalment plan", "stock_changed_meanwhile" => "Stock changed meanwhile"
     }.freeze
 
+    RELEASE_ANEW = "If you want them there, take the release back under \"What the letters stand for\" and release them again.".freeze
     KINDS = { "scale" => "scale", "edition" => "edition", "color" => "colour" }.freeze
     # What the shop has or lacks, by the names Shopify::Completion gives them.
     FIELDS = {
@@ -233,6 +236,9 @@ module PlainWords
     end
 
     def draft_incomplete(details)
+      by_hand, details = details.partition { |detail| detail.include?("and no push can add them now") }
+      return [ lines_by_hand, *(draft_incomplete(details) if details.any?) ] if by_hand.any?
+
       lacking = details.first[/still lacks (.+?): push it first/, 1].to_s.split(", ").map { |name| self.class.field(name) }.uniq
       say("The draft in the shop still lacks #{lacking.any? ? lacking.to_sentence : 'something'}.", push_it)
     end
@@ -345,16 +351,26 @@ module PlainWords
       details.map do |detail|
         why = detail[/are not added: (.+)\z/m, 1]
         case detail
-        when /cannot be added to the (\w+) one/ then say("The English description has the lines of the letters, the #{Regexp.last_match(1)} one does not, because it is outdated.", "Bring it up to date in Shopify, with its lines.")
+        when /cannot be added to the (\w+) description: .+ with these lines: (.+)\z/m
+          say("The #{Regexp.last_match(1)} description in the shop belongs to an earlier English one, so the lines of the letters are not added to it.", "Bring it up to date in Shopify, with these lines: #{Regexp.last_match(2).delete_suffix('.')}.")
+        when /no word of it can be read/ then say("The lines of the letters are not added, because the shop's description has only empty code and no words.", "Write a description in Shopify. Or empty it there completely, its HTML too: the next push then adds the one of this page.")
         when /text is outdated already/ then say("The lines of the letters are not added, because the #{detail[/shop's (\w+) text/, 1]} description in the shop belongs to an earlier English one.", "Bring it up to date in Shopify. #{@c.again_and_write}")
         when /description in "(.+?)" too/ then say("The lines of the letters are not added, because the shop also has this description in \"#{Regexp.last_match(1)}\", and the app has no lines in that language.", "Write the lines in Shopify yourself, in every language.")
-        when /somebody took them out/ then say("Somebody took the lines of the letters out of the shop's description, so the app does not add them again.", "If you want them back, take the release back under \"What the letters stand for\" and release them again.")
+        when /sent the lines to the shop's (\w+) text before/ then say("The app added the lines to the #{Regexp.last_match(1)} description before, and they are not there now, so nothing is added.", RELEASE_ANEW)
         when /lists versions or names a letter already/ then say("The lines of the letters are not added, because the shop's #{detail[/shop's (\w+) text/, 1]} description names a letter already and the English one does not.", "Write the lines in Shopify yourself, in every language.")
         else say("The lines of the letters are not added#{": #{why.delete_suffix('.')}" if why}.", "Write them in Shopify yourself, in every language.")
         end
       end
     end
 
+    def version_lines_removed(details)
+      details.map do |detail|
+        name = detail[/the shop's (.+? descriptions?) do(?:es)? not have them/, 1] || "description"
+        say("The app sent the lines of the letters once, but the shop's #{name} #{name.end_with?('s') ? 'do' : 'does'} not have them now. The app does not add them a second time.", RELEASE_ANEW)
+      end
+    end
+
+    def lines_no_longer_released(_) = say("The lines of the letters are no longer released, so nothing was written.", "Look at them under \"What the letters stand for\" and release them again. #{@c.again_and_write}")
     def version_lines_release_outdated(_) = say("The lines of the letters changed after they were released, or they cannot be sent now, so none is added.", "Look at them under \"What the letters stand for\" and release them again.")
     def version_lines_not_confirmed(_) = say("The lines of the letters are left out: only a push from this page adds them.")
     def description_changed_in_shop(_) = say("Somebody changed the description in the shop after the dry run, so nothing was written.", @c.again_and_write)
@@ -447,6 +463,8 @@ module PlainWords
     def stock_changed_meanwhile(details) = say("The shop's stock of #{skus(details)} changed while the app was working (maybe a sale), so nothing was written.", PlainWords.write_stock)
 
     private
+
+    def lines_by_hand = say("The draft in the shop lacks the lines of the letters you released, and a push cannot add them now.", "The other sentence about the lines says why. Do that, or take the release back under \"What the letters stand for\".")
 
     # A sentence that ends in the name of a button gets its full stop here.
     def say(says, todo = nil) = Sentence.new(says: says, todo: todo&.then { |text| text.end_with?(".") ? text : "#{text}." })
