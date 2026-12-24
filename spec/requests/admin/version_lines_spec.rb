@@ -105,11 +105,11 @@ RSpec.describe "Admin version lines", type: :request do
     # Not "its description there is not changed": a product of the shop
     # without a description gets the prepared one, with its lines, when a
     # person's push completes it (Shopify::Completion).
-    it "says that a description the shop has is not changed, for a product the shop has" do
+    it "says that a description the shop has gets the lines only by a release, for a product the shop has" do
       prepared.create_shop_product!(shopify_product_id: "gid://shopify/Product/7001", origin: "created", linked_by: admin.email)
       get tab(product)
 
-      expect(panel.text.squish).to include("The shop has this product: a description it has there is not changed by these lines, and they are not translated any more.")
+      expect(panel.text.squish).to include("The shop has this product: its description there gets these lines only if you release them below. They are not translated by the app any more, so write the German and French words yourself.")
       expect(panel.text).not_to include("its description there is not changed")
     end
 

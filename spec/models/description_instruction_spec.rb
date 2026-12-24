@@ -17,7 +17,7 @@ RSpec.describe DescriptionInstruction do
     it "is the built-in text while nobody saved one" do
       expect(described_class.latest).to be_nil
       expect(described_class.wording_in_use).to eq(built_in)
-      expect(described_class.wording_in_use.version).to eq("1")
+      expect(described_class.wording_in_use.version).to eq("2")
     end
 
     it "is the latest text saved, and its version identifies it" do
@@ -25,7 +25,7 @@ RSpec.describe DescriptionInstruction do
       latest = save_text
 
       expect(described_class.wording_in_use).to eq(wording)
-      expect(latest.version).to eq(wording.version).and match(/\A1\+\h{12}\z/)
+      expect(latest.version).to eq(wording.version).and match(/\A2\+\h{12}\z/)
     end
 
     it "is the built-in text again after a person went back to it, and the history keeps both" do
@@ -176,7 +176,7 @@ RSpec.describe DescriptionInstruction do
       expect(row.attributes.slice("draws_on", "rules", "material_in_data", "model")).to eq("draws_on" => nil, "rules" => nil, "material_in_data" => nil, "model" => nil)
       expect(row.wording).to eq(earlier_wording)
       expect(row.wording).to have_attributes(draws_on: "data", rules: built_in.rules, material_in_data: false)
-      expect(row.version).to eq("1+e6f84c6c84fb")
+      expect(row.version).to eq("2+e6f84c6c84fb")
       expect(Digest::SHA256.hexdigest(row.wording.instructions)).to eq("e397160a89afb11e6baec69db9227257904637e573c0e9242ce6893495984df4")
       expect(described_class.in_use).to have_attributes(wording: earlier_wording, model: "gpt-6-luna", row: row)
     end
@@ -230,7 +230,7 @@ RSpec.describe DescriptionInstruction do
 
       expect(row.photos_in_data).to be_nil
       expect(row.wording).to eq(earlier).and(have_attributes(photos_in_data: false))
-      expect(row.version).to eq("1+0917adc62f09")
+      expect(row.version).to eq("2+0917adc62f09")
       expect(Digest::SHA256.hexdigest(row.wording.instructions)).to eq("9924c67dc6c3fbce785e7b0ae326b158dde63c0208443f83ebe28f7a3f5e16f3")
     end
 

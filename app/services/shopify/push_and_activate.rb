@@ -147,6 +147,8 @@ module Shopify
     CHANGED = "The product changed after its latest push. #{READ}".freeze
     IN_THE_WAY = "The latest push found something in the way, named in the push below. Settle it, then read the shop (#{BUTTON}).".freeze
     UNREADABLE = "The shop could not be read by the latest dry run (a request failed, named in the push below). #{READ}".freeze
+    LINES_MISSING = "The shop's description lacks the lines of the letters you released, and a push cannot add them now: the push below says why. " \
+                    "Do that, or take the release back under \"What the letters stand for\", then read the shop (#{BUTTON}).".freeze
     INCOMPLETE = "The draft lacks something the plan names, and the push below names it. " \
                  "Read the shop (#{BUTTON}): that dry run says whether a push adds it, or what is done by hand.".freeze
     OTHER_KIND = "The latest push is a maintenance run, or an activation that did not end with an active product: the button does not start from those. #{READ}".freeze
@@ -181,7 +183,8 @@ module Shopify
     # missing, by the first part of the field (Shopify::Push#apply).
     SENT_BY = {
       "product" => %w[product_fields images], "media" => %w[images], "variant" => %w[variants], "metafield" => %w[metafields],
-      "translation" => %w[translations], "publication" => %w[sales_channels], "selling_plan" => %w[selling_plan]
+      "translation" => %w[translations], "publication" => %w[sales_channels], "selling_plan" => %w[selling_plan],
+      ReleasedLines::FIELD => [ ReleasedLines::STEP, ReleasedLines::TRANSLATIONS_STEP ]
     }.freeze
 
     class << self
@@ -408,6 +411,13 @@ module Shopify
 
       def messages(steps) = steps.flat_map { |step| Array(step["errors"]).map { |error| error["message"].to_s } }.uniq
 
+      # The lines of the letters a person released, where the shop lacks them
+      # and this push has nothing to add: an activation would be refused.
+      def lines_missing(push, prepared)
+        release = Imports::VersionLineRelease.new(prepared)
+        LINES_MISSING if release.released? && release.found["lacking"] && ReleasedLines.texts_of(push).empty?
+      end
+
       # Why a push that found nothing in the way, or left a draft, does not
       # carry the button: the draft lacks something no push adds, so that
       # its activation would be refused whatever is clicked; or the shop
@@ -487,10 +497,13 @@ module Shopify
       # run of the push must plan nothing, or the chain ends there and the
       # button rests on that dry run, which shows its steps. The dry run of
       # an activation plans the status and nothing else, whatever was shown.
+      # A description with the lines of the letters (#117) counts by its
+      # whole text: one the page did not show is a step it did not show.
       def unseen(made, shown)
         return planned(made) - [ Push::ACTIVATE ] if made.activation?
 
-        planned(made) - planned(shown)
+        steps = planned(made) - planned(shown)
+        ReleasedLines.texts_of(made) == ReleasedLines.texts_of(shown) ? steps : (steps + (planned(made) & [ ReleasedLines::STEP, ReleasedLines::TRANSLATIONS_STEP ])).uniq
       end
 
       # Which of the four steps a request under way is at, for the page: by
@@ -734,7 +747,7 @@ module Shopify
         return IN_THE_WAY unless basis.planned?
         return unread(basis) if broke?(basis)
 
-        lacks(basis, prepared.shop_product) || sent_before(basis, prepared)
+        lines_missing(basis, prepared) || lacks(basis, prepared.shop_product) || sent_before(basis, prepared)
       end
 
       # A dry run that found nothing in the way and could not ask Seal for

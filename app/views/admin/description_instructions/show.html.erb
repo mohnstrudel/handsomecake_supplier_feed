@@ -53,6 +53,7 @@
     <p class="px-4 pb-3 text-xs text-muted" id="in-use-data">
       What is known about the product follows in a message of its own, between &lt;product&gt; tags, as data:
       <%= prompt.data_labels(@wording_in_use).join(", ") %>; a value that is not known is left out.<% if @wording_in_use.material_in_data %> The material is added because the text in use says so.<% end %>
+      Lines code recognises as prices, payment or shipping are left out of the supplier's description.
       <% if @wording_in_use.photos_in_data %>
         The product's photos follow the block in the same message, because the text in use says so: <%= photos_sent %>.
         A product without an approved photo is written from the block alone, and its instructions are sent without the paragraph about photos.
@@ -92,7 +93,7 @@
     <% if @ai_blocker %><p class="note note-review mt-3 max-w-4xl" id="no-model-now">At the moment no model is asked: <%= blocked_reason_text(@ai_blocker) %>.</p><% end %>
     <details class="disclosure mt-3 text-muted">
       <summary><%= icon "chevron-right" %>What counts as a change</summary>
-      <p class="mt-1 max-w-4xl">The supplier's title or text, what the photos show, the franchise or the character, the material where the text in use adds it, and the approved photos where it shows them. A new text or another model alone starts nothing, and neither does switching the material or the photos on or off.</p>
+      <p class="mt-1 max-w-4xl">The supplier's title, a line of the supplier's description that is sent, what the photos show, the franchise or the character, the material where the text in use adds it, and the approved photos where it shows them. A new text or another model alone starts nothing, and neither does switching the material or the photos on or off. A description written before the model was given only part of the supplier's text (version 1) is written once more after any change of that text, a payment line too.</p>
     </details>
   </div>
 </section>
@@ -163,6 +164,7 @@
     <h3 class="text-base font-semibold">What the AI is given</h3>
     <p class="mt-1 text-xs text-muted">
       What the model is told about the product, between &lt;product&gt; tags: <%= prompt.data_labels(prompt::BUILT_IN).join(", ") %>. A value that is not known is left out.
+      Lines code recognises as prices, payment or shipping are left out of the supplier's description.
     </p>
     <label class="choice mt-3 items-start">
       <%= hidden_field_tag "description_instruction[material_in_data]", "0", id: nil %>

@@ -99,10 +99,10 @@ it works.
 | `app/models/description_instruction.rb`, `app/controllers/admin/description_instructions_controller.rb`, `app/views/admin/description_instructions/` | The wording of the description prompt an administrator saves, with the model of the descriptions and their translations (table `description_instructions`: rows only added, the latest in use), and its page under "Shop import". |
 | `app/services/imports/`, `lib/tasks/imports.rake` | Preparation of products for the shop: `Intake`, `Pipeline`, `Steps::*` (one class per step), `State`, `Runner`, `Lock`, `Fingerprint`, and the rules `VariantReading`, `Title`, `Sku`, `SkuAssignment`, `Material`, `ReleaseDate`, `WarehouseLocation`, `Names`. `ConcernEvidence`: the free count of `bin/rails imports:concerns`, and the analysis' answers of version 2 and version 3 side by side (#98). |
 | `app/services/plain_words.rb`, `app/services/plain_words/`, `app/views/admin/shared/_stored.html.erb` | What a person reads for a code of the preparation or of a push (#118): `Reasons` (exclusions, reasons, notes), `Variants` (the stored sentences on the variants' gaps, read back one by one), `Pushes` (a push's blockers and notes), `Context` (which buttons the page has in the product's state), and the partial that folds the code, the step and the stored text. Made when a page is drawn, from the stored text; nothing here is stored, compared or part of an input. |
-| `app/services/imports/shop_values.rb`, `variant_reading.rb`, `variant_proposal.rb`, `variant_scope.rb`, `variant_difference.rb`, `variant_completeness.rb`, `variant_pair.rb`, `listing_description.rb`, `variant_evidence.rb`, `steps/propose_variant_values.rb`, `app/services/ai/prompts/variant_options.rb`, `app/services/ai/tasks/read_variant_options.rb`, `app/jobs/shop_references_job.rb` | Edition, colour and scale of a variant from the shop's entries: `ShopValues` (the shop's editions, colours and scales from the latest reading), `VariantReading` (code's reading of one option value), `VariantProposal` (the proposal per listing and code's checks), `VariantScope` (what the model's description of each version says, from the photos and the supplier's description: tiers, level or nothing), `VariantDifference` (what the photos may name for versions of the same scope: an entry of the shop's editions, or colours; code's checks; #101), `VariantCompleteness` (check 12, complete and distinct: of a proposal, and of a person's values where `Imports::State` lets the variants' gap go with their decision; #116), `VariantPair` (two options that both give an edition, read by code as a tier and a which-one; #116), `ListingDescription` (the lines of the supplier's description the question carries, cut by code; #96; the product analysis reads them too, #98), `VariantEvidence` (the free count of `bin/rails imports:variant_evidence`), the step `variant_values`, the model's question where code does not settle a listing, and the job of the button "Read the shop's entries again". |
+| `app/services/imports/shop_values.rb`, `variant_reading.rb`, `variant_proposal.rb`, `variant_scope.rb`, `variant_difference.rb`, `variant_completeness.rb`, `variant_pair.rb`, `listing_description.rb`, `variant_evidence.rb`, `steps/propose_variant_values.rb`, `app/services/ai/prompts/variant_options.rb`, `app/services/ai/tasks/read_variant_options.rb`, `app/jobs/shop_references_job.rb` | Edition, colour and scale of a variant from the shop's entries: `ShopValues` (the shop's editions, colours and scales from the latest reading), `VariantReading` (code's reading of one option value), `VariantProposal` (the proposal per listing and code's checks), `VariantScope` (what the model's description of each version says, from the photos and the supplier's description: tiers, level or nothing), `VariantDifference` (what the photos may name for versions of the same scope: an entry of the shop's editions, or colours; code's checks; #101), `VariantCompleteness` (check 12, complete and distinct: of a proposal, and of a person's values where `Imports::State` lets the variants' gap go with their decision; #116), `VariantPair` (two options that both give an edition, read by code as a tier and a which-one; #116), `ListingDescription` (the lines of the supplier's description the question carries, cut by code; #96; the product analysis reads them too, #98, and so does the description prompt, #100), `VariantEvidence` (the free count of `bin/rails imports:variant_evidence`), the step `variant_values`, the model's question where code does not settle a listing, and the job of the button "Read the shop's entries again". |
 | `app/services/imports/successors.rb`, `successors/`, `steps/compare_successor.rb`, `app/models/successor_candidate.rb`, `app/services/ai/tasks/compare_listings.rb`, `app/views/admin/preparations/_successors.html.erb` | A successor listing (a pre-order that closed, or a listing that is gone or discontinued, that returns in stock under a new URL): `Rule` (the candidates, from the database), `Titles` (what two titles say beyond state, studio and character), `Evidence` (identical files, then similar photos by their fingerprints), `Verdict` (whether the code joins by itself), `Join` (what a join changes and its undo puts back), `Lapse` (when a proposal no longer stands, and the one-off task `bin/rails imports:lapse_proposals`), the step `successor`, table `successor_candidates`, the model's comparison as the fallback, and the panel on both listings' pages. |
 | `app/services/imports/image_order.rb`, `steps/order_images.rb`, `app/services/ai/prompts/image_framing.rb`, `app/services/ai/tasks/describe_framing.rb` | The first two images of a new product in the shop: the model's description of each approved photo (`ImageFraming`), the rule that picks the first and the second (`ImageOrder`), the one reader of the shop's order (`ImageOrder.arrange`, `PreparedProduct#shop_images`), the step `image_order`, and the two places on `prepared_products`. |
-| `app/services/imports/version_lines.rb`, `version_line_evidence.rb`, `line_names.rb`, `steps/explain_versions.rb`, `app/services/ai/prompts/version_lines.rb`, `app/services/ai/tasks/describe_versions.rb`, `app/models/prepared_version_line.rb`, `app/views/admin/preparations/_version_lines.html.erb` | What a letter of the variants stands for, as lines of the description (#117, parts 1 to 3): `VersionLines` (the rule, pure code: the labels, each line's source and checks, the set's line, what the description shows in each language and which lines are to be translated), `LineNames` (which lines are names and stay, and whether a translated line kept its names), `DescribeVersions` (what the photos show of versions the supplier's words do not name, with the six checks of code), the step `translation` writes the translations, the step `version_lines`, table `prepared_version_lines` (one row per product and label, beside the description), `VersionLineEvidence` (the free count of `bin/rails imports:version_lines`), and the panel "What the letters stand for". |
+| `app/services/imports/version_lines.rb`, `version_line_evidence.rb`, `line_names.rb`, `steps/explain_versions.rb`, `app/services/ai/prompts/version_lines.rb`, `app/services/ai/tasks/describe_versions.rb`, `app/models/prepared_version_line.rb`, `app/views/admin/preparations/_version_lines.html.erb`, `_version_lines_release.html.erb`, `app/services/imports/version_line_release.rb`, `app/services/shopify/released_lines.rb`, `app/services/admin/unexplained_letters.rb` | What a letter of the variants stands for, as lines of the description (#117): `VersionLines` (the rule, pure code: the labels, each line's source and checks, the set's line, what the description shows in each language and which lines are to be translated), `LineNames` (which lines are names and stay, and whether a translated line kept its names), `DescribeVersions` (what the photos show of versions the supplier's words do not name, with the six checks of code), the step `translation` writes the translations, the step `version_lines`, table `prepared_version_lines` (one row per product and label, beside the description), `VersionLineEvidence` (the free count of `bin/rails imports:version_lines`), and the panel "What the letters stand for". For a product the shop has: `VersionLineRelease` (a person's release of exactly these lines, and whether it still holds), `Shopify::ReleasedLines` (what a push adds to the shop's description and its translations, or why it adds nothing) and `Admin::UnexplainedLetters` (the filter "Letters not explained in the shop" of Shop import). |
 | `app/services/imports/automation.rb`, `automation/`, `app/models/import_run.rb`, `app/models/scheduled_draft.rb`, `app/models/scheduled_maintenance.rb`, `app/models/automation_stop.rb`, `app/controllers/admin/import_runs_controller.rb`, `app/controllers/admin/automation_stops_controller.rb`, `app/views/admin/import_runs/`, `app/views/admin/imports/_automation.html.erb` | The scheduled run (`bin/rails imports:automate`, Heroku Scheduler, hourly), in the stage the owner set (`IMPORT_AUTOMATION`): `Run` (one run, time-boxed, recorded in table `import_runs`), `Lock` (one run at a time), `Selection` (which listings it takes), `DryRuns` (what a push would do, by queries), `Drafts` (the stages `drafts` and `activate`: creates new products as drafts; one attempt per product, table `scheduled_drafts`; an administrator's stop, table `automation_stops`), `DraftCheck` (why it does not create a product by itself), `Activations` (the stage `activate`: activates the run's own drafts; one attempt per product, table `scheduled_activations`, `app/models/scheduled_activation.rb`), `ActivationCheck` (which drafts, and why one waits), `Writer` (the third place that writes: builds the scheduled run's writing clients), `Maintenances` (keeps the stock where the owner released it; its attempts, table `scheduled_maintenances`), `MaintenanceCheck` (what calls for a maintenance run, and why a product waits), `Mode` (what the scheduled run may write now, for the pill of the dashboard and of Shop import's status bar: the stage and the releases, read through `Writer::RELEASES`; it decides nothing, and no run and no writer calls it), and its page and panel in the admin interface. |
 | `app/services/pricing/` | `Rules` (the owner's numbers), `Calculator`, `Surcharge`, `EcbFeed`, `ExchangeRates`. |
 | `app/services/franchises/`, `app/services/admin/franchise_list.rb`, `app/views/admin/franchises/` | `Directory`: the shop's franchises, their spellings and characters, and the category a person files one under (#115: one of the shop's categories of the latest reading, `Shopify::References#categories`; the shop's own products come first). `Admin::FranchiseList`: what the page "Franchises" reads, from the database alone. `ShopEntry`: the one write of that page, the entry of a franchise a person confirmed (#115: a fresh and complete reading of the type under `Lock`, an entry of the name linked instead, `Similarity` for a similar one, `metaobjectCreate` once, the read-back); `app/jobs/franchise_push_job.rb`, the fourth place that builds a writing client, and its ledger, table `franchise_pushes` (`app/models/franchise_push.rb`); the row's words in `app/helpers/admin/franchises_helper.rb`. |
@@ -385,25 +385,38 @@ Read `docs/AI.md` first.
   instructions, the version and the cache key of the wording without
   photos. With the wording, the administrator chooses the model of the
   description and its translations: "as configured" (`AI_CONTENT_MODEL`) or
-  a model with a price for today. The built-in wording gives the
-  instructions and the product block as before, byte for byte, sends no
-  photo and keeps `VERSION`; a row saved before a part existed reads as its
-  built-in value and keeps its instructions and its version; another
-  wording gets `VERSION+<digest>`, which does for it what a bump does. A
-  change of the frame or the schema still bumps `VERSION`. Neither the
-  wording nor the model is part of a step's input; the material and the
-  photos are, while the wording sends them, and a record taken in any shape
-  of the input holds (`alternate_fingerprints`), so that switching them
-  writes nothing again. Do not add a way to edit the frame, the schema, the
-  two sentences of the first rule, the paragraph about the photos, the
-  content rules, the translation's prompt or another prompt, or to choose
-  the model of another purpose (content review, analysis, franchise names)
-  or a model without a price; a save that asks a model, fetches an image,
-  queues a run or writes a description or a translation again; other photos
-  for the description than those of the analysis, or photos for its
-  translations; a way around `Ai::MoneyAmounts`, which looks for a money
-  amount in every description whatever the rules say; or prompt text or a
-  photo in a log (the form's texts and rules are filtered,
+  a model with a price for today. The built-in wording gives the instructions
+  as before a wording could be saved, byte for byte, sends no photo and has
+  `VERSION` alone as its version. The product block carries of the supplier's
+  description the lines code kept (`Imports::ListingDescription`), and none
+  where none was kept (owner, 2026-12-24, #100: the cut description here too;
+  as built: each line a field of its own, a long one whole, `#long_lines`);
+  that is version 2, and a description that existed stays, as the owner was
+  told when they said yes. A row saved before a part existed reads as its
+  built-in value and keeps its instructions and the digest in its version;
+  another wording gets `VERSION+<digest>`, which does for it what a bump does.
+  A change of the frame, the product block or the schema bumps `VERSION`.
+  Neither the wording nor the model is part of a step's input; the material
+  and the photos are, while the wording sends them, and a record taken in any
+  shape of the input holds (`alternate_fingerprints`), so that switching them
+  writes nothing again; so does a record in one of the four shapes from before
+  #100, which carry the stored description. Do not add the stored description,
+  uncut or squished into one line, or a line the cut did not pass to the
+  product block; a change of those four shapes
+  (`Steps::WriteDescription#stored`,
+  `Ai::Prompts::ProductAnalysis::DESCRIPTION_LIMIT`), of the present four, or
+  of the cut, that lets their digests go: every description whose digest goes
+  is written again, products of the shop included, so keep the earlier shapes
+  among the step's alternate fingerprints; a way to edit the frame, the
+  schema, the two sentences of the first rule, the paragraph about the photos,
+  the content rules, the translation's prompt or another prompt, or to choose
+  the model of another purpose (content review, analysis, franchise names) or
+  a model without a price; a save that asks a model, fetches an image, queues
+  a run or writes a description or a translation again; other photos for the
+  description than those of the analysis, or photos for its translations; a
+  way around `Ai::MoneyAmounts`, which looks for a money amount in every
+  description whatever the rules say; or prompt text or a photo in a log (the
+  form's texts and rules are filtered,
   `description_instructions.saved` names the row, its version and a model
   chosen).
 * **Code decides, the model describes.** What follows from an answer (a status,
@@ -624,8 +637,11 @@ Read `docs/AI.md` first.
   add
   * a question where the supplier's words name every letter, where a value
     states another letter than its variant holds, while a photo waits for a
-    person's decision, or for a product the shop has (before part 4 its
-    answer would go nowhere), or a wait of such a product for a model;
+    person's decision, or for a product the shop has without a person's
+    press of "Ask the photos" on its page
+    (`Imports::Decisions#ask_version_photos`: one question a press, within
+    the budgets, never on the hold `stock_only`), or a wait of such a
+    product for a model;
   * a question for a letter, a tier, a name, a price or a scale, or a field
     for one in the schema;
   * a line where a check failed, lines for some versions of the answer only,
@@ -977,7 +993,8 @@ Read `docs/IMPORT.md` first.
   the English line it is of and is shown for no other; one a person typed
   beside an English line that changed meanwhile is refused, not saved for
   the new one. Only a product the shop does not have is asked about its
-  lines, in words or in photos, or waits for them.
+  lines, in words or in photos, or waits for them; the photos of one the
+  shop has only where a person presses the button for it, and nothing waits.
   A wrong line is worse than none: in doubt there is no line. A line
   passes the checks of `VersionLines#passes?` (its length, a word that
   says something, no shop talk, address, quantity, scale or supplier's
@@ -993,7 +1010,9 @@ Read `docs/IMPORT.md` first.
   the step is due (`Imports::Pipeline::CREATED_WITH`, `preparation_due`),
   nor while the content review is due again (`Imports::Pipeline::REVIEW`,
   #120: no image is sent that the review has to look at again);
-  a description the shop has is not changed by them. Do not add
+  a description the shop has gets them only after a person released them
+  for that product (`Imports::Decisions#release_version_lines`; "Changing
+  the Shopify integration"). Do not add
   * a line in the product's `copy` or `translations`, in another question
     to a model than the description's translation, or an English line
     written by a model but the checked phrase from the photos;
@@ -1009,8 +1028,8 @@ Read `docs/IMPORT.md` first.
     `Ai::Tasks::Translate`, some of a language's lines without the others,
     a second try of the lines, or a description left untranslated, asked
     for anew or replaced because of them;
-  * the lines in the translation of a product the shop has, before part 4:
-    in its input, its question, its reasons, or a wait of its state, its
+  * the lines in the translation of a product the shop has (a person writes
+    them there): in its input, its question, its reasons, or a wait of its state, its
     push, its activation or its maintenance run;
   * a name demanded of a translation where it may be ordinary words
     (`LineNames#stands?`), a language detection, or an answer read by its
@@ -1039,8 +1058,10 @@ Read `docs/IMPORT.md` first.
     shop afterwards: a creation waits for nothing else but the content
     review;
   * a review reason for a missing line, or a product that waits for one;
-  * a line appended to a description or a translation the shop has (part
-    4, after a person's release), or a write the lines start;
+  * a release by code, for several products at once, of lines the page did
+    not show, or one that holds after a line, a line in one language or the
+    linked product changed (`Imports::VersionLineRelease`); or a write the
+    lines or their release start;
   * a second reader of the lines beside `version_lines_for`, or a row
     deleted because its letter went: it is not shown, and returns with the
     letter;
@@ -1803,6 +1824,36 @@ Read `docs/SHOPIFY.md` first.
   written gives way to the planned one, in a run the operator told so
   (`REPLACE_OWN_SKUS=yes`). Do not make it a default, and do not widen it to
   a value a person set or to another field.
+* **The lines of the letters are added to a description the shop has only
+  where a person released them, and only by the push they confirmed**
+  (owner, 2026-12-23, #117: "the app shows the finished text per product,
+  and a person releases it. Nothing in the shop changes by itself."; the
+  rest as built; `Shopify::ReleasedLines`, docs/SHOPIFY.md, "The lines of the
+  letters in a description the shop has"). The shop's text stays in front
+  byte for byte and the block is added behind it once; every language the
+  shop has the description in is written with it, against the digest of the
+  new text, or nothing is. A write sends the texts the confirmed dry run
+  listed or nothing at all, looks at them once more right before, and reads
+  every language back. Do not add
+  * a write of them by the scheduled run, a maintenance run, an activation,
+    or a run without a dry run a person confirmed;
+  * a question for the description, a note, a blocker or a wait for a
+    product nobody released;
+  * a replacement or a removal of anything the shop's text has, an earlier
+    block of the import's own included, or a block beside a text that lists
+    versions or names a letter already;
+  * a write that leaves a language the shop has the description in, published
+    or not, outdated, without its lines, or with the prepared text instead of
+    the shop's own words;
+  * a second addition for a language under one release: once the app sent the
+    block for it, also where the answer was lost, or a reading saw it there,
+    only a new release allows it again
+    (`Imports::VersionLineRelease#done`, written before the block is sent);
+    nor a rule that tells from the steps of a push what happened;
+  * an activation of a draft that lacks released lines, also where no push
+    can add them;
+  * a narrower reading of what names a letter without an example in the spec:
+    in doubt a text names it, and a person is told.
 * **A draft is activated by a run of its own, and only as it was planned**
   (owner, 2026-12-10). `Shopify::Push` with `activate` sends the status
   `ACTIVE` and nothing else, in the task, in `ShopPushJob` (alone, or as
@@ -2488,7 +2539,10 @@ Read `docs/design/README.md` first.
   grounds, and a mark reaches 3:1. No view names a
   colour of Tailwind's own palette.
 * **Everything is served by the app.** The content security policy stays as
-  it is. Do not add a host to it, a font or an icon from a CDN, a `style`
+  it is. Its nonce is the session's ID, which `ApplicationController` begins
+  before every page (#93): do not make it a value per request (a Turbo visit
+  keeps the first page's policy), and do not begin a session in the nonce
+  generator, which runs for the API and the public endpoints too. Do not add a host to it, a font or an icon from a CDN, a `style`
   attribute, an inline script or an inline style. A size that depends on
   data is an SVG attribute, a `<progress>` value or a class. The fonts are
   whole, unmodified files of their release, each with its SHA-256 in

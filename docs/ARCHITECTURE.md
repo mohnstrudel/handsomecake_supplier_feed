@@ -533,7 +533,12 @@ path and status: no headers, no bodies.
 * **Admin**: `has_secure_password` (bcrypt, min. 12 characters), database-backed
   sessions (`admin_sessions`) referenced by a signed, HttpOnly, SameSite=Lax,
   Secure cookie; login is rate-limited; CSRF protection; strict Content
-  Security Policy; `Cache-Control: no-store`.
+  Security Policy; `Cache-Control: no-store`. The policy's nonce is the ID of
+  the browser's session: on a Turbo visit the browser keeps the policy of the
+  document it loaded first, so the nonce must not change from page to page.
+  `ApplicationController` begins the session before a page is rendered, also
+  for a browser that sent no cookie; the API, the feeds, the MCP endpoint and
+  the public endpoints begin none.
 * **MCP**: OAuth access tokens (opaque, one hour, stored as SHA-256 digests,
   looked up on every request, so revocation is immediate), accepted only in the
   `Authorization` header and only with the scope `feed:read`. Independent of the

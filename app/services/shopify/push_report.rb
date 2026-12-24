@@ -83,6 +83,8 @@ module Shopify
       when "variants" then Array(variables["variants"]).map { |variant| variant["inventoryItem"].to_h.map { |key, value| "#{key} #{value}" }.join(", ") }.join(" | ")
       when "metafields" then Array(variables["metafields"]).map { |field| field["key"] }.join(", ")
       when "translations" then Array(variables["translations"]).map { |translation| "#{translation['locale']}.#{translation['key']}" }.join(", ")
+      when ReleasedLines::STEP, ReleasedLines::TRANSLATIONS_STEP
+        "#{entry.dig('about', 'added').to_h.map { |language, lines| "#{language}: #{lines.map { |label, text| "#{label}: #{text}" }.join(' | ')}" }.join('; ')}, behind the description the shop has"
       when "sales_channels" then "#{Array(variables['input']).size} channels"
       when "selling_plan" then entry["result"] || ("rule #{variables['rule']}" if variables["rule"])
       when "activate" then "status #{variables.dig('product', 'status')}: the draft becomes visible to customers"

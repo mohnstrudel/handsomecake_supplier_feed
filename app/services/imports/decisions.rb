@@ -163,6 +163,56 @@ module Imports
       end
     end
 
+    # A product the shop has (owner, 2026-12-23, #117: "the app shows the
+    # finished text per product, and a person releases it"; docs/IMPORT.md,
+    # "Products the shop has"): exactly the lines there are now may be added
+    # to the description the shop has. shown: the digest of the lines the
+    # page showed; others by now are not released. It writes the word down
+    # and nothing else: only a push a person confirms sends the lines.
+    def release_version_lines(shown:)
+      change("release_version_lines") do
+        release = VersionLineRelease.new(@prepared)
+        raise Error, release.refusal if release.refusal
+        raise Error, "The lines changed after the page was loaded. Look at them again, then release them." unless release.digest == shown.to_s
+        next nil if release.holds?
+
+        # What the creation sent counts for the first release: a person who
+        # took it out since is asked for a second one before it is added again.
+        first = @prepared.decisions.where(action: "release_version_lines").none? { |decision| decision.details.to_h["shop_product"] == @prepared.shop_product.shopify_product_id }
+        done = first ? Shopify::ReleasedLines.sent_before(@prepared, release.lines) : {}
+        @prepared.update_columns(version_lines_release: release.to_record(by: @by, at: Time.current, done: done), updated_at: Time.current)
+        { "shop_product" => @prepared.shop_product.shopify_product_id, "lines" => release.lines }
+      end
+    end
+
+    # Takes the release back. What a push added to the shop stays there, and
+    # so does what the last reading found in the shop's text.
+    def withdraw_version_lines
+      change("withdraw_version_lines") do
+        release = VersionLineRelease.new(@prepared)
+        next nil unless release.released?
+
+        @prepared.update_columns(version_lines_release: release.kept, updated_at: Time.current)
+        {}
+      end
+    end
+
+    # A person wants the photos of a product the shop has asked for what its
+    # letters stand for: one question to a model, on the next run of the step
+    # "version_lines", within the budgets. No product of the shop is asked
+    # about without it.
+    def ask_version_photos
+      change("ask_version_photos") do
+        next nil if @prepared.version_photos_asked_at
+        raise Error, "The photos can be asked only for an open letter of a product the shop has, with approved photos that were not asked for it yet." unless Steps::ExplainVersions.askable?(@prepared)
+
+        @prepared.update_columns(version_photos_asked_at: Time.current, updated_at: Time.current)
+        # Due also where the same question could not be asked before.
+        @prepared.steps.where(name: Steps::ExplainVersions.step_name).update_all(input_fingerprint: nil)
+        {}
+      end
+    end
+
     # decision: "approved", "excluded" or nil to take a decision back.
     #
     # The decision is about the reviewed file. An image that was held back

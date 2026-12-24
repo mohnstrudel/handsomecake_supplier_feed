@@ -137,6 +137,10 @@ RSpec.describe "The forms of a product's page", type: :request do
       %w[_method commit version_lines[A] version_lines[B] version_lines_keep[] version_lines_shown[A] version_lines_shown[B]] + LINE_TRANSLATIONS, nil
     ],
     [ "patch", "/admin/products/:id/preparation/version_lines/unlock?label=A", %w[_method], nil ],
+    # New with part 4 of #117, for a product the shop has: "Release these lines", "Take the release back", "Ask the photos".
+    [ "patch", "/admin/products/:id/preparation/version_lines/release", %w[_method shown], nil ],
+    [ "patch", "/admin/products/:id/preparation/version_lines/withdraw", %w[_method], nil ],
+    [ "patch", "/admin/products/:id/preparation/version_lines/photos", %w[_method], nil ],
     # 43, new with #121: "Main or side" of this product alone, "Save". A form of its own beside the franchise; row 5 is as it was.
     [ "patch", "/admin/products/:id/preparation/standing", %w[_method commit standing], nil ],
     # 44, new with #51: "Give the stock back", the undo of a take-over.
@@ -375,6 +379,23 @@ RSpec.describe "The forms of a product's page", type: :request do
     PreparedProduct.joins(:sources).find_by!(prepared_product_sources: { product_id: with_letters.id }).variants.each { |variant| variant.update!(edition: variant.edition == "A" ? "B" : "A") }
     look_at(admin_product_preparation_path(with_letters), with_letters)
 
+    # Lettered products the shop has: one whose lines may be released, and then taken back; one with an open letter.
+    [ [ "A: Tokomaki", "B: Sufolaki" ], %w[A B] ].each_with_index do |values, index|
+      in_shop = supplier_listing(
+        **attributes, studio: "Shop Studio #{index}", external_id: "2#{index}", source_url: "https://www.fanaticanimestore.com/in-shop-#{index}/",
+        variants: values.map { |value| { variant_key: value[0].downcase, name: value, options: { "Version" => value }, full_price: BigDecimal("609") } }
+      )
+      theirs = prepare(in_shop).prepared
+      theirs.steps.find_by!(name: "version_lines").update!(result: {}, input_fingerprint: "a" * 64) if index == 1
+      theirs.create_shop_product!(shopify_product_id: "gid://shopify/Product/66#{index}", origin: "existing", linked_by: admin.email)
+      prepare(theirs.reload)
+      with_env("IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => AiHelpers::TEST_API_KEY) { look_at(admin_product_preparation_path(in_shop), in_shop) }
+      next if index == 1
+
+      Imports::Decisions.new(theirs.reload, by: admin.email).release_version_lines(shown: Imports::VersionLineRelease.new(theirs).digest)
+      look_at(admin_product_preparation_path(in_shop), in_shop)
+    end
+
     released do
       # Row 34: the page that confirms a push that would create the product.
       lacking = ready("New Studio")
@@ -418,7 +439,7 @@ RSpec.describe "The forms of a product's page", type: :request do
       taken_in.update!(hold: "stock_only")
       PreparedVariantSource.where(prepared_variant: taken_in.variants).delete_all
       get tab(taken_in.supplier_product)
-      # Its other forms are pinned in spec/requests/admin/stock_take_ins_spec.rb.
+      # Of this page the new form alone: "Remove link" asks another question on this hold, which this list never had.
       seen.concat(forms_of(taken_in.supplier_product).select { |_, path, _, _| path.end_with?("/pair_again") })
 
       # A successor listing proposed, on the pages of both listings (rows 31, 32), and joined (row 33).

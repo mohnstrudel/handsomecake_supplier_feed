@@ -219,6 +219,40 @@ module Admin
       end
     end
 
+    # What becomes of the released lines of a product the shop has, as one
+    # sentence (docs/IMPORT.md, "Products the shop has"). release:
+    # Imports::VersionLineRelease, whose facts say what the last reading of
+    # the shop found.
+    def version_lines_release_state(release, prepared = nil)
+      return "Not released: no push sends these lines." unless release.released?
+      return "This product was linked to another product of the shop after #{release.by} released the lines, so no push sends them. Look at them, then release them again." unless release.same_product?
+      return "The lines changed after #{release.by} released them, so no push sends them. Look at them, then release them again." unless release.same?
+      return "Released by #{release.by}, but no push sends them now: #{release.refusal}" if release.refusal
+
+      return "Released by #{release.by}. The shop's description has these lines." if release.complete?
+
+      why = release.found["problems"].to_a.reject { |problem| problem["code"] == "version_lines_release_outdated" }
+      if why.any?
+        return [ "Released by #{release.by}, but a push does not add #{release.done.value?(Imports::VersionLineRelease::THERE) ? 'them everywhere' : 'them'}.", *PlainWords::Pushes.call(why, prepared: prepared).flat_map { |finding| finding.sentences.map(&:to_s) } ].join(" ")
+      end
+
+      return "Released by #{release.by}. The app sent them to the shop, but has not seen them there since. Press #{PlainWords::READ_SHOP}." if release.unseen?
+
+      "Released by #{release.by}. A push from this page adds them, once you have seen the whole text of its dry run."
+    end
+
+    def line_language(code) = PreparedVersionLine::LANGUAGES.fetch(code.to_s) { code.to_s == "en" ? "English" : code.to_s }
+
+    # What a step of a push adds to the shop's descriptions (#117), as
+    # [["German", ["A: …", "B: …"], the whole text as a reader sees it], …];
+    # empty for every other step.
+    def released_texts(step)
+      return [] unless [ Shopify::ReleasedLines::STEP, Shopify::ReleasedLines::TRANSLATIONS_STEP ].include?(step["name"])
+
+      texts = Shopify::ReleasedLines.texts_of(ShopPush.new(steps: [ step ]))
+      texts.map { |code, text| [ line_language(code), Imports::DescriptionHtml.version_texts(step.dig("about", "added", code).to_a), Shopify::ReleasedLines.visible(text).join("\n") ] }
+    end
+
     # The photos a line was read from, by their numbers in the gallery now:
     # the row keeps their hashes, since another picture may come before them.
     def line_photos(row)

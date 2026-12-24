@@ -133,6 +133,13 @@
             <%= form.hidden_field :basis_id, value: chain.basis.id, id: nil %>
             <%= form.hidden_field :digest, value: chain.digest, id: nil %>
             <%= form.hidden_field :shop, value: shop.domain, id: nil %>
+            <%# The click is the confirmation: what it adds to a description the shop has is read here, unfolded (#117). %>
+            <% if Shopify::ReleasedLines.texts_of(chain.basis).any? %>
+              <div id="chain-released-texts">
+                <p class="text-ink">This also adds the lines of the letters you released behind the description the shop has:</p>
+                <% chain.basis.steps.each do |step| %><%= render "admin/shop/released_texts", step: step, unfolded: true %><% end %>
+              </div>
+            <% end %>
             <%# A button element, not an input: its words wrap on a narrow screen, whatever the length of the shop's domain. %>
             <%= form.button chain.label(shop.domain), type: "submit", name: nil, class: "btn btn-danger" %>
             <p class="text-xs text-muted">

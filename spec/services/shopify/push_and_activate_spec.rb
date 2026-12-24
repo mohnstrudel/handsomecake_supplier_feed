@@ -1447,8 +1447,12 @@ RSpec.describe Shopify::PushAndActivate do
     source = Rails.root.join("app/services/shopify/push.rb").read
     apply = source[/def apply\(completion\).*?\n    end\n/m]
 
-    expect(apply.scan(/parts\["(\w+)"\]/).flatten.sort).to eq(described_class::SENT_BY.keys.sort)
-    expect(described_class::SENT_BY.values.flatten.uniq - source.scan(/(?:mutate|step)\((?:media\.any\? \? )?"(\w+)"(?: : "(\w+)")?/).flatten.compact).to be_empty
+    # The lines of the letters are no part of a completion: their two steps have constants (#117).
+    lines = [ Shopify::ReleasedLines::STEP, Shopify::ReleasedLines::TRANSLATIONS_STEP ]
+    expect(apply).to include("write_released_lines(id)")
+    expect(described_class::SENT_BY[Shopify::ReleasedLines::FIELD]).to eq(lines)
+    expect(apply.scan(/parts\["(\w+)"\]/).flatten.sort).to eq((described_class::SENT_BY.keys - [ Shopify::ReleasedLines::FIELD ]).sort)
+    expect(described_class::SENT_BY.values.flatten.uniq - lines - source.scan(/(?:mutate|step)\((?:media\.any\? \? )?"(\w+)"(?: : "(\w+)")?/).flatten.compact).to be_empty
   end
 
   it "sends a person to the page's dry run a refusal names" do
