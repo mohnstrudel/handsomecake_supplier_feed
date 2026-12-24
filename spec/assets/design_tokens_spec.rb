@@ -6,7 +6,7 @@ require "rails_helper"
 # colour is written outside tokens.css, and that the bridge for the pages not
 # yet rebuilt only shrinks.
 RSpec.describe "The design tokens" do
-  VIEWS_THAT_NAME_ZINC = 19
+  VIEWS_THAT_NAME_ZINC = 0
 
   PALETTE = /\b(?:zinc|slate|gray|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/
 
@@ -187,6 +187,17 @@ RSpec.describe "The design tokens" do
 
     expect(views.size).to eq(17)
     expect(views.select { |file| file.read.match?(PALETTE) }.map { |file| file.basename.to_s }).to eq([])
+  end
+
+  # The further pages are rebuilt (#111, step 5): the settings, the runs, the syncs, the franchises, the connected apps, the
+  # instructions for descriptions, the sign-in and the OAuth pages, with the helpers that word them.
+  it "finds no colour of Tailwind's own palette in the further pages" do
+    views = Rails.root.glob("app/views/admin/{settings,import_runs,sync_runs,franchises,connected_apps,description_instructions,sessions}/*.erb") +
+            Rails.root.glob("app/views/oauth/authorizations/*.erb") + Rails.root.glob("app/views/layouts/admin_login.html.erb")
+    helpers = %w[settings_helper runs_helper franchises_helper inventory_files_helper].map { |helper| Rails.root.join("app/helpers/admin/#{helper}.rb") }
+
+    expect(views.size).to be >= 29
+    expect((views + helpers).select { |file| file.read.match?(PALETTE) }.map { |file| file.relative_path_from(Rails.root).to_s }).to eq([])
   end
 
   # No view under the product's pages is left out of that list: a new partial is rebuilt from its first line.

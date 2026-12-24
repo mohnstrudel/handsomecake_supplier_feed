@@ -89,6 +89,14 @@ RSpec.describe "The stylesheet", type: :request do
     expect(css.scan(/\[data-(?:sidebar|drawer)="?[a-z]+"?\]/).uniq).to eq([ '[data-drawer="open"]' ])
   end
 
+  # docs/design/README.md, "The further pages".
+  it "holds the components of the further pages" do
+    classes = %w[table-frame table-stack cell-wide table-top table-scroll table-runs count-some count-bad facts code-box steps run-figure
+                 wait-list page-jumps choice row-link prompt-frame franchise-cell]
+
+    expect(classes.reject { |name| css.match?(/\.#{name}[\s,:{>]/) }).to be_empty
+  end
+
   # The dashboard (#77, PR 2; docs/design/README.md, "Components").
   it "holds the components of the dashboard" do
     classes = %w[pill status-line status-dot status-dot-good status-dot-warn status-dot-bad stat stat-info stat-review stat-error stat-success
