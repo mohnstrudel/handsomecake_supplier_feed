@@ -24,7 +24,18 @@ module StockFileHelpers
     walks = catalogue_walks(supplier)
     catalogue_card("【PRE-ORDER】Nimbus Studio 1:6 Mira", id: 101, walk: walks.last)
     store_inventory(rows, at: 7.days.ago)
+    export_header
     walks
+  end
+
+  # The first line of the shop's own export, as a person pasted it.
+  def export_header(names = InventoryFiles::Csv::HEADERS + [ "HS Code", "COO", "Bin name" ]) = InventoryHeader.create!(names: names, saved_by: "anna@example.com")
+
+  # A person looked at all there is of a kind.
+  def looked_at(kind)
+    return stock_maker.confirm(kind, digest: InventoryFiles::Maker.digest(stock_plan.shown(kind))) unless kind == "units"
+
+    stock_maker.confirm_units(stock_plan.shown("units").first(InventoryConfirmation::PAGE).map { |entry| InventoryFiles::Maker.digest([ entry ]) })
   end
 
   # A purchase of a variant of the shop by the shop's own numbers.
@@ -32,8 +43,11 @@ module StockFileHelpers
     storemate_row(id, shopify_product_id: product, shopify_variant_id: variant, product_id: storemate.first, variant_id: storemate.last, **changes)
   end
 
-  # An export of StoreMate that a person put in use. sales: nil without the second file.
-  def use_export(rows, sales: [], at: Time.current)
+  # A sale that touches no variant of the examples, so that the second file names its time.
+  ELSEWHERE = [ [ 999, nil, 1 ] ].freeze
+
+  # An export of StoreMate that a person put in use. sales: nil without the second file, [] with its header alone.
+  def use_export(rows, sales: ELSEWHERE, at: Time.current)
     decide_warehouses
     upload = Stock::Storemate::Intake.new(by: "owner@example.com").call(purchases: storemate_file(storemate_csv(rows)), sales: sales && storemate_file(unlinked_sales_csv(sales, at: at.utc.iso8601)))
     upload.use!(by: "owner@example.com")
@@ -55,11 +69,12 @@ module StockFileHelpers
     store_inventory(rows, at: at).tap { |reading| InventoryFiles::Check.note!(Admin::InventoryList.new({}, reading: reading), now: at) }
   end
 
-  # A try with Orrin that worked: made, imported, and found by the next reading. Leaves the time a minute later.
+  # A try with Orrin that worked: made, imported, and found by the next reading; and a person looked through the class. Leaves the time a minute later.
   def tried(rows: shop_rows)
     file = stock_maker.one_product("gid://shopify/Product/1")
     travel 1.minute
     read_shop_again([ file_row(1, "Orrin", sku: "ORRIN", level: [ 0, 1, 1 ]), *rows.drop(1) ])
+    looked_at("products")
     file.reload
   end
 

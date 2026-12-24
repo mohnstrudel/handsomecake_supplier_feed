@@ -8,7 +8,8 @@
     <ul class="list-disc space-y-0.5 pl-5">
       <% plan.unreadable.each do |card| %><li><%= external_link(card.title.presence || "Listing #{card.external_id}", card.url, class: "underline") %></li><% end %>
     </ul>
-    <% if (row = plan.listings_confirmation) %>
+    <% if plan.looked_at?("listings") %>
+      <% row = InventoryConfirmation.latest("listings") %>
       <p class="note note-success"><%= row.confirmed_by %> looked at these <%= timestamp(row.created_at) %>. This counts until another such listing appears or one gets a new title.</p>
     <% else %>
       <%= button_to "I have looked at #{plan.unreadable.one? ? 'this listing' : "these #{plan.unreadable.size} listings"}", looked_at_admin_shop_inventory_files_path,

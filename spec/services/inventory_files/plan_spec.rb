@@ -185,7 +185,7 @@ RSpec.describe InventoryFiles::Plan do
       ready(purchases: [ *usual_purchases, stray ])
       expect(stock_plan.blockers).to eq([ :units_not_looked_at ])
 
-      stock_maker.confirm("units", digest: InventoryFiles::Maker.digest(stock_plan.shown("units")))
+      looked_at("units")
       expect(stock_plan.blockers).to eq([])
 
       use_export([ *usual_purchases, stray ])
@@ -194,10 +194,72 @@ RSpec.describe InventoryFiles::Plan do
       expect(stock_plan.blockers).to eq([ :units_not_looked_at ])
     end
 
+    it "asks again for a purchase that was looked at and has more units now, or units where it had none, and not for one with fewer" do
+      stray = ->(free) { storemate_row(8, variant_sku: "STRAY", amount: 5, units: storemate_units(free: free)) }
+      ready(purchases: [ *usual_purchases, stray.(0) ])
+      asked = ->(free) { use_export([ *usual_purchases, stray.(free) ]) && stock_plan.blockers.include?(:units_not_looked_at) }
+      looked_at("units")
+      expect(asked.(0)).to be(false)
+      expect(asked.(2)).to be(true)
+      looked_at("units")
+      expect([ asked.(2), asked.(1), asked.(3) ]).to eq([ false, false, true ])
+    end
+
+    it "takes a purchase that got another title or SKU for one nobody has looked at" do
+      ready(purchases: [ *usual_purchases, storemate_row(8, variant_sku: "STRAY", units: storemate_units(free: 1)) ])
+      looked_at("units")
+      [ { variant_sku: "STRAY-2" }, { variant_sku: "STRAY", product_full_title: "Made-up Other" } ].each do |change|
+        use_export([ *usual_purchases, storemate_row(8, units: storemate_units(free: 1), **change) ])
+        expect(stock_plan.blockers).to eq([ :units_not_looked_at ])
+      end
+    end
+
+    it "waits until every page of them was looked at, the most free units first and what cannot be read last" do
+      strays = (1..60).map { |id| storemate_row(100 + id, product_full_title: "Made-up Stray #{id}", variant_sku: "S-#{id}", variant_id: 700 + id, units: storemate_units(free: id % 3)) }
+      strays.each { |row| row["amount"] = 2 }
+      ready(purchases: [ *usual_purchases, *strays, storemate_row(9, amount: "x") ])
+      expect(stock_plan.unplaced.map { |entry| entry.read? ? entry.free.to_i : :unread }).to eq([ 2 ] * 20 + [ 1 ] * 20 + [ 0 ] * 20 + [ :unread ])
+
+      looked_at("units")
+      expect([ stock_plan.unplaced_open.size, stock_plan.blockers ]).to eq([ 11, [ :units_not_looked_at ] ])
+      stock_maker.confirm_units(stock_plan.unplaced_open.map { |entry| InventoryFiles::Maker.digest([ stock_plan.shown_unit(entry) ]) })
+      expect([ stock_plan.unplaced_open.size, stock_plan.blockers ]).to eq([ 0, [] ])
+    end
+
+    it "names no unit without a product before the shop was read, or read completely: every purchase would be one" do
+      use_export([ *usual_purchases, storemate_row(8, variant_sku: "STRAY", units: storemate_units(free: 1)) ])
+      ShopInventoryReading.current.update_columns(variants_count: 99)
+      expect([ stock_plan.unplaced, stock_plan.blockers & %i[reading_partly units_not_looked_at] ]).to eq([ [], [ :reading_partly ] ])
+      ShopInventoryReading.current.update_columns(shop_domain: "another-shop.myshopify.com")
+      expect([ stock_plan.unplaced, stock_plan.blockers & %i[no_reading units_not_looked_at] ]).to eq([ [], [ :no_reading ] ])
+    end
+
+    it "takes a second file with its header alone only on a person's word, and asks again with the next upload" do
+      ready(sales: [])
+      expect([ stock_plan.sales_unsure?, stock_plan.blockers ]).to eq([ true, [ :sales_not_confirmed ] ])
+      looked_at("sales")
+      expect(stock_plan.blockers).to eq([])
+      use_export(usual_purchases, sales: [])
+      expect(stock_plan.blockers).to eq([ :sales_not_confirmed ])
+
+      # With a time of its own, or without the file, there is nothing to say.
+      use_export(usual_purchases)
+      expect([ stock_plan.sales_unsure?, stock_plan.blockers ]).to eq([ false, [] ])
+      use_export(usual_purchases, sales: nil)
+      expect([ stock_plan.sales_unsure?, stock_plan.blockers ]).to eq([ false, [] ])
+    end
+
+    it "makes no file before the first line of the shop's own export was pasted" do
+      ready
+      InventoryHeader.delete_all
+
+      expect(stock_plan.blockers).to eq([ :no_header ])
+    end
+
     it "asks to look at a row of the export that could not be read, and again with the next export" do
       broken = storemate_row(8, amount: "x")
       ready(purchases: [ *usual_purchases, broken ])
-      stock_maker.confirm("units", digest: InventoryFiles::Maker.digest(stock_plan.shown("units")))
+      looked_at("units")
       expect(stock_plan.blockers).to eq([])
 
       use_export([ *usual_purchases, broken ])
@@ -207,12 +269,54 @@ RSpec.describe InventoryFiles::Plan do
 
   describe "the conditions of the whole file" do
     it "asks for a try with one product first" do
-      expect(ready.whole_blockers).to eq([ :not_tried ])
+      expect(ready.whole_blockers).to eq([ :not_tried, :products_not_looked_at ])
       tried
       use_export(usual_purchases)
 
       expect(stock_plan.whole_blockers).to eq([])
       expect(numbers(stock_plan)).to eq(21 => [ 5, 1 ])
+    end
+
+    it "takes a try for the names of the columns as they are now" do
+      ready
+      tried
+      export_header(InventoryFiles::Csv::HEADERS.map { |name| name.sub("Option1", "Option 1") })
+      expect(stock_plan.worked).to be_nil
+      # Another column the file does not have changes nothing.
+      export_header(InventoryFiles::Csv::HEADERS + [ "Variant Packed Length" ])
+      expect(stock_plan.worked).to be_present
+    end
+
+    it "closes the whole file again after a later try that failed, or an undo of the one that worked" do
+      ready
+      first = tried
+      use_export(usual_purchases)
+      later = stock_maker.one_product("gid://shopify/Product/2")
+      expect(stock_plan.worked).to eq(first)
+      travel 1.minute
+      read_shop_again([ file_row(1, "Orrin", sku: "ORRIN", level: [ 0, 1, 1 ]), *shop_rows(regular: [ 3, 3, 0 ]).drop(1) ])
+      expect([ later.reload.worked?, stock_plan.worked ]).to eq([ false, nil ])
+      # The number the file said arrives with a later reading.
+      travel 1.minute
+      done = [ file_row(1, "Orrin", sku: "ORRIN", level: [ 0, 1, 1 ]), *shop_rows(regular: [ 1, 1, 0 ]).drop(1) ]
+      read_shop_again(done)
+      expect(stock_plan.worked).to eq(later)
+
+      stock_maker.reverse(later)
+      expect(stock_plan.worked).to be_nil
+    end
+
+    it "asks to look through the class, and again when a product is added to it, not when one leaves" do
+      ready
+      tried
+      expect(stock_plan.whole_blockers).to eq([])
+      expect(InventoryConfirmation.latest("products")).to have_attributes(shown_count: 2, confirmed_by: "anna@example.com")
+      card = catalogue_card("【PRE-ORDER】Nimbus Studio 1:6 Tavi", id: 102, walk: CatalogWalk.last)
+      expect([ stock_plan.no_longer_listed.size, stock_plan.whole_blockers ]).to eq([ 1, [] ])
+      CatalogCard.where(id: card.id).delete_all
+      CatalogCard.where(external_id: "101").update_all(title: "【PRE-ORDER】Nimbus Studio 1:6 Vale")
+
+      expect([ stock_plan.no_longer_listed.size, stock_plan.whole_blockers ]).to eq([ 3, [ :products_not_looked_at ] ])
     end
 
     it "takes a try for this shop, this location by its name, and today's columns only" do
@@ -251,7 +355,7 @@ RSpec.describe InventoryFiles::Plan do
   describe "the size" do
     it "takes whole products as far as Shopify's limit allows, and says how many are left" do
       plan = ready
-      full = InventoryFiles::Csv.generate(plan.rows, location: "Main Warehouse").bytesize
+      full = InventoryFiles::Csv.generate(plan.rows, location: "Main Warehouse", columns: plan.header.columns).bytesize
 
       expect(plan.file_rows(limit: full).then { |rows, left| [ rows.size, left ] }).to eq([ 2, 0 ])
       expect(plan.file_rows(limit: full - 1).then { |rows, left| [ rows.map(&:shopify_product_id), left ] }).to eq([ [ orrin ], 1 ])

@@ -20,6 +20,7 @@
   <div class="max-w-3xl space-y-2 px-4 pb-4 text-sm text-ink">
     <p>Many older products are still on sale although the supplier no longer lists them, so you could sell something nobody can deliver. For each product under <%= link_to "“No longer listed”", admin_shop_inventory_path(tab: "no_longer_listed", anchor: "list"), class: "underline" %>, the file sets what customers can buy to the units you have free in StoreMate. If you have none, it becomes 0.</p>
     <p>Units that customers have already ordered stay covered. Products the supplier still lists, products that are “Not clear” or left out, and products whose stock the app keeps are never in the file.</p>
+    <p class="note note-review" id="cancelled"><%= Admin::InventoryFilesHelper::CANCELLED %></p>
     <ol class="list-decimal space-y-1 pl-5">
       <li>Make sure everything below is in place.</li>
       <li>Try it with one product, and let the app check the result.</li>
@@ -34,8 +35,9 @@
     <% checks = {
          "The shop, read today" => [ plan.blockers & %i[no_reading reading_old reading_partly], (safe_join([ "Read ", timestamp(reading.finished_at), ", at the location “#{reading.location_name}”." ]) if reading) ],
          "The supplier's catalogue, read twice" => [ plan.blockers & %i[no_basis], ("#{pluralize(number_with_delimiter(plan.no_longer_listed.size), 'product')} #{plan.no_longer_listed.size == 1 ? 'is' : 'are'} “No longer listed”." if reading) ],
-         "Your units, from StoreMate" => [ plan.blockers & %i[no_upload upload_old upload_partly warehouse_undecided], (safe_join([ "Export of ", timestamp(upload.as_of), upload.sales_given ? ", with the open sales." : ". The second file with the open sales is missing, so variants you have free units of are not in the file." ]) if upload) ],
-         "Units without a product, looked at" => [ plan.blockers & %i[units_not_looked_at], (if upload then plan.unplaced.empty? ? "Every free unit belongs to a product of the shop." : "#{pluralize(plan.unplaced.size, 'entry')} looked at." end) ]
+         "Your units, from StoreMate" => [ plan.blockers & %i[no_upload upload_old upload_partly warehouse_undecided sales_not_confirmed], (safe_join([ "Export of ", timestamp(upload.as_of), upload.sales_given ? ", with the second file." : ". The second file with the open sales is missing, so variants you have free units of are not in the file." ]) if upload) ],
+         "Your shop's columns, pasted" => [ plan.blockers & %i[no_header], ("The file uses the names of your own export." if plan.header) ],
+         "Units without a product, looked at" => [ plan.blockers & %i[units_not_looked_at], (if upload && reading then plan.unplaced.empty? ? "Every free unit belongs to a product of the shop." : "#{pluralize(plan.unplaced.size, 'entry')} looked at." end) ]
        } %>
     <% checks.each do |name, (missing, fine)| %>
       <li class="flex flex-wrap items-start gap-x-3 gap-y-1 py-3" data-check="<%= name.parameterize %>">
@@ -44,9 +46,11 @@
       </li>
     <% end %>
   </ul>
-  <p class="px-4 pb-4 text-sm text-muted">Order matters: first <%= link_to "read the shop's inventory", admin_shop_inventory_path, class: "underline" %>, then upload the two StoreMate files on the page <%= link_to "Purchases", admin_storemate_uploads_path, class: "underline" %>. Before you export, check that StoreMate already shows your latest orders: a unit just sold would otherwise count as free.</p>
+  <p class="px-4 pb-4 text-sm text-muted">Order matters: first <%= link_to "read the shop's inventory", admin_shop_inventory_path, class: "underline" %>, then export both files anew in StoreMate and upload them on the page <%= link_to "Purchases", admin_storemate_uploads_path, class: "underline" %>. Before you export, check that StoreMate already shows your latest orders: a unit just sold would otherwise count as free. <%= Admin::InventoryFilesHelper::SECOND_FILE %></p>
 </section>
 
+<%= render "admin/inventory_files/columns", header: plan.header %>
+<%= render "admin/inventory_files/sales", plan: plan if plan.sales_unsure? %>
 <%= render "admin/inventory_files/units", plan: plan if plan.unplaced.any? %>
 
 <% if reading && upload && plan.no_longer_listed.any? %>
@@ -107,6 +111,7 @@
   </div>
 </section>
 
+<%= render "admin/inventory_files/products", plan: plan if plan.no_longer_listed.any? %>
 <%= render "admin/inventory_files/listings", plan: plan if plan.unreadable.any? %>
 
 <section class="card mt-5" id="whole">
@@ -122,7 +127,7 @@
     <% else %>
       <p class="max-w-3xl"><%= pluralize(number_with_delimiter(plan.rows.size), "variant") %> of <%= pluralize(number_with_delimiter(plan.products.size), "product") %>. Making the file changes nothing yet: you can look through every row before you download it. Import it soon after, best within the hour.</p>
       <% if (late = plan.left_out[:export_before]) %>
-        <p class="note note-review" id="export-first"><%= pluralize(number_with_delimiter(late.size), "variant") %> with free units of your own would be left out, because the StoreMate export is older than the reading of the shop. Upload both StoreMate files again on the page <%= link_to "Purchases", admin_storemate_uploads_path, class: "underline" %> first, then make the file.</p>
+        <p class="note note-review" id="export-first"><%= pluralize(number_with_delimiter(late.size), "variant") %> with free units of your own would be left out, because the StoreMate export is older than the reading of the shop. First export both files anew in StoreMate and upload them on the page <%= link_to "Purchases", admin_storemate_uploads_path, class: "underline" %>, then make the file.</p>
       <% end %>
       <%= button_to "Make the whole file", admin_shop_inventory_files_path, params: { kind: "whole" }, class: "btn btn-primary" %>
     <% end %>

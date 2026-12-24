@@ -22,6 +22,7 @@ module InventoryFiles
     end
 
     def reading = @list.reading
+    def header = defined?(@header) ? @header : @header = InventoryHeader.current
 
     def blockers
       @blockers ||= [
@@ -30,7 +31,8 @@ module InventoryFiles
         (:reading_old if reading&.old?(@now)),
         (:reading_partly if reading && @list.variants.size != reading.variants_count),
         (:reading_before if reading && !Check.after?(reading, @file)),
-        (:other_location if reading && !Check.same_place?(reading, @file))
+        (:other_location if reading && !Check.same_place?(reading, @file)),
+        (:no_header unless header)
       ].compact.freeze
     end
 

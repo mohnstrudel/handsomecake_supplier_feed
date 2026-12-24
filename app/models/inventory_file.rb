@@ -17,12 +17,13 @@ class InventoryFile < ApplicationRecord
   CHANGED_LISTED = 100
 
   belongs_to :reading, class_name: "ShopInventoryReading", foreign_key: :shop_inventory_reading_id, inverse_of: false
+  belongs_to :header, class_name: "InventoryHeader", foreign_key: :inventory_header_id, inverse_of: false
   belongs_to :checked_reading, class_name: "ShopInventoryReading", optional: true
   belongs_to :storemate_upload, optional: true
   belongs_to :reverse_of, class_name: "InventoryFile", optional: true
   has_many :rows, -> { order(:id) }, class_name: "InventoryFileRow", inverse_of: :file
 
-  attr_readonly :kind, :made_by, :shop_domain, :format, :shop_inventory_reading_id, :storemate_upload_id, :reverse_of_id, :location_id, :location_name,
+  attr_readonly :kind, :made_by, :shop_domain, :format, :shop_inventory_reading_id, :inventory_header_id, :storemate_upload_id, :reverse_of_id, :location_id, :location_name,
                 :rows_count, :beside, :postponed, :created_at
 
   validates :kind, inclusion: { in: KINDS }
@@ -36,10 +37,17 @@ class InventoryFile < ApplicationRecord
 
   KINDS.each { |name| define_method(:"#{name}?") { kind == name } }
 
-  # The latest try that worked in this shop, at this location, with the columns a file has now, or nil.
-  def self.worked(shop_domain:, location_id:, location_name:, format: InventoryFiles::Csv::FORMAT)
-    where(kind: "one_product", shop_domain: shop_domain, location_id: location_id, location_name: location_name, format: format).recent.detect(&:worked?)
+  # The try that counts: the latest one a reading was compared with, in this
+  # shop and at this location, where it worked with the columns a file has
+  # now and no undo was made of it; or nil. A later try that failed ends an
+  # earlier one that worked.
+  def self.worked(shop_domain:, location_id:, location_name:, columns:, format: InventoryFiles::Csv::FORMAT)
+    try = where(kind: "one_product", shop_domain: shop_domain, location_id: location_id).where.not(checked_at: nil).recent.first
+    try if try && try.location_name == location_name && try.format == format && try.header.columns == columns && try.worked? && try.undone_by.nil?
   end
+
+  # The latest file that puts back what this one changed, imported or not.
+  def undone_by = self.class.where(reverse_of_id: id).recent.first
 
   # { outcome => rows }, nil for the rows no reading was compared with yet.
   def outcomes = @outcomes ||= rows.unscope(:order).group(:outcome).count

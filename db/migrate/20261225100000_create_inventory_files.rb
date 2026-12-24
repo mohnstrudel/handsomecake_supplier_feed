@@ -11,11 +11,20 @@
 #   compares with. It is dropped once the check is over.
 # * inventory_file_rows: one row per line of a file, with the numbers it
 #   was worked out from and what the check found.
-# * inventory_confirmations: a person looked at the listings, or at
-#   StoreMate's units, the code cannot assign. Rows are only added; the
-#   latest of a kind holds as long as nothing new appears.
+# * inventory_headers: the first line of the shop's own export, the names of
+#   its columns alone. Rows are only added; the latest holds.
+# * inventory_confirmations: a person looked at what the code cannot decide
+#   (InventoryConfirmation). Rows are only added.
 class CreateInventoryFiles < ActiveRecord::Migration[8.1]
   def change
+    create_table :inventory_headers do |t|
+      t.jsonb :names, null: false
+      t.string :saved_by, null: false
+      t.datetime :created_at, null: false
+
+      t.check_constraint "jsonb_typeof(names) = 'array' AND jsonb_array_length(names) > 0", name: "inventory_headers_names_columns"
+    end
+
     create_table :inventory_files do |t|
       t.string :kind, null: false
       t.string :made_by, null: false
@@ -23,6 +32,7 @@ class CreateInventoryFiles < ActiveRecord::Migration[8.1]
       # Which columns the file had (InventoryFiles::Csv::FORMAT): a try holds for the same ones only.
       t.integer :format, null: false
       t.references :shop_inventory_reading, null: false, foreign_key: true, index: false
+      t.references :inventory_header, null: false, foreign_key: true, index: false
       t.references :storemate_upload, foreign_key: true, index: false
       t.references :reverse_of, foreign_key: { to_table: :inventory_files }
       t.string :location_id, null: false
@@ -88,7 +98,7 @@ class CreateInventoryFiles < ActiveRecord::Migration[8.1]
       t.datetime :created_at, null: false
 
       t.index %i[kind id]
-      t.check_constraint "kind IN ('listings', 'units')", name: "inventory_confirmations_kind_known"
+      t.check_constraint "kind IN ('listings', 'units', 'products', 'sales')", name: "inventory_confirmations_kind_known"
       t.check_constraint "shown_count > 0", name: "inventory_confirmations_shows_something"
     end
   end

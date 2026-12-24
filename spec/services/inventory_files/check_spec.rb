@@ -84,7 +84,7 @@ RSpec.describe InventoryFiles::Check do
 
   it "takes no undo and no whole file for a try" do
     found(orrin([ 0, 1, 1 ]), *rest)
-    worked = -> { InventoryFile.worked(shop_domain: file.shop_domain, location_id: file.location_id, location_name: file.location_name) }
+    worked = -> { InventoryFile.worked(shop_domain: file.shop_domain, location_id: file.location_id, location_name: file.location_name, columns: file.header.columns) }
     expect(worked.call).to eq(file)
 
     [ { kind: "whole" }, { kind: "reverse", reverse_of_id: file.id, storemate_upload_id: nil } ].each do |other|

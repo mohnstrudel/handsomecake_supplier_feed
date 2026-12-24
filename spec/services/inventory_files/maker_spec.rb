@@ -21,9 +21,9 @@ RSpec.describe InventoryFiles::Maker do
 
   def numbers(file) = file.rows.to_h { |row| [ row.shopify_variant_id[/\d+\z/].to_i, [ row.on_hand_current, row.on_hand_new ] ] }
 
-  # Every table but the three of the stock file, row by row.
+  # Every table but the four of the stock file, row by row.
   def everything_else
-    ApplicationRecord.connection.tables.sort.without("inventory_files", "inventory_file_rows", "inventory_confirmations", "schema_migrations", "ar_internal_metadata").to_h do |table|
+    ApplicationRecord.connection.tables.sort.without("inventory_files", "inventory_file_rows", "inventory_confirmations", "inventory_headers", "schema_migrations", "ar_internal_metadata").to_h do |table|
       [ table, ApplicationRecord.connection.select_all("SELECT * FROM #{ApplicationRecord.connection.quote_table_name(table)} ORDER BY 1").to_a ]
     end
   end
@@ -33,7 +33,7 @@ RSpec.describe InventoryFiles::Maker do
       file = stock_maker.one_product(orrin)
 
       expect(file).to have_attributes(
-        kind: "one_product", made_by: "anna@example.com", created_at: now, shop_domain: ShopifyHelpers::SHOP, format: InventoryFiles::Csv::FORMAT, reading: ShopInventoryReading.current,
+        kind: "one_product", made_by: "anna@example.com", created_at: now, shop_domain: ShopifyHelpers::SHOP, format: InventoryFiles::Csv::FORMAT, reading: ShopInventoryReading.current, header: InventoryHeader.current,
         storemate_upload: StoremateUpload.current, location_id: "gid://shopify/Location/11", location_name: "Main Warehouse", rows_count: 1, beside: {}, postponed: 0,
         others: { "21" => 5, "22" => 0, "3" => 4 }, checked_at: nil
       )
@@ -59,7 +59,7 @@ RSpec.describe InventoryFiles::Maker do
 
   describe "#whole" do
     it "is refused before a try worked, and has every row after it" do
-      expect(refusal { stock_maker.whole }).to eq([ :not_tried ])
+      expect(refusal { stock_maker.whole }).to eq([ :not_tried, :products_not_looked_at ])
       tried
       use_export(usual_purchases)
 
@@ -128,13 +128,49 @@ RSpec.describe InventoryFiles::Maker do
       expect { row.destroy! }.to raise_error(ActiveRecord::ReadOnlyRecord)
     end
 
+    it "keeps of the units what the page showed and nothing else, and nothing where one is another by now or too many are named" do
+      strays = (1..52).map { |id| storemate_row(100 + id, product_full_title: "Made-up Stray #{id}", variant_sku: "S-#{id}", variant_id: 700 + id, units: storemate_units(free: 1)) }
+      use_export([ *usual_purchases, *strays ])
+      digests = stock_plan.shown("units").map { |entry| described_class.digest([ entry ]) }
+
+      row = stock_maker.confirm_units(digests.first(2))
+      expect([ row.shown_count, row.shown.map { |entry| entry["id"] } ]).to eq([ 2, stock_plan.unplaced.first(2).map(&:id) ])
+      [ [], digests.first(51), [ digests[5], "0" * 24 ] ].each { |seen| expect(refusal { stock_maker.confirm_units(seen) }).to eq([ :shown_changed ]) }
+      expect { stock_maker.confirm("units", digest: "any") }.to raise_error(ArgumentError)
+      expect(InventoryConfirmation.count).to eq(1)
+    end
+
+    it "keeps nothing before the shop was read, or read completely" do
+      use_export([ *usual_purchases, storemate_row(8, variant_sku: "STRAY", units: storemate_units(free: 1)) ])
+      seen = [ digest("units") ]
+      ShopInventoryReading.current.update_columns(variants_count: 99)
+      expect(refusal { stock_maker.confirm_units(seen) }).to eq([ :reading_partly ])
+      ShopInventoryReading.current.update_columns(shop_domain: "another-shop.myshopify.com")
+      expect(refusal { stock_maker.confirm_units(seen) }).to eq([ :no_reading ])
+      expect(refusal { stock_maker.confirm("products", digest: digest("products")) }).to eq([ :no_reading ])
+      expect(InventoryConfirmation.count).to eq(0)
+    end
+
     it "keeps nothing where the page showed another list, or where there is nothing to look at" do
       seen = digest
       catalogue_card("【PRE-ORDER】星空 1:6 ラム", id: 502, walk: CatalogWalk.last)
 
       expect(refusal { stock_maker.confirm("listings", digest: seen) }).to eq([ :shown_changed ])
-      expect(refusal { stock_maker.confirm("units", digest: digest("units")) }).to eq([ :shown_changed ])
+      expect(refusal { stock_maker.confirm("sales", digest: digest("sales")) }).to eq([ :shown_changed ])
       expect(InventoryConfirmation.count).to eq(0)
+    end
+  end
+
+  describe "#save_header" do
+    it "keeps the names of the columns, who and when, and nothing of a line that is refused" do
+      row = stock_maker.save_header("Handle,Title,Option 1 Name,Option 1 Value,Option 2 Name,Option 2 Value,Option 3 Name,Option 3 Value,SKU,HS Code,Location,On hand (current),On hand (new)")
+
+      expect(row).to have_attributes(saved_by: "anna@example.com", created_at: now, left_out: [ "HS Code" ])
+      expect(InventoryHeader.current).to eq(row)
+      expect(refusal { stock_maker.save_header("made-up-orrin,Made-up,Title,Default Title") }).to eq([ :header_missing ])
+      expect(InventoryHeader.count).to eq(2)
+      expect { row.update!(saved_by: "ben@example.com") }.to raise_error(ActiveRecord::ReadOnlyRecord)
+      expect { row.destroy! }.to raise_error(ActiveRecord::ReadOnlyRecord)
     end
   end
 
@@ -142,11 +178,16 @@ RSpec.describe InventoryFiles::Maker do
     let(:file) { stock_maker.one_product(orrin) }
 
     it "gives the file as it was kept" do
-      expect(stock_maker.text(file)).to eq(InventoryFiles::Csv.generate(file.rows, location: "Main Warehouse"))
+      expect(stock_maker.text(file)).to eq(InventoryFiles::Csv.generate(file.rows, location: "Main Warehouse", columns: file.header.columns))
       # A file with the columns of an earlier version is not written with today's.
       InventoryFile.where(id: file.id).update_all(format: 0)
       expect(refusal { stock_maker.text(file.reload) }).to eq([ :file_out_of_date ])
       InventoryFile.where(id: file.id).update_all(format: InventoryFiles::Csv::FORMAT)
+      # Nor one made with other names than the shop's export has by now.
+      export_header(InventoryFiles::Csv::HEADERS.map { |name| name.sub("Option1", "Option 1") })
+      expect(refusal { stock_maker.text(file) }).to eq([ :file_out_of_date ])
+      expect(stock_maker.text(stock_maker.one_product(orrin)).lines.first).to start_with("Handle,Title,Option 1 Name,Option 1 Value,Option2 Name")
+      export_header
       expect(stock_maker.text(file.reload).lines.last).to eq("made-up-orrin,Made-up Saga - Orrin | by Nimbus Studio,Title,Default Title,,,,,ORRIN,Main Warehouse,,0,1,2,3,1\n")
     end
 
@@ -228,6 +269,9 @@ RSpec.describe InventoryFiles::Maker do
       file = tried
       ShopInventoryItem.where(shopify_variant_id: "gid://shopify/ProductVariant/3").delete_all
       expect(refusal { stock_maker.reverse(file) }).to eq([ :reading_partly ])
+      allow(InventoryHeader).to receive(:current).and_return(nil)
+      expect(InventoryFiles::Reversal.new(list: shop_list, file: file).blockers).to eq([ :reading_partly, :no_header ])
+      allow(InventoryHeader).to receive(:current).and_call_original
       ShopInventoryReading.update_all(shop_domain: "another-shop.myshopify.com")
       expect(refusal { stock_maker.reverse(file) }).to eq([ :no_reading ])
     end

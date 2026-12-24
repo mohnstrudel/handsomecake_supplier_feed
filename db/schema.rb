@@ -453,7 +453,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_100000) do
     t.string "confirmed_by", null: false
     t.datetime "created_at", null: false
     t.index ["kind", "id"], name: "index_inventory_confirmations_on_kind_and_id"
-    t.check_constraint "kind::text = ANY (ARRAY['listings'::character varying, 'units'::character varying]::text[])", name: "inventory_confirmations_kind_known"
+    t.check_constraint "kind::text = ANY (ARRAY['listings'::character varying, 'units'::character varying, 'products'::character varying, 'sales'::character varying]::text[])", name: "inventory_confirmations_kind_known"
     t.check_constraint "shown_count > 0", name: "inventory_confirmations_shows_something"
   end
 
@@ -489,6 +489,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_100000) do
     t.string "shop_domain", null: false
     t.integer "format", null: false
     t.bigint "shop_inventory_reading_id", null: false
+    t.bigint "inventory_header_id", null: false
     t.bigint "storemate_upload_id"
     t.bigint "reverse_of_id"
     t.string "location_id", null: false
@@ -512,6 +513,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_100000) do
     t.check_constraint "kind::text = ANY (ARRAY['one_product'::character varying, 'whole'::character varying, 'reverse'::character varying]::text[])", name: "inventory_files_kind_known"
     t.check_constraint "location_id::text ~ '^gid://shopify/Location/[0-9]+$'::text", name: "inventory_files_location_is_a_location"
     t.check_constraint "rows_count > 0", name: "inventory_files_says_something"
+  end
+
+  create_table "inventory_headers", force: :cascade do |t|
+    t.jsonb "names", null: false
+    t.string "saved_by", null: false
+    t.datetime "created_at", null: false
+    t.check_constraint "jsonb_typeof(names) = 'array'::text AND jsonb_array_length(names) > 0", name: "inventory_headers_names_columns"
   end
 
   create_table "oauth_access_grants", force: :cascade do |t|
@@ -1562,6 +1570,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_100000) do
   add_foreign_key "import_steps", "prepared_products", on_delete: :cascade
   add_foreign_key "inventory_file_rows", "inventory_files"
   add_foreign_key "inventory_files", "inventory_files", column: "reverse_of_id"
+  add_foreign_key "inventory_files", "inventory_headers"
   add_foreign_key "inventory_files", "shop_inventory_readings"
   add_foreign_key "inventory_files", "shop_inventory_readings", column: "checked_reading_id"
   add_foreign_key "inventory_files", "storemate_uploads"

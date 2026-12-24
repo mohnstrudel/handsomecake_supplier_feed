@@ -41,25 +41,31 @@ module InventoryFiles
 
     def reading = @list.reading
     def upload = @holdings&.upload
+    # The first line of the shop's own export: how the columns are spelled (Header).
+    def header = defined?(@header) ? @header : @header = InventoryHeader.current
 
     # Why no file can be made, in the order a person settles it.
     def blockers
       @blockers ||= [
         (:no_reading unless reading),
         (:reading_old if reading&.old?(@now)),
-        (:reading_partly if reading && variants.size != reading.variants_count),
+        (:reading_partly if partly?),
         (:no_basis unless reading && @list.comparison.catalogue.basis?),
         (:no_upload unless upload),
         (:upload_old if upload&.old?(@now)),
         (:upload_partly if upload && @holdings.incomplete?),
         (:warehouse_undecided if upload && !@holdings.decided?),
-        (:units_not_looked_at if unplaced.any? && !units_confirmation)
+        (:sales_not_confirmed if sales_unsure? && !looked_at?("sales")),
+        (:no_header unless header),
+        (:units_not_looked_at unless looked_at?("units"))
       ].compact.freeze
     end
 
     # Why the whole file cannot be made.
     def whole_blockers
-      @whole_blockers ||= [ *blockers, (:not_tried unless worked), (:listings_not_looked_at if unreadable.any? && !listings_confirmation) ].compact.freeze
+      @whole_blockers ||= [
+        *blockers, (:not_tried unless worked), (:products_not_looked_at unless looked_at?("products")), (:listings_not_looked_at unless looked_at?("listings"))
+      ].compact.freeze
     end
 
     # The rows by product, by their titles; the products the file would change.
@@ -70,8 +76,9 @@ module InventoryFiles
     # The rows of one file: whole products, as many as Shopify's size limit
     # takes. Returns [ rows, the products left for a further file ].
     def file_rows(limit: Csv::MAX_BYTES)
-      size = Csv::HEADERS.to_csv.bytesize
-      taken = products.take_while { |product| (size += product.rows.sum { |row| Csv.line(row, location: reading.location_name).bytesize }) <= limit }
+      columns = header.columns
+      size = columns.values.to_csv.bytesize
+      taken = products.take_while { |product| (size += product.rows.sum { |row| Csv.line(row, location: reading.location_name, columns: columns).bytesize }) <= limit }
       [ taken.flat_map(&:rows), products.size - taken.size ]
     end
 
@@ -90,8 +97,20 @@ module InventoryFiles
 
     # --- what a person has to look at ---
 
-    # StoreMate's purchases no product of the shop can be found for (Stock::Storemate::ShopUnits::Unplaced).
-    def unplaced = @unplaced ||= shop_units&.unplaced || []
+    # StoreMate's purchases no product of the shop can be found for
+    # (Stock::Storemate::ShopUnits::Unplaced), those with the most free units
+    # first, and what could not be read last. None before the shop was read
+    # completely: every purchase would look like one.
+    def unplaced
+      @unplaced ||= (reading && !partly? && shop_units&.unplaced || []).sort_by { |entry| [ -entry.free.to_i, entry.read? ? 0 : 1, entry.title.to_s.downcase, entry.line.to_i ] }
+    end
+    # Those nobody looked at yet.
+    def unplaced_open
+      @unplaced_open ||= InventoryConfirmation.open("units", shown("units")).to_set.then { |open| unplaced.select { |entry| open.include?(shown_unit(entry)) } }
+    end
+    # The file of the units sold and not linked yet has its header alone: it
+    # names no time and says that nothing is open, as an old or empty one would.
+    def sales_unsure? = upload.present? && upload.sales_given && upload.sales_exported_at.nil?
     # Rows of the export that could not be read: they may be any product's units.
     def unreadable_rows = upload&.unreadable_count.to_i
     def unreadable = @unreadable ||= reading ? @list.comparison.unreadable : []
@@ -99,23 +118,27 @@ module InventoryFiles
     def shown(kind)
       case kind
       when "listings" then unreadable.map { |card| { "id" => card.external_id, "title" => card.title } }.sort_by { |entry| entry["id"] }
-      when "units" then unplaced.map { |entry| { "id" => entry.id } }
+      when "units" then unplaced.map { |entry| shown_unit(entry) }
+      when "sales" then sales_unsure? ? [ { "id" => "upload #{upload.id}" } ] : []
+      when "products" then no_longer_listed.sort.map { |id| { "id" => id } }
       end
     end
 
-    def listings_confirmation = @listings_confirmation ||= InventoryConfirmation.covering("listings", shown("listings"))
-    def units_confirmation = @units_confirmation ||= InventoryConfirmation.covering("units", shown("units"))
+    # What of a kind a person has looked at: each entry as it is now.
+    def shown_unit(entry) = { "id" => entry.id, "title" => entry.title, "sku" => entry.sku, "units" => entry.free }
+    def looked_at?(kind) = (@looked_at ||= {}).fetch(kind) { @looked_at[kind] = InventoryConfirmation.open(kind, shown(kind)).empty? }
 
     # The try with one product that worked, for this shop and location and today's columns.
     def worked
       return @worked if defined?(@worked)
 
-      @worked = reading && InventoryFile.worked(shop_domain: reading.shop_domain, location_id: reading.location_id, location_name: reading.location_name)
+      @worked = reading && header && InventoryFile.worked(shop_domain: reading.shop_domain, location_id: reading.location_id, location_name: reading.location_name, columns: header.columns)
     end
 
     private
 
     def variants = @list.variants
+    def partly? = reading.present? && variants.size != reading.variants_count
     def changes = worked_out.fetch(:rows)
 
     def shop_units

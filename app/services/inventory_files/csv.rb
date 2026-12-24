@@ -6,6 +6,8 @@ module InventoryFiles
   # location, in the columns of Shopify's format "All states". Pure: it is
   # handed the rows and writes nothing.
   #
+  # The columns are named as the shop's own export names them (Header#columns).
+  #
   # Shopify finds a variant by its handle, its option values and the
   # location's name, compares "On hand (current)" with the shop, refuses the
   # line where that number has changed, and sets "On hand (new)". The
@@ -28,6 +30,8 @@ module InventoryFiles
       "Handle", "Title", "Option1 Name", "Option1 Value", "Option2 Name", "Option2 Value", "Option3 Name", "Option3 Value", "SKU", "Location",
       "Incoming (not editable)", "Unavailable (not editable)", "Committed (not editable)", "Available (not editable)", "On hand (current)", "On hand (new)"
     ].freeze
+    # What the file cannot do without. The others are for the reader: one the shop's export lacks is left out.
+    NEEDED = HEADERS.grep_v(/\(not editable\)/).freeze
     OPTIONS = 3
     # Shopify takes 15 MB. Counted in the smaller megabytes.
     MAX_BYTES = 15_000_000
@@ -39,13 +43,14 @@ module InventoryFiles
 
     module_function
 
-    # rows: anything that answers as InventoryFileRow does.
-    def generate(rows, location:) = HEADERS.to_csv + rows.map { |row| line(row, location: location) }.join
+    # rows: anything that answers as InventoryFileRow does. columns: { our name => the shop's spelling }.
+    def generate(rows, location:, columns:) = columns.values.to_csv + rows.map { |row| line(row, location: location, columns: columns) }.join
 
-    def line(row, location:)
+    def line(row, location:, columns:)
       options = row.options.first(OPTIONS).flat_map { |option| option.values_at("name", "value") }
       options.fill(nil, options.size...(OPTIONS * 2))
-      [ row.handle, row.product_title, *options, row.sku, location, nil, row.unavailable, row.committed, row.available, row.on_hand_current, row.on_hand_new ].to_csv
+      cells = [ row.handle, row.product_title, *options, row.sku, location, nil, row.unavailable, row.committed, row.available, row.on_hand_current, row.on_hand_new ]
+      HEADERS.zip(cells).to_h.values_at(*columns.keys).to_csv
     end
 
     # Whether every text of the variant's line can stand in a cell as it is,

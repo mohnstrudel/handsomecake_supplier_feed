@@ -4,6 +4,9 @@
 <%
   file = @file
   outcomes = file.outcomes
+  undo = file.undone_by
+  # What the first try has to show: columns of the shop's export this file does not have.
+  left_out = file.one_product? ? file.header.left_out : []
   fresh = !file.checked? || outcomes["as_said"].to_i.zero?
   th = "px-2 py-2 font-medium first:pl-4 last:pr-4"
   td = "max-sm:block sm:px-2 sm:py-2 sm:first:pl-4 sm:last:pr-4"
@@ -26,7 +29,7 @@
       <p>It puts back the numbers from before <%= link_to "file #{file.reverse_of_id}", admin_shop_inventory_file_path(file.reverse_of), class: "underline" %>. After its import these products can be bought again as they could before.</p>
       <% if file.beside.any? %><p>Not in it: <%= file.beside.map { |reason, count| "#{pluralize(count, 'row')}, because #{Admin::InventoryFilesHelper::LEFT_WORDS.fetch(reason.to_sym)}" }.join("; ") %>.</p><% end %>
     <% elsif file.beside.any? %>
-      <p>Not in it: <%= file.beside.map { |reason, count| "#{pluralize(number_with_delimiter(count), 'variant')} (#{Admin::InventoryFilesHelper::BESIDE_WORDS.fetch(reason.to_sym).first.downcase_first})" }.join("; ") %>. <%= link_to "What to do about them", admin_shop_inventory_files_path(anchor: "beside"), class: "underline" %></p>
+      <p>Not in it: <%= file.beside.map { |reason, count| "#{pluralize(number_with_delimiter(count), 'variant')} (#{inventory_reason(Admin::InventoryFilesHelper::BESIDE_WORDS.fetch(reason.to_sym).first)})" }.join("; ") %>. <%= link_to "What to do about them", admin_shop_inventory_files_path(anchor: "beside"), class: "underline" %></p>
     <% end %>
     <% if file.postponed.positive? %><p class="note note-review">Shopify takes files of at most 15 MB. <%= pluralize(number_with_delimiter(file.postponed), "product") %> did not fit: import this file, read the shop again, and make another file for the rest.</p><% end %>
   </div>
@@ -37,14 +40,17 @@
     <h2 class="card-title">What to do now</h2>
     <ol class="max-w-3xl list-decimal space-y-2 px-4 pb-4 pl-9 text-sm text-ink">
       <li>In Shopify, save a copy of today's stock: open Products › Inventory, click “Export”, choose “All states” and “All variants”, and keep the file.
-        <% if file.one_product? %><br>Compare its first line with the one below. The columns this file has must be spelled the same in yours; your file may have more. If one is spelled differently, do not import, and tell whoever runs the app.
-          <code class="mt-1 block overflow-x-auto rounded bg-subtle p-2 text-xs" id="headers" tabindex="0"><%= InventoryFiles::Csv::HEADERS.join(",") %></code><% end %></li>
+        It is also your way back if something goes wrong.</li>
       <li><%= link_to "Download the file", download_admin_shop_inventory_file_path(file), class: "btn btn-primary btn-sm", data: { turbo: false } %>
         <span class="mt-2 block">Do not open and save it in Excel or Numbers: such a program can change numbers and letters. To look at it, use the table below.</span></li>
       <li>In Shopify, open Products › Inventory, click “Import”, add the file, and click “Upload file”. Shopify shows a summary. Check that it says about <%= pluralize(number_with_delimiter(file.rows_count), "row") %>, then click “Start import”.</li>
-      <li>Wait for Shopify's e-mail. If an order was shipped in the meantime, Shopify leaves that row alone and the mail names it. That is as it should be.</li>
-      <li>Open <%= link_to "Shop inventory", admin_shop_inventory_path, class: "underline" %>, press “Read the shop's inventory”, and come back to this page. It then says whether the import did what the file says.</li>
+      <li>Give Shopify a few minutes: it works through the file in the background. You do not have to wait for a mail. One comes only where Shopify left a row alone, usually because an order was shipped in the meantime, and it names the row. That is as it should be.</li>
+      <li>Open <%= link_to "Shop inventory", admin_shop_inventory_path, class: "underline" %>, press “Read the shop's inventory”, and come back to this page. It then says whether the import did what the file says. If it says “not changed”, Shopify may still be at work: read the shop once more a little later.</li>
+      <% if left_out.any? %>
+        <li id="left-out">Look at the product in Shopify. Your export also has <%= left_out.one? ? "a column" : "columns" %> this file leaves out: <span class="font-semibold"><%= left_out.join(", ") %></span>. Nobody has tried yet whether Shopify leaves <%= left_out.one? ? "it" : "them" %> as <%= left_out.one? ? "it is" : "they are" %>. Compare with the copy from step 1. If something is gone, do not make the whole file, and tell whoever looks after the app.</li>
+      <% end %>
     </ol>
+    <% unless file.reverse? %><p class="note note-review mx-4 mb-3"><%= Admin::InventoryFilesHelper::CANCELLED %></p><% end %>
     <p class="px-4 pb-4 text-sm text-muted">Import it soon: the file can be downloaded until the shop or the list of products changes, and for 24 hours at most after the shop was read. Then make a new one.</p>
   </section>
 <% end %>
@@ -65,12 +71,16 @@
       <% if file.as_said? %>
         <p class="note note-success">Shopify did what the file says: every row has its number, and what can be bought follows from it.</p>
       <% elsif outcomes["as_said"].to_i.zero? %>
-        <p class="note note-review">The shop has none of the file's numbers. Either it was not imported yet, or Shopify is not finished (wait for its e-mail), or it refused the rows. Read the shop again once the import is done.</p>
+        <p class="note note-review">The shop has none of the file's numbers. Either it was not imported yet, or Shopify is still at work (read the shop again in a few minutes), or it left the rows alone (then it has sent a mail that names them).</p>
       <% else %>
         <p class="note note-review">Some rows are not as the file says. “Not changed” means that Shopify left the row alone, usually because an order was shipped in the meantime, or that the import was still running. “Another number” means that something else changed it.
           <%= file.awaited? ? "Read the shop again if the import was still running." : "" %> For the rest, make a new file.</p>
       <% end %>
 
+      <% if outcomes["as_said"].to_i.positive? && !file.reverse? %>
+        <% if left_out.any? %><p id="look-at">Look at this product in Shopify too: are <%= left_out.join(", ") %> as they were before? This file leaves them out, and the app cannot see them.</p><% end %>
+        <p class="note note-review" id="cancelled"><%= Admin::InventoryFilesHelper::CANCELLED %></p>
+      <% end %>
       <% if file.others_changed_count.zero? %>
         <p id="others">No other variant of the shop has another number on hand than when the file was made.</p>
       <% else %>
@@ -92,7 +102,7 @@
           <% end %>
         </div>
       <% end %>
-      <% if file.one_product? && file.worked? %><p><%= link_to "Go on to the whole file", admin_shop_inventory_files_path(anchor: "whole"), class: "btn btn-primary" %></p><% end %>
+      <% if file.one_product? && file.worked? && undo.nil? %><p><%= link_to "Go on to the whole file", admin_shop_inventory_files_path(anchor: "whole"), class: "btn btn-primary" %></p><% end %>
     <% end %>
   </div>
 </section>
@@ -130,7 +140,10 @@
     <h2 class="card-title">Undo this file</h2>
     <div class="max-w-3xl space-y-3 px-4 pb-4 text-sm text-ink">
       <p>This makes a second file that puts back the numbers from before, for every row that still has the number this file gave it. You import it in Shopify in the same way. Read the shop's inventory first, so that the app knows what is there now.</p>
+      <% if @try %><p id="undo-try">The product of the try is not in this file, because its number was right already. To put that back as well, undo <%= link_to "file #{@try.id}", admin_shop_inventory_file_path(@try, anchor: "undo"), class: "underline" %> too.</p><% end %>
+      <% if file.one_product? %><p id="undo-ends-try">After that the try no longer counts: before a whole file, try one product again.</p><% end %>
       <p class="text-muted">After an undo, customers can again buy products the supplier no longer lists.</p>
+      <% if undo %><p class="note note-info">An undo file was made: <%= link_to "file #{undo.id}", admin_shop_inventory_file_path(undo), class: "underline" %>, <%= timestamp(undo.created_at) %>.</p><% end %>
       <%= button_to "Make the undo file", reverse_admin_shop_inventory_file_path(file), class: "btn btn-secondary" %>
     </div>
   </section>

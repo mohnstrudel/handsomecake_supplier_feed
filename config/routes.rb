@@ -131,8 +131,14 @@ Rails.application.routes.draw do
       # "The stock file"): made here, downloaded and imported by a person.
       # Nothing here sends it anywhere or writes to the shop.
       resources :files, only: %i[index show create], controller: "inventory_files" do
-        # A person looked at what the code cannot assign.
-        post :looked_at, on: :collection
+        collection do
+          # The units of StoreMate no product of the shop is found for, page by page.
+          get :units
+          # A person looked at what the code cannot decide.
+          post :looked_at
+          # The first line of the shop's own export: how it spells the columns.
+          post :header
+        end
         member do
           get :download
           # The file that puts back what was there before this one.

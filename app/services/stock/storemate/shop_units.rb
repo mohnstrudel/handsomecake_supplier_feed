@@ -28,7 +28,9 @@ module Stock
 
       Units = Data.define(:free, :doubt)
       # A purchase, or a row of the export that could not be read, that may be any product's. free: nil where that is not known.
-      Unplaced = Data.define(:id, :title, :sku, :free, :line)
+      Unplaced = Data.define(:id, :title, :sku, :free, :line) do
+        def read? = id.start_with?("purchase")
+      end
 
       NONE = Units.new(free: 0, doubt: nil).freeze
 

@@ -55,7 +55,7 @@ RSpec.describe "Admin authentication", type: :request do
     reading = ShopInventoryReading.create!(requested_by: "owner@example.com", shop_domain: "test-shop.myshopify.com", state: "replaced", started_at: 1.hour.ago, finished_at: 1.hour.ago,
                                            products_count: 1, variants_count: 1, location_id: "gid://shopify/Location/11", location_name: "Main Warehouse")
     upload = StoremateUpload.create!(uploaded_by: "owner@example.com", state: "discarded")
-    InventoryFile.create!(kind: "one_product", made_by: "owner@example.com", shop_domain: "test-shop.myshopify.com", format: 1, reading: reading, storemate_upload: upload, location_id: "gid://shopify/Location/11",
+    InventoryFile.create!(kind: "one_product", made_by: "owner@example.com", shop_domain: "test-shop.myshopify.com", format: 1, reading: reading, header: InventoryHeader.create!(names: InventoryFiles::Csv::HEADERS, saved_by: "owner@example.com"), storemate_upload: upload, location_id: "gid://shopify/Location/11",
                           location_name: "Main Warehouse", rows_count: 1, checked_reading: reading, checked_at: 1.minute.ago, others_changed_count: 1).tap do |file|
       file.rows.create!(shopify_product_id: "gid://shopify/Product/7009", shopify_variant_id: "gid://shopify/ProductVariant/7109", handle: "confidential", product_title: "Confidential Statue Title",
                         free_units: 0, available: 2, committed: 0, unavailable: 0, on_hand_current: 2, on_hand_new: 0, outcome: "as_said")
@@ -83,6 +83,7 @@ RSpec.describe "Admin authentication", type: :request do
     /admin/shop_inventory
     /admin/shop_inventory/vendors
     /admin/shop_inventory/files
+    /admin/shop_inventory/files/units
     /admin/shop_inventory/files/:stock_file_id
     /admin/shop_inventory/files/:stock_file_id/download
     /admin/import_runs
@@ -142,6 +143,7 @@ RSpec.describe "Admin authentication", type: :request do
     [ :post, "/admin/shop_inventory/decisions" ],
     [ :post, "/admin/shop_inventory/files" ],
     [ :post, "/admin/shop_inventory/files/looked_at" ],
+    [ :post, "/admin/shop_inventory/files/header" ],
     [ :post, "/admin/shop_inventory/files/:stock_file_id/reverse" ],
     [ :post, "/admin/shop_inventory/files/:stock_file_id/confirm_others" ],
     [ :post, "/admin/automation_stop" ],
@@ -191,7 +193,8 @@ RSpec.describe "Admin authentication", type: :request do
     when "/admin/storemate_uploads" then { purchases_file: storemate_file(storemate_csv([ storemate_row(2) ])) }
     when %r{/confirmation\z} then { basis: Stock::Storemate::Holdings.new(storemate_upload).basis }
     when "/admin/shop_inventory/files" then { kind: "one_product", product: "7009" }
-    when "/admin/shop_inventory/files/looked_at" then { kind: "units", digest: "digest" }
+    when "/admin/shop_inventory/files/looked_at" then { kind: "units", seen: [ "digest" ] }
+    when "/admin/shop_inventory/files/header" then { header_line: InventoryFiles::Csv::HEADERS.join(",") }
     when %r{/shop_inventory/files/:stock_file_id/confirm_others\z} then { reading: stock_file.checked_reading_id }
     when "/admin/storemate_warehouses" then { warehouses: { "0" => { name: "Confidential Shelf", counts: "true" } } }
     when %r{\A/admin/connected_apps} then { name: "Another app", redirect_uri: "https://chatgpt.com/connector/oauth/another" }
@@ -236,7 +239,7 @@ RSpec.describe "Admin authentication", type: :request do
       shop: [ ShopProduct, OtherStatue, ShopPush, ShopPushRequest, FranchisePush ].map { |model| model.order(:id).map(&:attributes) },
       stock: [ ShopVariant, StockEntry, Purchase, Discount, StockWebhookEvent ].map { |model| model.order(:id).map(&:attributes) },
       storemate: [ StoremateUpload, StorematePurchase, StoremateWarehouse ].map { |model| model.order(:id).map(&:attributes) },
-      inventory: [ ShopInventoryReading, ShopInventoryItem, InventoryFile, InventoryFileRow, InventoryConfirmation ].map { |model| model.order(:id).map(&:attributes) },
+      inventory: [ ShopInventoryReading, ShopInventoryItem, InventoryFile, InventoryFileRow, InventoryConfirmation, InventoryHeader ].map { |model| model.order(:id).map(&:attributes) },
       description_instructions: DescriptionInstruction.order(:id).map(&:attributes),
       import_runs: ImportRun.order(:id).map(&:attributes),
       automation: [ AutomationStop, ScheduledDraft ].map { |model| model.order(:id).map(&:attributes) },

@@ -21,7 +21,7 @@ RSpec.describe "The readers of the shop's stored inventory" do
   # and the job asks what a reading says about the latest one. Its writer
   # holds the reading the list has; its rows name the reading they rest on.
   STOCK_FILE = %w[app/controllers/admin/inventory_files_controller.rb app/helpers/admin/inventory_files_helper.rb].freeze
-  STOCK_FILE_MODELS = %w[app/models/inventory_file.rb app/models/inventory_file_row.rb app/models/inventory_confirmation.rb].freeze
+  STOCK_FILE_MODELS = %w[app/models/inventory_file.rb app/models/inventory_file_row.rb app/models/inventory_confirmation.rb app/models/inventory_header.rb].freeze
   VIEWS = %r{\Aapp/views/admin/(shop_inventory|inventory_vendors|inventory_files)/}
 
   def sources
@@ -78,8 +78,8 @@ RSpec.describe "The readers of the shop's stored inventory" do
   it "keeps the stock file out of everything that writes to the shop: no caller but its page, and the job for the check" do
     files = sources.keys.grep(%r{\Aapp/services/inventory_files/})
 
-    expect(files.size).to eq(6)
-    expect(without_views(naming(/InventoryFiles::|InventoryFile\b|InventoryFileRow|InventoryConfirmation|inventory_files\b/)) - files)
+    expect(files.size).to eq(7)
+    expect(without_views(naming(/InventoryFiles::|InventoryFile\b|InventoryFileRow|InventoryConfirmation|InventoryHeader|inventory_files\b/)) - files)
       .to eq([ JOB, *STOCK_FILE.first(1), *STOCK_FILE_MODELS, "app/helpers/admin/navigation_helper.rb", "config/routes.rb" ].sort)
     (files + STOCK_FILE + STOCK_FILE_MODELS + %w[app/services/stock/storemate/shop_units.rb]).each do |path|
       expect(sources.fetch(path)).not_to match(/allow_mutations|allow_writes|Mutations|mutation\b|Seal::|Http::Client|Shopify::Client|perform_later|perform_now|StockEntry|Purchase\.(create|new)|ShopPush/), path

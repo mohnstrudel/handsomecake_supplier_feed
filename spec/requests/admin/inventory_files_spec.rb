@@ -46,9 +46,9 @@ RSpec.describe "Admin stock file", type: :request do
     it "says what is missing and what to do, offers no file, and makes none" do
       open_page
 
-      expect(checks).to eq("the-shop-read-today" => "missing", "the-supplier-s-catalogue-read-twice" => "missing", "your-units-from-storemate" => "missing", "units-without-a-product-looked-at" => "waiting")
+      expect(checks).to eq("the-shop-read-today" => "missing", "the-supplier-s-catalogue-read-twice" => "missing", "your-units-from-storemate" => "missing", "your-shop-s-columns-pasted" => "missing", "units-without-a-product-looked-at" => "waiting")
       expect(text("[data-check='your-units-from-storemate']")).to include("No StoreMate export is in use", "Upload one on the page “Purchases”")
-      expect(html.css("main form[method='post']")).to be_empty
+      expect(html.css("main form[method='post']").map { |form| form["action"] }).to eq([ "/admin/shop_inventory/files/header" ])
 
       make(kind: "whole")
       expect(flash_text).to include("The shop's inventory has not been read yet.", "No StoreMate export is in use")
@@ -92,7 +92,6 @@ RSpec.describe "Admin stock file", type: :request do
       expect(flash_text).to eq("The file is ready. Look through it, then download it. Nothing has changed in the shop.")
       expect(html.css("[data-row='1'] [data-cell]").to_h { |cell| [ cell["data-cell"], cell.text.squish ] })
         .to eq("before" => "3", "new" => "1", "ordered" => "1", "set-aside" => "0", "available" => "0", "outcome" => "not checked yet")
-      expect(text("#headers")).to eq(InventoryFiles::Csv::HEADERS.join(","))
       expect(text("#import")).to include("Export", "All states", "Download the file", "Do not open and save it in Excel", "Upload file", "Start import", "Read the shop's inventory")
       expect(html.at_css("#import a.btn").to_h).to include("href" => "/admin/shop_inventory/files/#{InventoryFile.sole.id}/download", "data-turbo" => "false")
     end
@@ -111,7 +110,7 @@ RSpec.describe "Admin stock file", type: :request do
 
       expect([ response.headers["Content-Type"], response.headers["Cache-Control"] ]).to eq([ "text/csv; charset=utf-8", "no-store" ])
       expect(response.headers["Content-Disposition"]).to include("attachment; filename=\"stock-file-#{file.id}-one-product.csv\"")
-      expect(response.body.force_encoding("UTF-8")).to eq(InventoryFiles::Csv.generate(file.rows, location: "Main Warehouse"))
+      expect(response.body.force_encoding("UTF-8")).to eq(InventoryFiles::Csv.generate(file.rows, location: "Main Warehouse", columns: file.header.columns))
 
       store_inventory(shop_rows(orrin: [ 1, 2, 1 ]))
       get download_admin_shop_inventory_file_path(file)
@@ -166,6 +165,7 @@ RSpec.describe "Admin stock file", type: :request do
       post confirm_others_admin_shop_inventory_file_path(file), params: { reading: file.reload.checked_reading_id }
       follow_redirect!
       expect(text("#others")).to include("anna@example.com said", "that the import did not do this.")
+      looked_at("products")
       open_page
       expect(html.at_css("#whole form button")).to be_present
     end
@@ -214,15 +214,177 @@ RSpec.describe "Admin stock file", type: :request do
       expect(html.at_css("#whole form button")).to be_present
     end
 
-    it "shows the units no product was found for, and waits for a person there too" do
-      use_export([ *usual_purchases, storemate_row(8, product_full_title: "Made-up Stray", variant_sku: "STRAY", units: storemate_units(free: 2)), storemate_row(9, amount: "x") ])
+    it "asks to look through the products it is about, with their number, and again when one is added" do
+      InventoryConfirmation.where(kind: "products").delete_all
       open_page
+      expect(text("#whole")).to include("Look through the products that are “No longer listed” first")
+      expect(text("#looked-at-products")).to include("2 products are “No longer listed”")
+      expect(html.at_css("#looked-at-products a")["href"]).to eq("/admin/shop_inventory?tab=no_longer_listed#list")
+      expect(html.at_css("#looked-at-products button").text).to eq("I have looked through these 2 products")
 
-      expect(html.css("#looked-at-units li").map { |line| line.text.squish }).to eq([ "Made-up Stray (SKU STRAY): 2 units without a sale", "Line 5 of the export could not be read" ])
-      expect(checks["units-without-a-product-looked-at"]).to eq("missing")
-      expect(html.css("#one-product, #whole form")).to be_empty
-      expect(html.at_css("#looked-at-units button").text).to eq("I have looked at these 2 entries")
+      post looked_at_admin_shop_inventory_files_path, params: { kind: "products", digest: html.at_css("#looked-at-products input[name='digest']")["value"] }
+      follow_redirect!
+      expect(text("#looked-at-products")).to include("anna@example.com looked through 2 products", "until another product is added")
+      expect(html.at_css("#whole form button")).to be_present
     end
+
+    it "asks for a word where the second StoreMate file has no entry, and says where that file comes from" do
+      use_export(usual_purchases, sales: [])
+      open_page
+      expect(checks["your-units-from-storemate"]).to eq("missing")
+      expect(text("#ready")).to include("does not say when it was exported", "export both files anew in StoreMate", "short script for StoreMate's console")
+      expect(text("#looked-at-sales")).to include("has no entry")
+
+      post looked_at_admin_shop_inventory_files_path, params: { kind: "sales", digest: html.at_css("#looked-at-sales input[name='digest']")["value"] }
+      follow_redirect!
+      expect(text("#looked-at-sales")).to include("anna@example.com said", "This counts for this upload.")
+      expect(html.at_css("#whole form button")).to be_present
+    end
+  end
+
+  describe "the units without a product" do
+    before { in_place }
+
+    def strays(count) = (1..count).map { |id| storemate_row(100 + id, product_full_title: "Made-up Stray #{format('%03d', id)}", variant_sku: "S-#{id}", variant_id: 700 + id, units: storemate_units(free: id == 77 ? 3 : 1)) }
+    def entries = html.css("[data-entry]").map { |entry| entry["data-entry"] }
+    def save(**more)
+      post looked_at_admin_shop_inventory_files_path, params: { kind: "units", seen: html.css("#save input[name='seen[]']").map { |input| input["value"] }, **more }
+      follow_redirect!
+    end
+
+    it "are looked at page by page: a save takes the page and nothing else, and the file waits for the last" do
+      use_export([ *usual_purchases, *strays(120), storemate_row(9, amount: "x") ])
+      open_page
+      expect(text("#looked-at-units")).to include("121 entries", "121 of 121 still to look at")
+      expect(html.at_css("#looked-at-units a.btn-primary")["href"]).to eq("/admin/shop_inventory/files/units")
+      expect(html.css("#looked-at-units form, #one-product, #whole form")).to be_empty
+
+      get units_admin_shop_inventory_files_path
+      expect([ entries.size, entries.first ]).to eq([ 50, "purchase 177" ])
+      expect(text("#units")).to include("0 of 121 looked at", "3 free units", "page 1 of 3")
+      expect(html.at_css("[data-entry='purchase 177'] a")["href"]).to eq("/admin/shop_inventory?q=Made-up+Stray+077")
+      get units_admin_shop_inventory_files_path(page: 2)
+      second = entries
+      expect(html.at_css("#save button").text).to eq("I have looked at these 50 entries")
+      save
+      expect(flash_text).to eq("Saved: you looked at 50 entries.")
+      expect(InventoryConfirmation.sole.shown.map { |entry| entry["id"] }).to eq(second)
+      expect(text("#progress")).to include("50 of 121 looked at")
+      expect(entries & second).to eq([])
+
+      save
+      expect(entries.size).to eq(21)
+      expect(text("[data-entry^='upload']")).to eq("not known Line 124 of the export could not be read")
+      open_page
+      expect(checks["units-without-a-product-looked-at"]).to eq("missing")
+      get units_admin_shop_inventory_files_path
+      save
+      expect(text("#none")).to include("Nothing is left to look at.")
+      open_page
+      expect(checks["units-without-a-product-looked-at"]).to eq("in place")
+      expect(html.at_css("#one-product")).to be_present
+    end
+
+    it "are found by title or SKU, a save of what was found takes that alone, and all can be shown" do
+      use_export([ *usual_purchases, *strays(60) ])
+      get units_admin_shop_inventory_files_path(q: "stray 01")
+      expect(entries.size).to eq(10)
+      save(q: "stray 01")
+      expect(text("#none")).to include("Nothing left to look at matches “stray 01”.")
+      expect(InventoryConfirmation.sole.shown_count).to eq(10)
+
+      get units_admin_shop_inventory_files_path(q: "s-12", show: "all")
+      expect([ entries, html.css("#save").size, text("[data-entry]") ]).to match([ [ "purchase 112" ], 0, include("looked at") ])
+    end
+
+    it "keep nothing where one of the page is another by now" do
+      use_export([ *usual_purchases, *strays(2) ])
+      get units_admin_shop_inventory_files_path
+      use_export([ *usual_purchases, *strays(1), storemate_row(102, product_full_title: "Made-up Stray 002", variant_sku: "S-2", variant_id: 702, units: storemate_units(free: 5)) ])
+      save
+
+      expect(flash_text).to start_with("Nothing was saved: the list has changed")
+      expect([ InventoryConfirmation.count, request.path ]).to eq([ 0, "/admin/shop_inventory/files/units" ])
+    end
+
+    it "are not shown before the shop was read" do
+      ShopInventoryReading.update_all(shop_domain: "another-shop.myshopify.com")
+      use_export([ *usual_purchases, *strays(2) ])
+      open_page
+      expect(html.at_css("#looked-at-units")).to be_nil
+      expect(checks["units-without-a-product-looked-at"]).to eq("waiting")
+    end
+  end
+
+  describe "the first line of the shop's own export" do
+    before { in_place }
+
+    def paste(line)
+      post header_admin_shop_inventory_files_path, params: { header_line: line }
+      follow_redirect!
+    end
+
+    it "is pasted once, and the file is written with its spelling" do
+      InventoryHeader.delete_all
+      open_page
+      expect(checks["your-shop-s-columns-pasted"]).to eq("missing")
+      expect(html.at_css("#columns details")["open"]).to be_present
+      expect(html.css("#one-product")).to be_empty
+
+      paste((InventoryFiles::Csv::HEADERS.map { |name| name.sub(/Option(\d)/, 'Option \1') } + [ "HS Code" ]).join(","))
+      expect(flash_text).to start_with("Saved.")
+      expect(text("#columns")).to include("Saved by anna@example.com")
+      make(kind: "one_product", product: "1")
+      get download_admin_shop_inventory_file_path(InventoryFile.sole)
+      expect(response.body.lines.first).to start_with("Handle,Title,Option 1 Name,Option 1 Value")
+    end
+
+    it "says plainly which columns are missing, and keeps and repeats nothing of what it refused" do
+      paste("Handle,Title,Available,Made-up secret title")
+
+      expect(flash_text).to include("these columns are missing in the line you pasted: Option1 Name", "On hand (current), On hand (new).", "choose “All states”")
+      expect(response.body).not_to include("Made-up secret title")
+      paste("Handle,Title\nmade-up,Made-up secret title")
+      expect(flash_text).to start_with("Nothing was saved: that is more than one line.")
+      expect(InventoryHeader.count).to eq(1)
+      expect(ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters).filter("header_line" => "x")).to eq("header_line" => "[FILTERED]")
+    end
+
+    it "names on the first try's page what the file leaves out, before the import and after it" do
+      file = stock_maker.one_product("gid://shopify/Product/1")
+      get admin_shop_inventory_file_path(file)
+      expect(text("#left-out")).to include("HS Code, COO, Bin name", "Nobody has tried yet")
+
+      travel 1.minute
+      read_shop_again([ file_row(1, "Orrin", sku: "ORRIN", level: [ 0, 1, 1 ]), *shop_rows.drop(1) ])
+      get admin_shop_inventory_file_path(file)
+      expect(text("#look-at")).to include("are HS Code, COO, Bin name as they were before?")
+    end
+  end
+
+  it "says what a cancelled order does: before, with the steps, and after the import" do
+    in_place
+    sentence = "do not let Shopify restock it, unless you have that unit yourself"
+    open_page
+    expect(text("#cancelled")).to include(sentence)
+    file = stock_maker.one_product("gid://shopify/Product/1")
+    get admin_shop_inventory_file_path(file)
+    expect(text("#import")).to include(sentence, "You do not have to wait for a mail.", "One comes only where Shopify left a row alone")
+    travel 1.minute
+    read_shop_again([ file_row(1, "Orrin", sku: "ORRIN", level: [ 0, 1, 1 ]), *shop_rows.drop(1) ])
+    get admin_shop_inventory_file_path(file)
+    expect(text("#check")).to include(sentence)
+  end
+
+  it "keeps the capital of a name inside a sentence" do
+    in_place
+    tried
+    use_export([ *usual_purchases, storemate_row(8, shopify_product_id: 2, variant_id: nil, units: storemate_units(free: 1)) ])
+    store_inventory([ file_row(1, "Orrin", sku: "ORRIN", level: [ 1, 2, 1 ]), *shop_rows(deluxe: [ 2, 1, 0 ]).drop(1) ])
+    looked_at("products")
+    make(kind: "whole")
+
+    expect(text("#said")).to include("(StoreMate has units that may belong to this product)", "(Shopify's numbers do not add up)")
   end
 
   it "lists beside the file what it cannot do, with what a person does instead" do
@@ -239,8 +401,8 @@ RSpec.describe "Admin stock file", type: :request do
   end
 
   it "has words for every reason the code gives" do
-    source = Rails.root.glob("app/services/inventory_files/{plan,reversal,maker}.rb").map(&:read).join
-    codes = source.scan(/\(:(\w+) (?:if|unless)|refuse!\(\[ :(\w+) \]\)/).flatten.compact.map(&:to_sym).uniq
+    source = Rails.root.glob("app/services/inventory_files/{plan,reversal,maker,header}.rb").map(&:read).join
+    codes = source.scan(/\(:(\w+) (?:if|unless)|refuse!\(\[ :(\w+) \]\)|Refused\.new\(:(\w+)/).flatten.compact.map(&:to_sym).uniq
 
     expect(codes.size).to be > 15
     expect(codes - Admin::InventoryFilesHelper::REFUSALS.keys - [ :cells ]).to eq([])
@@ -248,6 +410,24 @@ RSpec.describe "Admin stock file", type: :request do
   end
 
   describe "the undo" do
+    it "of a whole file says that the try's product needs its own, and of a try that it ends the try" do
+      in_place
+      file = tried
+      use_export(usual_purchases)
+      whole = stock_maker.whole
+      get admin_shop_inventory_file_path(whole)
+      expect(text("#undo-try")).to include("The product of the try is not in this file")
+      expect(html.at_css("#undo-try a")["href"]).to eq("/admin/shop_inventory/files/#{file.id}#undo")
+
+      get admin_shop_inventory_file_path(file)
+      expect(text("#undo")).to include("After that the try no longer counts")
+      expect(html.at_css("#check a.btn-primary").text).to eq("Go on to the whole file")
+      undo = stock_maker.reverse(file)
+      get admin_shop_inventory_file_path(file)
+      expect(text("#undo")).to include("An undo file was made: file #{undo.id}")
+      expect(html.at_css("#check a.btn-primary")).to be_nil
+    end
+
     it "makes a file with the numbers from before, once the shop was read again" do
       in_place
       file = stock_maker.one_product("gid://shopify/Product/1")

@@ -44,6 +44,7 @@ RSpec.describe "The frame of the admin interface", type: :request do
     "admin/inventory_vendors#show" => "Shop inventory",
     "admin/inventory_files#index" => "Shop inventory",
     "admin/inventory_files#show" => "Shop inventory",
+    "admin/inventory_files#units" => "Shop inventory",
     "admin/sync_runs#index" => "Supplier syncs",
     "admin/sync_runs#show" => "Supplier syncs",
     "admin/import_runs#index" => "Scheduled runs",
@@ -99,7 +100,7 @@ RSpec.describe "The frame of the admin interface", type: :request do
   # A stock file as it was kept (#51).
   def stock_file(upload)
     reading = store_inventory([ inventory_row(1) ])
-    file = InventoryFile.create!(kind: "one_product", made_by: "owner@example.com", shop_domain: reading.shop_domain, format: InventoryFiles::Csv::FORMAT, reading: reading, storemate_upload: upload,
+    file = InventoryFile.create!(kind: "one_product", made_by: "owner@example.com", shop_domain: reading.shop_domain, format: InventoryFiles::Csv::FORMAT, reading: reading, header: export_header, storemate_upload: upload,
                                  location_id: reading.location_id, location_name: reading.location_name, rows_count: 1)
     file.rows.create!(shopify_product_id: "gid://shopify/Product/1", shopify_variant_id: "gid://shopify/ProductVariant/1", handle: "made-up-hero-1", product_title: "Made-up Hero",
                       free_units: 0, available: 2, committed: 0, unavailable: 0, on_hand_current: 2, on_hand_new: 0)
@@ -126,6 +127,7 @@ RSpec.describe "The frame of the admin interface", type: :request do
       "admin/shop_inventory#show" => admin_shop_inventory_path,
       "admin/inventory_vendors#show" => admin_shop_inventory_vendors_path,
       "admin/inventory_files#index" => admin_shop_inventory_files_path,
+      "admin/inventory_files#units" => units_admin_shop_inventory_files_path,
       "admin/inventory_files#show" => admin_shop_inventory_file_path(stock_file(upload)),
       "admin/sync_runs#index" => admin_sync_runs_path,
       "admin/sync_runs#show" => admin_sync_run_path(run),

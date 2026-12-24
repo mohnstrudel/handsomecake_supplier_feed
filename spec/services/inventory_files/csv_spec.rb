@@ -10,13 +10,15 @@ RSpec.describe InventoryFiles::Csv do
     )
   end
 
+  # Our own spelling, as an export with every column has it.
+  def generate(rows, location: "Main Warehouse", columns: described_class::HEADERS.index_with(&:itself)) = described_class.generate(rows, location: location, columns: columns)
   def option(name, value) = { "name" => name, "value" => value }
   def writable?(**changes)
     described_class.writable?(**{ handle: "made-up-orrin", title: "Made-up", sku: nil, options: [ option("Title", "Default Title") ], location: "Main Warehouse" }.merge(changes))
   end
 
   it "writes Shopify's columns and a line per variant, without a byte order mark" do
-    text = described_class.generate([ row ], location: "Main Warehouse")
+    text = generate([ row ])
 
     expect(text).to eq(<<~CSV)
       Handle,Title,Option1 Name,Option1 Value,Option2 Name,Option2 Value,Option3 Name,Option3 Value,SKU,Location,Incoming (not editable),Unavailable (not editable),Committed (not editable),Available (not editable),On hand (current),On hand (new)
@@ -25,13 +27,22 @@ RSpec.describe InventoryFiles::Csv do
     expect(text.encoding).to eq(Encoding::UTF_8)
   end
 
+  it "names the columns as the shop's own export does, and leaves out what that export lacks" do
+    columns = InventoryFiles::Header.new(names: described_class::HEADERS.map { |name| name.sub(/Option(\d)/, 'Option \1') } - [ "Incoming (not editable)", "Available (not editable)" ]).columns
+    lines = CSV.parse(generate([ row ], columns: columns))
+
+    expect(lines.first).to eq([ "Handle", "Title", "Option 1 Name", "Option 1 Value", "Option 2 Name", "Option 2 Value", "Option 3 Name", "Option 3 Value", "SKU", "Location",
+                                "Unavailable (not editable)", "Committed (not editable)", "On hand (current)", "On hand (new)" ])
+    expect(lines.last).to eq([ "made-up-orrin", "Made-up Saga - Orrin | by Nimbus Studio", "Title", "Default Title", nil, nil, nil, nil, "ORRIN", "Main Warehouse", "0", "1", "3", "1" ])
+  end
+
   it "leaves out the columns whose empty cell could clear what the shop has" do
     expect(described_class::HEADERS).not_to include("Bin name", "HS Code", "COO")
   end
 
   it "keeps quotes, commas, line breaks, umlauts and other scripts exactly as the shop has them" do
     title = "  Süße \"Grüße\", 1:6;\r\nレム – Größe é e\u0301 | by Nimbus Studio "
-    read = CSV.parse(described_class.generate([ row(title: title, options: [ option("Größe", "1:6, \"groß\"") ]) ], location: "Lager, Süd"), headers: true).first
+    read = CSV.parse(generate([ row(title: title, options: [ option("Größe", "1:6, \"groß\"") ]) ], location: "Lager, Süd"), headers: true).first
 
     expect(read["Title"]).to eq(title)
     expect(read.values_at("Option1 Name", "Option1 Value", "Location")).to eq([ "Größe", "1:6, \"groß\"", "Lager, Süd" ])
@@ -39,7 +50,7 @@ RSpec.describe InventoryFiles::Csv do
 
   it "gives each option of a variant its two columns, in the shop's order" do
     options = [ option("Edition", "Deluxe"), option("Scale", "1:6"), option("Colour", "Red") ]
-    two = CSV.parse(described_class.generate([ row(options: options.first(2)), row(options: options) ], location: "Main Warehouse"), headers: true)
+    two = CSV.parse(generate([ row(options: options.first(2)), row(options: options) ]), headers: true)
 
     expect(two.map { |line| line.fields.first(8).drop(2) }).to eq([ [ "Edition", "Deluxe", "Scale", "1:6", nil, nil ], [ "Edition", "Deluxe", "Scale", "1:6", "Colour", "Red" ] ])
   end

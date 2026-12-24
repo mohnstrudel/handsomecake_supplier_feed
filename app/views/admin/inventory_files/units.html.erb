@@ -1,0 +1,54 @@
+<% content_for :title, "Units without a product · Stock file" %>
+<%# StoreMate's units no product of the shop is found for (#51; docs/SHOPIFY.md, "The stock file"), a page at a time, the most free units first. The button saves what
+    this page shows and nothing else; a page that was saved leaves the list, so the next one is the first again. The page reads the database only. %>
+<%
+  open = @plan.unplaced_open
+  todo = open.to_set(&:id)
+  here = @entries.select { |entry| todo.include?(entry.id) }
+%>
+<%= render layout: "admin/shared/page_header", locals: {
+      title: "Units without a product",
+      note: "StoreMate has these units, and the app finds no product of the shop for them. If one is a product the supplier no longer lists, the stock file would set it to 0 although you have it."
+    } do %>
+  <%= link_to "Back to Stock file", admin_shop_inventory_files_path(anchor: "looked-at-units"), class: "btn btn-secondary" %>
+<% end %>
+
+<section class="card mt-5" id="units">
+  <h2 class="card-title"><%= @all ? "All entries" : "Still to look at" %></h2>
+  <div class="space-y-3 px-4 pb-4 text-sm text-ink">
+    <p id="progress"><span class="font-semibold tabular-nums"><%= number_with_delimiter(@plan.unplaced.size - open.size) %></span> of <%= number_with_delimiter(@plan.unplaced.size) %> looked at.
+      <%= @all ? link_to("Show those still to look at", units_admin_shop_inventory_files_path, class: "underline") : link_to("Show all", units_admin_shop_inventory_files_path(show: "all"), class: "underline") %></p>
+    <p class="max-w-3xl">For each one, ask: is this a product of the shop? “Find it” searches the shop's inventory for its title. If it is one, link the purchase to it in StoreMate, export both files anew and upload them; or leave the product out on “Shop inventory”.</p>
+    <%= form_with url: units_admin_shop_inventory_files_path, method: :get, class: "flex flex-wrap items-end gap-2" do %>
+      <%= hidden_field_tag :show, "all", id: nil if @all %>
+      <label class="field-label min-w-56">Search (title or SKU)
+        <%= search_field_tag :q, @q, class: "field mt-1 block w-full", id: nil %></label>
+      <%= tag.button "Search", type: "submit", class: "btn btn-secondary" %>
+    <% end %>
+    <% if @entries.empty? %>
+      <p class="text-muted" id="none"><% if @q.present? %>Nothing <%= "left to look at " unless @all %>matches “<%= @q %>”. <%= link_to "Clear the search", units_admin_shop_inventory_files_path(show: ("all" if @all)), class: "underline" %><% else %>Nothing is left to look at. <%= link_to "Go on with the stock file", admin_shop_inventory_files_path, class: "underline" %><% end %></p>
+    <% else %>
+      <ul class="divide-y divide-line border-y border-line">
+        <% @entries.each do |entry| %>
+          <li class="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2" data-entry="<%= entry.id %>">
+            <span class="w-28 shrink-0 font-semibold tabular-nums"><%= entry.free ? pluralize(number_with_delimiter(entry.free), "free unit") : (entry.read? ? "no units" : "not known") %></span>
+            <span class="min-w-0 flex-1 basis-60 break-words"><% if entry.read? %><%= entry.title || "A purchase without a title" %><% if entry.sku %> <span class="font-mono text-xs text-muted"><%= entry.sku %></span><% end %><% unless entry.free %> <span class="block text-xs text-muted">StoreMate has a purchase and no units for it.</span><% end %>
+              <% else %><%= entry.line ? "Line #{entry.line} of the export" : "A further line of the export" %> could not be read<% end %></span>
+            <% if entry.read? && entry.title %><%= link_to "Find it", admin_shop_inventory_path(q: entry.title), class: "underline", target: "_blank", rel: "noopener", "aria-label": "Find it: #{entry.title} (opens a new tab)" %><% end %>
+            <% if @all && todo.exclude?(entry.id) %><%= badge("looked at", :good) %><% end %>
+          </li>
+        <% end %>
+      </ul>
+      <% if here.any? %>
+        <%= form_with url: looked_at_admin_shop_inventory_files_path, method: :post, id: "save" do %>
+          <%= hidden_field_tag :kind, "units", id: nil %>
+          <%= hidden_field_tag :q, @q, id: nil if @q.present? %>
+          <% here.each do |entry| %><%= hidden_field_tag "seen[]", InventoryFiles::Maker.digest([ @plan.shown_unit(entry) ]), id: nil %><% end %>
+          <%= tag.button "I have looked at #{here.one? ? 'this entry' : "these #{here.size} entries"}", type: "submit", class: "btn btn-primary" %>
+          <p class="mt-1 text-xs text-muted">Saves the entries on this page and no others.</p>
+        <% end %>
+      <% end %>
+      <%= render "admin/shared/pagination" if @pagination[:pages] > 1 %>
+    <% end %>
+  </div>
+</section>

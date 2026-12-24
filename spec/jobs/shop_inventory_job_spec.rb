@@ -68,7 +68,7 @@ RSpec.describe ShopInventoryJob do
   # The check itself: spec/services/inventory_files/check_spec.rb.
   it "notes what a complete reading says about the latest stock file, and leaves the file alone where the reading failed" do
     before = store_inventory([ inventory_row(1, level: [ 3, 5, 2 ]), inventory_row(2) ], at: 1.hour.ago)
-    file = InventoryFile.create!(kind: "one_product", made_by: "owner@example.com", shop_domain: before.shop_domain, format: InventoryFiles::Csv::FORMAT, reading: before, created_at: 1.hour.ago,
+    file = InventoryFile.create!(kind: "one_product", made_by: "owner@example.com", shop_domain: before.shop_domain, format: InventoryFiles::Csv::FORMAT, reading: before, header: export_header, created_at: 1.hour.ago,
                                  storemate_upload: StoremateUpload.create!(uploaded_by: "owner@example.com"), location_id: before.location_id, location_name: before.location_name, rows_count: 1, others: { "2" => 2 })
     file.rows.create!(shopify_product_id: "gid://shopify/Product/1", shopify_variant_id: "gid://shopify/ProductVariant/1", handle: "made-up", product_title: "Made-up", free_units: 0,
                       available: 3, committed: 2, unavailable: 0, on_hand_current: 5, on_hand_new: 2)
