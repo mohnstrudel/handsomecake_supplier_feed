@@ -1535,13 +1535,17 @@ of no other. The question, the six checks of code and the cost are in
   has the words another letter has already, from the supplier or a person,
   none is used.
 * **Marked.** Source `photos`, origin `model` (the mark "Model" on the page),
-  with the numbers of the photos as the gallery has them. A person changes or
+  with the hashes of the photos; the page shows the numbers they have in the
+  gallery now, and none of a photo that is not approved any more. A person changes or
   empties the line like every other; unlocked, the phrase comes back without
   a question.
 * **When it is asked:** the shop does not have the product; one option tells
   two to six letters apart; one of them has no line and no person's; no value
   states another letter than its variant holds (a photo labelled "A" would
-  show what the shop calls B). It is asked after the content review, and not
+  show what the shop calls B); and no open letter has a labelled line in the
+  description that gave no line (two texts for "A", or one that may not
+  stand), which the photos could contradict: the note says so, and a line
+  the photos gave before goes. It is asked after the content review, and not
   while a photo waits for a person's decision, which the note says; once that
   is decided, the step is due.
 * **Once.** The record keeps what became of the answer (`details.photos`)
@@ -1550,8 +1554,11 @@ of no other. The question, the six checks of code and the cost are in
   asks again. An answer that does not hold is a note
   (`version_lines_missing`, with the reason), and nothing waits.
 * **What waits:** a new product whose question cannot be asked yet, because
-  model work is off, a budget is used up, or the content review is not done.
-  It is `waiting` and not created, as for its description. An error of the
+  model work is off, the day's or the month's budget is used up, or the
+  content review is not done. It is `waiting` and not created, as for its
+  description. Where the product's own budget is used up
+  (`AI_MAX_COST_PER_PRODUCT_USD`), the step does not wait: the letter gets the
+  note, and the next run of the step for another reason asks. An error of the
   provider fails the step, which is tried again up to
   `IMPORT_STEP_MAX_ATTEMPTS` times.
 * **The scheduled run** does not create a product with such a line while
@@ -1758,8 +1765,13 @@ The deploy of part 2 needs no migration. The step is due once for a product
 the shop does not have with a letter nothing explains, and for no other: the
 input of every other product is what it was, digit for digit. That is one
 question each, and one translation more for each that gets its lines and has
-its description already. `bin/rails imports:version_lines` counts both before
-anything is asked. While model work is off, these products are `waiting`.
+its description already. `bin/rails imports:version_lines` counts before
+anything is asked: the questions, how many of these products are ready now,
+and how many have a description that is translated once more if the photos
+give lines. A ready product stays ready where its question is answered,
+also where the answer is no line. It becomes `waiting` only once a run takes
+it while model work is off or the day's or the month's budget is used up,
+and `failed` where the provider failed; the run that asks later ends both.
 
 Not built, and not to be added without its part: a line appended to a
 description the shop has, and with it the photos of a product the shop has

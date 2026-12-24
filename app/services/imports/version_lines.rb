@@ -419,13 +419,20 @@ module Imports
 
     # Whether the photos are worth a question: one option tells two letters
     # or more apart, and one of the open letters is among them. open: the
-    # letters without a line, those a person settled left out. Not where a
+    # letters without a line, those a person settled left out. Not where the
+    # description speaks of one of them (#disputed), nor where a
     # value states another letter than its variants hold: a photo labelled
     # "A" would then show what the shop calls B.
     def asks?(open)
-      open.any? && versions.size.between?(2, Ai::Prompts::VersionLines::MAX_VERSIONS) &&
+      open.any? && disputed(open).empty? && versions.size.between?(2, Ai::Prompts::VersionLines::MAX_VERSIONS) &&
         versions.all? { |version| (self.class.letters_in(self.class.without_initials(version.value)) - [ version.label ]).empty? }
     end
+
+    # The open letters the description has labelled lines about that gave no
+    # line: two texts for one letter, or one that may not stand. What the
+    # photos say could contradict it, so they are not asked. Not where the
+    # labelled lines list parts (#beyond): those are about no version.
+    def disputed(open) = parts_listed? ? [] : (open & missing).select { |letter| @description.worded(letter).any?(&:present?) }
 
     # Whether the option offers these versions and sets of them alone, so
     # that a photo that does not show the one of two shows the other.

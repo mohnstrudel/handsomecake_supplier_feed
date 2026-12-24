@@ -43,7 +43,8 @@ RSpec.describe Ai::Tasks::DescribeVersions do
     read
   end
 
-  def read(names: [ product.original_title, product.character ])
+  def read
+    names = Imports::LineNames.new(title: product.original_title, characters: "Tokomaki & Kim Dokja & Red", franchises: [ "Blue Tale" ], values: Imports::ShopValues.new)
     described_class.new(client: model_client).call(product, rule: rule, title: product.original_title, names: names, photos: photos, description: cut)
   end
 
@@ -208,13 +209,14 @@ RSpec.describe Ai::Tasks::DescribeVersions do
 
     [
       "red dress with very long open hair", "red dress, unbelievably extraordinarily long-sleeved undergarment", "dress number 2", "red dress/open hair", "red dress: open hair",
-      "赤いドレス", "red dress 赤い", "<b>red dress</b>", "version b", "b in red", "a red dress", "x", "Nezuko outfit", "outfit of Nezuko", "Red dress",
+      "赤いドレス", "red dress 赤い", "<b>red dress</b>", "version b", "b in red", "a red dress", "x", "outfit of Nezuko", "Red Dress", "Tokomaki outfit", "tokomaki in swimwear", "dress of Dokja", "tale dress", "büstenlos", "LED lights",
       "on sale", "free shipping", "Some Shop outfit", "with"
     ].each do |text|
       refuses("the model's words for a version are not usable", "the words are #{text.inspect}") { two({ sets_apart: text }) }
     end
 
-    described_class::COMPARING.each do |word|
+    # Every word of every closed list, and a phrase of the review for each.
+    described_class::REFUSED.each do |word|
       refuses("the model's words for a version are not usable", "the words have #{word.inspect}") { two({ sets_apart: "#{word} dress" }) }
     end
 
@@ -222,10 +224,36 @@ RSpec.describe Ai::Tasks::DescribeVersions do
       refuses("the model's words for a version are not usable", "the words have the tier #{word.inspect}") { two({ sets_apart: "#{word} dress" }) }
     end
 
-    [ "red dress", "red dress, open hair", "sitting pose", "off-shoulder dress", "Tokomaki in swimwear", "calm look.", "T-shirt and jeans" ].each do |text|
+    {
+      "what one version has and another lacks" => [ "without helmet", "no wings", "without sword", "two swords", "one sword", "includes bust", "statue only", "with extra arm" ],
+      "the photo" => [ "on the left", "first photo", "shown behind", "see photos", "standing behind", "looking to the right hand side", "right side" ],
+      "no answer" => [ "nothing", "null", "none", "n/a", "unknown", "unclear", "default", "not visible", "not specified", "default pose" ],
+      "a price or a grade" => [ "cheap dress", "original outfit", "better face" ],
+      "a guess" => [ "red or pink dress", "maybe red dress", "probably sitting", "looks like armour" ],
+      "a cut or a pose that is none of the harmless ones" => [ "a-red dress", "standard", "normal look", "regular pose", "one-legged pose", "non-standard pose", "on the left handrail" ]
+    }.each do |kind, texts|
+      texts.each { |text| refuses("the model's words for a version are not usable", "the words are #{kind}: #{text.inspect}") { two({ sets_apart: text }) } }
+    end
+
+    it "refuses the whole answer for one such phrase" do
+      expect(ask(two({ sets_apart: "with helmet" }, { sets_apart: "without helmet" }))).to have_attributes(result: "unsure", lines: {})
+    end
+
+    {
+      "red dress" => "red dress", "red dress, open hair" => "red dress, open hair", "sitting pose" => "sitting pose", "off-shoulder dress" => "off-shoulder dress", "calm look." => "calm look",
+      "Red dress" => "red dress", "Crimson gown" => "crimson gown", "blue kimono with belt" => "blue kimono with belt", "with sword" => "with sword",
+      "A-line skirt" => "A-line skirt", "a-line skirt" => "a-line skirt", "T-shirt and jeans" => "T-shirt and jeans", "V-neck dress" => "V-neck dress", "one-piece swimsuit" => "one-piece swimsuit",
+      "see-through veil" => "see-through veil", "twin tails" => "twin tails", "Standard pose" => "standard pose", "normal face" => "normal face",
+      "right hand raised" => "right hand raised", "hands behind her back" => "hands behind her back"
+    }.each do |text, line|
       it "takes #{text.inspect}" do
-        expect(phrases(ask(two({ sets_apart: text })))["A"]).to eq(text.delete_suffix("."))
+        expect(ask(two({ sets_apart: "green cloak" }, { sets_apart: text }))).to have_attributes(result: "answered", why: nil)
+        expect(phrases(read)["B"]).to eq(line)
       end
+    end
+
+    it "lets a cut pass that begins with the letter of a version" do
+      expect(phrases(ask(two({ sets_apart: "A-line skirt" })))["A"]).to eq("A-line skirt")
     end
   end
 

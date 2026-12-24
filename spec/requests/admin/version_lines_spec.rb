@@ -80,6 +80,15 @@ RSpec.describe "Admin version lines", type: :request do
       expect(panel.css(".origin-ai").map { |mark| mark.text.squish }).to all(eq("Model"))
       expect(panel.css(".origin-ai")).not_to be_empty
 
+      # Another picture came first, and one of the two is not approved any more.
+      row.images.order(position: :desc).each { |image| image.update_columns(position: image.position + 1) }
+      row.images.order(:position).second.update_columns(status: "excluded")
+      get tab(bare)
+      expect(panel.text.squish).to include("From photo #2, read by a model: “A”", "From photo #2, read by a model: “B”")
+      row.images.update_all(status: "excluded")
+      get tab(bare)
+      expect(panel.text.squish).to include("From photos that are not approved any more, read by a model: “A”")
+
       patch save_path(bare), params: { version_lines: { "A" => "crimson gown", "B" => "blue dress" }, version_lines_shown: { "A" => "red dress", "B" => "blue dress" } }
       expect(lines(row)).to eq("A" => [ "crimson gown", true ], "B" => [ "blue dress", false ])
     end

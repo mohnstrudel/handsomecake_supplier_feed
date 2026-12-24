@@ -19,6 +19,13 @@ RSpec.describe Imports::LineNames do
     expect(black.name?("Maid")).to be(false)
   end
 
+  it "finds a name in a phrase, however it is written, and none in the words of a look, a colour or the shop" do
+    [ "dokja in a coat", "Yoo outfit", "joonghyuk", "omniscient dress", "android armour" ].each { |text| expect(names.any_in?(text)).to be(true), text }
+    [ "red dress", "with LED", "black and gold coat", "maid outfit", "calm face", "crimson gown" ].each { |text| expect(names.any_in?(text)).to be(false), text }
+    expect(names(title: "Tokomaki School Outfit Maid").any_in?("maid outfit")).to be(false)
+    described_class::LOOKS.each { |word| expect(names(title: "Statue #{word}").any_in?("#{word} gown")).to be(false), word }
+  end
+
   it "takes a line whose words all stand in the title, a character or the franchise for a name" do
     [ "Kim", "Joonghyuk Yoo", "Android 18", "Omniscient Reader Kim Dokja" ].each { |text| expect(names.name?(text)).to be(true), text }
     expect(names(title: nil, characters: nil, franchises: []).name?("Kim Dokja")).to be(false)

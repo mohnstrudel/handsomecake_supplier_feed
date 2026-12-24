@@ -627,8 +627,11 @@ Read `docs/AI.md` first.
   * a line where a check failed, lines for some versions of the answer only,
     or a refusal, an error, a cut-off answer or a missing photo taken for a
     line; a check, the certainty or a bound as a setting;
-  * a phrase code shortens or rewords, one with a name the listing does not
-    have, or a word taken out of `COMPARING`;
+  * a phrase code shortens or rewords beyond a small first letter, one with
+    a name, or a word taken out of a list of `DescribeVersions::REFUSED` or
+    put into `HARMLESS` without an example in the spec;
+  * a question where the description has a labelled line about an open letter
+    that gave no line, or a wait for the product's own budget;
   * a review reason for an answer that does not hold: it is a note.
 * **The image framing describes, the code places** (owner, 2026-12-15,
   #80; docs/AI.md, "The image framing"). One question per product, after

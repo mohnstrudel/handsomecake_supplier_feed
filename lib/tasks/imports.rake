@@ -163,6 +163,7 @@ namespace :imports do
     puts "  a line for every letter: #{counts.explained} (in the shop: #{counts.in_shop_explained})"
     puts "  a letter without a line: #{counts.lettered - counts.explained} (in the shop: #{counts.in_shop - counts.in_shop_explained})"
     puts "  the photos to be asked what the letters stand for, one question to a model each: #{counts.ask} (only products the shop does not have)"
+    puts "    of them ready now: #{counts.ask_ready}; with a description that is translated once more where the photos give lines: #{counts.ask_translate}"
     puts "  a line to translate with the description, one question to a model each: #{counts.translate} (only products the shop does not have)"
   end
 

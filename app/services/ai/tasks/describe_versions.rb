@@ -18,11 +18,12 @@ module Ai
     # 4. the versions contain the same: where they do not, that is the
     #    question about the variants (Imports::VariantScope), and what it
     #    did not grant is not written here;
-    # 5. the phrase is short and plain (#fault_of_phrase): one to
-    #    six words, at most 60 characters, letters only, no letter of a
-    #    version, no word that compares or grades (COMPARING), no
-    #    capitalised word the listing's title and character do not have, and
-    #    nothing the rule refuses in any line (VersionLines#passes?);
+    # 5. the phrase is short and plain (#usable?): one to six words, at most
+    #    60 characters, unaccented letters only, no letter of a version, no
+    #    word of the closed lists below (REFUSED), no name the listing or
+    #    its franchise has, no capitalised word but the first, which is
+    #    written small, and nothing the rule refuses in any line
+    #    (VersionLines#passes?);
     # 6. no two versions have the same phrase. That none has the line another
     #    letter has already is asked by the step, whenever it uses them.
     class DescribeVersions
@@ -30,17 +31,59 @@ module Ai
       YES = "yes".freeze
       ANCHORS = %w[label words description].freeze
       REMAINING = "remaining".freeze
-      # A phrase is of Latin letters, with what joins words: a digit, a sign,
-      # or a name in another script is none.
-      PLAIN = /\A\p{Latin}[\p{Latin}\s,'’-]*\z/
-      # Words that say how a version compares, how much it contains or how it
-      # is sold, or that say nothing of it: beside the words for a tier
-      # (VariantProposal::SCOPE_WORDS). A closed list, each with an example
-      # in the spec.
+      # A phrase is of the letters of English, with what joins words: a
+      # digit, a sign, an accent or another script is none. That is all code
+      # asks of the language: there is no word list of one.
+      PLAIN = /\A[A-Za-z][A-Za-z\s,'’-]*\z/
+      # The closed lists of words that refuse a phrase, and with it the whole
+      # answer: each has a refused and an accepted example in the spec.
+      # How a version compares or is sold, or a word that says nothing of it:
+      # beside the words for a tier (VariantProposal::SCOPE_WORDS).
       COMPARING = %w[
         larger bigger smaller more less extra additional bonus upgraded premium limited
-        other another different same version variant edition
+        other another different same identical similar version variant edition
       ].freeze
+      # What one version has and another lacks, or how many: the versions
+      # then do not contain the same, whatever the model said of that.
+      CONTENTS = (
+        Imports::VariantPair::NEGATIONS + Imports::VariantPair::ONLY + %w[
+          include includes including included plus added missing lacks lacking absent minus
+          one two three four five six seven eight nine ten first second third
+          single double triple twin dual pair both several multiple many few
+        ]
+      ).uniq.freeze
+      # The photo, not the statue.
+      PHOTO = %w[
+        photo photos picture pictures image images gallery shot render screenshot label labelled labeled caption marked
+        left right leftmost rightmost middle center centre row corner background foreground above below behind next view angle closeup
+        see seen show shown shows showing visible pictured depicted displayed
+      ].freeze
+      # No answer.
+      NO_ANSWER = %w[
+        nothing null nil na none unknown unclear unsure uncertain unspecified specified undefined undetermined unidentified indistinguishable default tba tbd
+      ].freeze
+      # A price or a grade.
+      GRADE = %w[
+        cheap cheaper expensive pricey costly affordable price free paid luxury premium original better best worse worst superior quality official authentic special rare
+      ].freeze
+      # A guess.
+      HEDGE = %w[or either maybe perhaps probably possibly presumably likely apparently looks seems appears resembles might could guess].freeze
+      REFUSED = (COMPARING + CONTENTS + PHOTO + NO_ANSWER + GRADE + HEDGE).uniq.freeze
+      # What is harmless although a word of it is not: a cut ("A-line" is no
+      # version A), a side of the body, an ordinary pose or face. Closed,
+      # each with an example in the spec.
+      BODY = "arm|hand|leg|foot|knee|shoulder|eye"
+      HARMLESS = /
+        (?<![A-Za-z-])(?:
+          a-line | t-shirts? | v-neck | one-piece | see-through | twin[\s-]?tails |
+          (?:standard|normal)\s(?:pose|stance|face|expression|smile|eyes|hair|outfit) |
+          (?:left|right)\s(?:#{BODY})(?!\s+side\b) |
+          behind\s(?:the\s|her\s|his\s)?(?:back|head)
+        )(?![A-Za-z-])
+      /xi
+      # The first letter of a phrase that begins with a capital, but for a
+      # cut ("A-line skirt", "T-shirt").
+      CAPITALISED = /\A[A-Z](?=[a-z]+(?![A-Za-z]))/
 
       # lines: { label => Line } for every version asked about, or empty.
       # result: "answered" (the phrases are used), "unsure" (a check failed),
@@ -55,15 +98,15 @@ module Ai
         @model = model
       end
 
-      # rule: Imports::VersionLines of the product. names: the texts whose
-      # capitalised words a phrase may have (the listing's title and
-      # character). photos: image parts of approved photos (Ai::Photos).
+      # rule: Imports::VersionLines of the product. names: the names the
+      # listing and its franchise have (Imports::LineNames), none of which a
+      # phrase may have. photos: image parts of approved photos (Ai::Photos).
       # description: the supplier's, as code cut it
       # (Imports::ListingDescription).
       def call(product, rule:, title:, names:, photos:, description:)
         @rule = rule
         @versions = rule.versions
-        @names = names.flat_map { |name| words(name) }.uniq
+        @names = names
         @photos = photos.size
         @description = description
         result = @client.call(
@@ -147,18 +190,15 @@ module Ai
         "two versions would have the same words" unless phrases.map { |text| words(text) }.uniq.size == phrases.size
       end
 
-      def phrase(answer) = answer["sets_apart"].to_s.squish.delete_suffix(".")
+      def phrase(answer) = answer["sets_apart"].to_s.squish.delete_suffix(".").sub(CAPITALISED, &:downcase)
 
       def usable?(text)
-        said = words(text)
+        plain = text.gsub(HARMLESS, " ")
+        said = words(plain)
         text.size <= Prompts::VersionLines::MAX_LENGTH && text.split.size <= Prompts::VersionLines::MAX_WORDS && text.match?(PLAIN) &&
-          !said.intersect?(COMPARING) && !said.intersect?(Imports::VariantProposal::SCOPE_WORDS) && !said.intersect?(@versions.map { |version| version.label.downcase }) &&
-          names_nobody?(text) && @rule.passes?(text)
+          !said.intersect?(REFUSED) && !said.intersect?(Imports::VariantProposal::SCOPE_WORDS) && !said.intersect?(@versions.map { |version| version.label.downcase }) &&
+          !plain.match?(/[A-Z]/) && !@names.any_in?(text) && @rule.passes?(text)
       end
-
-      # A model names no character from a picture: a word with a capital is
-      # one the listing has, or a letter that begins a word ("T-shirt").
-      def names_nobody?(text) = text.scan(/\p{L}+(?:-(?=\p{L}))?/).grep(/\p{Lu}/).all? { |word| word.match?(/\A\p{Lu}-\z/) || (words(word) - @names).empty? }
 
       def words(text) = Imports::Names.slug(text).split("-")
     end

@@ -38,6 +38,8 @@ module Imports
       # variant that was prepared before the step existed. It is no digest;
       # it holds while the product has no lettered variant.
       BEFORE = "before-version-lines".freeze
+      # What the record keeps where the product's own budget is used up.
+      NO_BUDGET = "budget".freeze
 
       # Whether a record of the step says the lines were written for the
       # product as it was then: succeeded, with a digest of its own (not
@@ -91,7 +93,7 @@ module Imports
 
       # Whether a run would ask a model about the photos now: for the free
       # count (Imports::VersionLineEvidence).
-      def asks_photos? = question.present? && !answer_holds? && photos.any? && !undecided?
+      def asks_photos? = question.present? && !answered_already? && photos.any? && !undecided?
 
       def call
         seen = (question ? read_photos : answered)&.merge("words" => words_digest)
@@ -156,7 +158,10 @@ module Imports
       def about = { "listing" => product.id, "option" => rule.option, "versions" => versions_asked }
 
       def question_digest = @question_digest ||= Fingerprint.digest(question.merge("rule" => VersionLines::VERSION))
-      def answer_holds? = answered.present? && answered["of"] == question_digest
+      def answered_already? = answered.present? && answered["of"] == question_digest
+      # An earlier run's answer to this very question; not where the
+      # product's own budget stopped it, which a later run may ask again.
+      def answer_holds? = answered_already? && answered["result"] != NO_BUDGET
       def description = @description ||= ListingDescription.for(product)
       def photos = @photos ||= Ai::Photos.spread(prepared.images.to_a, Ai::Prompts::VersionLines::MAX_PHOTOS)
       def undecided? = prepared.images.any?(&:manual_review?)
@@ -177,11 +182,26 @@ module Imports
 
         context.require_model!
         answer = Ai::Tasks::DescribeVersions.new(client: context.client).call(
-          product, rule: rule, title: product.original_title, names: [ product.original_title, product.character ].compact, description: description,
+          product, rule: rule, title: product.original_title, names: names, description: description,
           photos: photos.map { |image| Ai::Photos.part(image.verdict, workspace: context.workspace) }
         )
-        lines = answer.lines.transform_values { |line| { "text" => line.text, "photos" => line.photos.map { |number| photos[number - 1].position + 1 }, "identified_by" => line.identified_by } }
+        lines = answer.lines.transform_values { |line| { "text" => line.text, "photos" => line.photos.map { |number| photos[number - 1].sha256 }, "identified_by" => line.identified_by } }
         kept(answer.result, answer.why, "shown" => photos.size, "cached" => answer.cached, "lines" => lines.presence)
+      rescue Ai::BudgetExceededError => e
+        # The product's own budget is used up for weeks: the letter is left
+        # without a source, as where the photos do not tell (owner: a note,
+        # and nothing waits). Any other budget is the next day's or run's.
+        raise unless e.limit == :product
+
+        kept(NO_BUDGET, "this product's budget for model work is used up")
+      end
+
+      # The names a phrase must not have: of the listing's title and
+      # character, and of the franchise with every character it is known by.
+      def names
+        franchise = prepared.franchise || (context.directory.find(product.franchise) if product.franchise)
+        characters = [ product.character, prepared.character, *franchise&.characters&.pluck(:name) ].compact.uniq
+        LineNames.new(title: product.original_title, characters: characters.join(" & "), franchises: [ product.franchise, franchise&.name, franchise&.official_name ], values: ShopValues.new)
       end
 
       def kept(result, why, **more)
@@ -191,7 +211,7 @@ module Imports
       # What the photos say of the letters the supplier's words leave open,
       # as lines: all of them or none. seen: as #read_photos keeps it.
       def photo_lines(seen)
-        return [] if seen.nil? || !about?(seen) || clash?(seen)
+        return [] if seen.nil? || !about?(seen) || rule.disputed(open_letters).any? || clash?(seen)
 
         seen["lines"].to_h.slice(*rule.missing).map do |label, line|
           details = { "option" => rule.option, "value" => rule.values[label], "photos" => line["photos"], "identified_by" => line["identified_by"] }
@@ -267,6 +287,8 @@ module Imports
         one = letters.one?
         why = (seen["why"] || ("a version would have the words of another letter" if clash?(seen))) if question && seen
         photos = ", and the photos do not settle it (#{why})" if why
+        disputed = prepared.shop_product ? [] : rule.disputed(open_letters)
+        photos = ", and the photos are not asked, because its lines labelled #{disputed.to_sentence} give no one clear text" if disputed.any?
         "The description does not say what #{letters.to_sentence} #{one ? 'stands' : 'stand'} for: neither the supplier's option values nor a labelled line of its " \
           "description names #{one ? 'it' : 'them'}#{photos}. Write the #{one ? 'line' : 'lines'} under \"What the letters stand for\"."
       end

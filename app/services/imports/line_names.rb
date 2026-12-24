@@ -22,6 +22,16 @@ module Imports
     # Words a name may be made of that are words of any line too: "One
     # Piece" the franchise, "One Piece Swimsuit" the swimsuit.
     COUNTED = %w[one two three four five six seven eight nine ten first second third piece].freeze
+    # Words of a title or a name that describe what a statue looks like, or
+    # join words: a phrase from the photos may have them (#any_in?). Closed,
+    # with examples in the spec; a word missing here costs a line.
+    LOOKS = %w[
+      dress skirt coat cloak cape robe kimono jacket shirt suit hat hood mask glasses scarf gloves boots socks stockings bikini swimwear armored
+      wings tail horns ears eyes smile smiling angry calm crying closed open long short curly straight ponytail braid braids
+      pose posing sitting standing lying kneeling running jumping flying fighting sleeping
+      red blue green yellow orange purple pink black white grey gray brown gold golden silver dark light
+      and of the in on at to a an with by from for
+    ].freeze
 
     # values: the shop's entries (ShopValues), for a caller that reads many products.
     def self.for(prepared, product = prepared.supplier_product, values: ShopValues.new)
@@ -46,6 +56,11 @@ module Imports
 
       @names.include?(found) || ((found - @known).empty? && !found.intersect?(WORDS) && !found.intersect?(shop_words))
     end
+
+    # Whether a word of the title, a character or the franchise stands in the
+    # text that may be a name: any but the words above, and the shop's own
+    # colours and editions. For a model's phrase, which names nobody (#117).
+    def any_in?(text) = ((words(text) & @known) - WORDS - COUNTED - LOOKS - shop_words).any?
 
     # Whether every name of a character or the franchise that surely stands
     # in the line (#stands?) is in its translation too. An ending may follow

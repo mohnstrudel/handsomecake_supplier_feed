@@ -7,7 +7,7 @@ module Imports
   # counts a product whose step has not run yet as the step would find it.
   #
   #   Imports::VersionLineEvidence.new.counts
-  #   # => Counts(lettered: 9, explained: 3, in_shop: 6, in_shop_explained: 1, translate: 2, ask: 1)
+  #   # => Counts(lettered: 9, explained: 3, in_shop: 6, in_shop_explained: 1, translate: 2, ask: 1, ask_ready: 1, ask_translate: 0)
   #
   # It also counts the products whose description is asked for again in the
   # other languages because of these lines (Steps::TranslateDescription):
@@ -22,7 +22,11 @@ module Imports
     # not have, with a description and a line that is words and no name and
     # lacks a translation. ask: those a run would ask a model about, for a
     # letter the supplier's words leave open; none that is held or excluded.
-    Counts = Data.define(:lettered, :explained, :in_shop, :in_shop_explained, :translate, :ask)
+    # ask_ready: of those, the ones that are ready now, which wait where the
+    # model cannot be asked. ask_translate: of those, the ones that have
+    # their description already and are not among translate: one question
+    # more each, if the photos give lines that are words.
+    Counts = Data.define(:lettered, :explained, :in_shop, :in_shop_explained, :translate, :ask, :ask_ready, :ask_translate)
     # As the migration finds them (RecordVersionLinesBefore::LETTERED): the
     # rule itself decides, this only narrows what is loaded.
     LETTERED = "^(.*[^[:space:]][[:space:]]+)?[A-Z]$".freeze
@@ -31,12 +35,17 @@ module Imports
       values = ShopValues.new
       found = products.filter_map do |prepared|
         rule = VersionLines.for(prepared, values: values)
-        [ prepared.shop_product.present?, explained?(prepared, rule), translate?(prepared, rule, values), ask?(prepared) ] if rule.letters.any?
+        next if rule.letters.empty?
+
+        translate = translate?(prepared, rule, values)
+        ask = ask?(prepared)
+        { in_shop: prepared.shop_product.present?, explained: explained?(prepared, rule), translate: translate, ask: ask,
+          ask_ready: ask && prepared.state == "ready", ask_translate: ask && prepared.copy.present? && !translate }
       end
-      in_shop = found.select(&:first)
+      count = ->(key) { found.count { |row| row[key] } }
       Counts.new(
-        lettered: found.size, explained: found.count(&:second), in_shop: in_shop.size, in_shop_explained: in_shop.count(&:second),
-        translate: found.count(&:third), ask: found.count(&:last)
+        lettered: found.size, explained: count[:explained], in_shop: count[:in_shop], in_shop_explained: found.count { |row| row[:in_shop] && row[:explained] },
+        translate: count[:translate], ask: count[:ask], ask_ready: count[:ask_ready], ask_translate: count[:ask_translate]
       )
     end
 

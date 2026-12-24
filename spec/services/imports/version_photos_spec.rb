@@ -42,7 +42,7 @@ RSpec.describe "What the photos say a letter stands for" do
     prepared = run(bare)
 
     expect(rows(prepared)).to eq(from_photos)
-    expect(prepared.version_lines.first.details).to eq("option" => "Version", "value" => "A", "photos" => [ 1 ], "identified_by" => "label")
+    expect(prepared.version_lines.first.details).to eq("option" => "Version", "value" => "A", "photos" => [ prepared.images.first.sha256 ], "identified_by" => "label")
     expect(record(prepared).details["lines"]).to eq("A" => "photos", "B" => "photos")
     expect(note(prepared)).to be_nil
     expect(prepared).to have_attributes(state: "ready", review_reasons: [])
@@ -70,8 +70,8 @@ RSpec.describe "What the photos say a letter stands for" do
     prepared = run(product)
 
     expect(openai_images(openai_requests.detect { |body| openai_schema(body) == "version_lines" }).size).to eq(2)
-    # The second photo shown is the third of the gallery: the number a person sees there.
-    expect(prepared.version_lines.map { |row| row.details["photos"] }).to eq([ [ 1 ], [ 3 ] ])
+    # The second photo shown is the third of the gallery.
+    expect(prepared.version_lines.map { |row| row.details["photos"] }).to eq([ [ prepared.images.first.sha256 ], [ prepared.images.third.sha256 ] ])
   end
 
   describe "the supplier's words come first" do
@@ -106,6 +106,49 @@ RSpec.describe "What the photos say a letter stands for" do
 
       expect(prepared.reload.version_lines_for).to be_empty
       expect(questions).to eq(0)
+    end
+  end
+
+  it "has no name of the franchise's characters in a line, though the listing does not have it" do
+    franchise = Franchise.find_by!(name: "Elden Ring")
+    said["A"] = "Malenia outfit"
+    expect(rows(run(listing(%w[A B], external_id: "before")))["A"].first).to eq("malenia outfit")
+    franchise.characters.create!(name: "Malenia", name_key: Imports::Names.person_key("Malenia"), origin: "manual")
+
+    expect(run(listing(%w[A B], external_id: "after")).version_lines).to be_empty
+  end
+
+  describe "a description that speaks of the letter without one clear text" do
+    let(:two_texts) { "A: Girl in the red kimono\nA: Girl in the green kimono" }
+
+    it "is not weighed against the photos: they are not asked, and the note says why" do
+      prepared = run(listing(%w[A B], description: two_texts))
+
+      expect(questions).to eq(0)
+      expect(prepared.version_lines_for).to be_empty
+      expect(note(prepared)["detail"]).to include("the photos are not asked, because its lines labelled A give no one clear text. Write the lines")
+      expect(prepared.state).to eq("ready")
+      expect(Imports::VersionLineEvidence.new.counts.ask).to eq(0)
+    end
+
+    it "takes back what the photos said before" do
+      prepared = run(bare)
+      bare.update!(description: two_texts)
+      prepare(prepared)
+
+      expect(prepared.reload.version_lines_for).to be_empty
+      expect(questions).to eq(1)
+    end
+
+    it "is no obstacle where the labelled lines list parts, or a person wrote the letter's line" do
+      run(listing(%w[A B], description: "A) Figure body\nB) Base\nC) Effect parts", external_id: "parts"))
+      expect(questions).to eq(1)
+
+      prepared = run(listing(%w[A B], description: two_texts, external_id: "person"))
+      decisions(prepared).correct_version_lines("A" => "Girl in red")
+      prepare(prepared)
+      expect(questions).to eq(2)
+      expect(prepared.reload.version_lines_for).to eq([ [ "A", "Girl in red" ], [ "B", "blue dress" ] ])
     end
   end
 
@@ -200,6 +243,39 @@ RSpec.describe "What the photos say a letter stands for" do
       expect(due(prepared)).to eq("version_lines")
       prepare(prepared)
       expect(rows(prepared)).to eq(from_photos)
+      expect(prepared.reload.state).to eq("ready")
+    end
+
+    # A ready product with the step still to run, as a deploy finds it.
+    def found_ready
+      prepared = run(bare)
+      record(prepared).destroy!
+      PreparedVersionLine.delete_all
+      AiResult.delete_all
+      prepared
+    end
+
+    it "does not wait for the product's own budget: a note, nothing is due, and a later run asks" do
+      prepared = found_ready
+      with_env("AI_MAX_COST_PER_PRODUCT_USD" => "0.000001") { prepare(prepared) }
+
+      expect(record(prepared).status).to eq("succeeded")
+      expect(note(prepared)["detail"]).to include("the photos do not settle it (this product's budget for model work is used up)")
+      expect(prepared.reload.state).to eq("ready")
+      expect(due(prepared)).to be_nil
+      expect(Imports::VersionLineEvidence.new.counts.ask).to eq(0)
+
+      prepare(prepared, force: %w[version_lines])
+      expect(rows(prepared)).to eq(from_photos)
+    end
+
+    it "waits for the day's budget, which is the next day's again" do
+      prepared = found_ready
+      with_env("AI_DAILY_BUDGET_USD" => "0.000001") { prepare(prepared) }
+
+      expect(record(prepared)).to have_attributes(status: "blocked", blocked_reason: "ai_budget")
+      expect(prepared.reload.state).to eq("waiting")
+      prepare(prepared)
       expect(prepared.reload.state).to eq("ready")
     end
 
@@ -319,7 +395,10 @@ RSpec.describe "What the photos say a letter stands for" do
 
     record(prepared).destroy!
     PreparedVersionLine.where(prepared_product: prepared).delete_all
-    expect(count.call).to have_attributes(explained: 1, ask: 1)
+    # Ready now, and its description is translated already: once more with the lines, unless it is among translate.
+    expect(count.call).to have_attributes(explained: 1, ask: 1, ask_ready: 1, ask_translate: 1)
+    prepared.update_columns(state: "review", copy: nil)
+    expect(count.call).to have_attributes(ask: 1, ask_ready: 0, ask_translate: 0)
     prepared.update!(hold: "paused")
     expect(count.call.ask).to eq(0)
     prepared.update!(hold: nil)

@@ -1222,25 +1222,32 @@ version that was asked about; otherwise none is:
 3. The model was sure of every version (`high`, a constant).
 4. The versions contain the same. Where one has more, that is the question
    about the variants, and a tier it did not grant is not written as a line.
-5. The phrase has at most six words and 60 characters, in Latin letters
-   without a digit or a sign but comma, hyphen and apostrophe; no letter of a
-   version as a word (so no article "a" beside a version A); no word for a
-   tier (`VariantProposal::SCOPE_WORDS`) and none of `COMPARING` ("larger",
-   "extra", "limited", "other", "version", …); no capitalised word that is
-   not in the listing's title or its character, since a model names nobody
-   from a picture; and it passes the checks of every line
+5. The phrase has at most six words and 60 characters, in unaccented Latin
+   letters without a digit or a sign but comma, hyphen and apostrophe; no
+   letter of a version as a word (so no article "a" beside a version A); no
+   word for a tier (`VariantProposal::SCOPE_WORDS`) and none of the closed
+   lists `COMPARING` ("larger", "other"), `CONTENTS` (what one version has and
+   another lacks, or how many: "without", "only", "includes", "two"), `PHOTO`
+   ("on the left", "shown"), `NO_ANSWER` ("unknown", "default"), `GRADE`
+   ("premium", "original") and `HEDGE` ("or", "probably"); `HARMLESS` names what
+   may stand all the same ("A-line skirt", "standard pose", "right hand
+   raised"). No name of the listing's title, its character, or the franchise
+   and its characters (`Imports::LineNames#any_in?`), however written; no
+   capital but the first letter, which is written small; and it passes the checks of every line
    (`VersionLines#passes?`: money amounts, shop talk, the supplier's name, …).
 6. No two phrases are the same.
 
 A refusal, a cut-off answer or a photo that could not be had is no line, and
 is not asked again for the same photos and words. An error of the provider
 fails the step, which is tried again like every other. What code cannot
-check: whether the model took one version for another and was sure of it, or
-named a character in small letters.
+check: whether the model took one version for another and was sure of it,
+named a character neither the listing nor its franchise has, answered in
+another language with unaccented letters ("rotes Kleid"), or wrote "with
+helmet" for one version and something else for the one without.
 
 **Cost.** By formula and price list, not measured: ten photos of 768 by 768
 pixels are 692 tokens each (`Ai::Estimate`), the instructions, the schema and
-the listing about 1,350, a description up to 900 more: at most about 9,200
+the listing about 1,400, a description up to 900 more: at most about 9,300
 tokens in, 200 to 500 out (`MAX_OUTPUT_TOKENS` 2,000). At `gpt-6.1-terra`
 (1 USD a million in, 5 USD out) that is about 1.0 to 1.2 cents a product; the
 reservation is at most about 1.9 cents. The answer is cached like every other.

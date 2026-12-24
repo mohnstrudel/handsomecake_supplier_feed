@@ -41,7 +41,7 @@ RSpec.describe Imports::VersionLineEvidence do
   end
 
   it "counts the lettered products, those with a line for every letter, and of both those the shop has" do
-    expect(described_class.new.counts).to eq(described_class::Counts.new(lettered: 9, explained: 5, in_shop: 2, in_shop_explained: 1, translate: 0, ask: 0))
+    expect(described_class.new.counts).to eq(described_class::Counts.new(lettered: 9, explained: 5, in_shop: 2, in_shop_explained: 1, translate: 0, ask: 0, ask_ready: 0, ask_translate: 0))
   end
 
   # The one thing that costs: the products a model is asked about again (#117, the plan's part 3).
@@ -101,6 +101,7 @@ RSpec.describe Imports::VersionLineEvidence do
           a line for every letter: 5 (in the shop: 1)
           a letter without a line: 4 (in the shop: 1)
           the photos to be asked what the letters stand for, one question to a model each: 0 (only products the shop does not have)
+            of them ready now: 0; with a description that is translated once more where the photos give lines: 0
           a line to translate with the description, one question to a model each: 0 (only products the shop does not have)
       TEXT
     ensure
