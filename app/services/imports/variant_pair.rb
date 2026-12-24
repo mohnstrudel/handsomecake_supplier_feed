@@ -126,9 +126,12 @@ module Imports
     # supplier's label ("A: Kim Dokja").
     def letter(text) = part(text).letter
 
-    # One option says how rich a version is, and the other was not read as
-    # the one that says which: the reason is worth a person's reading
-    # wherever the listing waits for its variants.
+    # One option says how rich a version is, and the other offers figures
+    # or versions but for a value that is not read (a set that is none, a
+    # word for several figures, a letter beside names): the reason is worth
+    # a person's reading wherever the listing waits for its variants. Not
+    # where the other option's values are entries of the shop, or nothing
+    # shows them to be figures: such a listing waits for other reasons.
     def near? = @near == true
 
     def values_of(name) = @options.to_h.fetch(name)
@@ -147,7 +150,6 @@ module Imports
 
       other = (names - found).first
       fault = which_fault(other, values_of(other))
-      @near = fault.present?
       return refuse(names, fault) if fault
 
       @tier, @which, @tiers = found.first, other, tiers.fetch(found.first)
@@ -244,10 +246,14 @@ module Imports
       sets, single = parts.partition { |one| set_like?(one) }
       return "\"#{name}\" offers fewer than two figures or versions#{' beside the set' if sets.any?}" if single.size < 2
 
-      fault = sets.filter_map { |set| set_fault(name, set, single) }.first ||
-              single.filter_map { |one| single_fault(name, one, single) }.first || letters_fault(name, single)
+      fault = single.filter_map { |one| entry_fault(name, one) }.first
       return fault if fault
-      return "\"#{name}\" has more than one value for a set (#{quoted(sets.map(&:text))})" if sets.size > 1
+
+      fault = sets.filter_map { |set| set_fault(name, set, single) }.first ||
+              single.filter_map { |one| figure_fault(name, one, single) }.first || letters_fault(name, single)
+      fault ||= "\"#{name}\" has more than one value for a set (#{quoted(sets.map(&:text))})" if sets.size > 1
+      @near = fault.present?
+      return fault if fault
 
       @sets = sets.map(&:text)
       return nil if FIGURES.include?(Names.slug(name))
@@ -282,18 +288,27 @@ module Imports
       true
     end
 
-    def single_fault(name, one, single)
+    # A value that is an entry of the shop, or a tier itself: the option
+    # says something else than which one.
+    def entry_fault(name, one)
       called = "\"#{one.text}\" (#{name})"
       reading = @reader.call(one.text)
       return "#{called} is itself an edition of the shop" if reading.edition && !reading.edition.match?(VariantProposal::LETTER)
       return "#{called} is a colour of the shop" if reading.color
 
+      "#{called} itself says how rich a version is" if self.class.words(one.text).intersect?(VariantProposal::SCOPE_WORDS + NOUNS)
+    end
+
+    # A value that is more, or less, than one figure.
+    def figure_fault(name, one, single)
+      called = "\"#{one.text}\" (#{name})"
       words = self.class.words(one.text)
-      return "#{called} itself says how rich a version is" if words.intersect?(VariantProposal::SCOPE_WORDS + NOUNS)
       return "#{called} says what it comes with or without, which is not read here" if words.intersect?(NEGATIONS + ONLY + [ WITH, YES ])
       return "#{called} may be several figures together, and is no word for the set that is read here" if words.intersect?(GROUP)
 
-      inside = single.detect { |other| other != one && other.name.any? && other.name != one.name && one.name.each_cons(other.name.size).any?(other.name) }
+      inside = single.detect { |other| other != one && other.name.any? && one.name.each_cons(other.name.size).any?(other.name) }
+      return "#{called} and \"#{inside.text}\" are the same name" if inside && inside.name == one.name
+
       "#{called} names \"#{inside.text}\", another value, and adds to it" if inside
     end
 

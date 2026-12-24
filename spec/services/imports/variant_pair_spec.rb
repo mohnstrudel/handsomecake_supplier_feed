@@ -200,7 +200,11 @@ RSpec.describe Imports::VariantPair do
         [ "No DLC", "DLC only" ], [ "No extra", "Extra head only" ], [ "No DLC", "Only DLC" ], [ "DLC only", "With DLC" ],
         [ "Not DLC", "With DLC" ], [ "DLC not", "With DLC" ], [ "DLC not included yet", "DLC included" ], [ "DLC none included", "With DLC" ],
         [ "Extra head: no", "Extra head" ], [ "DLC without bust", "With DLC" ], [ "No DLC", "DLC not included" ], [ "No DLC", "DLC: No" ],
-        [ "No DLC", "Bonus: none" ], [ "Not included", "DLC" ], [ "With DLC", "With no DLC" ], [ "Bonus without head", "Bonus head" ]
+        [ "No DLC", "Bonus: none" ], [ "Not included", "DLC" ], [ "With DLC", "With no DLC" ], [ "Bonus without head", "Bonus head" ],
+        # Beside a value without the extra: a negation in another place is not the extra being there.
+        [ "No DLC", "DLC not included yet" ], [ "No DLC", "DLC not" ], [ "No DLC", "Extra without head" ], [ "No DLC", "DLC none included" ], [ "None", "DLC no more" ],
+        # "not included" after a noun of the extra, and after nothing else.
+        [ "Bust not included", "With DLC" ], [ "Head not included", "DLC head" ]
       ].each do |texts|
         expect(extra(*texts)).not_to be_read, texts.inspect
         expect(extra(*texts.reverse)).not_to be_read, texts.reverse.inspect
@@ -338,6 +342,29 @@ RSpec.describe Imports::VariantPair do
         expect(which(*texts).refusal).to include(why), texts.inspect
       end
       expect(which("Kim Dokja", "Dokja Kim", name: "Figure")).to be_read
+    end
+
+    it "takes no two values that are the same name after the filler words" do
+      expect(which("Kim Dokja", "Kim Dokja ver.").refusal).to include("\"Kim Dokja\" (Version) and \"Kim Dokja ver.\" are the same name.")
+      expect(which("Tokomaki", "Sufolaki", "tokomaki", name: "Figure").refusal).to include("\"Tokomaki\" (Figure) and \"tokomaki\" are the same name.")
+    end
+
+    # Whether the reason is worth reading wherever the listing waits: where
+    # the option offers figures but for a value that is not read; not where
+    # its values are entries of the shop, or nothing shows them to be figures.
+    it "says that the option was nearly read for a set that is none, a word for several, a value with more than a figure, or letters beside names" do
+      [
+        [ "A", "B", "C + LED" ], [ "A", "B", "All" ], [ "Kim Dokja", "Kim Dokja Bust" ], [ "A", "B without base" ], [ "Tokomaki", "A: Sufolaki" ], [ "A: Nami", "A: Robin" ],
+        [ "A", "B", "Both", "Bundle" ], [ "Kim Dokja", "Kim Dokja ver." ]
+      ].each do |texts|
+        expect(which(*texts, name: "Figure")).to be_near, texts.inspect
+      end
+      [ %w[Red Blue], %w[Naughty A], [ "EX A", "B" ], %w[A Both], %w[A] ].each do |texts|
+        expect(which(*texts, name: "Figure")).not_to be_near, texts.inspect
+      end
+      expect(which("Tokomaki", "Sufolaki", name: "Pose")).not_to be_near
+      expect(which("A", "B", "Both")).not_to be_near
+      expect(pair({ "DLC" => [ "No", "Extra bust" ], "Edition" => %w[Regular EX] })).not_to be_near
     end
 
     it "takes no value that says what it comes with or without" do

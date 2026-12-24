@@ -3699,6 +3699,18 @@ RSpec.describe "Proposing edition and colour of variants" do
       expect(step_of(prepared).read_again).to be_nil
       expect(editions(prepared)).to eq(%w[A A A B B B])
 
+      # Read again without an answer: the sentence is there too.
+      stub_model("Kim Dokja & Yoo Joonghyuk") { openai_http(openai_refusal) }
+      AiResult.delete_all
+      prepare(prepared.reload, force: %w[variant_values])
+      expect(reason(prepared, "variant_values_missing")["detail"]).to include(
+        "the variant \"No | Kim Dokja\" already has the edition \"A\" from an earlier run, which this rule does not replace. Set the edition of each variant yourself."
+      )
+      expect(editions(prepared) & chosen).to be_empty
+
+      prepared.variants.order(:id).zip(%w[A A A B B B]).each { |variant, letter| variant.update_columns(edition: letter, field_origins: variant.field_origins.merge("edition" => "derived")) }
+      AiResult.delete_all
+      stub_model("Kim Dokja & Yoo Joonghyuk")
       prepare(prepared.reload, force: %w[variant_values])
 
       expect(step(prepared).details).not_to have_key("paired")
@@ -4487,11 +4499,28 @@ RSpec.describe "Proposing edition and colour of variants" do
       it "is a variant that has a value for only one of the two options" do
         stub_model("Kim Dokja & Yoo Joonghyuk")
         product = reader
-        add(product, "v6", { "Version" => "A" }, position: 6)
+        add(product, "v6", { "Version" => "Kim Dokja" }, position: 6)
         prepared = run(product)
 
+        expect(step(prepared)).to have_attributes(status: "succeeded")
         expect(step(prepared).details).not_to have_key("paired")
         expect(editions(prepared)).not_to include("Regular A", "Exclusive A")
+        expect(gap(prepared)).to include(
+          "The options \"DLC\" and \"Version\" were not combined into editions such as \"Regular A\": the variant \"Kim Dokja\" has a value for only one of the two. " \
+          "Set the edition of each variant yourself."
+        )
+      end
+
+      # The reason of a refusal is a sentence beside a wait, never a wait of
+      # its own: a listing the reading option by option completes stays ready.
+      it "does not wait for a listing that is complete option by option, whatever kept the two from being put together" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        prepared = run(two({ "Edition" => %w[Regular Deluxe] }, { "Figure" => [ "Red version", "Blue version" ] }))
+
+        expect(step(prepared).details).not_to have_key("paired")
+        expect(rows(prepared).map { |row| row.first(2) }).to eq([ %w[Regular Red], %w[Regular Blue], %w[Deluxe Red], %w[Deluxe Blue] ])
+        expect(gap(prepared)).to be_nil
+        expect(prepared.reload.state).to eq("ready")
       end
     end
 
@@ -4625,6 +4654,38 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(prepared.reload.state).to eq("ready")
       end
 
+      it "gives a figure its letter where only one of its variants has a person's edition that names none" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        prepared = first_run_without_entry
+        set(prepared, "v0", "Limited")
+
+        prepare(prepared.reload)
+
+        expect(editions(prepared)).to eq([ "Limited" ] + names.drop(1))
+        expect(prepared.reload.state).to eq("ready")
+      end
+
+      # The next letter is one no variant of the product holds, a withdrawn
+      # one and a person's bare letter included.
+      it "gives a figure added later no letter a person set bare for a figure that is withdrawn since" do
+        store_shop_values(editions: [ "Regular C", "Exclusive C" ], colours: [], scales: [])
+        stub_model("Trio")
+        product = two({ "DLC" => extra }, { "Figure" => %w[Tokomaki Sufolaki] }, studio: "Some Studio", character: "Trio")
+        prepared = first_run_without_entry(product)
+        set(prepared, "v0", "A")
+        set(prepared, "v2", "A")
+        prepare(prepared.reload)
+        expect(editions(prepared)).to eq([ "A", "Regular B", "A", "Exclusive B" ])
+
+        product.variants.where(variant_key: %w[v0 v2]).destroy_all
+        add(product, "v4", { "DLC" => "No", "Figure" => "Third" }, position: 4)
+        add(product, "v5", { "DLC" => "Extra Kim Dokja Bust", "Figure" => "Third" }, position: 5)
+        prepare(prepared.reload)
+
+        listed = prepared.variants.reload.select(&:active?).sort_by(&:id).map { |variant| [ variant.variant_key, variant.edition ] }
+        expect(listed).to eq([ [ "v1", "Regular B" ], [ "v3", "Exclusive B" ], [ "v4", "Regular C" ], [ "v5", "Exclusive C" ] ])
+      end
+
       it "gives a figure no letter whose every variant has a person's edition that names none, and the next figure the first letter" do
         stub_model("Kim Dokja & Yoo Joonghyuk")
         prepared = first_run_without_entry
@@ -4657,6 +4718,21 @@ RSpec.describe "Proposing edition and colour of variants" do
         set(prepared, "v0", "Regular A")
         prepare(prepared.reload)
         expect(editions(prepared)).to eq(names)
+        expect(prepared.reload.state).to eq("ready")
+      end
+
+      it "ends that wait where the person hands the edition back: it fixes no letter any more, and is read anew" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        prepared = run(reader)
+        set(prepared, "v0", "Regular B")
+        prepare(prepared.reload)
+        expect(prepared.reload.state).to eq("review")
+
+        Imports::Decisions.new(prepared.reload, by: owner).unlock("edition", variant: prepared.variants.find_by!(variant_key: "v0"))
+        prepare(prepared.reload)
+
+        expect(editions(prepared)).to eq(names)
+        expect(edition_origins(prepared).uniq).to eq(%w[derived])
         expect(prepared.reload.state).to eq("ready")
       end
 
@@ -4733,6 +4809,44 @@ RSpec.describe "Proposing edition and colour of variants" do
         expect(gap(prepared)).to be_nil
         expect(variant_requests).to be_empty
         expect(prepared.reload.state).to eq("ready")
+      end
+
+      it "gives the figures their names again when the supplier lists them again: no letter moves" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        product = reader
+        prepared = run(product)
+        skus = prepared.variants.order(:id).map(&:sku)
+        gone = product.variants.where(variant_key: %w[v0 v1 v3 v4]).order(:position).map { |variant| [ variant.variant_key, variant.options, variant.position ] }
+        product.variants.where(variant_key: %w[v0 v1 v3 v4]).destroy_all
+        prepare(prepared.reload)
+
+        # Listed again, the second figure before the first.
+        gone.each { |key, options, position| add(product, key, options, position: 10 + (position.even? ? position + 1 : position - 1)) }
+        prepare(prepared.reload)
+
+        by_key = prepared.variants.reload.sort_by(&:variant_key)
+        expect(by_key.map(&:edition)).to eq(names)
+        expect(by_key.map(&:sku)).to match_array(skus)
+        expect(by_key).to all(be_active)
+        expect(prepared.reload.state).to eq("ready")
+        expect(variant_requests).to be_empty
+      end
+
+      # The names of withdrawn variants are no reason to stand: variants
+      # the supplier lists anew, with one option, are read by their words.
+      it "does not stand on names only withdrawn variants hold" do
+        stub_model("Kim Dokja & Yoo Joonghyuk")
+        product = reader
+        prepared = run(product)
+        product.variants.destroy_all
+        add(product, "v6", { "Version" => "Regular" }, position: 6)
+        add(product, "v7", { "Version" => "Deluxe" }, position: 7)
+
+        prepare(prepared.reload)
+
+        listed = prepared.variants.reload.select(&:active?).sort_by(&:id).map { |variant| [ variant.variant_key, variant.edition, variant.origin_of("edition") ] }
+        expect(listed).to eq([ %w[v6 Regular supplier], %w[v7 Deluxe supplier] ])
+        expect(gap(prepared)).to be_nil
       end
 
       it "stands on what the rule gave only while no doubt is open: with one, the listing is read as before" do
@@ -4893,9 +5007,9 @@ RSpec.describe "Proposing edition and colour of variants" do
         stub_model("Kim Dokja & Yoo Joonghyuk")
         prepared = Imports::Intake.call(reader)
         run(prepared)
-        prepared.variants.update_all(edition: nil, field_origins: {})
+        prepared.variants.update_all(edition: "Regular", field_origins: { "edition" => "derived" })
         last = prepared.variants.order(:id).last
-        last.update_columns(color: "Red", field_origins: { "color" => "model" })
+        last.update_columns(color: "Red", field_origins: { "edition" => "derived", "color" => "model" })
 
         prepare(prepared.reload, force: %w[variant_values])
 

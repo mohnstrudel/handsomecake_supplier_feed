@@ -716,8 +716,8 @@ has a value in both. The lists are closed; every word has an example in
   `trio`, `pair`, `pack`, `double`, `triple`, `twin`, `twins`, `couple`,
   `together`, `team`, `group`, `full`, `complete`, `whole`, `figures`,
   `characters`, `statues`, `pieces`, `pcs`), that names another value and
-  adds to it ("Kim Dokja Bust" beside "Kim Dokja"), or that says what it
-  comes with or without. No value is one code reads as a written-out
+  adds to it ("Kim Dokja Bust" beside "Kim Dokja"), that is the same name
+  as another, or that says what it comes with or without. No value is one code reads as a written-out
   edition or a colour of the shop, none has a word of a tier or a noun of
   the extra; and for every value that is no set there is evidence that it
   is one of several: a letter (bare after the filler words, or the
@@ -769,9 +769,12 @@ has a value in both. The lists are closed; every word has an example in
   on the variants are not replaced either: `bin/rails
   imports:variant_evidence` counts such listings, and a person sets their
   editions.
-* **Stays a person's**, read as before, and where two options each give an
-  edition, or the two were nearly read and the listing waits, a sentence
-  says why they were not combined and what to do: three options with
+* **Stays a person's**, read as before. Where two options each give an
+  edition, a sentence says why they were not combined and what to do; so it
+  does where the listing waits anyway with a variant that is not a
+  person's, and the two were read but for what the variants hold, or the
+  which-one option offers figures but for a value that is not read (the
+  sentence is never a wait of its own): three options with
   values to read (a colour option included); two tiers; no tier; an extra
   in other than two choices, or two values not read as one with it and one
   without; "With LED" / "No LED" as the extra; a which-one value without

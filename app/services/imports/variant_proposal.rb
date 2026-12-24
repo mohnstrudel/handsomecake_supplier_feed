@@ -432,7 +432,7 @@ module Imports
       wanted = @listed.to_h do |variant|
         row = @rows.fetch(variant.variant_key)
         text = row.fetch(pair.which)
-        names = VariantPair.names(pair.tier_of(row.fetch(pair.tier)), letter: letters[text]) if !fault && (pair.set?(text) || letters[text])
+        names = VariantPair.names(pair.tier_of(row.fetch(pair.tier)), letter: letters[text]) if pair.set?(text) || letters[text]
         [ variant.variant_key, names ]
       end
       Pairing.new(pair: pair, letters: letters, wanted: wanted, lettered: lettered, fault: fault)

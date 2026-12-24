@@ -112,7 +112,19 @@ RSpec.describe Imports::VariantEvidence do
     end
 
     it "prints the counts" do
-      store_shop_values(editions: %w[A B Regular], colours: %w[Red], scales: %w[1:6])
+      store_shop_values(editions: [ "A", "B", "Regular", "Regular A", "Regular B", "Exclusive A", "Exclusive B" ], colours: %w[Red], scales: %w[1:6])
+      # Not waiting, with letters an earlier run left: counted in the last line.
+      lettered = supplier_listing(
+        supplier: supplier, external_id: "lettered", original_title: "Some Studio 1:6 Pair",
+        variants: [ "No DLC", "With DLC" ].product(%w[A B]).each_with_index.map { |(dlc, version), index|
+          { variant_key: "v#{index}", name: "#{dlc} | #{version}", options: { "DLC" => dlc, "Version" => version }, full_price: BigDecimal("300") }
+        }
+      )
+      Imports::Intake.call(lettered).tap do |row|
+        lettered.variants.each_with_index do |variant, index|
+          row.variants.create!(variant_key: variant.variant_key, position: index, name: variant.name, edition: %w[A A B B][index], field_origins: { "edition" => "derived" })
+        end
+      end
 
       expect(invoke).to eq(
         "Listings not in the shop that wait for a person because of their variants: 3.\n" \
@@ -121,7 +133,7 @@ RSpec.describe Imports::VariantEvidence do
         "  with two options that are put together into editions such as \"Regular A\" (read once more by code, #116): 0\n" \
         "  with every variant's edition set by a person (read once more by code, #116): 0\n" \
         "Listings not in the shop, waiting or not, whose two options would be put together but for editions their variants hold from an earlier run " \
-        "(they stay; a person sets other ones in the variants' table): 0.\n"
+        "(they stay; a person sets other ones in the variants' table): 1.\n"
       )
     end
 
