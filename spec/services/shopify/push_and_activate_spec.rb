@@ -877,6 +877,23 @@ RSpec.describe Shopify::PushAndActivate do
       end
     end
 
+    it "counts a dry run as one that read the shop to the end only with a plan, a complete reading of the shop's products and no request that failed: each on its own" do
+      prepared = prepared_in
+      read = dry_run(prepared)
+      like = ->(**changes) { prepared.shop_pushes.create!(read.attributes.except("id", "run_id", "created_at", "updated_at").merge(changes.stringify_keys)) }
+      through = ->(push) { described_class.read_through?(push, prepared) }
+
+      expect(through.call(read)).to be(true)
+      expect(through.call(like.call)).to be(true)
+      expect(through.call(nil)).to be(false)
+      expect(through.call(like.call(dry_run: false))).to be(false)
+      expect(through.call(like.call(action: nil))).to be(false)
+      expect(through.call(like.call(matches: nil))).to be(false)
+      expect(through.call(like.call(steps: read.steps + [ { "name" => Shopify::Catalogue::STEP, "status" => "skipped" } ]))).to be(false)
+      expect(through.call(like.call(steps: read.steps + [ { "name" => "shop", "status" => "failed" } ]))).to be(false)
+      expect(through.call(like.call(steps: read.steps + [ { "name" => "images", "status" => "refused" } ]))).to be(false)
+    end
+
     it "about a product the shop has is lifted only by a dry run that read that product" do
       prepared = prepared_in
       Shopify::Push.new(by: by, client: shopify_client(allow_mutations: true), seal: seal, write: true).call(prepared)
@@ -991,6 +1008,7 @@ RSpec.describe Shopify::PushAndActivate do
       expect(says.call(dry_run: false, action: "activate", status: "done", steps: [])).to eq("The shop's product was active already: nothing was sent, and there is nothing to do.")
       expect(says.call(dry_run: false, action: "activate", status: "incomplete", steps: ok.call("activate")))
         .to eq("The status was sent, and the shop's product did not read back as active. #{LOOK}")
+      expect(says.call(dry_run: false, action: "activate", status: "incomplete", steps: [])).to eq("The draft was not activated: its status was not sent. #{READ}")
       expect(says.call(dry_run: false, action: "activate", status: "failed", steps: failed.call("activate")))
         .to eq("The request that activates the draft failed, or its outcome is not known. #{LOOK}")
       expect(says.call(dry_run: false, action: "activate", status: "blocked", steps: [], problems: [ blocker("preview_outdated", "The preview is older than 30 minutes: read the shop again.") ]))

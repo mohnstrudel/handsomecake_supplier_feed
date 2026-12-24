@@ -218,7 +218,8 @@ module Shopify
 
         created = prepared.shop_pushes.written.where(action: "create", shopify_product_id: link.shopify_product_id).order(:id).last or return []
         skus = stock_notes(created)
-        return [] if skus.empty? || prepared.shop_pushes.written.where(action: Maintenance::MAINTAIN, status: "done").where("id > ?", created.id).exists?
+        # (A maintenance run needs the link, which the creating push wrote: it came after it.)
+        return [] if skus.empty? || prepared.shop_pushes.written.where(action: Maintenance::MAINTAIN, status: "done").exists?
 
         skus
       end
@@ -262,9 +263,9 @@ module Shopify
         "The draft was completed (#{names.map { |name| name.tr('_', ' ') }.join(', ')})"
       end
 
-      # The steps a write's row says the shop accepted, by their names. A
-      # dry run sent nothing, whatever it planned.
-      def sent(push) = push.dry_run? ? [] : push.steps_after_readings.select { |step| step["status"] == "ok" }.map { |step| step["name"] }
+      # The steps a row says the shop accepted, by their names. (A dry
+      # run's steps are planned or skipped, never ok.)
+      def sent(push) = push.steps_after_readings.select { |step| step["status"] == "ok" }.map { |step| step["name"] }
 
       # Whether a request of the run failed, or was refused by the shop.
       def broke?(push) = push.steps.any? { |step| Push::FAILED.include?(step["status"]) }
