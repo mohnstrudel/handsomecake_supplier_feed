@@ -2501,6 +2501,8 @@ Further up on the page, the same reader gives (#77; `docs/design/README.md`,
 | Preparation failed (`failed`) | key figure; "Needs attention" | Prepared products in the state `failed` | `/admin/imports?state=failed` |
 | Successor listings to decide (`successors_proposed`) | "Needs attention" | Prepared products with an open proposal of a successor listing, on either side | `/admin/imports?successor=proposed` |
 | Franchises to confirm (`franchises_to_confirm`) | "Needs attention" | Franchises a model proposed that no person confirmed | `/admin/franchises` |
+| Side products that waited 14 days (`side_waited_out`) | "Needs attention" | Side products that waited 14 days for their turn in the scheduled run and are a person's to decide (#121; `Imports::Automation::DraftCheck#waited`) | `/admin/imports?draft=side_waited_out` |
+| Franchises not sorted (`franchises_not_sorted`) | "Needs attention", only once a franchise is sorted as main; until then a sentence says that side products are not spaced out | Franchises nobody sorted into main or side that the page "Franchises" asks to sort (`Admin::FranchiseList#unsorted`) | `/admin/franchises#sorting`, which says the same number |
 | In the shop, something open | "Needs attention" | As above | `/admin/imports?shop=open` |
 | Shop stock read (`stock_read_at`) | status line | The time of the latest reading of the shop's stock levels the app recorded (`shop_variants.shop_read_at`); out of date after two days and a quarter of an hour (`Admin::StatusLine`) | no list |
 

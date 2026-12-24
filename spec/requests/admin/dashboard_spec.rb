@@ -198,6 +198,94 @@ RSpec.describe "Admin dashboard", type: :request do
       expect(page.css("form[action$='/confirm']").size).to eq(numbers.fetch("Franchises to confirm"))
     end
 
+    # Main or side (#121): two reasons of the distance of side products, each from its one reader.
+    describe "for the distance of side products" do
+      let(:directory) { Franchises::Directory.new }
+      let(:side) { create(:franchise, name: "Side Story") }
+
+      # A side product that waited so long for its turn in the scheduled run.
+      def waited(days, **attributes)
+        prepared = create(:prepared_product, franchise: side, state: "ready", eligibility: "eligible", **attributes)
+        run = ImportRun.create!(stage: "drafts", status: "done", trigger: "cli", started_at: now - 20.days, finished_at: now - 20.days, batch_limit: 1)
+        DraftWait.create!(prepared_product: prepared, import_run: run, waiting_since: now - days.days)
+        prepared
+      end
+
+      def idle = section("needs-attention").at_css("[data-sorting-idle]")
+
+      it "counts the franchises nobody sorted once one is main, and links to the page that says the same number" do
+        directory.set_standing(create(:franchise, name: "Main Saga"), "main", by: "owner@example.com")
+        directory.set_standing(side, "side", by: "owner@example.com")
+        create_list(:franchise, 3)
+        create(:franchise, name: "Proposed One", status: "proposed", origin: "model")
+
+        get "/admin"
+
+        expect(attention_rows).to eq([ [ "Franchises to confirm", 1, "/admin/franchises" ], [ "Franchises not sorted", 3, "/admin/franchises#sorting" ] ])
+        expect(idle).to be_nil
+        get "/admin/franchises"
+        expect(page.at_css("#sorting [data-unsorted]").text.squish).to start_with("3 franchises are not sorted yet.")
+      end
+
+      it "says in a sentence that side products are not spaced out while no franchise is main, and gives no number for it" do
+        create_list(:franchise, 3)
+
+        get "/admin"
+
+        expect(attention_rows).to eq([])
+        expect(idle.text.squish).to eq("Side products are not spaced out: no franchise is marked as a main franchise yet. Sort the franchises to change that.")
+        expect(idle.at_css("a")["href"]).to eq("/admin/franchises#sorting")
+        # The sentence stands in for "Nothing needs attention.": something does.
+        expect(section("needs-attention").text.squish).to start_with("Needs attention Side products")
+        expect(idle["class"]).not_to include("border-t")
+
+        directory.set_standing(Franchise.first, "side", by: "owner@example.com")
+        get "/admin"
+        expect(idle).to be_present
+        expect(attention_rows).to eq([])
+      end
+
+      it "says nothing of the sorting where there is no franchise to sort" do
+        get "/admin"
+        expect(idle).to be_nil
+        expect(section("needs-attention").text.squish).to eq("Needs attention Nothing needs attention.")
+
+        directory.set_standing(side, "side", by: "owner@example.com")
+        get "/admin"
+        expect(idle).to be_nil
+        expect(attention_rows).to eq([])
+      end
+
+      it "counts the side products that waited 14 days and are a person's, and links to the list that shows exactly them" do
+        directory.set_standing(side, "main", by: "owner@example.com")
+        waited(14)
+        waited(20)
+        waited(13)
+        waited(20, hold: "paused")
+        waited(20, standing: "main")
+        waited(20, state: "review")
+        in_shop = waited(20)
+        ShopProduct.create!(prepared_product: in_shop, shopify_product_id: "gid://shopify/Product/41", origin: "created", linked_by: "owner@example.com")
+
+        get "/admin"
+
+        row = attention_rows.detect { |label, _, _| label == "Side products that waited 14 days" }
+        expect(row).to eq([ "Side products that waited 14 days", 2, "/admin/imports?draft=side_waited_out" ])
+        expect(listed(row.last)).to eq(2)
+      end
+
+      it "keeps that row while no franchise is main: what waited stays a person's" do
+        waited(20)
+
+        get "/admin"
+
+        expect(attention_rows).to eq([ [ "Side products that waited 14 days", 1, "/admin/imports?draft=side_waited_out" ] ])
+        # Below a row the sentence is set off by a line.
+        expect(idle["class"]).to include("border-t")
+        expect(listed("/admin/imports?draft=side_waited_out")).to eq(1)
+      end
+    end
+
     it "leaves a reason with 0 out" do
       create(:product, supplier: fnc, needs_review: true)
       create(:prepared_product, state: "failed")
