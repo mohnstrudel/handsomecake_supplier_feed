@@ -72,7 +72,9 @@ RSpec.describe Imports::Decisions, "version lines" do
     variants[2].update!(status: "withdrawn")
 
     expect { decisions.correct_version_lines("B" => "Sufolaki") }.to raise_error(Imports::Error, "No variant of the product holds \"B\": there is no line to write.")
+    variants[1].update!(status: "withdrawn")
     expect { decisions.correct_version_lines("Exclusive" => "Extra bust") }.to raise_error(Imports::Error, /No variant of the product holds "Exclusive"/)
+    expect { decisions.correct_version_lines({}, "de" => { "Exclusive" => "Extra-Büste" }) }.to raise_error(Imports::Error, /No variant of the product holds "Exclusive"/)
     expect(rows.keys).to eq(%w[A])
   end
 
@@ -106,6 +108,91 @@ RSpec.describe Imports::Decisions, "version lines" do
     expect(decisions.unlock_version_line("Z")).to be(false)
     expect(step.reload.input_fingerprint).to eq("a" * 64)
     expect(prepared.decisions).to be_empty
+  end
+
+  # The line in another language (#117, the plan's part 3): a field of its own, locked alone.
+  describe "in another language" do
+    let!(:translation) { prepared.steps.create!(name: "translation", status: "succeeded", input_fingerprint: "b" * 64, result: { "details" => { "lines" => %w[A] }, "review" => [] }) }
+
+    def fields(label = "A") = prepared.version_lines.reload.find_by(label: label).then { |row| [ row.translations, row.field_origins, row.locked_fields ] }
+
+    before { line.update!(translations: { "de" => { "text" => "Der Tokomaki", "of" => "Tokomaki" }, "fr" => { "text" => "Le Tokomaki", "of" => "Tokomaki" } }, field_origins: { "text" => "supplier", "translation_de" => "model", "translation_fr" => "model" }) }
+
+    it "sets the one that differs with the English line it is of, locks it alone and logs it" do
+      expect(decisions.correct_version_lines({}, "de" => { "A" => " Tokomaki,  der Alte " }, "fr" => { "A" => "Le Tokomaki" })).to be(true)
+
+      expect(fields).to eq([
+        { "de" => { "text" => "Tokomaki, der Alte", "of" => "Tokomaki" }, "fr" => { "text" => "Le Tokomaki", "of" => "Tokomaki" } },
+        { "text" => "supplier", "translation_de" => "manual", "translation_fr" => "model" }, %w[translation_de]
+      ])
+      expect(prepared.decisions.sole.details).to eq("labels" => [], "translations" => [ "A (de)" ])
+      expect(translation.reload.input_fingerprint).to eq("b" * 64)
+      expect(decisions.correct_version_lines({}, "de" => { "A" => "Tokomaki, der Alte" })).to be(false)
+    end
+
+    it "takes the English line of the same form, and leaves the languages it does not name with the one before" do
+      decisions.correct_version_lines({ "A" => "Tokomaki the Elder" }, "de" => { "A" => "Tokomaki der Alte" })
+
+      expect(line.reload.translations).to eq("de" => { "text" => "Tokomaki der Alte", "of" => "Tokomaki the Elder" }, "fr" => { "text" => "Le Tokomaki", "of" => "Tokomaki" })
+      expect([ line.translation("de"), line.translation("fr") ]).to eq([ "Tokomaki der Alte", nil ])
+      expect(prepared.decisions.sole.details).to eq("labels" => %w[A], "translations" => [ "A (de)" ])
+    end
+
+    it "takes a text given again where the English line is another since: the person says it still fits" do
+      decisions.correct_version_lines({}, "de" => { "A" => "Der Alte" })
+      decisions.correct_version_lines("A" => "The elder")
+      expect(line.reload.translation_outdated?("de")).to be(true)
+
+      expect(decisions.correct_version_lines({}, "de" => { "A" => "Der Alte" })).to be(true)
+      expect(line.reload.translation_outdated?("de")).to be(false)
+      expect(line.reload.translation("de")).to eq("Der Alte")
+    end
+
+    it "empties one: the English words stand there, and the empty field is the person's" do
+      decisions.correct_version_lines({}, "de" => { "A" => " " })
+
+      expect(fields).to eq([ { "fr" => { "text" => "Le Tokomaki", "of" => "Tokomaki" } }, { "text" => "supplier", "translation_fr" => "model" }, %w[translation_de] ])
+      expect(prepared.reload.version_lines_for("de")).to eq([ %w[A Tokomaki] ])
+    end
+
+    it "refuses one that is too long, of no English line, or in no language of the shop, and saves nothing of the form" do
+      {
+        { "de" => { "A" => "T" * 81 } } => "Line A (German): at most 80 characters (it has 81).",
+        { "fr" => { "B" => "Sufolaki" } } => "Line B (French): there is no English line it could be the translation of. Write that first.",
+        { "it" => { "A" => "Il Tokomaki" } } => "Unknown language."
+      }.each do |translations, message|
+        expect { decisions.correct_version_lines({ "Combo" => "Both of them" }, translations) }.to raise_error(Imports::Error, message)
+      end
+      expect(rows).to eq("A" => [ "Tokomaki", "supplier", false ])
+      expect(decisions.correct_version_lines({}, "fr" => { "B" => "" })).to be(false)
+      expect(prepared.decisions).to be_empty
+    end
+
+    it "makes the translation due only where its record waits for these lines" do
+      translation.update!(result: { "details" => { "lines" => %w[A] }, "review" => [ { "code" => "translation_incomplete", "detail" => "…" } ] })
+      decisions.correct_version_lines({}, "de" => { "A" => "Der Alte" })
+      expect(translation.reload.input_fingerprint).to be_nil
+
+      # The same reason about the description alone is not about a line.
+      translation.update!(input_fingerprint: "b" * 64, result: { "details" => {}, "review" => [ { "code" => "translation_incomplete", "detail" => "…" } ] })
+      decisions.correct_version_lines({}, "de" => { "A" => "Der Ältere" })
+      expect(translation.reload.input_fingerprint).to eq("b" * 64)
+    end
+
+    it "hands one language back without its words, and makes the translation due where the line is one it writes" do
+      decisions.correct_version_lines({ "Combo" => "Both of them" }, "de" => { "A" => "Der Alte", "Combo" => "Beide" })
+
+      expect(decisions.unlock_version_line("Combo", language: "de")).to be(true)
+      expect(fields("Combo")).to eq([ nil, { "text" => "manual" }, %w[text] ])
+      expect(translation.reload.input_fingerprint).to eq("b" * 64)
+
+      expect(decisions.unlock_version_line("A", language: "de")).to be(true)
+      expect(fields).to eq([ { "fr" => { "text" => "Le Tokomaki", "of" => "Tokomaki" } }, { "text" => "supplier", "translation_fr" => "model" }, [] ])
+      expect(translation.reload.input_fingerprint).to be_nil
+      expect(prepared.decisions.order(:id).last).to have_attributes(action: "unlock_version_line", details: { "label" => "A", "language" => "de" })
+
+      [ [ "A", "de" ], [ "A", "it" ], [ "Z", "de" ] ].each { |label, language| expect(decisions.unlock_version_line(label, language: language)).to be(false) }
+    end
   end
 
   it "changes nothing while another process is preparing the product" do

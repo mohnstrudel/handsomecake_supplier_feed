@@ -5,7 +5,8 @@ module Imports
     # docs/IMPORT.md, "What the letters stand for"; Imports::VersionLines).
     # Code only: the lines are the supplier's words, from the option values
     # and from the labelled lines of its description, and no model is asked.
-    # The only step that writes prepared_version_lines.
+    # The only step that writes a line's text; the step "translation" writes
+    # its translations.
     #
     # A line a person wrote is theirs and left alone, row and all; where its
     # letter moved to other variants since, it is kept, not sent and noted
@@ -35,8 +36,9 @@ module Imports
       # value the listing offers of the option that tells the letters
       # apart; what the description's lines labelled with the letters say,
       # and every letter its lines are labelled with; and the lines a person
-      # set, with the variants their label was on. Not the lines the step
-      # writes itself. A product without a letter reads nothing of the
+      # set, with the variants their label was on, and those they set in
+      # another language, with the English line each is of. Not the lines the
+      # step writes itself. A product without a letter reads nothing of the
       # variants and nothing of the rule: its input moves with neither, so
       # that a later change of the rule makes no such product due. Where a
       # set is the set of two options that are put together (#116), that is
@@ -51,7 +53,7 @@ module Imports
           "offered" => rule.offered,
           "description" => { "worded" => rule.worded, "labels" => rule.labelled_letters },
           "locked" => prepared.version_lines.select { |row| row.locked?("text") }.map { |row| [ row.label, row.text, row.details.to_h["held_by"] ] }.sort_by(&:first)
-        }.merge({ "pair_sets" => rule.pair_sets, "extra" => rule.extra }.compact)
+        }.merge({ "pair_sets" => rule.pair_sets, "extra" => rule.extra, "translations" => own_translations.presence }.compact)
       end
 
       # The marker of the migration holds only while no variant holds a
@@ -81,6 +83,21 @@ module Imports
 
       def rule = @rule ||= VersionLines.for(prepared, product)
 
+      # What a person wrote in another language, [[label, language, the English line it is of], …].
+      def own_translations
+        prepared.version_lines.flat_map do |row|
+          PreparedVersionLine::LANGUAGES.keys.filter_map { |language| [ row.label, language, row.translations.dig(language, "of") ] if row.locked?(PreparedVersionLine.field_of(language)) && row.translations.to_h[language] }
+        end.sort
+      end
+
+      # The lines a person wrote in another language for another English
+      # line than there is now, ["A (German)", …].
+      def outdated_translations(rows)
+        rows.values_at(*rule.labels).compact.flat_map do |row|
+          PreparedVersionLine::LANGUAGES.filter_map { |language, name| "#{row.label} (#{name})" if row.translation_outdated?(language) }
+        end
+      end
+
       # A person's line whose label moved to other variants is neither
       # missing nor a line: it is theirs, kept, and not sent until they say
       # so again (VersionLines.outdated?).
@@ -92,14 +109,22 @@ module Imports
         notes = []
         notes << reason("version_lines_missing", missing_detail(missing)) if missing.any?
         notes << reason("version_lines_outdated", outdated_detail(outdated)) if outdated.any?
+        translations = outdated_translations(rows)
+        notes << reason("version_lines_outdated", outdated_translations_detail(translations)) if translations.any?
         lines = (rule.labels - outdated).filter_map { |label| [ label, rows[label].locked?("text") ? "person" : rows[label].source ] if rows[label]&.text.present? }.to_h
-        outcome(details: { "letters" => letters, "option" => rule.option, "lines" => lines, "missing" => missing, "outdated" => outdated.presence }.compact, notes: notes)
+        outcome(details: { "letters" => letters, "option" => rule.option, "lines" => lines, "missing" => missing, "outdated" => outdated.presence, "outdated_translations" => translations.presence }.compact, notes: notes)
       end
 
       def outdated_detail(labels)
         one = labels.one?
         "A person wrote the #{one ? 'line' : 'lines'} of #{labels.to_sentence} when #{one ? 'it was' : 'they were'} on other variants than now: " \
           "#{one ? 'it is' : 'they are'} kept and not sent. Under \"What the letters stand for\", confirm #{one ? 'it' : 'them'}, change #{one ? 'it' : 'them'} or unlock #{one ? 'it' : 'them'}."
+      end
+
+      def outdated_translations_detail(lines)
+        one = lines.one?
+        "A person wrote the #{one ? 'line' : 'lines'} of #{lines.to_sentence} for another English line than there is now: #{one ? 'it is' : 'they are'} kept and not sent. " \
+          "Under \"What the letters stand for\", confirm #{one ? 'it' : 'them'}, change #{one ? 'it' : 'them'} or unlock #{one ? 'it' : 'them'}."
       end
 
       def missing_detail(letters)

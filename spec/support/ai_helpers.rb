@@ -109,12 +109,24 @@ module AiHelpers
       when "product_analysis" then openai_http(openai_answer(SAMPLE_ANALYSIS))
       when "franchise_resolution" then openai_http(openai_answer({ "match" => nil, "short_name" => "Elden Ring", "confidence" => "high" }))
       when "product_copy" then openai_http(openai_answer(SAMPLE_COPY))
-      when "translation" then openai_http(openai_answer(SAMPLE_TRANSLATION))
+      when "translation" then openai_translation(body)
       when "listing_comparison" then openai_http(openai_answer(SAMPLE_COMPARISON))
       when "variant_options" then openai_variant_options(body)
       when "image_framing" then openai_framing(body)
       end
     end
+  end
+
+  # The lines a translation request carries (#117), in their order.
+  def translation_lines(body) = openai_text(body).scan(/^Line \d+: (.+)$/).flatten
+
+  # The sample translation, and with it each line asked about: as lines has
+  # it ({ "with LED" => { "de" => "mit LED", "fr" => "avec LED" } }), else as
+  # it is written, which is what a model answers for a name.
+  def openai_translation(body, lines = {})
+    asked = translation_lines(body)
+    answer = SAMPLE_TRANSLATION.to_h { |language, text| [ language, asked.any? ? text.merge("lines" => asked.map { |line| lines.dig(line, language) || line }) : text ] }
+    openai_http(openai_answer(answer))
   end
 
   # The values a variant options request asks about: { [option, value] => text }.

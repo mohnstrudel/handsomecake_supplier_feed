@@ -248,21 +248,34 @@ module Imports
       # order of the labels: the rows (PreparedVersionLine) of the labels
       # the variants hold that have a text. A row of another label is kept
       # and not shown, and so is a person's line whose label moved to other
-      # variants. The members of a set are joined by the language's word
-      # unless a person wrote the line; every other text is the same in
-      # every language, the supplier's words unchanged.
+      # variants. In another language than English its translation, where
+      # one of this very text is there; else the members of a set are joined
+      # by the language's word unless a person wrote the line, and every
+      # other text is the English one: a name, or words nothing translated.
       def shown(rows, variants, language: "en")
-        by_label = rows.index_by(&:label)
-        labels(variants.map(&:edition)).filter_map do |label|
-          row = by_label[label]
-          next if row.nil? || row.text.blank? || outdated?(row, variants)
+        in_use(rows, variants).map { |row| [ row.label, in_language(row, language) ] }
+      end
 
-          members = Array(row.details.to_h["members"]) if row.source == "letters" && !row.locked?("text")
-          [ label, members.present? ? sentence(members, language) : row.text ]
-        end
+      def in_language(row, language)
+        row.translation(language) || (sentence(row.details["members"], language) if joined?(row)) || row.text
+      end
+
+      # The lines in use that are words, [[label, text], …]: what the
+      # description's translation is asked with. Not a name
+      # (Imports::LineNames), which stays as it is in every language, and
+      # not the letters of a set, which code joins. rows: as for .shown.
+      def translatable(rows, variants, names)
+        in_use(rows, variants).reject { |row| joined?(row) || names.name?(row.text) }.map { |row| [ row.label, row.text ] }
       end
 
       private
+
+      def in_use(rows, variants)
+        by_label = rows.index_by(&:label)
+        labels(variants.map(&:edition)).filter_map { |label| by_label[label] }.reject { |row| row.text.blank? || outdated?(row, variants) }
+      end
+
+      def joined?(row) = row.source == "letters" && !row.locked?("text") && row.details.to_h["members"].present?
 
       def options_of(variant) = VariantProposal.options_of(variant).to_h { |name, text| [ name, VariantReading.scale(text).last.to_s.squish ] }.compact_blank
 

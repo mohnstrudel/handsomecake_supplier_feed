@@ -155,7 +155,8 @@ RSpec.describe Imports::Steps::ExplainVersions do
       decisions(prepared).correct_version_lines("A" => "Tokomaki, the elder sister")
 
       expect(due(prepared)).to eq("version_lines")
-      expect(prepare(prepared).ran).to eq(%w[version_lines])
+      # The words are no name any more: they are translated with the description (#117, the plan's part 3).
+      expect(prepare(prepared).ran).to eq(%w[version_lines translation])
       prepare(prepared, force: %w[version_lines])
 
       expect(rows(prepared)).to eq("A" => [ "Tokomaki, the elder sister", "option", "manual" ], "B" => %w[Sufolaki option supplier])
