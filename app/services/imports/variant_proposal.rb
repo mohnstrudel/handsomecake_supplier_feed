@@ -478,7 +478,8 @@ module Imports
 
     def foreign?(prepared, field)
       value, origin = prepared.public_send(field), prepared.origin_of(field)
-      return false if value.blank? || prepared.locked?(field) || origin == "manual"
+      # A person's value has that origin, locked or handed back.
+      return false if value.blank? || origin == "manual"
       return true if field == "color"
 
       !default_edition?(prepared) && !pair_name?(prepared)

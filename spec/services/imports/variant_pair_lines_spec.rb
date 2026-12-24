@@ -191,6 +191,25 @@ RSpec.describe Imports::VersionLines, "with two options that are put together (#
     expect(texts(rule(all.select { |(_tier, one), _edition| [ "Tokomaki", "Set of three" ].include?(one) }, figures))).to eq("A" => "Tokomaki")
   end
 
+  # What the rule is given as the pair (VariantProposal#word_pair): the two
+  # options as the words read them, or nothing.
+  it "is given a pair only where the two options are read as one, with a reading of the shop" do
+    row = Struct.new(:variant_key, :name, :options)
+    pair = lambda do |tier, which, values = Imports::ShopValues.new|
+      listed = tier.values.first.product(which.values.first).each_with_index.map { |(one_tier, one), index| row.new("v#{index}", "#{one_tier} | #{one}", { tier.keys.first => one_tier, which.keys.first => one }) }
+      Imports::VariantProposal.new(values: values, listed: listed, prepared: [], title: "Some Studio 1:6 Pair").word_pair
+    end
+
+    expect(pair.call({ "DLC" => extra }, { "Figure" => %w[Tokomaki Sufolaki Both] })).to have_attributes(read?: true, which: "Figure")
+    expect(pair.call({ "DLC" => extra }, { "Figure" => %w[Tokomaki Sufolaki All] })).to be_nil
+    expect(pair.call({ "DLC" => extra }, { "Pose" => %w[Tokomaki Sufolaki] })).to be_nil
+    expect(pair.call({ "Edition" => %w[Regular Deluxe] }, { "Colour" => %w[Red Blue] })).to be_nil
+
+    ShopReference.delete_all
+    expect(Imports::ShopValues.new).not_to be_read
+    expect(pair.call({ "DLC" => extra }, { "Figure" => %w[Tokomaki Sufolaki Both] })).to be_nil
+  end
+
   it "does not follow the pair where another option tells the letters apart, or a set is not the pair's" do
     figures = [ "Tokomaki", "Sufolaki", "Set of two" ]
     # The letters follow the tier option here (a person's editions): no option of the pair's.
@@ -199,6 +218,11 @@ RSpec.describe Imports::VersionLines, "with two options that are put together (#
     expect(found.option).to be_nil
     expect(found).not_to be_paired
     expect(found.lines).to be_empty
+
+    by_tier = rule({ [ "No", "Tokomaki" ] => "Regular A", [ "Extra bust", "Tokomaki" ] => "Regular B" }, figures)
+    expect(by_tier.option).to eq("DLC")
+    expect(by_tier).not_to be_paired
+    expect(by_tier.pair_sets).to be_nil
 
     # A set a person put on a figure's variant is not the pair's set.
     mine = held(figures, "Tokomaki" => "A", "Sufolaki" => "B").merge([ "No", "Set of two" ] => "Regular C", [ "Extra bust", "Set of two" ] => "Exclusive C", [ "No", "Sufolaki" ] => "Combo", [ "Extra bust", "Sufolaki" ] => "Exclusive Combo")

@@ -403,7 +403,7 @@ module Imports
     # other value the option offers has one. Any other value ("A+Bonus",
     # "Set of 3") names something code does not know.
     def members_of(value)
-      return (letters if letters.size >= 2 && (offered - values.values - [ value ]).empty?) if paired? && @pair.set?(value)
+      return (letters if (offered - values.values - [ value ]).empty?) if paired? && @pair.set?(value)
 
       words = value.gsub(VariantReading::FILLER, " ").squish
       parts = words.gsub(SET_WORDS, " ").squish.split(BETWEEN).map(&:strip).reject(&:empty?)

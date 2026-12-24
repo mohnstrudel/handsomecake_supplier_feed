@@ -4550,6 +4550,36 @@ RSpec.describe "Proposing edition and colour of variants" do
         )
       end
 
+      # Nearly read (a word for several figures), and complete option by
+      # option, because the photos tell the figures apart by their colours:
+      # the reason is no wait of its own.
+      it "does not wait for a listing that was nearly put together and is complete option by option" do
+        store_shop_values(editions: [], colours: %w[Black], scales: [])
+        figures = %w[Tokomaki Sufolaki All]
+        colours = figures.zip(%w[Red Blue Black]).to_h
+        stub_model("Pair", colours.transform_values { |colour| { "colour" => colour } }, colours.transform_values { |colour| { "colour_only" => "yes", "colour" => colour } })
+        prepared = run(two({ "Edition" => %w[Regular Deluxe] }, { "Figure" => figures }, studio: "Some Studio", character: "Pair"))
+
+        expect(rows(prepared).map { |row| row.first(2) }).to eq(%w[Regular Deluxe].product(%w[Red Blue Black]))
+        expect(gap(prepared)).to be_nil
+        expect(prepared.reload.state).to eq("ready")
+      end
+
+      # Nearly read, and a person set every edition: what is left to say is
+      # what is wrong with their values, not to set them.
+      it "does not tell a person to set the editions who set every one, where the options were nearly put together" do
+        stub_model("Kim Dokja & Yoo Joonghyuk") { openai_http(openai_refusal) }
+        prepared = run(two({ "DLC" => extra }, { "Figure" => %w[A B All] }))
+        expect(gap(prepared)).to include("were not combined into editions such as \"Regular A\"")
+
+        %w[v0 v1 v2 v3 v4 v5].zip([ "Regular A", "Regular A", "Combo", "Exclusive A", "Exclusive B", "Exclusive Combo" ]).each { |key, edition| set(prepared, key, edition) }
+        prepare(prepared.reload)
+
+        expect(gap(prepared)).to include("would be alike")
+        expect(gap(prepared)).not_to include("were not combined", "Set the edition of each variant yourself")
+        expect(prepared.reload.state).to eq("review")
+      end
+
       # The reason of a refusal is a sentence beside a wait, never a wait of
       # its own: a listing the reading option by option completes stays ready.
       it "does not wait for a listing that is complete option by option, whatever kept the two from being put together" do
