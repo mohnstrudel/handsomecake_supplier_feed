@@ -32,6 +32,25 @@ module Imports
     # again: "A: Regular" -> "Regular".
     LABEL = /\A[A-Za-z]\s*[:.)\-–—]\s*/
 
+    # What a value says beside the supplier's letter and the filler words, to
+    # name and group the words the shop has no entry for (Admin::OptionWords,
+    # #99), where #call read nothing.
+    #   "Anime ver." -> "Anime", "A: Tokomaki" -> "Tokomaki", "X-Mas ver." -> "X-Mas"
+    # A person reads it, so it keeps a word whole that #call takes apart: a
+    # letter is a label only as Imports::VariantPair takes one ("D - Silver",
+    # not "T-Shirt"), and a colour joined to a word stays ("Full-color").
+    # nil where no word is left: nothing, a single letter, or numbers alone.
+    def self.word(text)
+      word = text.to_s.squish.sub(VariantPair::LABEL, "").gsub(WORD_FILLER, " ").gsub(/\(\s*\)|\[\s*\]/, " ")
+      word = word.gsub(/\s+(?=[)\]])|(?<=[(\[])\s+/, "").squish.gsub(/\A[\s:,;.|\/\-–—]+|[\s:,;|\/\-–—]+\z/, "")
+      word if word.match?(/\p{L}/) && !letter?(word)
+    end
+    WORD_FILLER = /(?<![\p{L}\d][\-–—])\b(?i:colou?r)\b|\b(?i:ver(?:sion)?|edition)\b\.?/
+    private_constant :WORD_FILLER
+
+    # Nothing but a single letter, or nothing.
+    def self.letter?(text) = Shopify::References.key(text).to_s.match?(/\A[a-z]?\z/)
+
     # The scale a value states, and what is left of it to read:
     #   "1/6 Scale"   -> ["1:6", ""]
     #   "1:4 Deluxe"  -> ["1:4", "Deluxe"]
@@ -41,6 +60,10 @@ module Imports
     # name of the shop's entry (owner, 2026-12-14): it is stated or missing,
     # never estimated.
     def self.scale(text, values = nil)
+      values ? values.scale_read(text) { read_scale(text, values) } : read_scale(text, nil)
+    end
+
+    def self.read_scale(text, values)
       text = text.to_s.squish
       scales = Normalization::Scale.parse_all(text)
       if scales.one?
@@ -52,6 +75,7 @@ module Imports
       named = values.name("scale", text) || values.name("scale", text.gsub(/\b(?:scale|size)\b/i, " ").squish)
       named && !ShopValues.ratio?(named) ? [ named, "" ] : [ nil, text ]
     end
+    private_class_method :read_scale
 
     # labels: whether a supplier's letter before a value is filler (#96,
     # BB). false reads a value as before it was: for the step's earlier
@@ -82,7 +106,7 @@ module Imports
     def labelled(text)
       rest = text.sub(LABEL, "")
       plain = rest.gsub(FILLER, " ").squish
-      [ rest, plain ].reject { |form| Shopify::References.key(form).to_s.match?(/\A[a-z]?\z/) }
+      [ rest, plain ].reject { |form| self.class.letter?(form) }
     end
   end
 end

@@ -183,6 +183,9 @@ MISSING METADATA (<%= metadata["products"] %> products)
 <% end %>
 <% end %>
 Products whose release date is assumed: <%= metadata["release_date_assumed"] %>.
+<% if (words = report_option_words(metadata["option_words"])) %>
+<%= words %> <%= report_option_words_url %>
+<% end %>
 <% end %>
 <% if (waiting = @content["waiting"]) %>
 

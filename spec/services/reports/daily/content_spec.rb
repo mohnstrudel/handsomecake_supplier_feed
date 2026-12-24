@@ -845,13 +845,31 @@ RSpec.describe Reports::Daily::Content do
     end
   end
 
+  # #99.
+  it "names an option word the shop has no entry for in the report of the period in which its fifth listing came, and in no other" do
+    use = lambda do |word, taken_in|
+      product = listing
+      create(:product_variant, product: product, options: { "Version" => word })
+      prepare(product, created_at: taken_in)
+    end
+    4.times { use.call("Anime ver.", start - 2.days) }
+    4.times { use.call("Bareleg", now - 1.hour) }
+    expect(content["missing_metadata"]["option_words"]).to be_nil
+
+    store_shop_values(editions: %w[Regular])
+    expect(content["missing_metadata"]["option_words"]).to eq("listings" => 5, "total" => 0, "items" => [])
+    use.call("anime", now - 1.hour)
+    expect(content["missing_metadata"]["option_words"]).to eq("listings" => 5, "total" => 1, "items" => [ "Anime" ])
+    expect(content(from: now, to: now + 1.day)["missing_metadata"]["option_words"]).to include("total" => 0)
+  end
+
   it "has a header with the period, the stage and the last successful synchronisation" do
     create(:supplier, name: "FNC", last_successful_sync_at: now - 40.minutes)
 
     report = with_env("IMPORT_AUTOMATION" => "dry_run") { content }
 
     expect(report.slice("version", "day", "period", "time_zone")).to eq(
-      "version" => 11, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
+      "version" => 12, "day" => "2026-12-13", "period" => { "start" => start.iso8601, "end" => now.iso8601 }, "time_zone" => "Europe/Berlin"
     )
     expect(report["header"]).to eq("stage" => "dry_run", "suppliers" => [ { "name" => "FNC", "last_successful_sync_at" => (now - 40.minutes).iso8601 } ])
   end

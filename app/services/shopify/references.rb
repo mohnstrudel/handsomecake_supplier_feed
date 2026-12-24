@@ -183,7 +183,10 @@ module Shopify
     # The definition of one of the shop's own product metafields: "scale".
     def definition(key) = of("metafield_definition").detect { |row| row.handle == "#{NAMESPACE}.#{key}" }
 
-    def entries(type) = @rows.select { |row| row.entry? && row.reference_type == type }
+    def entries(type) = entries_by_type.fetch(type, [])
+
+    # Whether a type has an entry with this key (References.key).
+    def key?(type, key) = entries_by_key(type).key?(key)
 
     # The entry of a type with this name, however it is spaced or
     # punctuated. Of two entries with one name, the one whose handle is the
@@ -192,7 +195,7 @@ module Shopify
       key = self.class.key(name)
       return nil if key.blank?
 
-      found = entries(type).select { |row| row.name_key == key }
+      found = entries_by_key(type).fetch(key, [])
       found.detect { |row| row.handle == Imports::Names.slug(name) } || found.first
     end
 
@@ -222,7 +225,13 @@ module Shopify
 
     private
 
-    def of(kind) = @rows.select { |row| row.kind == kind }
+    # Grouped once per instance, whose rows never change: a page that looks
+    # up thousands of words (Admin::OptionWords) must not scan every row for each.
+    def entries_by_type = @entries_by_type ||= @rows.select(&:entry?).group_by(&:reference_type)
+    def entries_by_key(type) = (@entries_by_key ||= {})[type] ||= entries(type).group_by(&:name_key)
+    def by_kind = @by_kind ||= @rows.group_by(&:kind)
+
+    def of(kind) = by_kind.fetch(kind, [])
     def shop_rows = @rows.reject { |row| row.kind == TAXONOMY_CATEGORY }
 
     # Turns the shop's answers into rows.
