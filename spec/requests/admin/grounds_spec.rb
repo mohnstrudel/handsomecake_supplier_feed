@@ -105,6 +105,21 @@ RSpec.describe "The ground of the admin interface", type: :request do
     expect(response).to redirect_to(admin_root_path)
   end
 
+  # The choice leads back to the page's address by GET. A page that answers a form has none, or another page there:
+  # a confirmation would be a 404, and the one-time secret of an app would be gone.
+  it "is offered on pages that were asked for, not on one that answers a form" do
+    sign_in_admin(admin)
+    post admin_connected_apps_path, params: { connected_app: { name: "" } }
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(ground).to eq("cream")
+    expect(page.css("aside#sidebar details form[action='#{admin_ground_path}']")).to be_empty
+    expect(page.css("aside#sidebar details form[action='#{admin_logout_path}']").size).to eq(1)
+
+    get admin_connected_apps_path
+    expect(page.css("aside#sidebar details form[action='#{admin_ground_path}']").size).to eq(1)
+  end
+
   it "is written into no page as a style: a word on <body>, which the stylesheet reads" do
     sign_in_admin(admin)
     get admin_root_path
