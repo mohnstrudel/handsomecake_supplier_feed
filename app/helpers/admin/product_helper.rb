@@ -182,6 +182,17 @@ module Admin
       end
     end
 
+    # The same of a line in another language (docs/IMPORT.md, "The languages
+    # of a line"). row: as above, or nil.
+    def line_translation_source(row, language)
+      return "Written by a person for another English line than there is now: it is kept and not sent." if row&.translation_outdated?(language)
+
+      written = row&.translation(language).present?
+      return written ? "Written by a person." : "Left empty by a person: as in English." if row&.locked?(PreparedVersionLine.field_of(language))
+
+      written ? "Translated with the description." : "Empty: as shown in grey."
+    end
+
     # ------------------------------------------------------ the main action
 
     # The one action beside the title (docs/design/README.md, "The main

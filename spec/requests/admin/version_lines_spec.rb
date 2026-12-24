@@ -22,7 +22,7 @@ RSpec.describe "Admin version lines", type: :request do
 
   def listing(values, **changes)
     supplier_listing(
-      supplier: supplier, original_title: "【PRE-ORDER】Some Studio 1:6 Pair", franchise: "Elden Ring", character: "Pair", studio: "Some Studio", scale: "1:6",
+      supplier: supplier, original_title: "【PRE-ORDER】Some Studio 1:6 Pair Tokomaki", franchise: "Elden Ring", character: "Pair", studio: "Some Studio", scale: "1:6",
       release_date: Date.new(2027, 6, 30), release_date_precision: "day", images: 2,
       variants: values.each_with_index.map { |value, index| { variant_key: "v#{index}", name: value, options: { "Version" => value }, full_price: BigDecimal("300") } }, **changes
     )
@@ -34,7 +34,7 @@ RSpec.describe "Admin version lines", type: :request do
   def notice_text = page.at_css("[role='status']")&.text&.strip
   def tab(product) = admin_product_preparation_path(product)
   def save_path(product) = version_lines_admin_product_preparation_path(product)
-  def fields = panel.css("input[type='text']").to_h { |input| [ input["name"], input["value"] ] }
+  def fields(name = "version_lines") = panel.css("input[type='text'][name^='#{name}[']").to_h { |input| [ input["name"], input["value"] ] }
   def run_queued = perform_enqueued_jobs(only: ProductPreparationJob)
   def lines(prepared) = prepared.version_lines.reload.to_h { |row| [ row.label, [ row.text, row.locked?("text") ] ] }
 
@@ -48,12 +48,12 @@ RSpec.describe "Admin version lines", type: :request do
 
       expect(panel.at_css("h2").text).to eq("What the letters stand for")
       expect(fields).to eq("version_lines[A]" => "Tokomaki", "version_lines[B]" => nil, "version_lines[Combo]" => "A and B")
-      expect(panel.css("input[type='text']").map { |input| [ input["form"], input["maxlength"], input["aria-label"] ] }).to eq([
+      expect(panel.css("input[type='text'][name^='version_lines[']").map { |input| [ input["form"], input["maxlength"], input["aria-label"] ] }).to eq([
         [ "version-lines-form", "80", "What A stands for" ], [ "version-lines-form", "80", "What B stands for" ], [ "version-lines-form", "80", "What Combo stands for" ]
       ])
-      expect(panel.css("label").map { |label| [ label.text, panel.at_css("##{label['for']}")["name"] ] }).to eq([
-        [ "A", "version_lines[A]" ], [ "B", "version_lines[B]" ], [ "Combo", "version_lines[Combo]" ]
-      ])
+      expect(panel.css("label").map { |label| [ label.text, panel.at_css("##{label['for']}")["name"] ] }).to eq(%w[A B Combo].flat_map do |label|
+        [ [ label, "version_lines[#{label}]" ], [ "German", "version_line_translations[de][#{label}]" ], [ "French", "version_line_translations[fr][#{label}]" ] ]
+      end)
       expect(panel.text.squish).to include(
         "From the supplier's option “Version”: “A: Tokomaki”.",
         "Nothing says it: neither the supplier's option values nor a labelled line of its description. Write the line.",
@@ -92,7 +92,8 @@ RSpec.describe "Admin version lines", type: :request do
       get tab(product)
 
       expect(panel.css("input[type='hidden'][form='version-lines-form']").to_h { |input| [ input["name"], input["value"] ] }).to eq(
-        "version_lines_shown[A]" => "Tokomaki", "version_lines_shown[B]" => nil, "version_lines_shown[Combo]" => "A and B"
+        "version_lines_shown[A]" => "Tokomaki", "version_lines_shown[B]" => nil, "version_lines_shown[Combo]" => "A and B",
+        **%w[A B Combo].product(%w[de fr]).to_h { |label, language| [ "version_line_translations_shown[#{language}][#{label}]", nil ] }
       )
       expect(panel.css("input[type='hidden'][form='version-lines-form']").map { |input| input["id"] }.compact).to be_empty
       expect(panel.css("input[type='checkbox']")).to be_empty
@@ -307,6 +308,116 @@ RSpec.describe "Admin version lines", type: :request do
         expect(notice_text).to eq("Nothing was changed.")
       end
       expect(prepared.decisions).to be_empty
+    end
+  end
+
+  # A name, a letter without a line and the letters of a set; and a line
+  # that is words and no name (#117, the plan's part 3).
+  describe "the lines in the other languages" do
+    let(:product) { listing([ "A: with cape", "B: Messmer" ]) }
+
+    before do
+      words = { "with cape" => { "de" => "mit Umhang", "fr" => "avec cape" } }
+      stub_openai_pipeline("translation" => ->(body) { openai_translation(body, words) })
+      prepared
+    end
+
+    def run_queued = with_env("IMPORT_AI_ENABLED" => "true", "OPENAI_API_KEY" => AiHelpers::TEST_API_KEY) { super }
+    def german = fields("version_line_translations[de]")
+    def in_german = prepared.reload.version_lines_for("de").to_h
+    def save(translations, **params) = patch(save_path(product), params: { version_line_translations: translations, **params })
+
+    it "are a field each: the translation with its star, or empty with what the shop gets in grey" do
+      get tab(product)
+
+      expect(german).to eq("version_line_translations[de][A]" => "mit Umhang", "version_line_translations[de][B]" => nil)
+      inputs = panel.css("input[type='text'][name^='version_line_translations[']")
+      expect(inputs.map { |input| [ input["form"], input["maxlength"] ] }.uniq).to eq([ [ "version-lines-form", "80" ] ])
+      expect(inputs.map { |input| [ input["aria-label"], input["placeholder"] ] }).to eq([
+        [ "What A stands for, German", "mit Umhang" ], [ "What A stands for, French", "avec cape" ], [ "What B stands for, German", "Messmer" ], [ "What B stands for, French", "Messmer" ]
+      ])
+      expect(panel.css(".origin-ai").size).to eq(2)
+      expect(panel.text.squish).to include("Translated with the description.", "Empty: as shown in grey.", "A name stays as it is in every language; other words are translated with the description once model work is on.")
+      expect(panel.css("input[type='checkbox']")).to be_empty
+    end
+
+    it "show the letters of a set as each language joins them" do
+      stub_openai_pipeline("variant_options" => ->(body) { openai_variant_options(body, "A+B set" => { "combines" => [ 1, 2 ] }) })
+      set = listing([ "A: Tokomaki", "B", "A+B set" ], external_id: "set")
+      prepare(set)
+      get tab(set)
+
+      expect(panel.at_css("input[name='version_line_translations[de][Combo]']")["placeholder"]).to eq("A und B")
+      expect(panel.at_css("input[name='version_line_translations[fr][Combo]']")["placeholder"]).to eq("A et B")
+      # B has no line: nothing to translate, and nothing said about it.
+      expect(panel.at_css("input[name='version_line_translations[de][B]']")["placeholder"]).to be_nil
+    end
+
+    it "are saved and locked alone, by language, and stay through the next run" do
+      expect { save({ "de" => { "A" => "mit rotem  Umhang", "B" => "" }, "fr" => { "A" => "avec cape" } }) }.to have_enqueued_job(ProductPreparationJob)
+      follow_redirect!
+      expect(notice_text).to eq("Saved and locked: line A (German). Preparing again…")
+      run_queued
+
+      expect(in_german).to eq("A" => "mit rotem Umhang", "B" => "Messmer")
+      expect(prepared.version_lines.find_by!(label: "A").locked_fields).to eq(%w[translation_de])
+      get tab(product)
+      expect(panel.css(".origin-locked").size).to eq(1)
+      expect(panel.at_css("form[action*='version_lines/unlock']")["action"]).to eq(unlock_version_line_admin_product_preparation_path(product, label: "A", language: "de"))
+    end
+
+    it "are handed back alone, by language, and translated again" do
+      save({ "de" => { "A" => "mit rotem Umhang" } })
+      run_queued
+
+      expect { patch unlock_version_line_admin_product_preparation_path(product, label: "A", language: "de") }.to have_enqueued_job(ProductPreparationJob)
+      follow_redirect!
+      expect(notice_text).to eq("Line A (German) is prepared automatically again.")
+      run_queued
+      expect(in_german["A"]).to eq("mit Umhang")
+
+      [ "it", "fr", "" ].each do |language|
+        patch unlock_version_line_admin_product_preparation_path(product, label: "A", language: language)
+        follow_redirect!
+        expect(notice_text).to eq("Nothing was changed."), language
+      end
+    end
+
+    it "lock nothing that is as the page showed it, whatever a run wrote since" do
+      shown = { "de" => { "A" => "an older text" } }
+      expect { save(shown, version_line_translations_shown: shown) }.not_to have_enqueued_job
+      expect(prepared.decisions).to be_empty
+    end
+
+    it "are refused when too long, with nothing of the form saved, and ignored where they are no texts of a label and a language" do
+      expect { save({ "de" => { "A" => "T" * 81 } }, version_lines: { "B" => "Changed" }) }.not_to have_enqueued_job
+      follow_redirect!
+      expect(alert_text).to eq("Line A (German): at most 80 characters (it has 81).")
+
+      [ "text", [ "de" ], { "de" => "text" }, { "it" => { "A" => "x" } }, { "de" => { "Z" => "x" } }, { "de" => { "A" => { "x" => "y" } } } ].each do |translations|
+        expect { save(translations) }.not_to have_enqueued_job, translations.inspect
+        follow_redirect!
+        expect(notice_text).to eq("Nothing was changed."), translations.inspect
+      end
+      expect(prepared.decisions).to be_empty
+    end
+
+    it "of a person are kept and not sent once the English line is another, until the form says they still fit" do
+      save({ "de" => { "A" => "mit rotem Umhang" } })
+      save({}, version_lines: { "A" => "with a red cape" })
+      run_queued
+      expect(in_german["A"]).to eq("with a red cape")
+
+      get tab(product)
+      expect(german["version_line_translations[de][A]"]).to eq("mit rotem Umhang")
+      expect(panel.text.squish).to include("Written by a person for another English line than there is now: it is kept and not sent.")
+      box = panel.css("input[type='checkbox']").sole
+      expect([ box["name"], box["value"], box["form"], box["checked"], box.parent.text.squish ]).to eq([ "version_lines_keep[]", "A/de", "version-lines-form", nil, "Still right for A in German" ])
+
+      same = { "de" => { "A" => "mit rotem Umhang" } }
+      expect { save(same, version_line_translations_shown: same) }.not_to have_enqueued_job
+      save(same, version_line_translations_shown: same, version_lines_keep: %w[A/de])
+      expect(in_german["A"]).to eq("mit rotem Umhang")
     end
   end
 

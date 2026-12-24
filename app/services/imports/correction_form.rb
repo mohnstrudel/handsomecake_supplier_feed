@@ -11,7 +11,10 @@ module Imports
   # .for_version_lines reads the lines that say what a variant's letter
   # stands for: its attributes are { label => text }. shown: what the page
   # showed in each field, { label => text }; keep: the labels of a person's
-  # lines the form confirms as they are.
+  # lines the form confirms as they are, and "label/language" for a person's
+  # line in another language. translations and translations_shown: the same
+  # two for the other languages, { language => { label => text } }, read into
+  # #translations.
   class CorrectionForm
     TEXT = %w[title character theme studio material warehouse_location].freeze
     VARIANT_TEXT = %w[name edition color sku].freeze
@@ -30,11 +33,17 @@ module Imports
     # something else.
     NAMES = { "manual_shipping_cost_eur" => "shipping cost", "first_image_sha256" => "first image in the shop", "second_image_sha256" => "second image (hover)" }.freeze
 
-    attr_reader :attributes, :errors
+    attr_reader :attributes, :translations, :errors
 
     def self.for_product(prepared, input) = new(prepared, input).tap(&:read_product)
     def self.for_variant(variant, input, values = ShopValues.new) = new(variant, input, values: values).tap(&:read_variant)
-    def self.for_version_lines(prepared, input, shown: {}, keep: []) = new(prepared, input).tap { |form| form.read_version_lines(shown.to_h.stringify_keys, Array(keep).map(&:to_s)) }
+    def self.for_version_lines(prepared, input, shown: {}, keep: [], translations: {}, translations_shown: {})
+      new(prepared, input).tap do |form|
+        keep = Array(keep).map(&:to_s)
+        form.read_version_lines(shown.to_h.stringify_keys, keep)
+        form.read_line_translations(translations.to_h.deep_stringify_keys, translations_shown.to_h.deep_stringify_keys, keep)
+      end
+    end
     def self.name_of(field) = NAMES.fetch(field.to_s) { field.to_s.humanize.downcase }
 
     def initialize(record, input, values: nil)
@@ -42,6 +51,7 @@ module Imports
       @values = values
       @input = input.to_h.deep_stringify_keys
       @attributes = {}
+      @translations = {}
       @errors = []
     end
 
@@ -54,7 +64,7 @@ module Imports
       take("edition_size", whole("Edition size", @input["edition_size"])) if @input.key?("edition_size")
       %w[dimensions packed_size].each { |name| measurements(name) if @input[name].is_a?(Hash) }
       take("copy", copy(@input["copy"])) if @input["copy"].is_a?(Hash)
-      translations if @input["translations"].is_a?(Hash)
+      copy_translations if @input["translations"].is_a?(Hash)
       # A date a person set is the date: it has no other basis.
       @attributes["release_date_basis"] = (@attributes["release_date"] ? "manual" : nil) if @attributes.key?("release_date")
     end
@@ -100,6 +110,29 @@ module Imports
           @attributes[label] = value if row && keep.include?(label) && VersionLines.outdated?(row, variants)
         elsif row&.text != value
           @attributes[label] = value
+        end
+      end
+    end
+
+    # The lines in the other languages, { language => { label => text or nil } }:
+    # as for the English ones, only the fields a person changed. A field
+    # shows the line there is of the present English one, or a person's of
+    # an earlier one, which the form confirms only where it says so.
+    def read_line_translations(input, shown, keep)
+      present = @record.version_lines.index_by(&:label)
+      labels = VersionLines.labels(@record.active_variants.map(&:edition))
+      PreparedVersionLine::LANGUAGES.each do |language, name|
+        fields, showed = [ input, shown ].map { |given| given[language].is_a?(Hash) ? given[language] : {} }
+        (labels & fields.keys).each do |label|
+          value = line_text(fields[label])
+          row = present[label]
+          if value && value.size > PreparedVersionLine::LIMIT
+            @errors << "Line #{label} (#{name}): at most #{PreparedVersionLine::LIMIT} characters (it has #{value.size})."
+          elsif showed.key?(label) && line_text(showed[label]) == value
+            (@translations[language] ||= {})[label] = value if row&.translation_outdated?(language) && keep.include?("#{label}/#{language}")
+          elsif value != (row&.translation_outdated?(language) ? row.translations.dig(language, "text") : row&.translation(language))
+            (@translations[language] ||= {})[label] = value
+          end
         end
       end
     end
@@ -207,7 +240,7 @@ module Imports
       parts["heading"].nil? && parts["paragraph"].nil? && parts["features"].empty? ? nil : parts
     end
 
-    def translations
+    def copy_translations
       present = @record.translations.to_h
       languages = Ai::Prompts::Translation::LANGUAGES.keys & @input["translations"].keys
       wanted = present.merge(languages.index_with { |language| copy(@input["translations"][language].to_h) }).compact

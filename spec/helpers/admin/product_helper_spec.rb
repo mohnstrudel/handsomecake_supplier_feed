@@ -168,6 +168,18 @@ RSpec.describe Admin::ProductHelper, type: :helper do
       expect(helper.version_line_source(line(text: nil))).to eq(nothing)
     end
 
+    it "says where a line in another language is from" do
+      own = ->(fields = [], of: "with LED") { line(text: "with LED", translations: { "de" => { "text" => "mit LED", "of" => of } }, locked_fields: fields) }
+
+      expect(helper.line_translation_source(own.call, "de")).to eq("Translated with the description.")
+      expect(helper.line_translation_source(own.call, "fr")).to eq("Empty: as shown in grey.")
+      expect(helper.line_translation_source(own.call(of: "with a base"), "de")).to eq("Empty: as shown in grey.")
+      expect(helper.line_translation_source(own.call(%w[translation_de]), "de")).to eq("Written by a person.")
+      expect(helper.line_translation_source(own.call(%w[translation_fr]), "fr")).to eq("Left empty by a person: as in English.")
+      expect(helper.line_translation_source(own.call(%w[translation_de], of: "with a base"), "de")).to eq("Written by a person for another English line than there is now: it is kept and not sent.")
+      expect(helper.line_translation_source(nil, "de")).to eq("Empty: as shown in grey.")
+    end
+
     it "says of an Exclusive without a line that the supplier names no extra, and asks for nothing" do
       nothing = "The supplier's words name no extra that “Exclusive” stands for: the description gets no line for it. Write one where a customer should read what it adds."
 
