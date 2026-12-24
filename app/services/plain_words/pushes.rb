@@ -12,7 +12,7 @@ module PlainWords
       # In the way, on this page.
       "on_hold" => "Paused or excluded", "not_ready" => "Not ready yet", "preparation_due" => "Has to be prepared again", "no_variant" => "No variant to sell",
       "sku_missing" => "SKU missing", "price_missing" => "Price missing", "cost_missing" => "Cost missing", "option_value_missing" => "Edition, colour or scale missing",
-      "variants_indistinct" => "Variants look the same", "stock_undecided" => "Starting stock not known", "title_missing" => "Title missing",
+      "variants_indistinct" => "Variants look the same", "stock_undecided" => "Starting stock not known", "title_missing" => "Title missing", "description_changed_in_shop" => "Description changed in the shop",
       "description_missing" => "Description missing", "no_image" => "No image approved", "studio_missing" => "Studio missing",
       # In the way, in the shop.
       "references_missing" => "The shop's entries are not known", "references_outdated" => "The shop's entries are too old",
@@ -35,7 +35,10 @@ module PlainWords
       "metafield_choice" => "A value the shop does not offer", "studio_to_create" => "New studio", "warehouse_location_open" => "No warehouse location",
       "translation_missing" => "Translation missing", "selling_plan_group_missing" => "No instalment plan", "selling_plan_through_seal" => "Instalment plan through Seal",
       "selling_plan_by_hand" => "Instalment plan by hand", "variant_not_in_shop" => "Variant not in the shop", "own_sku_replaced" => "SKU replaced",
-      "assumption_not_added" => "An assumed value is not added", "image_failed" => "The shop could not use an image", "images_processing" => "Images still in work",
+      "assumption_not_added" => "An assumed value is not added",
+      "version_lines_in_shop" => "The shop explains the letters already", "version_lines_not_added" => "Lines of the letters not added",
+      "version_lines_release_outdated" => "Released lines no longer fit", "version_lines_not_confirmed" => "Lines of the letters left out",
+      "description_rewritten" => "Description saved in another form", "image_failed" => "The shop could not use an image", "images_processing" => "Images still in work",
       "still_missing" => "Still missing in the shop", "differs_after_write" => "Different in the shop", "stock_not_recorded" => "Stock not kept by the app",
       "already_active" => "Active already", "channels_pending" => "Not visible everywhere yet",
       "plan_blocked" => "Only a part can be written", "values_left" => "Only the stock", "stock_not_taken_over" => "Stock not taken over",
@@ -53,7 +56,7 @@ module PlainWords
       "product.template" => "the page layout", "product.tags" => "the tags", "product.category" => "the category", "variant.sku" => "a SKU", "variant.cost" => "a cost",
       "variant.price" => "a price", "variant.stock" => "the starting stock", "media" => "the images", "publication" => "a sales channel", "variant_not_in_shop" => "a variant", "image_failed" => "an image", "images_processing" => "an image",
       "price, compare-at price or cost" => "the price, the crossed-out price or the cost",
-      "selling_plan" => "the instalment plan", "status" => "the status"
+      "version_lines" => "the lines of the letters", "selling_plan" => "the instalment plan", "status" => "the status"
     }.freeze
     TRANSLATED = { "title" => "title", "body_html" => "description", "option" => "names of the options" }.freeze
 
@@ -334,6 +337,28 @@ module PlainWords
     def assumption_not_added(details)
       details.map { |detail| say("#{detail[/\A(The .+?) is an assumption/, 1] || 'A value'} is only assumed, so it is not added to the shop's product.") }
     end
+
+    # The lines of the letters in a description the shop has (#117; Shopify::ReleasedLines).
+    def version_lines_in_shop(_) = say("The shop's description says something about the versions already. The app leaves it as it is.", "If it does not say what each letter stands for, change it in Shopify.")
+
+    def version_lines_not_added(details)
+      details.map do |detail|
+        why = detail[/are not added: (.+)\z/m, 1]
+        case detail
+        when /cannot be added to the (\w+) one/ then say("The English description has the lines of the letters, the #{Regexp.last_match(1)} one does not, because it is outdated.", "Bring it up to date in Shopify, with its lines.")
+        when /text is outdated already/ then say("The lines of the letters are not added, because the #{detail[/shop's (\w+) text/, 1]} description in the shop belongs to an earlier English one.", "Bring it up to date in Shopify. #{@c.again_and_write}")
+        when /description in "(.+?)" too/ then say("The lines of the letters are not added, because the shop also has this description in \"#{Regexp.last_match(1)}\", and the app has no lines in that language.", "Write the lines in Shopify yourself, in every language.")
+        when /somebody took them out/ then say("Somebody took the lines of the letters out of the shop's description, so the app does not add them again.", "If you want them back, take the release back under \"What the letters stand for\" and release them again.")
+        when /lists versions or names a letter already/ then say("The lines of the letters are not added, because the shop's #{detail[/shop's (\w+) text/, 1]} description names a letter already and the English one does not.", "Write the lines in Shopify yourself, in every language.")
+        else say("The lines of the letters are not added#{": #{why.delete_suffix('.')}" if why}.", "Write them in Shopify yourself, in every language.")
+        end
+      end
+    end
+
+    def version_lines_release_outdated(_) = say("The lines of the letters changed after they were released, or they cannot be sent now, so none is added.", "Look at them under \"What the letters stand for\" and release them again.")
+    def version_lines_not_confirmed(_) = say("The lines of the letters are left out: only a push from this page adds them.")
+    def description_changed_in_shop(_) = say("Somebody changed the description in the shop after the dry run, so nothing was written.", @c.again_and_write)
+    def description_rewritten(_) = say("The shop changed the form of the description when it saved it. Its words are the same.")
 
     def image_failed(details)
       found = details.first.match(/could not process (\d+) of the product's (\d+) images/)

@@ -41,6 +41,11 @@ module Shopify
   # 5. What the shop's product then lacks is added (Shopify::Completion):
   #    images, translations, sales channels, the instalment plan, and for a
   #    product the shop already had whatever else is missing.
+  #    And, where a person released them, the lines that say what its
+  #    letters stand for are added behind the description the shop has, in
+  #    every language it has one in (Shopify::ReleasedLines; owner,
+  #    2026-12-23, #117): the one text of the shop a push writes anew, only
+  #    on a dry run a person confirmed, and only as that dry run listed it.
   # 6. The product is read again. It is done when nothing is missing.
   #
   # Stock is written by the creating call and by nothing else, so a second
@@ -86,6 +91,7 @@ module Shopify
     # Seconds between the readings of images the shop is still processing
     # after a write that sent some: a minute in all, then the push says so.
     IMAGE_WAITS = [ 2, 3, 5, 10, 20, 20 ].freeze
+    UNCONFIRMED_LINES = "The released lines of the letters are not added by this run: only a push a person confirmed on its dry run, on the product's page, adds them.".freeze
 
     def initialize(by:, client: Client.new, seal: Seal::Client.new, write: false, replace_own_skus: false, activate: false, maintain: false,
                    now: -> { Time.current }, sleeper: Http::Client.default_sleeper, supplier_reader: Maintenance.method(:read_listings), may_read: nil,
@@ -138,6 +144,7 @@ module Shopify
       @finished = nil
       @sent_stock = nil
       @reading = @references_reading = nil
+      @lines = nil
       # What the shop has is read once for the plans of one run, and by every
       # run anew: a write does not rest on the reading of its dry run (#104).
       @existing = nil
@@ -165,6 +172,9 @@ module Shopify
       check_preparation(plan)
       return finish("blocked", plan) if plan.blocked? || blocked?
       return activation(plan) if @activate
+
+      read_released_lines(plan)
+      return finish("blocked", plan) if blocked?
 
       plan = create_entries(plan) if plan.creates.any?
       return finish(failed? ? "failed" : "blocked", plan) if failed? || plan.blocked?
@@ -468,6 +478,8 @@ module Shopify
       parts = completion.additions.group_by { |addition| addition.field.split(".").first }
       update_product(id, parts["product"].to_a, parts["media"].to_a)
       update_variants(id, parts["variant"].to_a)
+      # Before the other translations: those are registered against the English text as it then is.
+      write_released_lines(id)
       set_metafields(parts["metafield"].to_a)
       register_translations(parts["translation"].to_a)
       publish(id, parts["publication"].to_a)
@@ -522,6 +534,83 @@ module Shopify
       Array(content).to_h { |entry| [ entry["key"], entry["digest"] ] }
     end
 
+    # --- the lines of the letters a person released ---------------------------------
+
+    # What the released lines add to the texts the shop has, read before
+    # anything is sent. Nothing is asked for a product nobody released
+    # lines of. A write rests on a dry run a person confirmed, or leaves
+    # them out; and it sends the texts that dry run listed or nothing at all.
+    def read_released_lines(plan)
+      return if plan.target.nil?
+
+      lines = ReleasedLines.call(@prepared, client: @client, references: references) or return
+      if @write && !confirmed_by_person?
+        lines = lines.without_texts(ProductPlan::Problem.new(code: "version_lines_not_confirmed", blocks: false, detail: UNCONFIRMED_LINES)) if lines.pending?
+      elsif @write && lines.texts != ReleasedLines.texts_of(@confirms)
+        blocker("description_changed_in_shop", "The shop's description, or one of its translations, is not what the dry run read: the text it listed is not written, and nothing was sent.")
+      end
+      @problems.concat(lines.problems)
+      @lines = lines
+    end
+
+    def confirmed_by_person? = @confirms.present? && !Imports::Automation.scheduled_name?(@by)
+
+    # The English text first, then every other language against its digest,
+    # in one request: Shopify marks the translations of a text that changed
+    # as outdated, and a new one is registered against the text it is of.
+    def write_released_lines(id)
+      return unless @lines&.pending?
+      return if @lines.english && !write_english(id)
+      return if @lines.translations.empty?
+
+      digest = @write ? digest_of_released(id) : "(read before the write)"
+      return if digest.nil?
+
+      translations = @lines.translations.map { |locale, text| { "locale" => locale, "key" => ReleasedLines::KEY, "value" => text, "translatableContentDigest" => digest } }
+      mutate(ReleasedLines::TRANSLATIONS_STEP, Mutations::REGISTER_TRANSLATIONS, { "resourceId" => id, "translations" => translations }, "translationsRegister",
+             about: { "added" => @lines.added.except(ReleasedLines::PRIMARY) })
+    end
+
+    # Whether the translations follow. The texts are read once more right
+    # before the write: Shopify has no compare-and-set for a description.
+    # They follow an update without an answer too: whether the shop took it
+    # is read there, and a language must not be left behind it.
+    def write_english(id)
+      if @write && released_now(@lines.before.keys).transform_values { |text| text&.value } != @lines.before
+        step(ReleasedLines::STEP, "failed", errors: [ { "message" => "The shop's description changed just now: the lines of the letters were not added." } ])
+        return false
+      end
+
+      mutate(ReleasedLines::STEP, Mutations::UPDATE_PRODUCT, { "product" => { "id" => id, "descriptionHtml" => @lines.english } }, "productUpdate", about: @lines.about)
+      @steps.last["status"] != "refused"
+    end
+
+    # The digest of the English text the shop has now, where that is the one
+    # the translations are of; nil, with a step that says so, where it is not.
+    def digest_of_released(id)
+      content = Array(@client.query(ReleasedLines::CONTENT, { "id" => id }).data.dig("translatableResource", "translatableContent")).detect { |entry| entry["key"] == ReleasedLines::KEY }.to_h
+      wanted = @lines.english || released_now([ ReleasedLines::PRIMARY ])[ReleasedLines::PRIMARY].value
+      return content["digest"] if content["digest"].present? && ReleasedLines.visible(content["value"]) == ReleasedLines.visible(wanted)
+
+      step(ReleasedLines::TRANSLATIONS_STEP, "failed", errors: [ { "message" => "The shop's English description is not the one the lines were added to: its other languages were left as they are." } ])
+      nil
+    end
+
+    # What the shop shows of the lines after the write: every text as it was
+    # sent, the shop's own words in front as they were, and no language outdated.
+    def lines_after_write
+      return [] unless @lines&.pending?
+
+      now = released_now(@lines.texts.keys)
+      missing = @lines.texts.keys.select { |language| now[language].nil? || now[language].outdated || ReleasedLines.visible(now[language].value) != ReleasedLines.visible(@lines.texts[language]) }
+      missing.each { |language| note("still_missing", "#{ReleasedLines::FIELD}: the #{language} description does not show the lines as they were sent, or is outdated.") }
+      changed = (@lines.texts.keys - missing).reject { |language| now[language].value.start_with?(@lines.before[language]) }
+      changed.each { |language| note("description_rewritten", "The shop wrote the HTML of the #{language} description anew when it saved it: its words are the same.") }
+      missing
+    end
+
+    def released_now(languages) = ReleasedLines.now_in_shop(@prepared, languages, client: @client, references: references)
+
     def publish(id, additions)
       return if additions.empty?
 
@@ -567,9 +656,10 @@ module Shopify
       # What became of the images counts for the run that sent them.
       images = sent_images? ? left.image_trouble : []
       @problems.concat(images)
+      lines = lines_after_write
       return "failed" if failed?
 
-      left.additions.empty? && differences.empty? && images.empty? ? "done" : "incomplete"
+      left.additions.empty? && lines.empty? && differences.empty? && images.empty? ? "done" : "incomplete"
     end
 
     # The creating call's answer named not every variant: they are paired
@@ -653,7 +743,7 @@ module Shopify
       end
       return refuse(plan, "not_a_draft", "The shop's product is #{state.status.to_s.downcase}, not a draft: a person made it so, and it stays.") unless state.draft?
 
-      unverified(completion)
+      unverified(completion, ReleasedLines.call(@prepared, client: @client, references: references)&.pending?)
       return finish("blocked", plan) if blocked?
 
       mutate(ACTIVATE, Mutations::UPDATE_PRODUCT, { "product" => { "id" => state.id, "status" => ProductState::ACTIVE } }, "productUpdate")
@@ -666,8 +756,9 @@ module Shopify
     end
 
     # What keeps the draft from being what the plan says.
-    def unverified(completion)
-      lacking = completion.additions.map(&:field) + completion.notes("variant_not_in_shop", "assumption_not_added").map(&:code)
+    # lines: whether a person released lines the draft's description lacks.
+    def unverified(completion, lines)
+      lacking = (lines ? [ ReleasedLines::FIELD ] : []) + completion.additions.map(&:field) + completion.notes("variant_not_in_shop", "assumption_not_added").map(&:code)
       if lacking.any?
         blocker("draft_incomplete", "The draft still lacks #{lacking.uniq.join(', ')}: push it first. A draft is activated once nothing is missing.")
       end

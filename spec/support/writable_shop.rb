@@ -16,6 +16,7 @@
 #   shop.respond("CreateEntry", status: 500, body: "")           # an answer instead, and the operation is not carried out
 #   shop.add_entry("franchise", "Sakamoto Days")                 # an entry a person created in the shop
 #   shop.required_fields = %w[collection]                        # what a new entry must carry besides its name
+#   shop.rewrite = ->(html) { html.delete("\n") }              # how the shop writes a description's HTML when it saves it
 class WritableShop
   include ShopifyHelpers
 
@@ -32,6 +33,9 @@ class WritableShop
   # The fields the shop requires of a new entry besides its name, and the
   # field that names an entry (nil: the type has none).
   attr_accessor :required_fields, :name_field
+  attr_writer :rewrite
+  # The translations of a text that changed since: [resource, locale, key].
+  attr_reader :outdated
 
   def initialize(example, scopes: Shopify::Scopes::INSPECTION + Shopify::Scopes::WRITING + Shopify::Scopes::OPTIONAL, products: [])
     @example = example
@@ -42,6 +46,8 @@ class WritableShop
     @entries = []
     @mutations = []
     @translations = Hash.new { |hash, resource| hash[resource] = Hash.new { |inner, locale| inner[locale] = {} } }
+    @outdated = Set.new
+    @rewrite = :itself.to_proc
     @refused = {}
     @forgotten = []
     @arriving = { status: "READY" }
@@ -127,6 +133,19 @@ class WritableShop
     { "translatableResource" => { "translatableContent" => content.compact.map { |key, value| { "key" => key, "digest" => digest(value) } } } }
   end
 
+  # The three queries of Shopify::ReleasedLines.
+  def push_description(variables) = { "product" => products[variables["id"]]&.slice("descriptionHtml") }
+
+  def push_description_translation(variables)
+    id, locale = variables.values_at("id", "locale")
+    { "product" => products[id] && { "translations" => translations[id][locale].map { |key, value| { "key" => key, "value" => value, "outdated" => outdated.include?([ id, locale, key ]) } } } }
+  end
+
+  def push_description_content(variables)
+    value = products[variables["id"]]&.dig("descriptionHtml")
+    { "translatableResource" => { "translatableContent" => [ { "key" => "body_html", "value" => value, "digest" => digest(value) } ] } }
+  end
+
   def existing_variants(_)
     { "productVariants" => page(products.values.flat_map { |found| found["variants"]["nodes"].map { |variant| variant.slice("id", "sku").merge("product" => found.slice("id", "title", "status")) } }) }
   end
@@ -201,7 +220,11 @@ class WritableShop
 
   def update_product(variables)
     found = products.fetch(variables.dig("product", "id"))
-    found.merge!(variables["product"].except("id"))
+    input = variables["product"].except("id")
+    input["descriptionHtml"] = @rewrite.call(input["descriptionHtml"]) if input.key?("descriptionHtml")
+    # A text that changed keeps its translations, as outdated ones.
+    translations[found["id"]].each { |locale, texts| outdated << [ found["id"], locale, "body_html" ] if texts.key?("body_html") } if input.key?("descriptionHtml") && input["descriptionHtml"] != found["descriptionHtml"]
+    found.merge!(input)
     found["media"] = shop_media(found) + Array(variables["media"]).map { shop_image(next_id, status: @arriving[:status]) }
     found["mediaCount"] = { "count" => found["media"].size }
     # An active product is published where it was staged.
@@ -237,7 +260,11 @@ class WritableShop
     stale = variables["translations"].reject { |translation| known[translation["key"]] == translation["translatableContentDigest"] }
     return { "translationsRegister" => { "userErrors" => stale.map { |translation| { "field" => [ translation["key"] ], "message" => "Translatable content hash is invalid", "code" => "INVALID_TRANSLATABLE_CONTENT" } } } } if stale.any?
 
-    variables["translations"].each { |translation| translations[variables["resourceId"]][translation["locale"]][translation["key"]] = translation["value"] }
+    variables["translations"].each do |translation|
+      value = translation["key"] == "body_html" ? @rewrite.call(translation["value"]) : translation["value"]
+      translations[variables["resourceId"]][translation["locale"]][translation["key"]] = value
+      outdated.delete([ variables["resourceId"], translation["locale"], translation["key"] ])
+    end
     { "translationsRegister" => accepted("RegisterTranslations", variables) }
   end
 

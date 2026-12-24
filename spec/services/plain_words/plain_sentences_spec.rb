@@ -62,6 +62,24 @@ RSpec.describe PlainWords do
     end
   end
 
+  # One code, a sentence per reason (#117; Shopify::ReleasedLines).
+  it "says for each reason why the lines of the letters are not added, and what to do" do
+    {
+      "The lines of the letters are not added: the shop has the description in \"nl\" too, and the app has no lines in it. That text would be outdated." =>
+        "The lines of the letters are not added, because the shop also has this description in \"nl\", and the app has no lines in that language. Write the lines in Shopify yourself, in every language.",
+      "The lines of the letters are in the shop's English description and cannot be added to the German one: that text is outdated. Bring it up to date in Shopify, with its lines." =>
+        "The English description has the lines of the letters, the German one does not, because it is outdated. Bring it up to date in Shopify, with its lines.",
+      "The lines of the letters are not added: The app added them before, and they are not in the shop any more: somebody took them out. To add them again, take the release back and release them anew." =>
+        "Somebody took the lines of the letters out of the shop's description, so the app does not add them again. If you want them back, take the release back under \"What the letters stand for\" and release them again.",
+      "The lines of the letters are not added: the shop's French text lists versions or names a letter already, and its English one does not." =>
+        "The lines of the letters are not added, because the shop's French description names a letter already and the English one does not. Write the lines in Shopify yourself, in every language.",
+      "The lines of the letters are not added: the end of the shop's English text is not closed, so nothing can be added behind it." =>
+        "The lines of the letters are not added: the end of the shop's English text is not closed, so nothing can be added behind it. Write them in Shopify yourself, in every language."
+    }.each do |detail, sentence|
+      expect(said(PlainWords::Pushes.call([ { "code" => "version_lines_not_added", "detail" => detail } ], prepared: prepared).first)).to eq(sentence)
+    end
+  end
+
   it "keeps the stored text, the code and the step beside the sentence" do
     finding = reasons(entry("model_concerns", "Base looks cropped | Two figures", step: "analysis")).first
 

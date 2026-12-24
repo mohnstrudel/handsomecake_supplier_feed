@@ -181,7 +181,8 @@ module Shopify
     # missing, by the first part of the field (Shopify::Push#apply).
     SENT_BY = {
       "product" => %w[product_fields images], "media" => %w[images], "variant" => %w[variants], "metafield" => %w[metafields],
-      "translation" => %w[translations], "publication" => %w[sales_channels], "selling_plan" => %w[selling_plan]
+      "translation" => %w[translations], "publication" => %w[sales_channels], "selling_plan" => %w[selling_plan],
+      ReleasedLines::FIELD => [ ReleasedLines::STEP, ReleasedLines::TRANSLATIONS_STEP ]
     }.freeze
 
     class << self
@@ -487,10 +488,13 @@ module Shopify
       # run of the push must plan nothing, or the chain ends there and the
       # button rests on that dry run, which shows its steps. The dry run of
       # an activation plans the status and nothing else, whatever was shown.
+      # A description with the lines of the letters (#117) counts by its
+      # whole text: one the page did not show is a step it did not show.
       def unseen(made, shown)
         return planned(made) - [ Push::ACTIVATE ] if made.activation?
 
-        planned(made) - planned(shown)
+        steps = planned(made) - planned(shown)
+        ReleasedLines.texts_of(made) == ReleasedLines.texts_of(shown) ? steps : (steps + (planned(made) & [ ReleasedLines::STEP, ReleasedLines::TRANSLATIONS_STEP ])).uniq
       end
 
       # Which of the four steps a request under way is at, for the page: by
