@@ -68,13 +68,13 @@ module Ai
         lines.group_by { |label, _line| said[label].downcase }.values.all? { |same| same.map { |_label, line| line.downcase }.uniq.one? }
       end
 
-      # A translated line is short, names no price (Ai::MoneyAmounts, and a
+      # A translated line has a letter, is short, names no price (Ai::MoneyAmounts, and a
       # currency word beside a number, as in the supplier's own lines), has
       # the numbers of the English line in the same digits, no fewer and no
       # others, keeps every name that surely stands in it, and is not the
       # English line itself where that has a word only English has.
       def passes?(line, text, names)
-        text.present? && text.size <= Prompts::Translation::LINE_LIMIT && MoneyAmounts.find(text).empty? && !text.match?(Imports::ListingDescription::CURRENCY) &&
+        text.match?(/\p{L}/) && text.size <= Prompts::Translation::LINE_LIMIT && MoneyAmounts.find(text).empty? && !text.match?(Imports::ListingDescription::CURRENCY) &&
           text.scan(/\d+/).sort == line.scan(/\d+/).sort && (names.nil? || names.kept?(line, text)) && !(text.casecmp?(line) && line.match?(ENGLISH))
       end
 

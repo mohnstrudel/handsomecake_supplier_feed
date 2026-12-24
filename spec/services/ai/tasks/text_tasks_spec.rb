@@ -388,7 +388,7 @@ RSpec.describe Ai::Tasks do
       end
 
       {
-        "one is missing" => [ "mit 2 Schwertern" ], "one is empty" => [ " ", "Kim-Dokja-Büste" ], "one is too many" => [ "mit 2 Schwertern", "Zusätzliche Kim-Dokja-Büste", "Mehr" ],
+        "one is missing" => [ "mit 2 Schwertern" ], "one is empty" => [ " ", "Kim-Dokja-Büste" ], "one is no word" => [ "2 -", "Kim-Dokja-Büste" ], "one is too many" => [ "mit 2 Schwertern", "Zusätzliche Kim-Dokja-Büste", "Mehr" ],
         "one is too long" => [ "mit 2 Schwertern", "Kim Dokja #{'x' * 71}" ], "one names a money amount" => [ "mit Schwertern, 2 €", "Kim-Dokja-Büste" ],
         "one names a currency beside a number" => [ "mit Schwertern, 2 Euro", "Kim-Dokja-Büste" ], "one has a number the line has not" => [ "mit 2 Schwertern, 3 Schilden", "Kim-Dokja-Büste" ],
         "one lacks a number of the line" => [ "mit zwei Schwertern", "Kim-Dokja-Büste" ], "one has a number twice" => [ "mit 2 von 2 Schwertern", "Kim-Dokja-Büste" ],

@@ -1345,8 +1345,8 @@ product, its set included; the edition's name stays as it is. By code
   sword, cape, mask, base, light, print, …), no word of the trade stands
   anywhere in them (`TRADE_TALK`: fee, charge, usd, dollars, worth, tba,
   soon, while, supplies, for, first, orders, purchase, contact, please,
-  read, see, pictures, random, …), and none for a tier ("Bonus deluxe
-  bust"). Each word of both lists has its example in the spec. So "Extra
+  read, see, pictures, random, …), none for a tier ("Bonus deluxe bust"),
+  and no letter of another script, which code does not read. Each word of both lists has its example in the spec. So "Extra
   Kim Dokja Bust" and "Bonus head and sword" are lines; "Yes", "With DLC",
   "Extra fee", "Extra bust fifty usd", "Bonus TBA", "Extra set" and "Bonus
   content pack" are none. The option's name is not asked, and the checks
@@ -1416,7 +1416,7 @@ letters of a set. For the rest:
   "Zusätzliche Kim-Dokja-Büste" and "Buste supplémentaire de Kim Dokja".
 * **Code checks each language**, all of its lines or none of them. The
   model answers under each line's label: every label that was sent once and
-  no other. No line is empty or over 80 characters, no two are alike whose
+  no other. No line is without a letter or over 80 characters, no two are alike whose
   English lines are not, none has a money amount (`Ai::MoneyAmounts`) or a
   currency word beside a number, each has the numbers of its English line in
   the same digits, no fewer and no others, and none is the English line

@@ -83,6 +83,8 @@ module Imports
       usd dollar dollars eur euro euros gbp pound pounds cny rmb yuan jpy yen tba tbd tbc announced announcement soon coming later unknown random mystery surprise blind
       for from if when every each any all our your you while supplies supply last lasts quantities first contact ask details please read see description page picture pictures photo photos image images link
     ].freeze
+    # A letter of another script: words code does not read.
+    FOREIGN = /[\p{L}&&[^\p{Latin}]]/
     # A set's value that names its members, between them: "A+B", "A & B",
     # "A and B", "A, B and C".
     BETWEEN = /\s*(?:\+|&|,|\band\b)\s*/i
@@ -511,7 +513,7 @@ module Imports
     # version"): that would explain one tier by another.
     def extra_line
       text = bare_words(extra)
-      return nil unless passes?(text) && names_extra?(VariantPair.words(text))
+      return nil unless passes?(text) && !text.match?(FOREIGN) && names_extra?(VariantPair.words(text))
 
       Line.new(label: EXCLUSIVE, text: text, source: "option", origin: "supplier", details: { "option" => @pair.tier, "value" => extra })
     end

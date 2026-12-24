@@ -916,7 +916,7 @@ languages of a line"). Which lines are names is code's
   order. The labels are code's: an answer that lacks one, repeats one or
   has another is not used. Nothing else is said of the versions.
 * **Code decides** per language, all lines or none: every label once, none
-  empty, at most 80 characters, no two alike whose lines are not, no money
+  without a letter, at most 80 characters, no two alike whose lines are not, no money
   amount, the same numbers in the same digits, not the English line itself
   where that has "with", "without" or "and", and a name kept where it
   surely stands as one (`LineNames#kept?`). It asks for no second try of

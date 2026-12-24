@@ -440,7 +440,7 @@ RSpec.describe Imports::VersionLines, "the line of an Exclusive that comes from 
     expect(described_class::THINGS).to match_array(things)
     things.each { |thing| expect(words("Extra Kim Dokja #{thing}")).to eq("Extra Kim Dokja #{thing}"), thing }
 
-    [ "Extra set", "Bonus content pack", "Extra Kim Dokja", "Bonus accessories", "Extra bust of Kim", "Extra bust thirty", "Bonus surprise box", "Extra smile" ].each { |value| expect(words(value)).to be_nil, value }
+    [ "Extra set", "Bonus content pack", "Extra Kim Dokja", "Bonus accessories", "Extra bust of Kim", "Extra bust thirty", "Bonus surprise box", "Extra smile", "Bonus 胸像 bust", "Бонус Extra bust" ].each { |value| expect(words(value)).to be_nil, value }
   end
 
   it "says nothing with a word of the trade anywhere, though the words end with a thing: each word of the list" do
