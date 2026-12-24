@@ -1,58 +1,55 @@
 <% proposal = @proposal %>
 <% content_for :title, "#{proposal.key} · confirm" %>
-<%
-  card = "card"
-  heading = "card-title"
-  primary = "btn btn-danger"
-  field = "field"
-  errors = (@refusal.presence || proposal.errors)
-%>
+<% errors = (@refusal.presence || proposal.errors) %>
 
 <%= back_link "Back to #{proposal.key}", admin_setting_path(proposal.key) %>
-<h1 class="page-title page-title-long"><%= proposal.clear ? "Clear" : "Change" %> the owner switch <span class="font-mono"><%= proposal.key %></span></h1>
+<h1 class="page-title page-title-long break-words"><%= proposal.clear ? "Clear" : "Change" %> the owner switch <%= setting_key(proposal.key) %></h1>
 
-<section class="mt-4 <%= card %>" id="proposal">
-  <h2 class="<%= heading %>">What would change</h2>
-  <dl class="grid grid-cols-1 gap-x-6 gap-y-2 px-4 py-3 text-sm sm:grid-cols-[12rem_1fr]">
-    <dt class="text-zinc-500">Setting</dt>
-    <dd><span class="font-medium"><%= proposal.label %></span><p class="mt-1 max-w-3xl text-xs text-zinc-500"><%= proposal.description %></p></dd>
-    <dt class="text-zinc-500">In effect now</dt>
-    <dd><span class="font-mono"><%= proposal.shown(proposal.before) %></span> <span class="text-xs text-zinc-500">from <%= proposal.source %></span></dd>
-    <dt class="text-zinc-500">Afterwards</dt>
-    <dd>
-      <% if proposal.clear %>
-        The page's value is removed: <span class="font-mono"><%= proposal.refused? ? "?" : proposal.shown(proposal.after) %></span> holds, from <%= proposal.after_source %>.
-      <% else %>
-        <span class="font-mono" id="new-value"><%= proposal.new_value %></span>, saved on this page.
-      <% end %>
-    </dd>
-    <% if proposal.list? && !proposal.personal? && (proposal.added.any? || proposal.removed.any?) %>
-      <dt class="text-zinc-500">Entries</dt>
-      <dd id="entries">
-        <% proposal.added.each do |entry| %><div class="text-success-ink">added: <span class="font-mono"><%= entry %></span><% if proposal.key == "OAUTH_REDIRECT_HOSTS" %>: an app an administrator registers may then send authorization codes to https://<%= entry %>/…<% end %></div><% end %>
-        <% proposal.removed.each do |entry| %><div class="text-error-ink">removed: <span class="font-mono"><%= entry %></span></div><% end %>
-        <% if proposal.apps_losing.positive? %><div class="text-review-ink"><%= pluralize(proposal.apps_losing, "connected app") %> redirect to a host that is removed: they can no longer be authorized.</div><% end %>
+<section class="card mt-5 max-w-[46rem]" id="proposal">
+  <h2 class="card-title">What would change</h2>
+  <dl class="facts px-4">
+    <div><dt>Setting</dt> <dd><span class="font-medium"><%= proposal.label %></span><p class="mt-0.5 text-sm text-muted"><%= setting_in_short(proposal.key) %></p></dd></div>
+    <div><dt>In effect now</dt> <dd><span class="font-mono"><%= proposal.shown(proposal.before) %></span> <span class="text-sm text-muted">from <%= proposal.source %></span></dd></div>
+    <div>
+      <dt>Afterwards</dt>
+      <dd>
+        <% if proposal.clear %>
+          The page's value is removed: <span class="font-mono"><%= proposal.refused? ? "?" : proposal.shown(proposal.after) %></span> holds, from <%= proposal.after_source %>.
+        <% else %>
+          <span class="font-mono font-semibold" id="new-value"><%= proposal.new_value %></span>, saved on this page.
+        <% end %>
       </dd>
+    </div>
+    <% if proposal.list? && !proposal.personal? && (proposal.added.any? || proposal.removed.any?) %>
+      <div>
+        <dt>Entries</dt>
+        <dd id="entries">
+          <% proposal.added.each do |entry| %><div class="text-success-ink">added: <span class="font-mono"><%= entry %></span><% if proposal.key == "OAUTH_REDIRECT_HOSTS" %>: an app an administrator registers may then send authorization codes to https://<%= entry %>/…<% end %></div><% end %>
+          <% proposal.removed.each do |entry| %><div class="text-error-ink">removed: <span class="font-mono"><%= entry %></span></div><% end %>
+          <% if proposal.apps_losing.positive? %><div class="text-review-ink"><%= pluralize(proposal.apps_losing, "connected app") %> redirect to a host that is removed: they can no longer be authorized.</div><% end %>
+        </dd>
+      </div>
     <% end %>
     <% if proposal.effect %>
-      <dt class="text-zinc-500">What it does</dt>
-      <dd id="effect"><%= proposal.effect %></dd>
+      <div><dt>What it does</dt> <dd id="effect"><%= proposal.effect %></dd></div>
     <% end %>
     <% if proposal.definition.shop %>
-      <dt class="text-zinc-500">Shop</dt>
-      <dd class="font-mono" id="shop"><%= proposal.domain || "none configured" %></dd>
+      <div><dt>Shop</dt> <dd class="font-mono" id="shop"><%= proposal.domain || "none configured" %></dd></div>
     <% end %>
     <% if proposal.definition.start? %>
-      <dt class="text-zinc-500">Takes effect</dt>
-      <dd>When a process starts: a Scheduler run at its next start, the web and worker dynos after a restart.</dd>
+      <div><dt>Takes effect</dt> <dd>When a process starts: a Scheduler run at its next start, the web and worker dynos after a restart.</dd></div>
     <% end %>
   </dl>
+  <details class="disclosure mx-4 mb-3 text-sm text-muted">
+    <summary><%= icon "chevron-right" %>The exact description</summary>
+    <p class="mt-1"><%= with_code(proposal.description) %></p>
+  </details>
 
-  <div class="border-t border-zinc-200 px-4 py-3">
+  <div class="border-t border-line p-4">
     <% if errors.any? %>
       <p class="note note-error" role="alert" id="refusal">Not possible: <%= errors.join("; ") %>.</p>
     <% else %>
-      <%= form_with url: confirm_admin_setting_path(proposal.key), method: :post, class: "flex flex-wrap items-end gap-3", id: "confirm-form" do %>
+      <%= form_with url: confirm_admin_setting_path(proposal.key), method: :post, class: "flex flex-wrap items-end gap-3 [&_.btn]:max-w-full", id: "confirm-form" do %>
         <% if proposal.clear %>
           <%= hidden_field_tag :clear, "1", id: nil %>
         <% else %>
@@ -60,12 +57,12 @@
         <% end %>
         <%= hidden_field_tag :basis, FeedSettings::Save.basis(proposal.key), id: nil %>
         <%= hidden_field_tag :shop, proposal.domain.to_s, id: nil %>
-        <label class="text-xs font-medium text-zinc-600">Your password
-          <%= password_field_tag :password, nil, required: true, autocomplete: "current-password", class: "#{field} mt-1 block w-64" %>
+        <label class="field-label">Your password
+          <%= password_field_tag :password, nil, required: true, autocomplete: "current-password", class: "field mt-1 block w-64 max-w-full" %>
         </label>
-        <%= submit_tag proposal.clear ? "Clear #{proposal.key}" : "Save #{proposal.key}", name: nil, class: primary %>
+        <%= submit_tag proposal.clear ? "Clear #{proposal.key}" : "Save #{proposal.key}", name: nil, class: "btn btn-danger" %>
       <% end %>
-      <p class="mt-2 text-xs text-zinc-500">The value is checked again when you confirm. Nothing else happens: no run starts, nothing is sent to a shop.</p>
+      <p class="mt-2 text-sm text-muted">The value is checked again when you confirm. Nothing else happens: no run starts, nothing is sent to a shop.</p>
     <% end %>
   </div>
 </section>

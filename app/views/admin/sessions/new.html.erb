@@ -1,11 +1,11 @@
 <div class="card p-6">
   <h1 class="page-title page-title-long">HandsomeCake Supplier Feed</h1>
-  <p class="mt-1 text-sm text-zinc-500">Sign in to the administration interface.</p>
+  <p class="mt-1 text-sm text-muted">Sign in to the administration interface.</p>
 
   <% if @no_admins %>
-    <p class="mt-4 note note-review">
+    <p class="note note-review mt-4">
       No admin user exists yet. Create one on the server with
-      <code class="font-mono text-xs">bin/rails admin:create EMAIL=… PASSWORD=…</code>
+      <code class="wrap-anywhere font-mono text-xs">bin/rails admin:create EMAIL=… PASSWORD=…</code>
     </p>
   <% end %>
 

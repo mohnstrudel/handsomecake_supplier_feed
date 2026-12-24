@@ -8,13 +8,13 @@
   verdict = group.verdict
   number = verdict.product.id[/\d+\z/]
   name = "choice[#{number}]"
-  choice = "inline-flex items-start gap-2"
+  choice = "inline-flex items-start gap-2 max-sm:min-h-11 max-sm:items-center"
   cards = verdict.klass == "still_listed" ? [ verdict.card ].compact : verdict.candidates
   cards = [] unless deciding
   choosing = deciding && verdict.klass == "not_clear"
   open = choosing && !(verdict.reason == "no_basis" && verdict.decision)
 %>
-<div class="space-y-2" data-verdict="<%= verdict.klass %>" data-reason="<%= verdict.reason %>">
+<div class="space-y-2 text-sm" data-verdict="<%= verdict.klass %>" data-reason="<%= verdict.reason %>">
   <p><%= older_class_badge(verdict.klass) %> <span data-cell="why"><%= older_reason(verdict) %></span>
     <% unless deciding || verdict.klass == "not_suppliers" %>
       <%= link_to verdict.klass == "not_clear" ? "Decide on this product" : "Show this product under “#{Admin::InventoryList::CLASS_WORDS.fetch(verdict.klass)}”",
@@ -42,7 +42,7 @@
             <% if choosing && (owner = verdict.owner(card)) %>
               <span class="mt-1 block" data-cell="owner"><%= owner_words(owner) %></span>
             <% elsif choosing && verdict.basis %>
-              <label class="<%= choice %> mt-1"><%= radio_button_tag name, "card:#{card.external_id}", false, id: nil, form: "decisions", class: "mt-1" %> It is this listing</label>
+              <label class="<%= choice %> mt-1"><%= radio_button_tag name, "card:#{card.external_id}", false, id: nil, form: "decisions", class: "shrink-0 sm:mt-1" %> It is this listing</label>
             <% end %>
           </span>
         </li>
@@ -57,16 +57,16 @@
       <legend class="sr-only">Your decision for <%= verdict.product.title %></legend>
       <%= hidden_field_tag "seen[#{number}]", verdict.signature, id: nil, form: "decisions" %>
       <% if choosing && verdict.basis %>
-        <label class="<%= choice %>"><%= radio_button_tag name, "none", false, id: nil, form: "decisions", class: "mt-1" %> <%= { 0 => "The supplier no longer lists it", 1 => "It is not this listing: the supplier no longer lists it" }.fetch(cards.size, "It is none of these: the supplier no longer lists it") %></label>
+        <label class="<%= choice %>"><%= radio_button_tag name, "none", false, id: nil, form: "decisions", class: "shrink-0 sm:mt-1" %> <%= { 0 => "The supplier no longer lists it", 1 => "It is not this listing: the supplier no longer lists it" }.fetch(cards.size, "It is none of these: the supplier no longer lists it") %></label>
       <% end %>
       <% unless verdict.klass == "left_out" %>
-        <label class="<%= choice %>"><%= radio_button_tag name, "left_out", false, id: nil, form: "decisions", class: "mt-1" %> Leave it out: no later step touches it until I take that back</label>
+        <label class="<%= choice %>"><%= radio_button_tag name, "left_out", false, id: nil, form: "decisions", class: "shrink-0 sm:mt-1" %> Leave it out: no later step touches it until I take that back</label>
       <% end %>
       <% if verdict.decision %>
-        <label class="<%= choice %>"><%= radio_button_tag name, "take_back", false, id: nil, form: "decisions", class: "mt-1" %>
+        <label class="<%= choice %>"><%= radio_button_tag name, "take_back", false, id: nil, form: "decisions", class: "shrink-0 sm:mt-1" %>
           <%= verdict.klass == "left_out" ? "Take it back: compare this product again" : "Take the decision back: let the app compare again" %></label>
       <% end %>
-      <label class="<%= choice %>"><%= radio_button_tag name, "", true, id: nil, form: "decisions", class: "mt-1" %> <%= open ? "Not decided yet" : "Keep it as it is" %></label>
+      <label class="<%= choice %>"><%= radio_button_tag name, "", true, id: nil, form: "decisions", class: "shrink-0 sm:mt-1" %> <%= open ? "Not decided yet" : "Keep it as it is" %></label>
     </fieldset>
   <% end %>
 </div>

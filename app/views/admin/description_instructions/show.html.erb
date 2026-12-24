@@ -1,11 +1,5 @@
 <% content_for :title, "Instructions for descriptions" %>
 <%
-  card = "card"
-  heading = "card-title"
-  field = Admin::ImportsHelper::FIELD_CLASS
-  primary = "btn btn-primary"
-  secondary = "btn btn-secondary"
-  small = "btn btn-secondary btn-sm"
   prompt = Ai::Prompts::ProductCopy
   photo_count = Ai::Prompts::ProductAnalysis::MAX_IMAGES
   photo_side = Ai::Prompts::ProductAnalysis::IMAGE_SIDE
@@ -18,20 +12,13 @@
 %>
 
 <%= back_link "Shop import", admin_imports_path %>
-<h1 class="page-title page-title-long">Instructions for product descriptions</h1>
-<p class="mt-1 max-w-3xl text-sm text-zinc-500">
-  What the model is told when it writes the English description of a product. The grey text is the frame: it is sent with every text as it stands,
-  so that the product's data is taken as data and a description keeps to its three parts. The fields are yours: who the text is for and how it sounds,
-  what the heading, the paragraph and the features are about, how long they are, the rules: what the text may draw on, chosen from two sentences,
-  and further rules of your own, and what the model is given besides: the material, and the product's photos. The German and French translations
-  follow the English text; their instructions are not edited here, and they are written without photos.
-</p>
+<%= render layout: "admin/shared/page_header", locals: { title: "Instructions for product descriptions", note: "What the AI is told when it writes a product's description: who the text is for, how it sounds, how long it is. Change it here; it holds for every description written from then on." } do %><% end %>
 
-<section class="mt-4 <%= card %>" id="in-use">
-  <div class="flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-sm">
+<section class="card mt-5" id="in-use">
+  <div class="flex flex-wrap items-start justify-between gap-3 p-4 text-sm">
     <div>
-      <div class="label-text text-zinc-500">In use</div>
-      <p class="mt-1 text-zinc-900">
+      <h2 class="card-title p-0">In use</h2>
+      <p class="mt-1">
         <% if @in_use.nil? %>
           The built-in text. Nobody has saved another one yet.
         <% elsif @in_use.built_in? %>
@@ -42,28 +29,28 @@
           The text <%= @in_use.saved_by %> saved on <%= timestamp(@in_use.created_at) %>.
         <% end %>
       </p>
-      <p class="mt-0.5 text-xs text-zinc-500">
-        Version <code class="font-mono text-zinc-700"><%= @wording_in_use.version %></code>. It is recorded with every call that writes a description, and with the step that wrote it, so that each description can be traced to its text.
+      <p class="mt-1 text-xs text-muted">
+        Version <code class="break-all font-mono text-ink"><%= @wording_in_use.version %></code>. It is recorded with every call that writes a description, and with the step that wrote it, so that each description can be traced to its text.
       </p>
-      <p class="mt-1.5 text-zinc-900" id="in-use-model">
+      <p class="mt-1.5" id="in-use-model">
         Model <code class="font-mono"><%= @model_in_use %></code><%= @in_use&.model ? ", chosen here" : ", as configured (AI_CONTENT_MODEL)" %>: it writes the description and its German and French translations.
       </p>
       <% unless @model_priced %>
         <p class="mt-1 text-xs text-error-ink" id="model-unpriced">
-          <%= @model_in_use %> has no price for today in config/ai_model_prices.yml. Descriptions and translations are not written
-          (their steps wait: <code class="font-mono">ai_price_unknown</code>) until it has one or another model is chosen.
+          The app has no price for this model, so it writes no descriptions with it. Choose another below.
+          Translations wait too, until <%= @model_in_use %> has a price for today in config/ai_model_prices.yml or another model is chosen (<code class="font-mono">ai_price_unknown</code>).
         </p>
       <% end %>
     </div>
     <% if @in_use && !@in_use.built_in? %>
-      <%= button_to "Back to the built-in text", built_in_admin_description_instructions_path, class: secondary,
+      <%= button_to "Back to the built-in text", built_in_admin_description_instructions_path, class: "btn btn-secondary",
             form: { data: { turbo_confirm: "Use the built-in text again#{', with the model as configured' if @in_use.model}? The next description is written with it. No description is written again now." } } %>
     <% end %>
   </div>
-  <details class="disclosure border-t border-zinc-200 text-sm">
+  <details class="disclosure border-t border-line text-sm">
     <summary class="mx-4 my-1.5"><%= icon "chevron-right" %>The text in use, exactly as it is sent</summary>
-    <pre class="whitespace-pre-wrap px-4 pb-3 font-mono text-xs leading-5 text-zinc-700" id="in-use-text"><%= @wording_in_use.instructions %></pre>
-    <p class="px-4 pb-3 text-xs text-zinc-500" id="in-use-data">
+    <pre class="code-box mx-4 mb-3 whitespace-pre-wrap" id="in-use-text"><%= @wording_in_use.instructions %></pre>
+    <p class="px-4 pb-3 text-xs text-muted" id="in-use-data">
       What is known about the product follows in a message of its own, between &lt;product&gt; tags, as data:
       <%= prompt.data_labels(@wording_in_use).join(", ") %>; a value that is not known is left out.<% if @wording_in_use.material_in_data %> The material is added because the text in use says so.<% end %>
       <% if @wording_in_use.photos_in_data %>
@@ -73,46 +60,62 @@
     </p>
   </details>
   <% unless @wording_in_use.built_in? %>
-    <details class="disclosure border-t border-zinc-200 text-sm">
+    <details class="disclosure border-t border-line text-sm">
       <summary class="mx-4 my-1.5"><%= icon "chevron-right" %>The built-in text</summary>
-      <pre class="whitespace-pre-wrap px-4 pb-3 font-mono text-xs leading-5 text-zinc-700"><%= prompt::BUILT_IN.instructions %></pre>
+      <pre class="code-box mx-4 mb-3 whitespace-pre-wrap"><%= prompt::BUILT_IN.instructions %></pre>
     </details>
   <% end %>
 </section>
 
-<section class="mt-4 <%= card %>" id="what-saving-does">
-  <h2 class="<%= heading %>">What saving does, and what it does not</h2>
-  <ul class="list-disc space-y-1.5 py-3 pl-9 pr-4 text-sm text-zinc-700">
-    <li><strong class="font-semibold text-zinc-900">Saving asks no model and writes no description again.</strong> It adds the text to the history below; from then on it is the text a description is written with.</li>
-    <li>A description is written when a product is prepared for the first time, when what it is written from changes (the supplier's title or text, what the photos show, the franchise or the character, the material where the text in use adds it, and the approved photos where it shows them), or when a person runs the step again. A new text or another model alone starts nothing, and neither does switching the material or the photos on or off.</li>
-    <li>To write the description of one product again: on its "Prepared data" tab, tick <strong class="font-semibold">copy</strong> under "Steps" and click "Run selected steps again". The German and French translations are written again after it.</li>
-    <li>A description a person corrected is locked and stays as it is, also when the step runs again; so do its translations. To have it written with the text in use, click "Unlock" next to its lock in "Descriptions" on the product's "Prepared data" tab: that queues a run which writes it again, and its translations after it unless a person corrected them too.</li>
-    <li>
-      Writing a description again is a paid call to the model, and the translation after it is another; both count against the daily, monthly and per-product budgets.
-      A description that was asked for with the same text, the same data and the same model before comes from the cache, at no cost.
-      <% if @ai_blocker %><span class="text-zinc-500">At the moment no model is asked: <%= blocked_reason_text(@ai_blocker) %>.</span><% end %>
-    </li>
-    <li>Descriptions written so far stay as they are: <%= @descriptions[:written] %> prepared <%= @descriptions[:written] == 1 ? "product has" : "products have" %> one, <%= @descriptions[:corrected] %> of them corrected by a person.</li>
-    <% if copy_calls[:paid].positive? %>
-      <li id="cost-so-far">
-        What descriptions have cost so far: <%= copy_calls[:paid] %> <%= copy_calls[:paid] == 1 ? "call" : "calls" %> to the model, <%= usd(copy_calls[:cost]) %> estimated,
-        <%= usd(copy_calls[:cost] / copy_calls[:paid], 5) %> per call on average<%= "; #{copy_calls[:cached]} more answered from the cache" if copy_calls[:cached].positive? %>.
-        Translations: <%= translation_calls[:paid] %> <%= translation_calls[:paid] == 1 ? "call" : "calls" %>, <%= usd(translation_calls[:cost]) %> estimated.
-        <span class="text-zinc-500">The estimates recorded with each call: from the tokens the provider reported, or the most the call could cost where it reported none. The provider's invoice is what counts.</span>
+<section class="card mt-5" id="what-saving-does">
+  <h2 class="card-title">What saving does, and what it does not</h2>
+  <div class="px-4 pb-4 text-sm">
+    <ul class="max-w-4xl list-disc space-y-1.5 pl-5">
+      <li><strong class="font-semibold">Saving asks no model and writes no description again.</strong> It adds the text to the history below; from then on it is the text a description is written with.</li>
+      <li>A description is written when a product is prepared for the first time, when what it is written from changes, or when a person runs the step again.</li>
+      <li>To write the description of one product again: on its "Prepared data" tab, tick <strong class="font-semibold">copy</strong> under "Steps" and click "Run selected steps again". The German and French translations are written again after it.</li>
+      <li>
+        Writing a description again is a paid call to the model, and the translation after it is another; both count against the daily, monthly and per-product budgets.
+        A description that was asked for with the same text, the same data and the same model before comes from the cache, at no cost.
       </li>
-    <% end %>
-  </ul>
+      <li>Descriptions written so far stay as they are: <%= @descriptions[:written] %> prepared <%= @descriptions[:written] == 1 ? "product has" : "products have" %> one, <%= @descriptions[:corrected] %> of them corrected by a person.</li>
+      <li>A description a person corrected is locked and stays as it is, also when the step runs again; so do its translations. To have it written with the text in use, click "Unlock" next to its lock in "Descriptions" on the product's "Prepared data" tab: that queues a run which writes it again, and its translations after it unless a person corrected them too.</li>
+      <% if copy_calls[:paid].positive? %>
+        <li id="cost-so-far">
+          What descriptions have cost so far: <%= copy_calls[:paid] %> <%= copy_calls[:paid] == 1 ? "call" : "calls" %> to the model, <%= usd(copy_calls[:cost]) %> estimated,
+          <%= usd(copy_calls[:cost] / copy_calls[:paid], 5) %> per call on average<%= "; #{copy_calls[:cached]} more answered from the cache" if copy_calls[:cached].positive? %>.
+          Translations: <%= translation_calls[:paid] %> <%= translation_calls[:paid] == 1 ? "call" : "calls" %>, <%= usd(translation_calls[:cost]) %> estimated.
+          <span class="text-muted">The estimates recorded with each call: from the tokens the provider reported, or the most the call could cost where it reported none. The provider's invoice is what counts.</span>
+        </li>
+      <% end %>
+    </ul>
+    <% if @ai_blocker %><p class="note note-review mt-3 max-w-4xl" id="no-model-now">At the moment no model is asked: <%= blocked_reason_text(@ai_blocker) %>.</p><% end %>
+    <details class="disclosure mt-3 text-muted">
+      <summary><%= icon "chevron-right" %>What counts as a change</summary>
+      <p class="mt-1 max-w-4xl">The supplier's title or text, what the photos show, the franchise or the character, the material where the text in use adds it, and the approved photos where it shows them. A new text or another model alone starts nothing, and neither does switching the material or the photos on or off.</p>
+    </details>
+  </div>
 </section>
 
-<%= form_with url: admin_description_instructions_path, method: :post, class: "mt-4 #{card}", id: "wording" do %>
-  <h2 class="<%= heading %>">The instructions <span class="font-normal text-zinc-500">(grey: the frame, sent as it stands · fields: yours)</span></h2>
+<%= form_with url: admin_description_instructions_path, method: :post, class: "card mt-5", id: "wording" do %>
+  <h2 class="card-title">The instructions</h2>
+  <p class="card-subtitle max-w-3xl">The fields are yours. The text on the darker ground around them is the frame: it is sent as it stands.</p>
+  <details class="disclosure mx-4 mb-3 text-xs text-muted">
+    <summary><%= icon "chevron-right" %>What the frame is for, and what is yours</summary>
+    <p class="mt-1 max-w-3xl">
+      The frame is sent with every text as it stands, so that the product's data is taken as data and a description keeps to its three parts. The fields are yours: who the text is for and how it sounds,
+      what the heading, the paragraph and the features are about, how long they are, the rules: what the text may draw on, chosen from two sentences,
+      and further rules of your own, and what the model is given besides: the material, and the product's photos. The German and French translations
+      follow the English text; their instructions are not edited here, and they are written without photos.
+    </p>
+  </details>
   <% if @errors.present? %>
-    <div class="mx-4 mt-3 note note-error" role="alert">
+    <div class="note note-error mx-4 mb-3" role="alert">
       Nothing was saved.
       <ul class="mt-1 list-disc pl-4"><% @errors.each do |message| %><li><%= message %></li><% end %></ul>
     </div>
   <% end %>
-  <div class="px-4 py-4 text-sm leading-7 text-zinc-500">
+  <div class="prompt-frame mx-4 mb-4">
     <% after_field = false %>
     <% prompt::SEGMENTS.each do |part| %>
       <% if part.is_a?(String) %>
@@ -120,29 +123,29 @@
         <% after_field = false %>
       <% elsif part == :photos_paragraph %>
         <span class="whitespace-pre-wrap" id="photos-paragraph"><%= "\n\n" %><%= prompt::PHOTOS %></span>
-        <span class="text-xs text-zinc-400">(sent only while the photos are shown: see "The data" below)</span>
+        <span class="text-xs text-muted">(sent only while the photos are shown: see "Show the photos" below)</span>
       <% elsif prompt::NUMBERS.include?(part) %>
         <%= number_field_tag "description_instruction[#{part}]", @form.public_send(part), in: prompt::NUMBER_BOUNDS.fetch(part), step: 1, required: true,
-              class: "field field-sm inline-block w-20 tabular-nums",
+              class: "field field-sm inline-block w-20 text-ink tabular-nums",
               aria: { label: number_labels.fetch(part) } %>
       <% elsif part == :rule_lines %>
-        <div class="my-1 space-y-3 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-3 leading-5" id="rules">
+        <div class="my-1 space-y-4 rounded-control bg-card p-4 text-sm" id="rules">
           <div>
-            <label for="description_instruction_draws_on" class="block text-xs font-medium text-zinc-700">The first rule: what the text may draw on</label>
+            <label for="description_instruction_draws_on" class="field-label">The first rule: what the text may draw on</label>
             <%= select_tag "description_instruction[draws_on]", options_for_select(prompt::DRAWS_ON_LABELS.invert, @form.draws_on),
-                  id: "description_instruction_draws_on", class: "#{field} mt-1 max-w-md" %>
-            <ul class="mt-2 space-y-1 text-xs text-zinc-500">
+                  id: "description_instruction_draws_on", class: "field mt-1 w-full max-w-md" %>
+            <ul class="mt-2 space-y-1 text-xs text-muted">
               <% prompt::DRAWS_ON.each do |key, sentence| %>
-                <li><span class="font-medium text-zinc-700"><%= prompt::DRAWS_ON_LABELS.fetch(key) %>:</span> "- <%= sentence %>"</li>
+                <li><span class="font-medium"><%= prompt::DRAWS_ON_LABELS.fetch(key) %>:</span> "- <%= sentence %>"</li>
               <% end %>
             </ul>
-            <p class="mt-1 text-xs text-zinc-500">Both sentences are worded here and cannot be edited: facts about the product come from the data in either.</p>
+            <p class="mt-1 text-xs text-muted">Both sentences are worded here and cannot be edited: facts about the product come from the data in either.</p>
           </div>
           <div>
-            <label for="description_instruction_rules" class="block text-xs font-medium text-zinc-700">Further rules, one to a line</label>
+            <label for="description_instruction_rules" class="field-label">Further rules, one to a line</label>
             <%= text_area_tag "description_instruction[rules]", @form.rules, rows: [ prompt.rule_list(@form.rules).size + 1, 5 ].max,
-                  id: "description_instruction_rules", class: "#{field} mt-1 leading-5" %>
-            <p class="mt-1 text-xs text-zinc-500">
+                  id: "description_instruction_rules", class: "field mt-1 w-full leading-6" %>
+            <p class="mt-1 text-xs text-muted">
               Each line is sent as "- line" after the first rule. Empty lines are left out. At most <%= prompt::MAX_RULES %> rules of at most <%= prompt::RULE_LIMIT %> characters each; none is allowed too.
               A money amount in a description is found by code whatever the rules say, and a person looks at it.
             </p>
@@ -151,40 +154,47 @@
         <% after_field = true %>
       <% else %>
         <%= text_area_tag "description_instruction[#{part}]", @form.public_send(part), rows: 2, maxlength: prompt::TEXT_LIMIT, required: true,
-              class: "#{field} my-1 leading-5", aria: { label: prompt::LABELS.fetch(part) } %>
+              class: "field my-1 w-full leading-6", aria: { label: prompt::LABELS.fetch(part) } %>
         <% after_field = true %>
       <% end %>
     <% end %>
   </div>
-  <div class="border-t border-zinc-200 px-4 py-3 text-sm" id="data">
-    <h3 class="label-text text-zinc-500">The data</h3>
-    <p class="mt-1 text-xs text-zinc-500">
+  <div class="border-t border-line p-4 text-sm" id="data">
+    <h3 class="text-base font-semibold">What the AI is given</h3>
+    <p class="mt-1 text-xs text-muted">
       What the model is told about the product, between &lt;product&gt; tags: <%= prompt.data_labels(prompt::BUILT_IN).join(", ") %>. A value that is not known is left out.
     </p>
-    <label class="mt-2 flex items-start gap-2 text-zinc-700">
+    <label class="choice mt-3 items-start">
       <%= hidden_field_tag "description_instruction[material_in_data]", "0", id: nil %>
-      <%= check_box_tag "description_instruction[material_in_data]", "1", @form.material_in_data == true, id: "description_instruction_material_in_data", class: "mt-1" %>
+      <%= check_box_tag "description_instruction[material_in_data]", "1", @form.material_in_data == true, id: "description_instruction_material_in_data", class: "mt-0.5" %>
       <span>
-        <span class="font-medium text-zinc-900">Add the material</span>, after the studio: the material the product's title names, "Resin" unless the supplier's listing
+        <span class="font-medium">Add the material</span>, after the studio: the material the product's title names, "Resin" unless the supplier's listing
         names another or a person set one. Off in the built-in text.
       </span>
     </label>
-    <label class="mt-2 flex items-start gap-2 text-zinc-700">
-      <%= hidden_field_tag "description_instruction[photos_in_data]", "0", id: nil %>
-      <%= check_box_tag "description_instruction[photos_in_data]", "1", @form.photos_in_data == true, id: "description_instruction_photos_in_data", class: "mt-1" %>
-      <span id="photos-in-data">
-        <span class="font-medium text-zinc-900">Show the photos</span>, after the product block: the photos the analysis is shown, <%= photos_sent %>.
-        An image the content review left out or could not decide about, and one a person left out, is never sent, and neither is a file that changed at
-        the supplier since its review. While photos are shown, the frame says so in the paragraph above; a product without an approved photo is written
-        from the text alone, as before. A call with photos costs more: every photo is input the model is billed for. The budgets reserve an estimate of
-        up to <%= Ai::Estimate.image_tokens(width: photo_side, height: photo_side).to_fs(:delimited) %> input tokens for each photo; what is recorded is
-        what the provider counted. Off in the built-in text.
-      </span>
-    </label>
+    <div id="photos-in-data" class="mt-3">
+      <label class="choice items-start">
+        <%= hidden_field_tag "description_instruction[photos_in_data]", "0", id: nil %>
+        <%= check_box_tag "description_instruction[photos_in_data]", "1", @form.photos_in_data == true, id: "description_instruction_photos_in_data", class: "mt-0.5" %>
+        <span><span class="font-medium">Show the photos</span>, after the product block: the photos the analysis is shown, <%= photos_sent %>. A call with photos costs more. Off in the built-in text.</span>
+      </label>
+      <p class="ml-7 mt-1 max-w-3xl text-xs text-muted" id="photos-cost">
+        Every photo is input the model is billed for. The budgets reserve an estimate of up to <%= Ai::Estimate.image_tokens(width: photo_side, height: photo_side).to_fs(:delimited) %> input tokens for each photo;
+        what is recorded is what the provider counted.
+      </p>
+      <details class="disclosure ml-7 text-xs text-muted">
+        <summary><%= icon "chevron-right" %>Which photos are sent</summary>
+        <p class="mt-1 max-w-3xl">
+          An image the content review left out or could not decide about, and one a person left out, is never sent, and neither is a file that changed at
+          the supplier since its review. While photos are shown, the frame says so in the paragraph above; a product without an approved photo is written
+          from the text alone, as before.
+        </p>
+      </details>
+    </div>
   </div>
-  <div class="border-t border-zinc-200 px-4 py-3 text-sm" id="model">
-    <label for="description_instruction_model" class="label-text text-zinc-500">The model</label>
-    <p class="mt-1 text-xs text-zinc-500">
+  <div class="border-t border-line p-4 text-sm" id="model">
+    <label for="description_instruction_model" class="text-base font-semibold">The model</label>
+    <p class="mt-1 text-xs text-muted">
       Writes the description and its German and French translations. "As configured" is the model AI_CONTENT_MODEL names, now <%= FeedSettings.ai_content_model %>.
       Only a model with a price for today in config/ai_model_prices.yml can be chosen; the prices are per million tokens. The model is no part of the text's version.
       The content review, the analysis of the photos and the franchise names keep their models.
@@ -197,57 +207,60 @@
         model_options << [ "#{@form_model}: no price for today", @form_model ]
       end
     %>
-    <%= select_tag "description_instruction[model]", options_for_select(model_options, @form_model.to_s), id: "description_instruction_model", class: "#{field} mt-2 max-w-xl" %>
+    <%= select_tag "description_instruction[model]", options_for_select(model_options, @form_model.to_s), id: "description_instruction_model", class: "field mt-2 w-full max-w-xl" %>
   </div>
-  <div class="flex flex-wrap items-center gap-3 border-t border-zinc-200 px-4 py-3">
-    <%= submit_tag "Save as the text in use", class: primary %>
-    <span class="text-xs text-zinc-500">
-      Saving asks no model and writes no description again. Each of your parts: at most <%= prompt::TEXT_LIMIT.to_fs(:delimited) %> characters,
-      as it is sent, and paid for, with every description, and a long wording crowds out the rules of the frame.
-      Heading <%= prompt::HEADING_CHARACTERS.min %> to <%= prompt::HEADING_CHARACTERS.max %> characters; paragraph <%= prompt::PARAGRAPH_WORDS.min %> to <%= prompt::PARAGRAPH_WORDS.max %> words,
-      the second number at least <%= prompt::MIN_WORD_SPAN %> above the first; <%= prompt::FEATURES.min %> to <%= prompt::FEATURES.max %> features. The length of a paragraph is counted, not taken from the model.
-    </span>
+  <div class="flex flex-wrap items-center gap-3 border-t border-line p-4">
+    <%= submit_tag "Save as the text in use", class: "btn btn-primary" %>
+    <span class="text-sm text-muted">Saving asks no model and writes no description again.</span>
+    <p class="basis-full text-xs text-muted" id="length-costs">Your parts are sent, and paid for, with every description, and a long wording crowds out the rules of the frame.</p>
+    <details class="disclosure basis-full text-xs text-muted">
+      <summary><%= icon "chevron-right" %>How long each part may be</summary>
+      <p class="mt-1 max-w-3xl">
+        Each of your parts: at most <%= prompt::TEXT_LIMIT.to_fs(:delimited) %> characters.
+        Heading <%= prompt::HEADING_CHARACTERS.min %> to <%= prompt::HEADING_CHARACTERS.max %> characters; paragraph <%= prompt::PARAGRAPH_WORDS.min %> to <%= prompt::PARAGRAPH_WORDS.max %> words,
+        the second number at least <%= prompt::MIN_WORD_SPAN %> above the first; <%= prompt::FEATURES.min %> to <%= prompt::FEATURES.max %> features. The length of a paragraph is counted, not taken from the model.
+      </p>
+    </details>
   </div>
 <% end %>
 
-<section class="mt-4 <%= card %>" id="history">
-  <h2 class="<%= heading %>">History <span class="font-normal text-zinc-500">(every text that was saved; nothing is changed or removed)</span></h2>
-  <div class="overflow-x-auto">
-    <table class="min-w-full text-sm">
-      <thead class="text-left label-text text-zinc-500">
-        <tr><th class="px-4 py-2 font-medium">When</th><th class="px-2 py-2 font-medium">Who</th><th class="px-2 py-2 font-medium">What</th><th class="px-2 py-2 font-medium">Version</th><th class="px-2 py-2 font-medium">Model</th><th class="px-4 py-2"></th></tr>
+<section class="card table-frame mt-5" id="history">
+  <h2 class="card-title">History</h2>
+  <p class="card-subtitle">Every text that was saved; nothing is changed or removed.</p>
+    <table class="table-tile table-stack table-top" role="table" aria-label="History of the texts">
+      <thead role="rowgroup">
+        <tr role="row"><th role="columnheader" scope="col">When</th><th role="columnheader" scope="col">Who</th><th role="columnheader" scope="col">What</th><th role="columnheader" scope="col">Version</th><th role="columnheader" scope="col">Model</th><th role="columnheader" scope="col"><span class="sr-only">Use it again</span></th></tr>
       </thead>
-      <tbody class="divide-y divide-zinc-100">
+      <tbody role="rowgroup">
         <% @history.each do |row| %>
-          <tr class="align-top" id="text-<%= row.id %>">
-            <td class="whitespace-nowrap px-4 py-2 text-xs text-zinc-500"><%= timestamp(row.created_at) %><% if row == @in_use %> <%= badge "in use", :good %><% end %></td>
-            <td class="px-2 py-2 text-zinc-700"><%= row.saved_by %></td>
-            <td class="px-2 py-2 text-zinc-700">
+          <tr role="row" id="text-<%= row.id %>">
+            <td role="cell"><%= timestamp(row.created_at) %><% if row == @in_use %> <%= badge "in use", :good %><% end %></td>
+            <td role="cell" class="cell-wide break-words" data-label="Who"><%= row.saved_by %></td>
+            <td role="cell" class="cell-wide" data-label="What">
               <% if row.built_in? %>
                 Went back to the built-in text
               <% else %>
                 <%= row.reused? ? safe_join([ "Used the text of ", timestamp(row.reused_from.created_at), " again" ]) : "Saved a text" %>
                 <details class="disclosure mt-1">
                   <summary><%= icon "chevron-right" %>Show the text</summary>
-                  <pre class="mt-1 max-w-3xl whitespace-pre-wrap rounded bg-zinc-50 p-2 font-mono text-xs leading-5 text-zinc-700"><%= row.wording.instructions %></pre>
-                  <% if row.wording.material_in_data %><p class="mt-1 text-xs text-zinc-500">The material is added to the data.</p><% end %>
-                  <% if row.wording.photos_in_data %><p class="mt-1 text-xs text-zinc-500">The photos are shown after the data.</p><% end %>
+                  <pre class="code-box mt-1 max-w-3xl whitespace-pre-wrap"><%= row.wording.instructions %></pre>
+                  <% if row.wording.material_in_data %><p class="mt-1 text-xs text-muted">The material is added to the data.</p><% end %>
+                  <% if row.wording.photos_in_data %><p class="mt-1 text-xs text-muted">The photos are shown after the data.</p><% end %>
                 </details>
               <% end %>
             </td>
-            <td class="px-2 py-2 font-mono text-xs text-zinc-600"><%= row.version %></td>
-            <td class="px-2 py-2 text-xs text-zinc-600"><%= row.model ? tag.code(row.model, class: "font-mono") : "As configured" %></td>
-            <td class="whitespace-nowrap px-4 py-2 text-right">
+            <td role="cell" class="cell-wide break-all font-mono text-xs" data-label="Version"><%= row.version %></td>
+            <td role="cell" class="cell-wide text-xs" data-label="Model"><%= row.model ? tag.code(row.model, class: "font-mono") : "As configured" %></td>
+            <td role="cell" class="cell-wide">
               <% if !row.built_in? && (row.wording != @wording_in_use || row.model != @in_use&.model) %>
-                <%= button_to "Use this one again", reuse_admin_description_instructions_path(text_id: row.id), class: small,
+                <%= button_to "Use this one again", reuse_admin_description_instructions_path(text_id: row.id), class: "btn btn-secondary btn-sm",
                       form: { data: { turbo_confirm: "Use this text again? The next description is written with it. No description is written again now." } } %>
               <% end %>
             </td>
           </tr>
         <% end %>
-        <% if @history.empty? %><tr><td colspan="6" class="px-4 py-6 text-center text-zinc-500">No text has been saved yet: the built-in text is in use.</td></tr><% end %>
+        <% if @history.empty? %><tr role="row"><td role="cell" colspan="6" class="py-6 text-center text-muted">No text has been saved yet: the built-in text is in use.</td></tr><% end %>
       </tbody>
     </table>
-  </div>
 </section>
 <%= render "admin/shared/pagination" %>

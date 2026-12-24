@@ -1,58 +1,59 @@
 <% content_for :title, "Synchronisation" %>
-<% field = "field" %>
-
-<div class="flex items-center justify-between">
-  <h1 class="page-title">Synchronisation runs</h1>
-  <div class="flex gap-2">
-    <% @suppliers.select(&:active).each do |supplier| %>
-      <%= button_to "Sync #{supplier.slug} now", admin_sync_runs_path(supplier: supplier.slug, mode: "incremental"), class: "btn btn-primary" %>
-    <% end %>
-  </div>
-</div>
+<%= render layout: "admin/shared/page_header", locals: { title: "Synchronisation runs", note: "How the app read the supplier's site: every run with what it found. It reads by itself every hour; you can also start one here." } do %>
+  <% @suppliers.select(&:active).each do |supplier| %>
+    <%= button_to "Sync #{supplier.slug} now", admin_sync_runs_path(supplier: supplier.slug, mode: "incremental"), class: "btn btn-primary" %>
+  <% end %>
+<% end %>
 
 <%= render "catalogue_walk", rows: @catalogue_walks %>
 
-<%= form_with url: admin_sync_runs_path, method: :get, class: "mt-4 flex flex-wrap items-end gap-2", data: { controller: "autosubmit" } do |form| %>
-  <label class="text-xs font-medium text-zinc-600">Supplier
-    <%= form.select :supplier, options_for_select(@suppliers.map { |s| [ s.name, s.slug ] }, params[:supplier]), { include_blank: "All" }, class: "#{field} mt-1 block", data: { action: "change->autosubmit#now" } %>
-  </label>
-  <label class="text-xs font-medium text-zinc-600">Status
-    <%= form.select :status, options_for_select(SyncRun::STATUSES, params[:status]), { include_blank: "All" }, class: "#{field} mt-1 block", data: { action: "change->autosubmit#now" } %>
-  </label>
-  <%= link_to "Reset", admin_sync_runs_path, class: "btn btn-ghost" %>
-<% end %>
+<div class="mt-7 flex flex-wrap items-end justify-between gap-3">
+  <h2 class="card-title p-0">The runs</h2>
+  <%= form_with url: admin_sync_runs_path, method: :get, class: "flex flex-wrap items-end gap-2", data: { controller: "autosubmit" } do |form| %>
+    <label class="field-label">Supplier
+      <%= form.select :supplier, options_for_select(@suppliers.map { |s| [ s.name, s.slug ] }, params[:supplier]), { include_blank: "All" }, class: "field mt-1 block", data: { action: "change->autosubmit#now" } %>
+    </label>
+    <label class="field-label">Status
+      <%= form.select :status, options_for_select(SyncRun::STATUSES, params[:status]), { include_blank: "All" }, class: "field mt-1 block", data: { action: "change->autosubmit#now" } %>
+    </label>
+    <%= link_to "Reset", admin_sync_runs_path, class: "btn btn-ghost" %>
+  <% end %>
+</div>
 
-<div class="mt-4 overflow-x-auto card">
-  <table class="min-w-full text-sm">
-    <thead class="border-b border-ink text-left label-text">
-      <tr>
-        <th class="px-4 py-2 font-medium">Started</th><th class="px-2 py-2 font-medium">Finished</th><th class="px-2 py-2 text-right font-medium">Duration</th>
-        <th class="px-2 py-2 font-medium">Supplier</th><th class="px-2 py-2 font-medium">Mode</th><th class="px-2 py-2 font-medium">Status</th>
-        <th class="px-2 py-2 text-right font-medium">Pages</th><th class="px-2 py-2 text-right font-medium">Discovered</th><th class="px-2 py-2 text-right font-medium">New</th>
-        <th class="px-2 py-2 text-right font-medium">Changed</th><th class="px-2 py-2 text-right font-medium">Unchanged</th><th class="px-2 py-2 text-right font-medium">Failed</th>
-        <th class="px-2 py-2 text-right font-medium">Deferred</th><th class="px-2 py-2 text-right font-medium">Requests</th><th class="px-4 py-2 text-right font-medium">Errors</th>
-      </tr>
-    </thead>
-    <tbody class="divide-y divide-zinc-100">
-      <% @runs.each do |run| %>
-        <tr class="hover:bg-zinc-50">
-          <td class="px-4 py-2"><%= link_to admin_sync_run_path(run), class: "underline decoration-zinc-300" do %><%= timestamp(run.started_at) %><% end %></td>
-          <td class="px-2 py-2 text-zinc-600"><%= timestamp(run.finished_at) %></td>
-          <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums"><%= duration(run.duration_ms) %></td>
-          <td class="px-2 py-2"><%= run.supplier.slug %></td>
-          <td class="px-2 py-2"><%= run.mode %> <span class="text-xs text-zinc-400"><%= run.trigger %></span></td>
-          <td class="px-2 py-2"><%= badge run.status %></td>
-          <% [ run.pages_scanned, run.products_discovered, run.products_created, run.products_updated, run.products_unchanged ].each do |value| %>
-            <td class="px-2 py-2 text-right tabular-nums"><%= value %></td>
+<div class="card mt-3">
+  <% if @runs.empty? %>
+    <p class="px-4 py-10 text-center text-muted">No synchronisation runs recorded.</p>
+  <% else %>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="The synchronisation runs, a wide table">
+      <table class="table-tile table-runs">
+        <thead>
+          <tr>
+            <th scope="col">Started</th><th scope="col">Finished</th><th scope="col" class="number">Duration</th><th scope="col">Supplier</th><th scope="col">Mode</th><th scope="col">Status</th>
+            <th scope="col" class="number">Pages</th><th scope="col" class="number">Discovered</th><th scope="col" class="number">New</th><th scope="col" class="number">Changed</th><th scope="col" class="number">Unchanged</th>
+            <th scope="col" class="number">Failed</th><th scope="col" class="number">Deferred</th><th scope="col" class="number">Requests</th><th scope="col" class="number">Errors</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% @runs.each do |run| %>
+            <tr>
+              <td class="whitespace-nowrap"><%= link_to admin_sync_run_path(run), class: "row-link font-medium underline" do %><%= timestamp(run.started_at) %><% end %></td>
+              <td class="whitespace-nowrap text-muted"><%= timestamp(run.finished_at) %></td>
+              <td class="number"><%= duration(run.duration_ms) %></td>
+              <td><%= run.supplier.slug %></td>
+              <td><%= run.mode %> <span class="block text-xs text-muted"><%= run.trigger %></span></td>
+              <td><%= badge run.status %></td>
+              <% [ run.pages_scanned, run.products_discovered, run.products_created, run.products_updated, run.products_unchanged ].each do |value| %>
+                <td class="number"><%= value %></td>
+              <% end %>
+              <td class="number <%= "count-bad" if run.products_failed.positive? %>"><%= run.products_failed %></td>
+              <td class="number"><%= run.products_deferred %></td>
+              <td class="number"><%= run.requests_count %></td>
+              <td class="number <%= "count-bad" if run.errors_count.positive? %>"><%= run.errors_count %></td>
+            </tr>
           <% end %>
-          <td class="px-2 py-2 text-right tabular-nums <%= 'font-semibold text-error-ink' if run.products_failed.positive? %>"><%= run.products_failed %></td>
-          <td class="px-2 py-2 text-right tabular-nums"><%= run.products_deferred %></td>
-          <td class="px-2 py-2 text-right tabular-nums"><%= run.requests_count %></td>
-          <td class="px-4 py-2 text-right tabular-nums <%= 'font-semibold text-error-ink' if run.errors_count.positive? %>"><%= run.errors_count %></td>
-        </tr>
-      <% end %>
-      <% if @runs.empty? %><tr><td colspan="15" class="px-4 py-10 text-center text-zinc-500">No synchronisation runs recorded.</td></tr><% end %>
-    </tbody>
-  </table>
+        </tbody>
+      </table>
+    </div>
+  <% end %>
 </div>
 <%= render "admin/shared/pagination" %>

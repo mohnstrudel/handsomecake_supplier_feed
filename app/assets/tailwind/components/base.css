@@ -897,6 +897,7 @@
   .note {
     padding: 0.5rem 0.75rem;
     border-radius: var(--radius-control);
+    overflow-wrap: anywhere;
     font-size: 0.90625rem;
     line-height: 1.3125rem;
   }

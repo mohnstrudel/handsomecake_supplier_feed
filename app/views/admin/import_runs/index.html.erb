@@ -1,221 +1,80 @@
 <% content_for :title, "Scheduled runs" %>
-<% field = "field" %>
-
-<div class="flex flex-wrap items-end justify-between gap-4">
-  <div>
-    <h1 class="page-title">Scheduled runs of the import</h1>
-    <p class="mt-1 text-sm text-zinc-500">
-      Each run as it recorded itself. Heroku Scheduler starts one every hour (bin/rails imports:automate); what it does is the stage an owner set
-      (<%= link_to "IMPORT_AUTOMATION", admin_setting_path("IMPORT_AUTOMATION"), class: "font-mono underline" %>, now <span class="font-mono"><%= FeedSettings.import_automation_stage %></span>, on the settings page or on the app). Nothing here starts a run.
-    </p>
-  </div>
+<%# The page "Scheduled runs": what the scheduled run does (the stage an owner set), what it would do now, and each run as it recorded itself. Nothing here starts a run or changes the stage; the one
+    button that writes is the stop's. The words are Admin::RunsHelper's, the numbers Imports::Automation's. %>
+<% mode = Imports::Automation::Mode.current %>
+<%= render layout: "admin/shared/page_header", locals: { title: "Scheduled runs of the import", note: "What the app does by itself every hour, what it would do next, and what each run did." } do %>
   <%= link_to "Shop import", admin_imports_path, class: "btn btn-secondary" %>
+<% end %>
+
+<section class="card mt-5 p-4" id="stage" aria-labelledby="stage-title">
+  <h2 class="card-title p-0" id="stage-title">What the run does</h2>
+  <p class="mt-1 max-w-3xl"><%= run_does(mode).join(" ") %></p>
+  <% if mode.unknown %><p class="note note-review mt-2">The setting says "<%= mode.unknown %>", which is not a stage of this version: it counts as off.</p><% end %>
+  <ol class="ladder mt-3 max-w-3xl" aria-label="Stages">
+    <% FeedSettings::IMPORT_AUTOMATION_STAGES.each_with_index do |name, index| %>
+      <% current = FeedSettings::IMPORT_AUTOMATION_STAGES.index(mode.stage) %>
+      <%= tag.li class: ("ladder-below" if index < current), aria: { current: ("step" if index == current) } do %><span class="ladder-number" aria-hidden="true"><%= index %></span><%= stage_name(name) %><% end %>
+    <% end %>
+  </ol>
+  <% if @stage_two || @stock || @stop %><div class="mt-4 border-t border-line pt-4"><%= render "admin/import_runs/stop", stop: @stop %></div><% end %>
+  <details class="disclosure mt-3 text-xs text-muted">
+    <summary><%= icon "chevron-right" %>Who starts it, and where the stage is set</summary>
+    <p class="mt-1 max-w-3xl">
+      Heroku Scheduler starts a run every hour (bin/rails imports:automate). What it does is the stage an owner set
+      (<%= link_to "IMPORT_AUTOMATION", admin_setting_path("IMPORT_AUTOMATION"), class: "break-all font-mono underline" %>, now <span class="font-mono"><%= FeedSettings.import_automation_stage %></span>, on the settings page or on the app). Nothing here starts a run.
+    </p>
+  </details>
+</section>
+
+<% if @stage_two || @stage_three || @stock %>
+  <div class="mt-5 grid items-start gap-5 md:grid-cols-2 xl:grid-cols-[repeat(auto-fit,minmax(20rem,1fr))]">
+    <% if @stage_two %><%= render "admin/import_runs/would_create", summary: @stage_two, today: @attempts_today %><% end %>
+    <% if @stage_three %><%= render "admin/import_runs/would_activate", summary: @stage_three, today: @activations_today, products: @activation_products %><% end %>
+    <% if @stock %><%= render "admin/import_runs/would_stock", summary: @stock, doubts: @stock_doubts, today: @stock_today %><% end %>
+  </div>
+<% end %>
+
+<div class="mt-7 flex flex-wrap items-end justify-between gap-3">
+  <h2 class="card-title p-0">The runs</h2>
+  <%= form_with url: admin_import_runs_path, method: :get, class: "flex flex-wrap items-end gap-2", data: { controller: "autosubmit" } do |form| %>
+    <label class="field-label">Status
+      <%= form.select :status, options_for_select(ImportRun::STATUSES.map { |status| [ status.tr("_", " "), status ] }, @status), { include_blank: "All" }, class: "field mt-1 block", data: { action: "change->autosubmit#now" } %>
+    </label>
+    <%= link_to "Reset", admin_import_runs_path, class: "btn btn-ghost" %>
+  <% end %>
 </div>
 
-<% if @stage_two %>
-  <section class="mt-4 card p-4" id="stage-two">
-    <h2 class="card-title p-0">What the scheduled run would create now</h2>
-    <p class="mt-1 text-xs text-zinc-500">
-      In the stage drafts the run creates, after its dry runs, the new products nothing stands in the way of, as drafts: at most
-      <%= FeedSettings.import_automation_drafts_per_run %> a run and <%= FeedSettings.import_automation_drafts_per_day %> a business day
-      (<%= @attempts_today %> attempted today), each on a dry run it made itself minutes before, and nothing else.
-      <% if (since = FeedSettings.import_automation_since) %>
-        Only listings the feed first saw on or after <%= since.iso8601 %> (IMPORT_AUTOMATION_SINCE).
-      <% else %>
-        IMPORT_AUTOMATION_SINCE is not set: no product is created.
-      <% end %>
-      <% if FeedSettings.import_automation_creates_drafts? %>
-        <%= FeedSettings.import_automation_shop_named? ? "The writes are released for the configured shop (IMPORT_AUTOMATION_SHOP)." : "IMPORT_AUTOMATION_SHOP does not name the configured shop: no draft is created." %>
-      <% else %>
-        The stage now is <span class="font-mono"><%= FeedSettings.import_automation_stage %></span>: no draft is created; these numbers say what it would start with.
-      <% end %>
+<% if @runs.any? %>
+  <details class="disclosure mt-2 text-xs text-muted" id="runs-words">
+    <summary><%= icon "chevron-right" %>What the numbers mean</summary>
+    <p class="mt-1 max-w-4xl">
+      <span class="font-medium">Prepared:</span> new = new listings taken in (still waiting); again = products prepared again (still waiting); skipped = someone is working on them, a person or another process; steps = steps of the preparation it ran.
+      <span class="font-medium">Dry runs:</span> what a push would do: create a product, complete one, blocked, nothing to send.
+      <span class="font-medium">Drafts, stock, activations:</span> what the run wrote. Incomplete: the shop does not show everything that was sent. Left: someone was working on the product, or it was not eligible any more. Wait: a later run takes them, and a stock write whose outcome is in doubt waits for you.
     </p>
-    <div class="mt-3 flex flex-wrap gap-2 text-sm">
-      <%= link_to admin_imports_path(draft: Imports::Automation::DraftCheck::CREATE), class: "rounded-xl border-2 border-line-strong bg-card px-3 py-2 hover:border-ink" do %>
-        <div class="label-text text-zinc-500">Would be created</div>
-        <div class="mt-0.5 text-lg font-semibold tabular-nums text-zinc-900"><%= @stage_two["would_create"] %></div>
-      <% end %>
-      <% @stage_two["waiting"].each do |code, count| %>
-        <%= link_to admin_imports_path(draft: code), class: "rounded-xl border-2 border-line-strong bg-card px-3 py-2 hover:border-ink", title: code do %>
-          <div class="label-text text-zinc-500">Waits: <%= Imports::Automation::DraftCheck::LABELS.fetch(code, code) %></div>
-          <div class="mt-0.5 text-lg font-semibold tabular-nums text-zinc-900"><%= count %></div>
-        <% end %>
-      <% end %>
+  </details>
+<% end %>
+<div class="card mt-3">
+  <% if @runs.empty? %>
+    <p class="px-4 py-10 text-center text-muted">No scheduled run recorded<%= " with this status" if @status %>.</p>
+  <% else %>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="The scheduled runs, a wide table">
+      <table class="table-tile table-runs">
+        <thead>
+          <tr>
+            <th scope="col">Started</th>
+            <th scope="col" title="New listings taken in (still waiting), prepared again (still waiting), skipped because someone is working on them, failed, steps run">Prepared</th>
+            <th scope="col">Model</th>
+            <th scope="col" title="Would create, would complete, blocked, nothing to send; left to a person, waiting; the supplier's listings read again for a starting stock">Dry runs</th>
+            <th scope="col" title="Created, incomplete, failed, blocked; left to a person, waiting; why the writes ended">Drafts</th>
+            <th scope="col" title="Written, incomplete, failed, blocked; nothing to send, left, waiting; why the stock writes ended">Stock</th>
+            <th scope="col" title="Activated, incomplete, failed, blocked; nothing to send, left, waiting; why the activations ended">Activations</th>
+            <th scope="col">What it said</th>
+          </tr>
+        </thead>
+        <tbody><%= render partial: "admin/import_runs/run", collection: @runs %></tbody>
+      </table>
     </div>
-    <div class="mt-3"><%= render "admin/import_runs/stop", stop: @stop %></div>
-  </section>
-<% elsif @stop && !@stock %>
-  <div class="mt-4"><%= render "admin/import_runs/stop", stop: @stop %></div>
-<% end %>
-
-<% if @stage_three %>
-  <section class="mt-4 card p-4" id="stage-three">
-    <h2 class="card-title p-0">What the scheduled run would activate now</h2>
-    <p class="mt-1 text-xs text-zinc-500">
-      In the stage activate the run activates the drafts it created itself once they are <%= FeedSettings.import_automation_activate_after_hours %> hours old
-      (<%= link_to "IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS", admin_setting_path("IMPORT_AUTOMATION_ACTIVATE_AFTER_HOURS"), class: "font-mono underline" %>) and are what was planned: at most
-      <%= FeedSettings.import_automation_activations_per_run %> a run and <%= FeedSettings.import_automation_activations_per_day %> a business day
-      (<%= @activations_today %> attempted today), oldest first, each on an activation dry run it made itself minutes before, with the status and nothing else.
-      A draft is kept back by pausing its product.
-      <% if FeedSettings.import_automation_activates? %>
-        <%= FeedSettings.import_automation_shop_named? ? "The activations are released for the configured shop (IMPORT_AUTOMATION_SHOP)." : "IMPORT_AUTOMATION_SHOP does not name the configured shop: no draft is activated." %>
-      <% else %>
-        The stage now is <span class="font-mono"><%= FeedSettings.import_automation_stage %></span>: no draft is activated; these numbers say what it would start with.
-      <% end %>
-    </p>
-    <div class="mt-3 flex flex-wrap gap-2 text-sm">
-      <%= link_to admin_imports_path(activation: Imports::Automation::ActivationCheck::ACTIVATE), class: "rounded-xl border-2 border-line-strong bg-card px-3 py-2 hover:border-ink" do %>
-        <div class="label-text text-zinc-500">Would be activated</div>
-        <div class="mt-0.5 text-lg font-semibold tabular-nums text-zinc-900"><%= @stage_three["would_activate"] %></div>
-      <% end %>
-      <% @stage_three["waiting"].each do |code, count| %>
-        <%= link_to admin_imports_path(activation: code), class: "rounded-xl border-2 border-line-strong bg-card px-3 py-2 hover:border-ink", title: code do %>
-          <div class="label-text text-zinc-500">Waits: <%= Imports::Automation::ActivationCheck::LABELS.fetch(code, code) %></div>
-          <div class="mt-0.5 text-lg font-semibold tabular-nums text-zinc-900"><%= count %></div>
-        <% end %>
-      <% end %>
-    </div>
-    <% if @stage_three["first"].any? %>
-      <p class="mt-2 text-xs text-zinc-600" id="activation-first">
-        The next run takes first: prepared <%= @stage_three["first"].size == 1 ? "product" : "products" %>
-        <%= safe_join(@stage_three["first"].map { |id| link_to(id, prepared_product_path(@activation_products.fetch(id)), class: "underline") }, ", ") %>.
-      </p>
-    <% end %>
-    <% if @stage_three["due"].any? %>
-      <ul class="mt-2 space-y-0.5 text-xs text-zinc-600" id="activation-due">
-        <% @stage_three["due"].first(20).each do |id, at| %>
-          <li>Prepared product <%= link_to id, prepared_product_path(@activation_products.fetch(id)), class: "underline" %>: due from <%= timestamp(at) %></li>
-        <% end %>
-      </ul>
-    <% end %>
-  </section>
-<% end %>
-
-<% if @stock %>
-  <section class="mt-4 card p-4" id="scheduled-stock">
-    <h2 class="card-title p-0">What the scheduled run would write of the stock now</h2>
-    <p class="mt-1 text-xs text-zinc-500">
-      Where an owner switched the stock on (<%= link_to "IMPORT_AUTOMATION_STOCK", admin_setting_path("IMPORT_AUTOMATION_STOCK"), class: "font-mono underline" %>), a run in any stage
-      first keeps the stock of the variants the import keeps, by the stock rule: what lowers first (a cut to 0 before anything else), each product on a maintenance dry run of the
-      stock alone it made minutes before, and nothing else (no price, cost, warehouse location or discount). At most
-      <%= FeedSettings.import_automation_stock_per_run %> products a run and <%= FeedSettings.import_automation_stock_per_day %> a business day, a cut to 0 not
-      counted (<%= @stock_today.count %> attempted today, <%= @stock_today.counted.count %> of them counted).
-      <% if FeedSettings.import_automation_keeps_stock? %>
-        <%= FeedSettings.import_automation_shop_named? ? "The stock writes are released for the configured shop (IMPORT_AUTOMATION_SHOP)." : "IMPORT_AUTOMATION_SHOP does not name the configured shop: no stock is written." %>
-      <% elsif FeedSettings.import_automation_stock? %>
-        The switch is on, but the stage is off: no stock is written.
-      <% else %>
-        The switch is off: no stock is written; these are the numbers it would start from.
-      <% end %>
-    </p>
-    <div class="mt-3 flex flex-wrap gap-2 text-sm">
-      <% [ Imports::Automation::MaintenanceCheck::LOWERS, Imports::Automation::MaintenanceCheck::RAISES ].each do |code| %>
-        <%= link_to admin_imports_path(stock: code), class: "rounded-xl border-2 border-line-strong bg-card px-3 py-2 hover:border-ink" do %>
-          <div class="label-text text-zinc-500"><%= Imports::Automation::MaintenanceCheck::LABELS.fetch(code).capitalize %></div>
-          <div class="mt-0.5 text-lg font-semibold tabular-nums text-zinc-900"><%= @stock[code] %></div>
-        <% end %>
-      <% end %>
-      <% @stock["waiting"].each do |code, count| %>
-        <%= link_to admin_imports_path(stock: code), class: "rounded-xl border-2 border-line-strong bg-card px-3 py-2 hover:border-ink", title: code do %>
-          <div class="label-text text-zinc-500">Waits: <%= Imports::Automation::MaintenanceCheck::LABELS.fetch(code, code) %></div>
-          <div class="mt-0.5 text-lg font-semibold tabular-nums text-zinc-900"><%= count %></div>
-        <% end %>
-      <% end %>
-    </div>
-    <% if @stock_doubts.any? %>
-      <p class="mt-2 text-sm text-error-ink" id="stock-doubts">
-        The stock in the shop may be wrong, because the app cannot tell whether its last change worked: prepared <%= @stock_doubts.size == 1 ? "product" : "products" %>
-        <%= safe_join(@stock_doubts.map { |prepared| link_to(prepared.id, prepared_product_path(prepared), class: "underline") }, ", ") %>. Press "Check stock and prices (dry run)" on the page of each.
-      </p>
-    <% end %>
-    <%# One stop for both: it is shown with stage 2 where that section is there. %>
-    <% unless @stage_two %><div class="mt-3"><%= render "admin/import_runs/stop", stop: @stop %></div><% end %>
-  </section>
-<% end %>
-
-<%= form_with url: admin_import_runs_path, method: :get, class: "mt-4 flex flex-wrap items-end gap-2", data: { controller: "autosubmit" } do |form| %>
-  <label class="text-xs font-medium text-zinc-600">Status
-    <%= form.select :status, options_for_select(ImportRun::STATUSES.map { |status| [ status.tr("_", " "), status ] }, @status), { include_blank: "All" }, class: "#{field} mt-1 block", data: { action: "change->autosubmit#now" } %>
-  </label>
-  <%= link_to "Reset", admin_import_runs_path, class: "btn btn-ghost" %>
-<% end %>
-
-<div class="mt-4 overflow-x-auto card">
-  <table class="min-w-full text-sm">
-    <thead class="border-b border-ink text-left label-text">
-      <tr>
-        <th class="px-4 py-2 font-medium">Started</th><th class="px-2 py-2 text-right font-medium">Duration</th><th class="px-2 py-2 font-medium">Status</th>
-        <th class="px-2 py-2 font-medium" title="New listings taken in (waiting), products taken up again (waiting), left to a person, failed, steps run">Prepared</th>
-        <th class="px-2 py-2 font-medium">Model</th>
-        <th class="px-2 py-2 font-medium" title="Would create, would complete, blocked, nothing to send; left to a person, waiting; the supplier's listings read again for a starting stock">Dry runs</th>
-        <th class="px-2 py-2 font-medium" title="Created, incomplete, failed, blocked; left to a person, waiting; why the writes ended">Drafts</th>
-        <th class="px-2 py-2 font-medium" title="Written, incomplete, failed, blocked; nothing to send, left, waiting; why the stock writes ended">Stock</th>
-        <th class="px-2 py-2 font-medium" title="Activated, incomplete, failed, blocked; nothing to send, left, waiting; why the activations ended">Activations</th>
-        <th class="px-4 py-2 font-medium">What it said</th>
-      </tr>
-    </thead>
-    <tbody class="divide-y divide-zinc-100">
-      <% @runs.each do |run| %>
-        <tr class="align-top">
-          <td class="px-4 py-2"><%= timestamp(run.started_at) %>
-            <div class="text-xs text-zinc-400"><%= run.trigger %> · <%= run.stage.tr("_", " ") %> · limit <%= run.batch_limit %><% if run.since %> · since <%= run.since.iso8601 %><% end %></div></td>
-          <td class="whitespace-nowrap px-2 py-2 text-right tabular-nums"><%= duration(run.duration && (run.duration * 1000).round) %></td>
-          <td class="px-2 py-2"><%= badge run.status %></td>
-          <% if run.skipped? %>
-            <td colspan="6" class="px-2 py-2 text-xs text-zinc-500">—</td>
-          <% else %>
-            <td class="whitespace-nowrap px-2 py-2 text-xs text-zinc-600 tabular-nums">
-              <%= run.number(:listings_new) %> new (<%= run.number(:listings_waiting) %> wait) · <%= run.number(:products_again) %> again (<%= run.number(:products_waiting) %> wait)
-              <div><%= run.number(:products_left) %> left to a person · <span class="<%= 'font-semibold text-error-ink' if run.number(:products_failed).positive? %>"><%= run.number(:products_failed) %> failed</span> · <%= run.number(:steps_run) %> steps</div>
-            </td>
-            <td class="whitespace-nowrap px-2 py-2 text-xs text-zinc-600 tabular-nums"><%= run.number(:ai_requests) %> calls · <%= usd(run.ai_cost_usd) %>
-              <% if run.ai_stop %><div><%= badge run.ai_stop, :warn %></div><% end %></td>
-            <td class="whitespace-nowrap px-2 py-2 text-xs text-zinc-600 tabular-nums">
-              <%= run.number(:dry_runs_create) %> create · <%= run.number(:dry_runs_complete) %> complete · <%= run.number(:dry_runs_blocked) %> blocked · <%= run.number(:dry_runs_nothing) %> nothing
-              <div><%= run.number(:dry_runs_left) %> left to a person · <%= run.number(:dry_runs_waiting) %> wait</div>
-              <div><%= pluralize(run.number(:listings_read), "listing") %> read again</div>
-              <% if run.shop_stop %><div><%= badge run.shop_stop, Imports::Automation::DryRuns::STOPS_THAT_BLOCK.include?(run.shop_stop) ? :bad : :warn %></div><% end %>
-              <% if (reading = run.notes.detect { |note| Imports::Automation::DryRuns::NO_FURTHER_READING.key?(note["code"]) }) %>
-                <div><%= badge reading["code"], reading["code"] == "reading_refused" ? :bad : :warn %></div>
-              <% end %>
-            </td>
-            <td class="whitespace-nowrap px-2 py-2 text-xs text-zinc-600 tabular-nums">
-              <% if run.creates_drafts? %>
-                <%= run.number(:drafts_created) %> created · <%= run.number(:drafts_incomplete) %> incomplete ·
-                <span class="<%= 'font-semibold text-error-ink' if run.number(:drafts_failed).positive? %>"><%= run.number(:drafts_failed) %> failed</span> · <%= run.number(:drafts_blocked) %> blocked
-                <div><%= run.number(:drafts_left) %> left to a person · <%= run.number(:drafts_waiting) %> wait</div>
-                <% if run.number(:drafts_spaced).positive? %><div data-spaced><%= pluralize(run.number(:drafts_spaced), "side product") %> passed over, not their turn</div><% end %>
-                <% if run.write_stop %><div><%= badge run.write_stop, %w[write_failed doubt_today].include?(run.write_stop) ? :bad : :warn %></div><% end %>
-              <% else %>
-                <span class="text-zinc-400">—</span>
-              <% end %>
-            </td>
-            <td class="whitespace-nowrap px-2 py-2 text-xs text-zinc-600 tabular-nums">
-              <% if run.keeps_stock %>
-                <%= run.number(:stock_written) %> written · <%= run.number(:stock_incomplete) %> incomplete ·
-                <span class="<%= 'font-semibold text-error-ink' if run.number(:stock_failed).positive? %>"><%= run.number(:stock_failed) %> failed</span> · <%= run.number(:stock_blocked) %> blocked
-                <div><%= run.number(:stock_nothing) %> nothing · <%= run.number(:stock_left) %> left · <%= run.number(:stock_waiting) %> wait</div>
-                <% if run.stock_stop %><div><%= badge run.stock_stop, %w[write_failed write_differs doubts_today supplier_refused stock_error].include?(run.stock_stop) ? :bad : :warn %></div><% end %>
-              <% else %>
-                <span class="text-zinc-400">—</span>
-              <% end %>
-            </td>
-            <td class="whitespace-nowrap px-2 py-2 text-xs text-zinc-600 tabular-nums">
-              <% if run.activates? %>
-                <%= run.number(:activations_done) %> activated · <%= run.number(:activations_incomplete) %> incomplete ·
-                <span class="<%= 'font-semibold text-error-ink' if run.number(:activations_failed).positive? %>"><%= run.number(:activations_failed) %> failed</span> · <%= run.number(:activations_blocked) %> blocked
-                <div><%= run.number(:activations_nothing) %> nothing · <%= run.number(:activations_left) %> left · <%= run.number(:activations_waiting) %> wait</div>
-                <% if run.activate_stop %><div><%= badge run.activate_stop, %w[write_failed doubt_today supplier_refused activation_error].include?(run.activate_stop) ? :bad : :warn %></div><% end %>
-              <% else %>
-                <span class="text-zinc-400">—</span>
-              <% end %>
-            </td>
-          <% end %>
-          <td class="px-4 py-2 text-xs text-zinc-600"><%= safe_join(run.notes.map { |note| tag.div(note["detail"]) }) %></td>
-        </tr>
-      <% end %>
-      <% if @runs.empty? %><tr><td colspan="10" class="px-4 py-10 text-center text-zinc-500">No scheduled run recorded<%= " with this status" if @status %>.</td></tr><% end %>
-    </tbody>
-  </table>
+  <% end %>
 </div>
 <%= render "admin/shared/pagination" %>

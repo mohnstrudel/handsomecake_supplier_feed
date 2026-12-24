@@ -8,7 +8,7 @@ module FeedSettings
   # "Style"). The descriptions are in English, like the admin interface.
   module Registry
     GROUPS = {
-      releases: "Owner switches: releases",
+      releases: "Owner switches: what the app is allowed to do",
       connections: "Connections",
       access: "Access boundaries",
       supplier: "Requests to suppliers",
@@ -321,7 +321,7 @@ module FeedSettings
                Retries for transient failures. A refusal (401, 403, 451, a challenge) is never retried. The page takes no more
                than today's default.
              TEXT
-      define("HTTP_RETRY_BASE_DELAY", group: :supplier, label: "Backoff base", type: :seconds, default: "2", accepts: 2..60, unit: "s",
+      define("HTTP_RETRY_BASE_DELAY", group: :supplier, label: "First pause before a new try", type: :seconds, default: "2", accepts: 2..60, unit: "s",
              reader: :http_retry_base_delay, description: <<~TEXT),
                Exponential backoff: its base. The page takes no shorter pause than today's default.
              TEXT
@@ -334,7 +334,7 @@ module FeedSettings
              accepts: 300..86_400, unit: "s", reader: :robots_cache_ttl_seconds, description: <<~TEXT),
                How long a fetched robots.txt is reused. The page takes no more than a day.
              TEXT
-      define("HTTP_MAX_BACKOFF", group: :supplier, label: "Backoff cap", type: :seconds, default: "60", accepts: 10..600, unit: "s",
+      define("HTTP_MAX_BACKOFF", group: :supplier, label: "Longest pause the app picks itself", type: :seconds, default: "60", accepts: 10..600, unit: "s",
              reader: :http_max_backoff, description: <<~TEXT),
                Exponential backoff: its cap. Not below the base.
              TEXT
@@ -551,7 +551,7 @@ module FeedSettings
              reader: :api_page_size_default, description: <<~TEXT),
                The page size of the REST API and the MCP tools when a request names none. Not above the largest page.
              TEXT
-      define("MCP_CHANGE_SETTLE_SECONDS", group: :daily, label: "Settle time of a change", type: :integer, default: "5", accepts: 0..300,
+      define("MCP_CHANGE_SETTLE_SECONDS", group: :daily, label: "Delay before connected apps see a change", type: :integer, default: "5", accepts: 0..300,
              unit: "s", reader: :mcp_change_settle_seconds, description: <<~TEXT),
                Age a change must have before the MCP tool `list_product_changes` delivers it (protects the delta cursor against
                writes that commit late). `0` switches the delay off.

@@ -4,7 +4,7 @@
 <% first = StoremateWarehouse.none? %>
 <section class="card mt-5" id="warehouses">
   <h2 class="card-title">Warehouses</h2>
-  <p class="card-subtitle">(a unit is free when no sale is linked to it and its warehouse counts. What you save holds at once and for every upload: the proposals of the export in use change with it)</p>
+  <p class="card-subtitle">A unit is free when no sale is linked to it and its warehouse counts. What you save holds at once and for every upload: the proposals of the export in use change with it.</p>
   <% if undecided.positive? %>
     <p class="note note-review mx-4 mb-3"><%= undecided == 1 ? "1 warehouse has" : "#{undecided} warehouses have" %> no decision. Nothing is counted before.</p>
   <% end %>
@@ -20,7 +20,7 @@
               <span class="text-xs tabular-nums text-muted sm:w-48"><%= pluralize(number_with_delimiter(warehouse.units), "unit") %>, <%= number_with_delimiter(warehouse.without_sale) %> without a sale</span>
               <%= hidden_field_tag "warehouses[#{index}][name]", warehouse.name, id: nil %>
               <% [ [ true, "counts as the owner's stock" ], [ false, "left out" ] ].each do |value, words| %>
-                <label class="inline-flex items-center gap-1.5"><%= radio_button_tag "warehouses[#{index}][counts]", value.to_s, chosen == value, id: nil %> <%= words %></label>
+                <label class="choice"><%= radio_button_tag "warehouses[#{index}][counts]", value.to_s, chosen == value, id: nil %> <%= words %></label>
               <% end %>
               <% unless warehouse.decided? %><%= badge "new", :warn %><% end %>
             </fieldset>

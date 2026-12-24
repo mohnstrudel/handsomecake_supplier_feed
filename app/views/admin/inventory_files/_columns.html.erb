@@ -10,7 +10,7 @@
     <% end %>
     <%= tag.details class: "disclosure", open: header.nil? do %>
       <summary><%= icon "chevron-right" %><%= header ? "Paste another line" : "Paste the first line" %></summary>
-      <ol class="mt-2 max-w-3xl list-decimal space-y-1 pl-5">
+      <ol class="steps mt-3 max-w-3xl gap-2">
         <li>In Shopify, open Products › Inventory, click “Export”, choose “All states” and “All variants”.</li>
         <li>Open the file and copy its first line, the one with the names of the columns. In Excel or Numbers, copy the first row, and do not save the file there.</li>
         <li>Paste it here.</li>

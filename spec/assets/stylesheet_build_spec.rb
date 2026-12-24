@@ -75,15 +75,13 @@ RSpec.describe "The stylesheet", type: :request do
     end
   end
 
-  # The bridge for `zinc` writes the variable into the class, so that a page not yet rebuilt follows the ground.
-  it "sets a ground's six colours on <body>, and lets a zinc class follow them" do
+  it "sets a ground's six colours on <body>, and holds no class of Tailwind's zinc scale" do
     %w[sage mist].each do |ground|
       block = declarations("body[data-ground='#{ground}']") + declarations(%(body[data-ground="#{ground}"]))
       ground_tokens(ground).each { |name, value| expect(block.join).to match(/#{name}: #{value};/i), "#{name} of #{ground}" }
     end
     expect(declarations("body").join).to include("background-color: var(--color-canvas);")
-    expect(css).to match(/\.border-zinc-200\s*\{\s*border-color: var\(--color-line\);/)
-    expect(css).not_to include("--color-zinc")
+    expect(css).not_to include("zinc")
   end
 
   it "holds the components and the state of the frame" do
@@ -94,6 +92,14 @@ RSpec.describe "The stylesheet", type: :request do
     expect(classes.reject { |name| css.match?(/\.#{name}[\s,:{>]/) }).to be_empty
     # The rail is always the same: nothing collapses it (#111).
     expect(css.scan(/\[data-(?:sidebar|drawer)="?[a-z]+"?\]/).uniq).to eq([ '[data-drawer="open"]' ])
+  end
+
+  # docs/design/README.md, "The further pages".
+  it "holds the components of the further pages" do
+    classes = %w[table-frame table-stack cell-wide table-top table-scroll table-runs count-some count-bad facts code-box steps run-figure
+                 wait-list page-jumps choice row-link prompt-frame franchise-cell]
+
+    expect(classes.reject { |name| css.match?(/\.#{name}[\s,:{>]/) }).to be_empty
   end
 
   # The dashboard (#77, PR 2; docs/design/README.md, "Components").
@@ -114,7 +120,7 @@ RSpec.describe "The stylesheet", type: :request do
     # The variant `cards:` of a view, and the grid it switches the list to.
     expect(css).to include('[data-list="grid"] .product-list tbody')
     expect(declarations(".product-list-frame").join).to include("container: product-list / inline-size;")
-    expect(css).to match(/@container product-list \(width < 56rem\)/).and match(/@container product-list \(width >= 36rem\)/)
+    expect(css).to match(/@container product-list \(width < 61rem\)/).and match(/@container product-list \(width >= 36rem\)/)
     expect(declarations('[data-list="grid"] .product-list .thumb').join).to include("width: 100%;", "aspect-ratio: 3 / 4;")
     expect(declarations(".thumb").join).to include("width: 3rem;", "height: 4rem;", "flex: none;")
     expect(declarations(".thumb-empty").join).to include("background-color: var(--color-subtle);")
@@ -133,7 +139,7 @@ RSpec.describe "The stylesheet", type: :request do
     expect(declarations('[data-list="grid"] .product-list tbody tr').join).to include("align-items: stretch;", "flex-wrap: nowrap;")
     expect(css.index('[data-list="grid"] .product-list td {')).to be > css.index(/\.product-list td\[data-cell="product"\]\s*\{\s*min-width: 14rem;/)
     # An empty reason or attention cell is left out of a block (below 56 rem) as of a card: no stray dash.
-    expect(css).to match(%r{@container product-list (?:\(width < 56rem\)|not \(min-width: ?56rem\))\s*\{\s*\.\\@max-\\\[56rem\\\]\\/product-list\\:hidden\s*\{\s*display: ?none;?\s*\}})
+    expect(css).to match(%r{@container product-list (?:\(width < 61rem\)|not \(min-width: ?61rem\))\s*\{\s*\.\\@max-\\\[61rem\\\]\\/product-list\\:hidden\s*\{\s*display: ?none;?\s*\}})
     rows = Rails.root.glob("app/views/admin/{imports,products}/_row.html.erb")
     expect(rows.size).to eq(2)
     expect(rows.select { |file| file.read.match?(/\bmin-w-/) }).to eq([])
@@ -156,6 +162,21 @@ RSpec.describe "The stylesheet", type: :request do
     expect(amber).not_to be_empty
     expect(amber.reject { |selector| selector.match?(/\A[^,]*(?:-ai\b|ai-soft|ai-ink|ai-mark)/) }).to eq([])
     expect(declarations(".tape").join + declarations(".tape::before").join).to include("var(--color-tape)")
+  end
+
+  # The review of step 3 of #111: going back with Shift+Tab, 80 stops of a list lay behind its sticky head.
+  it "keeps what the keyboard goes back to clear of the head that stays at the top of a list" do
+    head = declarations(".product-list thead").join
+    expect(head).to include("position: sticky;", "top: 0;")
+    room = css[/html\s*\{\s*scroll-padding-top:\s*([\d.]+)rem;/, 1]
+    # The head: 0.5 rem, a line of 1.125 rem, 0.25 rem and its rule; the rest is room for the focus ring.
+    expect(room.to_f).to be >= 2.5
+  end
+
+  # The same review: the link over a product's whole cell lay on its key and SKUs, which could not be selected on a phone.
+  it "lays the line of keys above the link that covers a product's cell on a touch screen" do
+    expect(css).to match(/a\.list-name::after\s*\{[^}]*position: absolute;/)
+    expect(css).to match(/\.product-list :is\(\.list-keys, ?\.list-id\)\s*\{[^}]*position: relative;[^}]*z-index: 1;/)
   end
 
   it "shows a line above a list while it loads, and its word to who asked for less motion, by the attribute Turbo sets and not by aria-busy" do

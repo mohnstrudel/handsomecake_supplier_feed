@@ -21,7 +21,7 @@
     <p class="max-w-3xl">For each one, ask: is this a product of the shop? “Find it” searches the shop's inventory for its title. If it is one, link the purchase to it in StoreMate, export both files anew and upload them; or leave the product out on “Shop inventory”.</p>
     <%= form_with url: units_admin_shop_inventory_files_path, method: :get, class: "flex flex-wrap items-end gap-2" do %>
       <%= hidden_field_tag :show, "all", id: nil if @all %>
-      <label class="field-label min-w-56">Search (title or SKU)
+      <label class="field-label min-w-56 max-sm:w-full">Search (title or SKU)
         <%= search_field_tag :q, @q, class: "field mt-1 block w-full", id: nil %></label>
       <%= tag.button "Search", type: "submit", class: "btn btn-secondary" %>
     <% end %>

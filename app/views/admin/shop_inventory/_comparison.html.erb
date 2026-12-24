@@ -44,10 +44,10 @@
       </div>
     <% end %>
 
-    <dl class="grid gap-x-8 gap-y-3 lg:grid-cols-2" id="comparison-classes">
+    <dl class="border-y border-line" id="comparison-classes">
       <% Admin::InventoryList::CLASS_WORDS.each do |klass, words| %>
-        <div>
-          <dt class="font-semibold"><%= link_to admin_shop_inventory_path(tab: klass, anchor: "list"), class: "underline" do %><%= words %>: <span class="tabular-nums" data-class="<%= klass %>"><%= number_with_delimiter(counts.fetch(klass)) %></span><% end %></dt>
+        <div class="gap-x-6 border-line py-2 not-first:border-t md:grid md:grid-cols-[12rem_minmax(0,1fr)]">
+          <dt class="font-semibold"><%= link_to admin_shop_inventory_path(tab: klass, anchor: "list"), class: "underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center max-sm:gap-1" do %><%= words %>: <span class="tabular-nums" data-class="<%= klass %>"><%= number_with_delimiter(counts.fetch(klass)) %></span><% end %></dt>
           <dd class="text-muted"><%= Admin::OlderProductsHelper::CLASS_MEANS.fetch(klass) %></dd>
         </div>
       <% end %>

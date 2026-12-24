@@ -25,6 +25,7 @@
     font-size: 0.9375rem;
     font-weight: 500;
     line-height: 1.5rem;
+    overflow-wrap: anywhere;
   }
 
   .flash > svg {
