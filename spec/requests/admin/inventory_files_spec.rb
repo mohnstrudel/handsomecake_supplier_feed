@@ -185,6 +185,17 @@ RSpec.describe "Admin stock file", type: :request do
       expect(html.css("[data-row]").map { |row| row["data-row"] }).to eq([ "21" ])
     end
 
+    it "says to upload the export again first, where the shop was read after it" do
+      open_page
+      expect(html.at_css("#export-first")).to be_nil
+      travel 1.minute
+      store_inventory(shop_rows)
+      open_page
+
+      expect(text("#export-first")).to start_with("1 variant with free units of your own would be left out, because the StoreMate export is older")
+      expect(html.at_css("#whole form button")).to be_present
+    end
+
     it "waits for a person who looked at the listings the app cannot read, each a link, with their number" do
       catalogue_card("【PRE-ORDER】星空 1:6 レム", id: 501, walk: CatalogWalk.last, url: "https://www.example.com/made-up/501")
       open_page

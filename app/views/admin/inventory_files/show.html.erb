@@ -39,8 +39,8 @@
       <li>In Shopify, save a copy of today's stock: open Products › Inventory, click “Export”, choose “All states” and “All variants”, and keep the file.
         <% if file.one_product? %><br>Compare its first line with the one below. The columns this file has must be spelled the same in yours; your file may have more. If one is spelled differently, do not import, and tell whoever runs the app.
           <code class="mt-1 block overflow-x-auto rounded bg-subtle p-2 text-xs" id="headers" tabindex="0"><%= InventoryFiles::Csv::HEADERS.join(",") %></code><% end %></li>
-      <li><%= link_to "Download the file", download_admin_shop_inventory_file_path(file), class: "btn btn-primary btn-sm", data: { turbo: false } %><br>
-        Do not open and save it in Excel or Numbers: such a program can change numbers and letters. To look at it, use the table below.</li>
+      <li><%= link_to "Download the file", download_admin_shop_inventory_file_path(file), class: "btn btn-primary btn-sm", data: { turbo: false } %>
+        <span class="mt-2 block">Do not open and save it in Excel or Numbers: such a program can change numbers and letters. To look at it, use the table below.</span></li>
       <li>In Shopify, open Products › Inventory, click “Import”, add the file, and click “Upload file”. Shopify shows a summary. Check that it says about <%= pluralize(number_with_delimiter(file.rows_count), "row") %>, then click “Start import”.</li>
       <li>Wait for Shopify's e-mail. If an order was shipped in the meantime, Shopify leaves that row alone and the mail names it. That is as it should be.</li>
       <li>Open <%= link_to "Shop inventory", admin_shop_inventory_path, class: "underline" %>, press “Read the shop's inventory”, and come back to this page. It then says whether the import did what the file says.</li>

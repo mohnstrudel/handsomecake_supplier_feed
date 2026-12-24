@@ -121,6 +121,9 @@
       <p class="text-muted"><%= Admin::InventoryFilesHelper::REFUSALS.fetch(:nothing_to_set) %></p>
     <% else %>
       <p class="max-w-3xl"><%= pluralize(number_with_delimiter(plan.rows.size), "variant") %> of <%= pluralize(number_with_delimiter(plan.products.size), "product") %>. Making the file changes nothing yet: you can look through every row before you download it. Import it soon after, best within the hour.</p>
+      <% if (late = plan.left_out[:export_before]) %>
+        <p class="note note-review" id="export-first"><%= pluralize(number_with_delimiter(late.size), "variant") %> with free units of your own would be left out, because the StoreMate export is older than the reading of the shop. Upload both StoreMate files again on the page <%= link_to "Purchases", admin_storemate_uploads_path, class: "underline" %> first, then make the file.</p>
+      <% end %>
       <%= button_to "Make the whole file", admin_shop_inventory_files_path, params: { kind: "whole" }, class: "btn btn-primary" %>
     <% end %>
   </div>

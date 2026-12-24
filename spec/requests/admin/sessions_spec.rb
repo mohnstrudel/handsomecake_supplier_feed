@@ -460,11 +460,14 @@ RSpec.describe "Admin authentication", type: :request do
       it "gives access to every admin page" do
         sign_in
 
-        admin_pages.each do |template|
+        # A stock file is given out only while it is up to date; this one is not, and its page says so.
+        (admin_pages - %w[/admin/shop_inventory/files/:stock_file_id/download]).each do |template|
           get path_for(template)
 
           expect(response).to have_http_status(:ok), "GET #{template} answered #{response.status}"
         end
+        get path_for("/admin/shop_inventory/files/:stock_file_id/download")
+        expect(response).to redirect_to("/admin/shop_inventory/files/#{stock_file.id}")
       end
 
       it "ignores letter case and surrounding spaces in the email address" do
