@@ -182,14 +182,15 @@ module Reports
         return nil if total.zero?
 
         "#{total} side #{total == 1 ? 'product' : 'products'} waited #{side.dig('rule', 'wait_days')} days and #{total == 1 ? 'is' : 'are'} yours to decide: " \
-          "the scheduled run no longer creates #{total == 1 ? 'it' : 'them'}. Push each yourself, exclude it, or mark that product itself as a main product."
+          "the scheduled run no longer creates #{total == 1 ? 'it' : 'them'}. " \
+          "#{total == 1 ? 'Push it yourself, exclude it, or mark the product itself' : 'Push each yourself, exclude it, or mark that product itself'} as a main product."
       end
 
-      # nil while the rule does not hold (the number is not stored then) and
-      # where every franchise is sorted.
+      # nil where every franchise is sorted, and while the rule does not
+      # hold: the number is not stored then.
       def report_side_franchises(side)
         open = side["franchises_not_sorted"].to_i
-        return nil unless side["in_force"] && open.positive?
+        return nil unless open.positive?
 
         "#{open} #{open == 1 ? 'franchise is' : 'franchises are'} not sorted and #{open == 1 ? 'counts' : 'count'} as side. " \
           "Sort #{open == 1 ? 'it' : 'them'} on the page \"Franchises\"."

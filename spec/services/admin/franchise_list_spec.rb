@@ -25,6 +25,16 @@ RSpec.describe Admin::FranchiseList do
     expect(WebMock::RequestRegistry.instance.requested_signatures.hash).to be_empty
   end
 
+  it "counts the prepared products of each franchise, and 0 where there are none" do
+    with_products = create(:franchise, name: "Sakamoto Days", status: "confirmed")
+    without = create(:franchise, name: "Quiet Orchard", status: "confirmed")
+    create_list(:prepared_product, 2, franchise: with_products)
+    create(:prepared_product, franchise: nil)
+
+    expect(row_of(with_products).products).to eq(2)
+    expect(row_of(without).products).to eq(0)
+  end
+
   # Main or side (#121): what the form preselects, and the order of the rows.
   describe "main or side" do
     def entry_of(name) = ShopReference.find_by!(kind: "entry", reference_type: "franchise", name: name)
@@ -79,7 +89,8 @@ RSpec.describe Admin::FranchiseList do
       expect(row_of(confirm)).to have_attributes(confirms?: true, to_sort?: false)
 
       with_rows = described_class.new.tap(&:rows)
-      expect(with_rows.unsorted).to eq(2)
+      # The page has its rows: the number costs it nothing further.
+      expect(count_queries { expect(with_rows.unsorted).to eq(2) }).to eq(0)
       expect(described_class.new.unsorted).to eq(2)
       expect(with_rows.rows.count(&:to_sort?)).to eq(2)
 

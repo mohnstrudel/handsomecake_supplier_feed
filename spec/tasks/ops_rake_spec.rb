@@ -209,6 +209,9 @@ RSpec.describe "rake ops:check" do
 
           expect(line(check(stage_one), "Side products")).to end_with("0 waiting for their turn; 0 waited 14 days and are a person's to decide " \
                                                                       "(Shop import, filter \"side product that waited 14 days, yours to decide\"); 0 franchises not sorted (page \"Franchises\")")
+
+          create(:franchise)
+          expect(line(check(stage_one), "Side products")).to end_with("; 1 franchise not sorted (page \"Franchises\")")
         end
       end
 

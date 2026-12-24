@@ -420,7 +420,7 @@ RSpec.describe DailyReportMailer do
       parts(with_section(side)).each do |body|
         expect(body).to include(
           "1 side product waits for its turn: the scheduled run creates a side product after 3 main products, or a day after the last side one.",
-          "1 side product waited 14 days and is yours to decide: the scheduled run no longer creates it. Push each yourself",
+          "1 side product waited 14 days and is yours to decide: the scheduled run no longer creates it. Push it yourself, exclude it, or mark the product itself as a main product.",
           "1 franchise is not sorted and counts as side. Sort it on the page \"Franchises\"."
         )
         expect(body).not_to include("Since the last report")
