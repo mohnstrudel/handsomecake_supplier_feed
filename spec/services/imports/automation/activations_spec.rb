@@ -85,6 +85,43 @@ RSpec.describe Imports::Automation::Activations do
   def codes(run) = run.notes.map { |note| note["code"] }
   def events(name) = logged.select { |_level, event, _context| event == name }
 
+  # The lines of the letters in a description the shop has (#117) are a
+  # person's to release and to push: the scheduled run neither writes them
+  # nor waits for them where nobody released any.
+  describe "a draft whose description does not explain its letters" do
+    let!(:draft) do
+      store_shop_values(editions: %w[A B], colours: [])
+      %w[A B].each { |edition| shop.entries << { "id" => "gid://shopify/Metaobject/#{edition.ord}", "handle" => edition.downcase, "displayName" => edition, "type" => "edition" } }
+      Shopify::ReferenceSync.call(client: shopify_client)
+      allow(self).to receive(:listing).and_wrap_original do |original, number|
+        original.call(number, variants: [ "A: Tokomaki", "B: Sufolaki" ].map { |value| { variant_key: value[0].downcase, name: value, options: { "Version" => value }, full_price: BigDecimal("300") } })
+      end
+      drafts!(1).sole.tap do |prepared|
+        shop.product["descriptionHtml"] = "<p>Our own words.</p>"
+        shopify_requests.clear
+        expect(prepared.version_lines_for).to eq([ %w[A Tokomaki], %w[B Sufolaki] ])
+      end
+    end
+
+    it "is activated as before, without a question about its description, and the text stays" do
+      run = automate(day1 + 2.days + 1.hour)
+
+      expect(run.counts).to include("activations_done" => 1)
+      expect(shop.mutations.sole.last["product"].keys).to eq(%w[id status])
+      expect(shop.product["descriptionHtml"]).to eq("<p>Our own words.</p>")
+      expect(shopify_requests.map { |body| Shopify::Document.name(body["query"]) }.grep(/PushDescription/)).to be_empty
+    end
+
+    it "is not written by the scheduled run after a release either: a person's push does that" do
+      travel_to(day1 + 1.day) { Imports::Decisions.new(draft, by: person).release_version_lines(shown: Imports::VersionLineRelease.new(draft).digest) }
+      run = automate(day1 + 2.days + 1.hour, env: { "IMPORT_AUTOMATION_STOCK" => "true" })
+
+      expect(run.counts).to include("activations_done" => 0, "activations_failed" => 0)
+      expect(operations).to be_empty
+      expect(shop.product["descriptionHtml"]).to eq("<p>Our own words.</p>")
+    end
+  end
+
   describe "a draft that waited" do
     it "is activated on day 3 after its 48 hours, on the run's own dry run, with the status and nothing else, once" do
       draft = drafts!(1).sole

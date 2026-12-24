@@ -31,7 +31,9 @@
         Nothing else is sent.
       <% elsif link %>
         Completes the shop's product <span class="wrap-anywhere"><%= link.shopify_product_id %></span><% if link.title %> "<%= link.title %>"<% end %>:
-        what it lacks is added, nothing it has is replaced. Its status stays as it is.
+        what it lacks is added, nothing it has is replaced.
+        <% if preview && Shopify::ReleasedLines.texts_of(preview).any? %>The lines of the letters you released are added behind its description, once, and what stands there stays in front as it is.<% end %>
+        Its status stays as it is.
       <% else %>
         Creates the product once, as a draft, with its starting stock, and links it; then adds what it lacks. Nothing is activated.
       <% end %>
@@ -45,7 +47,7 @@
   <% if preview %>
     <div class="border-t border-line px-5 py-3">
       <h3 class="part-title">What the dry run would send</h3>
-      <%= render "admin/shop/sends", push: preview %>
+      <%= render "admin/shop/sends", push: preview, unfolded: true %>
       <% PlainWords::Pushes.call(preview.problems, push: preview).each do |finding| %>
         <p class="mt-1 text-xs <%= finding.entries.first['blocks'] ? 'text-error-ink' : 'text-muted' %>"><span class="font-semibold"><%= finding.label %>:</span> <%= finding.says %></p>
       <% end %>

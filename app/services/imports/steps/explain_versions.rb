@@ -17,10 +17,12 @@ module Imports
     # What the answer came to is kept in the step's record (details,
     # "photos"), so that it is asked once for the same photos and words.
     # Not asked while a photo waits for a person's decision: the version may
-    # be shown there. Only while the shop does not have the product: a line
-    # reaches the shop with the write that creates it. A product of the shop
-    # keeps the lines the photos gave it, and this step asks and waits for
-    # nothing there.
+    # be shown there. By itself only while the shop does not have the product: a
+    # line reaches the shop with the write that creates it. A product of the
+    # shop keeps the lines the photos gave it, and is asked about only where
+    # a person pressed the button for it (PreparedProduct#version_photos_asked_at;
+    # Imports::Decisions#ask_version_photos): once, and nothing waits for it
+    # there. What keeps the question from being asked is noted instead.
     #
     # A line a person wrote is theirs and left alone, row and all; where its
     # letter moved to other variants since, it is kept, not sent and noted
@@ -40,12 +42,26 @@ module Imports
       BEFORE = "before-version-lines".freeze
       # What the record keeps where the product's own budget is used up.
       NO_BUDGET = "budget".freeze
+      # And where a product of the shop was not asked about although a
+      # person wanted it: they may press the button again.
+      NOT_ASKED = "not_asked".freeze
+
+      NOT_ASKED_WHY = {
+        "waiting_for_image_review" => "the photos are not reviewed yet", "ai_disabled" => "model work is switched off",
+        "ai_not_configured" => "model work is not set up", "Images::ChangedError" => "a photo changed since it was approved"
+      }.freeze
 
       # Whether a record of the step says the lines were written for the
       # product as it was then: succeeded, with a digest of its own (not
       # handed back by a decision, and not the marker of the deploy). Until
       # then a letter without a line is not "nothing says it": nobody looked.
       def self.written?(record) = record.present? && record.succeeded? && record.input_fingerprint.present? && record.input_fingerprint != BEFORE
+
+      # #askable? of a prepared product, for a page and a decision.
+      def self.askable?(prepared)
+        product = prepared.supplier_product or return false
+        new(Context.new(prepared: prepared, product: product, client: nil, workspace: nil, ai_blocker: nil, now: Time.current, random: nil, directory: nil)).askable?
+      end
 
       # The rule; the variants that hold a letter or a set, with the keys of
       # their listing's variants, their editions and option values; every
@@ -95,6 +111,15 @@ module Imports
       # count (Imports::VersionLineEvidence).
       def asks_photos? = question.present? && !answered_already? && photos.any? && !undecided?
 
+      # Whether the button "Ask the photos" is offered for a product of the
+      # shop: a letter is open, there is something to show, and no answer to
+      # this very question is there yet. It asks nobody.
+      def askable?
+        return false if prepared.shop_product.nil? || prepared.held? || !self.class.written?(record) || !reviewed? || undecided? || photos.empty?
+
+        rule.asks?(open_letters) && !(answered.present? && answered["of"] == digest_of(asked_with) && !again?)
+      end
+
       def call
         seen = (question ? read_photos : answered)&.merge("words" => words_digest)
         found = [ *rule.lines, *photo_lines(seen) ].index_by(&:label)
@@ -112,10 +137,13 @@ module Imports
             row.save! if row.changed?
           end
         end
+        prepared.update_columns(version_photos_asked_at: nil) if prepared.version_photos_asked_at
         report(rows, seen)
       end
 
       private
+
+      def asked_by_person? = prepared.shop_product.present? && prepared.version_photos_asked_at.present?
 
       def rule = @rule ||= VersionLines.for(prepared, product)
 
@@ -144,12 +172,14 @@ module Imports
       def question
         return @question if defined?(@question)
 
-        @question = if prepared.shop_product.nil? && rule.asks?(open_letters)
-          {
-            "title" => product.original_title, "character" => product.character, "option" => rule.option, "versions" => versions_asked, "alone" => rule.only_versions?,
-            "description" => description.lines, "photos" => photos.map(&:sha256), "reviewed" => reviewed?, "undecided" => undecided?
-          }
-        end
+        @question = (asked_with if (prepared.shop_product.nil? || asked_by_person?) && rule.asks?(open_letters))
+      end
+
+      def asked_with
+        {
+          "title" => product.original_title, "character" => product.character, "option" => rule.option, "versions" => versions_asked, "alone" => rule.only_versions?,
+          "description" => description.lines, "photos" => photos.map(&:sha256), "reviewed" => reviewed?, "undecided" => undecided?
+        }
       end
 
       # Which value each letter is on, and of which listing: what a phrase is
@@ -157,11 +187,14 @@ module Imports
       def versions_asked = rule.versions.map { |version| [ version.label, version.value ] }
       def about = { "listing" => product.id, "option" => rule.option, "versions" => versions_asked }
 
-      def question_digest = @question_digest ||= Fingerprint.digest(question.merge("rule" => VersionLines::VERSION))
+      def digest_of(asked) = Fingerprint.digest(asked.merge("rule" => VersionLines::VERSION))
+      def question_digest = @question_digest ||= digest_of(question)
       def answered_already? = answered.present? && answered["of"] == question_digest
       # An earlier run's answer to this very question; not where the
-      # product's own budget stopped it, which a later run may ask again.
-      def answer_holds? = answered_already? && answered["result"] != NO_BUDGET
+      # product's own budget stopped it, or it was not asked at all: that a
+      # later run may ask again.
+      def answer_holds? = answered_already? && !again?
+      def again? = [ NO_BUDGET, NOT_ASKED ].include?(answered["result"])
       def description = @description ||= ListingDescription.for(product)
       def photos = @photos ||= Ai::Photos.spread(prepared.images.to_a, Ai::Prompts::VersionLines::MAX_PHOTOS)
       def undecided? = prepared.images.any?(&:manual_review?)
@@ -191,9 +224,18 @@ module Imports
         # The product's own budget is used up for weeks: the letter is left
         # without a source, as where the photos do not tell (owner: a note,
         # and nothing waits). Any other budget is the next day's or run's.
-        raise unless e.limit == :product
+        raise unless e.limit == :product || prepared.shop_product
 
-        kept(NO_BUDGET, "this product's budget for model work is used up")
+        kept(NO_BUDGET, e.limit == :product ? "this product's budget for model work is used up" : "the budget for model work is used up")
+      rescue StandardError => e
+        # The shop has the product: its stock and prices go on, nothing waits
+        # for a letter, and the button is there again, whatever went wrong. A
+        # supplier that refuses ends the run all the same (AGENTS.md, rule 7).
+        raise if prepared.shop_product.nil?
+
+        @refused = e.is_a?(Http::BlockedError) || e.is_a?(Http::RobotsDisallowedError)
+        EventLog.warn("import.photos_not_asked", prepared_product: prepared.id, error: e.class.name) unless e.is_a?(Blocked)
+        kept(NOT_ASKED, NOT_ASKED_WHY.fetch(e.is_a?(Blocked) ? e.reason : e.class.name, "the question failed"))
       end
 
       # The names a phrase must not have: of the listing's title and
@@ -262,7 +304,7 @@ module Imports
         translations = outdated_translations(rows)
         notes << reason("version_lines_outdated", outdated_translations_detail(translations)) if translations.any?
         lines = (rule.labels - outdated).filter_map { |label| [ label, rows[label].locked?("text") ? "person" : rows[label].source ] if rows[label]&.text.present? }.to_h
-        outcome(details: { "letters" => letters, "option" => rule.option, "lines" => lines, "missing" => missing, "outdated" => outdated.presence, "outdated_translations" => translations.presence, "photos" => seen }.compact, notes: notes)
+        outcome(details: { "letters" => letters, "option" => rule.option, "lines" => lines, "missing" => missing, "outdated" => outdated.presence, "outdated_translations" => translations.presence, "photos" => seen }.compact, notes: notes, refused: @refused || false)
       end
 
       def outdated_detail(labels)

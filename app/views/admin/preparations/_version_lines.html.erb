@@ -9,7 +9,7 @@
   <h2 class="card-title p-0">What the letters stand for</h2>
   <p class="mt-1 text-sm text-muted">
     The description of a new product ends with one line per letter, under “Versions”: “A: …”, and one that says what an “Exclusive” adds where the supplier names that extra. The preparation writes a line from the supplier's words and never invents a name; a line you write is locked and kept.
-    <% if prepared.shop_product %>The shop has this product: a description it has there is not changed by these lines, and they are not translated any more.<% end %>
+    <% if prepared.shop_product %>The shop has this product: its description there gets these lines only if you release them below. They are not translated by the app any more, so write the German and French words yourself.<% end %>
   </p>
   <fieldset <%= "disabled" if busy %> class="mt-2 divide-y divide-line">
     <% labels.each_with_index do |label, index| %>
@@ -64,4 +64,7 @@
     <% end %>
     <span class="text-xs text-muted">At most <%= PreparedVersionLine::LIMIT %> characters a line. A name stays as it is in every language; other words are translated with the description<%= " once model work is on" if @ai_blocker %>.</span>
   </div>
+  <% if prepared.shop_product && !prepared.stock_only? %>
+    <%= render "version_lines_release", prepared: prepared, release: Imports::VersionLineRelease.new(prepared), busy: busy %>
+  <% end %>
 </section>

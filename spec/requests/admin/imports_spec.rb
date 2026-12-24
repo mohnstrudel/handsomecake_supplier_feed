@@ -365,14 +365,15 @@ RSpec.describe "Admin shop import", type: :request do
 
     it "shows a chip for every filter, also the scheduled run's three with their words, each removing its filter alone" do
       prepared("Paused Statue", hold: "paused")
-      params = { q: "statue", hold: "paused", successor: "proposed", shop: "no", draft: "would_create", stock: "lowers", activation: "would_activate", state: "review" }
+      params = { q: "statue", hold: "paused", successor: "proposed", shop: "no", draft: "would_create", stock: "lowers", activation: "would_activate", letters: "unexplained", state: "review" }
 
       get admin_imports_path(params)
 
       expect(chips.transform_values(&:first)).to eq(
         "q-filter" => "Remove filter Search: statue", "hold-filter" => "Remove filter Hold: Paused", "successor-filter" => "Remove filter Successor: proposed",
         "shop-filter" => "Remove filter Shop: Not in the shop", "draft-filter" => "Remove filter Scheduled draft: would be created",
-        "stock-filter" => "Remove filter Stock: would be lowered", "activation-filter" => "Remove filter Scheduled activation: would be activated"
+        "stock-filter" => "Remove filter Stock: would be lowered", "activation-filter" => "Remove filter Scheduled activation: would be activated",
+        "letters-filter" => "Remove filter Letters: Letters not explained in the shop"
       )
       all = params.transform_keys(&:to_s)
       chips.each { |id, (_, href)| expect(query(href)).to eq(all.except(id.delete_suffix("-filter"))), id }
@@ -397,8 +398,8 @@ RSpec.describe "Admin shop import", type: :request do
       expect(more.at_css("summary").text.squish).to eq("More filters (1 set)")
       # The form stays when the frame loads: its controller counts these fields again before it submits.
       expect(more.at_css("summary [data-autosubmit-target='count']").text).to eq(" (1 set)")
-      expect(form.css("[data-autosubmit-target='field']").map { |field| field["name"] }).to eq(%w[hold successor shop])
-      expect(more.css("select").map { |select| select["name"] }).to eq(%w[hold successor shop])
+      expect(form.css("[data-autosubmit-target='field']").map { |field| field["name"] }).to eq(%w[hold successor shop letters])
+      expect(more.css("select").map { |select| select["name"] }).to eq(%w[hold successor shop letters])
       expect(more.css("select[name='hold'] option").map(&:text)).to eq([ "With or without hold", "Paused (2)", "Excluded by a person (0)", "Joined into a product of the shop (0)", "Taken in for the stock only (0)" ])
       expect(more.at_css("select[name='hold'] option[selected]")["value"]).to eq("paused")
       expect(more.css("select[name='shop'] option").map { |option| option["value"] }).to eq([ "", *Admin::ShopLinks::FILTERS ])

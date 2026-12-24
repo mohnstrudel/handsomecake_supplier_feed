@@ -40,6 +40,11 @@ module Shopify
       end
     end
 
+    # A description's words without its tags. One without any is a
+    # description the shop does not have.
+    def self.words(html) = html.to_s.gsub(/<[^>]*>/, " ").squish
+    def self.empty_text?(html) = words(html).empty?
+
     def self.call(plan, state, references: References.new, own_skus: [])
       new(plan, state, references, own_skus).call
     end
@@ -85,7 +90,7 @@ module Shopify
 
     def product_fields
       product = @plan.product
-      if text(@state.description_html).empty? && product["descriptionHtml"]
+      if self.class.empty_text?(@state.description_html) && product["descriptionHtml"]
         add("product.descriptionHtml", @state.id, product["descriptionHtml"], "#{product['descriptionHtml'].size} characters")
       end
       { "vendor" => @state.vendor, "productType" => @state.product_type }.each do |field, shop|
@@ -117,7 +122,7 @@ module Shopify
       keep("product.category", shop ? shop["fullName"] || shop["id"] : "(none)", planned["fullName"])
     end
 
-    def text(html) = html.to_s.gsub(/<[^>]*>/, " ").squish
+    def text(html) = self.class.words(html)
 
     # --- variants -----------------------------------------------------------
 
